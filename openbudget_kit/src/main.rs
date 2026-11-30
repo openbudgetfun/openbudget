@@ -37,6 +37,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
 	let app = openbudget_kit_backend::router()
+		.route_service(
+			"/leptoskit-fonts.css",
+			leptoskit::server::static_files(options.site_root.as_ref()),
+		)
 		.nest_service(
 			"/pkg",
 			leptoskit::server::static_files(package_dir.as_ref()),

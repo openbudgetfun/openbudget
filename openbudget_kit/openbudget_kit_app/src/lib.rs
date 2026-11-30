@@ -3,6 +3,7 @@
 pub mod components;
 pub mod routes;
 pub mod services;
+pub mod theme;
 
 #[cfg(feature = "extension")]
 mod extension;
@@ -79,9 +80,10 @@ pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::In
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
 				<link rel="icon" href="/assets/mark-small.svg" type="image/svg+xml" />
+				<link rel="stylesheet" href="/assets/app.css" />
+				<link rel="stylesheet" href="/leptoskit-fonts.css" />
 				<title>"OpenBudget"</title>
 				<HydrationScripts options />
-				<style>{include_str!("../../assets/app.css")}</style>
 			</head>
 			<body>
 				<App />
