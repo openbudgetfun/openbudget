@@ -1,0 +1,22 @@
+//! The popup uses the same routes and session flow as the app.
+
+use leptoskit::extension::Surface;
+use leptoskit::prelude::Element;
+use leptoskit::remember::ScreenState;
+use leptoskit_router::Routable;
+
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::services::session;
+
+pub fn main(surface: Surface) -> impl Fn() -> Element + Send + Sync + 'static {
+	let route = Route::parse(surface.route()).unwrap_or(Route::Home);
+	let navigation = Navigation::new(route);
+	let session = session::create();
+	let state = ScreenState::new();
+	move || {
+		state.provide();
+		session::install(session.clone());
+		state.build(|| navigation.render())
+	}
+}

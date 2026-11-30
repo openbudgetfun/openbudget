@@ -14,6 +14,7 @@ platforms = [
   "macos",
   "windows",
   "linux",
+  "extension",
 ]
 render = "ssr"
 
@@ -118,3 +119,16 @@ platform = "windows"
 [targets.linux]
 frontend = "product"
 platform = "linux"
+
+[extension]
+name = "OpenBudget"
+description = "Check your OpenBudget envelope balances."
+browsers = ["chromium"]
+host_permissions = ["https://api.openbudget.app/*", "https://api-staging.openbudget.app/*"]
+
+[extension.popup]
+route = "/"
+
+[targets.extension]
+frontend = "product"
+platform = "extension"

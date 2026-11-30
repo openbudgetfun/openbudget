@@ -4,6 +4,12 @@ pub mod components;
 pub mod routes;
 pub mod services;
 
+#[cfg(feature = "extension")]
+mod extension;
+
+#[cfg(feature = "extension")]
+leptoskit::extension::entry!(main: extension::main);
+
 /// Creates a portable, independently owned app for headless hosts.
 /// Reuse the returned renderer for every frame of the same application.
 pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
@@ -94,7 +100,12 @@ pub fn hydrate() {
 }
 
 /// Mounts the CSR application when the browser loads its Wasm module.
-#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "hydrate")))]
+#[cfg(all(
+	target_arch = "wasm32",
+	feature = "web",
+	not(feature = "hydrate"),
+	not(feature = "extension")
+))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
 	#[cfg(feature = "devtools")]
