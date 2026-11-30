@@ -44,10 +44,8 @@ fn document_renders_and_inputs_stay_with_the_reply() {
 		for _ in 0..9 {
 			tester.tap(&Finder::label("Increase by 1")).unwrap();
 		}
-		assert_eq!(
-			tester.get_by_label("Increase by 1").unwrap().props.enabled,
-			Some(false)
-		);
+		tester.tap(&Finder::label("Increase by 1")).unwrap();
+		assert_eq!(reply.value("extra"), Some(Value::Number(10.0)));
 		reply.set_envelopes(rows());
 		assert!(
 			reply
