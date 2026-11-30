@@ -4,10 +4,9 @@
 //! refresh, and remove them after logout. No credential is stored globally.
 
 mod register;
-pub use register::*;
-
 use std::fmt;
 
+pub use register::*;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -118,7 +117,7 @@ pub struct CreateEntity<'a> {
 	pub linked_personal_entity_id: Option<&'a str>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetMonth {
 	pub entity_id: String,
@@ -129,7 +128,7 @@ pub struct BudgetMonth {
 	pub envelopes: Vec<EnvelopeMonth>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Category {
 	pub id: Option<String>,
@@ -141,7 +140,7 @@ pub struct Category {
 	pub updated_at: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvelopeMonth {
 	pub envelope: Envelope,
@@ -153,7 +152,7 @@ pub struct EnvelopeMonth {
 	pub goal_underfunded_minor: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
 	pub id: Option<String>,
@@ -169,7 +168,7 @@ pub struct Envelope {
 	pub updated_at: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvelopeGoal {
 	pub id: Option<String>,
@@ -182,7 +181,7 @@ pub struct EnvelopeGoal {
 	pub updated_at: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvelopeGoalKind {
 	TargetBalance,
@@ -190,7 +189,7 @@ pub enum EnvelopeGoalKind {
 	TargetByDate,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetSummary {
 	pub month: i32,
@@ -574,6 +573,27 @@ impl Client {
 			"budget",
 			"getMonth",
 			&serde_json::json!({"entityId": entity_id, "month": month}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Move funds within one entity and month. The returned snapshot is authoritative.
+	pub async fn move_money(
+		&self,
+		token: &str,
+		entity_id: &str,
+		month: i32,
+		from_envelope_id: Option<&str>,
+		to_envelope_id: Option<&str>,
+		amount_minor: i64,
+	) -> Result<BudgetMonth, Error> {
+		self.call(
+			"budget",
+			"moveMoney",
+			&serde_json::json!({"entityId": entity_id, "month": month,
+				"fromEnvelopeId": from_envelope_id, "toEnvelopeId": to_envelope_id,
+				"amountMinor": amount_minor}),
 			Some(token),
 		)
 		.await
