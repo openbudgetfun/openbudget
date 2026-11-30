@@ -144,6 +144,58 @@ jobs:
         run: melos exec --scope="openbudget_core" --scope="openbudget_site" -- dart test
         shell: devenv shell -- bash -e {0}
 
+  kit:
+    name: LeptosKit verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # rustup reads the pinned toolchain and WASM target from this directory.
+      - name: install pinned Rust toolchain
+        working-directory: openbudget_kit
+        run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - name: locate agent views
+        id: agent-views
+        run: |
+          cargo metadata --locked --manifest-path openbudget_kit/Cargo.toml --no-deps --format-version 1 > "$RUNNER_TEMP/kit-metadata.json"
+          if jq -e '.packages[] | select(.name == "openbudget-agent-views")' "$RUNNER_TEMP/kit-metadata.json" > /dev/null; then
+            echo "manifest=openbudget_kit/crates/agent-views/Cargo.toml" >> "$GITHUB_OUTPUT"
+            echo "standalone=false" >> "$GITHUB_OUTPUT"
+          else
+            mkdir -p "$RUNNER_TEMP/kit-standalone/openbudget_kit/crates" "$RUNNER_TEMP/kit-standalone/docs"
+            cp -R openbudget_kit/crates/agent-views "$RUNNER_TEMP/kit-standalone/openbudget_kit/crates/agent-views"
+            cp -R docs/agent-views "$RUNNER_TEMP/kit-standalone/docs/agent-views"
+            echo "manifest=$RUNNER_TEMP/kit-standalone/openbudget_kit/crates/agent-views/Cargo.toml" >> "$GITHUB_OUTPUT"
+            echo "standalone=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: openbudget_kit -> target
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.agent-views.outputs.standalone == 'true'
+        with:
+          workspaces: ${{ runner.temp }}/kit-standalone/openbudget_kit/crates/agent-views -> target
+          key: agent-views
+
+      - name: test portable crates
+        working-directory: openbudget_kit
+        run: cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-serverpod-client -p openbudget_kit_shared -p openbudget_kit_app
+
+      - name: test agent views
+        run: cargo test --locked --manifest-path "${{ steps.agent-views.outputs.manifest }}"
+
+      - name: check browser WASM
+        working-directory: openbudget_kit
+        run: cargo check --locked -p openbudget_kit_app --target wasm32-unknown-unknown --features hydrate
+
+      - name: check native guest WASM
+        working-directory: openbudget_kit
+        run: cargo check --locked -p openbudget_kit_app --target wasm32-unknown-unknown --features native
+
   changesets:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
