@@ -1,40 +1,40 @@
-import UIKit
 import LeptosKitBridge
+import UIKit
 #if canImport(LeptosKitAppShortcuts)
-import LeptosKitAppShortcuts
+    import LeptosKitAppShortcuts
 #endif
 #if canImport(LeptosKitBackground)
-import LeptosKitBackground
+    import LeptosKitBackground
 #endif
 #if canImport(LeptosKitNotifications)
-import LeptosKitNotifications
+    import LeptosKitNotifications
 #endif
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(
-        _ application: UIApplication,
-        willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+        _: UIApplication,
+        willFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         #if canImport(LeptosKitNotifications)
-        // Before launch finishes: a tap that starts the app is delivered as
-        // launch ends, and only to a delegate that is already installed. The
-        // delegate also lets a notification show while the app is open.
-        NotificationsPlugin.installDelegate()
+            // Before launch finishes: a tap that starts the app is delivered as
+            // launch ends, and only to a delegate that is already installed. The
+            // delegate also lets a notification show while the app is open.
+            NotificationsPlugin.installDelegate()
         #endif
         #if canImport(LeptosKitBackground)
-        // iOS ends an app that registers a background task's handler after
-        // launch finishes, so the handlers go in now; `start` schedules later.
-        BackgroundPlugin.registerLaunchHandlers()
+            // iOS ends an app that registers a background task's handler after
+            // launch finishes, so the handlers go in now; `start` schedules later.
+            BackgroundPlugin.registerLaunchHandlers()
         #endif
 
         return true
     }
 
     func application(
-        _ application: UIApplication,
+        _: UIApplication,
         configurationForConnecting session: UISceneSession,
-        options: UIScene.ConnectionOptions
+        options _: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: "Main", sessionRole: session.role)
         configuration.delegateClass = SceneDelegate.self
@@ -42,45 +42,45 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(
-        _ application: UIApplication,
+        _: UIApplication,
         performActionFor shortcutItem: UIApplicationShortcutItem,
         completionHandler: @escaping (Bool) -> Void
     ) {
         #if canImport(LeptosKitAppShortcuts)
-        AppShortcutsPlugin.noteLaunchIfPresent(id: shortcutItem.type)
+            AppShortcutsPlugin.noteLaunchIfPresent(id: shortcutItem.type)
         #endif
         completionHandler(true)
     }
 
     func application(
-        _ application: UIApplication,
+        _: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteDeviceToken(deviceToken)
+            NotificationsPlugin.noteDeviceToken(deviceToken)
         #endif
     }
 
     func application(
-        _ application: UIApplication,
+        _: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: any Error
     ) {
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteRegistrationFailure(error)
+            NotificationsPlugin.noteRegistrationFailure(error)
         #endif
     }
 
     func application(
-        _ application: UIApplication,
+        _: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
         // A push handed to the app without a tap: a silent data message.
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteRemoteNotification(userInfo)
-        completionHandler(.newData)
+            NotificationsPlugin.noteRemoteNotification(userInfo)
+            completionHandler(.newData)
         #else
-        completionHandler(.noData)
+            completionHandler(.noData)
         #endif
     }
 }
@@ -90,7 +90,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(
         _ scene: UIScene,
-        willConnectTo session: UISceneSession,
+        willConnectTo _: UISceneSession,
         options: UIScene.ConnectionOptions
     ) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -102,20 +102,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         #if canImport(LeptosKitAppShortcuts)
 
-        if let shortcut = options.shortcutItem {
-            AppShortcutsPlugin.noteLaunchIfPresent(id: shortcut.type)
-        }
+            if let shortcut = options.shortcutItem {
+                AppShortcutsPlugin.noteLaunchIfPresent(id: shortcut.type)
+            }
 
         #endif
     }
 
     func windowScene(
-        _ windowScene: UIWindowScene,
+        _: UIWindowScene,
         performActionFor shortcutItem: UIApplicationShortcutItem,
         completionHandler: @escaping (Bool) -> Void
     ) {
         #if canImport(LeptosKitAppShortcuts)
-        AppShortcutsPlugin.noteLaunchIfPresent(id: shortcutItem.type)
+            AppShortcutsPlugin.noteLaunchIfPresent(id: shortcutItem.type)
         #endif
         completionHandler(true)
     }
@@ -139,7 +139,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let embedded = Bundle.main.url(forResource: "app", withExtension: "lkb"),
               let configuration = Bundle.main.url(
                   forResource: "codepush", withExtension: "json"
-              ) else {
+              )
+        else {
             throw CocoaError(.fileNoSuchFile)
         }
 
@@ -149,7 +150,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         )
     }
 
-    func sceneDidDisconnect(_ scene: UIScene) {
+    func sceneDidDisconnect(_: UIScene) {
         (window?.rootViewController as? LeptosKitApplicationController)?.close()
         window = nil
     }

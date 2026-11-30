@@ -24,9 +24,9 @@ ssr = ["web", "leptos/ssr", "leptoskit_router/ssr"]
 devtools = ["leptoskit/devtools"]
 
 [dependencies]
+leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["svg"] }
 leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false }
-leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.
 wasm-bindgen = { version = "=0.2.129", optional = true }
 

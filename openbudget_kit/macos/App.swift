@@ -1,10 +1,10 @@
 import AppKit
 import LeptosKitBridge
 #if canImport(LeptosKitAppShortcuts)
-import LeptosKitAppShortcuts
+    import LeptosKitAppShortcuts
 #endif
 #if canImport(LeptosKitNotifications)
-import LeptosKitNotifications
+    import LeptosKitNotifications
 #endif
 
 @main
@@ -24,16 +24,16 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         withExtendedLifetime(delegate) {}
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
+    func applicationWillFinishLaunching(_: Notification) {
         #if canImport(LeptosKitNotifications)
-        // Before launch finishes: a click that starts the app is delivered
-        // as launch ends, and only to a delegate that is already installed.
-        // The delegate also lets a notification show while the app is open.
-        NotificationsPlugin.installDelegate()
+            // Before launch finishes: a click that starts the app is delivered
+            // as launch ends, and only to a delegate that is already installed.
+            // The delegate also lets a notification show while the app is open.
+            NotificationsPlugin.installDelegate()
         #endif
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    func applicationDidFinishLaunching(_: Notification) {
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.initialWindowSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -101,78 +101,82 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = menu
     }
 
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+    func applicationDockMenu(_: NSApplication) -> NSMenu? {
         #if canImport(LeptosKitAppShortcuts)
-        let items = DockShortcutStore.items
+            let items = DockShortcutStore.items
 
-        guard !items.isEmpty else { return nil }
-        let menu = NSMenu()
+            guard !items.isEmpty else { return nil }
+            let menu = NSMenu()
 
-        for item in items {
-            let entry = NSMenuItem(
-                title: item.title,
-                action: #selector(activateDockShortcut(_:)),
-                keyEquivalent: ""
-            )
-            entry.representedObject = item.id
-            entry.target = self
+            for item in items {
+                let entry = NSMenuItem(
+                    title: item.title,
+                    action: #selector(activateDockShortcut(_:)),
+                    keyEquivalent: ""
+                )
+                entry.representedObject = item.id
+                entry.target = self
 
-            if !item.subtitle.isEmpty {
-                entry.toolTip = item.subtitle
+                if !item.subtitle.isEmpty {
+                    entry.toolTip = item.subtitle
+                }
+
+                menu.addItem(entry)
             }
 
-            menu.addItem(entry)
-        }
-
-        return menu
+            return menu
         #else
 
-        return nil
+            return nil
         #endif
     }
 
     #if canImport(LeptosKitAppShortcuts)
 
-    @objc private func activateDockShortcut(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        AppShortcutsPlugin.noteLaunchIfPresent(id: id)
-    }
+        @objc private func activateDockShortcut(_ sender: NSMenuItem) {
+            guard let id = sender.representedObject as? String else { return }
+            AppShortcutsPlugin.noteLaunchIfPresent(id: id)
+        }
     #endif
 
     func application(
-        _ application: NSApplication,
+        _: NSApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteDeviceToken(deviceToken)
+            NotificationsPlugin.noteDeviceToken(deviceToken)
         #endif
     }
 
     func application(
-        _ application: NSApplication,
+        _: NSApplication,
         didFailToRegisterForRemoteNotificationsWithError error: any Error
     ) {
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteRegistrationFailure(error)
+            NotificationsPlugin.noteRegistrationFailure(error)
         #endif
     }
 
     func application(
-        _ application: NSApplication,
+        _: NSApplication,
         didReceiveRemoteNotification userInfo: [String: Any]
     ) {
         // A push handed to the app without a click: a silent data message.
         #if canImport(LeptosKitNotifications)
-        NotificationsPlugin.noteRemoteNotification(userInfo)
+            NotificationsPlugin.noteRemoteNotification(userInfo)
         #endif
     }
 
-    func windowWillClose(_ notification: Notification) {
+    func windowWillClose(_: Notification) {
         controller?.close()
         controller = nil
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
+        true
+    }
 
-    func applicationWillTerminate(_ notification: Notification) { controller?.close() }
+    func applicationWillTerminate(_: Notification) {
+        controller?.close()
+    }
 }

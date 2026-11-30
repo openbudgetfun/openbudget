@@ -8,12 +8,12 @@ icon = "../brand/mark.svg"
 version = "0.1.0"
 default_platform = "web"
 platforms = [
-    "web",
-    "ios",
-    "android",
-    "macos",
-    "windows",
-    "linux",
+  "web",
+  "ios",
+  "android",
+  "macos",
+  "windows",
+  "linux",
 ]
 render = "ssr"
 

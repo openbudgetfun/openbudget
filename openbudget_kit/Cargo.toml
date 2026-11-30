@@ -6,7 +6,17 @@ publish = false
 
 [workspace]
 resolver = "2"
-members = ["openbudget_kit_app", "openbudget_kit_backend", "openbudget_kit_shared", "ios", "android", "macos", "windows", "linux", "tui"]
+members = [
+  "android",
+  "ios",
+  "linux",
+  "macos",
+  "openbudget_kit_app",
+  "openbudget_kit_backend",
+  "openbudget_kit_shared",
+  "tui",
+  "windows",
+]
 default-members = ["."]
 
 [features]
@@ -14,10 +24,10 @@ default = ["ssr"]
 ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]
 
 [dependencies]
-openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
-openbudget_kit_backend = { path = "openbudget_kit_backend" }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["server", "rpc-ssr"] }
 leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false }
+openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
+openbudget_kit_backend = { path = "openbudget_kit_backend" }
 
 [profile.release]
 lto = "thin"
