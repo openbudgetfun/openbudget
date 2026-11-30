@@ -1,6 +1,17 @@
 //! Monthly plan for one entity.
+
+use chrono::NaiveDate;
+use leptoskit::native::Invalid;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::HighlightKind;
+use leptoskit_skribble::WiredBox;
+use leptoskit_skribble::WiredButton;
+use leptoskit_skribble::WiredCard;
+use leptoskit_skribble::WiredHighlight;
+use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::BalanceList;
@@ -8,64 +19,104 @@ use crate::components::balances::BalanceState;
 use crate::components::move_money;
 use crate::routes::Accounts;
 use crate::routes::Assistant;
+use crate::routes::Books;
 use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Tax;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::DISPLAY;
+use crate::theme::FIGURES;
+use crate::theme::HAND;
+use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Plan {
 	pub entity_id: String,
 }
 
-fn load(
-	session: session::Session,
-	navigation: Navigation,
-	entity_id: String,
-	key: i32,
+#[derive(Clone, Copy)]
+struct PlanState {
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
 	snapshot: RwSignal<Option<BudgetMonth>>,
-) {
-	if busy.get() {
-		return;
-	}
-	if !(1..=12).contains(&(key % 100)) || !(1000..=9999).contains(&(key / 100)) {
-		output.set("Enter a valid month as YYYYMM.".into());
-		return;
-	}
-	snapshot.set(None);
-	month.set(key.to_string());
-	busy.set(true);
-	output.set(String::new());
-	tasks::spawn(async move {
-		let expected_entity = entity_id.clone();
-		let result = session
-			.request(move |client, token| {
-				let entity_id = entity_id.clone();
-				async move { client.budget_month(&token, &entity_id, key).await }
-			})
-			.await;
-		busy.set(false);
-		if navigation.current()
-			!= crate::routes::Route::Plan(Plan {
-				entity_id: expected_entity.clone(),
-			}) {
+}
+
+impl PlanState {
+	fn load(self, session: session::Session, navigation: Navigation, route: Plan, key: i32) {
+		if self.busy.get_untracked() {
 			return;
 		}
-		if month.get().parse::<i32>() != Ok(key) {
-			return;
-		}
-		match result {
-			Ok(plan) if plan.entity_id == expected_entity && plan.month == key => {
-				snapshot.set(Some(plan.clone()));
-				output.set(format_plan(&plan));
+
+		self.busy.set(true);
+		self.snapshot.set(None);
+		self.month.set(key.to_string());
+		self.output.set(String::new());
+
+		tasks::spawn(async move {
+			let entity_id = route.entity_id.clone();
+			let result = session
+				.request(move |client, token| {
+					let entity_id = entity_id.clone();
+					async move { client.budget_month(&token, &entity_id, key).await }
+				})
+				.await;
+
+			if navigation.current() == crate::routes::Route::Plan(route.clone())
+				&& self.month.get_untracked().parse::<i32>() == Ok(key)
+			{
+				match result {
+					Ok(plan) if plan.entity_id == route.entity_id && plan.month == key => {
+						self.snapshot.set(Some(plan));
+					}
+					_ => self.output.set("Could not load this month.".into()),
+				}
 			}
-			_ => output.set("Could not load this month. Try again.".into()),
+
+			self.busy.set(false);
+		});
+	}
+
+	fn load_current(self, session: session::Session, navigation: Navigation, route: Plan) {
+		if self.busy.get_untracked() {
+			return;
 		}
-	});
+
+		self.busy.set(true);
+		self.output.set(String::new());
+
+		tasks::spawn(async move {
+			let result = session
+				.request(|client, token| async move { client.list_entity_summaries(&token).await })
+				.await;
+
+			self.busy.set(false);
+
+			if navigation.current() != crate::routes::Route::Plan(route.clone()) {
+				return;
+			}
+
+			let Ok(summaries) = result else {
+				self.output.set("Could not load the current month.".into());
+				return;
+			};
+			let Some(summary) = summaries
+				.into_iter()
+				.find(|summary| summary.entity.id.as_deref() == Some(route.entity_id.as_str()))
+			else {
+				self.output.set("This entity is unavailable.".into());
+				return;
+			};
+
+			if month_date(summary.month).is_some() {
+				self.load(session, navigation, route, summary.month);
+			} else {
+				self.output.set("Could not load the current month.".into());
+			}
+		});
+	}
 }
 
 pub(crate) fn format_plan(plan: &BudgetMonth) -> String {
@@ -98,15 +149,135 @@ pub(crate) fn format_plan(plan: &BudgetMonth) -> String {
 	lines.join("\n")
 }
 
-fn adjacent(key: i32, direction: i32) -> Option<i32> {
+fn month_date(key: i32) -> Option<NaiveDate> {
 	let year = key / 100;
-	let month = key % 100;
-	if !(1000..=9999).contains(&year) || !(1..=12).contains(&month) {
+	if !(1000..=9999).contains(&year) {
 		return None;
 	}
-	let index = year * 12 + month - 1 + direction;
+
+	NaiveDate::from_ymd_opt(year, (key % 100) as u32, 1)
+}
+
+fn parse_month(input: &str) -> Option<i32> {
+	let (year, month) = input.trim().split_at_checked(4)?;
+	let month = month.strip_prefix('-').unwrap_or(month);
+
+	if month.len() != 2
+		|| !year
+			.bytes()
+			.chain(month.bytes())
+			.all(|byte| byte.is_ascii_digit())
+	{
+		return None;
+	}
+
+	let year: i32 = year.parse().ok()?;
+	let month: i32 = month.parse().ok()?;
+	let key = year * 100 + month;
+	month_date(key).map(|_| key)
+}
+
+fn adjacent(key: i32, direction: i32) -> Option<i32> {
+	let index = (key / 100) * 12 + (key % 100) - 1 + direction;
 	let next = (index / 12) * 100 + (index % 12) + 1;
-	(100001..=999912).contains(&next).then_some(next)
+	month_date(next).map(|_| next)
+}
+
+fn button(
+	label: &str,
+	seed: i64,
+	disabled: bool,
+	class: &str,
+	on_press: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	WiredButton::builder()
+		.theme(OPENBUDGET)
+		.label(label)
+		.seed(seed)
+		.variant(ButtonVariant::Secondary)
+		.disabled(disabled)
+		.class(class)
+		.on_press(on_press)
+		.build()
+}
+
+fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Element {
+	let links: [(&str, crate::routes::Route); 5] = [
+		("Entities", Home.into()),
+		(
+			"Accounts",
+			Accounts {
+				entity_id: entity_id.into(),
+			}
+			.into(),
+		),
+		(
+			"Books",
+			Books {
+				entity_id: entity_id.into(),
+			}
+			.into(),
+		),
+		(
+			"Taxes",
+			Tax {
+				entity_id: entity_id.into(),
+			}
+			.into(),
+		),
+		(
+			"Money Guide",
+			Assistant {
+				entity_id: entity_id.into(),
+			}
+			.into(),
+		),
+	];
+
+	View()
+		.role(Role::Navigation)
+		.aria_label("Budget navigation")
+		.class("flex-row flex-wrap gap-2")
+		.children(
+			links
+				.into_iter()
+				.enumerate()
+				.map(|(index, (label, route))| {
+					let navigation = navigation.clone();
+					button(label, 31 + index as i64, false, "px-3 py-2", move || {
+						navigation.navigate(route.clone());
+					})
+				}),
+		)
+}
+
+fn ready_to_assign(plan: &BudgetMonth) -> Element {
+	let amount = format_minor_for_code(plan.summary.ready_to_assign_minor, &plan.currency_code);
+	let size = match amount.chars().count() {
+		0..=12 => "text-[32px]",
+		13..=16 => "text-2xl",
+		17..=22 => "text-lg",
+		_ => "text-sm",
+	};
+	let label = WiredHighlight::builder()
+		.theme(OPENBUDGET)
+		.kind(HighlightKind::Marker)
+		.seed(23)
+		.children(
+			Fragment::new().with(Heading(2, "Ready to Assign").class("text-base font-semibold")),
+		)
+		.build();
+
+	WiredCard::builder()
+		.theme(OPENBUDGET)
+		.seed(24)
+		.class("gap-1 px-4 py-4")
+		.children(
+			Fragment::new()
+				.with(label)
+				.with(Text(amount).class(FIGURES).class(size)),
+		)
+		.build()
 }
 
 #[component]
@@ -114,192 +285,226 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text(session::unavailable_message());
 	};
+
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();
+
 		return View()
 			.class("gap-4 p-6")
 			.child(Text("Sign in to see your plan."))
-			.child(Button("Sign in").on_press(move || navigation.replace(Login)));
+			.child(button("Sign in", 20, false, "", move || {
+				navigation.replace(Login);
+			}));
 	}
-	let month = remember_keyed(&route.entity_id, String::new);
-	let output = remember_keyed(&route.entity_id, String::new);
-	let busy = remember_keyed(&route.entity_id, || false);
-	let snapshot = remember_keyed(&route.entity_id, || None::<BudgetMonth>);
-	let entity_id = route.entity_id.clone();
+
+	let state = PlanState {
+		month: remember_keyed(&route.entity_id, String::new),
+		output: remember_keyed(&route.entity_id, String::new),
+		busy: remember_keyed(&route.entity_id, || false),
+		snapshot: remember_keyed(&route.entity_id, || None::<BudgetMonth>),
+	};
+	let editing = remember_keyed(&route.entity_id, || false);
+	let draft = remember_keyed(&route.entity_id, String::new);
+	let date_error = remember_keyed(&route.entity_id, || false);
+
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
-	let initial_entity = entity_id.clone();
+	let initial_route = route.clone();
 	let _started = remember_keyed(&route.entity_id, move || {
-		busy.set(true);
-		output.set("Loading month…".into());
-		tasks::spawn(async move {
-			let result = initial_session
-				.request(|client, token| async move { client.list_entity_summaries(&token).await })
-				.await;
-			if initial_navigation.current()
-				!= crate::routes::Route::Plan(Plan {
-					entity_id: initial_entity.clone(),
-				}) {
-				return;
-			}
-			busy.set(false);
-			match result {
-				Ok(summaries) => {
-					match summaries.into_iter().find(|summary| {
-						summary.entity.id.as_deref() == Some(initial_entity.as_str())
-					}) {
-						Some(summary) => {
-							load(
-								initial_session,
-								initial_navigation,
-								initial_entity,
-								summary.month,
-								month,
-								output,
-								busy,
-								snapshot,
-							)
-						}
-						None => output.set("This entity is unavailable.".into()),
-					}
-				}
-				Err(_) => {
-					output.set("Could not load the current month. Enter a month to retry.".into())
-				}
-			}
-		});
+		state.load_current(initial_session, initial_navigation, initial_route);
 		true
 	});
-	let account_entity = entity_id.clone();
-	let account_nav = navigation.clone();
-	let home = navigation.clone();
-	let assistant = navigation.clone();
-	let assistant_entity = entity_id.clone();
-	let tax_nav = navigation.clone();
-	let tax_id = route.entity_id.clone();
-	let load_nav = navigation.clone();
-	let load_session = session.clone();
-	let load_entity = entity_id.clone();
-	let previous_nav = navigation.clone();
-	let previous_session = session.clone();
-	let previous_entity = entity_id.clone();
-	let next_nav = navigation.clone();
-	let move_session = session.clone();
-	let move_nav = navigation.clone();
-	let move_entity = entity_id.clone();
-	ScrollView()
-		.class("gap-4 p-6")
-		.child(Heading(1, "Monthly plan"))
-		.child(Text("Enter a month as YYYYMM."))
-		.child(
-			TextInput()
-				.placeholder("YYYYMM")
-				.aria_label("Month")
-				.value(month.get())
-				.on_change(move |value| {
-					month.set(value.to_owned());
-					snapshot.set(None);
-				}),
-		)
-		.child(
-			Button(if busy.get() {
-				"Loading…"
-			} else {
-				"Load month"
-			})
-			.on_press(move || {
-				let Ok(key) = month.get().parse::<i32>() else {
-					output.set("Enter a month as YYYYMM.".into());
-					return;
-				};
-				load(
-					load_session.clone(),
-					load_nav.clone(),
-					load_entity.clone(),
-					key,
-					month,
-					output,
-					busy,
-					snapshot,
-				);
-			}),
-		)
-		.child(Button("Previous month").on_press(move || {
-			if let Some(key) = month
-				.get()
-				.parse::<i32>()
-				.ok()
-				.and_then(|key| adjacent(key, -1))
-			{
-				load(
-					previous_session.clone(),
-					previous_nav.clone(),
-					previous_entity.clone(),
-					key,
-					month,
-					output,
-					busy,
-					snapshot,
-				);
-			}
-		}))
-		.child(Button("Next month").on_press(move || {
-			if let Some(key) = month
-				.get()
-				.parse::<i32>()
-				.ok()
-				.and_then(|key| adjacent(key, 1))
-			{
-				load(
-					session.clone(),
-					next_nav.clone(),
-					entity_id.clone(),
-					key,
-					month,
-					output,
-					busy,
-					snapshot,
-				);
-			}
-		}))
-		.child(Text(output.get()))
-		.child(snapshot.with(|month| {
-			match month {
-				Some(month) => {
-					BalanceList(BalanceState::Ready {
-						month,
-						currency_code: &month.currency_code,
-					})
-				}
-				None if busy.get() => BalanceList(BalanceState::Loading),
-				None => View(),
-			}
-		}))
-		.child(Button("Money Guide").on_press(move || {
-			assistant.navigate(Assistant {
-				entity_id: assistant_entity.clone(),
-			})
-		}))
-		.child(Button("Accounts").on_press(move || {
-			account_nav.navigate(Accounts {
-				entity_id: account_entity.clone(),
-			})
-		}))
-		.child(move_money::panel(
-			move_session,
-			move_nav,
-			move_entity,
-			month,
+
+	let current_month = state.month.get().parse::<i32>().ok();
+	let current_date = current_month.and_then(month_date);
+	let busy = state.busy.get();
+	let load_month = {
+		let session = session.clone();
+		let navigation = navigation.clone();
+		let route = route.clone();
+		move |key| state.load(session.clone(), navigation.clone(), route.clone(), key)
+	};
+
+	let mut month_controls = View()
+		.role(Role::Group)
+		.aria_label("Choose a month")
+		.class("flex-row flex-wrap items-center gap-2");
+
+	for (direction, label, accessible_name, seed) in
+		[(-1, "‹", "Previous month", 25), (1, "›", "Next month", 26)]
+	{
+		let key = current_month.and_then(|key| adjacent(key, direction));
+		let load_month = load_month.clone();
+
+		month_controls = month_controls.child(
+			button(
+				label,
+				seed,
+				busy || key.is_none(),
+				"min-w-11 px-3 py-2",
+				move || {
+					if let Some(key) = key {
+						editing.set(false);
+						load_month(key);
+					}
+				},
+			)
+			.aria_label(accessible_name),
+		);
+	}
+
+	let is_editing = editing.get();
+	month_controls = month_controls.child(
+		button(
+			if is_editing { "Cancel" } else { "Jump" },
+			27,
 			busy,
-			snapshot,
-			output,
-		))
-		.child(Button("Taxes").on_press(move || {
-			tax_nav.navigate(crate::routes::Tax {
-				entity_id: tax_id.clone(),
+			"px-3 py-2",
+			move || {
+				if !is_editing {
+					draft.set(
+						current_date
+							.map(|date| date.format("%Y-%m").to_string())
+							.unwrap_or_default(),
+					);
+					date_error.set(false);
+				}
+
+				editing.set(!is_editing);
+			},
+		)
+		.aria_label(if is_editing {
+			"Cancel month selection"
+		} else {
+			"Jump to month"
+		})
+		.aria_expanded(is_editing),
+	);
+
+	let mut header = View()
+		.class("gap-2")
+		.child(
+			Heading(
+				1,
+				current_date
+					.map(|date| date.format("%B %Y").to_string())
+					.unwrap_or_else(|| "Monthly plan".into()),
+			)
+			.class(DISPLAY)
+			.class("text-3xl"),
+		)
+		.child(month_controls);
+
+	if is_editing {
+		let submit_month = load_month.clone();
+		let invalid = date_error.get();
+		let input = TextInput()
+			.class(HAND)
+			.class("h-11 w-full border-0 bg-[#00000000] px-2 py-0 text-base leading-6 tabular-nums")
+			.aria_label("Month (year and month)")
+			.aria_invalid(if invalid {
+				Invalid::True
+			} else {
+				Invalid::False
 			})
-		}))
-		.child(Button("Entities").on_press(move || home.navigate(Home)))
+			.placeholder("YYYY-MM")
+			.value(draft.get())
+			.enabled(!busy)
+			.on_change(move |value| {
+				draft.set(value.to_owned());
+				date_error.set(false);
+			});
+
+		header = header.child(
+			View()
+				.class("flex-row flex-wrap items-center gap-2")
+				.child(
+					WiredBox::builder()
+						.theme(OPENBUDGET)
+						.seed(28)
+						.class("w-[152px] px-3 py-1")
+						.children(Fragment::new().with(input))
+						.build(),
+				)
+				.child(
+					button("Load", 29, busy, "px-3 py-2", move || {
+						let Some(key) = parse_month(&draft.get()) else {
+							date_error.set(true);
+							return;
+						};
+
+						editing.set(false);
+						submit_month(key);
+					})
+					.aria_label("Load month"),
+				),
+		);
+
+		if invalid {
+			header = header
+				.child(Text("Enter a year and month, for example 2026-11.").role(Role::Alert));
+		}
+	}
+
+	let mut content = View().class("w-full max-w-[640px] gap-4").child(header);
+	let links = budget_navigation(navigation, &route.entity_id);
+
+	let balances = state.snapshot.with(|snapshot| {
+		snapshot.as_ref().map(|month| {
+			(
+				ready_to_assign(month),
+				BalanceList(BalanceState::Ready {
+					month,
+					currency_code: &month.currency_code,
+				}),
+			)
+		})
+	});
+
+	if let Some((total, balances)) = balances {
+		content = content
+			.child(total)
+			.child(links)
+			.child(balances)
+			.child(move_money::panel(
+				session.clone(),
+				navigation.clone(),
+				route.entity_id.clone(),
+				state.month,
+				state.busy,
+				state.snapshot,
+				state.output,
+			));
+	} else {
+		let status = state.output.get();
+
+		if busy || status.is_empty() {
+			content = content.child(Text("Loading month…").role(Role::Status));
+		} else {
+			let navigation = navigation.clone();
+			let route = route.clone();
+			content = content.child(Text(status).role(Role::Alert)).child(button(
+				"Retry",
+				30,
+				false,
+				"",
+				move || {
+					if let Some(key) = current_month {
+						load_month(key);
+					} else {
+						state.load_current(session.clone(), navigation.clone(), route.clone());
+					}
+				},
+			));
+		}
+
+		content = content.child(links);
+	}
+
+	ScrollView()
+		.class(HAND)
+		.class("w-full min-h-0 flex-1 items-center px-4 pt-3 pb-6")
+		.child(content)
 }
 
 #[cfg(test)]
@@ -319,13 +524,26 @@ mod tests {
 
 	use super::*;
 
+	async fn wait_for(tester: &mut WidgetTester, text: &str) {
+		for _ in 0..500 {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+
+			if tester.query_by_text(text).unwrap().is_some() {
+				return;
+			}
+		}
+
+		tester.get_by_text(text).unwrap();
+	}
+
 	#[tokio::test(flavor = "current_thread")]
-	async fn current_and_adjacent_months_populate_balances() {
+	async fn month_controls_load_exact_balances_and_retry_failures() {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}/", listener.local_addr().unwrap());
 		let server = std::thread::spawn(move || {
 			let mut requests = Vec::new();
-			for index in 0..3 {
+			for index in 0..5 {
 				let (mut stream, _) = listener.accept().unwrap();
 				stream
 					.set_read_timeout(Some(Duration::from_secs(5)))
@@ -361,13 +579,37 @@ mod tests {
 					)
 					.unwrap(),
 				);
-				let response = if index == 0 {
-					serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}])
+				let (status, response) = if index == 0 {
+					(
+						"200 OK",
+						serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
+					)
+				} else if index == 3 {
+					(
+						"500 Internal Server Error",
+						serde_json::json!({"error": "unavailable"}),
+					)
 				} else {
-					let (month, name, available) = if index == 1 { (202612, "Current food", 1234) } else { (202611, "Previous food", 5678) };
-					serde_json::json!({"entityId":"id","month":month,"currencyCode":"GBP","categories":[],"summary":{"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},"envelopes":[{"envelope":{"id":"food","entityId":"id","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":available,"goalUnderfundedMinor":0}]})
-				}.to_string();
-				write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+					let (month, name, available) = match index {
+						1 => (202612, "Current food", 1234),
+						2 => (202611, "Previous food", 5678),
+						_ => (202701, "January food", 7521),
+					};
+					(
+						"200 OK",
+						serde_json::json!({
+							"entityId": "id", "month": month, "currencyCode": "GBP",
+							"categories": [{"id":"c","entityId":"id","name":"Daily spending","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+							"summary": {"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":-9_000_123_456_789_012_345_i64,"availableMinor":0},
+							"envelopes": [{
+								"envelope": {"id":"food","entityId":"id","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+								"carryoverMinor":0,"allocatedMinor":14,"activityMinor":-25,"availableMinor":available,"goalUnderfundedMinor":0
+							}]
+						}),
+					)
+				};
+				let response = response.to_string();
+				write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
 			}
 			requests
 		});
@@ -387,44 +629,119 @@ mod tests {
 					entity_id: "id".into(),
 				};
 				let navigation = Navigation::new(crate::routes::Route::Plan(route.clone()));
+				let screen_navigation = navigation.clone();
 				let mut tester = WidgetTester::new(
 					move || {
 						owner.with(|| {
 							state.provide();
 							session::install(Ok(session.clone()));
-							state.build(|| Page(&route, &navigation))
+							state.build(|| Page(&route, &screen_navigation))
 						})
 					},
 					390.0,
 					844.0,
 				)
 				.unwrap();
-				for _ in 0..200 {
-					tokio::time::sleep(Duration::from_millis(10)).await;
-					tester.pump();
-					if tester.query_by_text("£12.34").unwrap().is_some() {
-						break;
-					}
+				tester
+					.find(&Finder::aria_role(Role::Status, "Loading month…"))
+					.unwrap();
+				wait_for(&mut tester, "£12.34").await;
+				tester
+					.find(&Finder::aria_role(Role::Heading, "December 2026"))
+					.unwrap();
+				for label in ["Entities", "Accounts", "Books", "Taxes", "Money Guide"] {
+					tester
+						.find(&Finder::aria_role(Role::Button, label))
+						.unwrap();
 				}
-				assert_eq!(tester.query_all_by_text("Current food").len(), 3);
-				tester.get_by_text("£12.34").unwrap();
-				assert!(tester.query_all_by_text("Previous food").is_empty());
-				tester.tap(&Finder::text("Previous month")).unwrap();
-				for _ in 0..200 {
-					tokio::time::sleep(Duration::from_millis(10)).await;
-					tester.pump();
-					if tester.query_by_text("£56.78").unwrap().is_some() {
-						break;
-					}
+				assert_eq!(tester.query_all_by_text("Daily spending").len(), 1);
+				assert_eq!(tester.query_all_by_text("£0.14").len(), 1);
+				assert_eq!(tester.query_all_by_text("-£0.25").len(), 1);
+
+				tester.resize(320.0, 800.0).unwrap();
+				let total = tester
+					.get_by_text("-£90,001,234,567,890,123.45")
+					.unwrap()
+					.frame;
+				assert!(total.x >= 0.0 && total.x + total.width <= 320.0);
+				for label in ["Previous month", "Next month", "Jump to month"] {
+					let target = tester
+						.find(&Finder::aria_role(Role::Button, label))
+						.unwrap()
+						.frame;
+					assert!(
+						target.width >= 44.0 && target.height >= 44.0,
+						"{label}: {target:?}"
+					);
 				}
-				assert_eq!(tester.query_all_by_text("Previous food").len(), 3);
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Previous month"))
+					.unwrap();
+				wait_for(&mut tester, "£56.78").await;
+				tester.get_by_text("November 2026").unwrap();
+				assert!(tester.query_all_by_text("£12.34").is_empty());
+
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Jump to month"))
+					.unwrap();
+				let field = Finder::label("Month (year and month)");
+				let input = tester.find(&field).unwrap().frame;
+				assert!(input.height >= 44.0);
+				tester.enter_text(&field, "2026-13").unwrap();
+				let go = Finder::aria_role(Role::Button, "Load month");
+				tester.tap(&go).unwrap();
+				tester
+					.find(&Finder::aria_role(
+						Role::Alert,
+						"Enter a year and month, for example 2026-11.",
+					))
+					.unwrap();
 				tester.get_by_text("£56.78").unwrap();
-				assert!(tester.query_all_by_text("Current food").is_empty());
-				assert!(tester.query_by_text("£12.34").unwrap().is_none());
+
+				tester.enter_text(&field, "2027-01").unwrap();
+				tester.tap(&go).unwrap();
+				wait_for(&mut tester, "Could not load this month.").await;
+				tester.get_by_text("January 2027").unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Retry"))
+					.unwrap();
+				wait_for(&mut tester, "£75.21").await;
+
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Books"))
+					.unwrap();
+				assert_eq!(
+					navigation.current(),
+					crate::routes::Route::Books(Books {
+						entity_id: "id".into()
+					})
+				);
+				assert!(navigation.back());
+				assert_eq!(
+					navigation.current(),
+					crate::routes::Route::Plan(Plan {
+						entity_id: "id".into()
+					})
+				);
 			})
 			.await;
 		let requests = server.join().unwrap();
 		assert_eq!(requests[1]["month"], 202612);
 		assert_eq!(requests[2]["month"], 202611);
+		assert_eq!(requests[3]["month"], 202701);
+		assert_eq!(requests[4]["month"], 202701);
+	}
+
+	#[test]
+	fn month_selection_accepts_compact_input_and_crosses_year_boundaries() {
+		assert_eq!(parse_month(" 202612 "), Some(202612));
+		assert_eq!(parse_month("2026-12"), Some(202612));
+		assert_eq!(parse_month("2026-1"), None);
+		assert_eq!(parse_month("2026-00"), None);
+		assert_eq!(parse_month("0999-12"), None);
+		assert_eq!(adjacent(202612, 1), Some(202701));
+		assert_eq!(adjacent(202701, -1), Some(202612));
+		assert_eq!(adjacent(100001, -1), None);
+		assert_eq!(adjacent(999912, 1), None);
 	}
 }
