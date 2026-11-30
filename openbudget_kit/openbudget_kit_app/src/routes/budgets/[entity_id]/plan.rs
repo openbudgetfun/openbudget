@@ -4,6 +4,7 @@ use leptoskit_router::Route;
 
 use crate::components::balances::BalanceList;
 use crate::components::balances::BalanceState;
+use crate::routes::Accounts;
 use crate::routes::Assistant;
 use crate::routes::Home;
 use crate::routes::Login;
@@ -166,6 +167,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		});
 		true
 	});
+	let account_entity = entity_id.clone();
+	let account_nav = navigation.clone();
 	let home = navigation.clone();
 	let assistant = navigation.clone();
 	let assistant_entity = entity_id.clone();
@@ -267,6 +270,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.child(Button("Money Guide").on_press(move || {
 			assistant.navigate(Assistant {
 				entity_id: assistant_entity.clone(),
+			})
+		}))
+		.child(Button("Accounts").on_press(move || {
+			account_nav.navigate(Accounts {
+				entity_id: account_entity.clone(),
 			})
 		}))
 		.child(Button("Entities").on_press(move || home.navigate(Home)))

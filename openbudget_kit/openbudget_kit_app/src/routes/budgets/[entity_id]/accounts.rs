@@ -1,0 +1,800 @@
+//! On-budget accounts and their transaction register.
+use leptoskit::prelude::*;
+use leptoskit_l10n::Translations;
+use leptoskit_router::Route;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionLineInput;
+use openbudget_serverpod_client::TransactionView;
+
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session;
+use crate::services::tasks;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct Accounts {
+	pub entity_id: String,
+}
+
+fn load_accounts(
+	session: session::Session,
+	navigation: Navigation,
+	entity: String,
+	accounts: RwSignal<Vec<Account>>,
+	status: RwSignal<String>,
+	busy: RwSignal<bool>,
+) {
+	if busy.get() {
+		return;
+	}
+	busy.set(true);
+	tasks::spawn(async move {
+		let expected_entity = entity.clone();
+		let result = session
+			.request(move |client, token| {
+				let entity = entity.clone();
+				async move { client.list_accounts(&token, &entity).await }
+			})
+			.await;
+		if navigation.current()
+			!= crate::routes::Route::Accounts(Accounts {
+				entity_id: expected_entity,
+			}) {
+			return;
+		}
+		busy.set(false);
+		match result {
+			Ok(items) => {
+				accounts.set(
+					items
+						.into_iter()
+						.filter(|a| {
+							a.on_budget
+								&& a.balance_source == "transactions"
+								&& a.closed_at.is_none()
+								&& a.id.is_some()
+						})
+						.collect(),
+				);
+				status.set(String::new());
+			}
+			Err(_) => status.set("Could not load accounts. Please try again.".into()),
+		}
+	});
+}
+
+fn load_register(
+	session: session::Session,
+	navigation: Navigation,
+	entity: String,
+	account: Account,
+	rows: RwSignal<Vec<TransactionView>>,
+	cursor: RwSignal<Option<String>>,
+	status: RwSignal<String>,
+	busy: RwSignal<bool>,
+	append: bool,
+	selected: RwSignal<Option<Account>>,
+) {
+	if busy.get() {
+		return;
+	}
+	let Some(account_id) = account.id else {
+		return;
+	};
+	let next = if append { cursor.get() } else { None };
+	if append && next.is_none() {
+		return;
+	}
+	busy.set(true);
+	tasks::spawn(async move {
+		let expected = account_id.clone();
+		let expected_entity = entity.clone();
+		let result = session
+			.request(move |client, token| {
+				let (entity, account_id, next) = (entity.clone(), account_id.clone(), next.clone());
+				async move {
+					client
+						.transaction_page(&token, &entity, &account_id, next.as_deref())
+						.await
+				}
+			})
+			.await;
+		if navigation.current()
+			!= crate::routes::Route::Accounts(Accounts {
+				entity_id: expected_entity,
+			}) {
+			return;
+		}
+		if selected.get().and_then(|a| a.id).as_deref() != Some(&expected) {
+			return;
+		}
+		busy.set(false);
+		match result {
+			Ok(page) => {
+				let mut all = if append { rows.get() } else { Vec::new() };
+				all.extend(page.items);
+				rows.set(all);
+				cursor.set(page.next_cursor);
+				status.set(String::new());
+			}
+			Err(_) => status.set("Could not load transactions. Please try again.".into()),
+		}
+	});
+}
+
+#[component]
+pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
+	let messages =
+		openbudget_messages::AppTranslations::messages(&leptoskit_l10n::__private::locale("en"));
+	let Some(session) = session::current() else {
+		return Text("The server URL is invalid.");
+	};
+	if !session.is_signed_in() {
+		let nav = navigation.clone();
+		return View()
+			.child(Text("Sign in to see your accounts."))
+			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+	}
+	let key = &route.entity_id;
+	let accounts = remember_keyed(key, Vec::<Account>::new);
+	let selected = remember_keyed(key, || None::<Account>);
+	let rows = remember_keyed(key, Vec::<TransactionView>::new);
+	let cursor = remember_keyed(key, || None::<String>);
+	let status = remember_keyed(key, String::new);
+	let account_status = remember_keyed(key, String::new);
+	let loading = remember_keyed(key, || false);
+	let account_loading = remember_keyed(key, || false);
+	let working = remember_keyed(key, || false);
+	let name = remember_keyed(key, String::new);
+	let currency = remember_keyed(key, String::new);
+	let kind = remember_keyed(key, || "checking".to_owned());
+	let description = remember_keyed(key, String::new);
+	let amount = remember_keyed(key, String::new);
+	let date = remember_keyed(key, String::new);
+	let envelope = remember_keyed(key, String::new);
+	let fx_rate = remember_keyed(key, String::new);
+	let envelopes = remember_keyed(key, Vec::<(String, String)>::new);
+	let expense = remember_keyed(key, || true);
+	let confirmation = remember_keyed(key, String::new);
+	let entity = route.entity_id.clone();
+	let start_session = session.clone();
+	let start_nav = navigation.clone();
+	let start_entity = entity.clone();
+	let _started = remember_keyed(key, move || {
+		load_accounts(
+			start_session,
+			start_nav,
+			start_entity,
+			accounts,
+			account_status,
+			account_loading,
+		);
+		true
+	});
+	let mut list = View().class("gap-3");
+	for account in accounts.get() {
+		let label = format!(
+			"{} — {}",
+			account.name,
+			openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code)
+		);
+		let session = session.clone();
+		let nav = navigation.clone();
+		let entity = entity.clone();
+		list = list.child(Button(label).on_press(move || {
+			if working.get() || loading.get() {
+				return;
+			}
+			selected.set(Some(account.clone()));
+			rows.set(Vec::new());
+			cursor.set(None);
+			status.set(String::new());
+			confirmation.set(String::new());
+			load_register(
+				session.clone(),
+				nav.clone(),
+				entity.clone(),
+				account.clone(),
+				rows,
+				cursor,
+				status,
+				loading,
+				false,
+				selected,
+			);
+		}));
+	}
+	let mut register = View().class("gap-3");
+	if let Some(account) = selected.get() {
+		register = register.child(Heading(2, account.name.clone()));
+		if rows.get().is_empty() && !loading.get() && status.get().is_empty() {
+			register = register.child(Text(messages.transaction_empty()));
+		}
+		for row in rows.get() {
+			let title = if row.transaction.description.is_empty() {
+				row.payee_name.unwrap_or_default()
+			} else {
+				row.transaction.description
+			};
+			register = register.child(Text(format!(
+				"{} · {} · {}",
+				row.transaction
+					.date
+					.get(..10)
+					.unwrap_or(&row.transaction.date),
+				title,
+				openbudget_money::format_minor_for_code(
+					row.transaction.amount_minor,
+					&row.account_currency_code
+				)
+			)));
+		}
+		if cursor.get().is_some() {
+			let session = session.clone();
+			let nav = navigation.clone();
+			let entity = entity.clone();
+			let account = account.clone();
+			register = register.child(Button("Load more").on_press(move || {
+				load_register(
+					session.clone(),
+					nav.clone(),
+					entity.clone(),
+					account.clone(),
+					rows,
+					cursor,
+					status,
+					loading,
+					true,
+					selected,
+				)
+			}));
+		}
+		let retry_session = session.clone();
+		let retry_nav = navigation.clone();
+		let retry_entity = entity.clone();
+		let retry_account = account.clone();
+		register = register.child(Button("Reload transactions").on_press(move || {
+			load_register(
+				retry_session.clone(),
+				retry_nav.clone(),
+				retry_entity.clone(),
+				retry_account.clone(),
+				rows,
+				cursor,
+				status,
+				loading,
+				false,
+				selected,
+			)
+		}));
+		let category_session = session.clone();
+		let category_nav = navigation.clone();
+		let category_entity = entity.clone();
+		let mut categories = View().class("gap-3");
+		for (id, label) in envelopes.get() {
+			categories = categories.child(Button(label).on_press(move || {
+				envelope.set(id.clone());
+				confirmation.set(String::new());
+			}));
+		}
+		let session = session.clone();
+		let submit_nav = navigation.clone();
+		let entity = entity.clone();
+		register = register
+			.child(
+				Button(if expense.get() {
+					messages.transaction_filter_expense()
+				} else {
+					messages.transaction_filter_income()
+				})
+				.on_press(move || {
+					expense.set(!expense.get());
+					confirmation.set(String::new());
+				}),
+			)
+			.child(
+				TextInput()
+					.placeholder(messages.transaction_description_label())
+					.aria_label(messages.transaction_description_label())
+					.value(description.get())
+					.on_change(move |v| {
+						description.set(v.to_owned());
+						confirmation.set(String::new());
+					}),
+			)
+			.child(
+				TextInput()
+					.placeholder(messages.transaction_amount_label())
+					.aria_label(messages.transaction_amount_label())
+					.value(amount.get())
+					.on_change(move |v| {
+						amount.set(v.to_owned());
+						confirmation.set(String::new());
+					}),
+			)
+			.child(
+				TextInput()
+					.placeholder("Exchange rate (optional)")
+					.aria_label("Exchange rate")
+					.value(fx_rate.get())
+					.on_change(move |v| {
+						fx_rate.set(v.to_owned());
+						confirmation.set(String::new());
+					}),
+			)
+			.child(
+				TextInput()
+					.placeholder("YYYY-MM-DD")
+					.aria_label(messages.transaction_date_label())
+					.value(date.get())
+					.on_change(move |v| {
+						date.set(v.to_owned());
+						envelopes.set(Vec::new());
+						envelope.set(String::new());
+						confirmation.set(String::new());
+					}),
+			)
+			.child(Button("Load envelopes for date").on_press(move || {
+				if working.get() {
+					return;
+				}
+				let Ok(day) = chrono::NaiveDate::parse_from_str(&date.get(), "%Y-%m-%d") else {
+					status.set("Enter a valid date first.".into());
+					return;
+				};
+				use chrono::Datelike;
+				let month = day.year() * 100 + day.month() as i32;
+				let session = category_session.clone();
+				let nav = category_nav.clone();
+				let entity = category_entity.clone();
+				let expected_entity = entity.clone();
+				let expected_date = date.get();
+				working.set(true);
+				tasks::spawn(async move {
+					let result = session
+						.request(move |client, token| {
+							let entity = entity.clone();
+							async move { client.budget_month(&token, &entity, month).await }
+						})
+						.await;
+					if nav.current()
+						!= crate::routes::Route::Accounts(Accounts {
+							entity_id: expected_entity.clone(),
+						}) {
+						return;
+					}
+					working.set(false);
+					if date.get() != expected_date {
+						return;
+					}
+					match result {
+						Ok(plan) if plan.month == month && plan.entity_id == expected_entity => {
+							envelopes.set(
+								plan.envelopes
+									.into_iter()
+									.filter_map(|e| e.envelope.id.map(|id| (id, e.envelope.name)))
+									.collect(),
+							);
+							envelope.set(String::new());
+							status.set(String::new());
+						}
+						_ => status.set("Could not load envelopes. Please try again.".into()),
+					}
+				});
+			}))
+			.child(Button("Uncategorized").on_press(move || {
+				envelope.set(String::new());
+				confirmation.set(String::new());
+			}))
+			.child(Text(
+				envelopes
+					.get()
+					.iter()
+					.find(|(id, _)| *id == envelope.get())
+					.map(|(_, name)| format!("Envelope: {name}"))
+					.unwrap_or_else(|| "Uncategorized".into()),
+			))
+			.child(categories)
+			.child(
+				Button(if working.get() {
+					messages.transaction_submitting()
+				} else {
+					messages.transaction_save()
+				})
+				.on_press(move || {
+					if working.get() {
+						return;
+					}
+					let Some(account_id) = account.id.clone() else {
+						return;
+					};
+					let Some(value) = openbudget_money::parse_minor_units(
+						&amount.get(),
+						openbudget_money::currency_decimals_for_code(&account.currency_code),
+					)
+					.filter(|v| *v > 0) else {
+						status.set("Enter a valid amount.".into());
+						return;
+					};
+					let value = if expense.get() { -value } else { value };
+					let text = description.get().trim().to_owned();
+					let date_text = date.get();
+					let Ok(day) = chrono::NaiveDate::parse_from_str(&date_text, "%Y-%m-%d") else {
+						status.set("Enter a description and valid date (YYYY-MM-DD).".into());
+						return;
+					};
+					if text.is_empty() {
+						status.set("Enter a description and valid date (YYYY-MM-DD).".into());
+						return;
+					}
+					let date_wire = format!("{}T00:00:00.000Z", day.format("%Y-%m-%d"));
+					let draft_amount = amount.get();
+					let draft_envelope = envelope.get();
+					let draft_fx = fx_rate.get();
+					let fingerprint = format!(
+						"{account_id}|{date_wire}|{value}|{text}|{}|{}",
+						envelope.get(),
+						fx_rate.get()
+					);
+					let confirmed = confirmation.get() == fingerprint;
+					let lines = if expense.get() && !envelope.get().trim().is_empty() {
+						vec![TransactionLineInput::new(
+							value,
+							Some(envelope.get().trim().to_owned()),
+						)]
+					} else {
+						Vec::new()
+					};
+					let mut input = TransactionInput::new(
+						account_id.clone(),
+						date_wire.clone(),
+						value,
+						text,
+						lines,
+					);
+					if !fx_rate.get().trim().is_empty() {
+						input.fx_rate = Some(fx_rate.get().trim().to_owned());
+					}
+					let session = session.clone();
+					let nav = submit_nav.clone();
+					let entity = entity.clone();
+					let account = account.clone();
+					working.set(true);
+					status.set(String::new());
+					tasks::spawn(async move {
+						if !confirmed && value < 0 {
+							let duplicates = session
+								.request(move |client, token| {
+									let (account_id, date_wire) =
+										(account_id.clone(), date_wire.clone());
+									async move {
+										client
+											.find_duplicates(&token, &account_id, &date_wire, value)
+											.await
+									}
+								})
+								.await;
+							if nav.current()
+								!= crate::routes::Route::Accounts(Accounts {
+									entity_id: entity.clone(),
+								}) {
+								return;
+							}
+							if description.get().trim() != input.description
+								|| date.get() != date_text
+								|| amount.get() != draft_amount
+								|| envelope.get() != draft_envelope
+								|| fx_rate.get() != draft_fx
+								|| !expense.get()
+							{
+								working.set(false);
+								status.set("The entry changed. Review it and save again.".into());
+								return;
+							}
+							match duplicates {
+								Ok(items) if !items.is_empty() => {
+									confirmation.set(fingerprint);
+									status.set(format!(
+										"Possible duplicate: {} similar transaction(s). Press Save again to continue.",
+										items.len()
+									));
+									working.set(false);
+									return;
+								}
+								Err(_) => {
+									status.set(
+										"Could not check for duplicates. Please try again.".into(),
+									);
+									working.set(false);
+									return;
+								}
+								_ => {}
+							}
+						}
+						let result = session
+							.request(move |client, token| {
+								let input = input.clone();
+								async move { client.create_transaction(&token, &input).await }
+							})
+							.await;
+						if nav.current()
+							!= crate::routes::Route::Accounts(Accounts {
+								entity_id: entity.clone(),
+							}) {
+							return;
+						}
+						working.set(false);
+						match result {
+							Ok(_) => {
+								amount.set(String::new());
+								description.set(String::new());
+								confirmation.set(String::new());
+								accounts.set(Vec::new());
+								load_accounts(
+									session.clone(),
+									nav.clone(),
+									entity.clone(),
+									accounts,
+									account_status,
+									account_loading,
+								);
+								load_register(
+									session, nav, entity, account, rows, cursor, status, loading,
+									false, selected,
+								);
+							}
+							Err(_) => {
+								status.set("Could not save transaction. Please try again.".into())
+							}
+						}
+					});
+				}),
+			);
+	}
+	let create_session = session.clone();
+	let create_nav = navigation.clone();
+	let retry_nav = navigation.clone();
+	let create_entity = entity.clone();
+	let retry_session = session;
+	let retry_entity = entity;
+	ScrollView().class("flex-1").child(
+		View()
+			.class("gap-4 p-6")
+			.child(Heading(1, messages.account_list_title()))
+			.child(Text(account_status.get()))
+			.child(Text(status.get()))
+			.child(
+				if accounts.get().is_empty()
+					&& !account_loading.get()
+					&& account_status.get().is_empty()
+				{
+					Text(messages.account_empty_title())
+				} else {
+					View()
+				},
+			)
+			.child(list)
+			.child(Button("Refresh accounts").on_press(move || {
+				load_accounts(
+					retry_session.clone(),
+					retry_nav.clone(),
+					retry_entity.clone(),
+					accounts,
+					account_status,
+					account_loading,
+				)
+			}))
+			.child(Heading(2, messages.account_add_title()))
+			.child(
+				TextInput()
+					.placeholder(messages.account_name_label())
+					.aria_label(messages.account_name_label())
+					.value(name.get())
+					.on_change(move |v| name.set(v.to_owned())),
+			)
+			.child(
+				TextInput()
+					.placeholder("Currency code")
+					.aria_label("Currency code")
+					.value(currency.get())
+					.on_change(move |v| currency.set(v.to_owned())),
+			)
+			.child(
+				Button(format!("Account type: {}", kind.get())).on_press(move || {
+					kind.set(
+						match kind.get().as_str() {
+							"checking" => "savings",
+							"savings" => "cash",
+							"cash" => "creditCard",
+							_ => "checking",
+						}
+						.into(),
+					)
+				}),
+			)
+			.child(
+				Button(if working.get() {
+					"Creating…"
+				} else {
+					messages.account_add_button()
+				})
+				.on_press(move || {
+					if working.get() {
+						return;
+					}
+					let name_value = name.get().trim().to_owned();
+					let code = openbudget_money::normalize_currency_code(&currency.get());
+					let kind = kind.get();
+					if name_value.is_empty() || openbudget_money::currency_for_code(&code).is_none()
+					{
+						status.set("Enter an account name and supported currency code.".into());
+						return;
+					}
+					let session = create_session.clone();
+					let nav = create_nav.clone();
+					let entity = create_entity.clone();
+					let expected_entity = entity.clone();
+					working.set(true);
+					tasks::spawn(async move {
+						let result = session
+							.request(move |client, token| {
+								let (entity, name_value, code, kind) = (
+									entity.clone(),
+									name_value.clone(),
+									code.clone(),
+									kind.clone(),
+								);
+								async move {
+									client
+										.create_on_budget_account(
+											&token,
+											&entity,
+											&name_value,
+											&kind,
+											&code,
+										)
+										.await
+								}
+							})
+							.await;
+						if nav.current()
+							!= crate::routes::Route::Accounts(Accounts {
+								entity_id: expected_entity,
+							}) {
+							return;
+						}
+						working.set(false);
+						match result {
+							Ok(account) => {
+								accounts.update(|a| a.push(account));
+								name.set(String::new());
+								status.set(String::new());
+							}
+							Err(_) => {
+								status.set("Could not create account. Please try again.".into())
+							}
+						}
+					});
+				}),
+			)
+			.child(register),
+	)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+	use std::sync::atomic::AtomicUsize;
+	use std::sync::atomic::Ordering;
+
+	use leptoskit::native::Role;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries;
+	use leptoskit_testing::WidgetTester;
+	use openbudget_serverpod_client::AuthSuccess;
+	use openbudget_serverpod_client::Client;
+	use openbudget_serverpod_client::Environment;
+	use reactive_graph::owner::Owner;
+	use tokio::io::AsyncReadExt;
+	use tokio::io::AsyncWriteExt;
+	use tokio::net::TcpListener;
+
+	use super::*;
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn register_loads_and_prevents_double_submission() {
+		tokio::task::LocalSet::new().run_until(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            let writes = Arc::new(AtomicUsize::new(0));
+            let observed = writes.clone();
+            let pages = Arc::new(AtomicUsize::new(0));
+            let server = tokio::spawn(async move {
+                loop {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let observed = observed.clone();
+                    let pages = pages.clone();
+                    tokio::spawn(async move {
+                        let mut data = Vec::new();
+                        let header_end = loop {
+                            let mut buf = [0; 4096];
+                            let n = socket.read(&mut buf).await.unwrap();
+                            if n == 0 { return; }
+                            data.extend_from_slice(&buf[..n]);
+                            if let Some(i) = data.windows(4).position(|s| s == b"\r\n\r\n") { break i + 4; }
+                        };
+                        let header = String::from_utf8_lossy(&data[..header_end]).into_owned();
+                        let length: usize = header.lines().find_map(|line| { let (key, value) = line.split_once(':')?; key.eq_ignore_ascii_case("content-length").then(|| value.trim().parse().unwrap()) }).unwrap();
+                        while data.len() < header_end + length { let mut buf = [0; 4096]; let n = socket.read(&mut buf).await.unwrap(); if n == 0 { return; } data.extend_from_slice(&buf[..n]); }
+                        let path = header.lines().next().unwrap();
+                        let account = serde_json::json!({"id":"a", "entityId":"e", "name":"Bank", "kind":"checking", "currencyCode":"JPY", "balanceSource":"transactions", "balanceMinor":500, "onBudget":true});
+                        let row = serde_json::json!({"transaction":{"id":"t", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch"}, "accountCurrencyCode":"JPY", "accountName":"Bank"});
+                        let response = if path.starts_with("POST /account/list ") { serde_json::json!([account]) } else if path.starts_with("POST /account/create ") {
+                            let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
+                            assert_eq!(body["onBudget"], true);
+                            assert_eq!(body["currencyCode"], "GBP");
+                            serde_json::json!({"id":"b", "entityId":"e", "name":"New", "kind":"checking", "currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":0, "onBudget":true})
+                        } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":[]}) } else { serde_json::json!({"items":[row]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
+                            let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
+                            assert_eq!(body["input"]["amountMinor"], -123);
+                            observed.fetch_add(1, Ordering::SeqCst);
+                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                            row
+                        } else { panic!("unexpected path: {path}") };
+                        let body = response.to_string();
+                        let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                        socket.write_all(reply.as_bytes()).await.unwrap();
+                    });
+                }
+            });
+            let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+            let credentials: AuthSuccess = serde_json::from_value(serde_json::json!({"authStrategy":"jwt", "token":"test", "authUserId":"user", "scopeNames":[]})).unwrap();
+            session.sign_in(credentials);
+            let owner = Owner::new();
+            let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
+            let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
+            let mut tester = WidgetTester::new(move || owner.with(|| { session::install(session.clone()); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Bank — ¥500").unwrap().is_some() { break; } }
+            tester.enter_text(&Finder::label("Account Name"), "New").unwrap();
+            tester.enter_text(&Finder::label("Currency code"), "GBP").unwrap();
+            tester.tap(&Finder::aria_role(Role::Button, "Add Account")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("New — £0.00").unwrap().is_some() { break; } }
+            tester.get_by_text("New — £0.00").unwrap();
+            tester.tap(&Finder::text("Bank — ¥500")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("No transactions yet").unwrap().is_some() { break; } }
+            tester.get_by_text("No transactions yet").unwrap();
+            tester.tap(&Finder::text("Reload transactions")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("2026-01-01 · Lunch · -¥123").unwrap().is_some() { break; } }
+            tester.get_by_text("2026-01-01 · Lunch · -¥123").unwrap();
+            tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
+            tester.enter_text(&Finder::label("Amount"), "123").unwrap();
+            tester.enter_text(&Finder::label("Date"), "2026-01-01").unwrap();
+            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.tap(&Finder::text("Saving...")).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            tester.pump();
+            assert_eq!(writes.load(Ordering::SeqCst), 1);
+            server.abort();
+        }).await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn failed_account_fetch_is_not_shown_as_empty_success() {
+		tokio::task::LocalSet::new().run_until(async {
+			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let url = format!("http://{}/", listener.local_addr().unwrap());
+			drop(listener);
+			let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+			let credentials: AuthSuccess = serde_json::from_value(serde_json::json!({"authStrategy":"jwt", "token":"test", "authUserId":"user", "scopeNames":[]})).unwrap();
+			session.sign_in(credentials);
+			let owner = Owner::new();
+			let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
+			let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
+			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(session.clone()); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
+			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts. Please try again.").unwrap().is_some() { break; } }
+			tester.get_by_text("Could not load accounts. Please try again.").unwrap();
+			assert!(tester.query_by_text("No transactions yet").unwrap().is_none());
+		}).await;
+	}
+}
