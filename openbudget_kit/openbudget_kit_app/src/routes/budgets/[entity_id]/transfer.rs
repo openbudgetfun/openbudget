@@ -63,7 +63,7 @@ impl Default for Draft {
 			to: None,
 			sent: String::new(),
 			received: String::new(),
-			date: chrono::Utc::now().format("%Y-%m-%d").to_string(),
+			date: crate::services::initial_date(),
 			memo: String::new(),
 			envelope: None,
 			envelopes: None,

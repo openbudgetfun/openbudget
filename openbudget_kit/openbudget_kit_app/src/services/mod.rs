@@ -3,6 +3,19 @@
 pub mod session;
 pub mod tasks;
 
+// The native guest has no wall-clock API. Ask for a date there instead of
+// invoking the browser clock from a native Wasm host.
+pub(crate) fn initial_date() -> String {
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	{
+		String::new()
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	{
+		chrono::Utc::now().format("%Y-%m-%d").to_string()
+	}
+}
+
 /// Creates a client for the current platform and configured API origin.
 pub fn client() -> Result<openbudget_serverpod_client::Client, openbudget_serverpod_client::Error> {
 	let url = configured_serverpod_api_url();
