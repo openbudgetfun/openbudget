@@ -7,6 +7,10 @@ use serde_json::Value;
 
 use crate::components::assistant_view;
 use crate::components::assistant_view::ViewContext;
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::sketch_card;
+use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
@@ -217,7 +221,7 @@ fn message_view(
 		)
 	});
 	let mut card = View()
-		.class("gap-2 rounded-xl bg-white p-4")
+		.class("gap-2")
 		.child(Text(if assistant { "Money Guide" } else { "You" }).class("font-semibold"))
 		.child(Text(message.content));
 	if assistant {
@@ -273,7 +277,7 @@ fn message_view(
 			card = card.child(Text(disclosure));
 		}
 	}
-	card
+	sketch_card(card)
 }
 #[component]
 pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
@@ -285,7 +289,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		return View()
 			.class("gap-4 p-6")
 			.child(Text("Sign in to open Money Guide."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let entity = route.entity_id.clone();
 	let session_generation = session.generation();
@@ -305,17 +309,19 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			let session = session.clone();
 			let nav = navigation.clone();
 			let entity = entity.clone();
-			history = history.child(Button(conversation.title).enabled(!snapshot.busy).on_press(
-				move || {
-					open(
-						session.clone(),
-						nav.clone(),
-						entity.clone(),
-						id.clone(),
-						state,
-					)
-				},
-			));
+			history = history.child(
+				SketchButton(conversation.title)
+					.enabled(!snapshot.busy)
+					.on_press(move || {
+						open(
+							session.clone(),
+							nav.clone(),
+							entity.clone(),
+							id.clone(),
+							state,
+						)
+					}),
+			);
 		}
 	}
 	let mut messages = View().class("gap-3");
@@ -340,65 +346,71 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let refresh_nav = navigation.clone();
 	let refresh_entity = entity.clone();
 	let plan = navigation.clone();
-	View()
-		.class("flex-1 gap-4 bg-[#FFF4DE] p-6")
-		.child(Heading(1, "Money Guide").class("text-3xl font-bold"))
-		.child(Text(
-			"Ask about your money and return to earlier conversations.",
-		))
-		.child(Button("Back to plan").on_press(move || {
-			plan.navigate(Plan {
-				entity_id: entity.clone(),
-			})
-		}))
-		.child(Heading(2, "Conversations"))
-		.child(history)
-		.child(
-			Button("New conversation")
-				.enabled(!snapshot.busy)
-				.on_press(move || {
-					state.update(|s| {
-						s.generation += 1;
-						s.selected = None;
-						s.messages.clear();
-						s.draft.clear();
-						s.status.clear();
-					})
-				}),
-		)
-		.child(
-			Button("Refresh conversations")
-				.enabled(!snapshot.busy)
-				.on_press(move || {
-					refresh(
-						refresh_session.clone(),
-						refresh_nav.clone(),
-						refresh_entity.clone(),
-						state,
-					)
-				}),
-		)
-		.child(ScrollView().class("flex-1 gap-3").child(messages))
-		.child(Status(snapshot.status))
-		.child(
-			TextArea()
-				.aria_label("Message Money Guide")
-				.placeholder("Ask a question")
-				.value(snapshot.draft)
-				.on_change(move |value| state.update(|s| s.draft = value.to_owned())),
-		)
-		.child(
-			Button("Send")
-				.enabled(!snapshot.busy && !snapshot.uncertain)
-				.on_press(move || {
-					send(
-						send_session.clone(),
-						send_nav.clone(),
-						send_entity.clone(),
-						state,
-					)
-				}),
-		)
+	ScrollView().class("flex-1").child(
+		View()
+			.class("gap-4 p-6")
+			.child(
+				Heading(1, "Money Guide")
+					.class("text-3xl")
+					.class(crate::theme::DISPLAY),
+			)
+			.child(Text(
+				"Ask about your money and return to earlier conversations.",
+			))
+			.child(SketchButton("Back to plan").on_press(move || {
+				plan.navigate(Plan {
+					entity_id: entity.clone(),
+				})
+			}))
+			.child(Heading(2, "Conversations"))
+			.child(history)
+			.child(
+				SketchButton("New conversation")
+					.enabled(!snapshot.busy)
+					.on_press(move || {
+						state.update(|s| {
+							s.generation += 1;
+							s.selected = None;
+							s.messages.clear();
+							s.draft.clear();
+							s.status.clear();
+						})
+					}),
+			)
+			.child(
+				SketchButton("Refresh conversations")
+					.enabled(!snapshot.busy)
+					.on_press(move || {
+						refresh(
+							refresh_session.clone(),
+							refresh_nav.clone(),
+							refresh_entity.clone(),
+							state,
+						)
+					}),
+			)
+			.child(messages)
+			.child(Status(snapshot.status))
+			.child(sketch_input(
+				TextArea()
+					.aria_label("Message Money Guide")
+					.placeholder("Ask a question")
+					.value(snapshot.draft)
+					.on_change(move |value| state.update(|s| s.draft = value.to_owned())),
+			))
+			.child(
+				SketchPrimary("Send")
+					.enabled(!snapshot.busy && !snapshot.uncertain)
+					.on_press(move || {
+						send(
+							send_session.clone(),
+							send_nav.clone(),
+							send_entity.clone(),
+							state,
+						)
+					}),
+			),
+	)
 }
 
 #[cfg(test)]

@@ -4,6 +4,8 @@ use leptoskit_router::Route;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::tax::Report;
 
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::sketch_card;
 use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -79,7 +81,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see your taxes."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let state = remember_keyed(&route.entity_id, || State::Loading);
 	let generation = remember_keyed(&route.entity_id, || 0_u64);
@@ -108,7 +110,11 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			let route = Tax {
 				entity_id: render_id.clone(),
 			};
-			let mut body = View().class("gap-4").child(Heading(1, "Taxes"));
+			let mut body = View().class("gap-4").child(
+				Heading(1, "Taxes")
+					.class("text-3xl")
+					.class(crate::theme::DISPLAY),
+			);
 			match current_state {
 				State::Loading => body = body.child(Text("Loading taxes…")),
 				State::Error(year) => {
@@ -119,7 +125,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						.child(Text(
 							"Could not load taxes. Try again or choose another year.",
 						))
-						.child(Button("Retry").on_press(move || {
+						.child(SketchButton("Retry").on_press(move || {
 							load(s.clone(), nav.clone(), id.clone(), year, state, generation)
 						}));
 				}
@@ -136,12 +142,12 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					body = body.child(Text(format!("{} · {}", entity.name, entity.country_code)))
                 .child(Heading(2, "Set up taxes"))
                 .child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
-                .child(Button("Set up taxes").on_press(move || nav.navigate(TaxProfile { entity_id: id.clone() })));
+                .child(SketchButton("Set up taxes").on_press(move || nav.navigate(TaxProfile { entity_id: id.clone() })));
 				}
 				State::Ready(entity, report) => {
 					let profile_nav = navigation.clone();
 					let profile_id = route.entity_id.clone();
-					body = body.child(Button("Tax profile").on_press(move || {
+					body = body.child(SketchButton("Tax profile").on_press(move || {
 						profile_nav.navigate(TaxProfile {
 							entity_id: profile_id.clone(),
 						})
@@ -170,7 +176,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						let id = route.entity_id.clone();
 						let s = session.clone();
 						let year = report.start_year.checked_add(offset);
-						body = body.child(Button(label).on_press(move || {
+						body = body.child(SketchButton(label).on_press(move || {
 							if let Some(year) = year {
 								load(
 									s.clone(),
@@ -192,35 +198,44 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						openbudget_money::format_minor_for_code(amount, &report.currency_code)
 					};
 					body = body
-						.child(Text(format!(
-							"Total liability: {} · Already paid: {} · Balance due: {}",
-							money(report.total_liability_minor),
-							money(report.already_paid_minor),
-							money(report.balance_due_minor)
-						)))
+						.child(sketch_card(
+							Text(format!(
+								"Total liability: {} · Already paid: {} · Balance due: {}",
+								money(report.total_liability_minor),
+								money(report.already_paid_minor),
+								money(report.balance_due_minor)
+							))
+							.class(crate::theme::FIGURES),
+						))
 						.child(Text(format!(
 							"Uncategorised entries: {}",
 							report.uncategorized_count
 						)))
 						.child(Heading(2, "Liabilities"));
 					for liability in &report.liabilities {
-						body = body.child(Text(format!(
-							"{}: {}",
-							liability.label,
-							money(liability.amount_minor)
-						)));
+						body = body.child(
+							Text(format!(
+								"{}: {}",
+								liability.label,
+								money(liability.amount_minor)
+							))
+							.class(crate::theme::FIGURES),
+						);
 					}
 					body = body.child(Heading(2, "Report lines"));
 					for line in &report.lines {
-						body = body.child(Text(format!(
-							"{}{}: {}",
-							line.label,
-							line.report_reference
-								.as_ref()
-								.map(|r| format!(" ({r})"))
-								.unwrap_or_default(),
-							money(line.amount_minor)
-						)));
+						body = body.child(
+							Text(format!(
+								"{}{}: {}",
+								line.label,
+								line.report_reference
+									.as_ref()
+									.map(|r| format!(" ({r})"))
+									.unwrap_or_default(),
+								money(line.amount_minor)
+							))
+							.class(crate::theme::FIGURES),
+						);
 					}
 					if !report.caveats.is_empty() {
 						body = body.child(Heading(2, "What we could not verify"));
@@ -247,5 +262,5 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	let home = navigation.clone();
 	ScrollView()
 		.class("p-6")
-		.child(body.child(Button("Entities").on_press(move || home.navigate(Home))))
+		.child(body.child(SketchButton("Entities").on_press(move || home.navigate(Home))))
 }

@@ -4,6 +4,10 @@ use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::TrialBalance;
 
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::sketch_card;
+use crate::components::sketch::sketch_input;
 use crate::routes::Home;
 use crate::routes::Journals;
 use crate::routes::Login;
@@ -25,10 +29,10 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 	}
 	for account in accounts {
 		let currency = account.currency_code.as_deref().unwrap_or("base currency");
-		content = content.child(Text(format!(
+		content = content.child(sketch_card(Text(format!(
 			"{} · {} · {} · {}",
 			account.code, account.name, account.account_type, currency
-		)));
+		))));
 	}
 	content = content
 		.child(Heading(2, "Trial balance"))
@@ -44,19 +48,31 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 		content = content.child(Text("No posted balances for this period."));
 	}
 	for row in report.rows {
-		content = content.child(Text(format!(
-			"{} · {} · Debit {} · Credit {}",
-			row.account_code,
-			row.account_name,
-			openbudget_money::format_minor_for_code(row.debit_minor, &report.currency_code),
-			openbudget_money::format_minor_for_code(row.credit_minor, &report.currency_code)
-		)));
+		content = content.child(sketch_card(
+			Text(format!(
+				"{} · {} · Debit {} · Credit {}",
+				row.account_code,
+				row.account_name,
+				openbudget_money::format_minor_for_code(row.debit_minor, &report.currency_code),
+				openbudget_money::format_minor_for_code(row.credit_minor, &report.currency_code)
+			))
+			.class(crate::theme::FIGURES),
+		));
 	}
-	content.child(Text(format!(
-		"Totals · Debit {} · Credit {}",
-		openbudget_money::format_minor_for_code(report.total_debit_minor, &report.currency_code),
-		openbudget_money::format_minor_for_code(report.total_credit_minor, &report.currency_code)
-	)))
+	content.child(sketch_card(
+		Text(format!(
+			"Totals · Debit {} · Credit {}",
+			openbudget_money::format_minor_for_code(
+				report.total_debit_minor,
+				&report.currency_code
+			),
+			openbudget_money::format_minor_for_code(
+				report.total_credit_minor,
+				&report.currency_code
+			)
+		))
+		.class(crate::theme::FIGURES),
+	))
 }
 
 fn load(
@@ -137,7 +153,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see your books."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let date = remember_keyed(&route.entity_id, initial_date);
 	let accounts = remember_keyed(&route.entity_id, || None::<Vec<LedgerAccount>>);
@@ -167,20 +183,24 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	let journal_entity = route.entity_id.clone();
 	let mut content = ScrollView()
 		.class("gap-4 p-6")
-		.child(Heading(1, "Books"))
-		.child(Button("Journals").on_press(move || {
+		.child(
+			Heading(1, "Books")
+				.class("text-3xl")
+				.class(crate::theme::DISPLAY),
+		)
+		.child(SketchButton("Journals").on_press(move || {
 			journals.navigate(Journals {
 				entity_id: journal_entity.clone(),
 			})
 		}))
 		.child(Text("Trial balance through (YYYY-MM-DD)"))
-		.child(
+		.child(sketch_input(
 			TextInput()
 				.aria_label("Trial balance date")
 				.value(date.get())
 				.on_change(move |value| date.set(value.to_owned())),
-		)
-		.child(Button("Load books").on_press(move || {
+		))
+		.child(SketchPrimary("Load books").on_press(move || {
 			load(
 				session.clone(),
 				nav.clone(),
@@ -196,5 +216,5 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	if let (Some(chart), Some(balance)) = (accounts.get(), report.get()) {
 		content = content.child(Overview(chart, balance));
 	}
-	content.child(Button("Entities").on_press(move || home.navigate(Home)))
+	content.child(SketchButton("Entities").on_press(move || home.navigate(Home)))
 }

@@ -7,6 +7,10 @@ use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
 
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::sketch_card;
+use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
@@ -140,7 +144,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see your accounts."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let key = &route.entity_id;
 	let accounts = remember_keyed(key, Vec::<Account>::new);
@@ -189,30 +193,34 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let session = session.clone();
 		let nav = navigation.clone();
 		let entity = entity.clone();
-		list = list.child(Button(label).on_press(move || {
-			if working.get() || loading.get() {
-				return;
-			}
-			selected.set(Some(account.clone()));
-			splits.set(Vec::new());
-			envelope.set(String::new());
-			rows.set(Vec::new());
-			cursor.set(None);
-			status.set(String::new());
-			confirmation.set(String::new());
-			load_register(
-				session.clone(),
-				nav.clone(),
-				entity.clone(),
-				account.clone(),
-				rows,
-				cursor,
-				status,
-				loading,
-				false,
-				selected,
-			);
-		}));
+		list = list.child(
+			SketchButton(label)
+				.class(crate::theme::FIGURES)
+				.on_press(move || {
+					if working.get() || loading.get() {
+						return;
+					}
+					selected.set(Some(account.clone()));
+					splits.set(Vec::new());
+					envelope.set(String::new());
+					rows.set(Vec::new());
+					cursor.set(None);
+					status.set(String::new());
+					confirmation.set(String::new());
+					load_register(
+						session.clone(),
+						nav.clone(),
+						entity.clone(),
+						account.clone(),
+						rows,
+						cursor,
+						status,
+						loading,
+						false,
+						selected,
+					);
+				}),
+		);
 	}
 	let mut register = View().class("gap-3");
 	if let Some(account) = selected.get() {
@@ -226,25 +234,28 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			} else {
 				row.transaction.description
 			};
-			register = register.child(Text(format!(
-				"{} · {} · {}",
-				row.transaction
-					.date
-					.get(..10)
-					.unwrap_or(&row.transaction.date),
-				title,
-				openbudget_money::format_minor_for_code(
-					row.transaction.amount_minor,
-					&row.account_currency_code
-				)
-			)));
+			register = register.child(sketch_card(
+				Text(format!(
+					"{} · {} · {}",
+					row.transaction
+						.date
+						.get(..10)
+						.unwrap_or(&row.transaction.date),
+					title,
+					openbudget_money::format_minor_for_code(
+						row.transaction.amount_minor,
+						&row.account_currency_code
+					)
+				))
+				.class(crate::theme::FIGURES),
+			));
 		}
 		if cursor.get().is_some() {
 			let session = session.clone();
 			let nav = navigation.clone();
 			let entity = entity.clone();
 			let account = account.clone();
-			register = register.child(Button("Load more").on_press(move || {
+			register = register.child(SketchButton("Load more").on_press(move || {
 				load_register(
 					session.clone(),
 					nav.clone(),
@@ -263,7 +274,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let retry_nav = navigation.clone();
 		let retry_entity = entity.clone();
 		let retry_account = account.clone();
-		register = register.child(Button("Reload transactions").on_press(move || {
+		register = register.child(SketchButton("Reload transactions").on_press(move || {
 			load_register(
 				retry_session.clone(),
 				retry_nav.clone(),
@@ -282,7 +293,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let category_entity = entity.clone();
 		let mut categories = View().class("gap-3");
 		for (id, label) in envelopes.get() {
-			categories = categories.child(Button(label).on_press(move || {
+			categories = categories.child(SketchButton(label).on_press(move || {
 				envelope.set(id.clone());
 				confirmation.set(String::new());
 			}));
@@ -295,8 +306,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		if expense.get() {
 			let lines = splits.get();
 			if lines.is_empty() {
-				split_editor =
-					split_editor.child(Button(messages.lines_editor_split()).on_press(move || {
+				split_editor = split_editor.child(
+					SketchButton(messages.lines_editor_split()).on_press(move || {
 						if let Some(value) =
 							openbudget_money::parse_minor_units(&amount.get(), decimals)
 								.filter(|v| *v > 0)
@@ -307,7 +318,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 							}]);
 							confirmation.set(String::new());
 						}
-					}));
+					}),
+				);
 			} else {
 				let remaining = openbudget_money::parse_minor_units(&amount.get(), decimals)
 					.and_then(|total| {
@@ -327,7 +339,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}
 				for (index, line) in lines.iter().enumerate() {
 					let label = messages.lines_editor_line_amount((index + 1) as i64);
-					split_editor = split_editor.child(
+					split_editor = split_editor.child(sketch_input(
 						TextInput()
 							.placeholder(label.clone())
 							.aria_label(label)
@@ -340,7 +352,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								});
 								confirmation.set(String::new());
 							}),
-					);
+					));
 					let category = envelopes
 						.get()
 						.iter()
@@ -351,40 +363,44 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						split_editor.child(Text(format!("Line {}: {category}", index + 1)));
 					for (id, name) in envelopes.get() {
 						split_editor = split_editor.child(
-							Button(format!("Line {}: {name}", index + 1)).on_press(move || {
-								splits.update(|lines| {
-									if let Some(line) = lines.get_mut(index) {
-										line.envelope = id.clone();
-									}
-								});
-								confirmation.set(String::new());
-							}),
+							SketchButton(format!("Line {}: {name}", index + 1)).on_press(
+								move || {
+									splits.update(|lines| {
+										if let Some(line) = lines.get_mut(index) {
+											line.envelope = id.clone();
+										}
+									});
+									confirmation.set(String::new());
+								},
+							),
 						);
 					}
 					split_editor = split_editor
-						.child(Button(format!("Uncategorize line {}", index + 1)).on_press(
-							move || {
-								splits.update(|lines| {
-									if let Some(line) = lines.get_mut(index) {
-										line.envelope.clear();
-									}
-								});
-								confirmation.set(String::new());
-							},
-						))
 						.child(
-							Button(format!("Remove line {}", index + 1)).on_press(move || {
+							SketchButton(format!("Uncategorize line {}", index + 1)).on_press(
+								move || {
+									splits.update(|lines| {
+										if let Some(line) = lines.get_mut(index) {
+											line.envelope.clear();
+										}
+									});
+									confirmation.set(String::new());
+								},
+							),
+						)
+						.child(SketchButton(format!("Remove line {}", index + 1)).on_press(
+							move || {
 								splits.update(|lines| {
 									if index < lines.len() {
 										lines.remove(index);
 									}
 								});
 								confirmation.set(String::new());
-							}),
-						);
+							},
+						));
 				}
 				split_editor = split_editor.child(
-					Button(messages.lines_editor_add_line()).on_press(move || {
+					SketchButton(messages.lines_editor_add_line()).on_press(move || {
 						splits.update(|lines| {
 							lines.push(SplitLine {
 								amount: "0".into(),
@@ -398,7 +414,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		}
 		register = register
 			.child(
-				Button(if expense.get() {
+				SketchButton(if expense.get() {
 					messages.transaction_filter_expense()
 				} else {
 					messages.transaction_filter_income()
@@ -408,7 +424,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					confirmation.set(String::new());
 				}),
 			)
-			.child(
+			.child(sketch_input(
 				TextInput()
 					.placeholder(messages.transaction_description_label())
 					.aria_label(messages.transaction_description_label())
@@ -417,8 +433,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						description.set(v.to_owned());
 						confirmation.set(String::new());
 					}),
-			)
-			.child(
+			))
+			.child(sketch_input(
 				TextInput()
 					.placeholder(messages.transaction_amount_label())
 					.aria_label(messages.transaction_amount_label())
@@ -427,8 +443,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						amount.set(v.to_owned());
 						confirmation.set(String::new());
 					}),
-			)
-			.child(
+			))
+			.child(sketch_input(
 				TextInput()
 					.placeholder("Exchange rate (optional)")
 					.aria_label("Exchange rate")
@@ -437,8 +453,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						fx_rate.set(v.to_owned());
 						confirmation.set(String::new());
 					}),
-			)
-			.child(
+			))
+			.child(sketch_input(
 				TextInput()
 					.placeholder("YYYY-MM-DD")
 					.aria_label(messages.transaction_date_label())
@@ -454,8 +470,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						});
 						confirmation.set(String::new());
 					}),
-			)
-			.child(Button("Load envelopes for date").on_press(move || {
+			))
+			.child(SketchButton("Load envelopes for date").on_press(move || {
 				if working.get() {
 					return;
 				}
@@ -503,7 +519,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 				});
 			}))
-			.child(Button("Uncategorized").on_press(move || {
+			.child(SketchButton("Uncategorized").on_press(move || {
 				envelope.set(String::new());
 				confirmation.set(String::new());
 			}))
@@ -518,7 +534,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			.child(categories)
 			.child(split_editor)
 			.child(
-				Button(if working.get() {
+				SketchPrimary(if working.get() {
 					messages.transaction_submitting()
 				} else {
 					messages.transaction_save()
@@ -713,7 +729,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	ScrollView().class("flex-1").child(
 		View()
 			.class("gap-4 p-6")
-			.child(Heading(1, messages.account_list_title()))
+			.child(
+				Heading(1, messages.account_list_title())
+					.class("text-3xl")
+					.class(crate::theme::DISPLAY),
+			)
 			.child(Text(account_status.get()))
 			.child(Text(status.get()))
 			.child(
@@ -727,7 +747,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				},
 			)
 			.child(list)
-			.child(Button("Refresh accounts").on_press(move || {
+			.child(SketchButton("Refresh accounts").on_press(move || {
 				if working.get() {
 					return;
 				}
@@ -741,22 +761,22 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				)
 			}))
 			.child(Heading(2, messages.account_add_title()))
-			.child(
+			.child(sketch_input(
 				TextInput()
 					.placeholder(messages.account_name_label())
 					.aria_label(messages.account_name_label())
 					.value(name.get())
 					.on_change(move |v| name.set(v.to_owned())),
-			)
-			.child(
+			))
+			.child(sketch_input(
 				TextInput()
 					.placeholder("Currency code")
 					.aria_label("Currency code")
 					.value(currency.get())
 					.on_change(move |v| currency.set(v.to_owned())),
-			)
+			))
 			.child(
-				Button(format!("Account type: {}", kind.get())).on_press(move || {
+				SketchButton(format!("Account type: {}", kind.get())).on_press(move || {
 					kind.set(
 						match kind.get().as_str() {
 							"checking" => "savings",
@@ -769,7 +789,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}),
 			)
 			.child(
-				Button(if working.get() {
+				SketchPrimary(if working.get() {
 					"Creating…"
 				} else {
 					messages.account_add_button()
