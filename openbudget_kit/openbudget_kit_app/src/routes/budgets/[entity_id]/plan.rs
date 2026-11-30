@@ -175,6 +175,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let home = navigation.clone();
 	let assistant = navigation.clone();
 	let assistant_entity = entity_id.clone();
+	let tax_nav = navigation.clone();
+	let tax_id = route.entity_id.clone();
 	let load_nav = navigation.clone();
 	let load_session = session.clone();
 	let load_entity = entity_id.clone();
@@ -292,6 +294,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			snapshot,
 			output,
 		))
+		.child(Button("Taxes").on_press(move || {
+			tax_nav.navigate(crate::routes::Tax {
+				entity_id: tax_id.clone(),
+			})
+		}))
 		.child(Button("Entities").on_press(move || home.navigate(Home)))
 }
 

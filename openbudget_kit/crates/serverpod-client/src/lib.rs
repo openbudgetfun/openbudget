@@ -564,6 +564,21 @@ impl Client {
 		self.call("entity", "create", entity, Some(token)).await
 	}
 
+	pub async fn entity(&self, token: &str, entity_id: &str) -> Result<Entity, Error> {
+		let entity: Entity = self
+			.call(
+				"entity",
+				"get",
+				&serde_json::json!({"entityId": entity_id}),
+				Some(token),
+			)
+			.await?;
+		if entity.id.as_deref() != Some(entity_id) {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(entity)
+	}
+
 	pub async fn budget_month(
 		&self,
 		token: &str,
@@ -630,5 +645,124 @@ mod tests {
 			"https://example.test/api/"
 		);
 		assert!(Client::new(Environment::Prod, Some("https://user:secret@example.test")).is_err());
+	}
+}
+
+/// Tax endpoint data is retained as Serverpod JSON so that jurisdiction-specific
+/// fields and integer minor units survive unchanged.
+pub mod tax {
+	use serde::Deserialize;
+	use serde_json::json;
+
+	use super::Client;
+	use super::Error;
+
+	#[derive(Clone, Debug, Deserialize)]
+	#[serde(rename_all = "camelCase")]
+	pub struct Profile {
+		pub entity_id: String,
+		pub profile_json: String,
+	}
+
+	#[derive(Clone, Debug, Deserialize)]
+	#[serde(rename_all = "camelCase")]
+	pub struct Report {
+		pub jurisdiction: String,
+		pub start_year: i32,
+		pub year_label: String,
+		pub year_start: String,
+		pub year_end: String,
+		pub currency_code: String,
+		pub total_liability_minor: i64,
+		pub already_paid_minor: i64,
+		pub balance_due_minor: i64,
+		pub maturity: String,
+		pub lines: Vec<ReportLine>,
+		pub liabilities: Vec<Liability>,
+		pub caveats: Vec<Caveat>,
+		pub uncategorized_count: i64,
+	}
+	#[derive(Clone, Debug, Deserialize)]
+	#[serde(rename_all = "camelCase")]
+	pub struct ReportLine {
+		pub label: String,
+		pub amount_minor: i64,
+		pub report_reference: Option<String>,
+	}
+	#[derive(Clone, Debug, Deserialize)]
+	#[serde(rename_all = "camelCase")]
+	pub struct Liability {
+		pub label: String,
+		pub amount_minor: i64,
+	}
+	#[derive(Clone, Debug, Deserialize)]
+	pub struct Caveat {
+		pub text: String,
+		pub announced: bool,
+	}
+
+	impl Client {
+		pub async fn tax_profile(
+			&self,
+			token: &str,
+			entity_id: &str,
+		) -> Result<Option<Profile>, Error> {
+			let profile: Option<Profile> = self
+				.call(
+					"tax",
+					"getProfile",
+					&json!({"entityId": entity_id}),
+					Some(token),
+				)
+				.await?;
+			if profile
+				.as_ref()
+				.is_some_and(|profile| profile.entity_id != entity_id)
+			{
+				return Err(Error::InvalidPayload);
+			}
+			Ok(profile)
+		}
+
+		pub async fn save_tax_profile(
+			&self,
+			token: &str,
+			entity_id: &str,
+			jurisdiction: &str,
+			entity_kind: &str,
+			profile_json: &str,
+		) -> Result<Profile, Error> {
+			let profile: Profile = self.call("tax", "saveProfile", &json!({"entityId": entity_id, "jurisdiction": jurisdiction, "entityKind": entity_kind, "profileJson": profile_json}), Some(token)).await?;
+			if profile.entity_id != entity_id {
+				return Err(Error::InvalidPayload);
+			}
+			Ok(profile)
+		}
+
+		pub async fn tax_report(
+			&self,
+			token: &str,
+			entity_id: &str,
+			start_year: Option<i32>,
+		) -> Result<Report, Error> {
+			self.call(
+				"tax",
+				"getReport",
+				&json!({"entityId": entity_id, "startYear": start_year}),
+				Some(token),
+			)
+			.await
+		}
+	}
+}
+
+#[cfg(test)]
+mod tax_wire_tests {
+	#[test]
+	fn profile_uses_serverpod_camel_case_and_preserves_json() {
+		let profile: super::tax::Profile = serde_json::from_str(r#"{"__className__":"TaxProfileRecord","entityId":"entity-1","profileJson":"{\"jurisdiction\":\"GB\",\"entityKind\":\"company\",\"amount\":9007199254740993}"}"#).unwrap();
+		assert_eq!(profile.entity_id, "entity-1");
+		let answers: serde_json::Value = serde_json::from_str(&profile.profile_json).unwrap();
+		assert_eq!(answers["amount"].as_i64(), Some(9_007_199_254_740_993));
 	}
 }

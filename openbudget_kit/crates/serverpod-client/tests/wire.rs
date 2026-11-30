@@ -434,3 +434,95 @@ async fn register_uses_generated_serverpod_shapes() {
 		json!({"input":{"__className__":"TransactionInput", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch", "status":"uncleared", "lines":[{"__className__":"TransactionLineInput", "amountMinor":-123, "envelopeId":"envelope"}]}})
 	);
 }
+
+#[tokio::test]
+async fn tax_report_uses_serverpod_year_and_preserves_minor_units() {
+	let report = json!({"jurisdiction":"GB","startYear":2026,"yearLabel":"2026/27","yearStart":"2026-04-06T00:00:00.000Z","yearEnd":"2027-04-06T00:00:00.000Z","currencyCode":"GBP","totalLiabilityMinor":9007199254740993_i64,"alreadyPaidMinor":0,"balanceDueMinor":9007199254740993_i64,"maturity":"preview","lines":[{"label":"Profit","amountMinor":12345,"reportReference":"CT600 155"}],"liabilities":[{"label":"Corporation Tax","amountMinor":12345}],"caveats":[{"text":"Check this","announced":false}],"uncategorizedCount":1});
+	let (url, capture) = server(200, &report.to_string()).await;
+	let result = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.tax_report("token", "entity-id", Some(2026))
+		.await
+		.unwrap();
+	assert_eq!(result.total_liability_minor, 9_007_199_254_740_993);
+	assert_eq!(
+		result.lines[0].report_reference.as_deref(),
+		Some("CT600 155")
+	);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/tax/getReport "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	assert_eq!(body, json!({"entityId":"entity-id","startYear":2026}));
+}
+
+#[tokio::test]
+async fn missing_tax_profile_is_a_null_response() {
+	let (url, capture) = server(200, "null").await;
+	assert!(
+		Client::new(Environment::Dev, Some(&url))
+			.unwrap()
+			.tax_profile("token", "entity-id")
+			.await
+			.unwrap()
+			.is_none()
+	);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/tax/getProfile "));
+	assert_eq!(body, json!({"entityId":"entity-id"}));
+}
+
+#[tokio::test]
+async fn save_tax_profile_uses_entity_scoped_generated_arguments() {
+	let response = json!({"entityId":"entity-id","profileJson":"{\"jurisdiction\":\"GB\",\"entityKind\":\"company\",\"associatedCompanies\":2}","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"});
+	let (url, capture) = server(200, &response.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let profile = r#"{"jurisdiction":"GB","entityKind":"company","associatedCompanies":2}"#;
+	client
+		.save_tax_profile("token", "entity-id", "GB", "company", profile)
+		.await
+		.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/tax/saveProfile "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	assert_eq!(
+		body,
+		json!({"entityId":"entity-id","jurisdiction":"GB","entityKind":"company","profileJson":profile})
+	);
+}
+
+#[tokio::test]
+async fn personal_tax_profile_save_keeps_nullable_and_loan_answers() {
+	let profile = r#"{"jurisdiction":"GB","entityKind":"individual","taxResident":false,"studentLoanPlan":"plan2","postgraduateLoan":true}"#;
+	let response = json!({"entityId":"personal-id","profileJson":profile});
+	let (url, capture) = server(200, &response.to_string()).await;
+	Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.save_tax_profile("token", "personal-id", "GB", "individual", profile)
+		.await
+		.unwrap();
+	let (_, body) = capture.await.unwrap();
+	assert_eq!(
+		body,
+		json!({"entityId":"personal-id","jurisdiction":"GB","entityKind":"individual","profileJson":profile})
+	);
+}
+
+#[tokio::test]
+async fn tax_profile_rejects_response_for_another_entity() {
+	let response = json!({"entityId":"other", "profileJson":"{}"});
+	let (url, capture) = server(200, &response.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.tax_profile("token", "entity-id").await,
+		Err(openbudget_serverpod_client::Error::InvalidPayload)
+	));
+	capture.await.unwrap();
+}

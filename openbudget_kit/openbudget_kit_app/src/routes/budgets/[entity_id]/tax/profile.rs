@@ -1,0 +1,634 @@
+//! UK tax profile editor; the entity owns its identity and accounting period.
+use leptoskit::prelude::*;
+use leptoskit_router::Route;
+use openbudget_serverpod_client::Entity;
+use openbudget_serverpod_client::EntityKind;
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::routes::Tax;
+use crate::services::session;
+use crate::services::tasks;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct TaxProfile {
+	pub entity_id: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Form {
+	pub company: bool,
+	pub sales: bool,
+	pub resident: Option<bool>,
+	pub us: Option<bool>,
+	pub scottish: bool,
+	pub plan: Option<String>,
+	pub postgraduate: bool,
+	pub associated: String,
+	pub month: i32,
+	pub day: i32,
+	original: Map<String, Value>,
+}
+impl Form {
+	pub fn from_json(
+		company: bool,
+		month: i32,
+		day: i32,
+		raw: Option<&str>,
+	) -> Result<Self, &'static str> {
+		let last_day = match month {
+			1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+			4 | 6 | 9 | 11 => 30,
+			2 => 29,
+			_ => return Err("Invalid accounting period"),
+		};
+		if !(1..=last_day).contains(&day) {
+			return Err("Invalid accounting period");
+		}
+		let original = match raw {
+			Some(s) => {
+				serde_json::from_str::<Map<String, Value>>(s).map_err(|_| "Invalid profile")?
+			}
+			None => Map::new(),
+		};
+		let boolean = |key: &str| -> Result<Option<bool>, &'static str> {
+			match original.get(key) {
+				None | Some(Value::Null) => Ok(None),
+				Some(Value::Bool(b)) => Ok(Some(*b)),
+				_ => Err("Invalid profile"),
+			}
+		};
+		let plan = match original.get("studentLoanPlan") {
+			None | Some(Value::Null) => None,
+			Some(Value::String(s))
+				if ["plan1", "plan2", "plan4", "plan5", "postgraduate"].contains(&s.as_str()) =>
+			{
+				Some(s.clone())
+			}
+			_ => return Err("Invalid profile"),
+		};
+		let postgraduate =
+			boolean("postgraduateLoan")?.unwrap_or(plan.as_deref() == Some("postgraduate"));
+		let associated = match original.get("associatedCompanies") {
+			None | Some(Value::Null) => String::new(),
+			Some(v) => {
+				let n = v.as_i64().filter(|n| *n >= 0).ok_or("Invalid profile")?;
+				if n == 0 { String::new() } else { n.to_string() }
+			}
+		};
+		Ok(Self {
+			company,
+			sales: boolean("salesTaxRegistered")?.unwrap_or(false),
+			resident: boolean("taxResident")?,
+			us: boolean("usPerson")?,
+			scottish: boolean("scottishTaxpayer")?.unwrap_or(false),
+			plan: plan.filter(|s| s != "postgraduate"),
+			postgraduate,
+			associated,
+			month,
+			day,
+			original,
+		})
+	}
+
+	pub fn payload(&self, kind: &str) -> Result<String, &'static str> {
+		let mut data = self.original.clone();
+		data.insert("jurisdiction".into(), json!("GB"));
+		data.insert("entityKind".into(), json!(kind));
+		data.insert("salesTaxRegistered".into(), json!(self.sales));
+		for (key, value) in [("taxResident", self.resident), ("usPerson", self.us)] {
+			if let Some(value) = value {
+				data.insert(key.into(), json!(value));
+			} else {
+				data.remove(key);
+			}
+		}
+		data.insert("scottishTaxpayer".into(), json!(self.scottish));
+		if let Some(plan) = &self.plan {
+			data.insert("studentLoanPlan".into(), json!(plan));
+		} else {
+			data.remove("studentLoanPlan");
+		}
+		if self.postgraduate {
+			data.insert("postgraduateLoan".into(), json!(true));
+		} else {
+			data.remove("postgraduateLoan");
+		}
+		if self.company {
+			let count = if self.associated.trim().is_empty() {
+				0
+			} else {
+				self.associated
+					.trim()
+					.parse::<i64>()
+					.ok()
+					.filter(|n| *n >= 0 && *n < i64::MAX)
+					.ok_or(
+						"Enter a supported whole number of zero or more for associated companies.",
+					)?
+			};
+			if count == 0 {
+				data.remove("associatedCompanies");
+			} else {
+				data.insert("associatedCompanies".into(), json!(count));
+			}
+		}
+		for (key, value, default) in [
+			("accountingPeriodEndMonth", self.month, 3),
+			("accountingPeriodEndDay", self.day, 31),
+		] {
+			if value == default {
+				data.remove(key);
+			} else {
+				data.insert(key.into(), json!(value));
+			}
+		}
+		serde_json::to_string(&data).map_err(|_| "Could not prepare the profile.")
+	}
+}
+fn next_answer(v: Option<bool>) -> Option<bool> {
+	match v {
+		None => Some(true),
+		Some(true) => Some(false),
+		Some(false) => None,
+	}
+}
+fn answer(v: Option<bool>) -> &'static str {
+	match v {
+		None => "Not answered",
+		Some(true) => "Yes",
+		Some(false) => "No",
+	}
+}
+#[component]
+pub fn Fields(form: RwSignal<Form>) -> Element {
+	For(
+		move || vec![form.get()],
+		|f| format!("{f:?}"),
+		move |f| {
+			let mut view = View()
+				.class("gap-4")
+				.child(Text("United Kingdom"))
+				.child(Text(if f.company {
+					"Entity kind: Company"
+				} else {
+					"Entity kind: Individual"
+				}))
+				.child(Text("Registered for sales tax or VAT"))
+				.child(
+					Button(if f.sales { "VAT: Yes" } else { "VAT: No" })
+						.on_press(move || form.update(|f| f.sales = !f.sales)),
+				)
+				.child(Text("Tax resident of this country"))
+				.child(
+					Button(format!("Tax resident: {}", answer(f.resident)))
+						.on_press(move || form.update(|f| f.resident = next_answer(f.resident))),
+				)
+				.child(Text("US person"))
+				.child(
+					Button(format!("US person: {}", answer(f.us)))
+						.on_press(move || form.update(|f| f.us = next_answer(f.us))),
+				)
+				.child(Text("Scottish taxpayer"))
+				.child(
+					Button(if f.scottish {
+						"Scottish taxpayer: Yes"
+					} else {
+						"Scottish taxpayer: No"
+					})
+					.on_press(move || form.update(|f| f.scottish = !f.scottish)),
+				)
+				.child(Text("Student loan plan"))
+				.child(
+					Button(format!(
+						"Student loan: {}",
+						match f.plan.as_deref() {
+							Some("plan1") => "Plan 1",
+							Some("plan2") => "Plan 2",
+							Some("plan4") => "Plan 4",
+							Some("plan5") => "Plan 5",
+							_ => "No student loan",
+						}
+					))
+					.on_press(move || {
+						form.update(|f| {
+							f.plan = match f.plan.as_deref() {
+								None => Some("plan1"),
+								Some("plan1") => Some("plan2"),
+								Some("plan2") => Some("plan4"),
+								Some("plan4") => Some("plan5"),
+								_ => None,
+							}
+							.map(str::to_owned);
+						})
+					}),
+				)
+				.child(Text("Postgraduate loan"))
+				.child(
+					Button(if f.postgraduate {
+						"Postgraduate loan: Yes"
+					} else {
+						"Postgraduate loan: No"
+					})
+					.on_press(move || form.update(|f| f.postgraduate = !f.postgraduate)),
+				);
+			if f.company {
+				view = view
+					.child(Text(format!(
+						"Accounting period end: {:02}/{:02} (set on the entity)",
+						f.day, f.month
+					)))
+					.child(Text("Associated companies"))
+					.child(Text("Other companies under common control."))
+					.child(
+						TextInput()
+							.aria_label("Associated companies")
+							.placeholder("0")
+							.value(f.associated)
+							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
+					);
+			}
+			view.child(Text(
+				"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
+			))
+		},
+	)
+}
+#[derive(Clone)]
+enum State {
+	Loading,
+	Ready(Entity, Form),
+	Unsupported,
+	Error,
+	Saving,
+	Saved,
+}
+fn current(nav: &Navigation, id: &str) -> bool {
+	nav.current()
+		== crate::routes::Route::TaxProfile(TaxProfile {
+			entity_id: id.to_owned(),
+		})
+}
+fn load(
+	session: session::Session,
+	nav: Navigation,
+	id: String,
+	state: RwSignal<State>,
+	form: RwSignal<Form>,
+	request_generation: RwSignal<u64>,
+) {
+	let request_id = request_generation.get().wrapping_add(1);
+	request_generation.set(request_id);
+	state.set(State::Loading);
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let entity_id = id.clone();
+		let result = session
+			.request(move |client, token| {
+				let id = entity_id.clone();
+				async move {
+					let entity = client.entity(&token, &id).await?;
+					if entity.country_code != "GB"
+						|| !matches!(entity.kind, EntityKind::Individual | EntityKind::Company)
+					{
+						return Ok(State::Unsupported);
+					}
+					let profile = client.tax_profile(&token, &id).await?;
+					let data = Form::from_json(
+						matches!(entity.kind, EntityKind::Company),
+						entity.fiscal_year_end_month,
+						entity.fiscal_year_end_day,
+						profile.as_ref().map(|p| p.profile_json.as_str()),
+					);
+					Ok(match data {
+						Ok(data) => State::Ready(entity, data),
+						Err(_) => State::Error,
+					})
+				}
+			})
+			.await;
+		if current(&nav, &id)
+			&& session.generation() == generation
+			&& request_generation.get() == request_id
+		{
+			let result = result.unwrap_or(State::Error);
+			if let State::Ready(_, ref data) = result {
+				form.set(data.clone());
+			}
+			state.set(result);
+		}
+	});
+}
+#[component]
+pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text(session::unavailable_message());
+	};
+	if !session.is_signed_in() {
+		let nav = navigation.clone();
+		return View()
+			.child(Text("Sign in to edit your tax profile."))
+			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+	}
+	let state = remember_keyed(&route.entity_id, || State::Loading);
+	let form = remember_keyed(&route.entity_id, || {
+		Form::from_json(false, 3, 31, None).unwrap()
+	});
+	let error = remember_keyed(&route.entity_id, String::new);
+	let request_generation = remember_keyed(&route.entity_id, || 0_u64);
+	let init_session = session.clone();
+	let init_nav = navigation.clone();
+	let init_id = route.entity_id.clone();
+	let _started = remember_keyed(&route.entity_id, move || {
+		load(
+			init_session,
+			init_nav,
+			init_id,
+			state,
+			form,
+			request_generation,
+		);
+		true
+	});
+	let render_nav = navigation.clone();
+	let render_id = route.entity_id.clone();
+	let content = For(
+		move || vec![state.get()],
+		|s| {
+			match s {
+				State::Loading => 0,
+				State::Ready(..) => 1,
+				State::Unsupported => 2,
+				State::Error => 3,
+				State::Saving => 4,
+				State::Saved => 5,
+			}
+		},
+		move |current_state| {
+			let mut view = View().class("gap-4 p-6").child(Heading(1, "Tax profile"));
+			match current_state {
+				State::Loading => view = view.child(Text("Loading tax profile…")),
+				State::Unsupported => {
+					view = view.child(Text(
+						"Tax profile editing is available here for UK individual and company entities.",
+					))
+				}
+				State::Error => {
+					let s = session.clone();
+					let nav = render_nav.clone();
+					let id = render_id.clone();
+					view = view
+						.child(Text("Could not load the tax profile. Try again."))
+						.child(Button("Retry").on_press(move || {
+							load(
+								s.clone(),
+								nav.clone(),
+								id.clone(),
+								state,
+								form,
+								request_generation,
+							)
+						}));
+				}
+				State::Ready(entity, _) => {
+					let nav = render_nav.clone();
+					let id = render_id.clone();
+					let s = session.clone();
+					view = view
+						.child(Fields(form))
+						.child(Text(move || error.get()))
+						.child(Button("Save").on_press(move || {
+							if !matches!(state.get(), State::Ready(_, _)) {
+								return;
+							}
+							let kind = if matches!(entity.kind, EntityKind::Company) {
+								"company"
+							} else {
+								"individual"
+							};
+							let data = form.get();
+							let payload = match data.payload(kind) {
+								Ok(p) => p,
+								Err(e) => {
+									error.set(e.into());
+									return;
+								}
+							};
+							error.set(String::new());
+							let request_id = request_generation.get().wrapping_add(1);
+							request_generation.set(request_id);
+							state.set(State::Saving);
+							let nav = nav.clone();
+							let id = id.clone();
+							let session = s.clone();
+							let generation = session.generation();
+							let entity = entity.clone();
+							tasks::spawn(async move {
+								let entity_id = id.clone();
+								let result = session
+									.request(move |client, token| {
+										let id = entity_id.clone();
+										let payload = payload.clone();
+										async move {
+											client
+												.save_tax_profile(&token, &id, "GB", kind, &payload)
+												.await
+										}
+									})
+									.await;
+								if !current(&nav, &id)
+									|| session.generation() != generation
+									|| request_generation.get() != request_id
+								{
+									return;
+								}
+								match result {
+									Ok(_) => state.set(State::Saved),
+									Err(_) => {
+										error.set(
+											"Could not save the tax profile. Try again.".into(),
+										);
+										state.set(State::Ready(entity, data));
+									}
+								}
+							});
+						}));
+				}
+				State::Saving => view = view.child(Text("Saving tax profile…")),
+				State::Saved => view = view.child(Text("Tax profile saved.")),
+			}
+			view
+		},
+	);
+	let nav = navigation.clone();
+	let id = route.entity_id.clone();
+	ScrollView().child(
+		View()
+			.child(content)
+			.child(Button("Back to taxes").on_press(move || {
+				nav.navigate(Tax {
+					entity_id: id.clone(),
+				})
+			})),
+	)
+}
+
+#[cfg(test)]
+mod route_tests {
+	use std::io::Read;
+	use std::io::Write;
+	use std::net::TcpListener;
+	use std::time::Duration;
+
+	use leptoskit::remember::ScreenState;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries;
+	use leptoskit_testing::WidgetTester;
+	use openbudget_serverpod_client::Client;
+	use openbudget_serverpod_client::Environment;
+	use reactive_graph::owner::Owner;
+	use serde_json::Value;
+	use serde_json::json;
+
+	use super::*;
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn profiles_save_and_reload_through_route() {
+		for kind in ["individual", "company"] {
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}", listener.local_addr().unwrap());
+			let worker = std::thread::spawn(move || {
+				let mut saved = String::new();
+				for index in 0..5 {
+					let (mut socket, _) = listener.accept().unwrap();
+					let mut bytes = Vec::new();
+					let end = loop {
+						let mut buf = [0; 4096];
+						let n = socket.read(&mut buf).unwrap();
+						assert!(n > 0);
+						bytes.extend_from_slice(&buf[..n]);
+						if let Some(pos) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+							let end = pos + 4;
+							let headers = String::from_utf8_lossy(&bytes[..end]);
+							let length: usize = headers
+								.lines()
+								.find_map(|line| {
+									let (name, value) = line.split_once(':')?;
+									name.eq_ignore_ascii_case("content-length")
+										.then(|| value.trim().parse().unwrap())
+								})
+								.unwrap();
+							if bytes.len() >= end + length {
+								break end;
+							}
+						}
+					};
+					let request = String::from_utf8_lossy(&bytes[..end]);
+					let data: Value = serde_json::from_slice(&bytes[end..]).unwrap();
+					assert_eq!(data["entityId"], "id");
+					assert!(
+						request
+							.to_ascii_lowercase()
+							.contains("authorization: bearer token")
+					);
+					let response = match index {
+						0 | 3 => {
+							assert!(request.starts_with("POST /api/entity/get "));
+							json!({"id":"id","ownerId":"owner","name":"Test","kind":kind,"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"})
+						}
+						1 => {
+							assert!(request.starts_with("POST /api/tax/getProfile "));
+							Value::Null
+						}
+						2 => {
+							assert!(request.starts_with("POST /api/tax/saveProfile "));
+							assert_eq!(data["entityKind"], kind);
+							saved = data["profileJson"].as_str().unwrap().to_owned();
+							let profile: Value = serde_json::from_str(&saved).unwrap();
+							assert_eq!(profile["taxResident"], true);
+							json!({"entityId":"id", "profileJson":saved})
+						}
+						_ => {
+							assert!(request.starts_with("POST /api/tax/getProfile "));
+							json!({"entityId":"id", "profileJson":saved})
+						}
+					};
+					let response = response.to_string();
+					write!(
+						socket,
+						"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+						response.len(),
+						response
+					)
+					.unwrap();
+				}
+			});
+			tokio::task::LocalSet::new()
+				.run_until(async {
+					let session =
+						session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session.sign_in(
+						serde_json::from_value(
+							json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+						)
+						.unwrap(),
+					);
+					for reload in [false, true] {
+						let owner = Owner::new();
+						let screen = owner.with(ScreenState::new);
+						let route = TaxProfile {
+							entity_id: "id".into(),
+						};
+						let nav = Navigation::new(crate::routes::Route::TaxProfile(route.clone()));
+						let session = session.clone();
+						let mut tester = WidgetTester::new(
+							move || {
+								owner.with(|| {
+									screen.provide();
+									session::install(Ok(session.clone()));
+									screen.build(|| nav.render())
+								})
+							},
+							390.0,
+							1800.0,
+						)
+						.unwrap();
+						let expected = if reload {
+							"Tax resident: Yes"
+						} else {
+							"Tax resident: Not answered"
+						};
+						for _ in 0..200 {
+							tokio::time::sleep(Duration::from_millis(10)).await;
+							tester.pump();
+							if tester.query_by_text(expected).unwrap().is_some() {
+								break;
+							}
+						}
+						tester.get_by_text(expected).unwrap();
+						if !reload {
+							tester.tap(&Finder::text(expected)).unwrap();
+							tester.tap(&Finder::text("Save")).unwrap();
+							for _ in 0..200 {
+								tokio::time::sleep(Duration::from_millis(10)).await;
+								tester.pump();
+								if tester
+									.query_by_text("Tax profile saved.")
+									.unwrap()
+									.is_some()
+								{
+									break;
+								}
+							}
+							tester.get_by_text("Tax profile saved.").unwrap();
+						}
+					}
+				})
+				.await;
+			worker.join().unwrap();
+		}
+	}
+}
