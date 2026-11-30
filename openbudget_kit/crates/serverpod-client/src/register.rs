@@ -168,6 +168,18 @@ impl TransferInput {
 	}
 }
 
+/// The stored rate the server would use for this currency pair and date.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxQuoteView {
+	pub from_currency_code: String,
+	pub to_currency_code: String,
+	pub rate: String,
+	pub rate_date: String,
+	pub source: String,
+	pub is_stale: bool,
+}
+
 impl Client {
 	pub async fn list_accounts(&self, token: &str, entity_id: &str) -> Result<Vec<Account>, Error> {
 		self.call(
@@ -183,6 +195,23 @@ impl Client {
 	pub async fn list_all_accounts(&self, token: &str) -> Result<Vec<Account>, Error> {
 		self.call("account", "listAll", &serde_json::json!({}), Some(token))
 			.await
+	}
+
+	/// Resolves the stored quote for an ISO 8601 UTC transfer date.
+	pub async fn fx_quote(
+		&self,
+		token: &str,
+		from_currency_code: &str,
+		to_currency_code: &str,
+		date: &str,
+	) -> Result<FxQuoteView, Error> {
+		self.call(
+			"fxRate",
+			"quote",
+			&serde_json::json!({"fromCurrencyCode": from_currency_code, "toCurrencyCode": to_currency_code, "date": date}),
+			Some(token),
+		)
+		.await
 	}
 
 	/// Creates the linked outgoing and incoming legs in one server transaction.

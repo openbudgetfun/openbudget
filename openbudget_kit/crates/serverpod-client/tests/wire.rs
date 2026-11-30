@@ -58,6 +58,31 @@ const AUTH: &str = r#"{"authStrategy":"jwt","token":"access-secret","refreshToke
 const ENTITY: &str = r#"{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}"#;
 
 #[tokio::test]
+async fn fx_quote_uses_the_selected_day_and_keeps_the_stored_rate_exact() {
+	let (url, capture) = server(200, r#"{"__className__":"FxQuoteView","fromCurrencyCode":"JPY","toCurrencyCode":"KWD","rate":"0.0204999999999999","rateDate":"2026-11-27T00:00:00.000Z","source":"market","isStale":true}"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let day = "2026-11-30T00:00:00.000Z";
+	let quote = client.fx_quote("token", "JPY", "KWD", day).await.unwrap();
+	assert_eq!(quote.from_currency_code, "JPY");
+	assert_eq!(quote.to_currency_code, "KWD");
+	assert_eq!(quote.rate, "0.0204999999999999");
+	assert_eq!(quote.rate_date, "2026-11-27T00:00:00.000Z");
+	assert_eq!(quote.source, "market");
+	assert!(quote.is_stale);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/fxRate/quote "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	assert_eq!(
+		body,
+		json!({"fromCurrencyCode":"JPY", "toCurrencyCode":"KWD", "date":day})
+	);
+}
+
+#[tokio::test]
 async fn ledger_reads_send_entity_scope_and_decode_line_ownership() {
 	let (url, capture) = server(200, "[]").await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
