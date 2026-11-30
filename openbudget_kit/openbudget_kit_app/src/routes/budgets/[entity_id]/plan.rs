@@ -102,7 +102,7 @@ fn adjacent(key: i32, direction: i32) -> Option<i32> {
 #[component]
 pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
+		return Text(session::unavailable_message());
 	};
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();
@@ -115,6 +115,49 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let output = remember_keyed(&route.entity_id, String::new);
 	let busy = remember_keyed(&route.entity_id, || false);
 	let entity_id = route.entity_id.clone();
+	let initial_session = session.clone();
+	let initial_navigation = navigation.clone();
+	let initial_entity = entity_id.clone();
+	let _started = remember_keyed(&route.entity_id, move || {
+		busy.set(true);
+		output.set("Loading month…".into());
+		tasks::spawn(async move {
+			let result = initial_session
+				.request(|client, token| async move { client.list_entity_summaries(&token).await })
+				.await;
+			if initial_navigation.current()
+				!= crate::routes::Route::Plan(Plan {
+					entity_id: initial_entity.clone(),
+				}) {
+				return;
+			}
+			busy.set(false);
+			match result {
+				Ok(summaries) => {
+					match summaries.into_iter().find(|summary| {
+						summary.entity.id.as_deref() == Some(initial_entity.as_str())
+					}) {
+						Some(summary) => {
+							load(
+								initial_session,
+								initial_navigation,
+								initial_entity,
+								summary.month,
+								month,
+								output,
+								busy,
+							)
+						}
+						None => output.set("This entity is unavailable.".into()),
+					}
+				}
+				Err(_) => {
+					output.set("Could not load the current month. Enter a month to retry.".into())
+				}
+			}
+		});
+		true
+	});
 	let home = navigation.clone();
 	let load_nav = navigation.clone();
 	let load_session = session.clone();

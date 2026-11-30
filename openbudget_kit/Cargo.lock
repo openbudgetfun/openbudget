@@ -4246,6 +4246,7 @@ dependencies = [
  "leptoskit_testing",
  "openbudget-money",
  "openbudget-serverpod-client",
+ "openbudget_messages",
  "reactive_graph",
  "serde_json",
  "thiserror 2.0.21",
@@ -4266,6 +4267,7 @@ name = "openbudget_kit_ios"
 version = "0.1.0"
 dependencies = [
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
@@ -4274,6 +4276,7 @@ version = "0.1.0"
 dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
@@ -4281,6 +4284,7 @@ name = "openbudget_kit_macos"
 version = "0.1.0"
 dependencies = [
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]

@@ -1,6 +1,11 @@
 //! Entity list and sign-in entry point.
+use std::sync::LazyLock;
+
+use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
 
 use crate::routes::Create;
@@ -13,6 +18,11 @@ use crate::services::tasks;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Home;
+
+static MARK: LazyLock<Drawing> = LazyLock::new(|| {
+	Drawing::parse_svg(include_str!("../../../../brand/mark.svg"))
+		.expect("the OpenBudget mark is a supported SVG")
+});
 
 fn load(
 	session: session::Session,
@@ -47,16 +57,30 @@ fn load(
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
+		return Text(session::unavailable_message());
 	};
 	if !session.is_signed_in() {
 		let login = navigation.clone();
 		let register = navigation.clone();
 		return View()
-			.class("gap-4 p-6")
-			.child(Heading(1, "Give your money a job.").class("text-3xl font-bold"))
-			.child(Button("Sign in").on_press(move || login.navigate(Login)))
-			.child(Button("Create an account").on_press(move || register.navigate(Register)));
+			.class("flex-1 justify-center gap-6 bg-[#FFF4DE] p-6")
+			.child(
+				Vector(MARK.view_box())
+					.drawing(MARK.clone())
+					.class("size-16")
+					.aria_hidden(true)
+					.test_id("brand-mark"),
+			)
+			.child(Text("OPENBUDGET").class("text-sm font-semibold text-[#B8005A]"))
+			.child(Heading(1, "Give your money a job.").class("text-4xl font-bold text-[#1A1233]"))
+			.child(
+				Text("A calmer way to plan, spend, and see where your money goes.")
+					.class("text-base text-[#5B4F7A]"),
+			)
+			.child(Button(En.login_button()).on_press(move || login.navigate(Login)))
+			.child(
+				Button(En.login_create_account()).on_press(move || register.navigate(Register)),
+			);
 	}
 	let items = remember(Vec::<Entity>::new);
 	let status = remember(String::new);

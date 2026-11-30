@@ -11,6 +11,12 @@ use crate::services::tasks;
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Register;
 
+enum RegistrationResult {
+	CodeSent(String),
+	Verified(String),
+	Finished(openbudget_serverpod_client::AuthSuccess),
+}
+
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
 	let email = remember(String::new);
@@ -22,6 +28,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let busy = remember(|| false);
 	let error = remember(String::new);
 	let session = session::current();
+	let unavailable = session::unavailable_message();
 	let to_home = navigation.clone();
 	let to_login = navigation.clone();
 	let field = match step.get() {
@@ -63,7 +70,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 					return;
 				}
 				let Some(session) = session.clone() else {
-					error.set("The server URL is invalid.".into());
+					error.set(unavailable.into());
 					return;
 				};
 				let stage = step.get();
@@ -76,53 +83,51 @@ pub fn Page(navigation: &Navigation) -> Element {
 				busy.set(true);
 				error.set(String::new());
 				tasks::spawn(async move {
-					match stage {
+					let result = match stage {
 						0 => {
-							match session.client().start_registration(&email_value).await {
-								Ok(id) => {
-									request_id.set(id);
-									step.set(1);
-								}
-								Err(_) => {
-									error.set(
-										"Could not send a verification code. Try again.".into(),
-									)
-								}
-							}
+							session
+								.client()
+								.start_registration(&email_value)
+								.await
+								.map(RegistrationResult::CodeSent)
 						}
 						1 => {
-							match session
+							session
 								.client()
 								.verify_registration_code(&request, &code_value)
 								.await
-							{
-								Ok(token) => {
-									registration_token.set(token);
-									code.set(String::new());
-									step.set(2);
-								}
-								Err(_) => error.set("Could not verify the code. Try again.".into()),
-							}
+								.map(RegistrationResult::Verified)
 						}
 						_ => {
-							match session
+							session
 								.client()
 								.finish_registration(&token, &password_value)
 								.await
-							{
-								Ok(credentials) => {
-									password.set(String::new());
-									registration_token.set(String::new());
-									session.sign_in(credentials);
-									navigation.replace(Home);
-								}
-								Err(_) => {
-									error.set("Could not create the account. Try again.".into())
-								}
-							}
+								.map(RegistrationResult::Finished)
 						}
+					};
+					if navigation.current() != crate::routes::Route::Register {
+						return;
 					}
 					busy.set(false);
+					match result {
+						Ok(RegistrationResult::CodeSent(id)) => {
+							request_id.set(id);
+							step.set(1);
+						}
+						Ok(RegistrationResult::Verified(token)) => {
+							registration_token.set(token);
+							code.set(String::new());
+							step.set(2);
+						}
+						Ok(RegistrationResult::Finished(credentials)) => {
+							password.set(String::new());
+							registration_token.set(String::new());
+							session.sign_in(credentials);
+							navigation.replace(Home);
+						}
+						Err(_) => error.set("Could not complete this step. Try again.".into()),
+					}
 				});
 			}),
 		)

@@ -18,6 +18,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let busy = remember(|| false);
 	let error = remember(String::new);
 	let session = session::current();
+	let unavailable = session::unavailable_message();
 	let to_home = navigation.clone();
 	let to_register = navigation.clone();
 	View()
@@ -49,7 +50,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 					return;
 				}
 				let Some(session) = session.clone() else {
-					error.set("The server URL is invalid.".into());
+					error.set(unavailable.into());
 					return;
 				};
 				let email = email.get();

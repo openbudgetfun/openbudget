@@ -16,7 +16,7 @@ pub struct Create;
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
+		return Text(session::unavailable_message());
 	};
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();

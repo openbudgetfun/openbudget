@@ -30,6 +30,7 @@ thiserror = "2"
 
 openbudget-money = { path = "../crates/money" }
 openbudget-serverpod-client = { path = "../crates/serverpod-client" }
+openbudget_messages = { path = "../crates/messages" }
 
 leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["svg"] }

@@ -11,11 +11,38 @@ use openbudget_serverpod_client::ServerException;
 
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
-	reactive_graph::owner::use_context::<Session>()
+	reactive_graph::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
 }
 
-pub(crate) fn install(session: Session) {
-	reactive_graph::owner::provide_context(session);
+#[derive(Clone)]
+struct SessionContext(Result<Session, SetupError>);
+
+#[derive(Clone, Copy)]
+pub(crate) enum SetupError {
+	InvalidUrl,
+	Unavailable,
+}
+
+pub(crate) fn create() -> Result<Session, SetupError> {
+	super::client().map(Session::new).map_err(|error| {
+		match error {
+			Error::InvalidUrl => SetupError::InvalidUrl,
+			_ => SetupError::Unavailable,
+		}
+	})
+}
+
+/// Describes why the session cannot be used without exposing configuration details.
+pub fn unavailable_message() -> &'static str {
+	match reactive_graph::owner::use_context::<SessionContext>() {
+		Some(SessionContext(Err(SetupError::InvalidUrl))) => "The server configuration is invalid.",
+		Some(SessionContext(Err(SetupError::Unavailable))) => "The network service is unavailable.",
+		_ => "The application session is unavailable.",
+	}
+}
+
+pub(crate) fn install(session: Result<Session, SetupError>) {
+	reactive_graph::owner::provide_context(SessionContext(session));
 }
 
 #[derive(Clone)]
@@ -202,6 +229,15 @@ mod tests {
 
 	fn session() -> Session {
 		Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap())
+	}
+
+	#[test]
+	fn independent_sessions_do_not_share_credentials() {
+		let first = session();
+		let second = session();
+		first.sign_in(credentials("first"));
+		assert!(first.is_signed_in());
+		assert!(!second.is_signed_in());
 	}
 
 	#[tokio::test]

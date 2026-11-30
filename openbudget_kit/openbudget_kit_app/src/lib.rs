@@ -4,12 +4,20 @@ pub mod components;
 pub mod routes;
 pub mod services;
 
-/// Renders the portable application tree for any host.
-pub fn screen() -> leptoskit::prelude::Element {
-	if let Ok(client) = services::client() {
-		services::session::install(services::session::Session::new(client));
+/// Creates a portable, independently owned app for headless hosts.
+/// Reuse the returned renderer for every frame of the same application.
+pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
+	let owner = reactive_graph::owner::Owner::new();
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let navigation = routes::Navigation::new(routes::Route::Home);
+	let session = services::session::create();
+	move || {
+		owner.with(|| {
+			state.provide();
+			services::session::install(session.clone());
+			state.build(|| navigation.render())
+		})
 	}
-	routes::Navigation::new(routes::Route::Home).render()
 }
 
 /// The browser and server adapter for the same application tree.
@@ -38,16 +46,14 @@ pub fn App() -> impl leptos::prelude::IntoView {
 		}
 	};
 
-	let session = services::client().ok().map(services::session::Session::new);
+	let session = services::session::create();
 	Suspense(
 		SuspenseProps::builder()
 			.children(TypedChildren::to_children(move || {
 				let navigation = navigation.clone();
 				let session = session.clone();
 				leptoskit::web::screen(move || {
-					if let Some(session) = &session {
-						services::session::install(session.clone());
-					}
+					services::session::install(session.clone());
 					navigation.render()
 				})
 			}))
@@ -101,12 +107,10 @@ pub fn start() {
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_main() {
 	let navigation = routes::Navigation::new(routes::Route::Home);
-	let session = services::client().ok().map(services::session::Session::new);
+	let session = services::session::create();
 	navigation.bind_system_back();
 	leptoskit::guest::mount(move || {
-		if let Some(session) = &session {
-			services::session::install(session.clone());
-		}
+		services::session::install(session.clone());
 		navigation.render()
 	});
 }
