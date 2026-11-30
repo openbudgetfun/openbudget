@@ -61,7 +61,8 @@
     "**/test_tools/serverpod_test_tools.dart",
     "pubspec.lock",
     "**/pubspec.lock",
-    ".monochange/local/**"
+    ".monochange/local/**",
+    "docs/agent-views/reference.md"
   ],
   "plugins": [
     "https://plugins.dprint.dev/typescript-0.95.15.wasm",
