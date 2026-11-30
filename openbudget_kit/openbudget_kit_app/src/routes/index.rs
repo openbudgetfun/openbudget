@@ -30,7 +30,9 @@ fn load(
 	status: RwSignal<String>,
 	busy: RwSignal<bool>,
 ) {
-	if busy.get() {
+	// The first load starts during rendering. Tracking this guard would make
+	// setting busy ask the guest's eager task runner to re-enter that render.
+	if busy.get_untracked() {
 		return;
 	}
 	busy.set(true);
