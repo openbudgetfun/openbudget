@@ -57,3 +57,9 @@ runs:
       if: inputs.install-dependencies == 'true'
       run: install:all
       shell: devenv shell -- bash -e {0}
+
+    - name: prepare SQLite native asset
+      if: inputs.install-dependencies == 'true' && runner.os == 'Linux' && runner.arch == 'X64'
+      # Invoke the script directly so it can seed the cache before hooks run.
+      run: fvm dart --packages=.dart_tool/package_config.json "$GITHUB_ACTION_PATH/prepare_sqlite.dart"
+      shell: devenv shell -- bash -e {0}
