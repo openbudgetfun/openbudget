@@ -475,7 +475,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	ScrollView()
 		.class(HAND)
-		.class("w-full min-h-0 flex-1 items-center px-4 pt-3 pb-6")
+		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
 		.child(content)
 }
 
@@ -488,6 +488,7 @@ mod tests {
 
 	use leptoskit::native::NativeKind;
 	use leptoskit::remember::ScreenState;
+	use leptoskit_router::Render;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
@@ -512,11 +513,15 @@ mod tests {
 
 	fn assert_move_scroll_geometry(tester: &WidgetTester, height: f32) {
 		let surface = tester.surface();
-		let viewport = surface.root().unwrap();
-		assert_eq!(surface.kind(viewport), NativeKind::ScrollView);
-		assert_eq!(surface.frame(viewport).unwrap().height, height);
+		let page = surface.root().unwrap();
+		assert_eq!(surface.frame(page).unwrap().height, height);
+		let [viewport] = surface.children(page) else {
+			panic!("expected one monthly plan viewport");
+		};
+		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
+		assert_eq!(surface.frame(*viewport).unwrap().height, height);
 
-		let [content] = surface.children(viewport) else {
+		let [content] = surface.children(*viewport) else {
 			panic!("expected one monthly plan content column");
 		};
 		assert_eq!(surface.props(*content).test_id(), Some("plan-content"));
@@ -651,17 +656,17 @@ mod tests {
 				);
 				let owner = Owner::new();
 				let state = owner.with(ScreenState::new);
-				let route = Plan {
+				let route = crate::routes::Route::Plan(Plan {
 					entity_id: "id".into(),
-				};
-				let navigation = Navigation::new(crate::routes::Route::Plan(route.clone()));
+				});
+				let navigation = Navigation::new(route.clone());
 				let screen_navigation = navigation.clone();
 				let mut tester = WidgetTester::new(
 					move || {
 						owner.with(|| {
 							state.provide();
 							session::install(Ok(session.clone()));
-							state.build(|| Page(&route, &screen_navigation))
+							state.build(|| route.render(&screen_navigation))
 						})
 					},
 					390.0,
