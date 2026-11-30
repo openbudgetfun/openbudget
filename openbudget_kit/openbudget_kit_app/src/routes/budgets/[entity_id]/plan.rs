@@ -395,22 +395,25 @@ mod tests {
 				for _ in 0..200 {
 					tokio::time::sleep(Duration::from_millis(10)).await;
 					tester.pump();
-					if tester.query_by_text("Current food").unwrap().is_some() {
+					if tester.query_by_text("£12.34").unwrap().is_some() {
 						break;
 					}
 				}
-				tester.get_by_text("Current food").unwrap();
+				assert_eq!(tester.query_all_by_text("Current food").len(), 3);
 				tester.get_by_text("£12.34").unwrap();
+				assert!(tester.query_all_by_text("Previous food").is_empty());
 				tester.tap(&Finder::text("Previous month")).unwrap();
 				for _ in 0..200 {
 					tokio::time::sleep(Duration::from_millis(10)).await;
 					tester.pump();
-					if tester.query_by_text("Previous food").unwrap().is_some() {
+					if tester.query_by_text("£56.78").unwrap().is_some() {
 						break;
 					}
 				}
-				tester.get_by_text("Previous food").unwrap();
+				assert_eq!(tester.query_all_by_text("Previous food").len(), 3);
 				tester.get_by_text("£56.78").unwrap();
+				assert!(tester.query_all_by_text("Current food").is_empty());
+				assert!(tester.query_by_text("£12.34").unwrap().is_none());
 			})
 			.await;
 		let requests = server.join().unwrap();
