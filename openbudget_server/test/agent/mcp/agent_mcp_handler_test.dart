@@ -27,10 +27,7 @@ var _userCounter = 0;
 }
 
 /// Inserts the auth user row that entity-owned tables reference.
-Future<void> _ensureAuthUser(
-  TestSessionBuilder base,
-  UuidValue userId,
-) async {
+Future<void> _ensureAuthUser(TestSessionBuilder base, UuidValue userId) async {
   final session = base.build();
   await session.db.unsafeExecute(
     'INSERT INTO serverpod_auth_core_user '
@@ -178,10 +175,7 @@ void main() {
 
       test('then an unknown version falls back to the newest', () async {
         final response = await send(
-          _request(
-            'initialize',
-            params: {'protocolVersion': '2024-01-01'},
-          ),
+          _request('initialize', params: {'protocolVersion': '2024-01-01'}),
         );
 
         expect(_result(response)['protocolVersion'], '2025-06-18');
@@ -190,10 +184,7 @@ void main() {
       test('then every supported version is echoed', () async {
         for (final version in AgentMcpHandler.supportedProtocolVersions) {
           final response = await send(
-            _request(
-              'initialize',
-              params: {'protocolVersion': version},
-            ),
+            _request('initialize', params: {'protocolVersion': version}),
           );
           expect(_result(response)['protocolVersion'], version);
         }
@@ -223,10 +214,7 @@ void main() {
     group('when listing tools', () {
       test('then read-only tokens see only the read tools', () async {
         final readOnly = await createToken(canPropose: false);
-        final response = await send(
-          _request('tools/list'),
-          token: readOnly,
-        );
+        final response = await send(_request('tools/list'), token: readOnly);
 
         final tools = _result(response)['tools']! as List<Object?>;
         final names = [
@@ -234,6 +222,8 @@ void main() {
             (tool! as Map<String, Object?>)['name']! as String,
         ];
         expect(names, hasLength(10));
+        expect(names, isNot(contains('compose_budget_view')));
+        expect(names, isNot(contains('get_agent_ui_reference')));
         expect(names, contains('list_entities'));
         expect(names, contains('list_envelopes'));
         expect(names, contains('search_transactions'));
@@ -263,6 +253,8 @@ void main() {
             (tool! as Map<String, Object?>)['name']! as String,
         ];
         expect(names, hasLength(13));
+        expect(names, isNot(contains('compose_budget_view')));
+        expect(names, isNot(contains('get_agent_ui_reference')));
         expect(names, contains('propose_move_money'));
         expect(names, contains('propose_transaction_tax_category'));
         expect(names, contains('propose_envelope_tax_category'));
@@ -286,10 +278,7 @@ void main() {
         final response = await send(
           _request(
             'tools/call',
-            params: {
-              'name': 'list_entities',
-              'arguments': <String, Object?>{},
-            },
+            params: {'name': 'list_entities', 'arguments': <String, Object?>{}},
           ),
         );
 
@@ -303,10 +292,7 @@ void main() {
             (jsonDecode(text) as Map<String, Object?>)['entities']!
                 as List<Object?>;
         expect(entities, hasLength(1));
-        expect(
-          (entities.single! as Map<String, Object?>)['name'],
-          mine.name,
-        );
+        expect((entities.single! as Map<String, Object?>)['name'], mine.name);
       });
 
       test('then a tool error is flagged in the MCP result', () async {
@@ -471,9 +457,7 @@ void main() {
       });
 
       test('then a missing method is rejected', () async {
-        final response = await send(
-          jsonEncode({'jsonrpc': '2.0', 'id': 7}),
-        );
+        final response = await send(jsonEncode({'jsonrpc': '2.0', 'id': 7}));
 
         expect(_error(response)['code'], -32600);
         expect(_body(response)['id'], 7);
@@ -503,6 +487,22 @@ void main() {
         );
 
         expect(_error(response)['code'], -32602);
+      });
+
+      test('then unscoped view tools cannot be dispatched', () async {
+        for (final name in ['compose_budget_view', 'get_agent_ui_reference']) {
+          for (final canPropose in [false, true]) {
+            final token = await createToken(canPropose: canPropose);
+            final response = await send(
+              _request(
+                'tools/call',
+                params: {'name': name, 'arguments': <String, Object?>{}},
+              ),
+              token: token,
+            );
+            expect(_error(response)['code'], -32602);
+          }
+        }
       });
 
       test('then an unknown tool is invalid params', () async {

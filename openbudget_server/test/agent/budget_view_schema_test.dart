@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 void main() {
   test('the provider can compose a bounded server-resolved view', () {
     final definition = const AgentToolRegistry()
-        .definitions(canPropose: true)
+        .definitions(canPropose: true, scopedViews: true)
         .singleWhere(
           (tool) => (tool['function']! as Map)['name'] == 'compose_budget_view',
         );
@@ -34,11 +34,11 @@ void main() {
     );
     expect(MoneyGuidePrompt.staticRules, contains('*Display'));
   });
-  test('the embedded reference matches the renderer fixture', () {
+  test('the on-demand reference matches the renderer fixture', () {
     final rootFile = File('docs/agent-views/reference.md');
     final reference = rootFile.existsSync()
         ? rootFile
         : File('../docs/agent-views/reference.md');
-    expect(agentUiReference.trim(), reference.readAsStringSync().trim());
+    expect(agentUiReference, reference.readAsStringSync());
   });
 }

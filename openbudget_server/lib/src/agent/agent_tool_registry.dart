@@ -5,6 +5,7 @@ import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_month_service.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
 import 'package:openbudget_server/src/reports/net_worth_service.dart';
@@ -55,44 +56,59 @@ class AgentToolRegistry {
   /// The OpenAI function-tool definitions for this deployment.
   ///
   /// Propose tools appear only when [canPropose] is true, so a read-only
-  /// deployment never offers the model a change it cannot make.
-  List<Map<String, Object?>> definitions({required bool canPropose}) => [
-    _tool(
-      name: 'compose_budget_view',
-      description: 'Build a server-resolved envelope funding dataset and attach an optional untrusted Agent UI Markdown document. Bind the rows as envelopes.',
-      properties: {
-        'dataset': {
-          'type': 'string',
-          'enum': ['envelope_funding'],
-        },
-        'fields': {
-          'type': 'array',
-          'items': {
+  /// deployment never offers the model a change it cannot make. View tools
+  /// are offered only for an entity-scoped conversation.
+  List<Map<String, Object?>> definitions({
+    required bool canPropose,
+    bool scopedViews = false,
+  }) => [
+    if (scopedViews) ...[
+      _tool(
+        name: 'compose_budget_view',
+        description: 'Build a server-resolved envelope funding dataset and attach an optional untrusted Agent UI Markdown document. Bind the rows as envelopes.',
+        properties: {
+          'dataset': {
             'type': 'string',
-            'enum': ['assignedMinor', 'availableMinor', 'goalUnderfundedMinor'],
+            'enum': ['envelope_funding'],
           },
-          'minItems': 1,
-          'maxItems': 3,
-          'uniqueItems': true,
+          'fields': {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': [
+                'assignedMinor',
+                'availableMinor',
+                'goalUnderfundedMinor',
+              ],
+            },
+            'minItems': 1,
+            'maxItems': 3,
+            'uniqueItems': true,
+          },
+          'month': {
+            'type': 'integer',
+            'description': 'Plan month as yyyymm; omit for current month.',
+          },
+          'filter': {
+            'type': 'string',
+            'enum': ['all', 'underfunded'],
+          },
+          'order': {
+            'type': 'string',
+            'enum': ['name', 'underfundedDescending'],
+          },
+          'document': _stringSchema(
+            'Optional Agent UI Markdown, with no invented financial facts. Example: <DataTable rows={envelopes} />',
+          ),
         },
-        'month': {
-          'type': 'integer',
-          'description': 'Plan month as yyyymm; omit for current month.',
-        },
-        'filter': {
-          'type': 'string',
-          'enum': ['all', 'underfunded'],
-        },
-        'order': {
-          'type': 'string',
-          'enum': ['name', 'underfundedDescending'],
-        },
-        'document': _stringSchema(
-          'Optional Agent UI Markdown, with no invented financial facts. Example: <DataTable rows={envelopes} />',
-        ),
-      },
-      required: ['dataset', 'fields', 'filter', 'order'],
-    ),
+        required: ['dataset', 'fields', 'filter', 'order'],
+      ),
+      _tool(
+        name: 'get_agent_ui_reference',
+        description: 'Read the complete Agent UI Markdown language reference before composing a custom document.',
+        properties: const {},
+      ),
+    ],
     _tool(
       name: 'list_entities',
       description:
@@ -369,9 +385,15 @@ class AgentToolRegistry {
         message: 'The propose tools are not available.',
       );
     }
+    if ((name == 'compose_budget_view' || name == 'get_agent_ui_reference') &&
+        context.entityId == null) {
+      return Future.value(_error('Unknown tool "$name".'));
+    }
+
     return switch (name) {
       'list_entities' => _listEntities(context),
       'compose_budget_view' => _composeBudgetView(context, args),
+      'get_agent_ui_reference' => _getAgentUiReference(context, args),
       'list_envelopes' => _listEnvelopes(context, args),
       'search_transactions' => _searchTransactions(context, args),
       'get_tax_report' => _getTaxReport(context, args),
@@ -400,6 +422,21 @@ class AgentToolRegistry {
     'propose_envelope_tax_category' => true,
     _ => false,
   };
+
+  Future<String> _getAgentUiReference(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    if (args.isNotEmpty) {
+      throw ValidationException(message: 'This tool takes no arguments.');
+    }
+    await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: context.entityId!,
+    );
+    return jsonEncode({'reference': agentUiReference});
+  }
 
   Future<String> _composeBudgetView(
     AgentToolContext context,
@@ -1043,9 +1080,8 @@ class AgentToolRegistry {
     if (view.rulesVersion == null) return const [];
     final jurisdiction = TaxJurisdiction.fromCountryCode(entity.countryCode);
     if (jurisdiction == null) return const [];
-    final ruleSet = TaxRules.forJurisdiction(
-      jurisdiction,
-    ).ruleSet(view.startYear);
+    final ruleSet = TaxRules.forJurisdiction(jurisdiction)
+        .ruleSet(view.startYear);
     return [for (final source in ruleSet.sources) source.toString()];
   }
 
@@ -1235,11 +1271,7 @@ class AgentToolRegistry {
       userId: context.userId,
       entityId: envelope.entityId,
     );
-    await _requireTaxCategory(
-      context,
-      entityId: envelope.entityId,
-      code: code,
-    );
+    await _requireTaxCategory(context, entityId: envelope.entityId, code: code);
 
     final proposal = await _insertProposal(
       context,
