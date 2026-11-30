@@ -916,7 +916,7 @@ mod tests {
             let owner = Owner::new();
             let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
             let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
-            let mut tester = WidgetTester::new(move || owner.with(|| { session::install(session.clone()); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
+            let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Bank — ¥500").unwrap().is_some() { break; } }
             tester.enter_text(&Finder::label("Account Name"), "New").unwrap();
             tester.enter_text(&Finder::label("Currency code"), "GBP").unwrap();
@@ -974,7 +974,7 @@ mod tests {
 			let owner = Owner::new();
 			let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
 			let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
-			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(session.clone()); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
+			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
 			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts. Please try again.").unwrap().is_some() { break; } }
 			tester.get_by_text("Could not load accounts. Please try again.").unwrap();
 			assert!(tester.query_by_text("No transactions yet").unwrap().is_none());
