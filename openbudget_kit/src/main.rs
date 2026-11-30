@@ -28,7 +28,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
-	let routes = leptoskit_router::ssr::route_listings(routes::axum_route_list());
+	let routes = leptoskit_router::ssr::route_listings(
+		routes::axum_route_list()
+			.into_iter()
+			.map(axum_route_pattern),
+	);
 	let app_options = options.clone();
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
@@ -54,4 +58,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	leptoskit::server::serve_listener_with(listener, app, shutdown).await?;
 
 	Ok(())
+}
+
+// The pinned router emits `:name` segments, while Axum 0.8 accepts `{name}`.
+// Wildcard segments already use Axum's brace syntax and must remain intact.
+fn axum_route_pattern(path: String) -> String {
+	path.split('/')
+		.map(|segment| {
+			match segment.strip_prefix(':') {
+				Some(name) if !name.is_empty() => format!("{{{name}}}"),
+				_ => segment.to_owned(),
+			}
+		})
+		.collect::<Vec<_>>()
+		.join("/")
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit_router::Routable;
+
+	use super::*;
+
+	#[test]
+	fn converts_generated_capture_segments_and_preserves_other_routes() {
+		let paths: Vec<_> = routes::axum_route_list()
+			.into_iter()
+			.map(axum_route_pattern)
+			.collect();
+		assert!(paths.contains(&"/budgets/{entity_id}/plan".to_owned()));
+		assert!(paths.contains(&"/".to_owned()));
+		assert!(paths.contains(&"/login".to_owned()));
+		assert!(paths.contains(&"/{*path}".to_owned()));
+		assert_eq!(
+			axum_route_pattern("/a/:first/b/:second".into()),
+			"/a/{first}/b/{second}"
+		);
+	}
+
+	#[test]
+	fn parameterized_plan_keeps_the_requested_entity() {
+		let id = "00000000-0000-0000-0000-000000000001";
+		let route = routes::Route::parse(&format!("/budgets/{id}/plan")).unwrap();
+		assert_eq!(
+			route,
+			routes::Route::Plan(routes::Plan {
+				entity_id: id.into()
+			})
+		);
+	}
 }
