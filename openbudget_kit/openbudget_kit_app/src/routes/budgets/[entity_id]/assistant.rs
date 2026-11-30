@@ -192,9 +192,15 @@ fn send(session: session::Session, nav: Navigation, entity: String, state: RwSig
 		}
 		state.update(|s| s.busy = false);
 		match result {
-            Ok(conversation) => { state.update(|s| s.draft.clear()); open(session, nav, entity, conversation, state); }
-            Err(_) => state.update(|s| { s.uncertain = true; s.status = "Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into(); }),
-        }
+			Ok(conversation) => {
+				state.update(|s| s.draft.clear());
+				open(session, nav, entity, conversation, state);
+			}
+			Err(_) => state.update(|s| {
+				s.uncertain = true;
+				s.status = "Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into();
+			}),
+		}
 	});
 }
 fn message_view(
@@ -401,8 +407,11 @@ mod tests {
 	use std::sync::atomic::AtomicBool;
 	use std::sync::atomic::Ordering;
 
+	use leptoskit::native::remember::ScreenState;
+	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
+	use reactive_graph::owner::Owner;
 
 	use super::*;
 
@@ -445,5 +454,24 @@ mod tests {
 		tester.get_by_text("Second conversation")?;
 		assert!(tester.query_by_text("First conversation")?.is_none());
 		Ok(())
+	}
+
+	#[test]
+	fn conversation_card_keeps_hypothetical_values_separate()
+	-> Result<(), Box<dyn std::error::Error>> {
+		let owner = Owner::new();
+		owner.with(|| -> Result<(), Box<dyn std::error::Error>> {
+			let screen = ScreenState::new();
+			screen.provide();
+			let mut tester = WidgetTester::new(move || screen.build(|| {
+				let view = serde_json::json!({"version":1,"dataset":"envelope_funding","source":{"type":"budget_month","entityId":"entity"},"period":{"month":202611},"currencyCode":"GBP","documentTrust":"model","fields":["assignedMinor"],"truncated":false,"textFallback":"Groceries: assigned £50.00.","document":"<Var name=\"extra\" value={0} />\n\n<Stepper bind=\"extra\" min={0} max={2} step={1} label=\"Extra\" />\n\nHypothetical extra: {extra}\n","data":{"envelopes":[{"id":"1","name":"Groceries","assignedMinor":"5000","assignedDisplay":"£50.00"}]}});
+				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1)
+			}), 390.0, 844.0)?;
+			tester.get_by_text("Assigned: £50.00")?;
+			tester.tap(&Finder::label("Increase by 1"))?;
+			tester.get_by_text("Hypothetical extra: 1")?;
+			tester.get_by_text("Assigned: £50.00")?;
+			Ok(())
+		})
 	}
 }

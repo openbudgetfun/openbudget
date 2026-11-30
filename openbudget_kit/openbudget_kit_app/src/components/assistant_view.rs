@@ -6,6 +6,8 @@ use openbudget_agent_views::ReplyView;
 use openbudget_agent_views::Widgets;
 use serde_json::Value;
 
+use super::assistant_document;
+
 /// Context in which a reply was requested.
 #[derive(Clone, Debug)]
 pub struct ViewContext {
@@ -18,6 +20,8 @@ pub struct ValidatedView {
 	rows: Vec<(String, Vec<(String, String)>)>,
 	document: Option<String>,
 	envelopes: Envelopes,
+	data_key: String,
+	fallback: String,
 	truncated: bool,
 	month: i32,
 	currency: String,
@@ -58,6 +62,11 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	}
 	let raw_rows = value.get("data")?.get("envelopes")?;
 	let envelopes = Envelopes::from_json(raw_rows).ok()?;
+	let data_key = serde_json::to_string(raw_rows).ok()?;
+	let fallback = value.get("textFallback")?.as_str()?;
+	if fallback.len() > 16_384 {
+		return None;
+	}
 	let data = raw_rows.as_array()?;
 	if data.len() > 50 {
 		return None;
@@ -86,13 +95,15 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 		rows,
 		document,
 		envelopes,
+		data_key,
+		fallback: fallback.to_owned(),
 		truncated: value.get("truncated")?.as_bool()?,
 		month,
 		currency: context.currency.clone(),
 	})
 }
 
-/// Render trusted rows independently of a model document. Invalid documents are omitted.
+/// Render trusted rows independently of a model document and its local inputs.
 pub fn render(view: ValidatedView, key: &str) -> Element {
 	let mut card = View()
 		.class("gap-2 rounded-xl bg-white p-4")
@@ -113,17 +124,34 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 	if view.truncated {
 		card = card.child(Text("Showing the first 50 matches."));
 	}
-	if let Some(document) = view.document {
-		let reply = remember_keyed(&key, || {
-			ReplyView::new(view.envelopes, Widgets::WithoutControls)
-		})
-		.get();
+	let mut rendered_document = None;
+	if let Some(document) = view
+		.document
+		.filter(|document| assistant_document::supported(document))
+	{
+		let initial = view.envelopes.clone();
+		let initial_key = view.data_key.clone();
+		let remembered = remember_keyed(&key, || {
+			(ReplyView::new(initial, Widgets::All), initial_key)
+		});
+		let (reply, previous_key) = remembered.get_untracked();
+		if previous_key != view.data_key {
+			reply.set_envelopes(view.envelopes);
+			remembered.set((reply.clone(), view.data_key));
+		}
 		let rendered = reply.render(&document);
 		if !rendered.partial && rendered.diagnostics.is_empty() {
-			card = card
-				.child(Heading(3, "Assistant view").class("font-semibold"))
-				.child(rendered.element);
+			rendered_document = Some(reply.view(move || document.clone()));
 		}
+	}
+	if let Some(document) = rendered_document {
+		card = card
+			.child(Heading(3, "Assistant view").class("font-semibold"))
+			.child(document);
+	} else {
+		card = card
+			.child(Heading(3, "Budget summary").class("font-semibold"))
+			.child(Text(view.fallback));
 	}
 	card
 }

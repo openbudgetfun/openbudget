@@ -4293,6 +4293,7 @@ dependencies = [
  "leptoskit_build",
  "leptoskit_router",
  "leptoskit_testing",
+ "markdown",
  "openbudget-agent-views",
  "openbudget-money",
  "openbudget-serverpod-client",
