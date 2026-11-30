@@ -309,7 +309,8 @@ fn form(
 		.child(sketch_card(
 			View()
 				.class("gap-3")
-				.child(Text("Paste a header and rows with date, description and amount, or separate inflow and outflow columns. Include an External ID column if your export has one."))
+				.child(Text("Paste a header and rows with Date, Description and Amount. You can use Inflow, Outflow or both in place of Amount. Include an External ID column if your export has one."))
+				.child(Text("Ambiguous slash dates use month/day/year. For example, 03/04/2026 is March 4."))
 				.child(labeled_editor(
 					"CSV data",
 					TextArea()

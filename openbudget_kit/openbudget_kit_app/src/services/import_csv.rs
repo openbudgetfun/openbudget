@@ -131,11 +131,14 @@ impl Columns {
 		};
 		let inflow = find(&["inflow"]);
 		let outflow = find(&["outflow"]);
+		let amount =
+			(inflow.is_none() && outflow.is_none()).then(|| find(&["amount"]).unwrap_or(2));
+
 		Self {
 			width: header.len(),
 			date: find(&["date"]).unwrap_or(0),
 			description: find(&["description", "memo", "payee", "name"]).unwrap_or(1),
-			amount: find(&["amount"]).or((inflow.is_none() || outflow.is_none()).then_some(2)),
+			amount,
 			inflow,
 			outflow,
 			external_id: header
@@ -155,18 +158,25 @@ impl Columns {
 		}
 		let get = |index| fields.get(index).map_or("", String::as_str);
 		let date = parse_date(get(self.date)).ok_or("Enter a valid calendar date.")?;
-		let amount = match (
-			self.amount.and_then(|i| fields.get(i)),
-			self.inflow,
-			self.outflow,
-		) {
-			(Some(value), ..) => parse_amount(value, currency),
-			(None, Some(inflow), Some(outflow)) => {
-				parse_amount(get(inflow), currency)
-					.filter(|value| *value > 0)
-					.or_else(|| parse_amount(get(outflow), currency).map(|value| -value.abs()))
+
+		let amount = if let Some(index) = self.amount {
+			parse_amount(get(index), currency)
+		} else {
+			let leg = |index: Option<usize>, error| {
+				match index.map(get).unwrap_or("") {
+					"" => Ok(0),
+					value => parse_amount(value, currency).ok_or(error),
+				}
+			};
+			let inflow = leg(self.inflow, "Enter a valid inflow amount.")?;
+			let outflow = leg(self.outflow, "Enter a valid outflow amount.")?;
+
+			match (inflow, outflow) {
+				(0, outflow) => Some(-outflow.abs()),
+				(inflow, 0) if inflow > 0 => Some(inflow),
+				(_, 0) => return Err("Enter a positive inflow amount."),
+				_ => return Err("A row cannot have both inflow and outflow amounts."),
 			}
-			_ => None,
 		};
 		let amount = amount
 			.filter(|value| *value != 0)
@@ -354,12 +364,85 @@ mod tests {
 		let btc = preview("date,name,amount\n2026-01-01,Buy,0.00000042", "BTC");
 		assert_eq!(btc.rows[0].input.amount_minor, 42);
 		let jpy = preview(
-			"date,memo,inflow,outflow\n2026-01-01,In,¥12,4\n2026-01-02,Out,,-4\n2026-01-03,Invalid,,0.42",
+			"date,memo,inflow,outflow\n2026-01-01,In,¥12,0\n2026-01-02,Out,,-4\n2026-01-03,Invalid,,0.42",
 			"JPY",
 		);
 		let amounts: Vec<_> = jpy.rows.iter().map(|row| row.input.amount_minor).collect();
 		assert_eq!(amounts, [12, -4]);
 		assert_eq!(jpy.errors.len(), 1);
+	}
+
+	#[test]
+	fn named_amount_columns_determine_posting_direction() {
+		for (csv, expected) in [
+			(
+				concat!(
+					"Date,Description,Outflow\n",
+					"2026-01-01,Groceries,12\n",
+					"2026-01-02,Fee,-4\n",
+				),
+				&[-1200, -400][..],
+			),
+			("Date,Description,Inflow Amount\n2026-01-01,Pay,12", &[1200]),
+			(
+				concat!(
+					"Date,Description,Outflow Amount,Inflow Amount\n",
+					"2026-01-01,Fee,12\n",
+					"2026-01-02,Pay,0,4\n",
+					"2026-01-03,Groceries,-3,0\n",
+				),
+				&[-1200, 400, -300],
+			),
+			(
+				"Date,Description,Amount\n2026-01-01,Pay,12\n2026-01-02,Fee,-4",
+				&[1200, -400],
+			),
+		] {
+			let parsed = preview(csv, "GBP");
+			let amounts: Vec<_> = parsed
+				.rows
+				.iter()
+				.map(|row| row.input.amount_minor)
+				.collect();
+			assert!(parsed.errors.is_empty(), "{csv}\n{:?}", parsed.errors);
+			assert_eq!(amounts, expected, "{csv}");
+		}
+	}
+
+	#[test]
+	fn invalid_split_amounts_report_the_start_of_each_physical_csv_record() {
+		let parsed = preview(
+			concat!(
+				"Date,Description,Inflow Amount,Outflow Amount\r\n",
+				"2026-01-01,\"Two legs\r\ncontinued\",20,-4\r\n",
+				"\r\n",
+				"2026-01-02,Bad outflow,20,invalid\r\n",
+				"2026-01-03,Bad inflow,invalid,4\r\n",
+				"2026-01-04,Negative inflow,-20,0\r\n",
+				"2026-01-05,Valid,,2\r\n",
+			),
+			"GBP",
+		);
+		assert_eq!(parsed.errors.len(), 4);
+		for (error, (line, reason)) in parsed.errors.iter().zip([
+			(2, "both inflow and outflow"),
+			(5, "outflow"),
+			(6, "inflow"),
+			(7, "inflow"),
+		]) {
+			assert!(error.starts_with(&format!("Row {line}: ")), "{error}");
+			assert!(error.contains(reason), "{error}");
+		}
+		assert_eq!(parsed.rows.len(), 1);
+		assert_eq!(parsed.rows[0].line, 8);
+		assert_eq!(parsed.rows[0].input.amount_minor, -200);
+	}
+
+	#[test]
+	fn reads_ambiguous_slash_dates_month_first() {
+		let parsed = preview("Date,Description,Amount\n03/04/2026,Fee,-4", "GBP");
+		assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+		assert_eq!(parsed.rows[0].input.date, "2026-03-04T00:00:00.000Z");
 	}
 
 	#[test]
