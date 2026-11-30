@@ -752,9 +752,17 @@ mod tests {
 				}
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
-				tester
-					.enter_text(&Finder::label("Move amount"), "2.50")
-					.unwrap();
+				let amount = Finder::aria_role(Role::TextBox, "Move amount");
+				let empty_editor = tester.find(&amount).unwrap();
+				tester.enter_text(&amount, "2.50").unwrap();
+				let filled_editor = tester.find(&amount).unwrap();
+				assert_eq!(filled_editor.kind, NativeKind::TextInput);
+				assert_eq!(filled_editor.props.value.as_deref(), Some("2.50"));
+				assert_eq!(
+					(empty_editor.frame.height, filled_editor.frame.height),
+					(44.0, 44.0),
+					"Move amount editor heights before and after typing"
+				);
 				tester
 					.find(&Finder::aria_role(Role::Button, "Move"))
 					.unwrap();
