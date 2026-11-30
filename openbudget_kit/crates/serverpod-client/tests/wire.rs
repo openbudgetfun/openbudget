@@ -526,3 +526,117 @@ async fn tax_profile_rejects_response_for_another_entity() {
 	));
 	capture.await.unwrap();
 }
+
+#[tokio::test]
+async fn transfer_accounts_use_the_authenticated_list_all_endpoint() {
+	let response = json!([{
+		"id": "bank", "entityId": "owned", "name": "Bank", "kind": "checking",
+		"currencyCode": "JPY", "balanceSource": "transactions", "balanceMinor": 500,
+		"onBudget": true, "closedAt": null
+	}]);
+	let (url, handle) = server(200, &response.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let accounts = client.list_all_accounts("synthetic").await.unwrap();
+	assert_eq!(accounts[0].entity_id, "owned");
+	assert_eq!(accounts[0].currency_code, "JPY");
+	let (headers, body) = handle.await.unwrap();
+	assert!(headers.starts_with("POST /api/account/listAll "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer synthetic")
+	);
+	assert_eq!(body, json!({}));
+}
+
+#[tokio::test]
+async fn transfer_posts_each_receipt_mode_and_decodes_both_linked_legs() {
+	use openbudget_serverpod_client::TransferInput;
+	use openbudget_serverpod_client::TransferReceipt;
+
+	let date = "2026-11-30T00:00:00.000Z";
+	for (receipt, currency, received, market) in [
+		(TransferReceipt::SameCurrency, "JPY", 123, false),
+		(TransferReceipt::Explicit(2_500), "KWD", 2_500, false),
+		(TransferReceipt::MarketRate, "KWD", 2_750, true),
+	] {
+		let payload = json!([
+			{"transaction":{"id":"from-leg","accountId":"source","date":date,"amountMinor":-123},
+			 "accountCurrencyCode":"JPY","accountName":"Source","transferPeer":{"accountName":"Destination"}},
+			{"transaction":{"id":"to-leg","accountId":"destination","date":date,"amountMinor":received,"description":null},
+			 "accountCurrencyCode":currency,"accountName":"Destination","transferPeer":{"accountName":"Source"}}
+		]);
+		let mut input = TransferInput::new(
+			"source".into(),
+			"destination".into(),
+			date.into(),
+			123,
+			receipt,
+		);
+		input.memo = Some("test memo".into());
+		let (url, handle) = server(200, &payload.to_string()).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let [outflow, inflow] = client.create_transfer("synthetic", &input).await.unwrap();
+		assert_eq!(outflow.transaction.amount_minor, -123);
+		assert_eq!(outflow.transfer_peer.unwrap().account_name, "Destination");
+		assert_eq!(inflow.transaction.amount_minor, received);
+		assert_eq!(inflow.account_currency_code, currency);
+		assert_eq!(inflow.transaction.description, None);
+
+		let (headers, body) = handle.await.unwrap();
+		assert!(headers.starts_with("POST /api/transaction/createTransfer "));
+		assert!(
+			headers
+				.to_lowercase()
+				.contains("authorization: bearer synthetic")
+		);
+		let mut expected = json!({"input": {
+			"__className__": "TransferInput", "fromAccountId": "source",
+			"toAccountId": "destination", "date": date, "fromAmountMinor": 123,
+			"useMarketRate": market, "memo": "test memo", "status": "uncleared"
+		}});
+		if let TransferReceipt::Explicit(amount) = receipt {
+			expected["input"]["toAmountMinor"] = json!(amount);
+		}
+		assert_eq!(body, expected);
+	}
+}
+
+#[tokio::test]
+async fn transfer_keeps_missing_rate_actionable_and_rejects_partial_success() {
+	use openbudget_serverpod_client::TransferInput;
+	use openbudget_serverpod_client::TransferReceipt;
+
+	let mut input = TransferInput::new(
+		"source".into(),
+		"destination".into(),
+		"2026-11-30T00:00:00.000Z".into(),
+		123,
+		TransferReceipt::MarketRate,
+	);
+	input.envelope_id = Some("source-envelope".into());
+	let (url, handle) = server(
+		400,
+		r#"{"className":"FxRateUnavailableException","data":{"__className__":"FxRateUnavailableException"}}"#,
+	)
+	.await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.create_transfer("synthetic", &input).await,
+		Err(Error::Server {
+			status: 400,
+			exception: Some(ServerException::FxRateUnavailable)
+		})
+	));
+	assert_eq!(
+		handle.await.unwrap().1["input"]["envelopeId"],
+		"source-envelope"
+	);
+
+	let (url, _) = server(200, "[]").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.create_transfer("synthetic", &input).await,
+		Err(Error::InvalidPayload)
+	));
+}

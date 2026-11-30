@@ -45,6 +45,7 @@ pub enum ServerException {
 	RefreshTokenNotFound,
 	RefreshTokenMalformed,
 	RefreshTokenInvalidSecret,
+	FxRateUnavailable,
 	Other,
 }
 
@@ -440,22 +441,25 @@ impl Client {
 			let exception = serde_json::from_slice::<serde_json::Value>(&body)
 				.ok()
 				.and_then(|v| {
-					v.get("__className__")?.as_str().map(|name| {
-						match name {
-							"serverpod_auth_core.RefreshTokenExpiredException" => {
-								ServerException::RefreshTokenExpired
-							}
-							"serverpod_auth_core.RefreshTokenNotFoundException" => {
-								ServerException::RefreshTokenNotFound
-							}
-							"serverpod_auth_core.RefreshTokenMalformedException" => {
-								ServerException::RefreshTokenMalformed
-							}
-							"serverpod_auth_core.RefreshTokenInvalidSecretException" => {
-								ServerException::RefreshTokenInvalidSecret
-							}
-							_ => ServerException::Other,
+					let name = v
+						.get("className")
+						.or_else(|| v.get("__className__"))?
+						.as_str()?;
+					Some(match name {
+						"serverpod_auth_core.RefreshTokenExpiredException" => {
+							ServerException::RefreshTokenExpired
 						}
+						"serverpod_auth_core.RefreshTokenNotFoundException" => {
+							ServerException::RefreshTokenNotFound
+						}
+						"serverpod_auth_core.RefreshTokenMalformedException" => {
+							ServerException::RefreshTokenMalformed
+						}
+						"serverpod_auth_core.RefreshTokenInvalidSecretException" => {
+							ServerException::RefreshTokenInvalidSecret
+						}
+						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
+						_ => ServerException::Other,
 					})
 				});
 			return Err(Error::Server { status, exception });
