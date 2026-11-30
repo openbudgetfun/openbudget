@@ -576,6 +576,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			)
 			.child(list)
 			.child(Button("Refresh accounts").on_press(move || {
+				if working.get() {
+					return;
+				}
 				load_accounts(
 					retry_session.clone(),
 					retry_nav.clone(),
@@ -620,7 +623,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					messages.account_add_button()
 				})
 				.on_press(move || {
-					if working.get() {
+					if working.get() || account_loading.get() {
 						return;
 					}
 					let name_value = name.get().trim().to_owned();
