@@ -1,3 +1,4 @@
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
@@ -28,7 +29,6 @@ fn move_form_rejects_invalid_precision_and_prevents_busy_submit() {
 		let month = RwSignal::new("202611".to_string());
 		let busy = RwSignal::new(false);
 		let snapshot = RwSignal::new(Some(plan));
-		let output = RwSignal::new(String::new());
 		let state = leptoskit::native::remember::ScreenState::new();
 		state.provide();
 		let mut tester = WidgetTester::new(
@@ -41,7 +41,6 @@ fn move_form_rejects_invalid_precision_and_prevents_busy_submit() {
 						month,
 						busy,
 						snapshot,
-						output,
 					)
 				})
 			},
@@ -61,7 +60,7 @@ fn move_form_rejects_invalid_precision_and_prevents_busy_submit() {
 		tester
 			.enter_text(&Finder::label("Move amount"), "1")
 			.unwrap();
-		tester.tap(&Finder::test_id("submit-move")).unwrap();
+		assert!(tester.tap(&Finder::test_id("submit-move")).is_err());
 		assert!(busy.get());
 	});
 }
@@ -119,7 +118,7 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let owner = reactive_graph::owner::Owner::new();
-				let (mut tester, busy, output, snapshot) = owner.with(|| {
+				let (mut tester, busy, snapshot) = owner.with(|| {
 					let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
 					session.sign_in(
 						serde_json::from_str(
@@ -133,14 +132,12 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 					let month = RwSignal::new("202611".to_string());
 					let busy = RwSignal::new(false);
 					let snapshot = RwSignal::new(Some(serde_json::from_str(PLAN).unwrap()));
-					let output = RwSignal::new(String::new());
 					let state = leptoskit::native::remember::ScreenState::new();
 					state.provide();
 					let tester = WidgetTester::new(
 						move || {
 							state.build(|| {
 								View()
-									.child(Text(output.get()))
 									.child(snapshot.with(|plan| {
 										match plan {
 											Some(plan) => {
@@ -159,7 +156,6 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 										month,
 										busy,
 										snapshot,
-										output,
 									))
 							})
 						},
@@ -167,7 +163,7 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 						1200.0,
 					)
 					.unwrap();
-					(tester, busy, output, snapshot)
+					(tester, busy, snapshot)
 				});
 				owner.with(|| {
 					tester.tap(&Finder::test_id("destination-food")).unwrap();
@@ -176,7 +172,7 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 						.unwrap();
 					tester.tap(&Finder::test_id("submit-move")).unwrap();
 					assert!(busy.get());
-					tester.tap(&Finder::test_id("submit-move")).unwrap();
+					assert!(tester.tap(&Finder::test_id("submit-move")).is_err());
 				});
 				for _ in 0..100 {
 					tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -187,16 +183,28 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 				owner.with(|| {
 					tester.pump();
 					assert!(!busy.get());
+					let amount = tester.find(&Finder::label("Move amount")).unwrap();
 					if status == 200 {
-						tester.get_by_text("Money moved between envelopes").unwrap();
-						assert!(output.get().contains("45"));
-						assert_eq!(snapshot.get().unwrap().envelopes[0].available_minor, 55);
+						tester
+							.find(&Finder::aria_role(
+								Role::Status,
+								"Money moved between envelopes",
+							))
+							.unwrap();
+						let plan = snapshot.get().unwrap();
+						assert_eq!(plan.summary.ready_to_assign_minor, 45);
+						assert_eq!(plan.envelopes[0].available_minor, 55);
 						tester.get_by_text("¥55").unwrap();
+						assert_eq!(amount.props.value.as_deref(), Some(""));
 					} else {
 						tester
-							.get_by_text("Could not move money. Please try again.")
+							.find(&Finder::aria_role(
+								Role::Status,
+								"Could not move money. Please try again.",
+							))
 							.unwrap();
-						assert!(output.get().is_empty());
+						assert_eq!(snapshot.get().unwrap().summary.ready_to_assign_minor, 50);
+						assert_eq!(amount.props.value.as_deref(), Some("5"));
 					}
 				});
 			})
