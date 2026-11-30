@@ -141,7 +141,7 @@ pub fn money_input_error<'a>(
 	}
 }
 
-fn format_amount(minor: i64, decimals: u8, grouping: bool) -> String {
+fn format_amount(minor: i128, decimals: u8, grouping: bool) -> String {
 	let digits = minor.unsigned_abs().to_string();
 	let precision = usize::from(decimals);
 	let padded = format!("{:0>width$}", digits, width = precision + 1);
@@ -166,11 +166,15 @@ fn format_amount(minor: i64, decimals: u8, grouping: bool) -> String {
 
 /// Format minor units for editing, without a symbol or grouping.
 pub fn format_minor_units(minor: i64, decimals: u8) -> String {
-	format_amount(minor, decimals, false)
+	format_amount(minor.into(), decimals, false)
 }
 
 /// Format a supported currency with its symbol and grouping.
 pub fn format_minor(minor: i64, currency: &Currency) -> String {
+	format_currency_amount(minor.into(), currency)
+}
+
+fn format_currency_amount(minor: i128, currency: &Currency) -> String {
 	let amount = format_amount(minor, currency.decimals, true);
 	match amount.strip_prefix('-') {
 		Some(unsigned) => format!("-{}{unsigned}", currency.symbol),
@@ -180,16 +184,21 @@ pub fn format_minor(minor: i64, currency: &Currency) -> String {
 
 /// Format a grouped, two-decimal amount without a currency symbol.
 pub fn format_plain_minor(minor: i64) -> String {
-	format_amount(minor, 2, true)
+	format_amount(minor.into(), 2, true)
 }
 
 /// Format a code, retaining unsupported codes rather than substituting USD.
 pub fn format_minor_for_code(minor: i64, code: &str) -> String {
+	format_minor_total_for_code(minor.into(), code)
+}
+
+/// Format a total of minor units that may exceed a single signed 64-bit amount.
+pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
-		return format_minor(minor, currency);
+		return format_currency_amount(minor, currency);
 	}
 	let code = normalize_currency_code(code);
-	let amount = format_plain_minor(minor);
+	let amount = format_amount(minor, 2, true);
 	if code.is_empty() {
 		amount
 	} else {

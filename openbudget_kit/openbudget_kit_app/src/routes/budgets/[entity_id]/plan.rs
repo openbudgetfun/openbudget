@@ -16,14 +16,10 @@ use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::BalanceList;
 use crate::components::balances::BalanceState;
+use crate::components::budget_navigation::budget_navigation;
 use crate::components::move_money;
-use crate::routes::Accounts;
-use crate::routes::Assistant;
-use crate::routes::Books;
-use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::Tax;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
@@ -169,56 +165,6 @@ fn button(
 		.class(class)
 		.on_press(on_press)
 		.build()
-}
-
-fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Element {
-	let links: [(&str, crate::routes::Route); 5] = [
-		("Entities", Home.into()),
-		(
-			"Accounts",
-			Accounts {
-				entity_id: entity_id.into(),
-			}
-			.into(),
-		),
-		(
-			"Books",
-			Books {
-				entity_id: entity_id.into(),
-			}
-			.into(),
-		),
-		(
-			"Taxes",
-			Tax {
-				entity_id: entity_id.into(),
-			}
-			.into(),
-		),
-		(
-			"Money Guide",
-			Assistant {
-				entity_id: entity_id.into(),
-			}
-			.into(),
-		),
-	];
-
-	View()
-		.role(Role::Navigation)
-		.aria_label("Budget navigation")
-		.class("flex-row flex-wrap gap-2")
-		.children(
-			links
-				.into_iter()
-				.enumerate()
-				.map(|(index, (label, route))| {
-					let navigation = navigation.clone();
-					button(label, 31 + index as i64, false, "px-3 py-2", move || {
-						navigation.navigate(route.clone());
-					})
-				}),
-		)
 }
 
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
@@ -501,6 +447,8 @@ mod tests {
 	use reactive_graph::owner::Owner;
 
 	use super::*;
+	use crate::routes::Books;
+	use crate::routes::Reflect;
 
 	async fn wait_for(tester: &mut WidgetTester, text: &str) {
 		for _ in 0..500 {
@@ -684,7 +632,14 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
 					.unwrap();
-				for label in ["Entities", "Accounts", "Books", "Taxes", "Money Guide"] {
+				for label in [
+					"Entities",
+					"Reflect",
+					"Accounts",
+					"Books",
+					"Taxes",
+					"Money Guide",
+				] {
 					tester
 						.find(&Finder::aria_role(Role::Button, label))
 						.unwrap();
@@ -771,6 +726,17 @@ mod tests {
 					.find(&Finder::aria_role(Role::Button, "Move"))
 					.unwrap();
 				tester.resize(390.0, 844.0).unwrap();
+
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Reflect"))
+					.unwrap();
+				assert_eq!(
+					navigation.current(),
+					crate::routes::Route::Reflect(Reflect {
+						entity_id: "id".into()
+					})
+				);
+				assert!(navigation.back());
 
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Books"))

@@ -665,3 +665,86 @@ async fn transfer_keeps_missing_rate_actionable_and_rejects_partial_success() {
 		Err(Error::InvalidPayload)
 	));
 }
+
+#[tokio::test]
+async fn spending_sends_grouping_by_name_and_reads_nullable_wire_fields() {
+	use openbudget_serverpod_client::ReportGrouping;
+
+	let response = r#"[
+		{"__className__":"SpendingRow","groupId":"a5a3c27b-3353-4584-8f95-69531050d5b8","month":202611,"name":"Food","outflowMinor":-9007199254740991,"inflowMinor":99,"transactionCount":2},
+		{"__className__":"SpendingRow","name":"No category","outflowMinor":-1,"inflowMinor":0,"transactionCount":1}
+	]"#;
+	let (url, capture) = server(200, response).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let rows = client
+		.report_spending(
+			"test-token",
+			"entity",
+			202610,
+			202611,
+			ReportGrouping::Category,
+			true,
+		)
+		.await
+		.unwrap();
+
+	assert_eq!(
+		rows[0].group_id.as_deref(),
+		Some("a5a3c27b-3353-4584-8f95-69531050d5b8")
+	);
+	assert_eq!(rows[0].month, Some(202611));
+	assert_eq!(rows[0].outflow_minor, -9_007_199_254_740_991);
+	assert_eq!(rows[0].inflow_minor, 99);
+	assert_eq!(rows[0].transaction_count, 2);
+	assert_eq!(rows[1].group_id, None);
+	assert_eq!(rows[1].month, None);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/report/spending HTTP/1.1"));
+	assert!(
+		headers
+			.to_ascii_lowercase()
+			.contains("authorization: bearer test-token\r\n")
+	);
+	assert_eq!(
+		body,
+		json!({
+			"entityId":"entity", "fromMonth":202610, "toMonth":202611, "grouping":"category", "byMonth":true
+		})
+	);
+}
+
+#[tokio::test]
+async fn month_summaries_read_the_budget_summary_wire_shape_and_signed_units() {
+	let response = r#"[{"__className__":"BudgetMonthSummary","month":202611,"incomeMinor":9007199254740991,
+		"uncategorizedMinor":-123,"fxDifferenceMinor":-4,"allocatedMinor":200,"activityMinor":-100,
+		"overspentLastMonthMinor":5,"assignedInFutureMinor":6,"readyToAssignMinor":-10,"availableMinor":100}]"#;
+	let (url, capture) = server(200, response).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let months = client
+		.report_month_summaries("test-token", "entity", 202611, 202611)
+		.await
+		.unwrap();
+	let month = &months[0];
+
+	assert_eq!(month.month, 202611);
+	assert_eq!(month.income_minor, 9_007_199_254_740_991);
+	assert_eq!(month.uncategorized_minor, -123);
+	assert_eq!(month.fx_difference_minor, -4);
+	assert_eq!(month.allocated_minor, 200);
+	assert_eq!(month.activity_minor, -100);
+	assert_eq!(month.overspent_last_month_minor, 5);
+	assert_eq!(month.assigned_in_future_minor, 6);
+	assert_eq!(month.ready_to_assign_minor, -10);
+	assert_eq!(month.available_minor, 100);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/report/monthSummaries HTTP/1.1"));
+	assert!(
+		headers
+			.to_ascii_lowercase()
+			.contains("authorization: bearer test-token\r\n")
+	);
+	assert_eq!(
+		body,
+		json!({"entityId":"entity", "fromMonth":202611, "toMonth":202611})
+	);
+}
