@@ -23,7 +23,9 @@ pub struct Books {
 /// Render the same overview for live and synthetic data.
 #[component]
 pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
-	let mut content = View().class("gap-4").child(Heading(2, "Chart of accounts"));
+	let mut content = View()
+		.class("gap-4")
+		.child(Heading(2, "Chart of accounts").class(crate::theme::DISPLAY));
 	if accounts.is_empty() {
 		content = content.child(Text("No accounts yet."));
 	}
@@ -35,7 +37,7 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 		))));
 	}
 	content = content
-		.child(Heading(2, "Trial balance"))
+		.child(Heading(2, "Trial balance").class(crate::theme::DISPLAY))
 		.child(Text(format!(
 			"Through {} · {}",
 			report.as_of.get(..10).unwrap_or(&report.as_of),

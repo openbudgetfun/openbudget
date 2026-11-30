@@ -234,7 +234,11 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		.kind(HighlightKind::Marker)
 		.seed(23)
 		.children(
-			Fragment::new().with(Heading(2, "Ready to Assign").class("text-base font-semibold")),
+			Fragment::new().with(
+				Heading(2, "Ready to Assign")
+					.class("text-base")
+					.class(DISPLAY),
+			),
 		)
 		.build();
 

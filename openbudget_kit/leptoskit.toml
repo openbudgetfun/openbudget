@@ -35,8 +35,8 @@ split = true
 wasm_opt = true
 precompress = true
 
-# These exact faces and their OFL come from openbudget_ui/assets/fonts.
 # Mirror the web declarations in assets/app.css for generated extension pages.
+# The Linear Playful faces and OFL come from openbudget_ui/assets/fonts.
 [theme.fonts.hand]
 family = "Skribble Linear Playful"
 faces = [
@@ -45,8 +45,9 @@ faces = [
 ]
 
 [theme.fonts.display]
-family = "Skribble"
-faces = [{ file = "fonts/Skribble-Black.ttf", weight = 900 }]
+# Soft face from Skribble's packages/skribble_font_noto, with its own OFL.
+family = "Skribble Noto"
+faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]
 
 [theme.fonts.figures]
 family = "Skribble Linear Playful"

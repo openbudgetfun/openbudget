@@ -224,7 +224,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	}
 	let mut register = View().class("gap-3");
 	if let Some(account) = selected.get() {
-		register = register.child(Heading(2, account.name.clone()));
+		register = register.child(Heading(2, account.name.clone()).class(crate::theme::DISPLAY));
 		if rows.get().is_empty() && !loading.get() && status.get().is_empty() {
 			register = register.child(Text(messages.transaction_empty()));
 		}
@@ -760,7 +760,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					account_loading,
 				)
 			}))
-			.child(Heading(2, messages.account_add_title()))
+			.child(Heading(2, messages.account_add_title()).class(crate::theme::DISPLAY))
 			.child(sketch_input(
 				TextInput()
 					.placeholder(messages.account_name_label())
