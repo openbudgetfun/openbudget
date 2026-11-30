@@ -82,6 +82,56 @@ void main() {
     expect(view['period'], {'month': 202611});
   });
 
+  test('view displays safe minor-unit limits at currency precision', () async {
+    const min = -9007199254740991;
+    const max = 9007199254740991;
+    for (final (currency, amount, display) in [
+      ('JPY', min, '-9007199254740991 JPY'),
+      ('JPY', max, '9007199254740991 JPY'),
+      ('GBP', min, '-90071992547409.91 GBP'),
+      ('GBP', max, '90071992547409.91 GBP'),
+      ('KWD', min, '-9007199254740.991 KWD'),
+      ('KWD', max, '9007199254740.991 KWD'),
+      ('ZZZ', min, '-90071992547409.91 ZZZ'),
+    ]) {
+      final fixture = await BudgetFixture.create(
+        server.anonymousSession(),
+        baseCurrencyCode: currency,
+        envelopeCount: 1,
+      );
+      await MonthlyAllocation.db.insertRow(
+        fixture.session,
+        MonthlyAllocation(
+          entityId: fixture.entityId,
+          envelopeId: fixture.envelopes.single.id!,
+          month: 202611,
+          allocatedMinor: amount,
+        ),
+      );
+      final context = AgentToolContext(
+        session: fixture.session,
+        userId: fixture.book.userId,
+        canPropose: false,
+        entityId: fixture.entityId,
+      );
+      final result = jsonDecode(
+        await const AgentToolRegistry().call(context, 'compose_budget_view', {
+          'dataset': 'envelope_funding',
+          'fields': ['assignedMinor'],
+          'month': 202611,
+          'filter': 'all',
+          'order': 'name',
+        }),
+      ) as Map;
+      expect(result, contains('view'), reason: '$currency $amount: $result');
+      final view = result['view'] as Map;
+      final row = ((view['data'] as Map)['envelopes'] as List).single as Map;
+      expect(row['assignedMinor'], amount.toString());
+      expect(row['assignedDisplay'], display);
+      expect(view['textFallback'], contains(display));
+    }
+  });
+
   test('scripted view turn is retained and scoped', () async {
     final session = server.anonymousSession();
     final book = await BudgetTestBook.create(session);
