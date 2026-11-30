@@ -129,6 +129,7 @@ impl TransferScope {
 	fn accounts(&self) -> Accounts {
 		Accounts {
 			entity_id: self.route.entity_id.clone(),
+			initial_account_id: None,
 		}
 	}
 
@@ -1140,6 +1141,7 @@ mod tests {
 				});
 				let navigation = Navigation::new(Accounts {
 					entity_id: "home".into(),
+					initial_account_id: None,
 				});
 				let mut tester = WidgetTester::new(
 					move || {

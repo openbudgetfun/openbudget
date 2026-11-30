@@ -21,6 +21,8 @@ pub mod budgets {
                 pub mod journal_id;
             }
         }
+        #[path = "import.rs"]
+        pub mod import;
         #[path = "plan.rs"]
         pub mod plan;
         #[path = "reflect.rs"]
@@ -58,6 +60,7 @@ pub use entities::create::Create;
 pub use budgets::entity_id::accounts::Accounts;
 pub use budgets::entity_id::assistant::Assistant;
 pub use budgets::entity_id::books::index::Books;
+pub use budgets::entity_id::import::Import;
 pub use budgets::entity_id::plan::Plan;
 pub use budgets::entity_id::reflect::Reflect;
 pub use budgets::entity_id::tax::index::Tax;
@@ -84,6 +87,8 @@ pub enum Route {
     Assistant(Assistant),
     /// `/budgets/:entity_id/books`
     Books(Books),
+    /// `/budgets/:entity_id/import`
+    Import(Import),
     /// `/budgets/:entity_id/plan`
     Plan(Plan),
     /// `/budgets/:entity_id/reflect`
@@ -134,6 +139,11 @@ impl ::core::convert::From<Assistant> for Route {
 impl ::core::convert::From<Books> for Route {
     fn from(route: Books) -> Self {
         Self::Books(route)
+    }
+}
+impl ::core::convert::From<Import> for Route {
+    fn from(route: Import) -> Self {
+        Self::Import(route)
     }
 }
 impl ::core::convert::From<Plan> for Route {
@@ -187,6 +197,11 @@ const _: () = ::leptoskit_router::__private::require_field(
     "`Books` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+    <Import as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`Import` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
     <Plan as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
     "`Plan` needs a field named `entity_id`",
@@ -228,7 +243,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 15] = [
+const PATTERNS: [::leptoskit_router::Pattern; 16] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("login")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("register")]),
@@ -257,6 +272,13 @@ const PATTERNS: [::leptoskit_router::Pattern; 15] = [
             ::leptoskit_router::Segment::Static("budgets"),
             ::leptoskit_router::Segment::Param("entity_id"),
             ::leptoskit_router::Segment::Static("books"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("import"),
         ],
     ),
     ::leptoskit_router::Pattern::new(
@@ -322,7 +344,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 15] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 15] = [
+); 16] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -392,6 +414,19 @@ const ROUTES: [(
         ),
         |captures, url| {
             ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Books)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("import"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Import)
         },
     ),
     (
@@ -527,14 +562,15 @@ impl ::leptoskit_router::Routable for Route {
             Self::Accounts(route) => PATTERNS[4].href(route),
             Self::Assistant(route) => PATTERNS[5].href(route),
             Self::Books(route) => PATTERNS[6].href(route),
-            Self::Plan(route) => PATTERNS[7].href(route),
-            Self::Reflect(route) => PATTERNS[8].href(route),
-            Self::Tax(route) => PATTERNS[9].href(route),
-            Self::Transfer(route) => PATTERNS[10].href(route),
-            Self::Journals(route) => PATTERNS[11].href(route),
-            Self::TaxProfile(route) => PATTERNS[12].href(route),
-            Self::JournalDetail(route) => PATTERNS[13].href(route),
-            Self::NotFound(route) => PATTERNS[14].href(route),
+            Self::Import(route) => PATTERNS[7].href(route),
+            Self::Plan(route) => PATTERNS[8].href(route),
+            Self::Reflect(route) => PATTERNS[9].href(route),
+            Self::Tax(route) => PATTERNS[10].href(route),
+            Self::Transfer(route) => PATTERNS[11].href(route),
+            Self::Journals(route) => PATTERNS[12].href(route),
+            Self::TaxProfile(route) => PATTERNS[13].href(route),
+            Self::JournalDetail(route) => PATTERNS[14].href(route),
+            Self::NotFound(route) => PATTERNS[15].href(route),
         }
     }
 }
@@ -562,6 +598,10 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
         ::leptoskit_router::Segment::Static("books")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("import")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
@@ -667,6 +707,16 @@ impl ::leptoskit_router::Render for Route {
             Self::Books(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::books::index::Page(route, navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::Import(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::import::Page(route, navigation),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(

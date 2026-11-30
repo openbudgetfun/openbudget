@@ -13,6 +13,7 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_card;
 use crate::components::sketch::sketch_input;
+use crate::routes::Import;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Transfer;
@@ -22,6 +23,7 @@ use crate::services::tasks;
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Accounts {
 	pub entity_id: String,
+	pub initial_account_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,19 +43,26 @@ fn load_accounts(
 	if busy.get() {
 		return;
 	}
+	let crate::routes::Route::Accounts(expected) = navigation.current() else {
+		return;
+	};
+	let generation = session.generation();
 	busy.set(true);
 	tasks::spawn(async move {
-		let expected_entity = entity.clone();
 		let result = session
 			.request(move |client, token| {
 				let entity = entity.clone();
 				async move { client.list_accounts(&token, &entity).await }
 			})
 			.await;
-		if navigation.current()
-			!= crate::routes::Route::Accounts(Accounts {
-				entity_id: expected_entity,
-			}) {
+		if navigation.current() != expected.clone().into() || busy.try_get_untracked().is_none() {
+			return;
+		}
+		if matches!(result, Err(session::SessionError::SignedOut)) && !session.is_signed_in() {
+			navigation.replace(Login);
+			return;
+		}
+		if session.generation() != generation {
 			return;
 		}
 		busy.set(false);
@@ -63,7 +72,8 @@ fn load_accounts(
 					items
 						.into_iter()
 						.filter(|a| {
-							a.on_budget
+							a.entity_id == expected.entity_id
+								&& (a.on_budget || a.id == expected.initial_account_id)
 								&& a.balance_source == "transactions"
 								&& a.closed_at.is_none()
 								&& a.id.is_some()
@@ -99,10 +109,11 @@ fn load_register(
 	if append && next.is_none() {
 		return;
 	}
+	let expected_route = navigation.current();
+	let generation = session.generation();
 	busy.set(true);
 	tasks::spawn(async move {
 		let expected = account_id.clone();
-		let expected_entity = entity.clone();
 		let result = session
 			.request(move |client, token| {
 				let (entity, account_id, next) = (entity.clone(), account_id.clone(), next.clone());
@@ -113,10 +124,14 @@ fn load_register(
 				}
 			})
 			.await;
-		if navigation.current()
-			!= crate::routes::Route::Accounts(Accounts {
-				entity_id: expected_entity,
-			}) {
+		if navigation.current() != expected_route || busy.try_get_untracked().is_none() {
+			return;
+		}
+		if matches!(result, Err(session::SessionError::SignedOut)) && !session.is_signed_in() {
+			navigation.replace(Login);
+			return;
+		}
+		if session.generation() != generation {
 			return;
 		}
 		if selected.get().and_then(|a| a.id).as_deref() != Some(&expected) {
@@ -149,7 +164,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see your accounts."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let key = &route.entity_id;
+	let key = &(
+		route.entity_id.as_str(),
+		route.initial_account_id.as_deref(),
+		session.generation(),
+	);
 	let accounts = remember_keyed(key, Vec::<Account>::new);
 	let selected = remember_keyed(key, || None::<Account>);
 	let rows = remember_keyed(key, Vec::<TransactionView>::new);
@@ -186,6 +205,28 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		);
 		true
 	});
+	if let Some(account_id) = route.initial_account_id.as_ref()
+		&& let Some(account) = accounts
+			.get()
+			.into_iter()
+			.find(|a| a.id.as_ref() == Some(account_id))
+	{
+		remember_keyed(key, || {
+			selected.set(Some(account.clone()));
+			load_register(
+				session.clone(),
+				navigation.clone(),
+				entity.clone(),
+				account,
+				rows,
+				cursor,
+				status,
+				loading,
+				false,
+				selected,
+			);
+		});
+	}
 	let mut list = View().class("gap-3");
 	for account in accounts.get() {
 		let label = format!(
@@ -302,6 +343,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				selected,
 			)
 		}));
+	}
+	if let Some(account) = selected.get().filter(|account| account.on_budget) {
 		let category_session = session.clone();
 		let category_nav = navigation.clone();
 		let category_entity = entity.clone();
@@ -499,6 +542,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				let nav = category_nav.clone();
 				let entity = category_entity.clone();
 				let expected_entity = entity.clone();
+				let expected_route = nav.current();
 				let expected_date = date.get();
 				working.set(true);
 				tasks::spawn(async move {
@@ -508,10 +552,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 							async move { client.budget_month(&token, &entity, month).await }
 						})
 						.await;
-					if nav.current()
-						!= crate::routes::Route::Accounts(Accounts {
-							entity_id: expected_entity.clone(),
-						}) {
+					if nav.current() != expected_route {
 						return;
 					}
 					working.set(false);
@@ -637,6 +678,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 					let session = session.clone();
 					let nav = submit_nav.clone();
+					let expected_route = nav.current();
 					let entity = entity.clone();
 					let account = account.clone();
 					working.set(true);
@@ -654,10 +696,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 									}
 								})
 								.await;
-							if nav.current()
-								!= crate::routes::Route::Accounts(Accounts {
-									entity_id: entity.clone(),
-								}) {
+							if nav.current() != expected_route {
 								return;
 							}
 							if description.get().trim() != input.description
@@ -699,10 +738,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								async move { client.create_transaction(&token, &input).await }
 							})
 							.await;
-						if nav.current()
-							!= crate::routes::Route::Accounts(Accounts {
-								entity_id: entity.clone(),
-							}) {
+						if nav.current() != expected_route {
 							return;
 						}
 						working.set(false);
@@ -742,6 +778,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let transfer = Transfer {
 		entity_id: entity.clone(),
 	};
+	let import_nav = navigation.clone();
+	let import = Import {
+		entity_id: entity.clone(),
+	};
 	let retry_session = session;
 	let retry_entity = entity;
 	ScrollView().class("flex-1").child(
@@ -765,6 +805,15 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				},
 			)
 			.child(list)
+			.child(
+				SketchButton("Import transactions")
+					.enabled(!working.get() && !account_loading.get() && !loading.get())
+					.on_press(move || {
+						if !working.get() && !account_loading.get() && !loading.get() {
+							import_nav.navigate(import.clone());
+						}
+					}),
+			)
 			.child(
 				WiredButton::builder()
 					.label("Transfer")
@@ -841,7 +890,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					let session = create_session.clone();
 					let nav = create_nav.clone();
 					let entity = create_entity.clone();
-					let expected_entity = entity.clone();
+					let expected_route = nav.current();
 					working.set(true);
 					tasks::spawn(async move {
 						let result = session
@@ -865,10 +914,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								}
 							})
 							.await;
-						if nav.current()
-							!= crate::routes::Route::Accounts(Accounts {
-								entity_id: expected_entity,
-							}) {
+						if nav.current() != expected_route {
 							return;
 						}
 						working.set(false);
@@ -967,7 +1013,7 @@ mod tests {
             session.sign_in(credentials);
             let owner = Owner::new();
             let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
-            let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
+            let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into(), initial_account_id: None }));
             let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Bank — ¥500").unwrap().is_some() { break; } }
             tester.enter_text(&Finder::label("Account Name"), "New").unwrap();
@@ -1025,7 +1071,7 @@ mod tests {
 			session.sign_in(credentials);
 			let owner = Owner::new();
 			let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
-			let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into() }));
+			let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into(), initial_account_id: None }));
 			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
 			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts. Please try again.").unwrap().is_some() { break; } }
 			tester.get_by_text("Could not load accounts. Please try again.").unwrap();

@@ -3,6 +3,7 @@ use openbudget_serverpod_client::CreateEntity;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::Environment;
 use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ImportRow;
 use openbudget_serverpod_client::ServerException;
 use serde_json::Value;
 use serde_json::json;
@@ -79,6 +80,45 @@ async fn fx_quote_uses_the_selected_day_and_keeps_the_stored_rate_exact() {
 	assert_eq!(
 		body,
 		json!({"fromCurrencyCode":"JPY", "toCurrencyCode":"KWD", "date":day})
+	);
+}
+
+#[tokio::test]
+async fn transaction_import_leaves_missing_ids_for_server_deduplication() {
+	let date = "2026-01-15T00:00:00.000Z";
+	let derived = ImportRow::new(date.into(), 420, "Repeatable".into(), None);
+	let explicit = ImportRow::new(
+		date.into(),
+		-120_005,
+		"Bank fee".into(),
+		Some("source-1".into()),
+	);
+	let rows = [derived.clone(), explicit, derived];
+	let (url, capture) = server(
+		200,
+		r#"{"__className__":"ImportResult","insertedCount":1,"skippedDuplicateCount":1,"errors":["2: Period locked"]}"#,
+	).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let result = client.import_rows("token", "bank", &rows).await.unwrap();
+	assert_eq!(result.inserted_count, 1);
+	assert_eq!(result.skipped_duplicate_count, 1);
+	assert_eq!(result.errors, ["2: Period locked"]);
+
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/transaction/importRows "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	let derived = json!({"__className__":"ImportRow","date":date,"amountMinor":420,"description":"Repeatable"});
+	assert_eq!(
+		body,
+		json!({"accountId":"bank","rows":[
+			derived,
+			{"__className__":"ImportRow","date":date,"amountMinor":-120005,"description":"Bank fee","externalId":"source-1"},
+			derived,
+		]})
 	);
 }
 
