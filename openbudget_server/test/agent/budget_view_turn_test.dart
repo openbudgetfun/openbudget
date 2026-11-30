@@ -154,24 +154,44 @@ void main() {
     AgentService.chatClientOverride = ChatCompletionsClient(
       httpClient: MockClient((request) async {
         requests.add(request);
-        final message = requests.length == 1
+        var document = '';
+        if (requests.length == 2) {
+          final sent = jsonDecode(request.body) as Map<String, dynamic>;
+          final toolMessage = (sent['messages'] as List<dynamic>)
+              .cast<Map<String, dynamic>>()
+              .singleWhere((message) => message['role'] == 'tool');
+          final result = jsonDecode(
+            toolMessage['content'] as String,
+          ) as Map<String, dynamic>;
+          final reference = result['reference'] as String;
+          final component = RegExp('### `<(DataTable)>`')
+              .firstMatch(reference)![1];
+          document = '<$component rows={envelopes} />';
+        }
+        final message = requests.length <= 2
             ? {
                 'role': 'assistant',
                 'content': null,
                 'tool_calls': [
                   {
-                    'id': 'call_1',
+                    'id': 'call_${requests.length}',
                     'type': 'function',
                     'function': {
-                      'name': 'compose_budget_view',
-                      'arguments': jsonEncode({
-                        'dataset': 'envelope_funding',
-                        'fields': ['assignedMinor'],
-                        'month': 202611,
-                        'filter': 'all',
-                        'order': 'name',
-                        'document': '<DataTable rows={envelopes} />',
-                      }),
+                      'name': requests.length == 1
+                          ? 'get_agent_ui_reference'
+                          : 'compose_budget_view',
+                      'arguments': jsonEncode(
+                        requests.length == 1
+                            ? {}
+                            : {
+                                'dataset': 'envelope_funding',
+                                'fields': ['assignedMinor'],
+                                'month': 202611,
+                                'filter': 'all',
+                                'order': 'name',
+                                'document': document,
+                              },
+                      ),
                     },
                   },
                 ],
@@ -186,7 +206,7 @@ void main() {
               {
                 'index': 0,
                 'message': message,
-                'finish_reason': requests.length == 1 ? 'tool_calls' : 'stop',
+                'finish_reason': requests.length <= 2 ? 'tool_calls' : 'stop',
               },
             ],
             'usage': {'prompt_tokens': 1000, 'completion_tokens': 200},
@@ -221,7 +241,17 @@ void main() {
     expect(requests.first.body, contains('DataTable rows={envelopes}'));
     final sent = jsonDecode(requests.first.body) as Map;
     final systemMessage = (sent['messages'] as List).first as Map;
-    expect(systemMessage['content'], contains(agentUiReference.trim()));
+    expect(systemMessage['content'], isNot(contains(agentUiReference.trim())));
+    final second = jsonDecode(requests[1].body) as Map;
+    final toolMessage = (second['messages'] as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .singleWhere(
+          (message) => message['role'] == 'tool',
+        );
+    final reference = jsonDecode(toolMessage['content'] as String) as Map;
+    expect(reference['reference'], agentUiReference);
+    expect(reference['reference'], contains('<DataTable'));
+    expect(requests[2].body, contains('compose_budget_view'));
 
     const registry = AgentToolRegistry();
     final context = AgentToolContext(
@@ -270,6 +300,17 @@ void main() {
       ),
       contains('error'),
     );
+    final unscoped = AgentToolContext(
+      session: session,
+      userId: book.userId,
+      canPropose: true,
+    );
+    for (final name in ['compose_budget_view', 'get_agent_ui_reference']) {
+      expect(
+        jsonDecode(await registry.call(unscoped, name, const {})),
+        containsPair('error', 'Unknown tool "$name".'),
+      );
+    }
     final otherId = await server.insertAuthUser();
     final otherSession = server.authenticatedSession(otherId);
     await expectLater(
@@ -287,6 +328,12 @@ void main() {
     );
     expect(
       jsonDecode(await registry.call(other, 'compose_budget_view', spec)),
+      containsPair('error', 'Entity not found'),
+    );
+    expect(
+      jsonDecode(
+        await registry.call(other, 'get_agent_ui_reference', const {}),
+      ),
       containsPair('error', 'Entity not found'),
     );
   });
