@@ -34,7 +34,7 @@ fn load(
 	generation: RwSignal<u64>,
 ) {
 	let session_generation = session.generation();
-	let next = generation.get().wrapping_add(1);
+	let next = generation.get_untracked().wrapping_add(1);
 	generation.set(next);
 	state.set(State::Loading);
 	tasks::spawn(async move {

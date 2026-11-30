@@ -280,7 +280,7 @@ fn load(
 	form: RwSignal<Form>,
 	request_generation: RwSignal<u64>,
 ) {
-	let request_id = request_generation.get().wrapping_add(1);
+	let request_id = request_generation.get_untracked().wrapping_add(1);
 	request_generation.set(request_id);
 	state.set(State::Loading);
 	let generation = session.generation();
@@ -499,7 +499,7 @@ mod route_tests {
 	async fn profiles_save_and_reload_through_route() {
 		for kind in ["individual", "company"] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-			let url = format!("http://{}", listener.local_addr().unwrap());
+			let url = format!("http://{}/api", listener.local_addr().unwrap());
 			let worker = std::thread::spawn(move || {
 				let mut saved = String::new();
 				for index in 0..5 {
