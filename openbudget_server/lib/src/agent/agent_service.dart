@@ -90,7 +90,7 @@ abstract final class AgentService {
     await _touch(session, conversation);
 
     const registry = AgentToolRegistry();
-    final tools = registry.definitions(canPropose: true);
+    final tools = registry.definitions(canPropose: true, scopedViews: true);
     final citations = await _citationCatalogue(session, id);
     // One brief per turn: the static rules and the brief stay identical
     // across the turn's model calls, so the provider can cache them.
@@ -501,10 +501,7 @@ abstract final class AgentService {
     if (decoded is! Map<String, Object?>) return null;
     final proposalId = decoded['proposalId'];
     if (proposalId is! String || proposalId.isEmpty) return null;
-    return AgentProposal.db.findById(
-      session,
-      UuidValue.fromString(proposalId),
-    );
+    return AgentProposal.db.findById(session, UuidValue.fromString(proposalId));
   }
 
   static String _titleFor(String message) => message.runes.length <= titleLength

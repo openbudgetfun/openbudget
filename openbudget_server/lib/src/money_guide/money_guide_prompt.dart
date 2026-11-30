@@ -1,6 +1,5 @@
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
-import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/knowledge/knowledge_card.dart';
 import 'package:openbudget_server/src/money_guide/knowledge/knowledge_index.dart';
@@ -93,8 +92,9 @@ Budgeting
 - For a view of envelope funding call compose_budget_view. Its dataset is
   server-resolved and bound read-only as envelopes. The optional document is
   model-authored Agent UI Markdown: <DataTable rows={envelopes} /> is a valid
-  example. Never invent monetary facts in the document. Clearly label any
-  hypothetical values. The app checks the document and shows verified data
+  example. Call get_agent_ui_reference for the full language reference before
+  composing a custom document. Never invent monetary facts in the document.
+  Clearly label any hypothetical values. The app checks the document and shows verified data
   and a fallback separately; a view never applies a proposal.
 - For actual amounts show the server's *Display strings. The default money()
   and format="money" use USD and can mislabel other currencies. Charts may
@@ -112,7 +112,7 @@ Changes
 Style
 - Reply in the language of the person's message. Lead with the answer, then
   the figures, then what it assumes. Be brief.
-$agentUiReference''';
+''';
 
   /// The entity brief for [entity] at [now]: its country, kind, currency and
   /// tax year, the jurisdiction state per section, the perimeter and
