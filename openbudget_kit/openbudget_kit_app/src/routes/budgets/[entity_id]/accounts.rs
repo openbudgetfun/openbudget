@@ -17,6 +17,12 @@ pub struct Accounts {
 	pub entity_id: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct SplitLine {
+	amount: String,
+	envelope: String,
+}
+
 fn load_accounts(
 	session: session::Session,
 	navigation: Navigation,
@@ -153,6 +159,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let amount = remember_keyed(key, String::new);
 	let date = remember_keyed(key, String::new);
 	let envelope = remember_keyed(key, String::new);
+	let splits = remember_keyed(key, Vec::<SplitLine>::new);
 	let fx_rate = remember_keyed(key, String::new);
 	let envelopes = remember_keyed(key, Vec::<(String, String)>::new);
 	let expense = remember_keyed(key, || true);
@@ -187,6 +194,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				return;
 			}
 			selected.set(Some(account.clone()));
+			splits.set(Vec::new());
+			envelope.set(String::new());
 			rows.set(Vec::new());
 			cursor.set(None);
 			status.set(String::new());
@@ -281,6 +290,112 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let session = session.clone();
 		let submit_nav = navigation.clone();
 		let entity = entity.clone();
+		let decimals = openbudget_money::currency_decimals_for_code(&account.currency_code);
+		let mut split_editor = View().class("gap-3");
+		if expense.get() {
+			let lines = splits.get();
+			if lines.is_empty() {
+				split_editor =
+					split_editor.child(Button(messages.lines_editor_split()).on_press(move || {
+						if let Some(value) =
+							openbudget_money::parse_minor_units(&amount.get(), decimals)
+								.filter(|v| *v > 0)
+						{
+							splits.set(vec![SplitLine {
+								amount: openbudget_money::format_minor_units(value, decimals),
+								envelope: envelope.get(),
+							}]);
+							confirmation.set(String::new());
+						}
+					}));
+			} else {
+				let remaining = openbudget_money::parse_minor_units(&amount.get(), decimals)
+					.and_then(|total| {
+						lines.iter().try_fold(total, |remaining, line| {
+							remaining.checked_sub(openbudget_money::parse_minor_units(
+								&line.amount,
+								decimals,
+							)?)
+						})
+					});
+				if let Some(remaining) = remaining {
+					split_editor = split_editor.child(Text(format!(
+						"{}: {}",
+						messages.split_remaining_label(),
+						openbudget_money::format_minor_for_code(remaining, &account.currency_code)
+					)));
+				}
+				for (index, line) in lines.iter().enumerate() {
+					let label = messages.lines_editor_line_amount((index + 1) as i64);
+					split_editor = split_editor.child(
+						TextInput()
+							.placeholder(label.clone())
+							.aria_label(label)
+							.value(line.amount.clone())
+							.on_change(move |v| {
+								splits.update(|lines| {
+									if let Some(line) = lines.get_mut(index) {
+										line.amount = v.to_owned();
+									}
+								});
+								confirmation.set(String::new());
+							}),
+					);
+					let category = envelopes
+						.get()
+						.iter()
+						.find(|(id, _)| *id == line.envelope)
+						.map(|(_, name)| name.clone())
+						.unwrap_or_else(|| "Uncategorized".into());
+					split_editor =
+						split_editor.child(Text(format!("Line {}: {category}", index + 1)));
+					for (id, name) in envelopes.get() {
+						split_editor = split_editor.child(
+							Button(format!("Line {}: {name}", index + 1)).on_press(move || {
+								splits.update(|lines| {
+									if let Some(line) = lines.get_mut(index) {
+										line.envelope = id.clone();
+									}
+								});
+								confirmation.set(String::new());
+							}),
+						);
+					}
+					split_editor = split_editor
+						.child(Button(format!("Uncategorize line {}", index + 1)).on_press(
+							move || {
+								splits.update(|lines| {
+									if let Some(line) = lines.get_mut(index) {
+										line.envelope.clear();
+									}
+								});
+								confirmation.set(String::new());
+							},
+						))
+						.child(
+							Button(format!("Remove line {}", index + 1)).on_press(move || {
+								splits.update(|lines| {
+									if index < lines.len() {
+										lines.remove(index);
+									}
+								});
+								confirmation.set(String::new());
+							}),
+						);
+				}
+				split_editor = split_editor.child(
+					Button(messages.lines_editor_add_line()).on_press(move || {
+						splits.update(|lines| {
+							lines.push(SplitLine {
+								amount: "0".into(),
+								envelope: String::new(),
+							})
+						});
+						confirmation.set(String::new());
+					}),
+				);
+			}
+		}
 		register = register
 			.child(
 				Button(if expense.get() {
@@ -332,6 +447,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						date.set(v.to_owned());
 						envelopes.set(Vec::new());
 						envelope.set(String::new());
+						splits.update(|lines| {
+							for line in lines {
+								line.envelope.clear();
+							}
+						});
 						confirmation.set(String::new());
 					}),
 			)
@@ -396,6 +516,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					.unwrap_or_else(|| "Uncategorized".into()),
 			))
 			.child(categories)
+			.child(split_editor)
 			.child(
 				Button(if working.get() {
 					messages.transaction_submitting()
@@ -432,13 +553,41 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					let draft_amount = amount.get();
 					let draft_envelope = envelope.get();
 					let draft_fx = fx_rate.get();
+					let draft_splits = splits.get();
 					let fingerprint = format!(
-						"{account_id}|{date_wire}|{value}|{text}|{}|{}",
+						"{account_id}|{date_wire}|{value}|{text}|{}|{}|{:?}",
 						envelope.get(),
-						fx_rate.get()
+						fx_rate.get(),
+						draft_splits
 					);
 					let confirmed = confirmation.get() == fingerprint;
-					let lines = if expense.get() && !envelope.get().trim().is_empty() {
+					let lines = if expense.get() && !draft_splits.is_empty() {
+						let mut total = 0i64;
+						let mut inputs = Vec::new();
+						for line in &draft_splits {
+							let Some(part) =
+								openbudget_money::parse_minor_units(&line.amount, decimals)
+									.filter(|part| *part > 0)
+							else {
+								status.set("Enter valid split amounts.".into());
+								return;
+							};
+							let Some(sum) = total.checked_add(part) else {
+								status.set("Enter valid split amounts.".into());
+								return;
+							};
+							total = sum;
+							inputs.push(TransactionLineInput::new(
+								-part,
+								(!line.envelope.is_empty()).then(|| line.envelope.clone()),
+							));
+						}
+						if total != -value {
+							status.set(messages.split_mismatch_error().into());
+							return;
+						}
+						inputs
+					} else if expense.get() && !envelope.get().trim().is_empty() {
 						vec![TransactionLineInput::new(
 							value,
 							Some(envelope.get().trim().to_owned()),
@@ -486,6 +635,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								|| amount.get() != draft_amount
 								|| envelope.get() != draft_envelope
 								|| fx_rate.get() != draft_fx
+								|| splits.get() != draft_splits
+								|| selected.get().and_then(|a| a.id) != account.id
 								|| !expense.get()
 							{
 								working.set(false);
@@ -530,6 +681,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								amount.set(String::new());
 								description.set(String::new());
 								confirmation.set(String::new());
+								splits.set(Vec::new());
 								accounts.set(Vec::new());
 								load_accounts(
 									session.clone(),
@@ -738,9 +890,16 @@ mod tests {
                             assert_eq!(body["onBudget"], true);
                             assert_eq!(body["currencyCode"], "GBP");
                             serde_json::json!({"id":"b", "entityId":"e", "name":"New", "kind":"checking", "currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":0, "onBudget":true})
+                        } else if path.starts_with("POST /budget/getMonth ") {
+                            let envelope = |id, name| serde_json::json!({"envelope":{"id":id,"entityId":"e","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"2026-01-01","updatedAt":"2026-01-01"},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0});
+                            serde_json::json!({"entityId":"e","month":202601,"currencyCode":"JPY","summary":{"month":202601,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},"categories":[],"envelopes":[envelope("food", "Food"),envelope("travel", "Travel")]})
                         } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":[]}) } else { serde_json::json!({"items":[row]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["input"]["amountMinor"], -123);
+                            assert_eq!(body["input"]["lines"][0]["amountMinor"], -100);
+                            assert_eq!(body["input"]["lines"][0]["envelopeId"], "food");
+                            assert_eq!(body["input"]["lines"][1]["amountMinor"], -23);
+                            assert_eq!(body["input"]["lines"][1]["envelopeId"], "travel");
                             observed.fetch_add(1, Ordering::SeqCst);
                             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                             row
@@ -773,6 +932,27 @@ mod tests {
             tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
             tester.enter_text(&Finder::label("Amount"), "123").unwrap();
             tester.enter_text(&Finder::label("Date"), "2026-01-01").unwrap();
+            tester.tap(&Finder::text("Load envelopes for date")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Food").unwrap().is_some() { break; } }
+            tester.tap(&Finder::text("Split into lines")).unwrap();
+            tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
+            tester.tap(&Finder::text("Line 1: Food")).unwrap();
+            tester.tap(&Finder::text("Add a line")).unwrap();
+            tester.enter_text(&Finder::label("Line 1 amount"), "123").unwrap();
+            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.get_by_text("Enter valid split amounts.").unwrap();
+            assert_eq!(writes.load(Ordering::SeqCst), 0);
+            tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
+            tester.enter_text(&Finder::label("Line 2 amount"), "22").unwrap();
+            tester.tap(&Finder::text("Line 2: Travel")).unwrap();
+            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.get_by_text("Split amounts must equal the total").unwrap();
+            assert_eq!(writes.load(Ordering::SeqCst), 0);
+            tester.enter_text(&Finder::label("Line 2 amount"), "23.1").unwrap();
+            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.get_by_text("Enter valid split amounts.").unwrap();
+            assert_eq!(writes.load(Ordering::SeqCst), 0);
+            tester.enter_text(&Finder::label("Line 2 amount"), "23").unwrap();
             tester.tap(&Finder::text("Save Transaction")).unwrap();
             tester.tap(&Finder::text("Saving...")).unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
