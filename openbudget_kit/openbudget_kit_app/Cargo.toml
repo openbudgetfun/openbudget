@@ -26,7 +26,9 @@ devtools = ["leptoskit/devtools"]
 
 [dependencies]
 futures = "0.3"
+openbudget-agent-views = { path = "../crates/agent-views" }
 reactive_graph = "0.3.0-rc1"
+serde_json = "1"
 thiserror = "2"
 
 openbudget-money = { path = "../crates/money" }

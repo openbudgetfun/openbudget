@@ -34,6 +34,36 @@ class AgentEndpoint extends Endpoint {
     message: message,
   );
 
+  /// Completes the same chat turn for clients without streaming transport.
+  /// Only the conversation identifier is returned; callers load the retained
+  /// messages with [getMessages]. An interrupted turn propagates its error.
+  Future<UuidValue> chatComplete(
+    Session session,
+    UuidValue entityId,
+    UuidValue? conversationId,
+    String message,
+  ) async {
+    UuidValue? completed;
+    var replied = false;
+    await for (final event in chat(
+      session,
+      entityId,
+      conversationId,
+      message,
+    )) {
+      if (event.kind == AgentEventKind.textDelta &&
+          event.text != null &&
+          event.text!.isNotEmpty) {
+        replied = true;
+      }
+      if (event.kind == AgentEventKind.done) completed = event.conversationId;
+    }
+    if (completed == null || !replied) {
+      throw StateError('Assistant turn ended before completion.');
+    }
+    return completed;
+  }
+
   /// Lists the user's conversations in one entity, newest first.
   Future<List<AgentConversation>> listConversations(
     Session session,

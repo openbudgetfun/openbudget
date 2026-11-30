@@ -90,6 +90,11 @@ impl Session {
 			.is_some()
 	}
 
+	/// Changes whenever the signed-in account is replaced or removed.
+	pub fn generation(&self) -> u64 {
+		self.state.lock().expect("session lock poisoned").generation
+	}
+
 	/// Replaces the session and invalidates all requests made under the old one.
 	pub fn sign_in(&self, credentials: AuthSuccess) {
 		let mut state = self.state.lock().expect("session lock poisoned");

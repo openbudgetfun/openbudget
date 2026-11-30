@@ -202,6 +202,29 @@ pub struct BudgetSummary {
 	pub available_minor: i64,
 }
 
+/// Conversation metadata returned by the agent endpoint.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentConversation {
+	pub id: Option<String>,
+	pub entity_id: String,
+	pub title: String,
+}
+
+/// A retained visible conversation message.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMessage {
+	pub id: Option<String>,
+	pub conversation_id: String,
+	pub role: String,
+	pub content: String,
+	pub views_json: Option<String>,
+	pub citations_json: Option<String>,
+	#[serde(default)]
+	pub touches_tax_or_investment: bool,
+}
+
 /// An independent client. Requests accept credentials explicitly to prevent
 /// accidental sharing of one user's session with another server-side request.
 #[derive(Clone)]
@@ -216,6 +239,47 @@ pub struct Client {
 }
 
 impl Client {
+	/// List conversations for the current entity.
+	pub async fn agent_conversations(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<AgentConversation>, Error> {
+		self.call(
+			"agent",
+			"listConversations",
+			&serde_json::json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Load the retained visible messages for one conversation.
+	pub async fn agent_messages(
+		&self,
+		token: &str,
+		conversation_id: &str,
+	) -> Result<Vec<AgentMessage>, Error> {
+		self.call(
+			"agent",
+			"getMessages",
+			&serde_json::json!({"conversationId": conversation_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Run one turn through the server's existing agent and return its conversation ID.
+	pub async fn agent_chat(
+		&self,
+		token: &str,
+		entity_id: &str,
+		conversation_id: Option<&str>,
+		message: &str,
+	) -> Result<String, Error> {
+		self.call("agent", "chatComplete", &serde_json::json!({"entityId": entity_id, "conversationId": conversation_id, "message": message}), Some(token)).await
+	}
+
 	/// Uses the Flutter app's staging/production defaults and URL override rules.
 	pub fn new(environment: Environment, override_url: Option<&str>) -> Result<Self, Error> {
 		let fallback = match environment {
@@ -242,15 +306,17 @@ impl Client {
 		#[cfg(not(target_arch = "wasm32"))]
 		let http = reqwest::Client::builder()
 			.redirect(reqwest::redirect::Policy::none())
-			.timeout(std::time::Duration::from_secs(30))
+			.timeout(std::time::Duration::from_secs(180))
 			.build()
 			.map_err(|_| Error::Transport)?;
 		#[cfg(target_arch = "wasm32")]
-		let http = leptoskit_plugin_http::Client::new(
-			leptoskit_plugin_http::Config::new([base_url.origin().ascii_serialization()])
-				.map_err(|_| Error::InvalidUrl)?,
-		)
-		.map_err(|_| Error::Transport)?;
+		let http = {
+			let mut config =
+				leptoskit_plugin_http::Config::new([base_url.origin().ascii_serialization()])
+					.map_err(|_| Error::InvalidUrl)?;
+			config.timeout = std::time::Duration::from_secs(180);
+			leptoskit_plugin_http::Client::new(config).map_err(|_| Error::Transport)?
+		};
 		Ok(Self {
 			base_url,
 			http,

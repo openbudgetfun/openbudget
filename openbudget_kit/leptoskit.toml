@@ -44,6 +44,7 @@ plugins = ["http"]
 
 [native.plugin-options.http]
 origins = ["https://api.openbudget.app", "https://api-staging.openbudget.app"]
+timeout_ms = 180000
 
 [codepush]
 enabled = false
