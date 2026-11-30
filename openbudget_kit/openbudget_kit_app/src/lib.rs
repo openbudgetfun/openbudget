@@ -6,6 +6,9 @@ pub mod services;
 
 /// Renders the portable application tree for any host.
 pub fn screen() -> leptoskit::prelude::Element {
+	if let Ok(client) = services::client() {
+		services::session::install(services::session::Session::new(client));
+	}
 	routes::Navigation::new(routes::Route::Home).render()
 }
 
@@ -35,10 +38,18 @@ pub fn App() -> impl leptos::prelude::IntoView {
 		}
 	};
 
+	let session = services::client().ok().map(services::session::Session::new);
 	Suspense(
 		SuspenseProps::builder()
 			.children(TypedChildren::to_children(move || {
-				move || leptoskit::web::render(navigation.render())
+				let navigation = navigation.clone();
+				let session = session.clone();
+				leptoskit::web::screen(move || {
+					if let Some(session) = &session {
+						services::session::install(session.clone());
+					}
+					navigation.render()
+				})
 			}))
 			.build(),
 	)
@@ -90,8 +101,14 @@ pub fn start() {
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_main() {
 	let navigation = routes::Navigation::new(routes::Route::Home);
+	let session = services::client().ok().map(services::session::Session::new);
 	navigation.bind_system_back();
-	leptoskit::guest::mount(move || navigation.render());
+	leptoskit::guest::mount(move || {
+		if let Some(session) = &session {
+			services::session::install(session.clone());
+		}
+		navigation.render()
+	});
 }
 
 /// Android system Back and similar host signals: 1 when the router popped a
