@@ -1,0 +1,200 @@
+//! Chart of accounts and trial balance for an entity.
+use leptoskit::prelude::*;
+use leptoskit_router::Route;
+use openbudget_serverpod_client::ledger::LedgerAccount;
+use openbudget_serverpod_client::ledger::TrialBalance;
+
+use crate::routes::Home;
+use crate::routes::Journals;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session;
+use crate::services::tasks;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct Books {
+	pub entity_id: String,
+}
+
+/// Render the same overview for live and synthetic data.
+#[component]
+pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
+	let mut content = View().class("gap-4").child(Heading(2, "Chart of accounts"));
+	if accounts.is_empty() {
+		content = content.child(Text("No accounts yet."));
+	}
+	for account in accounts {
+		let currency = account.currency_code.as_deref().unwrap_or("base currency");
+		content = content.child(Text(format!(
+			"{} · {} · {} · {}",
+			account.code, account.name, account.account_type, currency
+		)));
+	}
+	content = content
+		.child(Heading(2, "Trial balance"))
+		.child(Text(format!(
+			"Through {} · {}",
+			report.as_of.get(..10).unwrap_or(&report.as_of),
+			report.currency_code
+		)));
+	if report.total_debit_minor != report.total_credit_minor {
+		return content.child(Text("The trial balance is unbalanced. Please try again."));
+	}
+	if report.rows.is_empty() {
+		content = content.child(Text("No posted balances for this period."));
+	}
+	for row in report.rows {
+		content = content.child(Text(format!(
+			"{} · {} · Debit {} · Credit {}",
+			row.account_code,
+			row.account_name,
+			openbudget_money::format_minor_for_code(row.debit_minor, &report.currency_code),
+			openbudget_money::format_minor_for_code(row.credit_minor, &report.currency_code)
+		)));
+	}
+	content.child(Text(format!(
+		"Totals · Debit {} · Credit {}",
+		openbudget_money::format_minor_for_code(report.total_debit_minor, &report.currency_code),
+		openbudget_money::format_minor_for_code(report.total_credit_minor, &report.currency_code)
+	)))
+}
+
+fn load(
+	session: session::Session,
+	navigation: Navigation,
+	entity_id: String,
+	date: String,
+	accounts: RwSignal<Option<Vec<LedgerAccount>>>,
+	report: RwSignal<Option<TrialBalance>>,
+	status: RwSignal<String>,
+	busy: RwSignal<bool>,
+) {
+	if busy.get_untracked() {
+		return;
+	}
+	if chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err() {
+		status.set("Enter a valid date as YYYY-MM-DD.".into());
+		return;
+	}
+	busy.set(true);
+	status.set("Loading books…".into());
+	accounts.set(None);
+	report.set(None);
+	tasks::spawn(async move {
+		let expected = entity_id.clone();
+		let wire_date = format!("{date}T00:00:00.000Z");
+		let result = session
+			.request(move |client, token| {
+				let entity_id = entity_id.clone();
+				let wire_date = wire_date.clone();
+				async move {
+					let accounts = client.ledger_accounts(&token, &entity_id).await?;
+					let report = client.trial_balance(&token, &entity_id, &wire_date).await?;
+					Ok((accounts, report))
+				}
+			})
+			.await;
+		if navigation.current()
+			!= crate::routes::Route::Books(Books {
+				entity_id: expected.clone(),
+			}) {
+			return;
+		}
+		busy.set(false);
+		match result {
+			Ok((chart, balance))
+				if balance.entity_id == expected
+					&& chart.iter().all(|account| account.entity_id == expected) =>
+			{
+				accounts.set(Some(chart));
+				report.set(Some(balance));
+				status.set(String::new());
+			}
+			_ => status.set("Could not load books. Try again.".into()),
+		}
+	});
+}
+
+// The native guest has no wall-clock API. Ask for a date there instead of
+// invoking the browser clock from a native Wasm host.
+fn initial_date() -> String {
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	{
+		String::new()
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	{
+		chrono::Utc::now().format("%Y-%m-%d").to_string()
+	}
+}
+
+#[component]
+pub fn Page(route: &Books, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text("The server URL is invalid.");
+	};
+	if !session.is_signed_in() {
+		let nav = navigation.clone();
+		return View()
+			.child(Text("Sign in to see your books."))
+			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+	}
+	let date = remember_keyed(&route.entity_id, initial_date);
+	let accounts = remember_keyed(&route.entity_id, || None::<Vec<LedgerAccount>>);
+	let report = remember_keyed(&route.entity_id, || None::<TrialBalance>);
+	let status = remember_keyed(&route.entity_id, String::new);
+	let busy = remember_keyed(&route.entity_id, || false);
+	let initial_session = session.clone();
+	let initial_nav = navigation.clone();
+	let initial_entity = route.entity_id.clone();
+	let _started = remember_keyed(&route.entity_id, move || {
+		load(
+			initial_session,
+			initial_nav,
+			initial_entity,
+			date.get(),
+			accounts,
+			report,
+			status,
+			busy,
+		);
+		true
+	});
+	let nav = navigation.clone();
+	let entity = route.entity_id.clone();
+	let home = navigation.clone();
+	let journals = navigation.clone();
+	let journal_entity = route.entity_id.clone();
+	let mut content = ScrollView()
+		.class("gap-4 p-6")
+		.child(Heading(1, "Books"))
+		.child(Button("Journals").on_press(move || {
+			journals.navigate(Journals {
+				entity_id: journal_entity.clone(),
+			})
+		}))
+		.child(Text("Trial balance through (YYYY-MM-DD)"))
+		.child(
+			TextInput()
+				.aria_label("Trial balance date")
+				.value(date.get())
+				.on_change(move |value| date.set(value.to_owned())),
+		)
+		.child(Button("Load books").on_press(move || {
+			load(
+				session.clone(),
+				nav.clone(),
+				entity.clone(),
+				date.get(),
+				accounts,
+				report,
+				status,
+				busy,
+			)
+		}))
+		.child(Text(status.get()));
+	if let (Some(chart), Some(balance)) = (accounts.get(), report.get()) {
+		content = content.child(Overview(chart, balance));
+	}
+	content.child(Button("Entities").on_press(move || home.navigate(Home)))
+}

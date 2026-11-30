@@ -1,0 +1,206 @@
+//! Read-only journal list.
+use base64::Engine;
+use leptoskit::prelude::*;
+use leptoskit_router::Route;
+use openbudget_serverpod_client::ledger::Journal;
+
+use crate::routes::Books;
+use crate::routes::JournalDetail;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session;
+use crate::services::tasks;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct Journals {
+	pub entity_id: String,
+}
+
+pub fn cursor(journal: &Journal) -> Option<String> {
+	let date = journal.date.get(..10)?;
+	let id = journal.id.as_ref()?;
+	Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(format!("{date}|{id}")))
+}
+
+#[component]
+pub fn JournalStatus(message: String) -> Element {
+	Text(message)
+}
+
+#[component]
+pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: String) -> Element {
+	let mut view = View().class("gap-4");
+	if items.is_empty() {
+		view = view.child(Text("No journals yet."));
+	}
+	for journal in items {
+		if let Some(id) = journal.id {
+			let nav = navigation.clone();
+			let entity = entity_id.clone();
+			let date = journal.date.get(..10).unwrap_or(&journal.date);
+			let title = if journal.reference.is_empty() {
+				date
+			} else {
+				&journal.reference
+			};
+			let label = format!(
+				"{} · {} · {}{}",
+				title,
+				date,
+				journal.status,
+				journal
+					.narration
+					.as_ref()
+					.filter(|s| !s.is_empty())
+					.map(|s| format!(" · {s}"))
+					.unwrap_or_default()
+			);
+			view = view.child(Button(label).on_press(move || {
+				nav.navigate(JournalDetail {
+					entity_id: entity.clone(),
+					journal_id: id.clone(),
+				})
+			}));
+		}
+	}
+	view
+}
+
+fn load(
+	session: session::Session,
+	navigation: Navigation,
+	entity_id: String,
+	append: bool,
+	items: RwSignal<Vec<Journal>>,
+	status: RwSignal<String>,
+	busy: RwSignal<bool>,
+	more: RwSignal<bool>,
+) {
+	if busy.get_untracked() {
+		return;
+	}
+	let next = if append {
+		items.get().last().and_then(cursor)
+	} else {
+		None
+	};
+	if append && next.is_none() {
+		status.set("Could not continue the journal list.".into());
+		return;
+	}
+	busy.set(true);
+	status.set("Loading journals…".into());
+	tasks::spawn(async move {
+		let expected = entity_id.clone();
+		let result = session
+			.request(move |client, token| {
+				let entity_id = entity_id.clone();
+				let next = next.clone();
+				async move { client.journals(&token, &entity_id, next.as_deref()).await }
+			})
+			.await;
+		if navigation.current()
+			!= crate::routes::Route::Journals(Journals {
+				entity_id: expected.clone(),
+			}) {
+			return;
+		}
+		busy.set(false);
+		match result {
+			Ok(page)
+				if page
+					.iter()
+					.all(|j| j.entity_id == expected && j.id.is_some()) =>
+			{
+				more.set(page.len() == 100);
+				let mut all = if append { items.get() } else { Vec::new() };
+				all.extend(page);
+				items.set(all);
+				status.set(String::new());
+			}
+			_ => status.set("Could not load journals. Try again.".into()),
+		}
+	});
+}
+
+#[component]
+pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text("The server URL is invalid.");
+	};
+	if !session.is_signed_in() {
+		let nav = navigation.clone();
+		return View()
+			.child(Text("Sign in to see journals."))
+			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+	}
+	let items = remember_keyed(&route.entity_id, Vec::<Journal>::new);
+	let status = remember_keyed(&route.entity_id, String::new);
+	let busy = remember_keyed(&route.entity_id, || false);
+	let more = remember_keyed(&route.entity_id, || false);
+	let init_session = session.clone();
+	let init_nav = navigation.clone();
+	let init_entity = route.entity_id.clone();
+	let _started = remember_keyed(&route.entity_id, move || {
+		load(
+			init_session,
+			init_nav,
+			init_entity,
+			false,
+			items,
+			status,
+			busy,
+			more,
+		);
+		true
+	});
+	let reload = navigation.clone();
+	let reload_entity = route.entity_id.clone();
+	let reload_session = session.clone();
+	let next = navigation.clone();
+	let next_entity = route.entity_id.clone();
+	let back = navigation.clone();
+	let back_entity = route.entity_id.clone();
+	let mut view = ScrollView()
+		.class("gap-4 p-6")
+		.child(Heading(1, "Journals"))
+		.child(JournalStatus(status.get()));
+	if !busy.get() && status.get().is_empty() {
+		view = view.child(JournalList(
+			items.get(),
+			navigation.clone(),
+			route.entity_id.clone(),
+		));
+	}
+	view = view.child(Button("Retry / refresh").on_press(move || {
+		load(
+			reload_session.clone(),
+			reload.clone(),
+			reload_entity.clone(),
+			false,
+			items,
+			status,
+			busy,
+			more,
+		)
+	}));
+	if more.get() {
+		view = view.child(Button("Load more").on_press(move || {
+			load(
+				session.clone(),
+				next.clone(),
+				next_entity.clone(),
+				true,
+				items,
+				status,
+				busy,
+				more,
+			)
+		}));
+	}
+	view.child(Button("Books").on_press(move || {
+		back.navigate(Books {
+			entity_id: back_entity.clone(),
+		})
+	}))
+}

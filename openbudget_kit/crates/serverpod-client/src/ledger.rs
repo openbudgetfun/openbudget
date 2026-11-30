@@ -1,0 +1,264 @@
+//! Wire types and calls for the existing Serverpod ledger endpoint.
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::Client;
+use crate::Error;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LedgerAccount {
+	pub id: Option<String>,
+	pub entity_id: String,
+	pub code: String,
+	pub name: String,
+	#[serde(rename = "type")]
+	pub account_type: String,
+	pub system_role: Option<String>,
+	pub currency_code: Option<String>,
+	pub archived_at: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Journal {
+	pub id: Option<String>,
+	pub entity_id: String,
+	pub date: String,
+	pub reference: String,
+	pub narration: Option<String>,
+	pub status: String,
+	pub source: String,
+	pub reversal_of_journal_id: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalLine {
+	pub journal_id: String,
+	pub ledger_account_id: String,
+	pub description: Option<String>,
+	pub line_number: i64,
+	pub debit_minor: i64,
+	pub credit_minor: i64,
+	pub currency_code: String,
+	pub base_debit_minor: i64,
+	pub base_credit_minor: i64,
+	pub fx_rate: String,
+	pub fx_rate_date: String,
+	pub fx_rate_source: String,
+	pub tax_code: Option<String>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalLineInput {
+	#[serde(rename = "__className__")]
+	pub class_name: &'static str,
+	pub ledger_account_id: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub description: Option<String>,
+	pub debit_minor: i64,
+	pub credit_minor: i64,
+	pub currency_code: String,
+	pub base_debit_minor: i64,
+	pub base_credit_minor: i64,
+	pub fx_rate: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub fx_rate_date: Option<String>,
+	pub fx_rate_source: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub tax_code: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LedgerPeriodLock {
+	pub entity_id: String,
+	pub lock_date: String,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialBalance {
+	pub entity_id: String,
+	pub currency_code: String,
+	pub as_of: String,
+	pub rows: Vec<TrialBalanceRow>,
+	pub total_debit_minor: i64,
+	pub total_credit_minor: i64,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialBalanceRow {
+	pub ledger_account_id: String,
+	pub account_code: String,
+	pub account_name: String,
+	pub account_type: String,
+	pub system_role: Option<String>,
+	pub debit_minor: i64,
+	pub credit_minor: i64,
+	pub net_minor: i64,
+}
+impl Client {
+	pub async fn ledger_accounts(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<LedgerAccount>, Error> {
+		self.call(
+			"ledger",
+			"listAccounts",
+			&serde_json::json!({"entityId": entity_id, "includeArchived": false}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn ledger_accounts_including_archived(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<LedgerAccount>, Error> {
+		self.call(
+			"ledger",
+			"listAccounts",
+			&serde_json::json!({"entityId": entity_id, "includeArchived": true}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn journals(
+		&self,
+		token: &str,
+		entity_id: &str,
+		cursor: Option<&str>,
+	) -> Result<Vec<Journal>, Error> {
+		self.call(
+			"ledger",
+			"listJournals",
+			&serde_json::json!({"entityId": entity_id, "limit": 100, "cursor": cursor}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn journal_lines(
+		&self,
+		token: &str,
+		journal_id: &str,
+	) -> Result<Vec<JournalLine>, Error> {
+		self.call(
+			"ledger",
+			"listJournalLines",
+			&serde_json::json!({"journalId": journal_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn ledger_lock(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Option<LedgerPeriodLock>, Error> {
+		self.call(
+			"ledger",
+			"getLockDate",
+			&serde_json::json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn trial_balance(
+		&self,
+		token: &str,
+		entity_id: &str,
+		as_of: &str,
+	) -> Result<TrialBalance, Error> {
+		self.call(
+			"ledger",
+			"trialBalance",
+			&serde_json::json!({"entityId": entity_id, "asOf": as_of}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn save_journal(
+		&self,
+		token: &str,
+		entity_id: &str,
+		date: &str,
+		lines: &[JournalLineInput],
+		journal_id: Option<&str>,
+		reference: &str,
+		narration: Option<&str>,
+	) -> Result<Journal, Error> {
+		self.call("ledger", "saveDraftJournal", &serde_json::json!({"entityId": entity_id, "date": date, "lines": lines, "journalId": journal_id, "reference": reference, "narration": narration, "source": "manual"}), Some(token)).await
+	}
+
+	pub async fn post_journal(&self, token: &str, journal_id: &str) -> Result<Journal, Error> {
+		self.call(
+			"ledger",
+			"postJournal",
+			&serde_json::json!({"journalId": journal_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn reverse_journal(
+		&self,
+		token: &str,
+		journal_id: &str,
+		date: &str,
+	) -> Result<Journal, Error> {
+		self.call(
+			"ledger",
+			"reverseJournal",
+			&serde_json::json!({"journalId": journal_id, "date": date}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn delete_draft_journal(&self, token: &str, journal_id: &str) -> Result<(), Error> {
+		self.request(
+			"ledger",
+			"deleteDraftJournal",
+			&serde_json::json!({"journalId": journal_id}),
+			Some(token),
+		)
+		.await?;
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn line_input_matches_generated_dart_wire_shape() {
+		let input = JournalLineInput {
+			class_name: "JournalLineInput",
+			ledger_account_id: "account".into(),
+			description: None,
+			debit_minor: 123,
+			credit_minor: 0,
+			currency_code: "GBP".into(),
+			base_debit_minor: 123,
+			base_credit_minor: 0,
+			fx_rate: "1".into(),
+			fx_rate_date: None,
+			fx_rate_source: "identity".into(),
+			tax_code: None,
+		};
+		assert_eq!(
+			serde_json::to_value(input).unwrap(),
+			serde_json::json!({
+				"__className__": "JournalLineInput", "ledgerAccountId": "account",
+				"debitMinor": 123, "creditMinor": 0, "currencyCode": "GBP",
+				"baseDebitMinor": 123, "baseCreditMinor": 0, "fxRate": "1", "fxRateSource": "identity"
+			})
+		);
+	}
+}
