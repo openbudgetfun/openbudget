@@ -62,6 +62,8 @@ tail -f ./.tmp/log.txt
 flutter:app run -t lib/main_dev.dart -d macos
 ```
 
+The experimental shared LeptosKit client can be built separately; see [openbudget_kit/README.md](openbudget_kit/README.md).
+
 That's it. `devenv up` starts Postgres, Redis, and the backend server in one command. The server waits for the databases to be healthy before starting.
 
 ## Project Structure

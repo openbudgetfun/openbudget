@@ -1,0 +1,116 @@
+#:schema https://leptoskit.dev/schemas/leptoskit.v0.schema.json
+
+schema_version = 0
+
+[app]
+name = "openbudget_kit"
+icon = "../brand/mark.svg"
+version = "0.1.0"
+default_platform = "web"
+platforms = [
+    "web",
+    "ios",
+    "android",
+    "macos",
+    "windows",
+    "linux",
+]
+render = "ssr"
+
+[serve]
+address = "127.0.0.1"
+port = 3000
+probes = true
+
+[build]
+backend = true
+client_package = "openbudget_kit_app"
+features = []
+rustflags = []
+
+[bundle]
+optimize = "fast"
+split = true
+wasm_opt = true
+precompress = true
+
+[native]
+update_contract = "mobile-v1"
+package_id = "com.openbudget.app"
+viewport_width = 390.0
+viewport_height = 844.0
+
+[codepush]
+enabled = false
+allow_http = false
+server = ""
+channel = "production"
+mandatory = false
+staging_dir = "codepush"
+public_keys = []
+
+[rpc]
+path = "/rpc"
+transports = ["json"]
+default_transport = "json"
+servers = []
+exclude = []
+include_internal = false
+targets = []
+
+[rpc.jobs]
+workers = 4
+poll_seconds = 5
+retention_days = 7
+
+[rpc.jobs.queues]
+
+[[plugins]]
+name = "router"
+leptos = false
+
+[plugins.options]
+dir = "openbudget_kit_app/src/routes"
+
+[lint]
+markup = "builder"
+clippy = true
+exclude = []
+
+[lint.rules]
+component_attribute = "deny"
+markup_style = "deny"
+redundant_view = "warn"
+spacer_view = "warn"
+children_last = "warn"
+image_label = "warn"
+color_literal = "allow"
+
+[frontends.product]
+package = "openbudget_kit_app"
+server_package = "openbudget_kit"
+render = "ssr"
+
+[targets.web]
+frontend = "product"
+platform = "web"
+
+[targets.ios]
+frontend = "product"
+platform = "ios"
+
+[targets.android]
+frontend = "product"
+platform = "android"
+
+[targets.macos]
+frontend = "product"
+platform = "macos"
+
+[targets.windows]
+frontend = "product"
+platform = "windows"
+
+[targets.linux]
+frontend = "product"
+platform = "linux"

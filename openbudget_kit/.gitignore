@@ -1,0 +1,10 @@
+/target
+/dist
+/.env
+/.env.*
+/.leptoskit
+/android/.gradle
+/android/**/build
+/android/local.properties
+
+/android/gradle/wrapper/gradle-wrapper.jar

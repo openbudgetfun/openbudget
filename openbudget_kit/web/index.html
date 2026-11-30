@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenBudget</title>
+    <link rel="icon" href="/assets/mark-small.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <script type="module">
+      import init from "/pkg/openbudget_kit_app.js";
+      await init({ module_or_path: "/pkg/openbudget_kit_app_bg.wasm" });
+    </script>
+  </body>
+</html>
