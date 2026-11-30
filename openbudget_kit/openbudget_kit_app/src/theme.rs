@@ -13,19 +13,18 @@ pub const DISPLAY: &str = "font-[var(--display)] font-black";
 /// Linear Playful with tabular digits where the renderer supports them.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
+const NEWSPRINT: Palette = Palette {
+	paper: Rgba::hex(0xff_f4_de),
+	ink: Rgba::hex(0x1a_12_33),
+	muted_ink: Rgba::hex(0x5b_4f_7a),
+	..Palette::LIGHT
+};
+
 /// OpenBudget's newsprint and ink with the Skribble pen.
 pub const OPENBUDGET: Theme = Theme {
-	light: Palette {
-		paper: Rgba::hex(0xff_f4_de),
-		ink: Rgba::hex(0x1a_12_33),
-		muted_ink: Rgba::hex(0x5b_4f_7a),
-		..Palette::LIGHT
-	},
-	dark: Palette {
-		paper: Rgba::hex(0x14_0f_26),
-		ink: Rgba::hex(0xff_f6_e5),
-		muted_ink: Rgba::hex(0xc0_b6_dd),
-		..Palette::DARK
-	},
+	light: NEWSPRINT,
+	// Existing screens use fixed cream backgrounds, so they need dark ink
+	// in both system appearances.
+	dark: NEWSPRINT,
 	..Theme::SKRIBBLE
 };
