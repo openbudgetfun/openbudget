@@ -30,11 +30,13 @@ int? parseMinorUnits(String text, int decimals) {
 /// currency symbol or grouping.
 String formatMinorUnits(int minor, int decimals) {
   final sign = minor < 0 ? '-' : '';
-  final abs = minor.abs();
-  final whole = abs ~/ _pow10(decimals);
-  if (decimals == 0) return '$sign$whole';
-  final fraction = (abs % _pow10(decimals)).toString().padLeft(decimals, '0');
-  return '$sign$whole.$fraction';
+  final digits = minor
+      .toString()
+      .replaceFirst('-', '')
+      .padLeft(decimals + 1, '0');
+  if (decimals == 0) return '$sign$digits';
+  final split = digits.length - decimals;
+  return '$sign${digits.substring(0, split)}.${digits.substring(split)}';
 }
 
 int _pow10(int exponent) {

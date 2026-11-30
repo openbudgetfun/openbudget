@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
@@ -1351,13 +1350,7 @@ class AgentToolRegistry {
   static String _formatAmount(int minor, String currencyCode) {
     final currency = CurrencyCode.tryParse(currencyCode);
     final decimals = currency?.decimals ?? 2;
-    final sign = minor < 0 ? '-' : '';
-    final magnitude = minor.abs();
-    if (decimals == 0) return '$sign$magnitude $currencyCode';
-    final divisor = math.pow(10, decimals).toInt();
-    final whole = magnitude ~/ divisor;
-    final fraction = (magnitude % divisor).toString().padLeft(decimals, '0');
-    return '$sign$whole.$fraction $currencyCode';
+    return '${formatMinorUnits(minor, decimals)} $currencyCode';
   }
 
   static Map<String, Object?> _tool({
