@@ -25,12 +25,14 @@ class AgentToolContext {
     required this.userId,
     required this.canPropose,
     this.conversationId,
+    this.entityId,
   });
 
   final Session session;
   final UuidValue userId;
   final bool canPropose;
   final UuidValue? conversationId;
+  final UuidValue? entityId;
 }
 
 /// The assistant's read and propose tools.
@@ -56,6 +58,42 @@ class AgentToolRegistry {
   /// Propose tools appear only when [canPropose] is true, so a read-only
   /// deployment never offers the model a change it cannot make.
   List<Map<String, Object?>> definitions({required bool canPropose}) => [
+    _tool(
+      name: 'compose_budget_view',
+      description: 'Build a server-resolved envelope funding dataset and attach an optional untrusted Agent UI Markdown document. Bind the rows as envelopes.',
+      properties: {
+        'dataset': {
+          'type': 'string',
+          'enum': ['envelope_funding'],
+        },
+        'fields': {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': ['assignedMinor', 'availableMinor', 'goalUnderfundedMinor'],
+          },
+          'minItems': 1,
+          'maxItems': 3,
+          'uniqueItems': true,
+        },
+        'month': {
+          'type': 'integer',
+          'description': 'Plan month as yyyymm; omit for current month.',
+        },
+        'filter': {
+          'type': 'string',
+          'enum': ['all', 'underfunded'],
+        },
+        'order': {
+          'type': 'string',
+          'enum': ['name', 'underfundedDescending'],
+        },
+        'document': _stringSchema(
+          'Optional Agent UI Markdown, with no invented financial facts. Example: <DataTable rows={envelopes} />',
+        ),
+      },
+      required: ['dataset', 'fields', 'filter', 'order'],
+    ),
     _tool(
       name: 'list_entities',
       description:
@@ -334,6 +372,7 @@ class AgentToolRegistry {
     }
     return switch (name) {
       'list_entities' => _listEntities(context),
+      'compose_budget_view' => _composeBudgetView(context, args),
       'list_envelopes' => _listEnvelopes(context, args),
       'search_transactions' => _searchTransactions(context, args),
       'get_tax_report' => _getTaxReport(context, args),
@@ -362,6 +401,129 @@ class AgentToolRegistry {
     'propose_envelope_tax_category' => true,
     _ => false,
   };
+
+  Future<String> _composeBudgetView(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    const allowed = {
+      'dataset',
+      'fields',
+      'month',
+      'filter',
+      'order',
+      'document',
+    };
+    const fieldNames = {
+      'assignedMinor',
+      'availableMinor',
+      'goalUnderfundedMinor',
+    };
+    final fields = args['fields'];
+    final document = args['document'];
+    if (args.keys.any((key) => !allowed.contains(key)) ||
+        args['dataset'] != 'envelope_funding' ||
+        fields is! List ||
+        fields.isEmpty ||
+        fields.length > 3 ||
+        fields.any(
+          (field) => field is! String || !fieldNames.contains(field),
+        ) ||
+        fields.toSet().length != fields.length ||
+        !['all', 'underfunded'].contains(args['filter']) ||
+        !['name', 'underfundedDescending'].contains(args['order']) ||
+        (document != null && (document is! String || document.length > 4096)) ||
+        context.entityId == null) {
+      throw ValidationException(message: 'Invalid budget view specification.');
+    }
+    final entityId = context.entityId!;
+    final entity = await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: entityId,
+    );
+    final month = _optionalMonth(args, 'month') ?? _currentMonth(entity);
+    final data = await BudgetMonthService.month(
+      context.session,
+      entityId: entityId,
+      month: month,
+    );
+    final rows =
+        data.envelopes
+            .where(
+              (row) =>
+                  args['filter'] != 'underfunded' ||
+                  row.goalUnderfundedMinor > 0,
+            )
+            .toList()
+          ..sort((a, b) {
+            final amount = b.goalUnderfundedMinor.compareTo(
+              a.goalUnderfundedMinor,
+            );
+            if (args['order'] == 'underfundedDescending' && amount != 0) {
+              return amount;
+            }
+            final name = a.envelope.name.compareTo(b.envelope.name);
+            return name != 0
+                ? name
+                : a.envelope.id.toString().compareTo(b.envelope.id.toString());
+          });
+    final selected = fields.cast<String>();
+    final resultRows = [
+      for (final row in rows.take(50))
+        {
+          'id': row.envelope.id.toString(),
+          'name': row.envelope.name,
+          if (selected.contains('assignedMinor')) ...{
+            'assignedMinor': row.allocatedMinor.toString(),
+            'assignedDisplay': _formatAmount(
+              row.allocatedMinor,
+              data.currencyCode,
+            ),
+          },
+          if (selected.contains('availableMinor')) ...{
+            'availableMinor': row.availableMinor.toString(),
+            'availableDisplay': _formatAmount(
+              row.availableMinor,
+              data.currencyCode,
+            ),
+          },
+          if (selected.contains('goalUnderfundedMinor')) ...{
+            'goalUnderfundedMinor': row.goalUnderfundedMinor.toString(),
+            'goalUnderfundedDisplay': _formatAmount(
+              row.goalUnderfundedMinor,
+              data.currencyCode,
+            ),
+          },
+        },
+    ];
+    final fallbackRows = [
+      for (final row in rows.take(50))
+        '${row.envelope.name}: ${[if (selected.contains('assignedMinor')) 'assigned ${_formatAmount(row.allocatedMinor, data.currencyCode)}', if (selected.contains('availableMinor')) 'available ${_formatAmount(row.availableMinor, data.currencyCode)}', if (selected.contains('goalUnderfundedMinor')) 'goal underfunded ${_formatAmount(row.goalUnderfundedMinor, data.currencyCode)}'].join('; ')}.',
+    ].join('\n');
+    final truncation = rows.length > 50
+        ? '\nShowing the first 50 matches.'
+        : '';
+    return _json({
+      'view': {
+        'version': 1,
+        'dataset': 'envelope_funding',
+        'fields': selected,
+        'period': {'month': month},
+        'currencyCode': data.currencyCode,
+        'source': {'type': 'budget_month', 'entityId': entityId.toString()},
+        'filter': args['filter'],
+        'order': args['order'],
+        'truncated': rows.length > 50,
+        'textFallback': rows.isEmpty
+            ? 'No envelopes match for $month (${data.currencyCode}).'
+            : 'Envelope funding for $month (${data.currencyCode}):\n$fallbackRows$truncation',
+        'document': document,
+        'documentTrust': 'model',
+        'data': {'envelopes': resultRows},
+      },
+    });
+  }
 
   Future<String> _listEntities(AgentToolContext context) async {
     final entities = await Entity.db.find(

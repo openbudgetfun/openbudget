@@ -104,6 +104,7 @@ abstract final class AgentService {
         estimateTokens(jsonEncode(tools));
     int? turnStart;
     var loggedCompactions = 0;
+    final views = <Object?>[];
 
     for (var call = 0; call < maxModelCalls; call++) {
       // Recheck on every pass: an earlier call in this turn may have used up
@@ -195,6 +196,7 @@ abstract final class AgentService {
           kind: AgentEventKind.textDelta,
           conversationId: id,
           text: content,
+          viewsJson: views.isEmpty ? null : jsonEncode(views),
           citations: resolvedCitations,
           touchesTaxOrInvestment: resolution.touchesTaxOrInvestment,
         );
@@ -206,6 +208,7 @@ abstract final class AgentService {
         userId: userId,
         canPropose: true,
         conversationId: id,
+        entityId: entityId,
       );
       for (final toolCall in reply.toolCalls) {
         yield AgentEvent(
@@ -213,7 +216,14 @@ abstract final class AgentService {
           conversationId: id,
           toolName: toolCall.name,
         );
-        final output = await _runTool(registry, context, toolCall);
+        final output =
+            toolCall.name == 'compose_budget_view' && views.length >= 3
+            ? jsonEncode({'error': 'At most three views are allowed per turn.'})
+            : await _runTool(registry, context, toolCall);
+        if (toolCall.name == 'compose_budget_view') {
+          final view = _viewFrom(output);
+          if (view != null) views.add(view);
+        }
         await _appendMessage(
           session,
           conversationId: id,
@@ -285,19 +295,45 @@ abstract final class AgentService {
 
     final messages = await AgentMessage.db.find(
       session,
-      where: (t) =>
-          t.conversationId.equals(conversationId) &
-          t.role.inSet({
-            AgentMessageRole.user,
-            AgentMessageRole.assistant,
-          }),
+      where: (t) => t.conversationId.equals(conversationId),
       orderBy: (t) => t.createdAt,
     );
-    return [
-      for (final message in messages)
-        if (message.role == AgentMessageRole.user || message.content.isNotEmpty)
-          message,
-    ];
+    final visible = <AgentMessage>[];
+    final views = <Object?>[];
+    final viewCalls = <String>{};
+    for (final message in messages) {
+      if (message.role == AgentMessageRole.user) {
+        views.clear();
+        viewCalls.clear();
+        visible.add(message);
+      } else if (message.role == AgentMessageRole.assistant) {
+        if (message.toolCallsJson != null) {
+          final calls = jsonDecode(message.toolCallsJson!) as List;
+          for (final call in calls) {
+            if (call is Map &&
+                call['function'] is Map &&
+                (call['function'] as Map)['name'] == 'compose_budget_view' &&
+                call['id'] is String) {
+              viewCalls.add(call['id'] as String);
+            }
+          }
+        }
+        if (message.content.isNotEmpty) {
+          message.viewsJson = views.isEmpty ? null : jsonEncode(views);
+          visible.add(message);
+        }
+      } else if (message.role == AgentMessageRole.tool &&
+          viewCalls.contains(message.toolCallId)) {
+        final view = _viewFrom(message.content);
+        if (view != null) views.add(view);
+      }
+    }
+    return visible;
+  }
+
+  static Object? _viewFrom(String output) {
+    final decoded = jsonDecode(output);
+    return decoded is Map ? decoded['view'] : null;
   }
 
   /// Deletes a conversation and its messages. Proposals survive so the user

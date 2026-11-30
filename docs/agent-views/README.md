@@ -1,0 +1,5 @@
+# Agent budget views
+
+`viewsJson` on a text event or retained assistant message is a JSON array of versioned views. The example is synthetic. Version 1 provides a bounded `envelope_funding` dataset for one entity and month. Amounts are signed decimal strings in minor units; matching `Display` fields and `textFallback` are server-formatted in the stated base currency. `truncated` signals that only the first 50 rows are present. Each row includes the selected fields and their display counterparts.
+
+The optional `document` is untrusted, model-authored Agent UI Markdown. Bind `data.envelopes` as `envelopes`; check the document with `AgentUi::check` before rendering. Render the server-authored data or fallback independently and identify model-authored narrative and hypotheticals. Unsupported versions, failed checks and actions must fall back to verified data. Documents never grant permission to modify a budget; existing proposal approvals remain authoritative. Older clients can continue displaying assistant text.

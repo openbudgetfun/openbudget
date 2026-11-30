@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "dataset": "envelope_funding",
+  "fields": ["assignedMinor", "goalUnderfundedMinor"],
+  "period": { "month": 202611 },
+  "currencyCode": "GBP",
+  "source": { "type": "budget_month", "entityId": "00000000-0000-4000-8000-000000000001" },
+  "filter": "underfunded",
+  "order": "underfundedDescending",
+  "truncated": false,
+  "textFallback": "Envelope funding for 202611 (GBP):\nGroceries: assigned 50.00 GBP; goal underfunded 12.34 GBP.",
+  "document": "<DataTable rows={envelopes} />",
+  "documentTrust": "model",
+  "data": {
+    "envelopes": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Groceries",
+        "assignedMinor": "5000",
+        "assignedDisplay": "50.00 GBP",
+        "goalUnderfundedMinor": "1234",
+        "goalUnderfundedDisplay": "12.34 GBP"
+      }
+    ]
+  }
+}

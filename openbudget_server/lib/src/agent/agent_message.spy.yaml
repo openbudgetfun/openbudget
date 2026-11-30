@@ -7,6 +7,8 @@ fields:
   role: AgentMessageRole
   ### The message text. Empty for an assistant turn that only calls tools.
   content: String
+  ### Views reconstructed from retained tool results for this reply.
+  viewsJson: String?, !persist
   ### JSON list of OpenAI tool calls the assistant requested, when any.
   toolCallsJson: String?
   ### The tool call this message answers, for role tool.
