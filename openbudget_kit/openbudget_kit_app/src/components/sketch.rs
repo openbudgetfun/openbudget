@@ -1,4 +1,4 @@
-//! Drawn frames for the account, guide, books and tax controls.
+//! Drawn frames for OpenBudget controls.
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::layer;
@@ -41,6 +41,28 @@ pub fn sketch_input(field: Element) -> Element {
 				.class("w-full border-0 bg-[#00000000] text-base")
 				.class(HAND),
 		)
+}
+
+/// Draw the frame around a single-line editor with room for native insets.
+pub fn sketch_editor(field: Element, seed: i64) -> Element {
+	let ink = components::input(seed, OPENBUDGET);
+	View()
+		.class("w-full px-4")
+		.child(layer(&ink.drawing()))
+		.child(
+			// Android's EditText retains its insets after the background is removed.
+			field
+				.class("min-h-11 w-full border-0 bg-[#00000000] py-3 text-base")
+				.class(tone_class("text", OPENBUDGET.ink())),
+		)
+}
+
+/// Give the editor the same visible and accessible name.
+pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
+	View()
+		.class("gap-1")
+		.child(Text(label).class("text-base font-semibold"))
+		.child(sketch_editor(field.aria_label(label), seed))
 }
 
 /// Group related content in the upstream card's drawn frame.

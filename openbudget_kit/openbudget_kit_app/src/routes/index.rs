@@ -4,6 +4,9 @@ use std::sync::LazyLock;
 use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::WiredButton;
+use leptoskit_skribble::WiredCard;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
@@ -16,6 +19,12 @@ use crate::routes::Plan;
 use crate::routes::Register;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::DISPLAY;
+use crate::theme::OPENBUDGET;
+
+#[cfg(test)]
+#[path = "../../tests/entry/flows.rs"]
+mod tests;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Home;
@@ -57,34 +66,117 @@ fn load(
 	});
 }
 
+/// Keeps both destinations beside the entity they belong to.
+fn entity_card(navigation: &Navigation, name: String, id: String) -> Element {
+	let plan = navigation.clone();
+	let books = navigation.clone();
+	let books_id = id.clone();
+	let plan_label = format!("Plan for {name}");
+	let books_label = format!("Books for {name}");
+
+	WiredCard::builder()
+		.theme(OPENBUDGET)
+		.children(
+			Fragment::new()
+				.with(Heading(2, name).class(format!("text-2xl {DISPLAY}")))
+				.with(
+					View()
+						.class("flex-row flex-wrap gap-3")
+						.child(
+							WiredButton::builder()
+								.label("Plan")
+								.theme(OPENBUDGET)
+								.variant(ButtonVariant::Secondary)
+								.seed(2)
+								.on_press(move || {
+									plan.navigate(Plan {
+										entity_id: id.clone(),
+									})
+								})
+								.build()
+								.aria_label(plan_label),
+						)
+						.child(
+							WiredButton::builder()
+								.label("Books")
+								.theme(OPENBUDGET)
+								.variant(ButtonVariant::Secondary)
+								.seed(3)
+								.on_press(move || {
+									books.navigate(Books {
+										entity_id: books_id.clone(),
+									})
+								})
+								.build()
+								.aria_label(books_label),
+						),
+				),
+		)
+		.build()
+}
+
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text(session::unavailable_message());
+		return Alert(session::unavailable_message()).class("p-6");
 	};
+
 	if !session.is_signed_in() {
 		let login = navigation.clone();
 		let register = navigation.clone();
-		return View()
-			.class("flex-1 justify-center gap-6 bg-[#FFF4DE] p-6")
-			.child(
-				Vector(MARK.view_box())
-					.drawing(MARK.clone())
-					.class("size-16")
-					.aria_hidden(true)
-					.test_id("brand-mark"),
-			)
-			.child(Text("OPENBUDGET").class("text-sm font-semibold text-[#B8005A]"))
-			.child(Heading(1, "Give your money a job.").class("text-4xl font-bold text-[#1A1233]"))
-			.child(
-				Text("A calmer way to plan, spend, and see where your money goes.")
-					.class("text-base text-[#5B4F7A]"),
-			)
-			.child(Button(En.login_button()).on_press(move || login.navigate(Login)))
-			.child(
-				Button(En.login_create_account()).on_press(move || register.navigate(Register)),
-			);
+
+		return ScrollView().class("h-screen w-full shrink-0").child(
+			View()
+				.class("w-full max-w-md self-center gap-8 px-6 py-12")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(
+							Vector(MARK.view_box())
+								.drawing(MARK.clone())
+								.class("size-12")
+								.aria_hidden(true)
+								.test_id("brand-mark"),
+						)
+						.child(Text("OPENBUDGET").class("text-sm font-bold")),
+				)
+				.child(
+					View()
+						.class("gap-3")
+						.child(
+							Heading(1, "Give your money a job.")
+								.class(format!("text-5xl {DISPLAY}")),
+						)
+						.child(
+							Text("A calmer way to plan, spend, and see where your money goes.")
+								.class("text-lg"),
+						),
+				)
+				.child(
+					View()
+						.class("gap-3")
+						.child(
+							WiredButton::builder()
+								.label(En.login_button())
+								.theme(OPENBUDGET)
+								.class("w-full")
+								.on_press(move || login.navigate(Login))
+								.build(),
+						)
+						.child(
+							WiredButton::builder()
+								.label(En.login_create_account())
+								.theme(OPENBUDGET)
+								.variant(ButtonVariant::Secondary)
+								.seed(2)
+								.class("w-full")
+								.on_press(move || register.navigate(Register))
+								.build(),
+						),
+				),
+		);
 	}
+
 	let items = remember(Vec::<Entity>::new);
 	let status = remember(String::new);
 	let busy = remember(|| false);
@@ -93,42 +185,58 @@ pub fn Page(navigation: &Navigation) -> Element {
 		load(init_session, items, status, busy);
 		true
 	});
-	let mut list = View().class("gap-3");
-	for entity in items.get() {
-		if let Some(id) = entity.id {
-			let navigation = navigation.clone();
-			let books_navigation = navigation.clone();
-			let books_id = id.clone();
-			list = list
-				.child(Button(entity.name).on_press(move || {
-					navigation.navigate(Plan {
-						entity_id: id.clone(),
-					})
-				}))
-				.child(Button("Books").on_press(move || {
-					books_navigation.navigate(Books {
-						entity_id: books_id.clone(),
-					})
-				}));
-		}
-	}
+	let cards = items
+		.get()
+		.into_iter()
+		.filter_map(|entity| entity.id.map(|id| entity_card(navigation, entity.name, id)));
 	let retry_session = session.clone();
 	let logout_session = session;
 	let create = navigation.clone();
 	let logout = navigation.clone();
-	View()
-		.class("gap-4 p-6")
-		.child(Heading(1, "Your entities"))
-		.child(Text(status.get()))
-		.child(list)
-		.child(Button("Retry").on_press(move || load(retry_session.clone(), items, status, busy)))
-		.child(Button("Create entity").on_press(move || create.navigate(Create)))
-		.child(Button("Sign out").on_press(move || {
-			let session = logout_session.clone();
-			let navigation = logout.clone();
-			tasks::spawn(async move {
-				let _ = session.logout().await;
-				navigation.replace(Login);
-			});
-		}))
+	let message = status.get();
+
+	ScrollView().class("h-screen w-full shrink-0").child(
+		View()
+			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.child(Heading(1, "Your entities").class(format!("text-4xl {DISPLAY}")))
+			.child(
+				WiredButton::builder()
+					.label("Create entity")
+					.theme(OPENBUDGET)
+					.on_press(move || create.navigate(Create))
+					.build(),
+			)
+			.children((!message.is_empty()).then(|| Status(message)))
+			.children(cards.collect::<Fragment>())
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-3")
+					.child(
+						WiredButton::builder()
+							.label("Retry")
+							.theme(OPENBUDGET)
+							.variant(ButtonVariant::Secondary)
+							.disabled(busy.get_untracked())
+							.seed(4)
+							.on_press(move || load(retry_session.clone(), items, status, busy))
+							.build(),
+					)
+					.child(
+						WiredButton::builder()
+							.label("Sign out")
+							.theme(OPENBUDGET)
+							.variant(ButtonVariant::Secondary)
+							.seed(5)
+							.on_press(move || {
+								let session = logout_session.clone();
+								let navigation = logout.clone();
+								tasks::spawn(async move {
+									let _ = session.logout().await;
+									navigation.replace(Login);
+								});
+							})
+							.build(),
+					),
+			),
+	)
 }
