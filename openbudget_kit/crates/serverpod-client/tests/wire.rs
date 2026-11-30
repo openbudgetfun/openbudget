@@ -1,0 +1,276 @@
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::CreateEntity;
+use openbudget_serverpod_client::EntityKind;
+use openbudget_serverpod_client::Environment;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
+use serde_json::Value;
+use serde_json::json;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+
+async fn server(status: u16, response: &str) -> (String, tokio::task::JoinHandle<(String, Value)>) {
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let url = format!("http://{}/api", listener.local_addr().unwrap());
+	let response = response.to_owned();
+	let task = tokio::spawn(async move {
+		let (mut stream, _) = listener.accept().await.unwrap();
+		let mut data = Vec::new();
+		let header_end;
+		loop {
+			let mut buf = [0; 4096];
+			let count = stream.read(&mut buf).await.unwrap();
+			assert!(count > 0);
+			data.extend_from_slice(&buf[..count]);
+			if let Some(pos) = data.windows(4).position(|s| s == b"\r\n\r\n") {
+				header_end = pos + 4;
+				break;
+			}
+		}
+		let headers = String::from_utf8(data[..header_end].to_vec()).unwrap();
+		let length: usize = headers
+			.lines()
+			.find_map(|line| {
+				let (key, value) = line.split_once(':')?;
+				key.eq_ignore_ascii_case("content-length")
+					.then(|| value.trim().parse().unwrap())
+			})
+			.unwrap();
+		while data.len() - header_end < length {
+			let mut buf = [0; 4096];
+			let count = stream.read(&mut buf).await.unwrap();
+			assert!(count > 0);
+			data.extend_from_slice(&buf[..count]);
+		}
+		let body = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
+		let reply = format!(
+			"HTTP/1.1 {status} response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+			response.len()
+		);
+		stream.write_all(reply.as_bytes()).await.unwrap();
+		(headers, body)
+	});
+	(url, task)
+}
+
+const AUTH: &str = r#"{"authStrategy":"jwt","token":"access-secret","refreshToken":"refresh-secret","authUserId":"user-id","scopeNames":[]}"#;
+const ENTITY: &str = r#"{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}"#;
+
+#[tokio::test]
+async fn login_and_refresh_use_uncredentialed_json_posts() {
+	let (url, capture) = server(200, AUTH).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let auth = client
+		.sign_in("person@example.test", "password-secret")
+		.await
+		.unwrap();
+	assert!(!format!("{auth:?}").contains("secret"));
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/emailIdp/login HTTP/1.1"));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("content-type: application/json")
+	);
+	assert!(!headers.to_lowercase().contains("authorization:"));
+	assert_eq!(
+		body,
+		json!({"email":"person@example.test", "password":"password-secret"})
+	);
+
+	let (url, capture) = server(200, AUTH).await;
+	let client = Client::new(Environment::Prod, Some(&url)).unwrap();
+	client.refresh("refresh-secret").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/jwtRefresh/refreshAccessToken HTTP/1.1"));
+	assert!(!headers.to_lowercase().contains("authorization:"));
+	assert_eq!(body, json!({"refreshToken":"refresh-secret"}));
+}
+
+#[tokio::test]
+async fn registration_flow_uses_generated_method_names_and_arguments() {
+	let (url, capture) = server(200, r#""request-id""#).await;
+	assert_eq!(
+		Client::new(Environment::Dev, Some(&url))
+			.unwrap()
+			.start_registration("a@b.test")
+			.await
+			.unwrap(),
+		"request-id"
+	);
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/emailIdp/startRegistration "));
+	assert_eq!(b, json!({"email":"a@b.test"}));
+	let (url, capture) = server(200, r#""registration-secret""#).await;
+	Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.verify_registration_code("request-id", "123456")
+		.await
+		.unwrap();
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/emailIdp/verifyRegistrationCode "));
+	assert_eq!(
+		b,
+		json!({"accountRequestId":"request-id", "verificationCode":"123456"})
+	);
+	let (url, capture) = server(200, AUTH).await;
+	Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.finish_registration("registration-secret", "password-secret")
+		.await
+		.unwrap();
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/emailIdp/finishRegistration "));
+	assert_eq!(
+		b,
+		json!({"registrationToken":"registration-secret", "password":"password-secret"})
+	);
+}
+
+#[tokio::test]
+async fn authenticated_entity_and_budget_calls_use_only_supplied_token() {
+	let (url, capture) = server(200, &format!("[{ENTITY}]")).await;
+	let entities = Client::new(Environment::Prod, Some(&url))
+		.unwrap()
+		.list_entities("user-one-token", None)
+		.await
+		.unwrap();
+	assert_eq!(entities[0].name, "Home");
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/entity/list "));
+	assert!(
+		h.to_lowercase()
+			.contains("authorization: bearer user-one-token")
+	);
+	assert_eq!(b, json!({"includeArchived":null}));
+	let (url, capture) = server(200, ENTITY).await;
+	let entity = CreateEntity {
+		name: "Home",
+		kind: EntityKind::Individual,
+		country_code: "GB",
+		base_currency_code: "GBP",
+		time_zone: "Europe/London",
+		fiscal_year_end_month: None,
+		fiscal_year_end_day: None,
+		linked_personal_entity_id: None,
+	};
+	Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.create_entity("user-two-token", &entity)
+		.await
+		.unwrap();
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/entity/create "));
+	assert!(
+		h.to_lowercase()
+			.contains("authorization: bearer user-two-token")
+	);
+	assert!(!h.contains("user-one-token"));
+	assert_eq!(b["kind"], "individual");
+	assert_eq!(b["fiscalYearEndMonth"], Value::Null);
+	let (url, capture) = server(200, r#"{"entityId":"id","month":202611,"currencyCode":"GBP","summary":{"month":202611,"incomeMinor":100,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":20,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":80,"availableMinor":20},"categories":[{"id":"cat","entityId":"id","name":"Living","sortOrder":0,"isHidden":false,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}],"envelopes":[{"envelope":{"id":"env","entityId":"id","categoryId":"cat","name":"Food","sortOrder":0,"isHidden":false,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"},"carryoverMinor":0,"allocatedMinor":20,"activityMinor":0,"availableMinor":20,"goalUnderfundedMinor":0}]}"#).await;
+	let month = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.budget_month("user-two-token", "id", 202611)
+		.await
+		.unwrap();
+	assert_eq!(month.summary.ready_to_assign_minor, 80);
+	assert_eq!(month.envelopes[0].envelope.name, "Food");
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/budget/getMonth "));
+	assert_eq!(b, json!({"entityId":"id", "month":202611}));
+}
+
+#[tokio::test]
+async fn logout_and_failures_do_not_expose_sensitive_payloads() {
+	let (url, capture) = server(200, "").await;
+	Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.logout("secret-token")
+		.await
+		.unwrap();
+	let (h, b) = capture.await.unwrap();
+	assert!(h.starts_with("POST /api/serverpod_auth_core.status/signOutDevice "));
+	assert!(
+		h.to_lowercase()
+			.contains("authorization: bearer secret-token")
+	);
+	assert_eq!(b, json!({}));
+	let (url, _) = server(401, r#"{"__className__":"serverpod_auth_core.RefreshTokenExpiredException","message":"secret-token"}"#).await;
+	let error = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.refresh("secret-token")
+		.await
+		.unwrap_err();
+	assert!(matches!(
+		error,
+		Error::Server {
+			status: 401,
+			exception: Some(ServerException::RefreshTokenExpired)
+		}
+	));
+	assert!(!format!("{error:?} {error}").contains("secret-token"));
+	let (url, _) = server(200, r#"{"token":"secret-token"}"#).await;
+	let error = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.sign_in("a", "secret-token")
+		.await
+		.unwrap_err();
+	assert!(matches!(error, Error::InvalidPayload));
+	assert!(!format!("{error:?} {error}").contains("secret-token"));
+}
+
+#[tokio::test]
+async fn expired_access_token_returns_unauthorized_without_refreshing_or_leaking_body() {
+	let (url, capture) = server(401, "expired secret-access").await;
+	let client = Client::new(Environment::Prod, Some(&url)).unwrap();
+	let error = client
+		.list_entities("secret-access", Some(false))
+		.await
+		.unwrap_err();
+	assert!(matches!(
+		error,
+		Error::Server {
+			status: 401,
+			exception: None
+		}
+	));
+	assert!(!format!("{error:?} {error}").contains("secret-access"));
+	let (headers, body) = capture.await.unwrap();
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer secret-access")
+	);
+	assert_eq!(body, json!({"includeArchived":false}));
+}
+
+#[tokio::test]
+async fn redirect_does_not_forward_credentials() {
+	let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let source = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let destination_addr = destination.local_addr().unwrap();
+	let url = format!("http://{}", source.local_addr().unwrap());
+	let responder = tokio::spawn(async move {
+		let (mut stream, _) = source.accept().await.unwrap();
+		let mut request = [0; 4096];
+		stream.read(&mut request).await.unwrap();
+		let reply = format!(
+			"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{destination_addr}/capture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+		);
+		stream.write_all(reply.as_bytes()).await.unwrap();
+	});
+	let error = Client::new(Environment::Prod, Some(&url))
+		.unwrap()
+		.sign_in("a", "secret-password")
+		.await
+		.unwrap_err();
+	assert!(matches!(error, Error::Server { status: 307, .. }));
+	responder.await.unwrap();
+	assert!(
+		tokio::time::timeout(std::time::Duration::from_millis(200), destination.accept())
+			.await
+			.is_err()
+	);
+}
