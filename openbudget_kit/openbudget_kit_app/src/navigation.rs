@@ -1,5 +1,10 @@
 //! Shared policies for the generated router's entry and return paths.
 
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+use std::cell::RefCell;
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+use std::rc::Rc;
+
 use leptoskit::prelude::*;
 use leptoskit_router::Render;
 use leptoskit_router::Routable;
@@ -13,6 +18,8 @@ use crate::services::session;
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	SYSTEM_BACK.set(None);
 	let route = navigation.current();
 
 	if session::current().is_some_and(|session| !session.is_signed_in())
@@ -24,6 +31,26 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	}
 
 	route.render(navigation)
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+type SystemBack = Rc<dyn Fn() -> bool>;
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+thread_local! {
+	static SYSTEM_BACK: RefCell<Option<SystemBack>> = const { RefCell::new(None) };
+}
+
+/// Lets the active route consume Back before the generated router pops it.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_system_back(handle: impl Fn() -> bool + 'static) {
+	SYSTEM_BACK.set(Some(Rc::new(handle)));
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn handle_system_back() -> bool {
+	let handle = SYSTEM_BACK.with_borrow(Clone::clone);
+	handle.is_some_and(|handle| handle())
 }
 
 /// Reads the entity scope of a matched route from its generated internal href.

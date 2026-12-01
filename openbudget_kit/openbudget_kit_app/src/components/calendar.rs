@@ -1,9 +1,12 @@
 //! Calendar-day selection shared by the browser and native guest.
 
+use std::hash::Hash;
+
 use chrono::Datelike;
 use chrono::Days;
 use chrono::Months;
 use chrono::NaiveDate;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -13,19 +16,68 @@ use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
-use super::Screen;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::theme;
 
 #[derive(Clone, Copy)]
-pub(super) struct DatePicker {
+pub(crate) struct DatePicker {
+	selection: RwSignal<Option<Selection>>,
+	focus: FocusRequest,
+}
+
+impl DatePicker {
+	pub(crate) fn new<K: Hash + ?Sized>(key: &K) -> Self {
+		Self {
+			selection: remember_keyed(key, || None),
+			focus: FocusRequest::new(),
+		}
+	}
+
+	pub(crate) fn button(self, label: String, date: NaiveDate) -> Element {
+		SketchButton(label).focus_on(self.focus).on_press(move || {
+			if self
+				.selection
+				.try_update(|selection| *selection = Some(Selection::new(date)))
+				.is_some()
+			{
+				self.focus.request();
+			}
+		})
+	}
+
+	pub(crate) fn dismiss(self) -> bool {
+		if self.selection.try_get_untracked().flatten().is_none() {
+			return false;
+		}
+		self.selection.set(None);
+		self.focus.request();
+		true
+	}
+
+	pub(crate) fn is_open(self) -> bool {
+		self.selection.get().is_some()
+	}
+
+	pub(crate) fn render(
+		self,
+		label: &str,
+		current_date: NaiveDate,
+		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
+	) -> Option<Element> {
+		let selection = self.selection.get()?;
+		Some(picker(self, selection, label, current_date, on_change))
+	}
+}
+
+#[derive(Clone, Copy)]
+struct Selection {
 	month: NaiveDate,
 	selected: NaiveDate,
 }
 
-impl DatePicker {
-	pub(super) fn new(day: NaiveDate) -> Self {
+impl Selection {
+	fn new(day: NaiveDate) -> Self {
 		Self {
 			month: day - Days::new(day.day0().into()),
 			selected: day,
@@ -37,12 +89,18 @@ impl DatePicker {
 	}
 }
 
-pub(super) fn date_label(date: NaiveDate) -> String {
+pub(crate) fn date_label(date: NaiveDate) -> String {
 	date.format("%-d %B %Y").to_string()
 }
 
-pub(super) fn picker(screen: &Screen, picker: DatePicker, current_date: NaiveDate) -> Element {
-	let month = picker.month;
+fn picker(
+	picker: DatePicker,
+	selection: Selection,
+	label: &str,
+	current_date: NaiveDate,
+	on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
+) -> Element {
+	let month = selection.month;
 	let previous = month.checked_sub_months(Months::new(1));
 	let next = month.checked_add_months(Months::new(1));
 	let offset = month.weekday().num_days_from_monday();
@@ -50,9 +108,7 @@ pub(super) fn picker(screen: &Screen, picker: DatePicker, current_date: NaiveDat
 		.and_then(|first| first.pred_opt())
 		.map_or(31, |day| day.day());
 	let weeks = (offset + last).div_ceil(7);
-	let chosen = picker.chosen();
-	let confirm = screen.clone();
-	let cancel = screen.clone();
+	let chosen = selection.chosen();
 	let weekdays = View().class("w-full flex-row").aria_hidden(true).children(
 		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 			.into_iter()
@@ -71,7 +127,7 @@ pub(super) fn picker(screen: &Screen, picker: DatePicker, current_date: NaiveDat
 					.checked_sub(offset)
 					.and_then(|slot| month.with_day(slot + 1))
 				{
-					Some(date) => day_button(screen, date, picker.selected == date),
+					Some(date) => day_button(picker, date, selection.selected == date),
 					None => View().class("flex-1 min-w-11").aria_hidden(true),
 				}
 			}))
@@ -80,18 +136,18 @@ pub(super) fn picker(screen: &Screen, picker: DatePicker, current_date: NaiveDat
 	View()
 		.class("gap-3")
 		.role(Role::Group)
-		.aria_label("Choose entry date")
+		.aria_label(label)
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
-				.child(month_button(screen, previous, "‹", "Previous month"))
+				.child(month_button(picker, previous, "‹", "Previous month"))
 				.child(
 					Heading(2, month.format("%B %Y").to_string())
 						.class("text-xl text-center")
 						.aria_live(Live::Polite)
 						.class(theme::DISPLAY),
 				)
-				.child(month_button(screen, next, "›", "Next month")),
+				.child(month_button(picker, next, "›", "Next month")),
 		)
 		.child(View().class("-mx-5").child(weekdays).children(days))
 		.child(
@@ -101,30 +157,26 @@ pub(super) fn picker(screen: &Screen, picker: DatePicker, current_date: NaiveDat
 			))
 			.enabled(chosen.is_some())
 			.on_press(move || {
-				if confirm.editing()
-					&& let Some(chosen) = confirm
-						.date_picker
-						.get_untracked()
-						.and_then(DatePicker::chosen)
+				if let Some(chosen) = picker
+					.selection
+					.try_get_untracked()
+					.flatten()
+					.and_then(Selection::chosen)
 				{
+					picker.dismiss();
 					if chosen != current_date {
-						confirm.change(|draft| {
-							draft.date = chosen;
-							draft.saved = false;
-						});
+						on_change(chosen);
 					}
-					confirm.dismiss_date_picker();
 				}
 			}),
 		)
 		.child(SketchButton("Cancel").on_press(move || {
-			cancel.dismiss_date_picker();
+			picker.dismiss();
 		}))
 }
 
-fn month_button(screen: &Screen, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
+fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
 	let target = target.filter(|date| (0..=9999).contains(&date.year()));
-	let screen = screen.clone();
 	WiredButton::builder()
 		.theme(theme::OPENBUDGET)
 		.variant(ButtonVariant::Secondary)
@@ -132,12 +184,10 @@ fn month_button(screen: &Screen, target: Option<NaiveDate>, icon: &str, name: &s
 		.class("shrink-0 min-w-11 px-3 py-2")
 		.disabled(target.is_none())
 		.on_press(move || {
-			if screen.editing()
-				&& let Some(target) = target
-			{
-				screen.date_picker.update(|picker| {
-					if let Some(picker) = picker {
-						picker.month = target;
+			if let Some(target) = target {
+				picker.selection.try_update(|selection| {
+					if let Some(selection) = selection {
+						selection.month = target;
 					}
 				});
 			}
@@ -146,8 +196,7 @@ fn month_button(screen: &Screen, target: Option<NaiveDate>, icon: &str, name: &s
 		.aria_label(name)
 }
 
-fn day_button(screen: &Screen, date: NaiveDate, selected: bool) -> Element {
-	let screen = screen.clone();
+fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
 	let variant = if selected {
 		ButtonVariant::Primary
 	} else {
@@ -161,17 +210,15 @@ fn day_button(screen: &Screen, date: NaiveDate, selected: bool) -> Element {
 		.children(selected.then(|| layer(&ink.drawing())))
 		.child(Text(date.day().to_string()).class(theme::FIGURES));
 	if selected {
-		button = button.focus_on(screen.date_focus);
+		button = button.focus_on(picker.focus);
 	}
 	button.on_press(move || {
-		if screen.editing() {
-			screen.date_picker.update(|picker| {
-				if let Some(picker) = picker
-					&& date.with_day(1) == Some(picker.month)
-				{
-					picker.selected = date;
-				}
-			});
-		}
+		picker.selection.try_update(|selection| {
+			if let Some(selection) = selection
+				&& date.with_day(1) == Some(selection.month)
+			{
+				selection.selected = date;
+			}
+		});
 	})
 }

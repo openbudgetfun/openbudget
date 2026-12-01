@@ -1,13 +1,24 @@
-//! Entity-scoped reads shared by the journal detail and editor.
+//! Entity-scoped reads and civil dates for Books.
 
 use std::collections::HashSet;
 
 use base64::Engine;
+use chrono::NaiveDate;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::Journal;
 
 pub(crate) const JOURNAL_PAGE_SIZE: usize = 100;
+
+pub(crate) fn stored_date(text: &str) -> Option<NaiveDate> {
+	let time = chrono::DateTime::parse_from_rfc3339(text).ok()?;
+	(time.offset().local_minus_utc() == 0 && time.time() == chrono::NaiveTime::MIN)
+		.then_some(time.date_naive())
+}
+
+pub(crate) fn wire_date(day: NaiveDate) -> String {
+	format!("{day}T00:00:00.000Z")
+}
 
 pub(crate) fn cursor(journal: &Journal) -> Option<String> {
 	let date = journal.date.get(..10)?;

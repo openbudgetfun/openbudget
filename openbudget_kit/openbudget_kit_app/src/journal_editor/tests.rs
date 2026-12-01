@@ -27,6 +27,7 @@ use tokio::time::sleep;
 use tokio::time::timeout;
 
 use super::*;
+use crate::navigation::handle_system_back;
 use crate::routes::Journals;
 
 const WAIT: Duration = Duration::from_secs(3);
@@ -289,7 +290,6 @@ fn mount_navigation_at_width(
 			owner.with(|| {
 				state.provide();
 				session::install(Ok(session.clone()));
-				clear_system_back();
 				state.build(|| crate::navigation::render(&render))
 			})
 		},
@@ -418,14 +418,20 @@ async fn fill_accounts(tester: &mut WidgetTester) {
 	shown(tester, "Balanced").await;
 }
 
-fn assert_scroll_targets(tester: &mut WidgetTester, targets: &[(Role, &str)], overflow: bool) {
+fn assert_scroll_targets(
+	tester: &mut WidgetTester,
+	title: &str,
+	back: &str,
+	targets: &[(Option<Role>, &str)],
+	overflow: bool,
+) {
 	// WidgetTester does not emulate native scroll offsets. Check where the host
 	// can scroll at mobile sizes, then restore the tall viewport for interaction.
 	for height in [844.0, 400.0] {
 		tester.resize(390.0, height).unwrap();
-		let back = tester.find(&button("Back")).unwrap().frame;
+		let back = tester.find(&button(back)).unwrap().frame;
 		let title = tester
-			.find(&Finder::aria_role(Role::Heading, "New book entry"))
+			.find(&Finder::aria_role(Role::Heading, title))
 			.unwrap()
 			.frame;
 		let surface = tester.surface();
@@ -462,9 +468,14 @@ fn assert_scroll_targets(tester: &mut WidgetTester, targets: &[(Role, &str)], ov
 			let y = parent_y + frame.y;
 			let props = surface.props(id);
 			for (index, &(role, label)) in targets.iter().enumerate() {
-				if props.aria().effective_role(kind) != Some(role)
-					|| props.accessible_name() != Some(label)
-				{
+				let matched = match role {
+					Some(role) => {
+						props.aria().effective_role(kind) == Some(role)
+							&& props.accessible_name() == Some(label)
+					}
+					None => props.text.as_deref() == Some(label),
+				};
+				if !matched {
 					continue;
 				}
 				assert!(!found[index], "duplicate target {label}");
@@ -530,12 +541,14 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			press(&mut tester, "Account for line 2");
 			assert_scroll_targets(
 				&mut tester,
+				"New book entry",
+				"Back",
 				&[
-					(Role::Radio, "100 · Cash"),
-					(Role::Button, "Add line"),
-					(Role::Button, "Save draft"),
-					(Role::Button, "Post entry"),
-					(Role::Radio, "200 · Sales"),
+					(Some(Role::Radio), "100 · Cash"),
+					(Some(Role::Button), "Add line"),
+					(Some(Role::Button), "Save draft"),
+					(Some(Role::Button), "Post entry"),
+					(Some(Role::Radio), "200 · Sales"),
 				],
 				true,
 			);
@@ -553,10 +566,12 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			shown(&mut tester, "Balanced").await;
 			assert_scroll_targets(
 				&mut tester,
+				"New book entry",
+				"Back",
 				&[
-					(Role::Heading, "Line 3"),
-					(Role::Button, "Save draft"),
-					(Role::Button, "Post entry"),
+					(Some(Role::Heading), "Line 3"),
+					(Some(Role::Button), "Save draft"),
+					(Some(Role::Button), "Post entry"),
 				],
 				true,
 			);
@@ -568,10 +583,12 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			tester.get_by_text("1 December 2026 · 3 lines").unwrap();
 			assert_scroll_targets(
 				&mut tester,
+				"New book entry",
+				"Back",
 				&[
-					(Role::Heading, "Post this journal?"),
-					(Role::Button, "Confirm post"),
-					(Role::Button, "Cancel"),
+					(Some(Role::Heading), "Post this journal?"),
+					(Some(Role::Button), "Confirm post"),
+					(Some(Role::Button), "Cancel"),
 				],
 				false,
 			);
@@ -732,6 +749,109 @@ fn day(year: i32, month: u32, day: u32) -> NaiveDate {
 
 fn open_calendar(tester: &mut WidgetTester, date: NaiveDate) {
 	press(tester, &format!("Date · {}", date.format("%-d %B %Y")));
+}
+
+#[tokio::test]
+async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let path = "/budgets/book/books";
+			let (mut tester, navigation) = mount(fixture.session.clone(), path);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			let now = chrono::Utc::now();
+			let (zone, offset) = if now.time() >= chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap() {
+				("Pacific/Kiritimati", 14)
+			} else {
+				("Pacific/Honolulu", -10)
+			};
+			let today = (now + chrono::TimeDelta::hours(offset)).date_naive();
+			assert_ne!(today, now.date_naive());
+			let mut entity = entity();
+			entity["timeZone"] = json!(zone);
+			reply(fixture.expect("entity/get", entity_arg()).await, 200, entity).await;
+			let mut chart = accounts();
+			chart.as_array_mut().unwrap().extend((101..=108).map(|code| {
+				json!({"entityId":"book", "id":code.to_string(), "code":code.to_string(), "name":format!("Bank {code}"), "type":"asset"})
+			}));
+			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":false})).await, 200, chart).await;
+			let trial = |date: NaiveDate, total: i64| json!({
+				"entityId":"book", "currencyCode":"GBP", "asOf": wire_date(date),
+				"totalDebitMinor":total, "totalCreditMinor":total, "rows":[
+					{"ledgerAccountId":"cash", "accountCode":"100", "accountName":"Cash", "accountType":"asset", "debitMinor":total, "creditMinor":0, "netMinor":total},
+					{"ledgerAccountId":"sales", "accountCode":"200", "accountName":"Sales", "accountType":"income", "debitMinor":0, "creditMinor":total, "netMinor":-total},
+				]
+			});
+			let args = |date| json!({"entityId":"book", "asOf":wire_date(date)});
+			reply(fixture.ledger("trialBalance", args(today)).await, 200, trial(today, 12345)).await;
+			shown(&mut tester, "Totals · Debit £123.45 · Credit £123.45").await;
+			assert!(tester.find(&Finder::label("Trial balance date")).is_err());
+			let label = |date: NaiveDate| format!("Trial balance through · {}", date.format("%-d %B %Y"));
+			let current = label(today);
+
+			press(&mut tester, &current);
+			press(&mut tester, "Previous month");
+			assert!(handle_system_back());
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), path);
+			assert!(tester.find(&button("Previous month")).is_err());
+			assert!(!handle_system_back());
+			press(&mut tester, &current);
+			press(&mut tester, "Previous month");
+			press(&mut tester, "Cancel");
+			press(&mut tester, &current);
+			press(&mut tester, &format!("Use {}", today.format("%-d %B %Y")));
+			tester.get_by_text("Totals · Debit £123.45 · Credit £123.45").unwrap();
+			fixture.quiet().await;
+
+			let previous = today.pred_opt().unwrap();
+			press(&mut tester, &current);
+			if today.month() != previous.month() {
+				press(&mut tester, "Previous month");
+			}
+			press(&mut tester, &previous.format("%A, %-d %B %Y").to_string());
+			press(&mut tester, &format!("Use {}", previous.format("%-d %B %Y")));
+			shown(&mut tester, "Loading trial balance…").await;
+			tester.get_by_text("Totals · Debit £123.45 · Credit £123.45").unwrap();
+			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
+			shown(&mut tester, "Totals · Debit £100.00 · Credit £100.00").await;
+			tester.find(&button(&label(previous))).unwrap();
+			assert_scroll_targets(
+				&mut tester,
+				"Books",
+				"Back to more",
+				&[(Some(Role::Button), &label(previous)), (None, "Totals · Debit £100.00 · Credit £100.00")],
+				true,
+			);
+			fixture.quiet().await;
+			tester.resize(390.0, 400.0).unwrap();
+			press(&mut tester, "Back to more");
+			assert_eq!(navigation.current().href().as_str(), "/budgets/book/more");
+			assert!(!navigation.can_go_back());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn personal_books_deep_link_does_not_request_a_trial_balance() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone(), "/budgets/book/books");
+			let mut personal = entity();
+			personal["kind"] = json!("individual");
+			personal["accountingMode"] = json!("envelope");
+			reply(
+				fixture.expect("entity/get", entity_arg()).await,
+				200,
+				personal,
+			)
+			.await;
+			shown(&mut tester, "Books are unavailable for this budget.").await;
+			assert!(tester.find(&button("Book entries")).is_err());
+			fixture.quiet().await;
+		})
+		.await;
 }
 
 fn select_date(tester: &mut WidgetTester, from: NaiveDate, to: NaiveDate) {

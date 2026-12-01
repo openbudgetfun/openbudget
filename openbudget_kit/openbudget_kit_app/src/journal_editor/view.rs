@@ -10,14 +10,12 @@ use openbudget_serverpod_client::ledger::JournalLine;
 
 use super::Screen;
 use super::Stage;
-use super::calendar::DatePicker;
-use super::calendar::date_label;
-use super::calendar::picker;
 use super::model::Chart;
 use super::model::Draft;
 use super::model::Line;
 use super::model::LineContent;
 use super::model::usable;
+use crate::components::calendar::date_label;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
@@ -30,15 +28,28 @@ pub(crate) fn frame(
 	back_enabled: bool,
 	back: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+	frame_with_back_label(title, body, "Back", back_enabled, back)
+}
+
+pub(crate) fn frame_with_back_label(
+	title: &str,
+	body: Element,
+	back_label: &str,
+	back_enabled: bool,
+	back: impl Fn() + Send + Sync + 'static,
+) -> Element {
 	View()
 		.class("h-screen w-full shrink-0")
 		.child(
 			View()
 				.class("shrink-0 flex-row items-center gap-3 px-4 py-2")
 				.child(
-					View()
-						.class("w-24 shrink-0")
-						.child(SketchButton("Back").enabled(back_enabled).on_press(back)),
+					View().class("w-24 shrink-0").child(
+						SketchButton("Back")
+							.aria_label(back_label)
+							.enabled(back_enabled)
+							.on_press(back),
+					),
 				)
 				.child(
 					Heading(1, title)
@@ -172,14 +183,21 @@ fn field(
 
 fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	let date = draft.date;
-	if let Some(date_picker) = screen.date_picker.get() {
-		return picker(screen, date_picker, date);
+	let choose_date = screen.clone();
+	if let Some(calendar) = screen
+		.date_picker
+		.render("Choose entry date", date, move |date| {
+			choose_date.change(|draft| {
+				draft.date = date;
+				draft.saved = false;
+			});
+		}) {
+		return calendar;
 	}
 
 	let totals = draft.totals(chart);
 	let checked = draft.prepare(chart);
 	let enabled = checked.is_ok();
-	let choose_date = screen.clone();
 	let toggle_details = screen.clone();
 	let add = screen.clone();
 	let save = screen.clone();
@@ -191,14 +209,9 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			"Use a book entry (journal) to record changes such as transfers between accounts.",
 		))
 		.child(
-			SketchButton(format!("Date · {}", date_label(date)))
-				.focus_on(screen.date_focus)
-				.on_press(move || {
-					if choose_date.editing() {
-						choose_date.date_picker.set(Some(DatePicker::new(date)));
-						choose_date.date_focus.request();
-					}
-				}),
+			screen
+				.date_picker
+				.button(format!("Date · {}", date_label(date)), date),
 		)
 		.child(
 			SketchButton("Optional details")
