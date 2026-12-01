@@ -115,15 +115,26 @@ impl Fixture {
 	}
 
 	async fn list(&self, rows: Value, due: usize, accounts: Value) {
-		let has_rows = !rows.as_array().unwrap().is_empty();
 		reply(self.recurring("list", entity()).await, 200, rows).await;
 		reply(self.recurring("countDue", entity()).await, 200, json!(due)).await;
-		if has_rows {
+		self.accounts("test-token", accounts).await;
+	}
+
+	async fn accounts(&self, token: &str, rows: Value) {
+		reply(
+			self.expect("account/list", Some(token), entity()).await,
+			200,
+			rows,
+		)
+		.await;
+	}
+
+	async fn references(&self, payees: Value, envelopes: Value) {
+		for (path, rows) in [("payee/list", payees), ("envelope/list", envelopes)] {
 			reply(
-				self.expect("account/list", Some("test-token"), entity())
-					.await,
+				self.expect(path, Some("test-token"), entity()).await,
 				200,
-				accounts,
+				rows,
 			)
 			.await;
 		}
@@ -181,6 +192,10 @@ fn mount(session: Session) -> (WidgetTester, Navigation) {
 
 fn button(label: &str) -> Finder {
 	Finder::aria_role(Role::Button, label)
+}
+
+fn radio(label: &str) -> Finder {
+	Finder::aria_role(Role::Radio, label)
 }
 
 async fn shown(tester: &mut WidgetTester, label: &str) {
@@ -350,6 +365,7 @@ async fn uncertain_skip_requires_a_read_and_auth_refresh_never_replays_it() {
 				json!(0),
 			)
 			.await;
+			fixture.accounts("fresh-token", json!([])).await;
 			shown(&mut tester, "No recurring transactions yet").await;
 			fixture.quiet().await;
 		})
@@ -499,6 +515,7 @@ async fn late_post_response_cannot_refresh_or_change_a_replaced_session() {
 				json!(0),
 			)
 			.await;
+			fixture.accounts("new-session", json!([])).await;
 			shown(&mut tester, "No recurring transactions yet").await;
 			assert!(
 				tester
@@ -507,6 +524,307 @@ async fn late_post_response_cannot_refresh_or_change_a_replaced_session() {
 					.is_none()
 			);
 			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone());
+			let mut closed = account("closed", "Closed", "GBP");
+			closed["closedAt"] = json!("2026-01-01T00:00:00.000Z");
+			let mut foreign = account("foreign", "Other entity", "KWD");
+			foreign["entityId"] = json!("away");
+			let mut snapshot = account("snapshot", "Snapshot", "GBP");
+			snapshot["balanceSource"] = json!("snapshots");
+			let accounts = json!([
+				account("yen", "Cash", "JPY"),
+				account("dinar", "Savings", "KWD"),
+				closed,
+				foreign,
+				snapshot
+			]);
+			fixture.list(json!([]), 0, accounts.clone()).await;
+			shown(&mut tester, "No recurring transactions yet").await;
+			tester.tap(&button("Add schedule")).unwrap();
+			fixture
+				.references(
+					json!([
+						{"id": "partner", "entityId": "home", "name": "Partner"},
+						{"id": "foreign-payee", "entityId": "away", "name": "Other payee"}
+					]),
+					json!([{"id": "savings", "entityId": "home", "name": "Savings envelope"}]),
+				)
+				.await;
+			shown(&mut tester, "Choose Payee").await;
+			for label in ["Closed (GBP)", "Other entity (KWD)", "Snapshot (GBP)"] {
+				assert!(tester.find(&radio(label)).is_err());
+			}
+			tester.tap(&radio("Cash (JPY)")).unwrap();
+			tester
+				.enter_text(&Finder::label("Description"), "  Contract fees  ")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Amount (JPY)"), "12.1")
+				.unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			shown(
+				&mut tester,
+				"Enter a positive amount within the currency’s precision and allowed range.",
+			)
+			.await;
+			fixture.quiet().await;
+			tester.tap(&radio("Savings (KWD)")).unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			shown(
+				&mut tester,
+				"Enter a positive amount within the currency’s precision and allowed range.",
+			)
+			.await;
+			tester
+				.enter_text(&Finder::label("Amount (KWD)"), "12.345")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Start date"), "2027-02-29")
+				.unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			shown(&mut tester, "Enter a valid schedule date as YYYY-MM-DD.").await;
+			tester
+				.enter_text(&Finder::label("Start date"), "2028-02-29")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("End date (optional)"), "2028-01-31")
+				.unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			shown(
+				&mut tester,
+				"The end date must be on or after the schedule date.",
+			)
+			.await;
+			fixture.quiet().await;
+			tester
+				.enter_text(&Finder::label("End date (optional)"), "2028-03-31")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Memo (optional)"), " Invoice ")
+				.unwrap();
+			tester.tap(&radio("Income")).unwrap();
+			tester.tap(&radio("Every two weeks")).unwrap();
+			tester.tap(&button("Choose Payee")).unwrap();
+			assert!(tester.find(&radio("Other payee")).is_err());
+			tester.tap(&radio("Partner")).unwrap();
+			tester.tap(&button("Choose Envelope")).unwrap();
+			tester.tap(&radio("Savings envelope")).unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			assert!(tester.tap(&button("Save schedule")).is_err());
+			let create = fixture
+				.recurring(
+					"create",
+					json!({
+						"accountId": "dinar", "description": "Contract fees", "amountMinor": 12345,
+						"frequency": "biweekly", "nextDate": "2028-02-29T00:00:00.000Z",
+						"endDate": "2028-03-31T00:00:00.000Z", "memo": "Invoice",
+						"payeeId": "partner", "envelopeId": "savings"
+					}),
+				)
+				.await;
+			fixture.quiet().await;
+			let mut created = schedule("new-schedule", "Contract fees", 12345, "2028-02-29", true);
+			created["accountId"] = json!("dinar");
+			created["frequency"] = json!("biweekly");
+			reply(create, 200, created.clone()).await;
+			fixture.list(json!([created]), 0, accounts).await;
+			shown(&mut tester, "Schedule added.").await;
+			shown(&mut tester, "Every two weeks · Next 2028-02-29").await;
+			assert_eq!(navigation.current().href().as_str(), PATH);
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn edit_preserves_direction_and_leaves_advanced_date_untouched_while_clearing_options() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone());
+			let accounts = json!([account("rent", "Current", "KWD")]);
+			let mut original = schedule("rent", "Rent", -12345, "2027-01-31", true);
+			original["memo"] = json!("Old memo");
+			original["endDate"] = json!("2027-04-30T00:00:00.000Z");
+			original["payeeId"] = json!("vendor");
+			original["envelopeId"] = json!("housing");
+			fixture.list(json!([original]), 1, accounts.clone()).await;
+			shown(&mut tester, "Monthly · Next 2027-01-31").await;
+			tester.tap(&button("Edit schedule for Rent")).unwrap();
+			fixture
+				.references(
+					json!([{"id": "vendor", "entityId": "home", "name": "Landlord"}]),
+					json!([{"id": "housing", "entityId": "home", "name": "Housing"}]),
+				)
+				.await;
+			shown(&mut tester, "Payee · Landlord").await;
+			shown(&mut tester, "Envelope · Housing").await;
+			shown(&mut tester, "Current · Expense").await;
+			assert!(tester.find(&radio("Income")).is_err());
+			tester.tap(&button("Save schedule")).unwrap();
+			shown(&mut tester, "Change a field before saving.").await;
+			fixture.quiet().await;
+			tester
+				.enter_text(&Finder::label("Description"), "Rent renewal")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Amount (KWD)"), "98.765")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("End date (optional)"), "")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Memo (optional)"), " ")
+				.unwrap();
+			tester.tap(&button("Choose Payee")).unwrap();
+			tester.tap(&radio("No payee")).unwrap();
+			tester.tap(&button("Choose Envelope")).unwrap();
+			tester.tap(&radio("No envelope")).unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			let update = fixture
+				.recurring(
+					"update",
+					json!({
+						"recurringTransactionId": "rent", "description": "Rent renewal", "amountMinor": -98765,
+						"frequency": null, "nextDate": null, "endDate": null, "clearEndDate": true,
+						"memo": "", "payeeId": null, "clearPayee": true, "envelopeId": null, "clearEnvelope": true
+					}),
+				)
+				.await;
+			let updated = schedule("rent", "Rent renewal", -98765, "2027-02-28", true);
+			reply(update, 200, updated.clone()).await;
+			fixture.list(json!([updated]), 0, accounts).await;
+			shown(&mut tester, "Schedule updated.").await;
+			shown(&mut tester, "Monthly · Next 2027-02-28").await;
+			shown(&mut tester, "Rent renewal").await;
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn failed_create_requires_reading_current_schedules_before_another_save() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone());
+			let accounts = json!([account("yen", "Cash", "JPY")]);
+			fixture.list(json!([]), 0, accounts.clone()).await;
+			shown(&mut tester, "No recurring transactions yet").await;
+			tester.tap(&button("Add schedule")).unwrap();
+			fixture.references(json!([]), json!([])).await;
+			shown(&mut tester, "Choose Payee").await;
+			tester.tap(&radio("Cash (JPY)")).unwrap();
+			tester
+				.enter_text(&Finder::label("Description"), "Insurance")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Amount (JPY)"), "125")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Start date"), "2027-12-31")
+				.unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			reply(
+				fixture
+					.recurring(
+						"create",
+						json!({
+							"accountId": "yen", "description": "Insurance", "amountMinor": -125,
+							"frequency": "monthly", "nextDate": "2027-12-31T00:00:00.000Z",
+							"endDate": null, "memo": null, "payeeId": null, "envelopeId": null
+						}),
+					)
+					.await,
+				500,
+				json!(null),
+			)
+			.await;
+			shown(
+				&mut tester,
+				"Could not confirm the action. Refresh schedules to check their current state.",
+			)
+			.await;
+			assert!(tester.find(&button("Add schedule")).is_err());
+			fixture.quiet().await;
+			tester.tap(&button("Refresh schedules")).unwrap();
+			let mut created = schedule("persisted", "Insurance", -125, "2027-12-31", true);
+			created["accountId"] = json!("yen");
+			fixture.list(json!([created]), 0, accounts).await;
+			shown(&mut tester, "Insurance").await;
+			assert!(tester.find(&button("Save schedule")).is_err());
+			assert!(tester.find(&button("Add schedule")).is_ok());
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn late_update_does_not_refresh_or_replace_the_other_entity() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone());
+			fixture
+				.list(
+					json!([schedule("rent", "Rent", -12345, "2028-01-31", true)]),
+					0,
+					json!([account("rent", "Current", "GBP")]),
+				)
+				.await;
+			shown(&mut tester, "Monthly · Next 2028-01-31").await;
+			tester.tap(&button("Edit schedule for Rent")).unwrap();
+			fixture.references(json!([]), json!([])).await;
+			shown(&mut tester, "Choose Payee").await;
+			tester
+				.enter_text(&Finder::label("Next date"), "2028-02-29")
+				.unwrap();
+			tester.tap(&button("Save schedule")).unwrap();
+			let update = fixture
+				.recurring(
+					"update",
+					json!({
+						"recurringTransactionId": "rent", "description": null, "amountMinor": null,
+						"frequency": null, "nextDate": "2028-02-29T00:00:00.000Z", "endDate": null,
+						"clearEndDate": null, "memo": null, "payeeId": null, "clearPayee": null,
+						"envelopeId": null, "clearEnvelope": null
+					}),
+				)
+				.await;
+			let path = "/budgets/away/more/recurring";
+			navigation.replace(Route::parse(path).unwrap());
+			tester.pump();
+			for (endpoint, rows) in [
+				("recurringTransaction/list", json!([])),
+				("recurringTransaction/countDue", json!(0)),
+				("account/list", json!([])),
+			] {
+				let read = fixture
+					.expect(endpoint, Some("test-token"), json!({"entityId": "away"}))
+					.await;
+				reply(read, 200, rows).await;
+			}
+			shown(&mut tester, "No recurring transactions yet").await;
+			reply(
+				update,
+				200,
+				schedule("rent", "Rent", -12345, "2028-02-29", true),
+			)
+			.await;
+			fixture.quiet().await;
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), path);
+			assert!(tester.query_by_text("Schedule updated.").unwrap().is_none());
+			tester.find(&button("Add schedule")).unwrap();
 		})
 		.await;
 }
