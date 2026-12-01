@@ -180,7 +180,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 				.class("text-3xl")
 				.class(crate::theme::DISPLAY),
 		)
-		.child(SketchButton("New book entry").on_press(move || create.navigate(new.clone())))
+		.child(SketchButton("Add entry").on_press(move || create.navigate(new.clone())))
 		.child(JournalStatus(status.get()));
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(

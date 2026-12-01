@@ -1483,6 +1483,7 @@ RETURNING date''',
     }
 
     if (material) {
+      await _requireUnpostedImport(session, existing, tx);
       final lockDate = await _lockDate(session, entity, tx);
       _rejectLockedDate(existing.date, lockDate);
       _rejectLockedDate(input.date, lockDate);
@@ -1655,6 +1656,7 @@ RETURNING date''',
     if (lines.isNotEmpty && _sameLineInputs(lines, storedLines)) {
       return _view(session, existing, transaction: tx);
     }
+    await _requireUnpostedImport(session, existing, tx);
     final rate = _ResolvedRate(
       value: _parseRate(existing.fxRate),
       rate: existing.fxRate,
@@ -2949,6 +2951,7 @@ RETURNING date''',
     }
 
     for (final row in lockedRows.values) {
+      await _requireUnpostedImport(session, row, tx);
       if (row.status == TransactionStatus.reconciled) {
         throw ValidationException(
           message: 'A reconciled transaction unlocks before deletion',
@@ -2995,6 +2998,29 @@ RETURNING date''',
     for (final row in lockedRows.values) {
       await model.Transaction.db.deleteRow(session, row, transaction: tx);
       _queueChange(outbox, row);
+    }
+  }
+
+  static Future<void> _requireUnpostedImport(
+    Session session,
+    model.Transaction row,
+    Transaction tx,
+  ) async {
+    if (row.externalId == null) return;
+
+    final journal = await Journal.db.findFirstRow(
+      session,
+      where: (j) =>
+          j.entityId.equals(row.entityId) &
+          j.sourceTransactionId.equals(row.id) &
+          j.status.equals(JournalStatus.posted),
+      transaction: tx,
+    );
+
+    if (journal != null) {
+      throw ValidationException(
+        message: 'Reverse the linked book entry before changing this movement.',
+      );
     }
   }
 

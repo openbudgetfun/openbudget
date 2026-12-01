@@ -2659,6 +2659,80 @@ class Endpoints extends _is.EndpointDispatch {
                     params['confirmation'],
                   ),
         ),
+        'listBankTransactions': _is.MethodConnector(
+          name: 'listBankTransactions',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'cursor': _is.ParameterDescription(
+              name: 'cursor',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['ledger'] as _ia4une1r.LedgerEndpoint)
+                  .listBankTransactions(
+                    session,
+                    params['entityId'],
+                    params['accountId'],
+                    cursor: params['cursor'],
+                  ),
+        ),
+        'bankJournal': _is.MethodConnector(
+          name: 'bankJournal',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'transactionId': _is.ParameterDescription(
+              name: 'transactionId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'revision': _is.ParameterDescription(
+              name: 'revision',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'categoryId': _is.ParameterDescription(
+              name: 'categoryId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['ledger'] as _ia4une1r.LedgerEndpoint).bankJournal(
+                    session,
+                    params['entityId'],
+                    params['accountId'],
+                    params['transactionId'],
+                    params['revision'],
+                    categoryId: params['categoryId'],
+                  ),
+        ),
         'reverseJournal': _is.MethodConnector(
           name: 'reverseJournal',
           params: {

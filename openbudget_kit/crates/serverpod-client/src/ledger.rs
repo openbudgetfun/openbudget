@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::Client;
 use crate::Error;
+use crate::TransactionPage;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,7 +139,44 @@ pub struct TrialBalanceRow {
 	pub credit_minor: i64,
 	pub net_minor: i64,
 }
+
+/// The register identity the user reviewed before recording it in Books.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankJournalSelection<'a> {
+	pub entity_id: &'a str,
+	pub account_id: &'a str,
+	pub transaction_id: &'a str,
+	pub revision: i64,
+	pub category_id: Option<&'a str>,
+}
+
 impl Client {
+	pub async fn bank_transactions(
+		&self,
+		token: &str,
+		entity_id: &str,
+		account_id: &str,
+		cursor: Option<&str>,
+	) -> Result<TransactionPage, Error> {
+		self.call(
+			"ledger",
+			"listBankTransactions",
+			&serde_json::json!({"entityId": entity_id, "accountId": account_id, "cursor": cursor}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn bank_journal(
+		&self,
+		token: &str,
+		selection: &BankJournalSelection<'_>,
+	) -> Result<Option<Journal>, Error> {
+		self.call("ledger", "bankJournal", selection, Some(token))
+			.await
+	}
+
 	pub async fn ledger_accounts(
 		&self,
 		token: &str,

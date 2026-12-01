@@ -27,9 +27,13 @@ use tokio::time::sleep;
 use tokio::time::timeout;
 
 use super::*;
+use crate::routes::Journals;
 
 const WAIT: Duration = Duration::from_secs(3);
-const NEW: &str = "/budgets/book/books/journals/new";
+const NEW: &str = "/budgets/book/books/journals/new/manual";
+const CHOOSER: &str = "/budgets/book/books/journals/new";
+const BANK: &str = "/budgets/book/books/journals/new/bank";
+const LIST: &str = "/budgets/book/books/journals";
 const EDIT: &str = "/budgets/book/books/journals/saved/edit";
 const DETAIL: &str = "/budgets/book/books/journals/saved";
 const DATE: &str = "2026-12-02T00:00:00.000Z";
@@ -319,6 +323,64 @@ async fn shown(tester: &mut WidgetTester, label: &str) {
 	.unwrap_or_else(|_| panic!("{label} not rendered\n{}", tester.describe()));
 }
 
+#[tokio::test]
+async fn bank_entry_reviews_and_records_the_selected_register_identity() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), CHOOSER);
+			press(&mut tester, "Choose a bank transaction");
+			assert_eq!(navigation.current().href().as_str(), BANK);
+			reply(
+				fixture.expect("account/list", entity_arg()).await,
+				200,
+				json!([{"entityId":"book", "id":"bank", "name":"Checking", "kind":"checking",
+					"currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":1200, "onBudget":true}]),
+			).await;
+			shown(&mut tester, "Choose a bank account").await;
+			press(&mut tester, "Checking");
+			reply(
+				fixture.ledger("listBankTransactions", json!({"entityId":"book", "accountId":"bank", "cursor":null})).await,
+				200,
+				json!({"items":[{"transaction":{"id":"bank-row", "accountId":"bank", "revision":2, "date":DATE,
+					"amountMinor":-1250, "description":"Statement text"}, "accountName":"Checking",
+					"accountCurrencyCode":"GBP", "payeeName":"Synthetic merchant", "lines":[]}]}),
+			).await;
+			let bank_date = &DATE[..10];
+			let row = format!("Synthetic merchant · {bank_date} · {}", openbudget_money::format_minor_for_code(-1250, "GBP"));
+			shown(&mut tester, &row).await;
+			press(&mut tester, &row);
+			let lookup = json!({"entityId":"book", "accountId":"bank", "transactionId":"bank-row", "revision":2, "categoryId":null});
+			reply(fixture.ledger("bankJournal", lookup.clone()).await, 200, Value::Null).await;
+			reply(
+				fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":false})).await,
+				200,
+				json!([
+					{"entityId":"book", "id":"supplies", "code":"500", "name":"Supplies", "type":"expense"},
+					{"entityId":"book", "id":"vat", "code":"300", "name":"VAT", "type":"liability", "systemRole":"vatControl"}
+				]),
+			).await;
+			shown(&mut tester, "How should this appear in Books?").await;
+			tester.get_by_text("Synthetic merchant").unwrap();
+			tester.get_by_text(&format!("Checking · {bank_date}")).unwrap();
+			assert!(tester.find(&button("Record in Books")).is_err());
+			press(&mut tester, "Expense · Supplies");
+			let mut record = lookup.clone();
+			record["categoryId"] = json!("supplies");
+			press(&mut tester, "Record in Books");
+			reply(fixture.ledger("bankJournal", record).await, 200, journal("posted", "transaction", DATE, "")).await;
+			shown(&mut tester, "Book entry recorded.").await;
+			press(&mut tester, "Back");
+			press(&mut tester, &row);
+			reply(fixture.ledger("bankJournal", lookup).await, 200, journal("posted", "transaction", DATE, "")).await;
+			shown(&mut tester, "This transaction already has a book entry.").await;
+			fixture.quiet().await;
+			press(&mut tester, "View existing book entry");
+			assert_eq!(navigation.current().href().as_str(), DETAIL);
+		})
+		.await;
+}
+
 async fn fill(tester: &mut WidgetTester, fixture: &Fixture) {
 	fixture.settings().await;
 	fixture.chart().await;
@@ -542,7 +604,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 }
 
 #[tokio::test]
-async fn clean_direct_entry_returns_to_journals_from_the_compact_header() {
+async fn clean_direct_entry_returns_through_the_chooser_from_the_compact_header() {
 	LocalSet::new()
 		.run_until(async {
 			let fixture = Fixture::new().await;
@@ -557,12 +619,12 @@ async fn clean_direct_entry_returns_to_journals_from_the_compact_header() {
 			assert!(tester.find(&button("Next month")).is_err());
 			tester.resize(390.0, 400.0).unwrap();
 			press(&mut tester, "Back");
-			assert_eq!(
-				navigation.current(),
-				Route::Journals(Journals {
-					entity_id: "book".into()
-				})
-			);
+			assert_eq!(navigation.current().href().as_str(), CHOOSER);
+			assert!(!navigation.can_go_back());
+			tester.find(&button("Choose a bank transaction")).unwrap();
+			tester.find(&button("Enter manually")).unwrap();
+			press(&mut tester, "Back");
+			assert_eq!(navigation.current().href().as_str(), LIST);
 			assert!(!navigation.can_go_back());
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
@@ -576,11 +638,11 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 	LocalSet::new()
 		.run_until(async {
 			let fixture = Fixture::new().await;
-			let journal_list = Route::Journals(Journals {
-				entity_id: "book".into(),
-			});
+			let journal_list = Route::parse(LIST).unwrap();
+			let chooser = Route::parse(CHOOSER).unwrap();
 			let navigation = Navigation::new(Route::Home);
 			navigation.navigate(journal_list.clone());
+			navigation.navigate(chooser.clone());
 			navigation.navigate(Route::parse(NEW).unwrap());
 			let (mut tester, navigation) = mount_navigation(fixture.session.clone(), navigation);
 			fixture.settings().await;
@@ -622,11 +684,15 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 				reference.props.value.as_deref(),
 				Some("Keep this reference")
 			);
-			assert_eq!(navigation.previous(), Some(journal_list.clone()));
+			assert_eq!(navigation.previous(), Some(chooser.clone()));
 			fixture.quiet().await;
 
 			press(&mut tester, "Back");
 			press(&mut tester, "Discard changes");
+			assert_eq!(navigation.current(), chooser);
+			assert_eq!(navigation.previous(), Some(journal_list.clone()));
+			assert!(!handle_system_back());
+			press(&mut tester, "Back");
 			assert_eq!(navigation.current(), journal_list);
 			assert_eq!(navigation.previous(), Some(Route::Home));
 			assert!(!handle_system_back());
@@ -1072,9 +1138,13 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			fixture.quiet().await;
 
 			press(&mut tester, "Back");
+			assert_eq!(navigation.current().href().as_str(), CHOOSER);
+			press(&mut tester, "Back");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
-			press(&mut tester, "New book entry");
+			press(&mut tester, "Add entry");
+			shown(&mut tester, "Add entry").await;
+			press(&mut tester, "Enter manually");
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			fixture.settings().await;
 			fixture.chart().await;

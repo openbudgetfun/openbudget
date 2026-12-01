@@ -164,20 +164,38 @@ async fn login_reports_failure_and_accepts_retry() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_protected_journal_link_resumes_only_for_the_authorized_entity() {
-	const PATH: &str = "/budgets/studio/books/journals/draft-1";
+async fn protected_book_links_resume_only_for_the_authorized_entity() {
+	const DETAIL: &str = "/budgets/studio/books/journals/draft-1";
+	const BANK: &str = "/budgets/studio/books/journals/new/bank";
+	const MANUAL: &str = "/budgets/studio/books/journals/new/manual";
 
-	for (entity_response, expected_request, destination, message) in [
+	for (path, entity_response, expected_request, destination, message) in [
 		(
+			DETAIL,
 			entity("studio", "Studio"),
 			(
 				"ledger/listJournals",
 				json!({"entityId":"studio","limit":100,"cursor":null}),
 			),
-			PATH,
+			DETAIL,
 			"Journal not found in this entity.",
 		),
 		(
+			BANK,
+			entity("studio", "Studio"),
+			("account/list", json!({"entityId":"studio"})),
+			BANK,
+			"Add a checking, savings or credit card account before importing bank transactions.",
+		),
+		(
+			DETAIL,
+			entity("household", "Household"),
+			("entity/list", json!({"includeArchived":null})),
+			"/",
+			"No entities yet.",
+		),
+		(
+			MANUAL,
 			entity("household", "Household"),
 			("entity/list", json!({"includeArchived":null})),
 			"/",
@@ -199,13 +217,13 @@ async fn a_protected_journal_link_resumes_only_for_the_authorized_entity() {
 			),
 			(expected_request.0, expected_request.1, "200 OK", json!([])),
 		]);
-		let navigation = Navigation::new(Route::parse(PATH).unwrap());
+		let navigation = Navigation::new(Route::parse(path).unwrap());
 
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let mut tester = mount(navigation.clone(), session);
 				tester.get_by_role(Role::Heading, "Sign in").unwrap();
-				assert_eq!(navigation.current().href().as_str(), PATH);
+				assert_eq!(navigation.current().href().as_str(), path);
 				tester
 					.enter_text(&Finder::label("Email"), "kit@example.test")
 					.unwrap();
@@ -216,6 +234,15 @@ async fn a_protected_journal_link_resumes_only_for_the_authorized_entity() {
 				wait_for(&mut tester, &Finder::text(message)).await;
 				assert_eq!(navigation.current().href().as_str(), destination);
 				assert!(!navigation.back());
+
+				if path == BANK {
+					tester.tap(&button("Back")).unwrap();
+					assert_eq!(
+						navigation.current().href().as_str(),
+						"/budgets/studio/books/journals/new"
+					);
+					assert!(!navigation.back());
+				}
 			})
 			.await;
 		server.join().unwrap();

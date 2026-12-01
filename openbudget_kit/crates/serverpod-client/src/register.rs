@@ -29,6 +29,8 @@ pub struct Transaction {
 	pub amount_minor: i64,
 	pub description: Option<String>,
 	pub memo: Option<String>,
+	#[serde(default)]
+	pub revision: i64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +41,14 @@ pub struct TransactionView {
 	pub account_name: String,
 	pub payee_name: Option<String>,
 	pub transfer_peer: Option<TransferPeer>,
+	#[serde(default)]
+	pub lines: Vec<TransactionLine>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionLine {
+	pub ledger_account_id: Option<String>,
 }
 
 /// The other account's display name on a linked transfer leg.

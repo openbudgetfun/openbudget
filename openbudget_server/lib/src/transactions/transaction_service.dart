@@ -113,8 +113,9 @@ abstract final class TransactionService {
   /// `yyyy-mm-dd|uuid`, and `nextCursor` is null on the last page.
   static Future<TransactionPage> list(
     Session session,
-    TransactionQuery query,
-  ) async {
+    TransactionQuery query, {
+    bool importedOnly = false,
+  }) async {
     if (query.limit < 1 || query.limit > maxPageLimit) {
       throw ValidationException(
         message: 'limit must be between 1 and $maxPageLimit',
@@ -128,7 +129,13 @@ abstract final class TransactionService {
     await _requireFilterReferences(session, query);
 
     final search = _likePattern(query.search);
-    final ids = await _pageIds(session, query, cursor, search);
+    final ids = await _pageIds(
+      session,
+      query,
+      cursor,
+      search,
+      importedOnly: importedOnly,
+    );
     final hasMore = ids.length > query.limit;
     final pageIds = hasMore ? ids.sublist(0, query.limit) : ids;
     if (pageIds.isEmpty) {
@@ -224,8 +231,9 @@ abstract final class TransactionService {
     Session session,
     TransactionQuery query,
     _Cursor? cursor,
-    String? search,
-  ) async {
+    String? search, {
+    required bool importedOnly,
+  }) async {
     final rows = await session.db.unsafeQuery(
       r'''
 SELECT t.id::text
@@ -233,6 +241,7 @@ FROM "transaction" t
 JOIN account a ON a.id = t."accountId"
 LEFT JOIN payee p ON p.id = t."payeeId"
 WHERE t."entityId" = @entityId::uuid
+  AND (NOT @importedOnly::boolean OR t."externalId" IS NOT NULL)
   AND (@accountId::uuid IS NULL OR t."accountId" = @accountId::uuid)
   AND (@envelopeId::uuid IS NULL OR EXISTS (
     SELECT 1 FROM transaction_line l
@@ -276,6 +285,7 @@ LIMIT @limit::integer
 ''',
       parameters: QueryParameters.named({
         'entityId': query.entityId.toString(),
+        'importedOnly': importedOnly,
         'accountId': query.accountId?.toString(),
         'envelopeId': query.envelopeId?.toString(),
         'payeeId': query.payeeId?.toString(),

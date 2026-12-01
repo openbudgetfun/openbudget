@@ -1557,6 +1557,41 @@ class EndpointLedger extends _isc.EndpointRef {
     },
   );
 
+  /// Lists the imported transactions in one account register.
+  _ida.Future<_ipoksp8f.TransactionPage> listBankTransactions(
+    _isc.UuidValue entityId,
+    _isc.UuidValue accountId, {
+    String? cursor,
+  }) => caller.callServerEndpoint<_ipoksp8f.TransactionPage>(
+    'ledger',
+    'listBankTransactions',
+    {
+      'entityId': entityId,
+      'accountId': accountId,
+      'cursor': cursor,
+    },
+  );
+
+  /// Looks up the journal for this bank transaction, or records it when
+  /// [categoryId] is supplied. Repeated calls return the same journal.
+  _ida.Future<_izuizaeu.Journal?> bankJournal(
+    _isc.UuidValue entityId,
+    _isc.UuidValue accountId,
+    _isc.UuidValue transactionId,
+    int revision, {
+    _isc.UuidValue? categoryId,
+  }) => caller.callServerEndpoint<_izuizaeu.Journal?>(
+    'ledger',
+    'bankJournal',
+    {
+      'entityId': entityId,
+      'accountId': accountId,
+      'transactionId': transactionId,
+      'revision': revision,
+      'categoryId': categoryId,
+    },
+  );
+
   /// Reverses a posted journal on [date] with a mirror journal.
   _ida.Future<_izuizaeu.Journal> reverseJournal(
     _isc.UuidValue journalId,
