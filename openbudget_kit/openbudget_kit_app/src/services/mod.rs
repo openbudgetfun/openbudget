@@ -1,5 +1,6 @@
 //! Serverpod configuration and per-application session.
 
+pub(crate) mod books;
 pub(crate) mod import_csv;
 pub mod session;
 pub mod tasks;

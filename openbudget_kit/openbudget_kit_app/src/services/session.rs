@@ -1,5 +1,6 @@
 //! Per-app authentication state. Credentials are kept in memory only.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -56,6 +57,7 @@ pub struct Session {
 struct State {
 	generation: u64,
 	credentials: Option<AuthSuccess>,
+	journal_creates: HashSet<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -100,6 +102,7 @@ impl Session {
 		let mut state = self.state.lock().expect("session lock poisoned");
 		state.generation = state.generation.wrapping_add(1);
 		state.credentials = Some(credentials);
+		state.journal_creates.clear();
 	}
 
 	/// Removes credentials immediately, before attempting server-side logout.
@@ -107,12 +110,34 @@ impl Session {
 		let credentials = {
 			let mut state = self.state.lock().expect("session lock poisoned");
 			state.generation = state.generation.wrapping_add(1);
+			state.journal_creates.clear();
 			state.credentials.take()
 		};
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}
 		Ok(())
+	}
+
+	/// Reserves the create slot through both an in-flight request and an
+	/// unknown outcome. The API supplies the ID only after it creates the draft.
+	pub(crate) fn begin_journal_create(&self, generation: u64, entity_id: &str) -> bool {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		state.generation == generation
+			&& state.credentials.is_some()
+			&& state.journal_creates.insert(entity_id.to_owned())
+	}
+
+	pub(crate) fn journal_create_blocked(&self, generation: u64, entity_id: &str) -> bool {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.generation == generation && state.journal_creates.contains(entity_id)
+	}
+
+	pub(crate) fn finish_journal_create(&self, generation: u64, entity_id: &str) {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		if state.generation == generation {
+			state.journal_creates.remove(entity_id);
+		}
 	}
 
 	/// Sends an operation once for the given session. A later read can refresh
@@ -239,6 +264,7 @@ impl Session {
 		if state.generation == generation {
 			state.generation = state.generation.wrapping_add(1);
 			state.credentials = None;
+			state.journal_creates.clear();
 		}
 	}
 }
