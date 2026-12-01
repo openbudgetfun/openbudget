@@ -31,6 +31,7 @@ use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::RecurringCalendar;
 use crate::services::initial_date;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -617,7 +618,7 @@ impl Screen {
 	}
 }
 
-fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
+pub(super) fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
 	match frequency {
 		RecurrenceFrequency::Daily => "Daily",
 		RecurrenceFrequency::Weekly => "Weekly",
@@ -950,16 +951,11 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 	)
 }
 
-fn schedule_card(
-	screen: &Screen,
-	snapshot: &Arc<Snapshot>,
-	index: usize,
-	confirmation: Option<&Arc<Action>>,
-) -> Element {
-	let schedule = &snapshot.schedules[index];
-	let account = snapshot.accounts.get(&schedule.account_id);
-	let account_name = account.map_or("Account unavailable", |account| &account.name);
-	let amount = account.map_or_else(
+pub(super) fn schedule_amount(
+	schedule: &RecurringTransaction,
+	account: Option<&Account>,
+) -> String {
+	account.map_or_else(
 		|| "Amount unavailable".to_owned(),
 		|account| {
 			if currency_for_code(&account.currency_code).is_some() {
@@ -971,7 +967,19 @@ fn schedule_card(
 				)
 			}
 		},
-	);
+	)
+}
+
+fn schedule_card(
+	screen: &Screen,
+	snapshot: &Arc<Snapshot>,
+	index: usize,
+	confirmation: Option<&Arc<Action>>,
+) -> Element {
+	let schedule = &snapshot.schedules[index];
+	let account = snapshot.accounts.get(&schedule.account_id);
+	let account_name = account.map_or("Account unavailable", |account| &account.name);
+	let amount = schedule_amount(schedule, account);
 	let date = date_label(&schedule.next_date);
 	let cadence = frequency_label(schedule.frequency);
 	let mut card = View()
@@ -1148,7 +1156,18 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load());
 
-	let body = match screen.stage.get() {
+	let stage = screen.stage.get();
+	let calendar = matches!(stage, Stage::Ready(_)).then(|| {
+		let screen = screen.clone();
+		SketchButton("Open recurring calendar").on_press(move || {
+			if screen.active() && matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
+				screen.navigation.navigate(RecurringCalendar {
+					entity_id: screen.route.entity_id.clone(),
+				});
+			}
+		})
+	});
+	let body = match stage {
 		Stage::Loading => Text("Loading recurring transactions…").role(Role::Status),
 		Stage::Unavailable => {
 			sketch_card(
@@ -1188,11 +1207,14 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 						.class(theme::DISPLAY),
 				)
 				.children(
-					screen
-						.outcome
-						.get()
-						.map(|outcome| Text(outcome_label(outcome)).role(Role::Status))
+					calendar
 						.into_iter()
+						.chain(
+							screen
+								.outcome
+								.get()
+								.map(|outcome| Text(outcome_label(outcome)).role(Role::Status)),
+						)
 						.chain([body]),
 				),
 		)

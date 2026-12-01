@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use leptoskit::native::Role;
+use leptoskit::native::Tristate;
 use leptoskit::remember::ScreenState;
 use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
@@ -30,6 +31,7 @@ use crate::services::session::{self};
 
 const WAIT: Duration = Duration::from_secs(3);
 const PATH: &str = "/budgets/home/more/recurring";
+const CALENDAR_PATH: &str = "/budgets/home/more/recurring/calendar";
 
 fn credentials(token: &str) -> AuthSuccess {
 	serde_json::from_value(auth(token)).unwrap()
@@ -55,6 +57,19 @@ fn account(id: &str, name: &str, currency: &str) -> Value {
 		"id": id, "entityId": "home", "name": name, "kind": "checking",
 		"currencyCode": currency, "balanceSource": "transactions",
 		"balanceMinor": 0, "onBudget": true,
+	})
+}
+
+fn summary(id: &str, month: i32) -> Value {
+	json!({
+		"month": month,
+		"entity": {
+			"id": id, "name": id, "ownerId": "owner", "kind": "individual",
+			"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Pacific/Auckland",
+			"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+			"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01T00:00:00.000Z",
+			"updatedAt": "2026-01-01T00:00:00.000Z",
+		}
 	})
 }
 
@@ -120,6 +135,16 @@ impl Fixture {
 		self.accounts("test-token", accounts).await;
 	}
 
+	async fn summaries(&self, token: &str, rows: Value) {
+		reply(
+			self.expect("entity/listSummaries", Some(token), json!({}))
+				.await,
+			200,
+			rows,
+		)
+		.await;
+	}
+
 	async fn accounts(&self, token: &str, rows: Value) {
 		reply(
 			self.expect("account/list", Some(token), entity()).await,
@@ -169,8 +194,12 @@ fn entity() -> Value {
 }
 
 fn mount(session: Session) -> (WidgetTester, Navigation) {
-	let route = Route::parse(PATH).unwrap();
-	assert_eq!(route.href().as_str(), PATH);
+	mount_at(session, PATH)
+}
+
+fn mount_at(session: Session, path: &str) -> (WidgetTester, Navigation) {
+	let route = Route::parse(path).unwrap();
+	assert_eq!(route.href().as_str(), path);
 	let navigation = Navigation::new(route);
 	let render = navigation.clone();
 	let owner = Owner::new();
@@ -825,6 +854,183 @@ async fn late_update_does_not_refresh_or_replace_the_other_entity() {
 			assert_eq!(navigation.current().href().as_str(), path);
 			assert!(tester.query_by_text("Schedule updated.").unwrap().is_none());
 			tester.find(&button("Add schedule")).unwrap();
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn calendar_opens_from_the_list_and_selects_projected_days_on_a_narrow_phone() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone());
+			let mut rent = schedule("rent", "Studio rent", -12345, "2026-01-31", true);
+			rent["endDate"] = json!("2026-03-28T00:00:00.000Z");
+			let income = schedule("income", "Contract income", 987654, "2026-02-28", true);
+			let inactive = schedule("inactive", "Inactive bill", -90, "2026-02-28", false);
+			let rows = json!([rent, income, inactive]);
+			let accounts = json!([
+				account("rent", "Studio", "KWD"),
+				account("income", "Savings", "JPY"),
+			]);
+			fixture.list(rows.clone(), 0, accounts.clone()).await;
+			shown(&mut tester, "No schedules due").await;
+			tester.tap(&button("Open recurring calendar")).unwrap();
+			assert_eq!(navigation.current().href().as_str(), CALENDAR_PATH);
+
+			fixture
+				.summaries(
+					"test-token",
+					json!([summary("other", 202601), summary("home", 202602)]),
+				)
+				.await;
+			reply(fixture.recurring("list", entity()).await, 200, rows.clone()).await;
+			fixture.accounts("test-token", accounts.clone()).await;
+			tester.resize(320.0, 800.0).unwrap();
+			shown(&mut tester, "February 2026").await;
+			tester
+				.get_by_text("Projected occurrences. See Accounts for posted transactions.")
+				.unwrap();
+
+			let day = button("Saturday, February 28, 2026, 2 projections");
+			let target = tester.find(&day).unwrap();
+			assert!(target.frame.width >= 44.0, "{:?}", target.frame);
+			assert!(target.frame.height >= 44.0, "{:?}", target.frame);
+			tester.tap(&day).unwrap();
+
+			assert_eq!(
+				tester.find(&day).unwrap().props.aria.unwrap().pressed,
+				Some(Tristate::True)
+			);
+			for text in [
+				"Saturday, February 28, 2026",
+				"Studio rent",
+				"-KWD 12.345",
+				"Contract income",
+				"¥987,654",
+			] {
+				tester.get_by_text(text).unwrap();
+			}
+			assert!(tester.query_by_text("Inactive bill").unwrap().is_none());
+
+			tester.tap(&button("Next month")).unwrap();
+			tester.get_by_text("March 2026").unwrap();
+			tester
+				.get_by_text("Select a day to see its projections.")
+				.unwrap();
+			assert!(tester.query_by_text("Studio rent").unwrap().is_none());
+			tester
+				.tap(&button("Saturday, March 28, 2026, 2 projections"))
+				.unwrap();
+			tester.get_by_text("Studio rent").unwrap();
+
+			tester
+				.tap(&button("Tuesday, March 31, 2026, no projections"))
+				.unwrap();
+			tester
+				.get_by_text("No projected occurrences on this day.")
+				.unwrap();
+			tester.tap(&button("Next month")).unwrap();
+			tester
+				.tap(&button("Tuesday, April 28, 2026, 1 projection"))
+				.unwrap();
+			tester.get_by_text("Contract income").unwrap();
+			assert!(tester.query_by_text("Studio rent").unwrap().is_none());
+			tester.tap(&button("Previous month")).unwrap();
+			tester.get_by_text("March 2026").unwrap();
+			fixture.quiet().await;
+
+			tester
+				.tap(&button("Back to recurring transactions"))
+				.unwrap();
+			assert_eq!(navigation.current().href().as_str(), PATH);
+			fixture.list(rows, 0, accounts).await;
+			shown(&mut tester, "No schedules due").await;
+			tester.find(&button("Add schedule")).unwrap();
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn calendar_discards_reads_from_an_old_route_and_a_replaced_session() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount_at(fixture.session.clone(), CALENDAR_PATH);
+			fixture
+				.summaries("test-token", json!([summary("home", 202602)]))
+				.await;
+			let old_route = fixture.recurring("list", entity()).await;
+
+			let studio_path = "/budgets/studio/more/recurring/calendar";
+			let studio = json!({"entityId": "studio"});
+			navigation.navigate(Route::parse(studio_path).unwrap());
+			tester.pump();
+			fixture
+				.summaries("test-token", json!([summary("studio", 202603)]))
+				.await;
+			let old_session = fixture
+				.expect(
+					"recurringTransaction/list",
+					Some("test-token"),
+					studio.clone(),
+				)
+				.await;
+
+			fixture.session.sign_in(credentials("new-token"));
+			tester.pump();
+			fixture
+				.summaries("new-token", json!([summary("studio", 202604)]))
+				.await;
+
+			let mut fresh = schedule("income", "New session income", 123, "2026-04-01", true);
+			fresh["entityId"] = json!("studio");
+			reply(
+				fixture
+					.expect(
+						"recurringTransaction/list",
+						Some("new-token"),
+						studio.clone(),
+					)
+					.await,
+				200,
+				json!([fresh]),
+			)
+			.await;
+			let mut linked = account("income", "Studio", "JPY");
+			linked["entityId"] = json!("studio");
+			reply(
+				fixture
+					.expect("account/list", Some("new-token"), studio)
+					.await,
+				200,
+				json!([linked]),
+			)
+			.await;
+			shown(&mut tester, "April 2026").await;
+			tester
+				.tap(&button("Wednesday, April 1, 2026, 1 projection"))
+				.unwrap();
+			tester.get_by_text("New session income").unwrap();
+
+			reply(
+				old_route,
+				200,
+				json!([schedule("old", "Old route", -1, "2026-02-01", true)]),
+			)
+			.await;
+			let mut old = schedule("old", "Old session", -1, "2026-03-01", true);
+			old["entityId"] = json!("studio");
+			reply(old_session, 200, json!([old])).await;
+			fixture.quiet().await;
+			tester.pump();
+
+			assert_eq!(navigation.current().href().as_str(), studio_path);
+			for text in ["February 2026", "March 2026", "Old route", "Old session"] {
+				assert!(tester.query_by_text(text).unwrap().is_none());
+			}
+			tester.get_by_text("New session income").unwrap();
+			tester.get_by_text("¥123").unwrap();
 		})
 		.await;
 }
