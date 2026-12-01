@@ -138,6 +138,7 @@ import 'exceptions/billing_rail_unavailable_exception.dart' as _i5kq7itn;
 import 'exceptions/entitlement_required_exception.dart' as _ik3lny6q;
 import 'exceptions/forbidden_exception.dart' as _iha6yc5u;
 import 'exceptions/fx_rate_unavailable_exception.dart' as _if5umnl3;
+import 'exceptions/journal_draft_changed_exception.dart' as _i2i3p91c;
 import 'exceptions/not_found_exception.dart' as _izob2ctl;
 import 'exceptions/tax_rules_unavailable_exception.dart' as _i4yu9vcq;
 import 'exceptions/validation_exception.dart' as _igpdbyom;
@@ -149,6 +150,7 @@ import 'fx_rates/fx_rate_quote.dart' as _i15udi7x;
 import 'institutions/institution.dart' as _ikgmcjq7;
 import 'institutions/institution_location.dart' as _iclizrec;
 import 'ledger/journal.dart' as _iqqjzj2w;
+import 'ledger/journal_draft_confirmation.dart' as _ir2x9nup;
 import 'ledger/journal_line.dart' as _i6l0fo54;
 import 'ledger/journal_line_input.dart' as _id7zp91q;
 import 'ledger/ledger_account.dart' as _ivazbnnp;
@@ -268,6 +270,7 @@ export 'exceptions/billing_rail_unavailable_exception.dart';
 export 'exceptions/entitlement_required_exception.dart';
 export 'exceptions/forbidden_exception.dart';
 export 'exceptions/fx_rate_unavailable_exception.dart';
+export 'exceptions/journal_draft_changed_exception.dart';
 export 'exceptions/not_found_exception.dart';
 export 'exceptions/tax_rules_unavailable_exception.dart';
 export 'exceptions/validation_exception.dart';
@@ -279,6 +282,7 @@ export 'fx_rates/fx_rate_quote.dart';
 export 'institutions/institution.dart';
 export 'institutions/institution_location.dart';
 export 'ledger/journal.dart';
+export 'ledger/journal_draft_confirmation.dart';
 export 'ledger/journal_line.dart';
 export 'ledger/journal_line_input.dart';
 export 'ledger/ledger_account.dart';
@@ -413,6 +417,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ik3lny6q.EntitlementRequiredException>,
           _isc.getType<_iha6yc5u.ForbiddenException>,
           _isc.getType<_if5umnl3.FxRateUnavailableException>,
+          _isc.getType<_i2i3p91c.JournalDraftChangedException>,
           _isc.getType<_izob2ctl.NotFoundException>,
           _isc.getType<_i4yu9vcq.TaxRulesUnavailableException>,
           _isc.getType<_igpdbyom.ValidationException>,
@@ -424,6 +429,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ikgmcjq7.Institution>,
           _isc.getType<_iclizrec.InstitutionLocation>,
           _isc.getType<_iqqjzj2w.Journal>,
+          _isc.getType<_ir2x9nup.JournalDraftConfirmation>,
           _isc.getType<_i6l0fo54.JournalLine>,
           _isc.getType<_id7zp91q.JournalLineInput>,
           _isc.getType<_ivazbnnp.LedgerAccount>,
@@ -543,6 +549,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ik3lny6q.EntitlementRequiredException?>,
           _isc.getType<_iha6yc5u.ForbiddenException?>,
           _isc.getType<_if5umnl3.FxRateUnavailableException?>,
+          _isc.getType<_i2i3p91c.JournalDraftChangedException?>,
           _isc.getType<_izob2ctl.NotFoundException?>,
           _isc.getType<_i4yu9vcq.TaxRulesUnavailableException?>,
           _isc.getType<_igpdbyom.ValidationException?>,
@@ -554,6 +561,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ikgmcjq7.Institution?>,
           _isc.getType<_iclizrec.InstitutionLocation?>,
           _isc.getType<_iqqjzj2w.Journal?>,
+          _isc.getType<_ir2x9nup.JournalDraftConfirmation?>,
           _isc.getType<_i6l0fo54.JournalLine?>,
           _isc.getType<_id7zp91q.JournalLineInput?>,
           _isc.getType<_ivazbnnp.LedgerAccount?>,
@@ -627,6 +635,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iwxpkdmg.Category>>,
           _isc.getType<List<_ii8h2sft.EnvelopeMonthView>>,
           _isc.getType<List<_i15udi7x.FxRateQuote>>,
+          _isc.getType<List<_id7zp91q.JournalLineInput>>,
           _isc.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
           _isc.getType<List<_ifz8weqz.WalletNetwork>>,
           _isc.getType<List<String>>,
@@ -752,6 +761,7 @@ class Protocol extends _isc.SerializationManager
           'EntitlementRequiredException',
           'ForbiddenException',
           'FxRateUnavailableException',
+          'JournalDraftChangedException',
           'NotFoundException',
           'TaxRulesUnavailableException',
           'ValidationException',
@@ -763,6 +773,7 @@ class Protocol extends _isc.SerializationManager
           'Institution',
           'InstitutionLocation',
           'Journal',
+          'JournalDraftConfirmation',
           'JournalLine',
           'JournalLineInput',
           'LedgerAccount',
@@ -1011,6 +1022,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _if5umnl3.FxRateUnavailableException) {
       return _if5umnl3.FxRateUnavailableException.fromJson(data) as T;
     }
+    if (t == _i2i3p91c.JournalDraftChangedException) {
+      return _i2i3p91c.JournalDraftChangedException.fromJson(data) as T;
+    }
     if (t == _izob2ctl.NotFoundException) {
       return _izob2ctl.NotFoundException.fromJson(data) as T;
     }
@@ -1043,6 +1057,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iqqjzj2w.Journal) {
       return _iqqjzj2w.Journal.fromJson(data) as T;
+    }
+    if (t == _ir2x9nup.JournalDraftConfirmation) {
+      return _ir2x9nup.JournalDraftConfirmation.fromJson(data) as T;
     }
     if (t == _i6l0fo54.JournalLine) {
       return _i6l0fo54.JournalLine.fromJson(data) as T;
@@ -1464,6 +1481,12 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_i2i3p91c.JournalDraftChangedException?>()) {
+      return (data != null
+              ? _i2i3p91c.JournalDraftChangedException.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _isc.getType<_izob2ctl.NotFoundException?>()) {
       return (data != null ? _izob2ctl.NotFoundException.fromJson(data) : null)
           as T;
@@ -1510,6 +1533,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _isc.getType<_iqqjzj2w.Journal?>()) {
       return (data != null ? _iqqjzj2w.Journal.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ir2x9nup.JournalDraftConfirmation?>()) {
+      return (data != null
+              ? _ir2x9nup.JournalDraftConfirmation.fromJson(data)
+              : null)
+          as T;
     }
     if (t == _isc.getType<_i6l0fo54.JournalLine?>()) {
       return (data != null ? _i6l0fo54.JournalLine.fromJson(data) : null) as T;
@@ -1829,6 +1858,12 @@ class Protocol extends _isc.SerializationManager
     if (t == List<_i15udi7x.FxRateQuote>) {
       return (data as List)
               .map((e) => deserialize<_i15udi7x.FxRateQuote>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_id7zp91q.JournalLineInput>) {
+      return (data as List)
+              .map((e) => deserialize<_id7zp91q.JournalLineInput>(e))
               .toList()
           as T;
     }
@@ -2301,6 +2336,7 @@ class Protocol extends _isc.SerializationManager
       _ik3lny6q.EntitlementRequiredException => 'EntitlementRequiredException',
       _iha6yc5u.ForbiddenException => 'ForbiddenException',
       _if5umnl3.FxRateUnavailableException => 'FxRateUnavailableException',
+      _i2i3p91c.JournalDraftChangedException => 'JournalDraftChangedException',
       _izob2ctl.NotFoundException => 'NotFoundException',
       _i4yu9vcq.TaxRulesUnavailableException => 'TaxRulesUnavailableException',
       _igpdbyom.ValidationException => 'ValidationException',
@@ -2313,6 +2349,7 @@ class Protocol extends _isc.SerializationManager
       _ikgmcjq7.Institution => 'Institution',
       _iclizrec.InstitutionLocation => 'InstitutionLocation',
       _iqqjzj2w.Journal => 'Journal',
+      _ir2x9nup.JournalDraftConfirmation => 'JournalDraftConfirmation',
       _i6l0fo54.JournalLine => 'JournalLine',
       _id7zp91q.JournalLineInput => 'JournalLineInput',
       _ivazbnnp.LedgerAccount => 'LedgerAccount',
@@ -2498,6 +2535,8 @@ class Protocol extends _isc.SerializationManager
         return 'ForbiddenException';
       case _if5umnl3.FxRateUnavailableException():
         return 'FxRateUnavailableException';
+      case _i2i3p91c.JournalDraftChangedException():
+        return 'JournalDraftChangedException';
       case _izob2ctl.NotFoundException():
         return 'NotFoundException';
       case _i4yu9vcq.TaxRulesUnavailableException():
@@ -2520,6 +2559,8 @@ class Protocol extends _isc.SerializationManager
         return 'InstitutionLocation';
       case _iqqjzj2w.Journal():
         return 'Journal';
+      case _ir2x9nup.JournalDraftConfirmation():
+        return 'JournalDraftConfirmation';
       case _i6l0fo54.JournalLine():
         return 'JournalLine';
       case _id7zp91q.JournalLineInput():
@@ -2843,6 +2884,9 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'FxRateUnavailableException') {
       return deserialize<_if5umnl3.FxRateUnavailableException>(data['data']);
     }
+    if (dataClassName == 'JournalDraftChangedException') {
+      return deserialize<_i2i3p91c.JournalDraftChangedException>(data['data']);
+    }
     if (dataClassName == 'NotFoundException') {
       return deserialize<_izob2ctl.NotFoundException>(data['data']);
     }
@@ -2877,6 +2921,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'Journal') {
       return deserialize<_iqqjzj2w.Journal>(data['data']);
+    }
+    if (dataClassName == 'JournalDraftConfirmation') {
+      return deserialize<_ir2x9nup.JournalDraftConfirmation>(data['data']);
     }
     if (dataClassName == 'JournalLine') {
       return deserialize<_i6l0fo54.JournalLine>(data['data']);

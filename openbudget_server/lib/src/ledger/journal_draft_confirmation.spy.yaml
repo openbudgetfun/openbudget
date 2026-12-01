@@ -1,0 +1,9 @@
+### The draft contents the caller reviewed before authorizing posting.
+class: JournalDraftConfirmation
+fields:
+  date: DateTime
+  reference: String
+  narration: String?
+  source: JournalSource
+  ### Lines in the order reviewed, using the same values as a draft save.
+  lines: List<JournalLineInput>

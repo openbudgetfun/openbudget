@@ -78,6 +78,8 @@ import 'package:openbudget_server/src/generated/institutions/institution.dart'
     as _izagyfe8;
 import 'package:openbudget_server/src/generated/ledger/journal.dart'
     as _ixvlhhyv;
+import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmation.dart'
+    as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line.dart'
     as _icjh3b69;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
@@ -3631,6 +3633,39 @@ class _LedgerEndpoint {
           endpointPath: 'ledger',
           methodName: 'postJournal',
           parameters: _ist.testObjectToJson({'journalId': journalId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ixvlhhyv.Journal>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ixvlhhyv.Journal> postReviewedJournal(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue journalId,
+    _iwy1q78z.JournalDraftConfirmation confirmation,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'ledger',
+            method: 'postReviewedJournal',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'ledger',
+          methodName: 'postReviewedJournal',
+          parameters: _ist.testObjectToJson({
+            'journalId': journalId,
+            'confirmation': confirmation,
+          }),
           serializationManager: _serializationManager,
         );
         var _localReturnValue = await (_localCallContext.method.call(

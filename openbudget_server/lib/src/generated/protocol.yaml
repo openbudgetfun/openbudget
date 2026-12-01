@@ -108,6 +108,7 @@ ledger:
   - saveDraftJournal:
   - deleteDraftJournal:
   - postJournal:
+  - postReviewedJournal:
   - reverseJournal:
   - listJournals:
   - listJournalLines:

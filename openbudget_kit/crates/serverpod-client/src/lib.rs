@@ -48,6 +48,7 @@ pub enum ServerException {
 	RefreshTokenMalformed,
 	RefreshTokenInvalidSecret,
 	FxRateUnavailable,
+	JournalDraftChanged,
 	Validation,
 	NotFound,
 	Forbidden,
@@ -487,6 +488,7 @@ impl Client {
 							ServerException::RefreshTokenInvalidSecret
 						}
 						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
+						"JournalDraftChangedException" => ServerException::JournalDraftChanged,
 						"ValidationException" => ServerException::Validation,
 						"NotFoundException" => ServerException::NotFound,
 						"ForbiddenException" => ServerException::Forbidden,

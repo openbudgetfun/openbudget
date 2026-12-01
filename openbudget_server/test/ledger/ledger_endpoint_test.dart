@@ -83,6 +83,16 @@ void main() {
           ),
           () => book.endpoint.deleteDraftJournal(anonymous, journalId),
           () => book.endpoint.postJournal(anonymous, journalId),
+          () => book.endpoint.postReviewedJournal(
+            anonymous,
+            journalId,
+            JournalDraftConfirmation(
+              date: date,
+              reference: '',
+              source: JournalSource.manual,
+              lines: const [],
+            ),
+          ),
           () => book.endpoint.reverseJournal(anonymous, journalId, date),
           () => book.endpoint.listJournals(anonymous, entityId),
           () => book.endpoint.listJournalLines(anonymous, journalId),
@@ -139,6 +149,16 @@ void main() {
           ),
           () => owner.endpoint.deleteDraftJournal(foreignSession, journal.id!),
           () => owner.endpoint.postJournal(foreignSession, journal.id!),
+          () => owner.endpoint.postReviewedJournal(
+            foreignSession,
+            journal.id!,
+            JournalDraftConfirmation(
+              date: journal.date,
+              reference: journal.reference,
+              source: journal.source,
+              lines: const [],
+            ),
+          ),
           () => owner.endpoint.reverseJournal(
             foreignSession,
             journal.id!,

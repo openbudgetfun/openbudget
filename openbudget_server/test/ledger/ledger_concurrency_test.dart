@@ -166,6 +166,144 @@ void main() {
       );
     });
 
+    test('then a waiting reviewed post refuses a racing draft save', () async {
+      final book = await LedgerTestBook.create(server);
+      final checking = await book.addAccount();
+      await book.enable();
+      final lines = LedgerLineBuilder(book.baseCurrency);
+      final bank = await book.linkedAccount(
+        await book.reloadAccount(checking.id!),
+      );
+      final equity = await book.accountWithRole(
+        LedgerSystemRole.openingBalanceEquity,
+      );
+      final date = DateTime.utc(2026, 11, 3);
+      final legacy = await book.post(date, [
+        lines.debit(bank, 1000),
+        lines.credit(equity, 1000),
+      ]);
+      expect(legacy.status, JournalStatus.posted);
+
+      final reviewer = book.newSession();
+      final writer = book.newSession();
+      final entityId = book.entity.id!;
+      final reviewed = JournalDraftConfirmation(
+        date: date,
+        reference: 'Reviewed',
+        narration: 'First payment',
+        source: JournalSource.manual,
+        lines: [lines.debit(bank, 5000), lines.credit(equity, 5000)],
+      );
+      final draft = await book.endpoint.saveDraftJournal(
+        reviewer,
+        entityId,
+        reviewed.date,
+        reviewed.lines,
+        reference: reviewed.reference,
+        narration: reviewed.narration,
+      );
+      final journalId = draft.id!;
+      final replacement = [lines.debit(bank, 7500), lines.credit(equity, 7500)];
+
+      late Future<Journal> save;
+      late Future<void> rejected;
+      await book.session.db.transaction((transaction) async {
+        // Put the writer first in PostgreSQL's lock queue with both requests
+        // in flight before releasing the entity lock.
+        await EntityAccess.requireOwned(
+          book.session,
+          entityId,
+          transaction: transaction,
+          lock: true,
+        );
+        save = book.endpoint.saveDraftJournal(
+          writer,
+          entityId,
+          date,
+          replacement,
+          journalId: journalId,
+          reference: reviewed.reference,
+          narration: reviewed.narration,
+        );
+        await _expectWaitingLedgerRequests(server, 1);
+        rejected = expectLater(
+          book.endpoint.postReviewedJournal(reviewer, journalId, reviewed),
+          throwsA(isA<JournalDraftChangedException>()),
+        );
+        await _expectWaitingLedgerRequests(server, 2);
+      });
+      await save;
+      await rejected;
+
+      // Changing the header alone also invalidates the review.
+      final latest = reviewed.copyWith(
+        reference: 'New reference',
+        lines: replacement,
+      );
+      await book.endpoint.saveDraftJournal(
+        writer,
+        entityId,
+        date,
+        latest.lines,
+        journalId: journalId,
+        reference: latest.reference,
+        narration: latest.narration,
+      );
+      await expectLater(
+        book.endpoint.postReviewedJournal(
+          reviewer,
+          journalId,
+          reviewed.copyWith(lines: replacement),
+        ),
+        throwsA(isA<JournalDraftChangedException>()),
+      );
+
+      final stored = (await Journal.db.findById(reviewer, journalId))!;
+      expect(stored.status, JournalStatus.draft);
+      expect(stored.postedAt, isNull);
+      expect(stored.postedBy, isNull);
+      final storedLines = await book.endpoint.listJournalLines(
+        reviewer,
+        journalId,
+      );
+      expect(storedLines.first.debitMinor, 7500);
+      expect(storedLines.last.creditMinor, 7500);
+      final before = await book.endpoint.trialBalance(reviewer, entityId, date);
+      expect(before.totalDebitMinor, 1000);
+      expect(before.totalCreditMinor, 1000);
+      final auditBefore = await book.endpoint.listAuditEvents(
+        reviewer,
+        entityId,
+      );
+      expect(
+        auditBefore
+            .where((event) => event.action == AuditAction.journalPosted)
+            .map((event) => event.subjectId),
+        [legacy.id],
+      );
+
+      final posted = await book.endpoint.postReviewedJournal(
+        reviewer,
+        journalId,
+        latest,
+      );
+      expect(posted.status, JournalStatus.posted);
+      expect(posted.reference, latest.reference);
+      final after = await book.endpoint.trialBalance(reviewer, entityId, date);
+      expect(after.totalDebitMinor, 8500);
+      expect(after.totalCreditMinor, 8500);
+      final auditAfter = await book.endpoint.listAuditEvents(
+        reviewer,
+        entityId,
+      );
+      expect(
+        auditAfter
+            .where((event) => event.action == AuditAction.journalPosted)
+            .map((event) => event.subjectId),
+        unorderedEquals([legacy.id, journalId]),
+      );
+    });
+
     test('then concurrent reversals create one mirror journal', () async {
       final book = await LedgerTestBook.create(server);
       final checking = await book.addAccount();
@@ -327,4 +465,21 @@ void main() {
       );
     });
   });
+}
+
+Future<void> _expectWaitingLedgerRequests(
+  PgTestServer server,
+  int count,
+) async {
+  final elapsed = Stopwatch()..start();
+  while (elapsed.elapsed < const Duration(seconds: 5)) {
+    final rows = await server.session.db.unsafeQuery('''
+SELECT count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock'
+  AND query LIKE '%"entity"%FOR NO KEY UPDATE%'
+''');
+    if (rows.single.first == count) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  fail('Expected $count ledger requests waiting for the entity lock');
 }
