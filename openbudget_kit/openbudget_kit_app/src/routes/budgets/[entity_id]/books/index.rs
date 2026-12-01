@@ -177,7 +177,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				.class("text-3xl")
 				.class(crate::theme::DISPLAY),
 		)
-		.child(SketchButton("Journals").on_press(move || {
+		.child(SketchButton("Book entries").on_press(move || {
 			journals.navigate(Journals {
 				entity_id: journal_entity.clone(),
 			})

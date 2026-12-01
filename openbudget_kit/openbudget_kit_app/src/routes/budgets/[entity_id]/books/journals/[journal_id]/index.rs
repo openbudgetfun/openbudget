@@ -36,29 +36,31 @@ pub fn Detail(data: DetailData) -> Element {
 		.lock
 		.as_ref()
 		.map(|l| l.lock_date.get(..10).unwrap_or(&l.lock_date));
+	let reference = data.journal.reference.trim();
+	let note = data.journal.narration.as_deref().map(str::trim);
 	let mut view = View()
 		.class("gap-4")
 		.child(Text(format!(
 			"Date: {date} · Status: {}",
 			data.journal.status
 		)))
-		.child(Text(format!("Reference: {}", data.journal.reference)))
-		.child(Text(format!(
-			"Narration: {}",
-			data.journal.narration.as_deref().unwrap_or("")
-		)))
+		.children((!reference.is_empty()).then(|| Text(format!("Reference: {reference}"))))
+		.children(
+			note.filter(|note| !note.is_empty())
+				.map(|note| Text(format!("Note: {note}"))),
+		)
 		.child(Text(match lock {
 			Some(lock_date) if date <= lock_date => {
-				format!("Period locked through {lock_date} · This journal date is locked")
+				format!("Period locked through {lock_date} · This entry date is locked")
 			}
 			Some(lock_date) => {
-				format!("Period locked through {lock_date} · This journal date is open")
+				format!("Period locked through {lock_date} · This entry date is open")
 			}
 			None => "No period lock".into(),
 		}))
-		.child(Heading(2, "Journal lines").class(crate::theme::DISPLAY));
+		.child(Heading(2, "Accounts").class(crate::theme::DISPLAY));
 	if data.lines.is_empty() {
-		view = view.child(Text("No lines in this journal."));
+		view = view.child(Text("No account lines in this entry."));
 	}
 	for line in data.lines {
 		let account = data
@@ -114,7 +116,7 @@ fn load(
 	}
 	busy.set(true);
 	data.set(None);
-	status.set("Loading journal…".into());
+	status.set("Loading book entry…".into());
 	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = route.clone();
@@ -190,7 +192,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	if !session.is_signed_in() {
 		let nav = navigation.clone();
 		return View()
-			.child(Text("Sign in to see this journal."))
+			.child(Text("Sign in to see this book entry."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let key = (&route.entity_id, &route.journal_id, session.generation());
@@ -211,7 +213,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	let mut view = ScrollView()
 		.class("gap-4 p-6")
 		.child(
-			Heading(1, "Journal")
+			Heading(1, "Book entry")
 				.class("text-3xl")
 				.class(crate::theme::DISPLAY),
 		)
@@ -224,7 +226,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 				journal_id: route.journal_id.clone(),
 			};
 			view = view.child(
-				SketchButton("Edit draft").on_press(move || navigation.navigate(edit.clone())),
+				SketchButton("Edit book entry").on_press(move || navigation.navigate(edit.clone())),
 			);
 		}
 		view = view.child(Detail(value));
@@ -239,7 +241,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			busy,
 		)
 	}))
-	.child(SketchButton("Journals").on_press(move || {
+	.child(SketchButton("Book entries").on_press(move || {
 		crate::navigation::return_to(
 			&back,
 			Journals {

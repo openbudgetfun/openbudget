@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use chrono::Datelike;
+use chrono::NaiveDate;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::remember::ScreenState;
@@ -30,7 +32,6 @@ const WAIT: Duration = Duration::from_secs(3);
 const NEW: &str = "/budgets/book/books/journals/new";
 const EDIT: &str = "/budgets/book/books/journals/saved/edit";
 const DETAIL: &str = "/budgets/book/books/journals/saved";
-const DAY: &str = "2026-12-02";
 const DATE: &str = "2026-12-02T00:00:00.000Z";
 const LOCK: &str = "2026-11-30T00:00:00.000Z";
 const TALL_VIEWPORT: f32 = 2200.0;
@@ -89,7 +90,13 @@ impl Fixture {
 	}
 
 	async fn settings(&self) {
-		reply(self.expect("entity/get", entity_arg()).await, 200, entity()).await;
+		self.settings_in_zone("Europe/London").await;
+	}
+
+	async fn settings_in_zone(&self, zone: &str) {
+		let mut payload = entity();
+		payload["timeZone"] = json!(zone);
+		reply(self.expect("entity/get", entity_arg()).await, 200, payload).await;
 		reply(self.ledger("getLockDate", entity_arg()).await, 200, lock()).await;
 	}
 
@@ -252,12 +259,24 @@ fn stored(input: &Value, position: u32) -> Value {
 }
 
 fn mount(session: Session, path: &str) -> (WidgetTester, Navigation) {
+	mount_at_width(session, path, 390.0)
+}
+
+fn mount_at_width(session: Session, path: &str, width: f32) -> (WidgetTester, Navigation) {
 	let route = Route::parse(path).unwrap();
 	assert_eq!(route.href().as_str(), path);
-	mount_navigation(session, Navigation::new(route))
+	mount_navigation_at_width(session, Navigation::new(route), width)
 }
 
 fn mount_navigation(session: Session, navigation: Navigation) -> (WidgetTester, Navigation) {
+	mount_navigation_at_width(session, navigation, 390.0)
+}
+
+fn mount_navigation_at_width(
+	session: Session,
+	navigation: Navigation,
+	width: f32,
+) -> (WidgetTester, Navigation) {
 	let render = navigation.clone();
 	let owner = Owner::new();
 	let state = owner.with(ScreenState::new);
@@ -270,7 +289,7 @@ fn mount_navigation(session: Session, navigation: Navigation) -> (WidgetTester, 
 				state.build(|| crate::navigation::render(&render))
 			})
 		},
-		390.0,
+		width,
 		1600.0,
 	)
 	.unwrap();
@@ -303,10 +322,17 @@ async fn shown(tester: &mut WidgetTester, label: &str) {
 async fn fill(tester: &mut WidgetTester, fixture: &Fixture) {
 	fixture.settings().await;
 	fixture.chart().await;
-	shown(tester, "Journal lines").await;
-	enter(tester, "Journal date", DAY);
+	shown(tester, "Accounts").await;
+	let today = entity_today("Europe/London").unwrap();
+	select_date(tester, today, day(2026, 12, 2));
+	press(tester, "Optional details");
 	enter(tester, "Reference", "  J1 ");
-	enter(tester, "Narration", " First payment ");
+	enter(tester, "Note", " First payment ");
+	press(tester, "Optional details");
+	fill_accounts(tester).await;
+}
+
+async fn fill_accounts(tester: &mut WidgetTester) {
 	press(tester, "Account for line 1");
 	assert!(
 		tester
@@ -429,8 +455,10 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				}));
 			fixture.settings().await;
 			fixture.chart_with(chart).await;
-			shown(&mut tester, "Journal lines").await;
-			enter(&mut tester, "Journal date", "2026-12-01");
+			shown(&mut tester, "Accounts").await;
+			let today = entity_today("Europe/London").unwrap();
+			select_date(&mut tester, today, day(2026, 12, 1));
+			press(&mut tester, "Optional details");
 			enter(&mut tester, "Reference", "J1");
 			press(&mut tester, "Account for line 1");
 			tester
@@ -444,7 +472,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 					(Role::Radio, "100 · Cash"),
 					(Role::Button, "Add line"),
 					(Role::Button, "Save draft"),
-					(Role::Button, "Post journal"),
+					(Role::Button, "Post entry"),
 					(Role::Radio, "200 · Sales"),
 				],
 				true,
@@ -466,7 +494,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				&[
 					(Role::Heading, "Line 3"),
 					(Role::Button, "Save draft"),
-					(Role::Button, "Post journal"),
+					(Role::Button, "Post entry"),
 				],
 				true,
 			);
@@ -474,8 +502,8 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				tester.find(&button("Save draft")).unwrap().props.enabled,
 				Some(false)
 			);
-			press(&mut tester, "Post journal");
-			tester.get_by_text("2026-12-01 · 3 lines").unwrap();
+			press(&mut tester, "Post entry");
+			tester.get_by_text("1 December 2026 · 3 lines").unwrap();
 			assert_scroll_targets(
 				&mut tester,
 				&[
@@ -521,7 +549,12 @@ async fn clean_direct_entry_returns_to_journals_from_the_compact_header() {
 			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
 			fixture.settings().await;
 			fixture.chart().await;
-			shown(&mut tester, "Journal lines").await;
+			shown(&mut tester, "Accounts").await;
+			let today = entity_today("Europe/London").unwrap();
+			open_calendar(&mut tester, today);
+			press(&mut tester, "Back");
+			assert_eq!(navigation.current().href().as_str(), NEW);
+			assert!(tester.find(&button("Next month")).is_err());
 			tester.resize(390.0, 400.0).unwrap();
 			press(&mut tester, "Back");
 			assert_eq!(
@@ -532,7 +565,7 @@ async fn clean_direct_entry_returns_to_journals_from_the_compact_header() {
 			);
 			assert!(!navigation.can_go_back());
 			fixture.lookup(json!([])).await;
-			shown(&mut tester, "No journals yet.").await;
+			shown(&mut tester, "No book entries yet.").await;
 			fixture.quiet().await;
 		})
 		.await;
@@ -552,8 +585,20 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			let (mut tester, navigation) = mount_navigation(fixture.session.clone(), navigation);
 			fixture.settings().await;
 			fixture.chart().await;
-			shown(&mut tester, "Journal lines").await;
+			shown(&mut tester, "Accounts").await;
+			press(&mut tester, "Optional details");
 			enter(&mut tester, "Reference", "Keep this reference");
+			let today = entity_today("Europe/London").unwrap();
+			open_calendar(&mut tester, today);
+			press(&mut tester, "Next month");
+			assert!(handle_system_back());
+			tester.pump();
+			tester
+				.find(&button(&format!("Date · {}", today.format("%-d %B %Y"))))
+				.unwrap();
+			assert!(tester.find(&button("Next month")).is_err());
+			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
+			assert_eq!(navigation.current().href().as_str(), NEW);
 			press(&mut tester, "Account for line 1");
 			let account = Finder::aria_role(Role::Radio, "100 · Cash");
 			tester.find(&account).unwrap();
@@ -586,7 +631,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert_eq!(navigation.previous(), Some(Route::Home));
 			assert!(!handle_system_back());
 			fixture.lookup(json!([])).await;
-			shown(&mut tester, "No journals yet.").await;
+			shown(&mut tester, "No book entries yet.").await;
 			fixture.quiet().await;
 		})
 		.await;
@@ -615,6 +660,120 @@ fn closing_an_edit_returns_to_its_journal_detail() {
 	assert!(!direct.can_go_back());
 }
 
+fn day(year: i32, month: u32, day: u32) -> NaiveDate {
+	NaiveDate::from_ymd_opt(year, month, day).unwrap()
+}
+
+fn open_calendar(tester: &mut WidgetTester, date: NaiveDate) {
+	press(tester, &format!("Date · {}", date.format("%-d %B %Y")));
+}
+
+fn select_date(tester: &mut WidgetTester, from: NaiveDate, to: NaiveDate) {
+	open_calendar(tester, from);
+	let months = (to.year() - from.year()) * 12 + to.month() as i32 - from.month() as i32;
+	for _ in 0..months.abs() {
+		press(
+			tester,
+			if months > 0 {
+				"Next month"
+			} else {
+				"Previous month"
+			},
+		);
+	}
+	press(tester, &to.format("%A, %-d %B %Y").to_string());
+	press(tester, &format!("Use {}", to.format("%-d %B %Y")));
+}
+
+#[test]
+fn entity_date_uses_local_midnight_and_summer_offset() {
+	for (utc, zone, expected) in [
+		(
+			"2027-12-31T09:59:59Z",
+			"Pacific/Kiritimati",
+			day(2027, 12, 31),
+		),
+		(
+			"2027-12-31T10:00:00Z",
+			"Pacific/Kiritimati",
+			day(2028, 1, 1),
+		),
+		("2028-02-29T04:59:59Z", "America/New_York", day(2028, 2, 28)),
+		("2028-02-29T05:00:00Z", "America/New_York", day(2028, 2, 29)),
+		("2028-07-31T23:00:00Z", "Europe/London", day(2028, 8, 1)),
+	] {
+		let now = chrono::DateTime::parse_from_rfc3339(utc).unwrap();
+		assert_eq!(
+			model::entity_date_at(now.timestamp_millis(), zone),
+			Some(expected)
+		);
+	}
+}
+
+#[tokio::test]
+async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fields() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount_at_width(fixture.session.clone(), NEW, 320.0);
+			let zone = "Pacific/Honolulu";
+			fixture.settings_in_zone(zone).await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			assert!(tester.find(&Finder::label("Reference")).is_err());
+			assert!(tester.find(&Finder::label("Note")).is_err());
+			assert!(tester.find(&Finder::label("Journal date")).is_err());
+			let today = entity_today(zone).unwrap();
+			let december = day(2027, 12, 31);
+			select_date(&mut tester, today, december);
+
+			open_calendar(&mut tester, december);
+			press(&mut tester, "Next month");
+			shown(&mut tester, "January 2028").await;
+			press(&mut tester, "Saturday, 1 January 2028");
+			press(&mut tester, "Cancel");
+			shown(&mut tester, "Date · 31 December 2027").await;
+
+			open_calendar(&mut tester, december);
+			press(&mut tester, "Next month");
+			press(&mut tester, "Next month");
+			shown(&mut tester, "February 2028").await;
+			let sunday = tester
+				.find(&button("Sunday, 27 February 2028"))
+				.unwrap()
+				.frame;
+			assert!(
+				sunday.width >= 44.0 && sunday.height >= 44.0 && sunday.x + sunday.width <= 320.0,
+				"{sunday:?}"
+			);
+			press(&mut tester, "Tuesday, 29 February 2028");
+			press(&mut tester, "Use 29 February 2028");
+			shown(&mut tester, "Date · 29 February 2028").await;
+			fill_accounts(&mut tester).await;
+			press(&mut tester, "Save draft");
+			let date = "2028-02-29T00:00:00.000Z";
+			let mut request = header(
+				None,
+				"manual",
+				date,
+				"",
+				json!([input("cash", 12345, 0), input("sales", 0, 12345),]),
+			);
+			request["narration"] = Value::Null;
+			let mut saved = journal("draft", "manual", date, "");
+			saved["narration"] = Value::Null;
+			reply(
+				fixture.ledger("saveDraftJournal", request).await,
+				200,
+				saved,
+			)
+			.await;
+			shown(&mut tester, "Loading book entry…").await;
+			assert_eq!(navigation.current().href().as_str(), DETAIL);
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 	LocalSet::new()
@@ -623,13 +782,13 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
 			fill(&mut tester, &fixture).await;
 
-			enter(&mut tester, "Journal date", "2026-11-30");
+			select_date(&mut tester, day(2026, 12, 2), day(2026, 11, 30));
 			shown(
 				&mut tester,
 				"The period is locked through 2026-11-30. Choose a later date.",
 			)
 			.await;
-			enter(&mut tester, "Journal date", DAY);
+			select_date(&mut tester, day(2026, 11, 30), day(2026, 12, 2));
 			press(&mut tester, "Add line");
 			shown(&mut tester, "Line 3 · Choose an account.").await;
 			press(&mut tester, "Remove line 3");
@@ -644,12 +803,12 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			fixture.quiet().await;
 
 			enter(&mut tester, "Amount for line 2 (GBP)", "123.45");
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			shown(&mut tester, "Post this journal?").await;
 			fixture.quiet().await;
 			press(&mut tester, "Cancel");
 			shown(&mut tester, "Balanced").await;
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			press(&mut tester, "Confirm post");
 
 			let lines = json!([input("cash", 12345, 0), input("sales", 0, 12345)]);
@@ -679,7 +838,7 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			.await;
 			fixture.quiet().await;
 
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			press(&mut tester, "Confirm post");
 			reply(
 				fixture
@@ -699,7 +858,7 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			)
 			.await;
 
-			shown(&mut tester, "Loading journal…").await;
+			shown(&mut tester, "Loading book entry…").await;
 			fixture
 				.detail(
 					journal("posted", "manual", DATE, "J1"),
@@ -708,7 +867,7 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 				.await;
 			shown(&mut tester, "Date: 2026-12-02 · Status: posted").await;
 			assert_eq!(navigation.current().href().as_str(), DETAIL);
-			assert!(tester.find(&button("Edit draft")).is_err());
+			assert!(tester.find(&button("Edit book entry")).is_err());
 			fixture.quiet().await;
 		})
 		.await;
@@ -740,7 +899,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 					json!([input("cash", 12345, 0), input("sales", 0, 12345)])
 				};
 				shown(&mut tester, "Balanced").await;
-				press(&mut tester, "Post journal");
+				press(&mut tester, "Post entry");
 				press(&mut tester, "Confirm post");
 				if path == NEW {
 					reply(
@@ -764,7 +923,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				)
 				.await;
 				shown(&mut tester, DRAFT_CHANGED).await;
-				for label in ["Post journal", "Confirm post", "Save draft"] {
+				for label in ["Post entry", "Confirm post", "Save draft"] {
 					assert!(tester.find(&button(label)).is_err());
 				}
 				fixture.quiet().await;
@@ -777,10 +936,10 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				let stored_lines = json!([stored(&lines[0], 0), stored(&lines[1], 1)]);
 				press(&mut tester, "View journal");
 				assert_eq!(navigation.current().href().as_str(), DETAIL);
-				shown(&mut tester, "Loading journal…").await;
+				shown(&mut tester, "Loading book entry…").await;
 				fixture.detail(latest.clone(), stored_lines.clone()).await;
 				shown(&mut tester, "Reference: J2").await;
-				press(&mut tester, "Edit draft");
+				press(&mut tester, "Edit book entry");
 				shown(&mut tester, "Loading journal editor…").await;
 				fixture.settings().await;
 				fixture.lookup(json!([latest])).await;
@@ -788,7 +947,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				fixture.chart().await;
 				shown(&mut tester, "Balanced").await;
 				fixture.quiet().await;
-				press(&mut tester, "Post journal");
+				press(&mut tester, "Post entry");
 				shown(&mut tester, "Post this journal?").await;
 				fixture.quiet().await;
 				press(&mut tester, "Confirm post");
@@ -800,7 +959,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 					journal("posted", "manual", DATE, "J2"),
 				)
 				.await;
-				shown(&mut tester, "Loading journal…").await;
+				shown(&mut tester, "Loading book entry…").await;
 				fixture
 					.detail(journal("posted", "manual", DATE, "J2"), stored_lines)
 					.await;
@@ -843,13 +1002,16 @@ async fn editing_an_imported_draft_preserves_fx_and_existing_line_metadata() {
 					.is_err()
 			);
 
-			enter(&mut tester, "Journal date", "2026-12-01");
+			assert!(tester.find(&Finder::label("Reference")).is_ok());
+			assert!(tester.find(&Finder::label("Note")).is_ok());
+			press(&mut tester, "Optional details");
+			select_date(&mut tester, day(2026, 12, 2), day(2026, 12, 1));
 			shown(
 				&mut tester,
 				"Line 2 · The journal date must be on or after the stored rate date.",
 			)
 			.await;
-			enter(&mut tester, "Journal date", DAY);
+			select_date(&mut tester, day(2026, 12, 1), day(2026, 12, 2));
 			enter(&mut tester, "Amount for line 2 (GBP)", "0.79");
 			shown(&mut tester, "Debits and credits must balance in GBP.").await;
 			enter(&mut tester, "Amount for line 2 (GBP)", "0.80");
@@ -889,7 +1051,7 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			let fixture = Fixture::new().await;
 			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
 			fill(&mut tester, &fixture).await;
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			press(&mut tester, "Confirm post");
 			let save = fixture
 				.ledger(
@@ -906,13 +1068,13 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			// A malformed success can be returned after the server saved the draft.
 			reply(save, 200, json!({"id":"saved"})).await;
 			shown(&mut tester, UNKNOWN_CREATE).await;
-			assert!(tester.find(&button("Post journal")).is_err());
+			assert!(tester.find(&button("Post entry")).is_err());
 			fixture.quiet().await;
 
 			press(&mut tester, "Back");
 			fixture.lookup(json!([])).await;
-			shown(&mut tester, "No journals yet.").await;
-			press(&mut tester, "New journal");
+			shown(&mut tester, "No book entries yet.").await;
+			press(&mut tester, "New book entry");
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			fixture.settings().await;
 			fixture.chart().await;
@@ -941,7 +1103,7 @@ async fn unknown_post_requires_a_read_and_cannot_resubmit() {
 				.await;
 			fixture.chart().await;
 			shown(&mut tester, "Balanced").await;
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			press(&mut tester, "Confirm post");
 			drop(
 				fixture
@@ -959,7 +1121,7 @@ async fn unknown_post_requires_a_read_and_cannot_resubmit() {
 				"Posting could not be confirmed. Open the journal to check its status.",
 			)
 			.await;
-			assert!(tester.find(&button("Post journal")).is_err());
+			assert!(tester.find(&button("Post entry")).is_err());
 			assert!(tester.find(&button("View journal")).is_ok());
 			fixture.quiet().await;
 		})
@@ -1003,7 +1165,7 @@ async fn replacing_the_session_during_save_prevents_the_followup_post() {
 			let fixture = Fixture::new().await;
 			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
 			fill(&mut tester, &fixture).await;
-			press(&mut tester, "Post journal");
+			press(&mut tester, "Post entry");
 			press(&mut tester, "Confirm post");
 			let save = fixture
 				.ledger(

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
+use jiff::Timestamp;
 use openbudget_money::Currency;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::convert_minor_units;
@@ -30,9 +31,32 @@ pub(super) fn usable(account: &LedgerAccount) -> bool {
 		)
 }
 
-pub(super) fn civil_date(text: &str) -> Option<NaiveDate> {
-	let date = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
-	(text.len() == 10 && date.to_string() == text).then_some(date)
+pub(super) fn entity_today(zone: &str) -> Option<NaiveDate> {
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	let now = {
+		// Zero means the native host has never supplied time.
+		let now = leptoskit::query::now_ms();
+		if now == 0 {
+			return None;
+		}
+		i64::try_from(now).ok()?
+	};
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	let now = chrono::Utc::now().timestamp_millis();
+	entity_date_at(now, zone)
+}
+
+pub(super) fn entity_date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
+	let day = Timestamp::from_millisecond(unix_ms)
+		.ok()?
+		.in_tz(zone)
+		.ok()?
+		.date();
+	NaiveDate::from_ymd_opt(
+		day.year().into(),
+		day.month().try_into().ok()?,
+		day.day().try_into().ok()?,
+	)
 }
 
 pub(super) fn stored_date(text: &str) -> Option<NaiveDate> {
@@ -57,7 +81,7 @@ pub(super) fn source(journal: &Journal) -> Option<DraftJournalSource> {
 #[derive(Clone)]
 pub(super) struct Draft {
 	pub id: Option<String>,
-	pub date: String,
+	pub date: NaiveDate,
 	pub reference: String,
 	pub narration: String,
 	pub lines: Vec<Line>,
@@ -113,10 +137,10 @@ pub(super) struct Prepared {
 }
 
 impl Draft {
-	pub fn new() -> Self {
+	pub fn new(date: NaiveDate) -> Self {
 		let mut draft = Self {
 			id: None,
-			date: crate::services::initial_date(),
+			date,
 			reference: String::new(),
 			narration: String::new(),
 			lines: Vec::new(),
@@ -141,7 +165,7 @@ impl Draft {
 		let next_key = lines.len();
 		Self {
 			id: journal.id,
-			date: date.to_string(),
+			date,
 			reference: journal.reference,
 			narration: journal.narration.unwrap_or_default(),
 			lines: lines
@@ -201,8 +225,7 @@ impl Draft {
 	}
 
 	pub fn prepare(&self, chart: &Chart) -> Result<Prepared, String> {
-		let date =
-			civil_date(self.date.trim()).ok_or("Enter a valid journal date as YYYY-MM-DD.")?;
+		let date = self.date;
 		if let Some(lock) = chart.lock.filter(|&lock| date <= lock) {
 			return Err(format!(
 				"The period is locked through {lock}. Choose a later date."

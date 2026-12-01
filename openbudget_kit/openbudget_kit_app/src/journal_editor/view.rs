@@ -10,6 +10,9 @@ use openbudget_serverpod_client::ledger::JournalLine;
 
 use super::Screen;
 use super::Stage;
+use super::calendar::DatePicker;
+use super::calendar::date_label;
+use super::calendar::picker;
 use super::model::Chart;
 use super::model::Draft;
 use super::model::Line;
@@ -150,64 +153,87 @@ fn status(message: impl Into<String>) -> Element {
 fn field(
 	label: &str,
 	value: &str,
-	placeholder: &str,
+	input: Element,
 	screen: &Screen,
 	field: fn(&mut Draft) -> &mut String,
 ) -> Element {
 	let screen = screen.clone();
 	labeled_editor(
 		label,
-		TextInput()
-			.value(value)
-			.placeholder(placeholder)
-			.on_change(move |value| {
-				screen.change(|draft| {
-					*field(draft) = value.to_owned();
-					draft.saved = false;
-				});
-			}),
+		input.value(value).on_change(move |value| {
+			screen.change(|draft| {
+				*field(draft) = value.to_owned();
+				draft.saved = false;
+			});
+		}),
 		3,
 	)
 }
 
 fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
+	let date = draft.date;
+	if let Some(date_picker) = screen.date_picker.get() {
+		return picker(screen, date_picker, date);
+	}
+
 	let totals = draft.totals(chart);
 	let checked = draft.prepare(chart);
 	let enabled = checked.is_ok();
+	let choose_date = screen.clone();
+	let toggle_details = screen.clone();
 	let add = screen.clone();
 	let save = screen.clone();
 	let post = screen.clone();
+	let show_details = screen.show_details.get();
 	let mut view = View()
 		.class("gap-4")
-		.child(field(
-			"Journal date",
-			&draft.date,
-			"YYYY-MM-DD",
-			screen,
-			|draft| &mut draft.date,
-		))
-		.child(field(
-			"Reference",
-			&draft.reference,
-			"Optional",
-			screen,
-			|draft| &mut draft.reference,
-		))
-		.child(field(
-			"Narration",
-			&draft.narration,
-			"Optional",
-			screen,
-			|draft| &mut draft.narration,
+		.child(Text(
+			"Use a book entry (journal) to record changes such as transfers between accounts.",
 		))
 		.child(
-			Heading(2, "Journal lines")
-				.class("text-2xl")
-				.class(theme::DISPLAY),
+			SketchButton(format!("Date · {}", date_label(date)))
+				.focus_on(screen.date_focus)
+				.on_press(move || {
+					if choose_date.editing() {
+						choose_date.date_picker.set(Some(DatePicker::new(date)));
+						choose_date.date_focus.request();
+					}
+				}),
+		)
+		.child(
+			SketchButton("Optional details")
+				.aria_expanded(show_details)
+				.on_press(move || {
+					if toggle_details.editing() {
+						toggle_details.show_details.update(|open| *open = !*open);
+					}
+				}),
 		);
+	if show_details {
+		view = view
+			.child(field(
+				"Reference",
+				&draft.reference,
+				TextInput(),
+				screen,
+				|draft| &mut draft.reference,
+			))
+			.child(field(
+				"Note",
+				&draft.narration,
+				TextArea(),
+				screen,
+				|draft| &mut draft.narration,
+			));
+	}
+	view = view.child(
+		Heading(2, "Accounts")
+			.class("text-2xl")
+			.class(theme::DISPLAY),
+	);
 	if !chart.accounts.iter().any(usable) {
 		view = view.child(status(
-			"The chart has no active accounts that accept manual journal lines.",
+			"There are no active accounts that accept manual entries.",
 		));
 	}
 
@@ -224,10 +250,14 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	.child(sketch_card(
 		View()
 			.class("gap-2")
-			.child(Heading(2, format!("Totals · {}", chart.currency.code)).class(theme::DISPLAY))
+			.child(Heading(2, format!("Balance · {}", chart.currency.code)).class(theme::DISPLAY))
 			.child(total("Debits", totals.debit, chart))
 			.child(total("Credits", totals.credit, chart))
-			.child(total("Difference", totals.debit - totals.credit, chart))
+			.child(total(
+				"Difference",
+				(totals.debit - totals.credit).abs(),
+				chart,
+			))
 			.child(status(checked.err().unwrap_or_else(|| "Balanced".into()))),
 	))
 	.child(
@@ -242,7 +272,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			)
 			.child(
 				View().class("flex-1 min-w-36").child(
-					SketchPrimary("Post journal")
+					SketchPrimary("Post entry")
 						.enabled(enabled)
 						.on_press(move || post.confirm()),
 				),
@@ -276,7 +306,7 @@ fn confirmation(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			))
 			.child(Text(format!(
 				"{} · {} lines",
-				draft.date.trim(),
+				date_label(draft.date),
 				draft.lines.len()
 			)))
 			.child(total("Debits", totals.debit, chart))
