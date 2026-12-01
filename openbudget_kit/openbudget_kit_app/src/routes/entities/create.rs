@@ -1,14 +1,17 @@
-//! Create a budgeting entity.
+//! Create a personal budget with the existing entity service.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::CreateEntity;
 use openbudget_serverpod_client::EntityKind;
 
+use crate::components::budget_navigation::destination;
 use crate::components::sketch::labeled_editor;
-use crate::routes::Home;
+use crate::routes::Budgets;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Plan;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
@@ -27,7 +30,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("w-full max-w-md self-center gap-5 px-6 py-8")
-			.child(Text("Sign in to create an entity."))
+			.child(Text("Sign in to create a budget."))
 			.child(
 				WiredButton::builder()
 					.label("Sign in")
@@ -38,32 +41,33 @@ pub fn Page(navigation: &Navigation) -> Element {
 	}
 
 	let name = remember(String::new);
+	let regional = remember(|| false);
 	let country = remember(|| "GB".to_owned());
 	let currency = remember(|| "GBP".to_owned());
 	let zone = remember(|| "Europe/London".to_owned());
 	let busy = remember(|| false);
 	let error = remember(String::new);
-	let navigation = navigation.clone();
+	let nav = navigation.clone();
 	let pending = busy.get();
 	let message = error.get();
-	let fields = [
-		("Name", name, 2),
-		("Country code", country, 3),
-		("Currency code", currency, 4),
-		("Time zone", zone, 5),
-	]
-	.into_iter()
-	.map(|(label, value, seed)| {
-		labeled_editor(
-			label,
-			TextInput()
-				.value(value.get())
-				.on_change(move |v| value.set(v.to_owned())),
-			seed,
-		)
-	});
+	let regional_open = regional.get();
+	let fields = [("Country code", country, 3), ("Time zone", zone, 5)]
+		.into_iter()
+		.map(|(label, value, seed)| {
+			labeled_editor(
+				label,
+				TextInput()
+					.value(value.get())
+					.on_change(move |v| value.set(v.to_owned())),
+				seed,
+			)
+		});
 	let submit = WiredButton::builder()
-		.label(if pending { "Creating…" } else { "Create" })
+		.label(if pending {
+			"Creating…"
+		} else {
+			"Create budget"
+		})
 		.theme(OPENBUDGET)
 		.disabled(pending)
 		.class("w-full")
@@ -74,11 +78,19 @@ pub fn Page(navigation: &Navigation) -> Element {
 			let (name, country, currency, zone) =
 				(name.get(), country.get(), currency.get(), zone.get());
 			if name.trim().is_empty() {
-				error.set("Enter a name.".into());
+				error.set("Enter a name for your budget.".into());
 				return;
 			}
+			let Some(currency) = openbudget_money::currency_for_code(&currency) else {
+				error.set("Enter a supported currency code, such as GBP, USD or JPY.".into());
+				return;
+			};
+			let currency = currency.code.to_owned();
+			let name = name.trim().to_owned();
 			let session = session.clone();
-			let navigation = navigation.clone();
+			let navigation = nav.clone();
+			let generation = session.generation();
+			let expected = navigation.current();
 			busy.set(true);
 			error.set(String::new());
 			tasks::spawn(async move {
@@ -109,10 +121,21 @@ pub fn Page(navigation: &Navigation) -> Element {
 						}
 					})
 					.await;
+				if navigation.current() != expected || busy.try_get_untracked().is_none() {
+					return;
+				}
+				if !session.is_signed_in() {
+					navigation.replace(Login);
+					return;
+				}
+				if session.generation() != generation {
+					return;
+				}
+
 				busy.set(false);
-				match result {
-					Ok(_) => navigation.replace(Home),
-					Err(_) => error.set("Could not create the entity. Try again.".into()),
+				match result.ok().and_then(|budget| budget.id) {
+					Some(entity_id) => navigation.replace(Plan { entity_id }),
+					None => error.set("Could not create your budget. Try again.".into()),
 				}
 			});
 		})
@@ -120,10 +143,34 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-5 px-6 py-8")
-			.child(Heading(1, "Create entity").class(format!("text-4xl {DISPLAY}")))
-			.children(fields.collect::<Fragment>())
+			.class("w-full max-w-md self-center gap-4 px-6 py-8")
+			.child(Heading(1, "Create a personal budget").class(format!("text-4xl {DISPLAY}")))
+			.child(labeled_editor(
+				"Budget name",
+				TextInput()
+					.value(name.get())
+					.on_change(move |v| name.set(v.to_owned())),
+				2,
+			))
+			.child(labeled_editor(
+				"Budget currency",
+				TextInput()
+					.value(currency.get())
+					.on_change(move |v| currency.set(v.to_owned())),
+				4,
+			))
+			.child(
+				WiredButton::builder()
+					.label("Country and time zone")
+					.theme(OPENBUDGET)
+					.variant(ButtonVariant::Secondary)
+					.on_press(move || regional.set(!regional_open))
+					.build()
+					.aria_expanded(regional_open),
+			)
+			.children(regional_open.then(|| View().class("gap-3").children(fields)))
 			.children((!message.is_empty()).then(|| Alert(message)))
-			.child(submit),
+			.child(submit)
+			.children((!pending).then(|| destination(navigation, "Cancel", Budgets, false))),
 	)
 }

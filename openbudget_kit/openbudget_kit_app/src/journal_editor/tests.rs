@@ -770,7 +770,7 @@ fn entity_date_uses_local_midnight_and_summer_offset() {
 	] {
 		let now = chrono::DateTime::parse_from_rfc3339(utc).unwrap();
 		assert_eq!(
-			model::entity_date_at(now.timestamp_millis(), zone),
+			crate::services::entity_date_at(now.timestamp_millis(), zone),
 			Some(expected)
 		);
 	}

@@ -4,13 +4,14 @@ use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::TrialBalance;
 
+use crate::components::budget_navigation::books_available;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_card;
 use crate::components::sketch::sketch_input;
-use crate::routes::Home;
 use crate::routes::Journals;
 use crate::routes::Login;
+use crate::routes::More;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
@@ -98,6 +99,7 @@ fn load(
 	status.set("Loading books…".into());
 	accounts.set(None);
 	report.set(None);
+	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = entity_id.clone();
 		let wire_date = format!("{date}T00:00:00.000Z");
@@ -112,10 +114,17 @@ fn load(
 				}
 			})
 			.await;
-		if navigation.current()
-			!= crate::routes::Route::Books(Books {
-				entity_id: expected.clone(),
-			}) {
+		let route = Books {
+			entity_id: expected.clone(),
+		};
+		if navigation.current() != route.clone().into() || busy.try_get_untracked().is_none() {
+			return;
+		}
+		if !session.is_signed_in() {
+			navigation.replace(route);
+			return;
+		}
+		if session.generation() != generation {
 			return;
 		}
 		busy.set(false);
@@ -144,15 +153,77 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see your books."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let date = remember_keyed(&route.entity_id, crate::services::initial_date);
-	let accounts = remember_keyed(&route.entity_id, || None::<Vec<LedgerAccount>>);
-	let report = remember_keyed(&route.entity_id, || None::<TrialBalance>);
-	let status = remember_keyed(&route.entity_id, String::new);
-	let busy = remember_keyed(&route.entity_id, || false);
+	let scope = (session.generation(), &route.entity_id);
+	let access = remember_keyed(&scope, || None::<Result<bool, ()>>);
+	let access_session = session.clone();
+	let access_nav = navigation.clone();
+	let expected = route.clone();
+	let _access_started = remember_keyed(&scope, move || {
+		let generation = access_session.generation();
+
+		tasks::spawn(async move {
+			let entity_id = expected.entity_id.clone();
+			let result = access_session
+				.request(move |client, token| {
+					let entity_id = entity_id.clone();
+					async move { client.entity(&token, &entity_id).await }
+				})
+				.await;
+
+			if access_nav.current() != expected.clone().into()
+				|| access.try_get_untracked().is_none()
+			{
+				return;
+			}
+			if !access_session.is_signed_in() {
+				access_nav.replace(expected);
+				return;
+			}
+			if access_session.generation() == generation {
+				access.set(Some(
+					result
+						.map(|entity| books_available(&entity))
+						.map_err(|_| ()),
+				));
+			}
+		});
+		true
+	});
+
+	let more = || {
+		let navigation = navigation.clone();
+		let parent = More {
+			entity_id: route.entity_id.clone(),
+		};
+		SketchButton("Back to more")
+			.on_press(move || crate::navigation::return_to(&navigation, parent.clone()))
+	};
+	match access.get() {
+		None => return Status("Loading…").class("p-6"),
+		Some(Ok(false)) => {
+			return View()
+				.class("gap-4 p-6")
+				.child(Text("Books are unavailable for this budget."))
+				.child(more());
+		}
+		Some(Err(())) => {
+			return View()
+				.class("gap-4 p-6")
+				.child(Alert("Could not open Books."))
+				.child(more());
+		}
+		Some(Ok(true)) => {}
+	}
+
+	let date = remember_keyed(&scope, crate::services::initial_date);
+	let accounts = remember_keyed(&scope, || None::<Vec<LedgerAccount>>);
+	let report = remember_keyed(&scope, || None::<TrialBalance>);
+	let status = remember_keyed(&scope, String::new);
+	let busy = remember_keyed(&scope, || false);
 	let initial_session = session.clone();
 	let initial_nav = navigation.clone();
 	let initial_entity = route.entity_id.clone();
-	let _started = remember_keyed(&route.entity_id, move || {
+	let _started = remember_keyed(&scope, move || {
 		load(
 			initial_session,
 			initial_nav,
@@ -167,7 +238,6 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	});
 	let nav = navigation.clone();
 	let entity = route.entity_id.clone();
-	let home = navigation.clone();
 	let journals = navigation.clone();
 	let journal_entity = route.entity_id.clone();
 	let mut content = ScrollView()
@@ -205,6 +275,5 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	if let (Some(chart), Some(balance)) = (accounts.get(), report.get()) {
 		content = content.child(Overview(chart, balance));
 	}
-	content
-		.child(SketchButton("Entities").on_press(move || crate::navigation::return_to(&home, Home)))
+	content.child(more())
 }

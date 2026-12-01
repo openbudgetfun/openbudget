@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::WiredDivider;
+use openbudget_money::CURRENCIES;
+use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
@@ -24,32 +26,58 @@ pub enum BalanceState<'a> {
 	},
 }
 
-fn measure(label: &str, minor: i64, currency_code: &str, emphasis: bool) -> Element {
+fn measure(label: &str, minor: i64, currency_code: &str) -> Element {
 	View()
 		.class("min-w-[76px] max-w-full grow")
 		.child(Text(label).class("text-xs leading-4"))
 		.child(
-			Text(format_minor_for_code(minor, currency_code))
+			Text(budget_amount(minor, currency_code))
 				.class(FIGURES)
 				.class("leading-5")
-				.class(if emphasis { "text-base" } else { "text-sm" }),
+				.class("text-sm"),
 		)
 }
 
+/// Include the code when another supported currency uses the same symbol.
+pub(crate) fn budget_amount(minor: i64, code: &str) -> String {
+	let formatted = format_minor_for_code(minor, code);
+	let ambiguous = currency_for_code(code).is_some_and(|currency| {
+		CURRENCIES
+			.iter()
+			.any(|other| other.code != currency.code && other.symbol == currency.symbol)
+	});
+
+	if ambiguous {
+		return format!("{code} {formatted}");
+	}
+
+	formatted
+}
+
 fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
-	let figures = [
-		("Assigned", row.allocated_minor, false),
-		("Activity", row.activity_minor, false),
-		("Available", row.available_minor, true),
+	let available = budget_amount(row.available_minor, currency_code);
+	let details = [
+		("Assigned", row.allocated_minor),
+		("Activity", row.activity_minor),
 	];
 
 	View()
 		.role(Role::ListItem)
 		.class("gap-1.5 border-b border-[#72668138] py-2.5")
-		.child(Text(row.envelope.name.clone()).class("text-base font-semibold"))
-		.child(View().class("flex-row flex-wrap gap-x-3 gap-y-2").children(
-			figures.map(|(label, minor, emphasis)| measure(label, minor, currency_code, emphasis)),
-		))
+		.child(
+			View()
+				.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
+				.child(
+					Text(row.envelope.name.clone())
+						.class("min-w-[104px] grow text-base font-semibold"),
+				)
+				.child(Text(available).class(FIGURES).class("text-lg font-bold")),
+		)
+		.child(
+			View()
+				.class("flex-row flex-wrap gap-x-3 gap-y-1")
+				.children(details.map(|(label, minor)| measure(label, minor, currency_code))),
+		)
 }
 
 fn category_group(name: &str, rows: impl IntoIterator<Item = Element>, seed: i64) -> Element {
@@ -70,7 +98,7 @@ fn category_group(name: &str, rows: impl IntoIterator<Item = Element>, seed: i64
 #[component]
 pub fn BalanceList(state: BalanceState<'_>) -> Element {
 	let list = View().class(HAND).class("gap-3").child(
-		Heading(2, "Envelope balances")
+		Heading(2, "Available by category")
 			.class(DISPLAY)
 			.class("text-xl"),
 	);
@@ -99,7 +127,7 @@ pub fn BalanceList(state: BalanceState<'_>) -> Element {
 	}
 
 	if grouped.is_empty() {
-		return list.child(Text("No envelopes for this month yet."));
+		return list.child(Text("No categories yet."));
 	}
 
 	let mut groups = Vec::new();

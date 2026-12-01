@@ -4,6 +4,7 @@ mod assistant_document;
 pub mod assistant_view;
 pub mod balances;
 pub(crate) mod budget_navigation;
+pub(crate) mod budget_picker;
 
 pub mod move_money;
 

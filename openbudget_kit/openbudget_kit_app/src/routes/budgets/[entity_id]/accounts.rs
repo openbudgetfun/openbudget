@@ -9,6 +9,7 @@ use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
 
+use crate::components::budget_navigation::budget_navigation;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_card;
@@ -17,6 +18,7 @@ use crate::routes::Import;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Transfer;
+use crate::services::register;
 use crate::services::session;
 use crate::services::tasks;
 
@@ -72,11 +74,8 @@ fn load_accounts(
 					items
 						.into_iter()
 						.filter(|a| {
-							a.entity_id == expected.entity_id
+							register::is_writable(a, &expected.entity_id)
 								&& (a.on_budget || a.id == expected.initial_account_id)
-								&& a.balance_source == "transactions"
-								&& a.closed_at.is_none()
-								&& a.id.is_some()
 						})
 						.collect(),
 				);
@@ -679,6 +678,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					let session = session.clone();
 					let nav = submit_nav.clone();
 					let expected_route = nav.current();
+					let generation = session.generation();
 					let entity = entity.clone();
 					let account = account.clone();
 					working.set(true);
@@ -732,13 +732,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								_ => {}
 							}
 						}
-						let result = session
-							.request(move |client, token| {
-								let input = input.clone();
-								async move { client.create_transaction(&token, &input).await }
-							})
-							.await;
-						if nav.current() != expected_route {
+						let result = register::save(&session, generation, input).await;
+						if nav.current() != expected_route
+							|| session.generation() != generation
+							|| working.try_get_untracked().is_none()
+						{
 							return;
 						}
 						working.set(false);
@@ -792,6 +790,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					.class("text-3xl")
 					.class(crate::theme::DISPLAY),
 			)
+			.child(budget_navigation(navigation, &retry_entity))
 			.child(Text(account_status.get()))
 			.child(Text(status.get()))
 			.child(

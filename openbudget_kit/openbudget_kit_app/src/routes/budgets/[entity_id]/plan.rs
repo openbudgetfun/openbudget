@@ -11,15 +11,17 @@ use leptoskit_skribble::WiredBox;
 use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::WiredCard;
 use leptoskit_skribble::WiredHighlight;
-use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::BalanceList;
 use crate::components::balances::BalanceState;
+use crate::components::balances::budget_amount;
 use crate::components::budget_navigation::budget_navigation;
+use crate::components::budget_navigation::destination;
 use crate::components::move_money;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Spending;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
@@ -34,6 +36,7 @@ pub struct Plan {
 
 #[derive(Clone, Copy)]
 struct PlanState {
+	name: RwSignal<String>,
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
@@ -51,6 +54,7 @@ impl PlanState {
 		self.month.set(key.to_string());
 		self.output.set(String::new());
 
+		let generation = session.generation();
 		tasks::spawn(async move {
 			let entity_id = route.entity_id.clone();
 			let result = session
@@ -60,17 +64,30 @@ impl PlanState {
 				})
 				.await;
 
-			if navigation.current() == crate::routes::Route::Plan(route.clone())
-				&& self.month.get_untracked().parse::<i32>() == Ok(key)
+			if navigation.current() != crate::routes::Route::Plan(route.clone())
+				|| self
+					.month
+					.try_get_untracked()
+					.as_deref()
+					.and_then(|value| value.parse::<i32>().ok())
+					!= Some(key)
 			{
-				match result {
-					Ok(plan) if plan.entity_id == route.entity_id && plan.month == key => {
-						self.snapshot.set(Some(plan));
-					}
-					_ => self.output.set("Could not load this month.".into()),
-				}
+				return;
+			}
+			if !session.is_signed_in() {
+				navigation.replace(route);
+				return;
+			}
+			if session.generation() != generation {
+				return;
 			}
 
+			match result {
+				Ok(plan) if plan.entity_id == route.entity_id && plan.month == key => {
+					self.snapshot.set(Some(plan));
+				}
+				_ => self.output.set("Could not load this month.".into()),
+			}
 			self.busy.set(false);
 		});
 	}
@@ -83,16 +100,25 @@ impl PlanState {
 		self.busy.set(true);
 		self.output.set(String::new());
 
+		let generation = session.generation();
 		tasks::spawn(async move {
 			let result = session
 				.request(|client, token| async move { client.list_entity_summaries(&token).await })
 				.await;
 
-			self.busy.set(false);
-
-			if navigation.current() != crate::routes::Route::Plan(route.clone()) {
+			if navigation.current() != crate::routes::Route::Plan(route.clone())
+				|| self.busy.try_get_untracked().is_none()
+			{
 				return;
 			}
+			if !session.is_signed_in() {
+				navigation.replace(route);
+				return;
+			}
+			if session.generation() != generation {
+				return;
+			}
+			self.busy.set(false);
 
 			let Ok(summaries) = result else {
 				self.output.set("Could not load the current month.".into());
@@ -102,11 +128,12 @@ impl PlanState {
 				.into_iter()
 				.find(|summary| summary.entity.id.as_deref() == Some(route.entity_id.as_str()))
 			else {
-				self.output.set("This entity is unavailable.".into());
+				self.output.set("This budget is unavailable.".into());
 				return;
 			};
 
 			if month_date(summary.month).is_some() {
+				self.name.set(summary.entity.name);
 				self.load(session, navigation, route, summary.month);
 			} else {
 				self.output.set("Could not load the current month.".into());
@@ -168,7 +195,7 @@ fn button(
 }
 
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
-	let amount = format_minor_for_code(plan.summary.ready_to_assign_minor, &plan.currency_code);
+	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
 	let size = match amount.chars().count() {
 		0..=12 => "text-[32px]",
 		13..=16 => "text-2xl",
@@ -181,7 +208,7 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		.seed(23)
 		.children(
 			Fragment::new().with(
-				Heading(2, "Ready to Assign")
+				Heading(2, "Ready to assign")
 					.class("text-base")
 					.class(DISPLAY),
 			),
@@ -195,7 +222,8 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		.children(
 			Fragment::new()
 				.with(label)
-				.with(Text(amount).class(FIGURES).class(size)),
+				.with(Text(amount).class(FIGURES).class(size))
+				.with(Text(format!("Budget currency: {}", plan.currency_code)).class("text-sm")),
 		)
 		.build()
 }
@@ -211,26 +239,29 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 		return View()
 			.class("gap-4 p-6")
-			.child(Text("Sign in to see your plan."))
+			.child(Text("Sign in to see your budget."))
 			.child(button("Sign in", 20, false, "", move || {
 				navigation.replace(Login);
 			}));
 	}
 
+	let scope = (session.generation(), &route.entity_id);
 	let state = PlanState {
-		month: remember_keyed(&route.entity_id, String::new),
-		output: remember_keyed(&route.entity_id, String::new),
-		busy: remember_keyed(&route.entity_id, || false),
-		snapshot: remember_keyed(&route.entity_id, || None::<BudgetMonth>),
+		name: remember_keyed(&scope, String::new),
+		month: remember_keyed(&scope, String::new),
+		output: remember_keyed(&scope, String::new),
+		busy: remember_keyed(&scope, || false),
+		snapshot: remember_keyed(&scope, || None::<BudgetMonth>),
 	};
-	let editing = remember_keyed(&route.entity_id, || false);
-	let draft = remember_keyed(&route.entity_id, String::new);
-	let date_error = remember_keyed(&route.entity_id, || false);
+	let editing = remember_keyed(&scope, || false);
+	let draft = remember_keyed(&scope, String::new);
+	let date_error = remember_keyed(&scope, || false);
+	let moving_money = remember_keyed(&scope, || false);
 
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
 	let initial_route = route.clone();
-	let _started = remember_keyed(&route.entity_id, move || {
+	let _started = remember_keyed(&scope, move || {
 		state.load_current(initial_session, initial_navigation, initial_route);
 		true
 	});
@@ -301,20 +332,22 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.aria_expanded(is_editing),
 	);
 
-	let mut header = View()
+	let name = state.name.get();
+	let header = View()
 		.class("gap-2")
+		.children((!name.is_empty()).then(|| Text(name).class("text-base")))
 		.child(
 			Heading(
 				1,
 				current_date
 					.map(|date| date.format("%B %Y").to_string())
-					.unwrap_or_else(|| "Monthly plan".into()),
+					.unwrap_or_else(|| "Budget".into()),
 			)
 			.class(DISPLAY)
 			.class("text-3xl"),
-		)
-		.child(month_controls);
+		);
 
+	let mut month_tools = month_controls;
 	if is_editing {
 		let submit_month = load_month.clone();
 		let invalid = date_error.get();
@@ -335,7 +368,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				date_error.set(false);
 			});
 
-		header = header.child(
+		month_tools = month_tools.child(
 			View()
 				.class("flex-row flex-wrap items-center gap-2")
 				.child(
@@ -361,7 +394,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		);
 
 		if invalid {
-			header = header
+			month_tools = month_tools
 				.child(Text("Enter a year and month, for example 2026-11.").role(Role::Alert));
 		}
 	}
@@ -375,28 +408,71 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let balances = state.snapshot.with(|snapshot| {
 		snapshot.as_ref().map(|month| {
 			(
-				ready_to_assign(month),
+				View()
+					.class("gap-2")
+					.children((month.summary.uncategorized_minor < 0).then(|| {
+						Text(format!(
+							"Spending without a category: {}",
+							budget_amount(month.summary.uncategorized_minor, &month.currency_code,)
+						))
+						.class(FIGURES)
+					}))
+					.child(ready_to_assign(month)),
 				BalanceList(BalanceState::Ready {
 					month,
 					currency_code: &month.currency_code,
 				}),
+				month
+					.envelopes
+					.iter()
+					.any(|category| !category.envelope.is_hidden),
 			)
 		})
 	});
 
-	if let Some((total, balances)) = balances {
+	if let Some((total, balances, has_categories)) = balances {
 		content = content
-			.child(total)
-			.child(links)
+			.child(destination(
+				navigation,
+				"Add spending",
+				Spending {
+					entity_id: route.entity_id.clone(),
+				},
+				true,
+			))
 			.child(balances)
-			.child(move_money::panel(
-				session.clone(),
-				navigation.clone(),
-				route.entity_id.clone(),
-				state.month,
-				state.busy,
-				state.snapshot,
-			));
+			.child(total)
+			.child(month_tools)
+			.child(links);
+
+		if has_categories {
+			let open = moving_money.get();
+			content = content
+				.child(
+					button(
+						if open {
+							"Close move money"
+						} else {
+							"Move money"
+						},
+						35,
+						false,
+						"min-h-11",
+						move || moving_money.set(!open),
+					)
+					.aria_expanded(open),
+				)
+				.children(open.then(|| {
+					move_money::panel(
+						session.clone(),
+						navigation.clone(),
+						route.entity_id.clone(),
+						state.month,
+						state.busy,
+						state.snapshot,
+					)
+				}));
+		}
 	} else {
 		let status = state.output.get();
 
@@ -447,8 +523,7 @@ mod tests {
 	use reactive_graph::owner::Owner;
 
 	use super::*;
-	use crate::routes::Books;
-	use crate::routes::Reflect;
+	use crate::routes::More;
 
 	async fn wait_for(tester: &mut WidgetTester, text: &str) {
 		for _ in 0..500 {
@@ -482,7 +557,7 @@ mod tests {
 
 		let mut pending = vec![(*content, 0.0)];
 		let mut submit_bottom = None;
-		let mut entities_bottom = None;
+		let mut more_bottom = None;
 		while let Some((id, parent_y)) = pending.pop() {
 			assert_ne!(surface.kind(id), NativeKind::ScrollView);
 			let frame = surface.frame(id).unwrap();
@@ -490,10 +565,10 @@ mod tests {
 			let props = surface.props(id);
 			let bottom = if props.test_id() == Some("submit-move") {
 				Some(&mut submit_bottom)
-			} else if props.accessible_name() == Some("Entities")
+			} else if props.accessible_name() == Some("More")
 				&& props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
 			{
-				Some(&mut entities_bottom)
+				Some(&mut more_bottom)
 			} else {
 				None
 			};
@@ -505,8 +580,8 @@ mod tests {
 		}
 
 		let submit_bottom = submit_bottom.expect("Move button");
-		let entities_bottom = entities_bottom.expect("Entities button");
-		assert!(entities_bottom < submit_bottom && submit_bottom > height);
+		let more_bottom = more_bottom.expect("More button");
+		assert!(more_bottom < submit_bottom && submit_bottom > height);
 		assert!(submit_bottom <= content_frame.y + content_frame.height + 0.5);
 	}
 
@@ -632,19 +707,16 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
 					.unwrap();
-				for label in [
-					"Entities",
-					"Reflect",
-					"Accounts",
-					"Recurring",
-					"Books",
-					"Taxes",
-					"Money Guide",
-				] {
+				for label in ["Add spending", "More"] {
 					tester
 						.find(&Finder::aria_role(Role::Button, label))
 						.unwrap();
 				}
+				assert!(
+					tester
+						.find_all(&Finder::aria_role(Role::Button, "Books"))
+						.is_empty()
+				);
 				assert_eq!(tester.query_all_by_text("Daily spending").len(), 1);
 				assert_eq!(tester.query_all_by_text("£0.14").len(), 1);
 				assert_eq!(tester.query_all_by_text("-£0.25").len(), 1);
@@ -706,10 +778,15 @@ mod tests {
 					.unwrap();
 				wait_for(&mut tester, "£75.21").await;
 
-				for height in [844.0, 400.0] {
+				tester.resize(390.0, 10000.0).unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Move money"))
+					.unwrap();
+				for height in [844.0, 410.0] {
 					tester.resize(390.0, height).unwrap();
 					assert_move_scroll_geometry(&tester, height);
 				}
+
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
 				let amount = Finder::aria_role(Role::TextBox, "Move amount");
@@ -726,39 +803,16 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Button, "Move"))
 					.unwrap();
-				tester.resize(390.0, 844.0).unwrap();
 
 				tester
-					.tap(&Finder::aria_role(Role::Button, "Reflect"))
+					.tap(&Finder::aria_role(Role::Button, "More"))
 					.unwrap();
 				assert_eq!(
 					navigation.current(),
-					crate::routes::Route::Reflect(Reflect {
+					crate::routes::Route::More(More {
 						entity_id: "id".into()
 					})
 				);
-				assert!(navigation.back());
-
-				tester
-					.tap(&Finder::aria_role(Role::Button, "Books"))
-					.unwrap();
-				assert_eq!(
-					navigation.current(),
-					crate::routes::Route::Books(Books {
-						entity_id: "id".into()
-					})
-				);
-				assert!(navigation.back());
-				assert_eq!(
-					navigation.current(),
-					crate::routes::Route::Plan(Plan {
-						entity_id: "id".into()
-					})
-				);
-				tester
-					.tap(&Finder::aria_role(Role::Button, "Entities"))
-					.unwrap();
-				assert_eq!(navigation.current(), crate::routes::Route::Home);
 			})
 			.await;
 		let requests = server.join().unwrap();

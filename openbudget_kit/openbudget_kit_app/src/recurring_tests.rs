@@ -262,8 +262,8 @@ async fn live_route_formats_account_amounts_and_confirms_each_occurrence_action_
 			);
 
 			tester.resize(320.0, 800.0).unwrap();
-			tester.find(&button("Reflect")).unwrap();
-			tester.find(&button("Accounts")).unwrap();
+			tester.find(&button("Budget")).unwrap();
+			tester.find(&button("More")).unwrap();
 			tester.resize(1100.0, 1350.0).unwrap();
 			tester.tap(&button("Post due")).unwrap();
 			fixture.quiet().await;

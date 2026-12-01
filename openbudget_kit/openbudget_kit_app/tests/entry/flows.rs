@@ -5,7 +5,8 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::time::Duration;
 
-use leptoskit::native::NativeKind;
+use chrono::Datelike;
+use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::remember::ScreenState;
 use leptoskit_router::Routable;
@@ -18,8 +19,9 @@ use reactive_graph::owner::Owner;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::routes::Books;
+use crate::routes::Budgets;
 use crate::routes::Navigation;
+use crate::routes::Plan;
 use crate::routes::Route;
 use crate::services::session;
 
@@ -34,6 +36,13 @@ fn entity(id: &str, name: &str) -> Value {
 		"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
 		"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
 	})
+}
+
+fn company(id: &str, name: &str) -> Value {
+	let mut company = entity(id, name);
+	company["kind"] = json!("company");
+	company["accountingMode"] = json!("ledger");
+	company
 }
 
 /// A loopback fixture that checks what the route actually submits.
@@ -157,14 +166,132 @@ async fn login_reports_failure_and_accepts_retry() {
 			)
 			.await;
 			tester.tap(&button("Sign in")).unwrap();
-			wait_for(&mut tester, &Finder::text("No entities yet.")).await;
+			wait_for(
+				&mut tester,
+				&Finder::text("You don’t have a personal budget yet."),
+			)
+			.await;
 		})
 		.await;
 	server.join().unwrap();
 }
 
+fn ok(
+	path: &'static str,
+	request: Value,
+	response: Value,
+) -> (&'static str, Value, &'static str, Value) {
+	(path, request, "200 OK", response)
+}
+
+fn today() -> NaiveDate {
+	crate::services::entity_today("Europe/London").unwrap()
+}
+
+fn month_key() -> i32 {
+	let today = today();
+	today.year() * 100 + today.month() as i32
+}
+
+fn wire_date() -> String {
+	format!("{}T00:00:00.000Z", today())
+}
+
+fn summary(budget: &Value) -> Value {
+	json!([{ "entity": budget, "month": month_key() }])
+}
+
+fn month(id: &str, available: Option<i64>, uncategorized: i64) -> Value {
+	let rows: Vec<_> = available
+		.into_iter()
+		.map(|balance| {
+			json!({
+				"envelope": {
+					"id": "groceries", "name": "Groceries", "entityId": id, "categoryId": "daily",
+					"sortOrder": 0, "isHidden": false, "createdAt": "now", "updatedAt": "now"
+				},
+				"carryoverMinor": 0, "allocatedMinor": 6000, "activityMinor": balance - 6000,
+				"availableMinor": balance, "goalUnderfundedMinor": 0
+			})
+		})
+		.collect();
+	json!({
+		"entityId": id, "month": month_key(), "currencyCode": "GBP",
+		"summary": {
+			"month": month_key(), "incomeMinor": 0, "uncategorizedMinor": uncategorized,
+			"fxDifferenceMinor": 0, "allocatedMinor": 0, "activityMinor": 0, "overspentLastMonthMinor": 0,
+			"assignedInFutureMinor": 0, "readyToAssignMinor": 0, "availableMinor": 0
+		},
+		"categories": [{
+			"id": "daily", "entityId": id, "name": "Everyday", "sortOrder": 0, "isHidden": false,
+			"createdAt": "now", "updatedAt": "now"
+		}],
+		"envelopes": rows
+	})
+}
+
+fn month_request(id: &str, response: Value) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"budget/getMonth",
+		json!({"entityId": id, "month": month_key()}),
+		response,
+	)
+}
+
+fn account(id: &str, entity_id: &str, name: &str, code: &str) -> Value {
+	json!({
+		"id": id, "entityId": entity_id, "name": name, "kind": "checking",
+		"currencyCode": code, "balanceSource": "transactions", "balanceMinor": 10000, "onBudget": true
+	})
+}
+
+fn posted(account_id: &str, name: &str, code: &str, amount: i64, description: &str) -> Value {
+	json!({
+		"transaction": {
+			"id":"purchase", "accountId":account_id, "date":wire_date(),
+			"amountMinor":amount, "description":description
+		},
+		"accountCurrencyCode":code, "accountName":name
+	})
+}
+
+fn transaction_request(account: &str, amount: i64, description: &str, lines: Value) -> Value {
+	json!({"input": {
+		"__className__": "TransactionInput", "accountId": account, "date": wire_date(),
+		"amountMinor": amount, "description": description, "status": "uncleared", "lines": lines
+	}})
+}
+
+fn duplicates(account: &str, amount: i64) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"transaction/findDuplicates",
+		json!({
+			"accountId": account, "date": wire_date(), "amountMinor": amount
+		}),
+		json!([]),
+	)
+}
+
+fn login_request() -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"emailIdp/login",
+		json!({"email":"kit@example.test", "password":"fixture-password"}),
+		credentials(),
+	)
+}
+
+fn log_in(tester: &mut WidgetTester) {
+	tester
+		.enter_text(&Finder::label("Email"), "kit@example.test")
+		.unwrap();
+	tester
+		.enter_text(&Finder::label("Password"), "fixture-password")
+		.unwrap();
+	tester.tap(&button("Sign in")).unwrap();
+}
+
 #[tokio::test(flavor = "current_thread")]
-async fn protected_book_links_resume_only_for_the_authorized_entity() {
+async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 	const DETAIL: &str = "/budgets/studio/books/journals/draft-1";
 	const BANK: &str = "/budgets/studio/books/journals/new/bank";
 	const MANUAL: &str = "/budgets/studio/books/journals/new/manual";
@@ -172,7 +299,7 @@ async fn protected_book_links_resume_only_for_the_authorized_entity() {
 	for (path, entity_response, expected_request, destination, message) in [
 		(
 			DETAIL,
-			entity("studio", "Studio"),
+			company("studio", "Studio"),
 			(
 				"ledger/listJournals",
 				json!({"entityId":"studio","limit":100,"cursor":null}),
@@ -182,7 +309,7 @@ async fn protected_book_links_resume_only_for_the_authorized_entity() {
 		),
 		(
 			BANK,
-			entity("studio", "Studio"),
+			company("studio", "Studio"),
 			("account/list", json!({"entityId":"studio"})),
 			BANK,
 			"Add a checking, savings or credit card account before importing bank transactions.",
@@ -192,23 +319,18 @@ async fn protected_book_links_resume_only_for_the_authorized_entity() {
 			entity("household", "Household"),
 			("entity/list", json!({"includeArchived":null})),
 			"/",
-			"No entities yet.",
+			"You don’t have a personal budget yet.",
 		),
 		(
 			MANUAL,
 			entity("household", "Household"),
 			("entity/list", json!({"includeArchived":null})),
 			"/",
-			"No entities yet.",
+			"You don’t have a personal budget yet.",
 		),
 	] {
 		let (session, server) = fixture(vec![
-			(
-				"emailIdp/login",
-				json!({"email":"kit@example.test", "password":"fixture-password"}),
-				"200 OK",
-				credentials(),
-			),
+			login_request(),
 			(
 				"entity/get",
 				json!({"entityId":"studio"}),
@@ -224,13 +346,7 @@ async fn protected_book_links_resume_only_for_the_authorized_entity() {
 				let mut tester = mount(navigation.clone(), session);
 				tester.get_by_role(Role::Heading, "Sign in").unwrap();
 				assert_eq!(navigation.current().href().as_str(), path);
-				tester
-					.enter_text(&Finder::label("Email"), "kit@example.test")
-					.unwrap();
-				tester
-					.enter_text(&Finder::label("Password"), "fixture-password")
-					.unwrap();
-				tester.tap(&button("Sign in")).unwrap();
+				log_in(&mut tester);
 				wait_for(&mut tester, &Finder::text(message)).await;
 				assert_eq!(navigation.current().href().as_str(), destination);
 				assert!(!navigation.back());
@@ -250,121 +366,357 @@ async fn protected_book_links_resume_only_for_the_authorized_entity() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn register_create_and_choose_the_right_entity() {
-	let home = entity("home", "Household budget");
-	let studio = entity("studio", "A studio with a long business name");
+async fn first_budget_can_record_spending_without_bookkeeping() {
+	let home = entity("home", "My personal budget");
+	let bank = account("bank", "home", "Everyday card", "GBP");
 	let (session, server) = fixture(vec![
-		(
-			"emailIdp/startRegistration",
-			json!({"email":"kit@example.test"}),
-			"200 OK",
-			json!("request"),
-		),
-		(
-			"emailIdp/verifyRegistrationCode",
-			json!({"accountRequestId":"request", "verificationCode":"004321"}),
-			"200 OK",
-			json!("registration"),
-		),
-		(
-			"emailIdp/finishRegistration",
-			json!({"registrationToken":"registration", "password":"fixture-password"}),
-			"200 OK",
-			credentials(),
-		),
-		(
-			"entity/list",
-			json!({"includeArchived":null}),
-			"200 OK",
-			json!([home]),
-		),
-		(
+		login_request(),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		ok(
 			"entity/create",
-			json!({"name":"A studio with a long business name", "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London", "fiscalYearEndMonth":null, "fiscalYearEndDay":null, "linkedPersonalEntityId":null}),
-			"200 OK",
-			studio.clone(),
+			json!({"name":"My personal budget", "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London", "fiscalYearEndMonth":null, "fiscalYearEndDay":null, "linkedPersonalEntityId":null}),
+			home.clone(),
 		),
-		(
+		ok("entity/listSummaries", json!({}), summary(&home)),
+		month_request("home", month("home", None, 0)),
+		ok("entity/get", json!({"entityId":"home"}), home.clone()),
+		month_request("home", month("home", None, 0)),
+		ok("account/list", json!({"entityId":"home"}), json!([])),
+		ok(
+			"account/create",
+			json!({
+				"entityId":"home", "name":"Everyday card", "kind":"checking", "currencyCode":"GBP",
+				"balanceSource":"transactions", "onBudget":true, "openingBalanceMinor":null,
+				"openingDate":null, "institutionId":null, "note":null
+			}),
+			bank,
+		),
+		duplicates("bank", -120),
+		ok(
+			"transaction/create",
+			transaction_request("bank", -120, "Spending", json!([])),
+			posted("bank", "Everyday card", "GBP", -120, "Spending"),
+		),
+		ok("entity/listSummaries", json!({}), summary(&home)),
+		month_request("home", month("home", None, -120)),
+	]);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(Navigation::new(Route::Login), session);
+			log_in(&mut tester);
+			wait_for(&mut tester, &button("Create a personal budget")).await;
+			tester.tap(&button("Create a personal budget")).unwrap();
+			assert!(tester.find_all(&Finder::label("Country code")).is_empty());
+			assert!(tester.find_all(&Finder::label("Time zone")).is_empty());
+			tester.tap(&button("Create budget")).unwrap();
+			tester.get_by_text("Enter a name for your budget.").unwrap();
+			tester
+				.enter_text(&Finder::label("Budget name"), "My personal budget")
+				.unwrap();
+			tester.tap(&button("Create budget")).unwrap();
+			assert_pending(&mut tester, "Creating…");
+			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
+			tester.tap(&button("Add spending")).unwrap();
+			wait_for(&mut tester, &Finder::label("Account name")).await;
+			tester
+				.enter_text(&Finder::label("Account name"), "Everyday card")
+				.unwrap();
+			tester.tap(&button("Add account")).unwrap();
+			wait_for(&mut tester, &Finder::label("Amount (GBP)")).await;
+			tester
+				.enter_text(&Finder::label("Amount (GBP)"), "1.20")
+				.unwrap();
+			tester.tap(&button("Save spending")).unwrap();
+			wait_for(
+				&mut tester,
+				&Finder::text("Spending without a category: -£1.20"),
+			)
+			.await;
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
+	let home = entity("home", "Household budget");
+	let other = entity("other", "Personal budget");
+	let company = company("company", "Studio Ltd");
+	let mixed = json!([home, other, company]);
+	let list = json!({"includeArchived":null});
+	let accounts = json!([
+		account("bank", "home", "Everyday card", "GBP"),
+		account("travel", "home", "Travel card", "JPY"),
+		account("other", "another-budget", "Unrelated", "JPY")
+	]);
+	let before = month("home", Some(5000), 0);
+	let after = month("home", Some(4380), 0);
+	let trial_day = format!("{}T00:00:00.000Z", crate::services::initial_date());
+	let (session, server) = fixture(vec![
+		login_request(),
+		ok("entity/list", list.clone(), mixed.clone()),
+		ok("entity/listSummaries", json!({}), summary(&home)),
+		month_request("home", before.clone()),
+		ok("entity/get", json!({"entityId":"home"}), home.clone()),
+		month_request("home", before),
+		ok("account/list", json!({"entityId":"home"}), accounts),
+		duplicates("travel", -1200),
+		ok(
+			"transaction/create",
+			transaction_request(
+				"travel",
+				-1200,
+				"Market",
+				json!([{
+					"__className__":"TransactionLineInput", "amountMinor":-1200, "envelopeId":"groceries"
+				}]),
+			),
+			posted("travel", "Travel card", "JPY", -1200, "Market"),
+		),
+		ok("entity/listSummaries", json!({}), summary(&home)),
+		month_request("home", after),
+		ok("entity/get", json!({"entityId":"home"}), home),
+		ok("entity/list", list.clone(), mixed),
+		ok("entity/listSummaries", json!({}), summary(&company)),
+		month_request("company", month("company", None, 0)),
+		ok("entity/get", json!({"entityId":"company"}), company.clone()),
+		ok("entity/get", json!({"entityId":"company"}), company.clone()),
+		ok(
+			"ledger/listAccounts",
+			json!({"entityId":"company", "includeArchived":false}),
+			json!([]),
+		),
+		ok(
+			"ledger/trialBalance",
+			json!({"entityId":"company", "asOf":trial_day}),
+			json!({
+				"entityId":"company", "currencyCode":"GBP", "asOf":trial_day,
+				"rows":[], "totalDebitMinor":0, "totalCreditMinor":0
+			}),
+		),
+		ok("entity/get", json!({"entityId":"company"}), company),
+		ok(
+			"serverpod_auth_core.status/signOutDevice",
+			json!({}),
+			json!(null),
+		),
+		login_request(),
+		ok("entity/list", list, json!([])),
+	]);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = Navigation::new(Route::parse("/").unwrap());
+			let mut tester = mount(navigation.clone(), session);
+			tester.get_by_role(Role::Heading, "OpenBudget").unwrap();
+			tester.tap(&button("Log In")).unwrap();
+			log_in(&mut tester);
+			wait_for(&mut tester, &button("Household budget")).await;
+			tester.get(&button("Personal budget")).unwrap();
+			assert!(tester.find_all(&button("Studio Ltd")).is_empty());
+			assert_eq!(navigation.current(), Route::Home);
+			tester.tap(&button("Household budget")).unwrap();
+			wait_for(&mut tester, &Finder::text("£50.00")).await;
+			tester
+				.get_by_role(Role::Heading, &today().format("%B %Y").to_string())
+				.unwrap();
+			tester
+				.get_by_role(Role::Heading, "Available by category")
+				.unwrap();
+			assert!(tester.find_all(&button("Books")).is_empty());
+			tester.tap(&button("Add spending")).unwrap();
+			wait_for(&mut tester, &button("Travel card · JPY")).await;
+			assert!(tester.find_all(&button("Unrelated · JPY")).is_empty());
+			tester.tap(&button("Travel card · JPY")).unwrap();
+			tester
+				.get(&button(&format!("Date · {}", today().format("%-d %b %Y"))))
+				.unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::label("Date (YYYY-MM-DD)"))
+					.is_empty()
+			);
+			for (width, height) in [(320.0, 620.0), (390.0, 844.0), (320.0, 350.0)] {
+				tester.resize(width, height).unwrap();
+				let amount = tester.get_by_label("Amount (JPY)").unwrap().frame;
+				assert!(
+					amount.x >= 0.0 && amount.x + amount.width <= width && amount.height >= 44.0
+				);
+				let surface = tester.surface();
+				let [viewport] = surface.children(surface.root().unwrap()) else {
+					panic!("expected a single scrolling viewport");
+				};
+				assert_eq!(surface.frame(*viewport).unwrap().height, height);
+			}
+			tester.resize(390.0, 844.0).unwrap();
+			tester
+				.enter_text(&Finder::label("Amount (JPY)"), "1200.5")
+				.unwrap();
+			tester.tap(&button("Save spending")).unwrap();
+			tester.get_by_text("Enter a valid amount in JPY.").unwrap();
+			tester
+				.enter_text(&Finder::label("Amount (JPY)"), "1200")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Description (optional)"), "Market")
+				.unwrap();
+			tester.tap(&button("Choose a category")).unwrap();
+			tester.tap(&button("Groceries")).unwrap();
+			tester.tap(&button("Save spending")).unwrap();
+			wait_for(&mut tester, &Finder::text("£43.80")).await;
+			assert_eq!(
+				navigation.current(),
+				Plan {
+					entity_id: "home".into()
+				}
+				.into()
+			);
+			tester.tap(&button("More")).unwrap();
+			tester.get(&button("Taxes")).unwrap();
+			assert!(tester.find_all(&button("Books")).is_empty());
+			tester.tap(&button("Switch budget")).unwrap();
+			assert_eq!(navigation.current(), Budgets.into());
+			wait_for(&mut tester, &button("Business budgets")).await;
+			tester.tap(&button("Business budgets")).unwrap();
+			tester.tap(&button("Studio Ltd")).unwrap();
+			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
+			tester.tap(&button("More")).unwrap();
+			wait_for(&mut tester, &button("Books")).await;
+			tester.tap(&button("Books")).unwrap();
+			wait_for(
+				&mut tester,
+				&Finder::text("No posted balances for this period."),
+			)
+			.await;
+			tester.get(&button("Book entries")).unwrap();
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets/company/books"
+			);
+			tester.tap(&button("Back to more")).unwrap();
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets/company/more"
+			);
+			assert_eq!(
+				navigation.previous().unwrap().href().as_str(),
+				"/budgets/company/plan"
+			);
+			wait_for(&mut tester, &button("Books")).await;
+			tester.tap(&button("Sign out")).unwrap();
+			wait_for(&mut tester, &button("Sign in")).await;
+			log_in(&mut tester);
+			wait_for(
+				&mut tester,
+				&Finder::text("You don’t have a personal budget yet."),
+			)
+			.await;
+			assert!(tester.find_all(&button("Personal budget")).is_empty());
+			assert!(tester.find_all(&button("Business budgets")).is_empty());
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sole_personal_budget_opens_even_with_a_business_budget() {
+	let home = entity("home", "Household budget");
+	let company = company("company", "Studio Ltd");
+	let (session, server) = fixture(vec![
+		login_request(),
+		ok(
 			"entity/list",
 			json!({"includeArchived":null}),
-			"200 OK",
-			json!([home, studio]),
+			json!([home, company]),
 		),
+		ok("entity/listSummaries", json!({}), summary(&home)),
+		month_request("home", month("home", Some(5000), 0)),
 	]);
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let navigation = Navigation::new(Route::Register);
+			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
-			tester.resize(390.0, 400.0).unwrap();
-			for (label, kind, value) in [
-				("Email", NativeKind::TextInput, "kit@example.test"),
-				("Verification code", NativeKind::TextInput, "004321"),
-				("Password", NativeKind::PasswordInput, "fixture-password"),
+			tester.tap(&button("Log In")).unwrap();
+			log_in(&mut tester);
+			wait_for(&mut tester, &button("Add spending")).await;
+			tester.get_by_text("Household budget").unwrap();
+			tester.get_by_text("£50.00").unwrap();
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/plan");
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expired_spending_session_signs_in_again_on_the_same_route() {
+	let path = "/budgets/home/spending";
+	let (session, server) = fixture(vec![(
+		"entity/get",
+		json!({"entityId":"home"}),
+		"401 Unauthorized",
+		Value::Null,
+	)]);
+	session.sign_in(serde_json::from_value(credentials()).unwrap());
+	let navigation = Navigation::new(Route::parse(path).unwrap());
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(navigation.clone(), session);
+			wait_for(&mut tester, &Finder::aria_role(Role::Heading, "Sign in")).await;
+			assert_eq!(navigation.current().href().as_str(), path);
+			assert!(!navigation.back());
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn registration_opens_the_personal_budget_entry() {
+	let (session, server) = fixture(vec![
+		ok(
+			"emailIdp/startRegistration",
+			json!({"email":"kit@example.test"}),
+			json!("request"),
+		),
+		ok(
+			"emailIdp/verifyRegistrationCode",
+			json!({
+				"accountRequestId":"request", "verificationCode":"004321"
+			}),
+			json!("registration"),
+		),
+		ok(
+			"emailIdp/finishRegistration",
+			json!({
+				"registrationToken":"registration", "password":"fixture-password"
+			}),
+			credentials(),
+		),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+	]);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(Navigation::new(Route::Register), session);
+			for (label, value) in [
+				("Email", "kit@example.test"),
+				("Verification code", "004321"),
+				("Password", "fixture-password"),
 			] {
 				let field = Finder::label(label);
 				wait_for(&mut tester, &field).await;
-				tester.get_by_text(label).unwrap();
-				let editor = tester.get(&field).unwrap();
-				assert_eq!(editor.kind, kind);
-				assert_eq!(editor.frame.height, 44.0);
+				assert_eq!(tester.get(&field).unwrap().frame.height, 44.0);
 				tester.enter_text(&field, value).unwrap();
 				tester.tap(&button("Continue")).unwrap();
 				assert_pending(&mut tester, "Please wait…");
 			}
-
-			tester.resize(390.0, 844.0).unwrap();
-			wait_for(&mut tester, &button("Books for Household budget")).await;
-			tester.tap(&button("Create entity")).unwrap();
-			for label in ["Name", "Country code", "Currency code", "Time zone"] {
-				tester.get_by_text(label).unwrap();
-				let editor = tester.get_by_label(label).unwrap();
-				assert_eq!(editor.kind, NativeKind::TextInput);
-				assert_eq!(editor.frame.height, 44.0);
-			}
-
-			let create = tester.get(&button("Create")).unwrap().frame;
-			tester.resize(390.0, 400.0).unwrap();
-			{
-				let surface = tester.surface();
-				let [viewport] = surface.children(surface.root().unwrap()) else {
-					panic!("expected one create entity viewport");
-				};
-				assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-				let frame = surface.frame(*viewport).unwrap();
-				assert_eq!((frame.width, frame.height), (390.0, 400.0));
-				let [form] = surface.children(*viewport) else {
-					panic!("expected one create entity form");
-				};
-				let content_bottom = surface.frame(*form).unwrap().height;
-				let create_bottom = create.y + create.height;
-				assert!(400.0 < create_bottom && create_bottom <= content_bottom);
-			}
-			tester.resize(390.0, 844.0).unwrap();
-			tester.tap(&button("Create")).unwrap();
-			tester.get_by_text("Enter a name.").unwrap();
-			tester
-				.enter_text(&Finder::label("Name"), "A studio with a long business name")
-				.unwrap();
-			tester.tap(&button("Create")).unwrap();
-			assert_pending(&mut tester, "Creating…");
-
-			let books = button("Books for A studio with a long business name");
-			wait_for(&mut tester, &books).await;
-			let home_books = tester.get(&button("Books for Household budget")).unwrap();
-			let studio_name = tester
-				.get_by_role(Role::Heading, "A studio with a long business name")
-				.unwrap();
-			let studio_books = tester.get(&books).unwrap();
-			assert!(home_books.frame.y + home_books.frame.height <= studio_name.frame.y);
-			assert!(studio_name.frame.y + studio_name.frame.height <= studio_books.frame.y);
-			tester.tap(&books).unwrap();
-			assert_eq!(
-				navigation.current(),
-				Route::Books(Books {
-					entity_id: "studio".into()
-				})
-			);
+			wait_for(&mut tester, &button("Create a personal budget")).await;
 		})
 		.await;
+
 	server.join().unwrap();
 }

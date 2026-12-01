@@ -7,15 +7,14 @@ use leptoskit_testing::WidgetTester;
 #[test]
 fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Error>> {
 	let mut tester = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
-	tester.get_by_role(Role::Heading, "Give your money a job.")?;
+	tester.get_by_role(Role::Heading, "OpenBudget")?;
 	tester.get_by_test_id("brand-mark")?;
-	tester.get_by_text("OPENBUDGET")?;
 	for label in ["Log In", "Create Account"] {
 		let action = tester.get_by_role(Role::Button, label)?;
 		assert!(action.frame.height >= 44.0, "{:?}", action.frame);
 		assert!(action.frame.x >= 0.0 && action.frame.x + action.frame.width <= 390.0);
 	}
-	assert!(tester.query_by_text("Your entities")?.is_none());
+	assert!(tester.query_by_text("Your budgets")?.is_none());
 
 	tester.tap(&Finder::aria_role(Role::Button, "Log In"))?;
 	tester.get_by_role(Role::Heading, "Sign in")?;
@@ -47,7 +46,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	tester.get_by_role(Role::Heading, "Create an account")?;
 
 	let mut other = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
-	other.get_by_role(Role::Heading, "Give your money a job.")?;
+	other.get_by_role(Role::Heading, "OpenBudget")?;
 	other.tap(&Finder::aria_role(Role::Button, "Create Account"))?;
 	other.get_by_role(Role::Heading, "Create an account")?;
 	other.get_by_text("Email")?;

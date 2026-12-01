@@ -1,12 +1,46 @@
 //! Serverpod configuration and per-application session.
 
+use chrono::NaiveDate;
+use jiff::Timestamp;
+
 pub(crate) mod books;
 pub(crate) mod import_csv;
+pub(crate) mod register;
+
 pub mod session;
 pub mod tasks;
 
-// The native guest has no wall-clock API. Ask for a date there instead of
-// invoking the browser clock from a native Wasm host.
+/// Gets the current civil date in the entity's time zone.
+pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	let now = {
+		// Zero means the native host has never supplied time.
+		let now = leptoskit::query::now_ms();
+		if now == 0 {
+			return None;
+		}
+		i64::try_from(now).ok()?
+	};
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	let now = chrono::Utc::now().timestamp_millis();
+	entity_date_at(now, zone)
+}
+
+/// Interprets a host timestamp in the entity's time zone.
+pub(crate) fn entity_date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
+	let day = Timestamp::from_millisecond(unix_ms)
+		.ok()?
+		.in_tz(zone)
+		.ok()?
+		.date();
+	NaiveDate::from_ymd_opt(
+		day.year().into(),
+		day.month().try_into().ok()?,
+		day.day().try_into().ok()?,
+	)
+}
+
+// Older date fields open empty on the native guest.
 pub(crate) fn initial_date() -> String {
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	{
