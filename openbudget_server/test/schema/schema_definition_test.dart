@@ -22,15 +22,16 @@ void main() {
   String tableSql(String name) => tables.singleWhere((m) => m[1] == name)[2]!;
 
   test(
-    'the schema reset, multichain, journal order, citations and preview '
-    'window migrations, in order',
+    'the schema reset, multichain, journal order, citations, preview window '
+    'and receipt attachment migrations, in order',
     () {
-      expect(migrations, hasLength(5));
+      expect(migrations, hasLength(6));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
       expect(migrations[3].path, endsWith('money-guide-citations'));
       expect(migrations[4].path, endsWith('wallet-preview-rate-window'));
+      expect(migrations[5].path, endsWith('receipt-attachment'));
     },
   );
 
