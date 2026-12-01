@@ -40,6 +40,8 @@ in
       gitleaks
       ktlint
       nixfmt
+      poppler-utils
+      (tesseract.override { enableLanguages = [ "eng" ]; })
       # Rasterise and compress the platform icons for
       # openbudget_scripts:render_brand.
       oxipng
