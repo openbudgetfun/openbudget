@@ -3,6 +3,7 @@
 pub mod components;
 mod journal_editor;
 mod navigation;
+mod receipt_entry;
 pub mod routes;
 pub mod services;
 pub mod theme;

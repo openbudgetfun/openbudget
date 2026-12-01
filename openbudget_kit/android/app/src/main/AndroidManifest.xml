@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="OpenBudget" android:theme="@style/LeptosKitTheme" android:enableOnBackInvokedCallback="true">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.receipt-camera" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/receipt_camera_paths"/>
+        </provider>
         <activity android:name="com.openbudget.app.MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" android:supportsPictureInPicture="true" android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

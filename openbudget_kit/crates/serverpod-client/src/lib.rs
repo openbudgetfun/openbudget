@@ -4,6 +4,8 @@
 //! refresh, and remove them after logout. No credential is stored globally.
 
 pub mod ledger;
+pub mod receipt;
+
 mod recurring;
 mod register;
 use std::fmt;

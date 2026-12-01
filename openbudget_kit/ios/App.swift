@@ -1,3 +1,4 @@
+import AVFoundation
 import LeptosKitBridge
 import UIKit
 #if canImport(LeptosKitAppShortcuts)
@@ -146,7 +147,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         return try LeptosKitApplicationController(
             embedded: Data(contentsOf: embedded), configuration: Data(contentsOf: configuration),
-            register: GeneratedPlugins.register
+            register: { bridge, dispatcher, context in
+                try GeneratedPlugins.register(bridge, dispatcher, context)
+                try dispatcher.register(ReceiptCameraPlugin(context: context), on: bridge)
+            }
         )
     }
 
@@ -155,3 +159,93 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = nil
     }
 }
+
+/// Receives the image from the system camera picker. It accepts no file path.
+@MainActor
+private final class ReceiptCameraPlugin: NSObject, NativePlugin {
+    let name = "receipt-camera"
+    let methods: [UInt32] = [0]
+    private let context: NativePluginContext
+    private var closed = false
+    private var busy = false
+    private var chooser: UIImagePickerController?
+    private var selection: CheckedContinuation<Data, Error>?
+
+    init(context: NativePluginContext) {
+        self.context = context
+    }
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard method == 0, payload.count == 0 else { throw PluginError.invalidArgument }
+        guard !closed else { throw PluginError.cancelled }
+        guard !busy else { throw PluginError.busy }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { throw PluginError.unavailable }
+        busy = true
+        defer { busy = false }
+
+        let authorized = switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: true
+        case .notDetermined: await AVCaptureDevice.requestAccess(for: .video)
+        default: false
+        }
+        guard authorized else { throw PluginError.permissionDenied }
+        try Task.checkCancellation()
+        guard !closed else { throw PluginError.cancelled }
+        let owner = try context.requirePresentationOwner()
+        guard owner.presentedViewController == nil else { throw PluginError.busy }
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = self
+        chooser = picker
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                selection = continuation
+                owner.present(picker, animated: true)
+                picker.presentationController?.delegate = self
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finish(.failure(PluginError.cancelled)) }
+        }
+    }
+
+    func close() {
+        closed = true
+        finish(.failure(PluginError.cancelled))
+    }
+
+    func imagePickerControllerDidCancel(_: UIImagePickerController) {
+        finish(.failure(PluginError.cancelled))
+    }
+
+    func presentationControllerDidDismiss(_: UIPresentationController) {
+        finish(.failure(PluginError.cancelled))
+    }
+
+    func imagePickerController(
+        _: UIImagePickerController,
+        didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+    ) {
+        guard let image = info[.originalImage] as? UIImage,
+              let bytes = image.jpegData(compressionQuality: 0.85)
+        else {
+            finish(.failure(PluginError.native))
+            return
+        }
+        guard bytes.count <= 4 * 1024 * 1024 else {
+            finish(.failure(PluginError.tooLarge))
+            return
+        }
+        finish(.success(bytes))
+    }
+
+    private func finish(_ result: Result<Data, Error>) {
+        chooser?.dismiss(animated: true)
+        chooser = nil
+        selection?.resume(with: result)
+        selection = nil
+    }
+}
+
+extension ReceiptCameraPlugin: UIImagePickerControllerDelegate, UINavigationControllerDelegate {}
+extension ReceiptCameraPlugin: UIAdaptivePresentationControllerDelegate {}

@@ -5,10 +5,12 @@ use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::ledger::JournalLine;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::LedgerPeriodLock;
+use openbudget_serverpod_client::receipt::ReceiptSummary;
 
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::sketch_card;
 use crate::routes::JournalEdit;
+use crate::routes::JournalReceipt;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -28,6 +30,13 @@ pub struct DetailData {
 	pub accounts: Vec<LedgerAccount>,
 	pub lock: Option<LedgerPeriodLock>,
 	pub base_currency: String,
+}
+
+#[derive(Clone)]
+enum ReceiptLoad {
+	Loading,
+	Ready(Vec<ReceiptSummary>),
+	Failed,
 }
 #[component]
 pub fn Detail(data: DetailData) -> Element {
@@ -108,6 +117,7 @@ fn load(
 	navigation: Navigation,
 	route: JournalDetail,
 	data: RwSignal<Option<DetailData>>,
+	receipts: RwSignal<ReceiptLoad>,
 	status: RwSignal<String>,
 	busy: RwSignal<bool>,
 ) {
@@ -116,6 +126,7 @@ fn load(
 	}
 	busy.set(true);
 	data.set(None);
+	receipts.set(ReceiptLoad::Loading);
 	status.set("Loading book entry…".into());
 	let generation = session.generation();
 	tasks::spawn(async move {
@@ -163,7 +174,7 @@ fn load(
 			})
 			.await;
 		if busy.try_get_untracked().is_none()
-			|| navigation.current() != crate::routes::Route::JournalDetail(expected)
+			|| navigation.current() != crate::routes::Route::JournalDetail(expected.clone())
 		{
 			return;
 		}
@@ -173,14 +184,41 @@ fn load(
 			}
 			return;
 		}
-		busy.set(false);
 		match result {
 			Ok(Some(value)) => {
 				data.set(Some(value));
 				status.set(String::new());
 			}
-			Ok(None) => status.set("Journal not found in this entity.".into()),
-			Err(_) => status.set("Could not load journal. Try again.".into()),
+			Ok(None) | Err(_) => {
+				status.set(if result.is_ok() {
+					"Journal not found in this entity.".into()
+				} else {
+					"Could not load journal. Try again.".into()
+				});
+				busy.set(false);
+				return;
+			}
+		}
+		let JournalDetail {
+			entity_id,
+			journal_id,
+		} = expected.clone();
+		let result = session
+			.request(move |client, token| {
+				let (entity_id, journal_id) = (entity_id.clone(), journal_id.clone());
+				async move {
+					client
+						.journal_receipts(&token, &entity_id, &journal_id)
+						.await
+				}
+			})
+			.await;
+		if busy.try_get_untracked().is_some()
+			&& session.generation() == generation
+			&& navigation.current() == crate::routes::Route::JournalDetail(expected)
+		{
+			busy.set(false);
+			receipts.set(result.map_or(ReceiptLoad::Failed, ReceiptLoad::Ready));
 		}
 	});
 }
@@ -197,20 +235,29 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	}
 	let key = (&route.entity_id, &route.journal_id, session.generation());
 	let data = remember_keyed(&key, || None::<DetailData>);
+	let receipts = remember_keyed(&key, || ReceiptLoad::Loading);
 	let status = remember_keyed(&key, String::new);
 	let busy = remember_keyed(&key, || false);
 	let init_session = session.clone();
 	let init_nav = navigation.clone();
 	let init_route = route.clone();
 	let _started = remember_keyed(&key, move || {
-		load(init_session, init_nav, init_route, data, status, busy);
+		load(
+			init_session,
+			init_nav,
+			init_route,
+			data,
+			receipts,
+			status,
+			busy,
+		);
 		true
 	});
 	let retry = navigation.clone();
 	let retry_route = route.clone();
 	let back = navigation.clone();
 	let entity = route.entity_id.clone();
-	let mut view = ScrollView()
+	let mut view = View()
 		.class("gap-4 p-6")
 		.child(
 			Heading(1, "Book entry")
@@ -219,6 +266,13 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		)
 		.child(JournalStatus(status.get()));
 	if let Some(value) = data.get() {
+		view = view.child(receipt_section(
+			route,
+			navigation,
+			&session,
+			&receipts.get(),
+			status,
+		));
 		if value.journal.status == "draft" {
 			let navigation = navigation.clone();
 			let edit = JournalEdit {
@@ -231,22 +285,95 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		}
 		view = view.child(Detail(value));
 	}
-	view.child(SketchButton("Retry").on_press(move || {
-		load(
-			session.clone(),
-			retry.clone(),
-			retry_route.clone(),
-			data,
-			status,
-			busy,
-		)
-	}))
-	.child(SketchButton("Book entries").on_press(move || {
-		crate::navigation::return_to(
-			&back,
-			Journals {
-				entity_id: entity.clone(),
-			},
-		)
-	}))
+	view = view
+		.child(SketchButton("Retry").on_press(move || {
+			load(
+				session.clone(),
+				retry.clone(),
+				retry_route.clone(),
+				data,
+				receipts,
+				status,
+				busy,
+			)
+		}))
+		.child(SketchButton("Book entries").on_press(move || {
+			crate::navigation::return_to(
+				&back,
+				Journals {
+					entity_id: entity.clone(),
+				},
+			)
+		}));
+	ScrollView().class("flex-1 min-h-0").child(view)
+}
+
+fn receipt_section(
+	route: &JournalDetail,
+	navigation: &Navigation,
+	session: &session::Session,
+	receipts: &ReceiptLoad,
+	status: RwSignal<String>,
+) -> Element {
+	let attach = JournalReceipt {
+		entity_id: route.entity_id.clone(),
+		journal_id: Some(route.journal_id.clone()),
+	};
+	let nav = navigation.clone();
+	let mut view = View()
+		.class("gap-2")
+		.child(Heading(2, "Receipts").class(crate::theme::DISPLAY))
+		.child(SketchButton("Attach a receipt").on_press(move || nav.navigate(attach.clone())));
+	let receipts = match receipts {
+		ReceiptLoad::Loading => return view.child(Text("Loading receipts…")),
+		ReceiptLoad::Failed => return view.child(Text("Could not load attachments. Try again.")),
+		ReceiptLoad::Ready(receipts) => receipts,
+	};
+	for receipt in receipts {
+		let route = route.clone();
+		let receipt_id = receipt.id.clone();
+		let session = session.clone();
+		let nav = navigation.clone();
+		view = view.child(
+			SketchButton(format!("Download {}", receipt.file_name)).on_press(move || {
+				let (route, receipt_id, session, nav) = (
+					route.clone(),
+					receipt_id.clone(),
+					session.clone(),
+					nav.clone(),
+				);
+				status.set("Opening original…".into());
+				tasks::spawn(async move {
+					let entity_id = route.entity_id.clone();
+					let result = session
+						.request(move |client, token| {
+							let (entity_id, receipt_id) = (entity_id.clone(), receipt_id.clone());
+							async move {
+								client
+									.receipt_download_url(&token, &entity_id, &receipt_id)
+									.await
+							}
+						})
+						.await;
+					if status.try_get_untracked().is_none()
+						|| nav.current() != crate::routes::Route::JournalDetail(route)
+					{
+						return;
+					}
+					let opened = match result {
+						Ok(url) => crate::receipt_entry::open_download(&url).await.is_ok(),
+						Err(_) => false,
+					};
+					if status.try_get_untracked().is_some() {
+						status.set(if opened {
+							String::new()
+						} else {
+							"Could not open the original. Try again.".into()
+						});
+					}
+				});
+			}),
+		);
+	}
+	view
 }
