@@ -9,8 +9,8 @@ name = "leptoskit_app"
 crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["app"] }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["wasm", "rive", "windows", "codepush-http"] }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["app"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["wasm", "rive", "windows", "codepush-http"] }
 
 [[bin]]
 name = "openbudget-kit-windows"

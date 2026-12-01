@@ -2,7 +2,7 @@
 
 This is the early shared LeptosKit client. It currently renders an entry screen; sign-in, budgets and Serverpod transport have not been ported. The Flutter app and Serverpod remain the working product.
 
-Use the LeptosKit CLI built from revision `079db770dcbb47974e5db910e32aa2af74b312bb`, matching the Cargo dependencies. From this directory:
+Use the LeptosKit CLI built from revision `02aac0660a0644bbd69cfbc1713d0c055a1d9b37`, matching the Cargo dependencies. From this directory:
 
 ```sh
 lk targets
