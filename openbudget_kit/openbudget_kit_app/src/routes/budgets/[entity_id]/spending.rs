@@ -18,6 +18,8 @@ use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 
 use crate::components::budget_navigation::destination;
+use crate::components::calendar::DatePicker;
+use crate::components::calendar::date_label;
 use crate::components::sketch::labeled_editor;
 use crate::navigation::return_to;
 use crate::routes::Login;
@@ -40,24 +42,14 @@ struct SpendingData {
 	accounts: Vec<Account>,
 	categories: Vec<(String, String)>,
 	currency: String,
-	today: Option<NaiveDate>,
+	today: NaiveDate,
 }
 
 impl SpendingData {
 	async fn load(client: Client, token: String, entity_id: String) -> Result<Self, Error> {
 		let entity = client.entity(&token, &entity_id).await?;
-		let today = entity_today(&entity.time_zone);
-		let month = if let Some(day) = today {
-			day.year() * 100 + day.month() as i32
-		} else {
-			client
-				.list_entity_summaries(&token)
-				.await?
-				.into_iter()
-				.find(|summary| summary.entity.id.as_deref() == Some(&entity_id))
-				.ok_or(Error::InvalidPayload)?
-				.month
-		};
+		let today = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
+		let month = today.year() * 100 + today.month() as i32;
 		let budget = client.budget_month(&token, &entity_id, month).await?;
 
 		if budget.entity_id != entity_id || budget.month != month {
@@ -104,7 +96,6 @@ enum Load {
 enum Field {
 	Account,
 	Category,
-	Date,
 }
 
 #[derive(Clone, Copy)]
@@ -115,7 +106,8 @@ struct Form {
 	category: RwSignal<Option<String>>,
 	amount: RwSignal<String>,
 	description: RwSignal<String>,
-	date: RwSignal<Option<String>>,
+	date: RwSignal<Option<NaiveDate>>,
+	calendar: DatePicker,
 	confirmed: RwSignal<bool>,
 	busy: RwSignal<bool>,
 	message: RwSignal<String>,
@@ -170,7 +162,7 @@ impl Visit {
 		});
 	}
 
-	fn save(self, form: Form, account: Account, date: String) {
+	fn save(self, form: Form, account: Account, day: NaiveDate) {
 		if form.busy.get_untracked() || !self.active(form) {
 			return;
 		}
@@ -188,12 +180,6 @@ impl Visit {
 				.set(format!("Enter a valid amount in {}.", currency.code));
 			return;
 		};
-		let Ok(day) = NaiveDate::parse_from_str(&date, "%Y-%m-%d") else {
-			form.message.set("Choose a valid date.".into());
-			form.expanded.set(Some(Field::Date));
-			return;
-		};
-
 		let amount = -amount;
 		let date = format!("{day}T00:00:00.000Z");
 		let mut description = form.description.get().trim().to_owned();
@@ -389,6 +375,19 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 }
 
 fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
+	let date = form.date.get().unwrap_or(data.today);
+	let change = visit.clone();
+	if let Some(calendar) = form
+		.calendar
+		.render("Choose spending date", date, move |date| {
+			if !form.busy.get_untracked() && change.active(form) {
+				form.date.set(Some(date));
+				form.change();
+			}
+		}) {
+		return calendar;
+	}
+
 	let selected = form.account.get();
 	let account = if let [single] = data.accounts.as_slice() {
 		Some(single)
@@ -403,21 +402,12 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 
 	if let Some(account) = account.cloned() {
 		let busy = form.busy.get();
-		let date = form
-			.date
-			.get()
-			.unwrap_or_else(|| data.today.map(|day| day.to_string()).unwrap_or_default());
-		let date_editor = date.is_empty() || form.expanded.get() == Some(Field::Date);
-		let day_label = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
-			.map(|day| day.format("%-d %b %Y").to_string())
-			.unwrap_or_else(|_| "Choose date".into());
 		let keyboard =
 			if currency_for_code(&account.currency_code).is_some_and(|code| code.decimals == 0) {
 				Keyboard::Number
 			} else {
 				Keyboard::Decimal
 			};
-		let save_date = date.clone();
 
 		content = content
 			.child(labeled_editor(
@@ -444,20 +434,11 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 				3,
 			))
 			.children((!data.categories.is_empty()).then(|| category_picker(form, &data)))
-			.child(toggle(form, Field::Date, format!("Date · {day_label}")))
-			.children(date_editor.then(|| {
-				labeled_editor(
-					"Date (YYYY-MM-DD)",
-					TextInput()
-						.value(date)
-						.enabled(!busy)
-						.on_change(move |value| {
-							form.date.set(Some(value.to_owned()));
-							form.change();
-						}),
-					4,
-				)
-			}))
+			.child(
+				form.calendar
+					.button(format!("Date · {}", date_label(date)), date)
+					.enabled(!busy),
+			)
 			.child(action(
 				if busy {
 					"Saving…"
@@ -468,7 +449,7 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 				},
 				true,
 				busy,
-				move || visit.clone().save(form, account.clone(), save_date.clone()),
+				move || visit.clone().save(form, account.clone(), date),
 			));
 	}
 
@@ -606,6 +587,7 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		amount: remember_keyed(&scope, String::new),
 		description: remember_keyed(&scope, String::new),
 		date: remember_keyed(&scope, || None),
+		calendar: DatePicker::new(&scope),
 		confirmed: remember_keyed(&scope, || false),
 		busy: remember_keyed(&scope, || false),
 		message: remember_keyed(&scope, String::new),
@@ -615,6 +597,15 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		initial.load(form);
 		true
 	});
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let back = visit.clone();
+		crate::navigation::on_system_back(move || {
+			back.navigation.current() == back.route.clone().into()
+				&& back.session.generation() == back.generation
+				&& form.calendar.dismiss()
+		});
+	}
 	let contents = match form.data.get() {
 		Load::Loading => Status("Loading spending form…"),
 		Load::Failed => {
@@ -640,8 +631,10 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 			.child(Heading(1, "Add spending").class(DISPLAY).class("text-3xl"))
 			.children((!message.is_empty()).then(|| Text(message).role(Role::Alert)))
 			.child(contents)
-			.child(action("Cancel", false, form.busy.get(), move || {
-				return_to(&cancel_nav, plan.clone())
+			.children((!form.calendar.is_open()).then(|| {
+				action("Cancel", false, form.busy.get(), move || {
+					return_to(&cancel_nav, plan.clone())
+				})
 			})),
 	)
 }

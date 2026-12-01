@@ -454,6 +454,21 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 	let before = month("home", Some(5000), 0);
 	let after = month("home", Some(4380), 0);
 	let trial_day = wire_date();
+	let today = today();
+	let recent = today.with_day(1).unwrap().pred_opt().unwrap();
+	let older = recent.with_day(1).unwrap().pred_opt().unwrap();
+	let older_wire = format!("{older}T00:00:00.000Z");
+	let mut duplicate_check = duplicates("travel", -1200);
+	duplicate_check.1["date"] = json!(older_wire);
+	let mut purchase = transaction_request(
+		"travel",
+		-1200,
+		"Market",
+		json!([{"__className__":"TransactionLineInput", "amountMinor":-1200, "envelopeId":"groceries"}]),
+	);
+	purchase["input"]["date"] = json!(older_wire);
+	let mut posted_purchase = posted("travel", "Travel card", "JPY", -1200, "Market");
+	posted_purchase["transaction"]["date"] = json!(older_wire);
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", list.clone(), mixed.clone()),
@@ -462,19 +477,8 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 		ok("entity/get", json!({"entityId":"home"}), home.clone()),
 		month_request("home", before),
 		ok("account/list", json!({"entityId":"home"}), accounts),
-		duplicates("travel", -1200),
-		ok(
-			"transaction/create",
-			transaction_request(
-				"travel",
-				-1200,
-				"Market",
-				json!([{
-					"__className__":"TransactionLineInput", "amountMinor":-1200, "envelopeId":"groceries"
-				}]),
-			),
-			posted("travel", "Travel card", "JPY", -1200, "Market"),
-		),
+		duplicate_check,
+		ok("transaction/create", purchase, posted_purchase),
 		ok("entity/listSummaries", json!({}), summary(&home)),
 		month_request("home", after),
 		ok("entity/get", json!({"entityId":"home"}), home),
@@ -520,7 +524,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester.tap(&button("Household budget")).unwrap();
 			wait_for(&mut tester, &Finder::text("£50.00")).await;
 			tester
-				.get_by_role(Role::Heading, &today().format("%B %Y").to_string())
+				.get_by_role(Role::Heading, &today.format("%B %Y").to_string())
 				.unwrap();
 			tester
 				.get_by_role(Role::Heading, "Available by category")
@@ -530,9 +534,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			wait_for(&mut tester, &button("Travel card · JPY")).await;
 			assert!(tester.find_all(&button("Unrelated · JPY")).is_empty());
 			tester.tap(&button("Travel card · JPY")).unwrap();
-			tester
-				.get(&button(&format!("Date · {}", today().format("%-d %b %Y"))))
-				.unwrap();
+			let date_button =
+				|date: NaiveDate| button(&format!("Date · {}", date.format("%-d %B %Y")));
+			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %B %Y")));
+			tester.get(&date_button(today)).unwrap();
 			assert!(
 				tester
 					.find_all(&Finder::label("Date (YYYY-MM-DD)"))
@@ -564,6 +569,60 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				.unwrap();
 			tester.tap(&button("Choose a category")).unwrap();
 			tester.tap(&button("Groceries")).unwrap();
+
+			let pick_previous_month = |tester: &mut WidgetTester, current, target: NaiveDate| {
+				tester.tap(&date_button(current)).unwrap();
+				assert!(
+					tester
+						.find_all(&Finder::label("Date (YYYY-MM-DD)"))
+						.is_empty()
+				);
+				tester.tap(&button("Previous month")).unwrap();
+				tester
+					.get_by_role(Role::Heading, &target.format("%B %Y").to_string())
+					.unwrap();
+				tester
+					.tap(&button(&target.format("%A, %-d %B %Y").to_string()))
+					.unwrap();
+			};
+			pick_previous_month(&mut tester, today, recent);
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			tester.get(&date_button(today)).unwrap();
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets/home/spending"
+			);
+			assert!(!crate::navigation::handle_system_back());
+			pick_previous_month(&mut tester, today, recent);
+			tester.tap(&use_date(recent)).unwrap();
+			tester.get(&date_button(recent)).unwrap();
+			pick_previous_month(&mut tester, recent, older);
+			tester.tap(&button("Cancel")).unwrap();
+			tester.get(&date_button(recent)).unwrap();
+			pick_previous_month(&mut tester, recent, older);
+			tester.tap(&use_date(older)).unwrap();
+			tester.get(&date_button(older)).unwrap();
+			tester.get(&button("Travel card · JPY")).unwrap();
+			tester.get(&button("Groceries")).unwrap();
+			assert_eq!(
+				tester
+					.get_by_label("Amount (JPY)")
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("1200")
+			);
+			assert_eq!(
+				tester
+					.get_by_label("Description (optional)")
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("Market")
+			);
 			tester.tap(&button("Save spending")).unwrap();
 			wait_for(&mut tester, &Finder::text("£43.80")).await;
 			assert_eq!(
