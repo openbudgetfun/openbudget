@@ -1,5 +1,6 @@
 //! Sign in to an existing account.
 use leptoskit::prelude::*;
+use leptoskit_router::Routable;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
@@ -8,6 +9,7 @@ use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Navigation;
 use crate::routes::Register;
+use crate::routes::Route as AppRoute;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
@@ -18,13 +20,27 @@ pub struct Login;
 
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
-	let email = remember(String::new);
-	let password = remember(String::new);
-	let busy = remember(|| false);
-	let error = remember(String::new);
+	sign_in(navigation, AppRoute::Login, None)
+}
+
+/// Prompts for sign-in in place, keeping the matched route through reloads.
+pub(crate) fn for_entity_route(
+	navigation: &Navigation,
+	route: AppRoute,
+	entity_id: String,
+) -> Element {
+	sign_in(navigation, route, Some(entity_id))
+}
+
+fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) -> Element {
+	let key = route.href();
+	let email = remember_keyed(&key, String::new);
+	let password = remember_keyed(&key, String::new);
+	let busy = remember_keyed(&key, || false);
+	let error = remember_keyed(&key, String::new);
 	let session = session::current();
 	let unavailable = session::unavailable_message();
-	let to_home = navigation.clone();
+	let to_destination = navigation.clone();
 	let to_register = navigation.clone();
 	let pending = busy.get();
 	let message = error.get();
@@ -43,25 +59,45 @@ pub fn Page(navigation: &Navigation) -> Element {
 			};
 			let email = email.get();
 			let secret = password.get();
-			let navigation = to_home.clone();
+			let navigation = to_destination.clone();
+			let route = route.clone();
+			let entity_id = entity_id.clone();
+			let generation = session.generation();
 			busy.set(true);
 			error.set(String::new());
 			tasks::spawn(async move {
 				let result = session.client().sign_in(&email, &secret).await;
-				if navigation.current() != crate::routes::Route::Login {
+				let is_current = || {
+					navigation.current() == route
+						&& session.generation() == generation
+						&& busy.try_get_untracked() == Some(true)
+				};
+				if !is_current() {
 					return;
 				}
-				busy.set(false);
-				match result {
-					Ok(credentials) => {
-						password.set(String::new());
-						session.sign_in(credentials);
-						navigation.replace(Home);
+				let Ok(credentials) = result else {
+					busy.set(false);
+					error.set("Could not sign in. Check your details and try again.".into());
+					return;
+				};
+				let destination = match entity_id {
+					Some(entity_id)
+						if session
+							.client()
+							.entity(&credentials.token, &entity_id)
+							.await
+							.is_ok() =>
+					{
+						route.clone()
 					}
-					Err(_) => {
-						error.set("Could not sign in. Check your details and try again.".into())
-					}
+					_ => Home.into(),
+				};
+				if !is_current() {
+					return;
 				}
+				password.set(String::new());
+				session.sign_in(credentials);
+				navigation.replace(destination);
 			});
 		})
 		.build();

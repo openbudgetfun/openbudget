@@ -476,9 +476,12 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		View()
 			.child(content)
 			.child(SketchButton("Back to taxes").on_press(move || {
-				nav.navigate(Tax {
-					entity_id: id.clone(),
-				})
+				crate::navigation::return_to(
+					&nav,
+					Tax {
+						entity_id: id.clone(),
+					},
+				)
 			})),
 	)
 }

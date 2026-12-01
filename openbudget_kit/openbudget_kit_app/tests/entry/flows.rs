@@ -8,6 +8,7 @@ use std::time::Duration;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::remember::ScreenState;
+use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -90,7 +91,7 @@ fn mount(navigation: Navigation, session: session::Session) -> WidgetTester {
 			owner.with(|| {
 				screen.provide();
 				session::install(Ok(session.clone()));
-				screen.build(|| navigation.render())
+				screen.build(|| crate::navigation::render(&navigation))
 			})
 		},
 		390.0,
@@ -160,6 +161,65 @@ async fn login_reports_failure_and_accepts_retry() {
 		})
 		.await;
 	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_protected_journal_link_resumes_only_for_the_authorized_entity() {
+	const PATH: &str = "/budgets/studio/books/journals/draft-1";
+
+	for (entity_response, expected_request, destination, message) in [
+		(
+			entity("studio", "Studio"),
+			(
+				"ledger/listJournals",
+				json!({"entityId":"studio","limit":100,"cursor":null}),
+			),
+			PATH,
+			"Journal not found in this entity.",
+		),
+		(
+			entity("household", "Household"),
+			("entity/list", json!({"includeArchived":null})),
+			"/",
+			"No entities yet.",
+		),
+	] {
+		let (session, server) = fixture(vec![
+			(
+				"emailIdp/login",
+				json!({"email":"kit@example.test", "password":"fixture-password"}),
+				"200 OK",
+				credentials(),
+			),
+			(
+				"entity/get",
+				json!({"entityId":"studio"}),
+				"200 OK",
+				entity_response,
+			),
+			(expected_request.0, expected_request.1, "200 OK", json!([])),
+		]);
+		let navigation = Navigation::new(Route::parse(PATH).unwrap());
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let mut tester = mount(navigation.clone(), session);
+				tester.get_by_role(Role::Heading, "Sign in").unwrap();
+				assert_eq!(navigation.current().href().as_str(), PATH);
+				tester
+					.enter_text(&Finder::label("Email"), "kit@example.test")
+					.unwrap();
+				tester
+					.enter_text(&Finder::label("Password"), "fixture-password")
+					.unwrap();
+				tester.tap(&button("Sign in")).unwrap();
+				wait_for(&mut tester, &Finder::text(message)).await;
+				assert_eq!(navigation.current().href().as_str(), destination);
+				assert!(!navigation.back());
+			})
+			.await;
+		server.join().unwrap();
+	}
 }
 
 #[tokio::test(flavor = "current_thread")]

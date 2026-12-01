@@ -832,7 +832,7 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 					work.get() != Work::Saving,
 					move || {
 						if work.get() != Work::Saving {
-							scope.navigation.replace(scope.accounts());
+							crate::navigation::return_to(&scope.navigation, scope.accounts());
 						}
 					},
 				))

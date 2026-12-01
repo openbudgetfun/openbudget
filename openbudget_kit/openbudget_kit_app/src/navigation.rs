@@ -1,0 +1,172 @@
+//! Shared policies for the generated router's entry and return paths.
+
+use leptoskit::prelude::*;
+use leptoskit_router::Render;
+use leptoskit_router::Routable;
+use leptoskit_router::RouteUrl;
+
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::routes::layout;
+use crate::routes::login;
+use crate::services::session;
+
+/// Keeps a matched entity link in place while an unauthenticated reader signs in.
+pub(crate) fn render(navigation: &Navigation) -> Element {
+	let route = navigation.current();
+
+	if session::current().is_some_and(|session| !session.is_signed_in())
+		&& let Some(entity_id) = entity_id(&route)
+	{
+		return layout::Layout(
+			Fragment::new().with(login::for_entity_route(navigation, route, entity_id)),
+		);
+	}
+
+	route.render(navigation)
+}
+
+/// Reads the entity scope of a matched route from its generated internal href.
+fn entity_id(route: &Route) -> Option<String> {
+	if matches!(route, Route::NotFound(_)) {
+		return None;
+	}
+
+	let url = RouteUrl::parse(route.href().as_str());
+	match url.segments() {
+		[namespace, entity, _, ..] if namespace == "budgets" => Some(entity.clone()),
+		_ => None,
+	}
+}
+
+/// Pops to the expected parent when it is immediately behind this route.
+/// A direct entry or differently scoped predecessor replaces the child in place.
+pub(crate) fn return_to(navigation: &Navigation, parent: impl Into<Route>) {
+	let parent = parent.into();
+	let previous = navigation.previous();
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	let previous = previous.or_else(browser_previous);
+
+	if previous.as_ref() != Some(&parent) || !navigation.back() {
+		navigation.replace(parent);
+	}
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+/// Reads the same-origin adjacent browser entry without maintaining another stack.
+fn browser_previous() -> Option<Route> {
+	use wasm_bindgen::JsCast;
+	use web_sys::Url;
+
+	let window = web_sys::window()?;
+	let browser = window.navigation();
+
+	// Older engines cannot inspect an adjacent entry. In that case use the
+	// typed parent rather than guessing where a history traversal would land.
+	if browser.is_undefined() || browser.is_null() {
+		return None;
+	}
+
+	let index = browser.current_entry()?.index() as u32;
+	let previous = browser.entries().get(index.checked_sub(1)?);
+	let previous = previous
+		.dyn_into::<web_sys::NavigationHistoryEntry>()
+		.ok()?;
+	let url = Url::new(&previous.url()?).ok()?;
+
+	if url.origin() != window.location().origin().ok()? {
+		return None;
+	}
+
+	let document = window.document()?;
+	let pathname = url.pathname();
+	let path = if document
+		.query_selector("base[href]")
+		.ok()
+		.flatten()
+		.is_some()
+	{
+		let base = Url::new(&document.base_uri().ok().flatten()?)
+			.ok()?
+			.pathname();
+		let (directory, _) = base.rsplit_once('/')?;
+		let path = pathname.strip_prefix(directory)?;
+
+		if !path.is_empty() && !path.starts_with('/') {
+			return None;
+		}
+
+		path
+	} else {
+		&pathname
+	};
+	Route::parse(&format!("{path}{}", url.search())).ok()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::routes::Books;
+	use crate::routes::JournalDetail;
+	use crate::routes::Journals;
+
+	#[test]
+	fn nested_journal_params_round_trip_and_unknown_paths_stay_unscoped() {
+		let route = Route::parse("/budgets/studio/books/journals/draft-1/edit").unwrap();
+		assert!(matches!(&route, Route::JournalEdit(edit)
+			if edit.entity_id == "studio" && edit.journal_id == "draft-1"));
+		assert_eq!(entity_id(&route).as_deref(), Some("studio"));
+		assert_eq!(Route::parse(route.href().as_str()), Ok(route));
+
+		let unknown = Route::parse("/budgets/studio/books/journals/draft-1/missing").unwrap();
+		assert!(matches!(unknown, Route::NotFound(_)));
+		assert_eq!(entity_id(&unknown), None);
+	}
+
+	#[test]
+	fn journal_parent_pops_without_reopening_the_child_on_back() {
+		let books = Books {
+			entity_id: "studio".into(),
+		};
+		let journals = Journals {
+			entity_id: books.entity_id.clone(),
+		};
+		let navigation = Navigation::new(books.clone());
+		navigation.navigate(journals.clone());
+		navigation.navigate(JournalDetail {
+			entity_id: journals.entity_id.clone(),
+			journal_id: "draft-1".into(),
+		});
+
+		return_to(&navigation, journals.clone());
+		assert_eq!(navigation.current(), journals.into());
+		assert!(navigation.back());
+		assert_eq!(navigation.current(), books.into());
+		assert!(!navigation.back());
+	}
+
+	#[test]
+	fn journal_parent_replaces_direct_entry_and_ignores_another_entity() {
+		let detail = JournalDetail {
+			entity_id: "studio".into(),
+			journal_id: "draft-1".into(),
+		};
+		let parent = Journals {
+			entity_id: detail.entity_id.clone(),
+		};
+		let direct = Navigation::new(detail.clone());
+		return_to(&direct, parent.clone());
+		assert_eq!(direct.current(), parent.clone().into());
+		assert!(!direct.back());
+
+		let other = Journals {
+			entity_id: "household".into(),
+		};
+		let navigation = Navigation::new(other.clone());
+		navigation.navigate(detail);
+		return_to(&navigation, parent.clone());
+		assert_eq!(navigation.current(), parent.into());
+		assert!(navigation.back());
+		assert_eq!(navigation.current(), other.into());
+	}
+}

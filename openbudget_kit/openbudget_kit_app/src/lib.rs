@@ -2,6 +2,7 @@
 
 pub mod components;
 mod journal_editor;
+mod navigation;
 pub mod routes;
 pub mod services;
 pub mod theme;
@@ -28,7 +29,7 @@ pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
 		owner.with(|| {
 			state.provide();
 			services::session::install(session.clone());
-			state.build(|| navigation.render())
+			state.build(|| navigation::render(&navigation))
 		})
 	}
 }
@@ -67,7 +68,7 @@ pub fn App() -> impl leptos::prelude::IntoView {
 				let session = session.clone();
 				leptoskit::web::screen(move || {
 					services::session::install(session.clone());
-					navigation.render()
+					crate::navigation::render(&navigation)
 				})
 			}))
 			.build(),
@@ -130,7 +131,7 @@ pub extern "C" fn leptoskit_main() {
 	navigation.bind_system_back();
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
-		navigation.render()
+		crate::navigation::render(&navigation)
 	});
 }
 
