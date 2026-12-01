@@ -636,6 +636,7 @@ mod tests {
 					"Entities",
 					"Reflect",
 					"Accounts",
+					"Recurring",
 					"Books",
 					"Taxes",
 					"Money Guide",

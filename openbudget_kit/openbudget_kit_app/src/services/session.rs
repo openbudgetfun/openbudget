@@ -115,6 +115,30 @@ impl Session {
 		Ok(())
 	}
 
+	/// Sends an operation once for the given session. A later read can refresh
+	/// credentials without replaying a mutation whose outcome may be unknown.
+	pub(crate) async fn request_once<T, F, Fut>(
+		&self,
+		generation: u64,
+		operation: F,
+	) -> Result<T, SessionError>
+	where
+		F: FnOnce(Client, String) -> Fut,
+		Fut: Future<Output = Result<T, Error>>,
+	{
+		let token = {
+			let state = self.state.lock().expect("session lock poisoned");
+			if state.generation != generation {
+				return Err(SessionError::Changed);
+			}
+			let credentials = state.credentials.as_ref().ok_or(SessionError::SignedOut)?;
+			credentials.token.clone()
+		};
+		let result = operation(self.client.clone(), token).await;
+		self.ensure_current(generation)?;
+		result.map_err(Into::into)
+	}
+
 	/// Runs an authenticated operation, refreshing once after an HTTP 401.
 	/// A response from a prior session can never be applied to a new one.
 	pub async fn request<T, F, Fut>(&self, operation: F) -> Result<T, SessionError>

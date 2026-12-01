@@ -1,4 +1,4 @@
-//! Navigation shared by Plan and Reflect.
+//! Shared navigation for budget screens.
 
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -11,6 +11,7 @@ use crate::routes::Books;
 use crate::routes::Home;
 use crate::routes::Navigation;
 use crate::routes::Plan;
+use crate::routes::Recurring;
 use crate::routes::Reflect;
 use crate::routes::Route;
 use crate::routes::Tax;
@@ -18,7 +19,7 @@ use crate::theme::OPENBUDGET;
 
 pub(crate) fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Element {
 	let entity_id = entity_id.to_owned();
-	let links: [(&str, Route); 7] = [
+	let links: [(&str, Route); 8] = [
 		("Entities", Home.into()),
 		(
 			"Plan",
@@ -39,6 +40,13 @@ pub(crate) fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Ele
 			Accounts {
 				entity_id: entity_id.clone(),
 				initial_account_id: None,
+			}
+			.into(),
+		),
+		(
+			"Recurring",
+			Recurring {
+				entity_id: entity_id.clone(),
 			}
 			.into(),
 		),
