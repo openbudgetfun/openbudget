@@ -1,0 +1,23 @@
+[package]
+name = "leptoskit_plugin_gemma"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Local Gemma vision suggestions through the LeptosKit native bridge."
+
+[package.metadata.leptoskit.runtime]
+name = "gemma"
+android-type = "dev.leptoskit.plugins.gemma.GemmaPlugin"
+android-context = true
+android-dependencies = ["com.google.ai.edge.litertlm:litertlm-android:0.18.1"]
+
+[features]
+guest = ["dep:leptoskit_bridge", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+thiserror = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["guest"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
