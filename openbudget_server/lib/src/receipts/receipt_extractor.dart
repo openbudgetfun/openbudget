@@ -408,7 +408,7 @@ final Map<_AmountField, RegExp> _fieldLabels = {
     '(?:total )?(?:sales tax|vat|gst|tax)(?: amount| total)?',
   ),
   _AmountField.total: _label(
-    r'(?:grand |receipt )?total(?: incl\.? (?:vat|tax))?|amount due|total due',
+    r'total[ \t]+paid|(?:grand |receipt )?total(?: incl\.? (?:vat|tax))?|amount due|total due',
   ),
 };
 final RegExp _supplierLabel = _label('merchant|supplier|sold by');
