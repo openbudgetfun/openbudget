@@ -88,6 +88,14 @@ import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/receipts/receipt_review.dart'
+    as _ifxg4itx;
+import 'package:openbudget_client/src/protocol/receipts/receipt_suggestions.dart'
+    as _ioox9vqq;
+import 'package:openbudget_client/src/protocol/receipts/receipt_summary.dart'
+    as _i0b8nw8x;
+import 'package:openbudget_client/src/protocol/receipts/receipt_upload.dart'
+    as _ipprdrqq;
 import 'package:openbudget_client/src/protocol/recurring_transactions/recurring_transaction.dart'
     as _i41tn6nr;
 import 'package:openbudget_client/src/protocol/reports/crypto_breakdown_grouping.dart'
@@ -1850,6 +1858,111 @@ class EndpointPlaid extends _isc.EndpointRef {
   );
 }
 
+/// Handles private originals and their links to an entity's journals.
+/// {@category Endpoint}
+class EndpointReceipt extends _isc.EndpointRef {
+  EndpointReceipt(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'receipt';
+
+  _ida.Future<_ipprdrqq.ReceiptUpload> beginUpload(
+    _isc.UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => caller.callServerEndpoint<_ipprdrqq.ReceiptUpload>(
+    'receipt',
+    'beginUpload',
+    {
+      'entityId': entityId,
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+    },
+  );
+
+  _ida.Future<_ioox9vqq.ReceiptSuggestions> extract(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<_ioox9vqq.ReceiptSuggestions>(
+    'receipt',
+    'extract',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
+
+  _ida.Future<_izuizaeu.Journal> saveDraft(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+    DateTime date,
+    List<_i3j8x5or.JournalLineInput> lines,
+    _ifxg4itx.ReceiptReview review,
+  ) => caller.callServerEndpoint<_izuizaeu.Journal>(
+    'receipt',
+    'saveDraft',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+      'date': date,
+      'lines': lines,
+      'review': review,
+    },
+  );
+
+  _ida.Future<_i0b8nw8x.ReceiptSummary> attach(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+    _isc.UuidValue journalId,
+  ) => caller.callServerEndpoint<_i0b8nw8x.ReceiptSummary>(
+    'receipt',
+    'attach',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+      'journalId': journalId,
+    },
+  );
+
+  _ida.Future<void> discard(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<void>(
+    'receipt',
+    'discard',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
+
+  _ida.Future<List<_i0b8nw8x.ReceiptSummary>> listForJournal(
+    _isc.UuidValue entityId,
+    _isc.UuidValue journalId,
+  ) => caller.callServerEndpoint<List<_i0b8nw8x.ReceiptSummary>>(
+    'receipt',
+    'listForJournal',
+    {
+      'entityId': entityId,
+      'journalId': journalId,
+    },
+  );
+
+  _ida.Future<String> getDownload(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<String>(
+    'receipt',
+    'getDownload',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
+}
+
 /// API surface for recurring transaction operations.
 ///
 /// All methods require authentication and delegate to
@@ -2766,6 +2879,7 @@ class Client extends _isc.ServerpodClientShared {
     ledger = EndpointLedger(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
+    receipt = EndpointReceipt(this);
     recurringTransaction = EndpointRecurringTransaction(this);
     report = EndpointReport(this);
     settings = EndpointSettings(this);
@@ -2814,6 +2928,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointPlaid plaid;
 
+  late final EndpointReceipt receipt;
+
   late final EndpointRecurringTransaction recurringTransaction;
 
   late final EndpointReport report;
@@ -2851,6 +2967,7 @@ class Client extends _isc.ServerpodClientShared {
     'ledger': ledger,
     'payee': payee,
     'plaid': plaid,
+    'receipt': receipt,
     'recurringTransaction': recurringTransaction,
     'report': report,
     'settings': settings,

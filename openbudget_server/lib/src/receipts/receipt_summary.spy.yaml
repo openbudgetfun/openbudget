@@ -1,0 +1,7 @@
+class: ReceiptSummary
+fields:
+  id: UuidValue
+  fileName: String
+  mimeType: String
+  sizeBytes: int
+  review: ReceiptReview?

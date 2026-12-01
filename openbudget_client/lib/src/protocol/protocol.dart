@@ -56,6 +56,8 @@ import 'package:openbudget_client/src/protocol/ledger/ledger_account.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/receipts/receipt_summary.dart'
+    as _i0b8nw8x;
 import 'package:openbudget_client/src/protocol/recurring_transactions/recurring_transaction.dart'
     as _i41tn6nr;
 import 'package:openbudget_client/src/protocol/reports/spending_row.dart'
@@ -160,6 +162,10 @@ import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'receipts/receipt_review.dart' as _iuhpjei8;
+import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
+import 'receipts/receipt_summary.dart' as _ifyspefa;
+import 'receipts/receipt_upload.dart' as _ibo9yrww;
 import 'recurring_transactions/recurring_transaction.dart' as _i9is7zb8;
 import 'reports/crypto_breakdown_grouping.dart' as _i9t71w04;
 import 'reports/crypto_breakdown_row.dart' as _id3mj5jh;
@@ -292,6 +298,10 @@ export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'receipts/receipt_review.dart';
+export 'receipts/receipt_suggestions.dart';
+export 'receipts/receipt_summary.dart';
+export 'receipts/receipt_upload.dart';
 export 'recurring_transactions/recurring_transaction.dart';
 export 'reports/crypto_breakdown_grouping.dart';
 export 'reports/crypto_breakdown_row.dart';
@@ -439,6 +449,10 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
+          _isc.getType<_iuhpjei8.ReceiptReview>,
+          _isc.getType<_iumxv1y0.ReceiptSuggestions>,
+          _isc.getType<_ifyspefa.ReceiptSummary>,
+          _isc.getType<_ibo9yrww.ReceiptUpload>,
           _isc.getType<_i9is7zb8.RecurringTransaction>,
           _isc.getType<_i9t71w04.CryptoBreakdownGrouping>,
           _isc.getType<_id3mj5jh.CryptoBreakdownRow>,
@@ -571,6 +585,10 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
+          _isc.getType<_iuhpjei8.ReceiptReview?>,
+          _isc.getType<_iumxv1y0.ReceiptSuggestions?>,
+          _isc.getType<_ifyspefa.ReceiptSummary?>,
+          _isc.getType<_ibo9yrww.ReceiptUpload?>,
           _isc.getType<_i9is7zb8.RecurringTransaction?>,
           _isc.getType<_i9t71w04.CryptoBreakdownGrouping?>,
           _isc.getType<_id3mj5jh.CryptoBreakdownRow?>,
@@ -637,8 +655,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i15udi7x.FxRateQuote>>,
           _isc.getType<List<_id7zp91q.JournalLineInput>>,
           _isc.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
-          _isc.getType<List<_ifz8weqz.WalletNetwork>>,
           _isc.getType<List<String>>,
+          _isc.getType<List<String>?>,
+          _isc.getType<List<_ifz8weqz.WalletNetwork>>,
           _isc.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
           _isc.getType<List<_ihwosu5p.NetWorthPoint>>,
           _isc.getType<List<_if6ke1e2.NetWorthCurrencyRow>>,
@@ -661,7 +680,6 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ipio7ws3.TransactionLine>>,
           _isc.getType<List<_ifz8weqz.WalletNetwork>?>,
           _isc.getType<List<_icbqx9y3.WalletPreviewNetwork>>,
-          _isc.getType<List<String>?>,
           _isc.getType<List<_iqudaadl.Account>>,
           _isc.getType<List<_isc.UuidValue>>,
           _isc.getType<List<_idms9t2z.AccountValuation>>,
@@ -685,6 +703,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ioe147d0.AuditEvent>>,
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
+          _isc.getType<List<_i0b8nw8x.ReceiptSummary>>,
           _isc.getType<List<_i41tn6nr.RecurringTransaction>>,
           _isc.getType<List<_isc.UuidValue>?>,
           _isc.getType<List<_ia9y0al9.SpendingRow>>,
@@ -783,6 +802,10 @@ class Protocol extends _isc.SerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'ReceiptReview',
+          'ReceiptSuggestions',
+          'ReceiptSummary',
+          'ReceiptUpload',
           'RecurringTransaction',
           'CryptoBreakdownGrouping',
           'CryptoBreakdownRow',
@@ -1087,6 +1110,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
+    }
+    if (t == _iuhpjei8.ReceiptReview) {
+      return _iuhpjei8.ReceiptReview.fromJson(data) as T;
+    }
+    if (t == _iumxv1y0.ReceiptSuggestions) {
+      return _iumxv1y0.ReceiptSuggestions.fromJson(data) as T;
+    }
+    if (t == _ifyspefa.ReceiptSummary) {
+      return _ifyspefa.ReceiptSummary.fromJson(data) as T;
+    }
+    if (t == _ibo9yrww.ReceiptUpload) {
+      return _ibo9yrww.ReceiptUpload.fromJson(data) as T;
     }
     if (t == _i9is7zb8.RecurringTransaction) {
       return _i9is7zb8.RecurringTransaction.fromJson(data) as T;
@@ -1576,6 +1611,22 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_iuhpjei8.ReceiptReview?>()) {
+      return (data != null ? _iuhpjei8.ReceiptReview.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iumxv1y0.ReceiptSuggestions?>()) {
+      return (data != null ? _iumxv1y0.ReceiptSuggestions.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ifyspefa.ReceiptSummary?>()) {
+      return (data != null ? _ifyspefa.ReceiptSummary.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ibo9yrww.ReceiptUpload?>()) {
+      return (data != null ? _ibo9yrww.ReceiptUpload.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_i9is7zb8.RecurringTransaction?>()) {
       return (data != null
               ? _i9is7zb8.RecurringTransaction.fromJson(data)
@@ -1873,14 +1924,20 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == _isc.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
+          as T;
+    }
     if (t == List<_ifz8weqz.WalletNetwork>) {
       return (data as List)
               .map((e) => deserialize<_ifz8weqz.WalletNetwork>(e))
               .toList()
           as T;
-    }
-    if (t == List<String>) {
-      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == List<_id3mj5jh.CryptoBreakdownRow>) {
       return (data as List)
@@ -2017,12 +2074,6 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
-    if (t == _isc.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
-              : null)
-          as T;
-    }
     if (t == List<_iqudaadl.Account>) {
       return (data as List)
               .map((e) => deserialize<_iqudaadl.Account>(e))
@@ -2154,6 +2205,12 @@ class Protocol extends _isc.SerializationManager
     if (t == List<_itydqisw.PlaidConnection>) {
       return (data as List)
               .map((e) => deserialize<_itydqisw.PlaidConnection>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0b8nw8x.ReceiptSummary>) {
+      return (data as List)
+              .map((e) => deserialize<_i0b8nw8x.ReceiptSummary>(e))
               .toList()
           as T;
     }
@@ -2359,6 +2416,10 @@ class Protocol extends _isc.SerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _iuhpjei8.ReceiptReview => 'ReceiptReview',
+      _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
+      _ifyspefa.ReceiptSummary => 'ReceiptSummary',
+      _ibo9yrww.ReceiptUpload => 'ReceiptUpload',
       _i9is7zb8.RecurringTransaction => 'RecurringTransaction',
       _i9t71w04.CryptoBreakdownGrouping => 'CryptoBreakdownGrouping',
       _id3mj5jh.CryptoBreakdownRow => 'CryptoBreakdownRow',
@@ -2579,6 +2640,14 @@ class Protocol extends _isc.SerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _iuhpjei8.ReceiptReview():
+        return 'ReceiptReview';
+      case _iumxv1y0.ReceiptSuggestions():
+        return 'ReceiptSuggestions';
+      case _ifyspefa.ReceiptSummary():
+        return 'ReceiptSummary';
+      case _ibo9yrww.ReceiptUpload():
+        return 'ReceiptUpload';
       case _i9is7zb8.RecurringTransaction():
         return 'RecurringTransaction';
       case _i9t71w04.CryptoBreakdownGrouping():
@@ -2951,6 +3020,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'ReceiptReview') {
+      return deserialize<_iuhpjei8.ReceiptReview>(data['data']);
+    }
+    if (dataClassName == 'ReceiptSuggestions') {
+      return deserialize<_iumxv1y0.ReceiptSuggestions>(data['data']);
+    }
+    if (dataClassName == 'ReceiptSummary') {
+      return deserialize<_ifyspefa.ReceiptSummary>(data['data']);
+    }
+    if (dataClassName == 'ReceiptUpload') {
+      return deserialize<_ibo9yrww.ReceiptUpload>(data['data']);
     }
     if (dataClassName == 'RecurringTransaction') {
       return deserialize<_i9is7zb8.RecurringTransaction>(data['data']);

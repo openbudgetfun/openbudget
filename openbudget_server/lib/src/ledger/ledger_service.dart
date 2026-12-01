@@ -404,6 +404,7 @@ abstract final class LedgerService {
   /// is written. Posted journals are never touched by this path. A draft in
   /// a period on or before the lock date cannot be created, edited or
   /// deleted.
+  /// A caller supplying [transaction] owns the ledger notification after commit.
   static Future<Journal> saveDraftJournal(
     Session session,
     UuidValue entityId,
@@ -413,6 +414,7 @@ abstract final class LedgerService {
     String reference = '',
     String? narration,
     JournalSource source = JournalSource.manual,
+    Transaction? transaction,
   }) async {
     _requireCivilDate(date, 'date');
     EntityAccess.userId(session);
@@ -420,7 +422,7 @@ abstract final class LedgerService {
     final trimmedReference = reference.trim();
     final trimmedNarration = _normaliseOptional(narration);
 
-    final result = await session.db.transaction((transaction) async {
+    Future<Journal> save(Transaction transaction) async {
       final entity = await EntityAccess.requireOwned(
         session,
         entityId,
@@ -521,7 +523,11 @@ abstract final class LedgerService {
         );
       }
       return journal;
-    });
+    }
+
+    if (transaction != null) return save(transaction);
+
+    final result = await session.db.transaction(save);
 
     await EntityRealtimeNotifier.notify(
       session,

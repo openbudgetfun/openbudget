@@ -1,0 +1,452 @@
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:openbudget_core/openbudget_core.dart';
+import 'package:openbudget_server/src/entities/entity_access.dart';
+import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
+import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
+import 'package:openbudget_server/src/ledger/ledger_service.dart';
+import 'package:openbudget_server/src/receipts/receipt_extractor.dart';
+import 'package:openbudget_server/src/receipts/receipt_media.dart';
+import 'package:serverpod/serverpod.dart';
+
+abstract final class ReceiptService {
+  static const int maxBytes = 4 * 1024 * 1024;
+  static const _storage = 'private';
+  static const _uploadLifetime = Duration(minutes: 5);
+  static const _reviewLifetime = Duration(hours: 2);
+  static const _maxPending = 8;
+  static const _maxPerJournal = 25;
+  static const _maxTextLength = 16000;
+  static int _activeExtractions = 0;
+
+  static Future<ReceiptUpload> beginUpload(
+    Session session,
+    UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => session.db.transaction((transaction) async {
+    await _entity(session, entityId, transaction);
+    final name = fileName.trim();
+    if (name.isEmpty ||
+        name.length > 150 ||
+        RegExp(r'[/\\\x00-\x1f\x7f]').hasMatch(name)) {
+      throw ValidationException(
+        message: 'Use a file name with 1 to 150 characters.',
+      );
+    }
+    if (!receiptMediaTypes.contains(mimeType)) {
+      throw ValidationException(message: 'Choose a JPEG, PNG or PDF.');
+    }
+    if (sizeBytes < 1 || sizeBytes > maxBytes) {
+      throw ValidationException(message: 'Choose a receipt up to 4 MB.');
+    }
+
+    final now = DateTime.now().toUtc();
+    final expired = await ReceiptAttachment.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId) & (t.expiresAt < now),
+      transaction: transaction,
+    );
+    for (final upload in expired) {
+      await _deleteTemporary(session, upload, transaction);
+    }
+    final pending = await ReceiptAttachment.db.count(
+      session,
+      where: (t) => t.entityId.equals(entityId) & (t.expiresAt > now),
+      transaction: transaction,
+    );
+    if (pending >= _maxPending) {
+      throw ValidationException(
+        message: 'Finish or discard a pending receipt before choosing another.',
+      );
+    }
+
+    final receipt = await ReceiptAttachment.db.insertRow(
+      session,
+      ReceiptAttachment(
+        entityId: entityId,
+        fileName: name,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+        expiresAt: now.add(_reviewLifetime),
+      ),
+      transaction: transaction,
+    );
+    final description = await session.storage.createUploadDescription(
+      storageId: _storage,
+      path: _path(receipt),
+      options: UploadOptions(
+        expirationDuration: _uploadLifetime,
+        maxFileSize: sizeBytes,
+        contentLength: sizeBytes,
+        preventOverwrite: true,
+        metadata: const FileMetadata(cacheControl: 'private, no-store'),
+      ),
+    );
+    return ReceiptUpload(
+      receiptId: receipt.id!,
+      uploadDescription: description,
+    );
+  });
+
+  static Future<ReceiptSuggestions> extract(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) async {
+    final entity = await _entity(session, entityId);
+    final receipt = await _receipt(session, entityId, receiptId);
+    _requirePending(receipt);
+    if (_activeExtractions >= 2) {
+      return ReceiptSuggestions(
+        details: ReceiptReview(),
+        message:
+            'Receipt reading is busy. Try again or enter the details yourself.',
+      );
+    }
+
+    _activeExtractions++;
+    try {
+      final bytes = await _validatedBytes(session, receipt);
+      final extracted = await extractReceipt(
+        bytes,
+        mimeType: receipt.mimeType,
+        baseCurrencyCode: entity.baseCurrencyCode,
+      );
+      return ReceiptSuggestions(
+        details: ReceiptReview(
+          supplier: _clip(extracted.supplier, 200),
+          currencyCode: extracted.currencyCode,
+          netMinor: extracted.netMinor,
+          taxMinor: extracted.taxMinor,
+          totalMinor: extracted.totalMinor,
+          lines: extracted.lines
+              .take(50)
+              .map((line) => _clip(line, 240)!)
+              .toList(),
+        ),
+        date: extracted.date,
+        rawText: _clip(extracted.rawText, _maxTextLength),
+      );
+    } on ReceiptExtractionException {
+      return ReceiptSuggestions(
+        details: ReceiptReview(),
+        message: 'We could not read this receipt. You can enter the details yourself.',
+      );
+    } finally {
+      _activeExtractions--;
+    }
+  }
+
+  static Future<Journal> saveDraft(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+    DateTime date,
+    List<JournalLineInput> lines,
+    ReceiptReview review,
+  ) async {
+    final result = await session.db.transaction((transaction) async {
+      await _entity(session, entityId, transaction);
+      final receipt = await _receipt(session, entityId, receiptId, transaction);
+      if (receipt.journalId case final existingId?) {
+        final journal = await _journal(
+          session,
+          entityId,
+          existingId,
+          transaction,
+        );
+        if (receipt.review == null) {
+          throw ValidationException(
+            message: 'This receipt is already attached to a journal.',
+          );
+        }
+        return (journal: journal, created: false);
+      }
+      _requirePending(receipt);
+      _requireReview(review, lines);
+      final bytes = await _validatedBytes(session, receipt);
+      final journal = await LedgerService.saveDraftJournal(
+        session,
+        entityId,
+        date,
+        lines,
+        narration: review.supplier,
+        transaction: transaction,
+      );
+      await _link(session, receipt, journal.id!, bytes, review, transaction);
+      return (journal: journal, created: true);
+    });
+    if (result.created) {
+      await EntityRealtimeNotifier.notify(
+        session,
+        entityId,
+        ChangeScope.ledger,
+      );
+    }
+    return result.journal;
+  }
+
+  static Future<ReceiptSummary> attach(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+    UuidValue journalId,
+  ) => session.db.transaction((transaction) async {
+    await _entity(session, entityId, transaction);
+    final receipt = await _receipt(session, entityId, receiptId, transaction);
+    await _journal(session, entityId, journalId, transaction);
+    if (receipt.journalId == journalId) return _summary(receipt);
+    _requirePending(receipt);
+    final count = await ReceiptAttachment.db.count(
+      session,
+      where: (t) => t.journalId.equals(journalId),
+      transaction: transaction,
+    );
+    if (count >= _maxPerJournal) {
+      throw ValidationException(
+        message: 'This journal has reached its receipt limit.',
+      );
+    }
+    final bytes = await _validatedBytes(session, receipt);
+    return _summary(
+      await _link(session, receipt, journalId, bytes, null, transaction),
+    );
+  });
+
+  static Future<void> discard(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) => session.db.transaction((transaction) async {
+    await _entity(session, entityId, transaction);
+    final receipt = await _receipt(session, entityId, receiptId, transaction);
+    if (receipt.expiresAt == null) return;
+
+    // A capability used just before expiry can still be writing. Retain a
+    // tombstone for the cleanup on the next upload; a cancelled file is never
+    // linkable again.
+    await session.storage.deleteFile(storageId: _storage, path: _path(receipt));
+    await ReceiptAttachment.db.updateRow(
+      session,
+      receipt.copyWith(expiresAt: DateTime.now().toUtc()),
+      transaction: transaction,
+    );
+  });
+
+  static Future<List<ReceiptSummary>> listForJournal(
+    Session session,
+    UuidValue entityId,
+    UuidValue journalId,
+  ) async {
+    await _entity(session, entityId);
+    await _journal(session, entityId, journalId);
+    final receipts = await ReceiptAttachment.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId) & t.journalId.equals(journalId),
+      orderBy: (t) => t.createdAt,
+      limit: _maxPerJournal,
+    );
+    return receipts.map(_summary).toList();
+  }
+
+  static Future<String> getDownload(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) async {
+    await _entity(session, entityId);
+    final receipt = await _receipt(session, entityId, receiptId);
+    if (receipt.journalId == null) {
+      throw NotFoundException(message: 'Receipt not found.');
+    }
+    final url = await session.storage.temporaryDownloadUrl(
+      storageId: _storage,
+      path: _path(receipt),
+      options: TemporaryDownloadUrlOptions(
+        expirationDuration: const Duration(minutes: 2),
+        downloadFileName: receipt.fileName,
+        contentType: 'application/octet-stream',
+      ),
+    );
+    return url.toString();
+  }
+
+  static Future<Entity> _entity(
+    Session session,
+    UuidValue id, [
+    Transaction? transaction,
+  ]) async {
+    final entity = await EntityAccess.requireOwned(
+      session,
+      id,
+      transaction: transaction,
+      lock: transaction != null,
+    );
+    if (entity.accountingMode != AccountingMode.ledger) {
+      throw ValidationException(message: 'This entity does not have books.');
+    }
+    if (transaction != null && entity.archivedAt != null) {
+      throw ValidationException(message: 'This entity is archived.');
+    }
+    return entity;
+  }
+
+  static Future<ReceiptAttachment> _receipt(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId, [
+    Transaction? transaction,
+  ]) async {
+    final receipt = await ReceiptAttachment.db.findById(
+      session,
+      receiptId,
+      transaction: transaction,
+    );
+    if (receipt == null || receipt.entityId != entityId) {
+      throw NotFoundException(message: 'Receipt not found.');
+    }
+    return receipt;
+  }
+
+  static Future<Journal> _journal(
+    Session session,
+    UuidValue entityId,
+    UuidValue journalId, [
+    Transaction? transaction,
+  ]) async {
+    final journal = await Journal.db.findById(
+      session,
+      journalId,
+      transaction: transaction,
+    );
+    if (journal == null || journal.entityId != entityId) {
+      throw NotFoundException(message: 'Journal not found.');
+    }
+    return journal;
+  }
+
+  static void _requirePending(ReceiptAttachment receipt) {
+    if (receipt.expiresAt?.isAfter(DateTime.now().toUtc()) != true) {
+      throw ValidationException(
+        message: 'This receipt was already saved or expired.',
+      );
+    }
+  }
+
+  static void _requireReview(
+    ReceiptReview review,
+    List<JournalLineInput> lines,
+  ) {
+    final total = review.totalMinor;
+    final currency = review.currencyCode;
+    if (total == null ||
+        total <= 0 ||
+        currency == null ||
+        lines.length != 2 ||
+        lines.any((line) => line.currencyCode != currency) ||
+        lines.fold<int>(0, (sum, line) => sum + line.debitMinor) != total ||
+        lines.fold<int>(0, (sum, line) => sum + line.creditMinor) != total) {
+      throw ValidationException(
+        message: 'Confirm the paid total, currency, account and category.',
+      );
+    }
+    if ((review.supplier?.length ?? 0) > 200 ||
+        (review.lines?.length ?? 0) > 50 ||
+        (review.lines?.any((line) => line.length > 240) ?? false) ||
+        (review.netMinor ?? 0) < 0 ||
+        (review.taxMinor ?? 0) < 0 ||
+        (review.netMinor ?? 0) > total ||
+        (review.taxMinor ?? 0) > total) {
+      throw ValidationException(
+        message: 'Check the receipt details and amounts.',
+      );
+    }
+    if (review.netMinor case final net?) {
+      if (review.taxMinor case final tax? when net != total - tax) {
+        throw ValidationException(
+          message: 'The net amount and tax must add up to the total.',
+        );
+      }
+    }
+  }
+
+  static Future<Uint8List> _validatedBytes(
+    Session session,
+    ReceiptAttachment receipt,
+  ) async {
+    final path = _path(receipt);
+    await session.storage.verifyUpload(storageId: _storage, path: path);
+    final ByteData file;
+    try {
+      file = await session.storage.retrieveFile(
+        storageId: _storage,
+        path: path,
+      );
+    } on CloudStorageFileNotFoundException {
+      throw ValidationException(
+        message: 'Upload the receipt before continuing.',
+      );
+    }
+    final bytes = Uint8List.sublistView(file);
+    if (bytes.length != receipt.sizeBytes ||
+        !isReceiptMedia(bytes, receipt.mimeType)) {
+      throw ValidationException(
+        message: 'This file is not a supported JPEG, PNG or PDF.',
+      );
+    }
+    return bytes;
+  }
+
+  static Future<ReceiptAttachment> _link(
+    Session session,
+    ReceiptAttachment receipt,
+    UuidValue journalId,
+    Uint8List bytes,
+    ReceiptReview? review,
+    Transaction transaction,
+  ) => ReceiptAttachment.db.updateRow(
+    session,
+    receipt.copyWith(
+      journalId: journalId,
+      expiresAt: null,
+      digest: sha256.convert(bytes).toString(),
+      review: review,
+    ),
+    transaction: transaction,
+  );
+
+  static Future<void> _deleteTemporary(
+    Session session,
+    ReceiptAttachment receipt,
+    Transaction transaction,
+  ) async {
+    // Wait beyond the capability lifetime in case a transfer started near expiry.
+    if (DateTime.now().toUtc().difference(receipt.createdAt) <
+        _uploadLifetime * 2) {
+      return;
+    }
+    await session.storage.deleteFile(storageId: _storage, path: _path(receipt));
+    await ReceiptAttachment.db.deleteRow(
+      session,
+      receipt,
+      transaction: transaction,
+    );
+  }
+
+  static ReceiptSummary _summary(ReceiptAttachment receipt) => ReceiptSummary(
+    id: receipt.id!,
+    fileName: receipt.fileName,
+    mimeType: receipt.mimeType,
+    sizeBytes: receipt.sizeBytes,
+    review: receipt.review,
+  );
+
+  static String _path(ReceiptAttachment receipt) =>
+      'receipts/${receipt.entityId}/${receipt.id}';
+
+  static String? _clip(String? text, int length) =>
+      text != null && text.length > length ? text.substring(0, length) : text;
+}

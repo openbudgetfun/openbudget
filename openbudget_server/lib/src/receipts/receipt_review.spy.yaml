@@ -1,0 +1,9 @@
+### Editable details from a receipt. Money is in the stated currency's minor units.
+class: ReceiptReview
+fields:
+  supplier: String?
+  currencyCode: String?
+  netMinor: int?
+  taxMinor: int?
+  totalMinor: int?
+  lines: List<String>?

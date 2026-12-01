@@ -57,6 +57,8 @@ import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/receipts/receipt_summary.dart'
+    as _izp0nooj;
 import 'package:openbudget_server/src/generated/recurring_transactions/recurring_transaction.dart'
     as _i6lbncsb;
 import 'package:openbudget_server/src/generated/reports/spending_row.dart'
@@ -168,6 +170,11 @@ import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'receipts/receipt_attachment.dart' as _it5m4ofp;
+import 'receipts/receipt_review.dart' as _iuhpjei8;
+import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
+import 'receipts/receipt_summary.dart' as _ifyspefa;
+import 'receipts/receipt_upload.dart' as _ibo9yrww;
 import 'recurring_transactions/recurring_transaction.dart' as _i9is7zb8;
 import 'reports/crypto_breakdown_grouping.dart' as _i9t71w04;
 import 'reports/crypto_breakdown_row.dart' as _id3mj5jh;
@@ -307,6 +314,11 @@ export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'receipts/receipt_attachment.dart';
+export 'receipts/receipt_review.dart';
+export 'receipts/receipt_suggestions.dart';
+export 'receipts/receipt_summary.dart';
+export 'receipts/receipt_upload.dart';
 export 'recurring_transactions/recurring_transaction.dart';
 export 'reports/crypto_breakdown_grouping.dart';
 export 'reports/crypto_breakdown_row.dart';
@@ -461,6 +473,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
+          _is.getType<_it5m4ofp.ReceiptAttachment>,
+          _is.getType<_iuhpjei8.ReceiptReview>,
+          _is.getType<_iumxv1y0.ReceiptSuggestions>,
+          _is.getType<_ifyspefa.ReceiptSummary>,
+          _is.getType<_ibo9yrww.ReceiptUpload>,
           _is.getType<_i9is7zb8.RecurringTransaction>,
           _is.getType<_i9t71w04.CryptoBreakdownGrouping>,
           _is.getType<_id3mj5jh.CryptoBreakdownRow>,
@@ -601,6 +618,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
+          _is.getType<_it5m4ofp.ReceiptAttachment?>,
+          _is.getType<_iuhpjei8.ReceiptReview?>,
+          _is.getType<_iumxv1y0.ReceiptSuggestions?>,
+          _is.getType<_ifyspefa.ReceiptSummary?>,
+          _is.getType<_ibo9yrww.ReceiptUpload?>,
           _is.getType<_i9is7zb8.RecurringTransaction?>,
           _is.getType<_i9t71w04.CryptoBreakdownGrouping?>,
           _is.getType<_id3mj5jh.CryptoBreakdownRow?>,
@@ -669,8 +691,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i15udi7x.FxRateQuote>>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
-          _is.getType<List<_ifz8weqz.WalletNetwork>>,
           _is.getType<List<String>>,
+          _is.getType<List<String>?>,
+          _is.getType<List<_ifz8weqz.WalletNetwork>>,
           _is.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
           _is.getType<List<_ihwosu5p.NetWorthPoint>>,
           _is.getType<List<_if6ke1e2.NetWorthCurrencyRow>>,
@@ -693,7 +716,6 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ipio7ws3.TransactionLine>>,
           _is.getType<List<_ifz8weqz.WalletNetwork>?>,
           _is.getType<List<_icbqx9y3.WalletPreviewNetwork>>,
-          _is.getType<List<String>?>,
           _is.getType<List<_i3fh9aci.Account>>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<_itqzh2rv.AccountValuation>>,
@@ -717,6 +739,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ictk02ka.AuditEvent>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
+          _is.getType<List<_izp0nooj.ReceiptSummary>>,
           _is.getType<List<_i6lbncsb.RecurringTransaction>>,
           _is.getType<List<_is.UuidValue>?>,
           _is.getType<List<_ijvd4zl8.SpendingRow>>,
@@ -822,6 +845,11 @@ class Protocol extends _is.DatabaseSerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'ReceiptAttachment',
+          'ReceiptReview',
+          'ReceiptSuggestions',
+          'ReceiptSummary',
+          'ReceiptUpload',
           'RecurringTransaction',
           'CryptoBreakdownGrouping',
           'CryptoBreakdownRow',
@@ -3924,6 +3952,135 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'receipt_attachment',
+      dartName: 'ReceiptAttachment',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'journalId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fileName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'mimeType',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'sizeBytes',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'digest',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'review',
+          columnType: _isp.ColumnType.json,
+          isNullable: true,
+          dartType: 'protocol:ReceiptReview?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'receipt_attachment_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'receipt_attachment_fk_1',
+          columns: ['journalId'],
+          referenceTable: 'journal',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'receipt_attachment_journal_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'journalId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'receipt_attachment_expiry_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'recurring_transaction',
       dartName: 'RecurringTransaction',
       schema: 'public',
@@ -5999,6 +6156,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
     }
+    if (t == _it5m4ofp.ReceiptAttachment) {
+      return _it5m4ofp.ReceiptAttachment.fromJson(data) as T;
+    }
+    if (t == _iuhpjei8.ReceiptReview) {
+      return _iuhpjei8.ReceiptReview.fromJson(data) as T;
+    }
+    if (t == _iumxv1y0.ReceiptSuggestions) {
+      return _iumxv1y0.ReceiptSuggestions.fromJson(data) as T;
+    }
+    if (t == _ifyspefa.ReceiptSummary) {
+      return _ifyspefa.ReceiptSummary.fromJson(data) as T;
+    }
+    if (t == _ibo9yrww.ReceiptUpload) {
+      return _ibo9yrww.ReceiptUpload.fromJson(data) as T;
+    }
     if (t == _i9is7zb8.RecurringTransaction) {
       return _i9is7zb8.RecurringTransaction.fromJson(data) as T;
     }
@@ -6522,6 +6694,26 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_it5m4ofp.ReceiptAttachment?>()) {
+      return (data != null ? _it5m4ofp.ReceiptAttachment.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iuhpjei8.ReceiptReview?>()) {
+      return (data != null ? _iuhpjei8.ReceiptReview.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iumxv1y0.ReceiptSuggestions?>()) {
+      return (data != null ? _iumxv1y0.ReceiptSuggestions.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ifyspefa.ReceiptSummary?>()) {
+      return (data != null ? _ifyspefa.ReceiptSummary.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ibo9yrww.ReceiptUpload?>()) {
+      return (data != null ? _ibo9yrww.ReceiptUpload.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_i9is7zb8.RecurringTransaction?>()) {
       return (data != null
               ? _i9is7zb8.RecurringTransaction.fromJson(data)
@@ -6828,14 +7020,20 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == _is.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
+          as T;
+    }
     if (t == List<_ifz8weqz.WalletNetwork>) {
       return (data as List)
               .map((e) => deserialize<_ifz8weqz.WalletNetwork>(e))
               .toList()
           as T;
-    }
-    if (t == List<String>) {
-      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == List<_id3mj5jh.CryptoBreakdownRow>) {
       return (data as List)
@@ -6972,12 +7170,6 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
-    if (t == _is.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
-              : null)
-          as T;
-    }
     if (t == List<_i3fh9aci.Account>) {
       return (data as List)
               .map((e) => deserialize<_i3fh9aci.Account>(e))
@@ -7109,6 +7301,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == List<_iyqk0wcc.PlaidConnection>) {
       return (data as List)
               .map((e) => deserialize<_iyqk0wcc.PlaidConnection>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_izp0nooj.ReceiptSummary>) {
+      return (data as List)
+              .map((e) => deserialize<_izp0nooj.ReceiptSummary>(e))
               .toList()
           as T;
     }
@@ -7321,6 +7519,11 @@ class Protocol extends _is.DatabaseSerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _it5m4ofp.ReceiptAttachment => 'ReceiptAttachment',
+      _iuhpjei8.ReceiptReview => 'ReceiptReview',
+      _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
+      _ifyspefa.ReceiptSummary => 'ReceiptSummary',
+      _ibo9yrww.ReceiptUpload => 'ReceiptUpload',
       _i9is7zb8.RecurringTransaction => 'RecurringTransaction',
       _i9t71w04.CryptoBreakdownGrouping => 'CryptoBreakdownGrouping',
       _id3mj5jh.CryptoBreakdownRow => 'CryptoBreakdownRow',
@@ -7555,6 +7758,16 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _it5m4ofp.ReceiptAttachment():
+        return 'ReceiptAttachment';
+      case _iuhpjei8.ReceiptReview():
+        return 'ReceiptReview';
+      case _iumxv1y0.ReceiptSuggestions():
+        return 'ReceiptSuggestions';
+      case _ifyspefa.ReceiptSummary():
+        return 'ReceiptSummary';
+      case _ibo9yrww.ReceiptUpload():
+        return 'ReceiptUpload';
       case _i9is7zb8.RecurringTransaction():
         return 'RecurringTransaction';
       case _i9t71w04.CryptoBreakdownGrouping():
@@ -7956,6 +8169,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
     }
+    if (dataClassName == 'ReceiptAttachment') {
+      return deserialize<_it5m4ofp.ReceiptAttachment>(data['data']);
+    }
+    if (dataClassName == 'ReceiptReview') {
+      return deserialize<_iuhpjei8.ReceiptReview>(data['data']);
+    }
+    if (dataClassName == 'ReceiptSuggestions') {
+      return deserialize<_iumxv1y0.ReceiptSuggestions>(data['data']);
+    }
+    if (dataClassName == 'ReceiptSummary') {
+      return deserialize<_ifyspefa.ReceiptSummary>(data['data']);
+    }
+    if (dataClassName == 'ReceiptUpload') {
+      return deserialize<_ibo9yrww.ReceiptUpload>(data['data']);
+    }
     if (dataClassName == 'RecurringTransaction') {
       return deserialize<_i9is7zb8.RecurringTransaction>(data['data']);
     }
@@ -8258,6 +8486,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ignezpci.Payee.t;
       case _i1vmvtrm.PlaidConnection:
         return _i1vmvtrm.PlaidConnection.t;
+      case _it5m4ofp.ReceiptAttachment:
+        return _it5m4ofp.ReceiptAttachment.t;
       case _i9is7zb8.RecurringTransaction:
         return _i9is7zb8.RecurringTransaction.t;
       case _i99f9doz.UserSettings:
