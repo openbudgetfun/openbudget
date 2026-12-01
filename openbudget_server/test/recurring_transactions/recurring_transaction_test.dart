@@ -234,7 +234,7 @@ void main() {
     });
 
     test(
-      'when skipping then advances one occurrence without posting',
+      'when skipping without an expected date then advances without posting',
       () async {
         final checking = await account();
         final created = await endpoint.create(
@@ -246,6 +246,7 @@ void main() {
           DateTime.utc(2024, 1, 31),
         );
 
+        events.events.clear();
         final skipped = await endpoint.skipOccurrence(
           book.session,
           created.id!,
@@ -253,6 +254,39 @@ void main() {
         expect(skipped.nextDate, DateTime.utc(2024, 2, 29));
         expect(skipped.isActive, isTrue);
         expect(await postedCount(book), 0);
+        expect(events.events.single.scope, ChangeScope.transactions);
+      },
+    );
+
+    test(
+      'when the expected date includes a time then the skip is rejected',
+      () async {
+        final checking = await account();
+        final created = await createDue(onAccount: checking);
+        events.events.clear();
+
+        await expectLater(
+          endpoint.skipOccurrence(
+            book.session,
+            created.id!,
+            expectedOccurrenceDate: created.nextDate.add(
+              const Duration(hours: 1),
+            ),
+          ),
+          throwsA(
+            isA<ValidationException>().having(
+              (error) => error.message,
+              'message',
+              'expectedOccurrenceDate must be a UTC calendar date',
+            ),
+          ),
+        );
+        expect(
+          (await endpoint.get(book.session, created.id!)).nextDate,
+          created.nextDate,
+        );
+        expect(await postedCount(book), 0);
+        expect(events.events, isEmpty);
       },
     );
 
@@ -260,10 +294,7 @@ void main() {
       'when skipping the final occurrence then endDate deactivates it',
       () async {
         final checking = await account();
-        final created = await createDue(
-          onAccount: checking,
-          endDate: today(),
-        );
+        final created = await createDue(onAccount: checking, endDate: today());
 
         final skipped = await endpoint.skipOccurrence(
           book.session,
@@ -299,10 +330,7 @@ void main() {
       'when endDate is the next date then posting deactivates inclusively',
       () async {
         final checking = await account();
-        final created = await createDue(
-          onAccount: checking,
-          endDate: today(),
-        );
+        final created = await createDue(onAccount: checking, endDate: today());
 
         expect(await endpoint.postDue(book.session, book.entity.id!), 1);
         final reloaded = await endpoint.get(book.session, created.id!);
@@ -416,11 +444,7 @@ void main() {
         throwsA(isA<ForbiddenException>()),
       );
       await expectLater(
-        endpoint.update(
-          book.session,
-          otherSchedule.id!,
-          description: 'Hijack',
-        ),
+        endpoint.update(book.session, otherSchedule.id!, description: 'Hijack'),
         throwsA(isA<ForbiddenException>()),
       );
       await expectLater(
@@ -547,9 +571,7 @@ void main() {
     test(
       'when the entity is archived then writes reject but reads still work',
       () async {
-        final archived = await book.addEntity(
-          archivedAt: DateTime.utc(2026),
-        );
+        final archived = await book.addEntity(archivedAt: DateTime.utc(2026));
         final archivedAccount = await account(entity: archived);
 
         await expectLater(

@@ -89,13 +89,9 @@ void main() {
         final gate = await _RowGate.hold(sessionOf(), 'account', account.id!);
         addTearDown(gate.release);
 
-        final first = _capture(
-          endpoint.postDue(sessionOf(), book.entity.id!),
-        );
+        final first = _capture(endpoint.postDue(sessionOf(), book.entity.id!));
         await _waitForBlockedCount(server, 1);
-        final second = _capture(
-          endpoint.postDue(sessionOf(), book.entity.id!),
-        );
+        final second = _capture(endpoint.postDue(sessionOf(), book.entity.id!));
         await _waitForBlockedCount(server, 2);
         await gate.release();
 
@@ -140,6 +136,103 @@ void main() {
         expect(await endpoint.countDue(book.session, book.entity.id!), 0);
       },
     );
+
+    test('when the hourly sweep posts before a confirmed skip then the '
+        'following occurrence and posted transaction survive', () async {
+      final account = await book.addAccount();
+      final schedule = await createDue(account);
+      final jobSession = server.anonymousSession();
+      addTearDown(jobSession.close);
+      final gate = await _RowGate.hold(sessionOf(), 'account', account.id!);
+      addTearDown(gate.release);
+
+      final post = RecurringPostFutureCall().postDue(jobSession);
+      await _waitForBlockedCount(server, 1);
+      final skip = _capture(
+        endpoint.skipOccurrence(
+          sessionOf(),
+          schedule.id!,
+          expectedOccurrenceDate: schedule.nextDate,
+        ),
+      );
+      await _waitForBlockedCount(server, 2);
+      await gate.release();
+
+      expect(
+        await skip,
+        isA<ValidationException>().having(
+          (error) => error.message,
+          'message',
+          contains('Refresh schedules'),
+        ),
+      );
+      await post;
+      final stored = await endpoint.get(book.session, schedule.id!);
+      expect(
+        stored.nextDate,
+        nextOccurrence(
+          schedule.frequency,
+          schedule.nextDate,
+          schedule.nextDate,
+        ),
+      );
+      expect(stored.isActive, isTrue);
+      final rows = await model.Transaction.db.find(
+        book.session,
+        where: (t) => t.recurringTransactionId.equals(schedule.id),
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single.date, schedule.nextDate);
+      expect(rows.single.amountMinor, schedule.amountMinor);
+    });
+
+    test('when two clients skip the same confirmed date then only one '
+        'advances the schedule and publishes', () async {
+      final account = await book.addAccount();
+      final schedule = await createDue(account);
+      events.events.clear();
+      final gate = await _RowGate.hold(
+        sessionOf(),
+        'recurring_transaction',
+        schedule.id!,
+      );
+      addTearDown(gate.release);
+
+      Future<Object?> skip() => _capture(
+        endpoint.skipOccurrence(
+          sessionOf(),
+          schedule.id!,
+          expectedOccurrenceDate: schedule.nextDate,
+        ),
+      );
+
+      final first = skip();
+      await _waitForBlockedCount(server, 1);
+      final second = skip();
+      await _waitForBlockedCount(server, 2);
+      await gate.release();
+
+      expect(await first, isA<RecurringTransaction>());
+      expect(await second, isA<ValidationException>());
+      final stored = await endpoint.get(book.session, schedule.id!);
+      expect(
+        stored.nextDate,
+        nextOccurrence(
+          schedule.frequency,
+          schedule.nextDate,
+          schedule.nextDate,
+        ),
+      );
+      expect(stored.isActive, isTrue);
+      expect(
+        await model.Transaction.db.count(
+          book.session,
+          where: (t) => t.accountId.equals(account.id),
+        ),
+        0,
+      );
+      expect(events.events.single.scope, ChangeScope.transactions);
+    });
 
     test(
       'when a payee merge races posting then the merge and payee survive',
@@ -205,9 +298,7 @@ void main() {
       addTearDown(gate.release);
       final envelopeEndpoint = EnvelopeEndpoint();
 
-      final postRun = _capture(
-        endpoint.postDue(sessionOf(), book.entity.id!),
-      );
+      final postRun = _capture(endpoint.postDue(sessionOf(), book.entity.id!));
       await _waitForBlockedCount(server, 1);
       final reassignRun = _capture(
         envelopeEndpoint.delete(

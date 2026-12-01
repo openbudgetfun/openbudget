@@ -3353,6 +3353,11 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<_is.UuidValue>(),
               nullable: false,
             ),
+            'expectedOccurrenceDate': _is.ParameterDescription(
+              name: 'expectedOccurrenceDate',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -3364,6 +3369,8 @@ class Endpoints extends _is.EndpointDispatch {
                       .skipOccurrence(
                         session,
                         params['recurringTransactionId'],
+                        expectedOccurrenceDate:
+                            params['expectedOccurrenceDate'],
                       ),
         ),
         'postDue': _is.MethodConnector(

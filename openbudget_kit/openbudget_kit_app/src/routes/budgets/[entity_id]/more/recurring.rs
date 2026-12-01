@@ -40,7 +40,7 @@ struct Snapshot {
 #[derive(Clone, PartialEq, Eq)]
 enum Action {
 	PostDue,
-	Skip(String),
+	Skip { id: String, date: String },
 }
 
 #[derive(Clone, Copy)]
@@ -232,8 +232,9 @@ impl Screen {
 									.await
 									.map(Outcome::Posted)
 							}
-							Action::Skip(id) => {
-								let updated = client.skip_recurring_occurrence(&token, id).await?;
+							Action::Skip { id, date } => {
+								let updated =
+									client.skip_recurring_occurrence(&token, id, date).await?;
 								if updated.id.as_ref() != Some(id) || updated.entity_id != *entity {
 									return Err(Error::InvalidPayload);
 								}
@@ -306,7 +307,10 @@ fn schedule_card(
 	if schedule.is_active {
 		card = card.child(Text(format!("{cadence} · Next {date}")));
 		if let Some(id) = &schedule.id {
-			let skip = Action::Skip(id.clone());
+			let skip = Action::Skip {
+				id: id.clone(),
+				date: schedule.next_date.clone(),
+			};
 			if let Some(action) = confirmation {
 				if action.as_ref() == &skip {
 					card = card.child(screen.confirmation(

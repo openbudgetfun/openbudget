@@ -249,7 +249,13 @@ async fn live_route_formats_account_amounts_and_confirms_each_occurrence_action_
 			tester.tap(&button("Confirm skip")).unwrap();
 			assert!(tester.tap(&button("Confirm skip")).is_err());
 			let skip = fixture
-				.recurring("skipOccurrence", json!({"recurringTransactionId": "rent"}))
+				.recurring(
+					"skipOccurrence",
+					json!({
+						"recurringTransactionId": "rent",
+						"expectedOccurrenceDate": "2026-02-28T00:00:00.000Z",
+					}),
+				)
 				.await;
 			fixture.quiet().await;
 			let rent = schedule("rent", "Rent", -12345, "2026-03-28", true);
@@ -286,7 +292,13 @@ async fn uncertain_skip_requires_a_read_and_auth_refresh_never_replays_it() {
 			tester.tap(&button("Confirm skip")).unwrap();
 			reply(
 				fixture
-					.recurring("skipOccurrence", json!({"recurringTransactionId": "rent"}))
+					.recurring(
+						"skipOccurrence",
+						json!({
+							"recurringTransactionId": "rent",
+							"expectedOccurrenceDate": "2026-01-31T00:00:00.000Z",
+						}),
+					)
 					.await,
 				401,
 				json!(null),
@@ -339,6 +351,71 @@ async fn uncertain_skip_requires_a_read_and_auth_refresh_never_replays_it() {
 			)
 			.await;
 			shown(&mut tester, "No recurring transactions yet").await;
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn stale_skip_requires_refresh_and_a_new_confirmation() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone());
+			let accounts = json!([account("rent", "Current", "GBP")]);
+			fixture
+				.list(
+					json!([schedule("rent", "Rent", -12345, "2026-01-31", true)]),
+					1,
+					accounts.clone(),
+				)
+				.await;
+			shown(&mut tester, "Monthly · Next 2026-01-31").await;
+			tester
+				.tap(&button("Skip next occurrence for Rent"))
+				.unwrap();
+			tester.tap(&button("Confirm skip")).unwrap();
+			let skip = fixture
+				.recurring(
+					"skipOccurrence",
+					json!({
+						"recurringTransactionId": "rent",
+						"expectedOccurrenceDate": "2026-01-31T00:00:00.000Z",
+					}),
+				)
+				.await;
+			reply(
+				skip,
+				400,
+				json!({
+					"__className__": "ValidationException",
+					"message": "The occurrence has changed. Refresh schedules before skipping.",
+				}),
+			)
+			.await;
+			shown(
+				&mut tester,
+				"Could not confirm the action. Refresh schedules to check their current state.",
+			)
+			.await;
+			assert!(tester.find(&button("Confirm skip")).is_err());
+			fixture.quiet().await;
+
+			tester.tap(&button("Refresh schedules")).unwrap();
+			fixture
+				.list(
+					json!([schedule("rent", "Rent", -12345, "2026-02-28", true)]),
+					0,
+					accounts,
+				)
+				.await;
+			shown(&mut tester, "Monthly · Next 2026-02-28").await;
+			assert!(tester.find(&button("Confirm skip")).is_err());
+			assert!(
+				tester
+					.find(&button("Skip next occurrence for Rent"))
+					.is_ok()
+			);
 			fixture.quiet().await;
 		})
 		.await;

@@ -212,11 +212,10 @@ abstract final class RecurringTransactionService {
       );
 
       final nextAccountId = accountId ?? discovered.accountId;
-      final accounts = await _lockAccounts(
-        session,
-        {discovered.accountId, nextAccountId},
-        tx,
-      );
+      final accounts = await _lockAccounts(session, {
+        discovered.accountId,
+        nextAccountId,
+      }, tx);
 
       // The account lock comes before the schedule row, the same order the
       // hourly poster and TransactionWriter use. Re-read after the lock so a
@@ -363,6 +362,7 @@ abstract final class RecurringTransactionService {
   static Future<RecurringTransaction> skipOccurrence(
     Session session, {
     required UuidValue recurringTransactionId,
+    DateTime? expectedOccurrenceDate,
   }) async {
     final result = await session.db.transaction((tx) async {
       final discovered = await RecurringTransaction.db.findById(
@@ -396,6 +396,14 @@ abstract final class RecurringTransactionService {
         throw ValidationException(
           message:
               'The recurring transaction changed concurrently; retry the skip',
+        );
+      }
+      if (expectedOccurrenceDate != null &&
+          _requireCivilDate(expectedOccurrenceDate, 'expectedOccurrenceDate') !=
+              schedule.nextDate) {
+        throw ValidationException(
+          message:
+              'The occurrence has changed. Refresh schedules before skipping.',
         );
       }
       if (!schedule.isActive) {
@@ -667,10 +675,7 @@ WHERE "entityId" = @entityId::uuid
     }
 
     final occurrenceDate = current.nextDate;
-    final occurrenceExternalId = _occurrenceExternalId(
-      current,
-      occurrenceDate,
-    );
+    final occurrenceExternalId = _occurrenceExternalId(current, occurrenceDate);
 
     await TransactionWriter.create(
       session,
@@ -872,9 +877,7 @@ WHERE "entityId" = @entityId::uuid
 
   static DateTime _requireCivilDate(DateTime value, String field) {
     if (!isCivilDate(value) || value.year < 1900) {
-      throw ValidationException(
-        message: '$field must be a UTC calendar date',
-      );
+      throw ValidationException(message: '$field must be a UTC calendar date');
     }
 
     return value;
@@ -883,9 +886,7 @@ WHERE "entityId" = @entityId::uuid
   static DateTime? _requireEndDate(DateTime? endDate, DateTime nextDate) {
     if (endDate == null) return null;
     if (endDate.isBefore(nextDate)) {
-      throw ValidationException(
-        message: 'endDate cannot be before nextDate',
-      );
+      throw ValidationException(message: 'endDate cannot be before nextDate');
     }
 
     return endDate;

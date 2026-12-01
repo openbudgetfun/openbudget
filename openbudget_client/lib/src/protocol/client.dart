@@ -1904,12 +1904,18 @@ class EndpointRecurringTransaction extends _isc.EndpointRef {
   );
 
   /// Advances the schedule by one occurrence without posting it.
+  /// When [expectedOccurrenceDate] is supplied, it must match the schedule's
+  /// current UTC civil date.
   _ida.Future<_i41tn6nr.RecurringTransaction> skipOccurrence(
-    _isc.UuidValue recurringTransactionId,
-  ) => caller.callServerEndpoint<_i41tn6nr.RecurringTransaction>(
+    _isc.UuidValue recurringTransactionId, {
+    DateTime? expectedOccurrenceDate,
+  }) => caller.callServerEndpoint<_i41tn6nr.RecurringTransaction>(
     'recurringTransaction',
     'skipOccurrence',
-    {'recurringTransactionId': recurringTransactionId},
+    {
+      'recurringTransactionId': recurringTransactionId,
+      'expectedOccurrenceDate': expectedOccurrenceDate,
+    },
   );
 
   /// Posts every due occurrence for one entity and returns the actual count.
