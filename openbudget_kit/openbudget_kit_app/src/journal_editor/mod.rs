@@ -3,6 +3,8 @@
 mod model;
 mod view;
 
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
@@ -20,6 +22,7 @@ use crate::components::sketch::SketchButton;
 use crate::routes::JournalDetail;
 use crate::routes::JournalEdit;
 use crate::routes::JournalNew;
+use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -59,6 +62,8 @@ struct Screen {
 	stage: RwSignal<Stage>,
 	draft: RwSignal<Option<Draft>>,
 	message: RwSignal<Option<&'static str>>,
+	dirty: RwSignal<bool>,
+	discard_open: RwSignal<bool>,
 }
 
 impl Screen {
@@ -190,17 +195,95 @@ impl Screen {
 	}
 
 	fn change(&self, mutate: impl FnOnce(&mut Draft)) {
-		if self.active() && matches!(self.stage.get_untracked(), Stage::Editing(_)) {
+		if self.active()
+			&& !self.discard_open.get_untracked()
+			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
+		{
 			self.draft.update(|value| {
 				if let Some(draft) = value {
 					mutate(draft);
+					self.dirty.set(true);
 				}
 			});
 		}
 	}
 
+	fn pick_account(&self, key: Option<usize>) {
+		if self.active()
+			&& !self.discard_open.get_untracked()
+			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
+		{
+			self.draft.update(|draft| {
+				if let Some(draft) = draft {
+					draft.picking = key;
+				}
+			});
+		}
+	}
+
+	fn exit_enabled(&self) -> bool {
+		!matches!(self.stage.get(), Stage::Saving | Stage::Posting) || !self.active()
+	}
+
+	fn request_exit(&self) {
+		if !self.is_current()
+			|| (self.active()
+				&& matches!(self.stage.get_untracked(), Stage::Saving | Stage::Posting))
+		{
+			return;
+		}
+
+		if self.discard_open.get_untracked() {
+			self.discard_open.set(false);
+		} else if self.dirty.get_untracked()
+			&& matches!(
+				self.stage.get_untracked(),
+				Stage::Editing(_) | Stage::Confirming(_)
+			) {
+			self.discard_open.set(true);
+		} else {
+			leave_editor(&self.navigation, &self.entity_id, self.journal_id.as_deref());
+		}
+	}
+
+	fn keep_editing(&self) {
+		if self.is_current() {
+			self.discard_open.set(false);
+		}
+	}
+
+	fn discard_and_leave(&self) {
+		if self.is_current() && self.discard_open.get_untracked() {
+			leave_editor(&self.navigation, &self.entity_id, self.journal_id.as_deref());
+		}
+	}
+
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	fn handle_system_back(&self) -> bool {
+		if !self.is_current() {
+			return false;
+		}
+
+		if self.discard_open.get_untracked() {
+			self.discard_open.set(false);
+		} else if self.active() && matches!(self.stage.get_untracked(), Stage::Confirming(_)) {
+			self.cancel_confirmation();
+		} else if self.active()
+			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
+			&& self
+				.draft
+				.with_untracked(|draft| draft.as_ref().is_some_and(|draft| draft.picking.is_some()))
+		{
+			self.pick_account(None);
+		} else {
+			self.request_exit();
+		}
+
+		true
+	}
+
 	fn confirm(&self) {
-		if !self.active() {
+		if !self.active() || self.discard_open.get_untracked() {
 			return;
 		}
 
@@ -221,7 +304,7 @@ impl Screen {
 	}
 
 	fn submit(&self, post: bool) {
-		if !self.active() {
+		if !self.active() || self.discard_open.get_untracked() {
 			return;
 		}
 
@@ -325,6 +408,7 @@ impl Screen {
 								draft.record_save(saved.clone(), prepared.date);
 							}
 						});
+						screen.dirty.set(false);
 						id = Some(saved);
 					}
 					Err(error) => {
@@ -402,11 +486,43 @@ impl Screen {
 	}
 
 	fn open_journal(&self, id: String) {
-		self.navigation.replace(JournalDetail {
-			entity_id: self.entity_id.clone(),
-			journal_id: id,
-		});
+		crate::navigation::return_to(
+			&self.navigation,
+			JournalDetail {
+				entity_id: self.entity_id.clone(),
+				journal_id: id,
+			},
+		);
 	}
+}
+
+fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&str>) {
+	let parent = match journal_id {
+		Some(journal_id) => Route::JournalDetail(JournalDetail {
+			entity_id: entity_id.into(),
+			journal_id: journal_id.into(),
+		}),
+		None => Route::Journals(Journals {
+			entity_id: entity_id.into(),
+		}),
+	};
+	crate::navigation::return_to(navigation, parent);
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+thread_local! {
+	static SYSTEM_BACK_EDITOR: RefCell<Option<Screen>> = const { RefCell::new(None) };
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(super) fn clear_system_back() {
+	SYSTEM_BACK_EDITOR.set(None);
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(super) fn handle_system_back() -> bool {
+	let editor = SYSTEM_BACK_EDITOR.with_borrow(Clone::clone);
+	editor.is_some_and(|screen| screen.handle_system_back())
 }
 
 // Serverpod returns 400 for a serialized validation failure and 401/403
@@ -433,14 +549,29 @@ fn refused(error: &SessionError) -> bool {
 }
 
 pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navigation) -> Element {
+	let title = if journal_id.is_some() {
+		"Edit book entry"
+	} else {
+		"New book entry"
+	};
+	let fallback = |body| {
+		let navigation = navigation.clone();
+		let entity_id = entity_id.to_owned();
+		let journal_id = journal_id.map(str::to_owned);
+		view::frame(title, body, true, move || {
+			leave_editor(&navigation, &entity_id, journal_id.as_deref())
+		})
+	};
 	let Some(session) = session::current() else {
-		return Text(session::unavailable_message());
+		return fallback(Text(session::unavailable_message()));
 	};
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();
-		return View()
-			.child(Text("Sign in to work with journals."))
-			.child(SketchButton("Sign in").on_press(move || navigation.replace(Login)));
+		return fallback(
+			View()
+				.child(Text("Sign in to work with journals."))
+				.child(SketchButton("Sign in").on_press(move || navigation.replace(Login))),
+		);
 	}
 
 	let route = match journal_id {
@@ -468,6 +599,8 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		stage: remember_keyed(&key, || Stage::Loading),
 		draft: remember_keyed(&key, || None),
 		message: remember_keyed(&key, || None),
+		dirty: remember_keyed(&key, || false),
+		discard_open: remember_keyed(&key, || false),
 	};
 	let init = screen.clone();
 	let _started = remember_keyed(&key, move || {
@@ -475,7 +608,10 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		true
 	});
 
-	view::render(&screen)
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	SYSTEM_BACK_EDITOR.set(Some(screen.clone()));
+
+	view::render(&screen, title)
 }
 
 #[cfg(test)]

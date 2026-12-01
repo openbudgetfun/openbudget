@@ -19,24 +19,53 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
-use crate::routes::Journals;
 use crate::theme;
 
-pub(super) fn render(screen: &Screen) -> Element {
-	let title = if screen.journal_id.is_some() {
-		"Edit draft"
+pub(super) fn frame(
+	title: &str,
+	body: Element,
+	back_enabled: bool,
+	back: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	View()
+		.class("h-screen w-full shrink-0")
+		.child(
+			View()
+				.class("shrink-0 flex-row items-center gap-3 px-4 py-2")
+				.child(
+					View()
+						.class("w-24 shrink-0")
+						.child(SketchButton("Back").enabled(back_enabled).on_press(back)),
+				)
+				.child(
+					Heading(1, title)
+						.class("min-w-0 flex-1 text-xl")
+						.class(theme::DISPLAY),
+				),
+		)
+		.child(
+			ScrollView()
+				.class("min-h-0 w-full flex-1")
+				.child(View().class("w-full shrink-0 p-6").child(body)),
+		)
+}
+
+pub(super) fn render(screen: &Screen, title: &str) -> Element {
+	let body = if screen.discard_open.get() {
+		discard_confirmation(screen)
 	} else {
-		"New journal"
+		content(screen)
 	};
-	let mut page = ScrollView()
-		.class("gap-4 p-6")
-		.child(Heading(1, title).class("text-3xl").class(theme::DISPLAY));
-	let stage = screen.stage.get();
+	let enabled = screen.exit_enabled();
+	let screen = screen.clone();
+	frame(title, body, enabled, move || screen.request_exit())
+}
+
+fn content(screen: &Screen) -> Element {
 	let draft = screen.draft.get();
-	let mut can_leave = true;
 	let mut can_open = false;
 
-	let body = match &stage {
+	let body = match &screen.stage.get() {
 		Stage::Loading => status("Loading journal editor…"),
 		Stage::LoadFailed => {
 			let retry = screen.clone();
@@ -54,7 +83,9 @@ pub(super) fn render(screen: &Screen) -> Element {
 			status(message)
 		}
 		Stage::Editing(chart) => {
-			let Some(draft) = &draft else { return page };
+			let Some(draft) = &draft else {
+				return status("Loading journal editor…");
+			};
 			let form = form(screen, chart, draft);
 			if let Some(message) = screen.message.get() {
 				can_open = true;
@@ -64,24 +95,18 @@ pub(super) fn render(screen: &Screen) -> Element {
 			}
 		}
 		Stage::Confirming(chart) => {
-			let Some(draft) = &draft else { return page };
-			can_leave = false;
+			let Some(draft) = &draft else {
+				return status("Loading journal editor…");
+			};
 			confirmation(screen, chart, draft)
 		}
-		Stage::Saving => {
-			can_leave = false;
-			status("Saving draft…")
-		}
-		Stage::Posting => {
-			can_leave = false;
-			status("Posting journal…")
-		}
+		Stage::Saving => status("Saving draft…"),
+		Stage::Posting => status("Posting journal…"),
 		Stage::Recovery(message) => {
 			can_open = true;
 			status(*message)
 		}
 	};
-	page = page.child(body);
 
 	if can_open
 		&& let Some(id) = draft
@@ -89,25 +114,33 @@ pub(super) fn render(screen: &Screen) -> Element {
 			.or_else(|| screen.journal_id.clone())
 	{
 		let screen = screen.clone();
-		page = page.child(SketchButton("View journal").on_press(move || {
-			if screen.active() {
-				screen.open_journal(id.clone());
-			}
-		}));
+		return View()
+			.class("gap-4")
+			.child(body)
+			.child(SketchButton("View journal").on_press(move || {
+				if screen.active() {
+					screen.open_journal(id.clone());
+				}
+			}));
 	}
 
-	if can_leave {
-		let screen = screen.clone();
-		page = page.child(SketchButton("Journals").on_press(move || {
-			if screen.active() {
-				screen.navigation.replace(Journals {
-					entity_id: screen.entity_id.clone(),
-				});
-			}
-		}));
-	}
+	body
+}
 
-	page
+fn discard_confirmation(screen: &Screen) -> Element {
+	let keep = screen.clone();
+	let discard = screen.clone();
+	sketch_card(
+		View()
+			.class("gap-3")
+			.child(
+				Heading(2, "Discard unsaved changes?")
+					.class("text-2xl")
+					.class(theme::DISPLAY),
+			)
+			.child(SketchPrimary("Keep editing").on_press(move || keep.keep_editing()))
+			.child(SketchButton("Discard changes").on_press(move || discard.discard_and_leave())),
+	)
 }
 
 fn status(message: impl Into<String>) -> Element {
@@ -285,9 +318,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 	let mut fields = View().class("gap-3").child(heading).child(
 		SketchButton(label)
 			.aria_label(format!("Account for line {index}"))
-			.on_press(move || {
-				picker.change(|draft| draft.picking = (!picking).then_some(key));
-			}),
+			.on_press(move || picker.pick_account((!picking).then_some(key))),
 	);
 
 	if picking {
@@ -303,7 +334,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 					account == &option_id,
 					move || {
 						change_line(&select, key, |account, _, _| *account = option_id.clone());
-						select.change(|draft| draft.picking = None);
+						select.pick_account(None);
 					},
 					false,
 					2,

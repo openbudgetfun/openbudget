@@ -131,15 +131,20 @@ pub extern "C" fn leptoskit_main() {
 	navigation.bind_system_back();
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
+		journal_editor::clear_system_back();
 		crate::navigation::render(&navigation)
 	});
 }
 
-/// Android system Back and similar host signals: 1 when the router popped a
-/// route, 0 when the host should leave the app.
+/// Android system Back and similar host signals: 1 when the app handled Back,
+/// 0 when the host should leave the app.
 #[cfg(all(target_arch = "wasm32", feature = "native"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_system_back() -> i32 {
+	if journal_editor::handle_system_back() {
+		return 1;
+	}
+
 	match leptoskit_router::dispatch_system_back() {
 		leptoskit_router::SystemBack::Consumed => 1,
 		leptoskit_router::SystemBack::Propagate => 0,
