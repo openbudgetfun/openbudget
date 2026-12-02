@@ -58,11 +58,24 @@ pub enum ServerException {
 	RefreshTokenInvalidSecret,
 	FxRateUnavailable,
 	JournalDraftChanged,
+	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
 	Forbidden,
 	AuthenticationRequired,
 	Other,
+}
+
+/// The identity provider's reason for rejecting a password reset step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PasswordResetReason {
+	Expired,
+	Invalid,
+	PolicyViolation,
+	TooManyAttempts,
+	#[serde(other)]
+	Unknown,
 }
 
 /// An authentication result. Its debug representation never exposes tokens.
@@ -509,6 +522,13 @@ impl Client {
 						}
 						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 						"JournalDraftChangedException" => ServerException::JournalDraftChanged,
+						"serverpod_auth_idp.EmailAccountPasswordResetException" => {
+							let reason = v.get("data").unwrap_or(&v).get("reason");
+							let reason = reason
+								.and_then(|reason| PasswordResetReason::deserialize(reason).ok())
+								.unwrap_or(PasswordResetReason::Unknown);
+							ServerException::PasswordReset(reason)
+						}
 						"ValidationException" => ServerException::Validation,
 						"NotFoundException" => ServerException::NotFound,
 						"ForbiddenException" => ServerException::Forbidden,
@@ -566,6 +586,51 @@ impl Client {
 			"emailIdp",
 			"finishRegistration",
 			&serde_json::json!({"registrationToken": registration_token, "password": password}),
+			None,
+		)
+		.await
+	}
+
+	/// Starts an email code reset and returns the request UUID. The provider
+	/// may return a request UUID even when the address has no account.
+	pub async fn start_password_reset(&self, email: &str) -> Result<String, Error> {
+		self.call(
+			"emailIdp",
+			"startPasswordReset",
+			&serde_json::json!({"email": email}),
+			None,
+		)
+		.await
+	}
+
+	/// Exchanges the reset request UUID and emailed code for a finish token.
+	/// Keep the returned token private.
+	pub async fn verify_password_reset_code(
+		&self,
+		request_id: &str,
+		code: &str,
+	) -> Result<String, Error> {
+		self.call(
+			"emailIdp",
+			"verifyPasswordResetCode",
+			&serde_json::json!({"passwordResetRequestId": request_id, "verificationCode": code}),
+			None,
+		)
+		.await
+	}
+
+	/// Sets the new password using the token from code verification.
+	pub async fn finish_password_reset(
+		&self,
+		finish_password_reset_token: &str,
+		new_password: &str,
+	) -> Result<(), Error> {
+		self.call(
+			"emailIdp",
+			"finishPasswordReset",
+			&serde_json::json!({
+				"finishPasswordResetToken": finish_password_reset_token, "newPassword": new_password,
+			}),
 			None,
 		)
 		.await

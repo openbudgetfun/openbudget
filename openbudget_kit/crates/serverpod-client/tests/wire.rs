@@ -981,15 +981,34 @@ async fn wire_call<T>(
 	response: Value,
 	call: impl AsyncFn(&Client) -> Result<T, Error>,
 ) -> T {
+	wire_call_with_rejection(
+		path,
+		token,
+		request,
+		response,
+		(
+			json!({
+				"className": "ValidationException",
+				"data": {"__className__": "ValidationException", "message": "Rejected"},
+			}),
+			ServerException::Validation,
+		),
+		call,
+	)
+	.await
+}
+
+async fn wire_call_with_rejection<T>(
+	path: &str,
+	token: Option<&str>,
+	request: Value,
+	response: Value,
+	rejection: (Value, ServerException),
+	call: impl AsyncFn(&Client) -> Result<T, Error>,
+) -> T {
 	let mut success = None;
 
-	for (status, reply) in [
-		(200, response),
-		(
-			400,
-			json!({"__className__": "ValidationException", "message": "Rejected"}),
-		),
-	] {
+	for (status, reply) in [(200, response), (400, rejection.0)] {
 		let (url, capture) = server(status, &reply.to_string()).await;
 		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
 		let result = call(&client).await;
@@ -1015,8 +1034,8 @@ async fn wire_call<T>(
 					result,
 					Err(Error::Server {
 						status: 400,
-						exception: Some(ServerException::Validation),
-					})
+						exception: Some(exception),
+					}) if exception == rejection.1
 				),
 				"error for {path}"
 			);
@@ -1987,5 +2006,66 @@ fn account_enums_round_trip_generated_names() {
 	}
 	for wire in ["manual", "plaid", "wallet", "imported"] {
 		let _: ValuationSource = round_trip(json!(wire));
+	}
+}
+
+#[tokio::test]
+async fn password_reset_sends_unauthenticated_code_flow_and_reads_provider_errors() {
+	use openbudget_serverpod_client::PasswordResetReason;
+
+	fn rejection(reason: &'static str, decoded: PasswordResetReason) -> (Value, ServerException) {
+		let name = "serverpod_auth_idp.EmailAccountPasswordResetException";
+		(
+			json!({"className": name, "data": {"__className__": name, "reason": reason}}),
+			ServerException::PasswordReset(decoded),
+		)
+	}
+
+	let request = wire_call_with_rejection(
+		"emailIdp/startPasswordReset",
+		None,
+		json!({"email": "user@example.invalid"}),
+		json!(TX_ID),
+		rejection("tooManyAttempts", PasswordResetReason::TooManyAttempts),
+		async |client| client.start_password_reset("user@example.invalid").await,
+	)
+	.await;
+	assert_eq!(request, TX_ID);
+
+	let finish_token = wire_call_with_rejection(
+		"emailIdp/verifyPasswordResetCode",
+		None,
+		json!({"passwordResetRequestId": TX_ID, "verificationCode": "012345"}),
+		json!("reset-finish-token"),
+		rejection("expired", PasswordResetReason::Expired),
+		async |client| client.verify_password_reset_code(TX_ID, "012345").await,
+	)
+	.await;
+	assert_eq!(finish_token, "reset-finish-token");
+
+	wire_call_with_rejection(
+		"emailIdp/finishPasswordReset",
+		None,
+		json!({
+			"finishPasswordResetToken": "reset-finish-token", "newPassword": "example password",
+		}),
+		Value::Null,
+		rejection("policyViolation", PasswordResetReason::PolicyViolation),
+		async |client| {
+			client
+				.finish_password_reset(&finish_token, "example password")
+				.await
+		},
+	)
+	.await;
+
+	for wire in [
+		"expired",
+		"invalid",
+		"policyViolation",
+		"tooManyAttempts",
+		"unknown",
+	] {
+		let _: PasswordResetReason = round_trip(json!(wire));
 	}
 }
