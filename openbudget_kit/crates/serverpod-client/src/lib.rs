@@ -7,12 +7,14 @@ pub mod ledger;
 pub mod receipt;
 
 mod budget_structure;
+mod payee;
 mod recurring;
 mod register;
 use std::fmt;
 
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
+pub use payee::Payee;
 pub use recurring::*;
 pub use register::*;
 use serde::Deserialize;

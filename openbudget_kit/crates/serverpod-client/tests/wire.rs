@@ -1661,3 +1661,96 @@ async fn allocation_batch_encodes_absolute_totals_and_reads_goal_and_carryover()
 	assert_eq!(envelope.goal_underfunded_minor, 5500);
 	assert_eq!(plan.summary.ready_to_assign_minor, 11500);
 }
+
+#[tokio::test]
+async fn payee_calls_manage_names_references_and_category_memory() {
+	use openbudget_serverpod_client::Payee;
+
+	let payee = json!({
+		"__className__": "Payee", "id": PAYEE_ID, "entityId": ENTITY_ID,
+		"name": "Corner shop", "createdAt": DATE,
+	});
+	let _: Payee = round_trip(payee.clone());
+
+	let listed = wire_call(
+		"payee/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([payee]),
+		async |client| client.list_payees("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(listed[0].name, "Corner shop");
+
+	let created = wire_call(
+		"payee/create",
+		Some("token"),
+		json!({"name": "Corner shop", "entityId": ENTITY_ID}),
+		payee.clone(),
+		async |client| client.create_payee("token", ENTITY_ID, "Corner shop").await,
+	)
+	.await;
+	assert_eq!(created.created_at, DATE);
+
+	let fetched = wire_call(
+		"payee/get",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID}),
+		payee.clone(),
+		async |client| client.get_payee("token", PAYEE_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.id.as_deref(), Some(PAYEE_ID));
+
+	let mut renamed = payee;
+	renamed["name"] = json!("Corner market");
+	let changed = wire_call(
+		"payee/update",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID, "name": "Corner market"}),
+		renamed.clone(),
+		async |client| {
+			client
+				.rename_payee("token", PAYEE_ID, "Corner market")
+				.await
+		},
+	)
+	.await;
+	assert_eq!(changed.name, "Corner market");
+
+	for envelope in [Some(ENVELOPE_ID), None] {
+		let remembered = wire_call(
+			"payee/lastUsedEnvelopeId",
+			Some("token"),
+			json!({"payeeId": PAYEE_ID, "entityId": ENTITY_ID}),
+			json!(envelope),
+			async |client| {
+				client
+					.last_used_envelope_id("token", ENTITY_ID, PAYEE_ID)
+					.await
+			},
+		)
+		.await;
+		assert_eq!(remembered.as_deref(), envelope);
+	}
+
+	let moved = wire_call(
+		"payee/merge",
+		Some("token"),
+		json!({"sourcePayeeId": PAYEE_ID, "targetPayeeId": PEER_ID}),
+		json!(3),
+		async |client| client.merge_payees("token", PAYEE_ID, PEER_ID).await,
+	)
+	.await;
+	assert_eq!(moved, 3);
+
+	let deleted = wire_call(
+		"payee/delete",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID}),
+		renamed,
+		async |client| client.delete_payee("token", PAYEE_ID).await,
+	)
+	.await;
+	assert_eq!(deleted.id.as_deref(), Some(PAYEE_ID));
+}
