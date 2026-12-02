@@ -14,6 +14,7 @@ use crate::components::ledger_icons::Icon;
 use crate::components::plan_money::Money;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
+use crate::components::sketch::SketchButton;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::*;
@@ -36,10 +37,14 @@ pub(crate) fn sheet(
 }
 
 pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static) -> Element {
+	icon_button(label, Icon::Close).on_press(close)
+}
+
+fn icon_button(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
-		.class("min-h-11 min-w-11 items-center justify-center")
-		.child(Icon::Close.draw("size-5", INK_2))
-		.on_press(close)
+		.class("size-11 shrink-0 items-center justify-center rounded-lg")
+		.class(tone_class("hover:bg", MIST_2))
+		.child(icon.draw("size-5", INK_2).test_id("plan-button-icon"))
 }
 
 pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
@@ -121,12 +126,10 @@ pub(crate) fn inspector(
 				.child(
 					Heading(2, row.envelope.name.clone())
 						.class(DISPLAY)
-						.class("min-w-0 shrink text-xl"),
+						.class("min-w-0 flex-1 text-xl"),
 				)
 				.child(
-					Pressable("Category actions")
-						.class("min-h-11 min-w-11 items-center justify-center")
-						.child(Icon::More.draw("size-5", INK_2))
+					icon_button("Category actions", Icon::More)
 						.on_press(move || tools.open_sheet("manage", id.as_deref())),
 				)
 				.child(close_button("Close category", close)),
@@ -139,44 +142,61 @@ pub(crate) fn inspector(
 			plan_table::status(row, currency),
 		))
 		.child(Text(plan_table::status(row, currency)).class("text-sm"));
+	let target_label = if row.goal.is_some() {
+		"Change target"
+	} else {
+		"Set a target"
+	};
+	let target_control = Pressable(target_label)
+		.class("min-h-11 shrink-0 justify-center")
+		.child(
+			Text(target_label)
+				.class("rounded-full border px-2 py-1 text-xs")
+				.class(tone_class("border", CONTROL)),
+		)
+		.on_press(move || target.open_sheet("target", target_id.as_deref()));
 	if let Some(goal) = &row.goal {
 		details = details
-			.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
+			.child(
+				View()
+					.class("flex-row items-center justify-between gap-2")
+					.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
+					.child(target_control),
+			)
 			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
 			.child(plan_table::bar(row));
+	} else {
+		details = details.child(target_control.class("self-start"));
 	}
-	details = details.child(
-		calm::action(if row.goal.is_some() {
-			"Change target"
-		} else {
-			"Set a target"
-		})
-		.on_press(move || target.open_sheet("target", target_id.as_deref())),
-	);
 	if !money.read_only {
 		let overlay = selection.clone();
 		let row_id = row.envelope.id.clone();
-		if !money.blocked() && (row.available_minor != 0) {
+		let move_money = (!money.blocked() && row.available_minor != 0).then(|| {
 			let (label, sheet) = if row.available_minor < 0 {
 				("Cover", "cover")
 			} else {
 				("Move money", "move")
 			};
-			details = details.child(
-				calm::action(label).on_press(move || overlay.open_sheet(sheet, row_id.as_deref())),
-			);
-		}
+			SketchButton(label)
+				.class("w-auto px-3 py-1")
+				.on_press(move || overlay.open_sheet(sheet, row_id.as_deref()))
+		});
 		let assign = money.clone();
 		let selected = row.clone();
+		let assign_to_target = (row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
+			SketchButton(format!(
+				"Assign {}",
+				budget_amount(row.goal_underfunded_minor, currency)
+			))
+			.class("w-auto px-3 py-1")
+			.on_press(move || assign.target(&selected))
+		});
 		details = details
-			.children(
-				(row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
-					crate::components::sketch::SketchPrimary(format!(
-						"Assign {}",
-						budget_amount(row.goal_underfunded_minor, currency)
-					))
-					.on_press(move || assign.target(&selected))
-				}),
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-2")
+					.children(assign_to_target)
+					.children(move_money),
 			)
 			.child(
 				View()
@@ -263,7 +283,14 @@ fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Elem
 		true
 	});
 	match result.get() {
-		None => Text("Loading activity…").class("text-sm"),
+		None => {
+			View()
+				.test_id("plan-activity-pencil")
+				.aria_label("Loading recent activity")
+				.class("gap-1")
+				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-2/3"))
+				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-1/2"))
+		}
 		Some(Err(())) => {
 			calm::error_retry("Could not load recent activity. Your plan is safe.", fetch)
 		}

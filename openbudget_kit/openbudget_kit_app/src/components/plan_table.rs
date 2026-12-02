@@ -719,7 +719,7 @@ pub(crate) fn table(
 		)
 }
 
-fn pencil_mark(path: &str, class: &str) -> Element {
+pub(super) fn pencil_mark(path: &str, class: &str) -> Element {
 	let mut drawing = InkDrawing::new(100.0, 26.0, InkScaling::Stretch);
 	drawing.push_stroke(path.to_owned(), CONTROL, 0.8);
 	View()

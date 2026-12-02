@@ -1644,7 +1644,7 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 		.unwrap()
 		.pred_opt()
 		.unwrap();
-	let activity = || {
+	let activity = |items: Vec<Value>| {
 		ok(
 			"transaction/list",
 			json!({"query":{
@@ -1652,10 +1652,12 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 				"uncategorizedOnly":false,"limit":5
 			}}),
-			json!({"items":[],"nextCursor":null}),
+			json!({"items":items,"nextCursor":null}),
 		)
 	};
-	let (session, server) = plan_fixture(&initial, [activity(), activity()]);
+	let mut purchase = posted("bank", "Everyday card", "GBP", -4500, "Market groceries");
+	purchase["lines"] = json!([{"envelopeId":"groceries","amountMinor":-4500}]);
+	let (session, server) = plan_fixture(&initial, [activity(vec![purchase]), activity(vec![])]);
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let navigation = plan_navigation();
@@ -1666,7 +1668,9 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 			let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
 			assert!(banner.y + banner.height < list.y + 0.5);
 			tester.tap(&category).unwrap();
-			wait_for_tree_text(&mut tester, "No recent activity.").await;
+			assert!(tester.describe().contains("Loading recent activity"));
+			wait_for_tree_text(&mut tester, "Market groceries").await;
+			assert!(!tester.describe().contains("Loading recent activity"));
 			assert!(
 				navigation
 					.current()
