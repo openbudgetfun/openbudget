@@ -3,7 +3,6 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::WiredRadio;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::ledger::JournalLine;
@@ -363,18 +362,16 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 			.filter_map(|option| {
 				let option_id = option.id.clone()?;
 				let select = screen.clone();
-				Some(WiredRadio(
-					format!("{} · {}", option.code, option.name),
-					account == &option_id,
-					move || {
+				Some(
+					crate::components::calm_forms::choice(
+						&format!("{} · {}", option.code, option.name),
+						account == &option_id,
+					)
+					.on_press(move || {
 						change_line(&select, key, |account, _, _| *account = option_id.clone());
 						select.pick_account(None);
-					},
-					false,
-					2,
-					theme::OPENBUDGET,
-					None,
-				))
+					}),
+				)
 			});
 		fields = fields.child(
 			View()
@@ -389,7 +386,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 	fields = fields
 		.child(
 			View()
-				.class("gap-2")
+				.class("flex-row gap-4")
 				.role(Role::RadioGroup)
 				.aria_label(format!("Side for line {index}"))
 				.child(side("Debit", *debit, true, key, screen))
@@ -432,15 +429,8 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 
 fn side(label: &str, selected: bool, debit: bool, key: usize, screen: &Screen) -> Element {
 	let screen = screen.clone();
-	WiredRadio(
-		label.to_owned(),
-		selected,
-		move || change_line(&screen, key, |_, side, _| *side = debit),
-		false,
-		2,
-		theme::OPENBUDGET,
-		None,
-	)
+	crate::components::calm_forms::choice(label, selected)
+		.on_press(move || change_line(&screen, key, |_, side, _| *side = debit))
 }
 
 fn change_line(

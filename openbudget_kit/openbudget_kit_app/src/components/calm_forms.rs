@@ -21,13 +21,19 @@ pub(crate) fn date_picker(
 	value: chrono::NaiveDate,
 ) -> Element {
 	picker_row(label, &display_date(&value.to_string()))
+		.aria_label(format!("{label} {}", display_date(&value.to_string())))
 		.focus_on(picker.focus())
 		.on_press(move || picker.open(value))
 }
 
 /// An unboxed option which announces its selection.
 pub(crate) fn choice(label: &str, selected: bool) -> Element {
+	choice_disabled(label, selected, false)
+}
+
+pub(crate) fn choice_disabled(label: &str, selected: bool, disabled: bool) -> Element {
 	Pressable(label.to_owned())
+		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(HAND)

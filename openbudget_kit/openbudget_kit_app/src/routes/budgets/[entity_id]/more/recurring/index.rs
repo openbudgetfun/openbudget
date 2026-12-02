@@ -7,7 +7,6 @@ use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::WiredRadio;
 use openbudget_money::Currency;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
@@ -1111,21 +1110,14 @@ fn schedules(
 			.class("gap-1")
 			.children(filters.into_iter().map(|(label, choice)| {
 				let screen = screen.clone();
-				WiredRadio(
-					label.to_owned(),
-					selected == choice,
-					move || {
+				calm_forms::choice_disabled(label, selected == choice, confirmation.is_some())
+					.on_press(move || {
 						if screen.active()
 							&& matches!(screen.stage.get_untracked(), Stage::Ready(_))
 						{
 							filter.set(choice);
 						}
-					},
-					confirmation.is_some(),
-					1,
-					theme::OPENBUDGET,
-					None,
-				)
+					})
 			})),
 	);
 	let mut matching = snapshot
