@@ -38,7 +38,7 @@ pub(crate) fn token() -> Element {
 		.test_id("plan-drag-token")
 		.role(leptoskit::native::Role::Group)
 		.aria_label("Drag money onto a category. Select a category and press equals to fill it, or Enter to type an amount.")
-		.class("relative min-h-11 min-w-0 max-w-full flex-row items-center justify-center gap-2 px-3 py-1")
+		.class("relative min-h-[44px] min-w-0 max-w-full flex-row items-center justify-center gap-2 px-3 py-1")
 		.class(tone_class("text", BALLPOINT))
 		.child(layer(&drawing))
 		.child(Icon::Move.draw("size-4 shrink-0", BALLPOINT))

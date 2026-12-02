@@ -363,7 +363,7 @@ fn row_name(name: &str) -> Element {
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
 		.child(icon)
-		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm"))
+		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm min-[900px]:truncate"))
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {

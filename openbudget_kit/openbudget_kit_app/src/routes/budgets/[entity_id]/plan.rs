@@ -304,7 +304,7 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		OPENBUDGET,
 	);
 	Pressable(label.clone())
-		.class("relative min-h-11 max-w-full justify-center items-center px-2 py-1")
+		.class("relative min-h-[44px] max-w-full justify-center items-center px-2 py-1")
 		.class(tone_class("text", ink.content_tone()))
 		.child(leptoskit_skribble::ink::layer(&ink.drawing()))
 		.child(
@@ -565,7 +565,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
 		Pressable(label)
-			.class("size-11 shrink-0 items-center justify-center rounded-md")
+			.class("size-[44px] shrink-0 items-center justify-center rounded-md")
 			.class(tone_class("hover:bg", MIST_2))
 			.child(icon.draw("size-4", INK_3).test_id("plan-button-icon"))
 			.enabled(!busy && key.is_some())
