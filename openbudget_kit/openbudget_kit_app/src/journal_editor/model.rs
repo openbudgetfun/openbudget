@@ -192,7 +192,8 @@ impl Draft {
 		let date = self.date;
 		if let Some(lock) = chart.lock.filter(|&lock| date <= lock) {
 			return Err(format!(
-				"The period is locked through {lock}. Choose a later date."
+				"The period is locked through {}. Choose a later date.",
+				lock.format("%-d %b %Y")
 			));
 		}
 

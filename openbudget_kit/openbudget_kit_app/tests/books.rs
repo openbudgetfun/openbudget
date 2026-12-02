@@ -1,3 +1,4 @@
+use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_kit_app::routes::budgets::entity_id::books::index::Overview;
@@ -6,20 +7,33 @@ use openbudget_serverpod_client::ledger::TrialBalance;
 use openbudget_serverpod_client::ledger::TrialBalanceRow;
 
 #[test]
-fn overview_displays_real_minor_units_and_period() -> Result<(), Box<dyn std::error::Error>> {
+fn overview_displays_totals_and_only_foreign_account_currency()
+-> Result<(), Box<dyn std::error::Error>> {
 	let tester = WidgetTester::new(
 		|| {
 			Overview(
-				vec![LedgerAccount {
-					id: Some("a".into()),
-					entity_id: "entity".into(),
-					code: "100".into(),
-					name: "Cash".into(),
-					account_type: "asset".into(),
-					system_role: None,
-					currency_code: Some("GBP".into()),
-					archived_at: None,
-				}],
+				vec![
+					LedgerAccount {
+						id: Some("a".into()),
+						entity_id: "entity".into(),
+						code: "100".into(),
+						name: "Cash".into(),
+						account_type: "asset".into(),
+						system_role: None,
+						currency_code: Some("GBP".into()),
+						archived_at: None,
+					},
+					LedgerAccount {
+						id: Some("b".into()),
+						entity_id: "entity".into(),
+						code: "200".into(),
+						name: "Foreign bank".into(),
+						account_type: "asset".into(),
+						system_role: None,
+						currency_code: Some("EUR".into()),
+						archived_at: None,
+					},
+				],
 				TrialBalance {
 					entity_id: "entity".into(),
 					currency_code: "GBP".into(),
@@ -42,10 +56,14 @@ fn overview_displays_real_minor_units_and_period() -> Result<(), Box<dyn std::er
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("100 · Cash · asset · GBP")?;
-	tester.get_by_text("Through 2026-11-30 · GBP")?;
-	tester.get_by_text("100 · Cash · Debit £123.45 · Credit £0.00")?;
-	tester.get_by_text("Totals · Debit £123.45 · Credit £123.45")?;
+	assert_eq!(tester.find_all(&Finder::text("100 Cash")).len(), 2);
+	tester.get_by_text("200 Foreign bank")?;
+	tester.get_by_text("asset · EUR")?;
+	tester.get_by_text("asset")?;
+	assert!(tester.query_by_text("asset · GBP")?.is_none());
+	tester.get_by_text("Totals")?;
+	assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 3);
+	assert!(tester.query_by_text("£0.00")?.is_none());
 	Ok(())
 }
 

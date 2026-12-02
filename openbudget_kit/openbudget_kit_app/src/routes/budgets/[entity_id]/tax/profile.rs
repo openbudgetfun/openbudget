@@ -7,6 +7,8 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
@@ -180,42 +182,36 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				} else {
 					"Entity kind: Individual"
 				}))
-				.child(Text("Registered for sales tax or VAT"))
 				.child(
-					SketchButton(if f.sales { "VAT: Yes" } else { "VAT: No" })
+					calm_ledger::picker_row("VAT", if f.sales { "Yes" } else { "No" })
 						.on_press(move || form.update(|f| f.sales = !f.sales)),
 				)
-				.child(Text("Tax resident of this country"))
 				.child(
-					SketchButton(format!("Tax resident: {}", answer(f.resident)))
+					calm_ledger::picker_row("Tax resident", answer(f.resident))
 						.on_press(move || form.update(|f| f.resident = next_answer(f.resident))),
 				)
-				.child(Text("US person"))
 				.child(
-					SketchButton(format!("US person: {}", answer(f.us)))
+					calm_ledger::picker_row("US person", answer(f.us))
 						.on_press(move || form.update(|f| f.us = next_answer(f.us))),
 				)
-				.child(Text("Scottish taxpayer"))
 				.child(
-					SketchButton(if f.scottish {
-						"Scottish taxpayer: Yes"
-					} else {
-						"Scottish taxpayer: No"
-					})
+					calm_ledger::picker_row(
+						"Scottish taxpayer",
+						if f.scottish { "Yes" } else { "No" },
+					)
 					.on_press(move || form.update(|f| f.scottish = !f.scottish)),
 				)
-				.child(Text("Student loan plan"))
 				.child(
-					SketchButton(format!(
-						"Student loan: {}",
+					calm_ledger::picker_row(
+						"Student loan",
 						match f.plan.as_deref() {
 							Some("plan1") => "Plan 1",
 							Some("plan2") => "Plan 2",
 							Some("plan4") => "Plan 4",
 							Some("plan5") => "Plan 5",
 							_ => "No student loan",
-						}
-					))
+						},
+					)
 					.on_press(move || {
 						form.update(|f| {
 							f.plan = match f.plan.as_deref() {
@@ -229,13 +225,11 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 						})
 					}),
 				)
-				.child(Text("Postgraduate loan"))
 				.child(
-					SketchButton(if f.postgraduate {
-						"Postgraduate loan: Yes"
-					} else {
-						"Postgraduate loan: No"
-					})
+					calm_ledger::picker_row(
+						"Postgraduate loan",
+						if f.postgraduate { "Yes" } else { "No" },
+					)
 					.on_press(move || form.update(|f| f.postgraduate = !f.postgraduate)),
 				);
 			if f.company {
@@ -371,11 +365,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			}
 		},
 		move |current_state| {
-			let mut view = View().class("gap-4 p-6").child(
-				Heading(1, "Tax profile")
-					.class("text-3xl")
-					.class(crate::theme::DISPLAY),
-			);
+			let mut view = View().class("gap-4");
 			match current_state {
 				State::Loading => view = view.child(Text("Loading tax profile…")),
 				State::Unsupported => {
@@ -470,19 +460,17 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			view
 		},
 	);
-	let nav = navigation.clone();
-	let id = route.entity_id.clone();
-	ScrollView().child(
-		View()
-			.child(content)
-			.child(SketchButton("Back to taxes").on_press(move || {
-				crate::navigation::return_to(
-					&nav,
-					Tax {
-						entity_id: id.clone(),
-					},
-				)
-			})),
+	calm::page(
+		Some(calm::back(
+			navigation,
+			"Taxes",
+			Tax {
+				entity_id: route.entity_id.clone(),
+			},
+		)),
+		None,
+		"Tax profile",
+		content,
 	)
 }
 
@@ -614,13 +602,13 @@ mod route_tests {
 						for _ in 0..200 {
 							tokio::time::sleep(Duration::from_millis(10)).await;
 							tester.pump();
-							if tester.query_by_text(expected).unwrap().is_some() {
+							if tester.find(&Finder::label(expected)).is_ok() {
 								break;
 							}
 						}
-						tester.get_by_text(expected).unwrap();
+						tester.find(&Finder::label(expected)).unwrap();
 						if !reload {
-							tester.tap(&Finder::text(expected)).unwrap();
+							tester.tap(&Finder::label(expected)).unwrap();
 							tester.tap(&Finder::text("Save")).unwrap();
 							for _ in 0..200 {
 								tokio::time::sleep(Duration::from_millis(10)).await;

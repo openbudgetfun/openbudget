@@ -22,11 +22,11 @@ fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error:
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 844.0)?;
 	tester.get_by_text("Entity kind: Individual")?;
-	tester.get_by_text("Tax resident: Not answered")?;
-	tester.tap(&Finder::text("Tax resident: Not answered"))?;
-	tester.get_by_text("Tax resident: Yes")?;
-	tester.tap(&Finder::text("Student loan: No student loan"))?;
-	tester.get_by_text("Student loan: Plan 1")?;
+	tester.find(&Finder::label("Tax resident: Not answered"))?;
+	tester.tap(&Finder::label("Tax resident: Not answered"))?;
+	tester.find(&Finder::label("Tax resident: Yes"))?;
+	tester.tap(&Finder::label("Student loan: No student loan"))?;
+	tester.find(&Finder::label("Student loan: Plan 1"))?;
 	assert!(tester.query_by_text("Associated companies")?.is_none());
 	Ok(())
 }

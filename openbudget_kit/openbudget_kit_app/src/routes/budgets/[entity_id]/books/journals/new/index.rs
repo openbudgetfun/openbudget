@@ -2,9 +2,8 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 
-use crate::components::sketch::SketchButton;
-use crate::journal_editor::frame;
-use crate::navigation::return_to;
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::routes::JournalBank;
 use crate::routes::JournalManual;
 use crate::routes::JournalReceipt;
@@ -34,22 +33,31 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 	let open_bank = navigation.clone();
 	let open_manual = navigation.clone();
 	let open_receipt = navigation.clone();
-	let back = navigation.clone();
-
 	let body = View()
-		.class("gap-4")
+		.class("gap-2")
 		.child(
-			SketchButton("Choose a bank transaction")
-				.on_press(move || open_bank.navigate(bank.clone())),
+			calm_ledger::navigation_description(
+				"Choose a bank transaction",
+				"Start with a transaction from your bank.",
+			)
+			.on_press(move || open_bank.navigate(bank.clone())),
 		)
 		.child(
-			SketchButton("Add a receipt").on_press(move || open_receipt.navigate(receipt.clone())),
+			calm_ledger::navigation_description("Add a receipt", "Start with a receipt.")
+				.on_press(move || open_receipt.navigate(receipt.clone())),
 		)
 		.child(
-			SketchButton("Enter manually").on_press(move || open_manual.navigate(manual.clone())),
+			calm_ledger::navigation_description(
+				"Enter manually",
+				"Enter the account lines yourself.",
+			)
+			.on_press(move || open_manual.navigate(manual.clone())),
 		);
 
-	frame("Add entry", body, true, move || {
-		return_to(&back, journals.clone())
-	})
+	calm::page(
+		Some(calm::back(navigation, "Book entries", journals)),
+		None,
+		"Add entry",
+		body,
+	)
 }

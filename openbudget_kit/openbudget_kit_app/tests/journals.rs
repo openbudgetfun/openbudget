@@ -42,10 +42,18 @@ fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Err
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("Date: 2026-11-30 · Status: posted")?;
-	tester.get_by_text("Period locked through 2026-11-30 · This entry date is locked")?;
-	tester.get_by_text("100 · Cash ·  · Debit £123.45 · Credit £0.00 (GBP)")?;
-	tester.get_by_text("200 · Bank ·  · Debit £0.00 · Credit £123.45 (GBP)")?;
+	tester.get_by_text("30 Nov 2026")?;
+	tester.get_by_text("posted")?;
+	tester.get_by_text("Period locked through 30 Nov 2026 · This entry date is locked")?;
+	tester.get_by_text("100 · Cash")?;
+	tester.get_by_text("200 · Bank")?;
+	tester.get_by_text("Totals")?;
+	assert_eq!(
+		tester
+			.find_all(&leptoskit_testing::Finder::text("£123.45"))
+			.len(),
+		4
+	);
 	Ok(())
 }
 
@@ -69,8 +77,16 @@ fn foreign_currency_line_displays_transaction_and_base_amounts()
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("100 · Cash ·  · Debit ¥123 · Credit ¥0 (JPY)")?;
-	tester.get_by_text("Base GBP · Debit £0.80 · Credit £0.00 · Rate 0.65")?;
+	tester.get_by_text("100 · Cash")?;
+	tester.get_by_text("¥123")?;
+	tester.get_by_text("Base GBP")?;
+	assert_eq!(
+		tester
+			.find_all(&leptoskit_testing::Finder::text("£0.80"))
+			.len(),
+		2
+	);
+	tester.get_by_text("0.65")?;
 	Ok(())
 }
 #[test]
@@ -111,7 +127,7 @@ fn list_opens_entity_scoped_detail() -> Result<(), Box<dyn std::error::Error>> {
 		390.0,
 		844.0,
 	)?;
-	tester.tap(&Finder::text("J1 · 2026-11-30 · posted · Transfer"))?;
+	tester.tap(&Finder::text("Transfer"))?;
 	assert_eq!(
 		nav.current(),
 		Route::JournalDetail(JournalDetail {
@@ -145,8 +161,14 @@ fn entry_without_optional_details_has_a_title_and_date() -> Result<(), Box<dyn s
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("Book entry · 2026-11-30 · posted")?;
-	tester.get_by_text("Date: 2026-11-30 · Status: posted")?;
+	assert_eq!(
+		tester
+			.find_all(&leptoskit_testing::Finder::text("No note"))
+			.len(),
+		2
+	);
+	tester.get_by_text("30 Nov 2026 · posted")?;
+	tester.get_by_text("30 Nov 2026")?;
 	assert!(tester.query_by_text("Reference: ")?.is_none());
 	assert!(tester.query_by_text("Note: ")?.is_none());
 	Ok(())

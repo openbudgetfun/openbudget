@@ -26,7 +26,7 @@ fn trusted_rows_are_labeled_separately_from_model_document()
 	)?;
 	tester.get_by_text("Budget data")?;
 	tester.get_by_text("Groceries")?;
-	tester.get_by_text("Assigned: £50.00")?;
+	tester.get_by_text("£50.00")?;
 	tester.get_by_text("Assistant view")?;
 	tester.get_by_text("Model explanation")?;
 	Ok(())
@@ -61,7 +61,7 @@ fn invalid_document_keeps_trusted_rows() -> Result<(), Box<dyn std::error::Error
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("Assigned: £50.00")?;
+	tester.get_by_text("£50.00")?;
 	assert!(tester.query_by_text("Assistant view")?.is_none());
 	tester.get_by_text("Groceries: assigned £50.00.")?;
 	Ok(())
@@ -97,14 +97,14 @@ fn bounded_hypothetical_input_survives_server_data_refresh()
 			390.0,
 			844.0,
 		)?;
-		tester.get_by_text("Assigned: £50.00")?;
+		tester.get_by_text("£50.00")?;
 		tester.tap(&Finder::label("Increase by 1"))?;
 		tester.get_by_text("Hypothetical extra: 1")?;
-		tester.get_by_text("Assigned: £50.00")?;
+		tester.get_by_text("£50.00")?;
 		input.lock().unwrap()["data"]["envelopes"][0]["assignedDisplay"] = json!("£60.00");
 		input.lock().unwrap()["data"]["envelopes"][0]["assignedMinor"] = json!("6000");
 		tester.pump();
-		tester.get_by_text("Assigned: £60.00")?;
+		tester.get_by_text("£60.00")?;
 		tester.get_by_text("Hypothetical extra: 1")?;
 		Ok(())
 	})

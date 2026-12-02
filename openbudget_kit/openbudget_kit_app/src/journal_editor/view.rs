@@ -15,11 +15,11 @@ use super::model::Draft;
 use super::model::Line;
 use super::model::LineContent;
 use super::model::usable;
-use crate::components::calendar::date_label;
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
-use crate::components::sketch::sketch_card;
 use crate::theme;
 
 pub(crate) fn frame(
@@ -28,7 +28,17 @@ pub(crate) fn frame(
 	back_enabled: bool,
 	back: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	frame_with_back_label(title, body, "Back", back_enabled, back)
+	frame_with_back_label(
+		title,
+		body,
+		if title == "Edit book entry" {
+			"‹ Book entry"
+		} else {
+			"‹ Add entry"
+		},
+		back_enabled,
+		back,
+	)
 }
 
 pub(crate) fn frame_with_back_label(
@@ -42,25 +52,20 @@ pub(crate) fn frame_with_back_label(
 		.class("h-screen w-full shrink-0")
 		.child(
 			View()
-				.class("shrink-0 flex-row items-center gap-3 px-4 py-2")
+				.class("w-full max-w-md self-center shrink-0 gap-4 px-6 pt-8 pb-4")
 				.child(
-					View().class("w-24 shrink-0").child(
-						SketchButton("Back")
-							.aria_label(back_label)
-							.enabled(back_enabled)
-							.on_press(back),
-					),
+					calm::action(back_label)
+						.enabled(back_enabled)
+						.on_press(back),
 				)
-				.child(
-					Heading(1, title)
-						.class("min-w-0 flex-1 text-xl")
-						.class(theme::DISPLAY),
-				),
+				.child(Heading(1, title).class(theme::DISPLAY).class("text-4xl")),
 		)
 		.child(
-			ScrollView()
-				.class("min-h-0 w-full flex-1")
-				.child(View().class("w-full shrink-0 p-6").child(body)),
+			ScrollView().class("min-h-0 w-full flex-1").child(
+				View()
+					.class("w-full max-w-md self-center shrink-0 px-6 pb-8")
+					.child(body),
+			),
 		)
 }
 
@@ -128,14 +133,13 @@ fn content(screen: &Screen) -> Element {
 			.or_else(|| screen.journal_id.clone())
 	{
 		let screen = screen.clone();
-		return View()
-			.class("gap-4")
-			.child(body)
-			.child(SketchButton("View journal").on_press(move || {
+		return View().class("gap-4").child(body).child(
+			calm::navigation_row("View journal").on_press(move || {
 				if screen.active() {
 					screen.open_journal(id.clone());
 				}
-			}));
+			}),
+		);
 	}
 
 	body
@@ -144,17 +148,15 @@ fn content(screen: &Screen) -> Element {
 fn discard_confirmation(screen: &Screen) -> Element {
 	let keep = screen.clone();
 	let discard = screen.clone();
-	sketch_card(
-		View()
-			.class("gap-3")
-			.child(
-				Heading(2, "Discard unsaved changes?")
-					.class("text-2xl")
-					.class(theme::DISPLAY),
-			)
-			.child(SketchPrimary("Keep editing").on_press(move || keep.keep_editing()))
-			.child(SketchButton("Discard changes").on_press(move || discard.discard_and_leave())),
-	)
+	View()
+		.class("gap-3")
+		.child(
+			Heading(2, "Discard unsaved changes?")
+				.class("text-2xl")
+				.class(theme::DISPLAY),
+		)
+		.child(SketchPrimary("Keep editing").on_press(move || keep.keep_editing()))
+		.child(SketchButton("Discard changes").on_press(move || discard.discard_and_leave()))
 }
 
 fn status(message: impl Into<String>) -> Element {
@@ -186,7 +188,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	let choose_date = screen.clone();
 	if let Some(calendar) = screen
 		.date_picker
-		.render("Choose entry date", date, move |date| {
+		.render_calm("Choose entry date", date, move |date| {
 			choose_date.change(|draft| {
 				draft.date = date;
 				draft.saved = false;
@@ -208,13 +210,9 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		.child(Text(
 			"Use a book entry (journal) to record changes such as transfers between accounts.",
 		))
+		.child(calm_ledger::date_picker(screen.date_picker, "Date", date))
 		.child(
-			screen
-				.date_picker
-				.button(format!("Date · {}", date_label(date)), date),
-		)
-		.child(
-			SketchButton("Optional details")
+			calm::action("Optional details")
 				.aria_expanded(show_details)
 				.on_press(move || {
 					if toggle_details.editing() {
@@ -239,11 +237,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				|draft| &mut draft.narration,
 			));
 	}
-	view = view.child(
-		Heading(2, "Accounts")
-			.class("text-2xl")
-			.class(theme::DISPLAY),
-	);
+	view = view.child(calm::section_heading("Accounts"));
 	if !chart.accounts.iter().any(usable) {
 		view = view.child(status(
 			"There are no active accounts that accept manual entries.",
@@ -254,16 +248,16 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		view = view.child(line_card(screen, chart, draft, line, index + 1));
 	}
 
-	view.child(SketchButton("Add line").on_press(move || {
+	view.child(calm::action("Add line").on_press(move || {
 		add.change(|draft| {
 			draft.add_line(true);
 			draft.saved = false;
 		});
 	}))
-	.child(sketch_card(
+	.child(
 		View()
 			.class("gap-2")
-			.child(Heading(2, format!("Balance · {}", chart.currency.code)).class(theme::DISPLAY))
+			.child(calm::section_heading("Balance"))
 			.child(total("Debits", totals.debit, chart))
 			.child(total("Credits", totals.credit, chart))
 			.child(total(
@@ -272,7 +266,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				chart,
 			))
 			.child(status(checked.err().unwrap_or_else(|| "Balanced".into()))),
-	))
+	)
 	.child(
 		View()
 			.class("flex-row flex-wrap gap-3")
@@ -295,7 +289,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 
 fn total(label: &str, amount: i128, chart: &Chart) -> Element {
 	View()
-		.class("flex-row flex-wrap justify-between gap-x-4")
+		.class("flex-row flex-wrap justify-between gap-x-4 border-b border-[#72668138] py-2")
 		.child(Text(label))
 		.child(Text(format_minor_total_for_code(amount, chart.currency.code)).class(theme::FIGURES))
 }
@@ -304,29 +298,24 @@ fn confirmation(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	let post = screen.clone();
 	let cancel = screen.clone();
 	let totals = draft.totals(chart);
-	sketch_card(
-		View()
-			.class("gap-3")
-			.role(Role::Group)
-			.aria_label("Confirm journal posting")
-			.child(
-				Heading(2, "Post this journal?")
-					.class("text-2xl")
-					.class(theme::DISPLAY),
-			)
-			.child(Text(
-				"Posting adds this entry to the ledger. A posted journal is immutable.",
-			))
-			.child(Text(format!(
-				"{} · {} lines",
-				date_label(draft.date),
-				draft.lines.len()
-			)))
-			.child(total("Debits", totals.debit, chart))
-			.child(total("Credits", totals.credit, chart))
-			.child(SketchPrimary("Confirm post").on_press(move || post.submit(true)))
-			.child(SketchButton("Cancel").on_press(move || cancel.cancel_confirmation())),
-	)
+	View()
+		.class("gap-3")
+		.role(Role::Group)
+		.aria_label("Confirm journal posting")
+		.child(
+			Heading(2, "Post this journal?")
+				.class("text-2xl")
+				.class(theme::DISPLAY),
+		)
+		.child(Text(
+			"Posting adds this entry to the ledger. A posted journal is immutable.",
+		))
+		.child(Text(draft.date.format("%-d %b %Y").to_string()))
+		.child(Text(format!("{} lines", draft.lines.len())))
+		.child(total("Debits", totals.debit, chart))
+		.child(total("Credits", totals.credit, chart))
+		.child(SketchPrimary("Confirm post").on_press(move || post.submit(true)))
+		.child(SketchButton("Cancel").on_press(move || cancel.cancel_confirmation()))
 }
 
 fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: usize) -> Element {
@@ -340,12 +329,10 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 			details,
 		} => (account, amount, debit, details),
 		LineContent::Preserved(stored) => {
-			return sketch_card(
-				View()
-					.class("gap-2")
-					.child(heading)
-					.child(preserved_line(stored, chart)),
-			);
+			return View()
+				.class("gap-2")
+				.child(heading)
+				.child(preserved_line(stored, chart));
 		}
 	};
 
@@ -359,7 +346,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 	};
 	let picker = screen.clone();
 	let mut fields = View().class("gap-3").child(heading).child(
-		SketchButton(label)
+		calm::navigation_row(label)
 			.aria_label(format!("Account for line {index}"))
 			.on_press(move || picker.pick_account((!picking).then_some(key))),
 	);
@@ -398,7 +385,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 	fields = fields
 		.child(
 			View()
-				.class("flex-row flex-wrap gap-2")
+				.class("gap-2")
 				.role(Role::RadioGroup)
 				.aria_label(format!("Side for line {index}"))
 				.child(side("Debit", *debit, true, key, screen))
@@ -423,7 +410,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 	if draft.lines.len() > 2 {
 		let remove = screen.clone();
 		fields = fields.child(
-			SketchButton(format!("Remove line {index}")).on_press(move || {
+			calm::action(format!("Remove line {index}")).on_press(move || {
 				remove.change(|draft| {
 					if draft.lines.len() > 2 {
 						draft.lines.retain(|line| line.key != key);
@@ -436,7 +423,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 			}),
 		);
 	}
-	sketch_card(fields)
+	fields.class("border-b border-[#72668138] pb-4")
 }
 
 fn side(label: &str, selected: bool, debit: bool, key: usize, screen: &Screen) -> Element {
@@ -497,36 +484,37 @@ fn line_details(description: Option<&str>, tax_code: Option<&str>) -> Element {
 fn preserved_line(line: &JournalLine, chart: &Chart) -> Element {
 	let base = chart.currency.code;
 	let currency = &line.currency_code;
-	let rate_date = line
-		.fx_rate_date
-		.split_once('T')
-		.map_or(line.fx_rate_date.as_str(), |(date, _)| date);
+	let amount = |value, code| {
+		if value == 0 {
+			String::new()
+		} else {
+			format_minor_for_code(value, code)
+		}
+	};
 	View()
 		.class("gap-2")
-		.child(Text(format!(
-			"{} · Read-only line",
-			account_label(chart, &line.ledger_account_id)
-		)))
-		.child(
-			Text(format!(
-				"{currency} · Debit {} · Credit {}",
-				format_minor_for_code(line.debit_minor, currency),
-				format_minor_for_code(line.credit_minor, currency),
-			))
-			.class(theme::FIGURES),
-		)
-		.child(
-			Text(format!(
-				"{base} · Debit {} · Credit {}",
-				format_minor_for_code(line.base_debit_minor, base),
-				format_minor_for_code(line.base_credit_minor, base),
-			))
-			.class(theme::FIGURES),
-		)
-		.child(Text(format!(
-			"Rate {} · {} · {rate_date}",
-			line.fx_rate, line.fx_rate_source
-		)))
+		.child(Text(account_label(chart, &line.ledger_account_id)))
+		.child(Text("Read-only line"))
+		.child(calm_ledger::table_header())
+		.child(calm_ledger::table_row(
+			currency.to_owned(),
+			amount(line.debit_minor, currency),
+			amount(line.credit_minor, currency),
+			false,
+		))
+		.child(calm_ledger::table_row(
+			base.to_owned(),
+			amount(line.base_debit_minor, base),
+			amount(line.base_credit_minor, base),
+			false,
+		))
+		.child(calm::data_row("Exchange rate", None, &line.fx_rate))
+		.child(calm::data_row("Rate source", None, &line.fx_rate_source))
+		.child(calm::data_row(
+			"Rate date",
+			None,
+			&calm_ledger::date(&line.fx_rate_date),
+		))
 		.child(line_details(
 			line.description.as_deref(),
 			line.tax_code.as_deref(),

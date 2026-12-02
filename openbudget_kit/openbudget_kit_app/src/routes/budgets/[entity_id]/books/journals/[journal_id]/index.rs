@@ -7,8 +7,10 @@ use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::LedgerPeriodLock;
 use openbudget_serverpod_client::receipt::ReceiptSummary;
 
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::sketch_card;
+use crate::components::sketch::SketchPrimary;
 use crate::routes::JournalEdit;
 use crate::routes::JournalReceipt;
 use crate::routes::Journals;
@@ -41,36 +43,44 @@ enum ReceiptLoad {
 #[component]
 pub fn Detail(data: DetailData) -> Element {
 	let date = data.journal.date.get(..10).unwrap_or(&data.journal.date);
-	let lock = data
-		.lock
-		.as_ref()
-		.map(|l| l.lock_date.get(..10).unwrap_or(&l.lock_date));
 	let reference = data.journal.reference.trim();
 	let note = data.journal.narration.as_deref().map(str::trim);
 	let mut view = View()
 		.class("gap-4")
-		.child(Text(format!(
-			"Date: {date} · Status: {}",
-			data.journal.status
-		)))
-		.children((!reference.is_empty()).then(|| Text(format!("Reference: {reference}"))))
+		.child(calm::data_row("Date", None, &calm_ledger::date(date)))
+		.child(calm::data_row("Status", None, &data.journal.status))
+		.child(calm::data_row(
+			"Note",
+			None,
+			note.filter(|note| !note.is_empty()).unwrap_or("No note"),
+		))
+		.children((!reference.is_empty()).then(|| calm::data_row("Reference", None, reference)))
 		.children(
-			note.filter(|note| !note.is_empty())
-				.map(|note| Text(format!("Note: {note}"))),
+			data.lock
+				.as_ref()
+				.filter(|lock| date <= lock.lock_date.get(..10).unwrap_or(&lock.lock_date))
+				.map(|lock| {
+					Text(format!(
+						"Period locked through {} · This entry date is locked",
+						calm_ledger::date(&lock.lock_date)
+					))
+				}),
 		)
-		.child(Text(match lock {
-			Some(lock_date) if date <= lock_date => {
-				format!("Period locked through {lock_date} · This entry date is locked")
-			}
-			Some(lock_date) => {
-				format!("Period locked through {lock_date} · This entry date is open")
-			}
-			None => "No period lock".into(),
-		}))
-		.child(Heading(2, "Accounts").class(crate::theme::DISPLAY));
+		.child(calm::section_heading("Accounts"))
+		.child(calm_ledger::table_header());
 	if data.lines.is_empty() {
 		view = view.child(Text("No account lines in this entry."));
 	}
+	let total_debit: i128 = data
+		.lines
+		.iter()
+		.map(|line| i128::from(line.base_debit_minor))
+		.sum();
+	let total_credit: i128 = data
+		.lines
+		.iter()
+		.map(|line| i128::from(line.base_credit_minor))
+		.sum();
 	for line in data.lines {
 		let account = data
 			.accounts
@@ -79,38 +89,52 @@ pub fn Detail(data: DetailData) -> Element {
 		let label = account
 			.map(|a| format!("{} · {}", a.code, a.name))
 			.unwrap_or_else(|| "Unknown account".into());
-		let mut entry = View().class("gap-2").child(
-			Text(format!(
-				"{} · {} · Debit {} · Credit {} ({})",
+		let amount = |value| {
+			if value == 0 {
+				String::new()
+			} else {
+				openbudget_money::format_minor_for_code(value, &line.currency_code)
+			}
+		};
+		let mut entry = View()
+			.class("gap-2")
+			.child(calm_ledger::table_row(
 				label,
-				line.description.as_deref().unwrap_or(""),
-				openbudget_money::format_minor_for_code(line.debit_minor, &line.currency_code),
-				openbudget_money::format_minor_for_code(line.credit_minor, &line.currency_code),
-				line.currency_code
+				amount(line.debit_minor),
+				amount(line.credit_minor),
+				false,
 			))
-			.class(crate::theme::FIGURES),
-		);
-		if line.currency_code != data.base_currency {
-			entry = entry.child(
-				Text(format!(
-					"Base {} · Debit {} · Credit {} · Rate {}",
-					data.base_currency,
-					openbudget_money::format_minor_for_code(
-						line.base_debit_minor,
-						&data.base_currency
-					),
-					openbudget_money::format_minor_for_code(
-						line.base_credit_minor,
-						&data.base_currency
-					),
-					line.fx_rate
-				))
-				.class(crate::theme::FIGURES),
+			.children(
+				line.description
+					.as_deref()
+					.filter(|value| !value.is_empty())
+					.map(|value| Text(value.to_owned())),
 			);
+		if line.currency_code != data.base_currency {
+			let base_amount = |value| {
+				if value == 0 {
+					String::new()
+				} else {
+					openbudget_money::format_minor_for_code(value, &data.base_currency)
+				}
+			};
+			entry = entry
+				.child(calm_ledger::table_row(
+					format!("Base {}", data.base_currency),
+					base_amount(line.base_debit_minor),
+					base_amount(line.base_credit_minor),
+					false,
+				))
+				.child(calm::data_row("Exchange rate", None, &line.fx_rate));
 		}
-		view = view.child(sketch_card(entry));
+		view = view.child(entry);
 	}
-	view
+	view.child(calm_ledger::table_row(
+		"Totals".into(),
+		openbudget_money::format_minor_total_for_code(total_debit, &data.base_currency),
+		openbudget_money::format_minor_total_for_code(total_credit, &data.base_currency),
+		true,
+	))
 }
 fn load(
 	session: session::Session,
@@ -255,17 +279,10 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	});
 	let retry = navigation.clone();
 	let retry_route = route.clone();
-	let back = navigation.clone();
-	let entity = route.entity_id.clone();
-	let mut view = View()
-		.class("gap-4 p-6")
-		.child(
-			Heading(1, "Book entry")
-				.class("text-3xl")
-				.class(crate::theme::DISPLAY),
-		)
-		.child(JournalStatus(status.get()));
+	let mut view = View().class("gap-4").child(JournalStatus(status.get()));
 	if let Some(value) = data.get() {
+		let draft = value.journal.status == "draft";
+		view = view.child(Detail(value));
 		view = view.child(receipt_section(
 			route,
 			navigation,
@@ -273,20 +290,36 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			&receipts.get(),
 			status,
 		));
-		if value.journal.status == "draft" {
+		if !busy.get() && matches!(receipts.get(), ReceiptLoad::Failed) {
+			let receipt_session = session.clone();
+			let receipt_navigation = navigation.clone();
+			let receipt_route = route.clone();
+			view = view.child(calm::action("Retry").on_press(move || {
+				load(
+					receipt_session.clone(),
+					receipt_navigation.clone(),
+					receipt_route.clone(),
+					data,
+					receipts,
+					status,
+					busy,
+				)
+			}));
+		}
+		if draft {
 			let navigation = navigation.clone();
 			let edit = JournalEdit {
 				entity_id: route.entity_id.clone(),
 				journal_id: route.journal_id.clone(),
 			};
 			view = view.child(
-				SketchButton("Edit book entry").on_press(move || navigation.navigate(edit.clone())),
+				SketchPrimary("Edit book entry")
+					.on_press(move || navigation.navigate(edit.clone())),
 			);
 		}
-		view = view.child(Detail(value));
 	}
-	view = view
-		.child(SketchButton("Retry").on_press(move || {
+	if !busy.get() && !status.get().is_empty() && data.get().is_none() {
+		view = view.child(calm::action("Retry").on_press(move || {
 			load(
 				session.clone(),
 				retry.clone(),
@@ -296,16 +329,20 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 				status,
 				busy,
 			)
-		}))
-		.child(SketchButton("Book entries").on_press(move || {
-			crate::navigation::return_to(
-				&back,
-				Journals {
-					entity_id: entity.clone(),
-				},
-			)
 		}));
-	ScrollView().class("flex-1 min-h-0").child(view)
+	}
+	calm::page(
+		Some(calm::back(
+			navigation,
+			"Book entries",
+			Journals {
+				entity_id: route.entity_id.clone(),
+			},
+		)),
+		None,
+		"Book entry",
+		view,
+	)
 }
 
 fn receipt_section(
@@ -322,7 +359,7 @@ fn receipt_section(
 	let nav = navigation.clone();
 	let mut view = View()
 		.class("gap-2")
-		.child(Heading(2, "Receipts").class(crate::theme::DISPLAY))
+		.child(calm::section_heading("Receipts"))
 		.child(SketchButton("Attach a receipt").on_press(move || nav.navigate(attach.clone())));
 	let receipts = match receipts {
 		ReceiptLoad::Loading => return view.child(Text("Loading receipts…")),
@@ -335,44 +372,58 @@ fn receipt_section(
 		let session = session.clone();
 		let nav = navigation.clone();
 		view = view.child(
-			SketchButton(format!("Download {}", receipt.file_name)).on_press(move || {
-				let (route, receipt_id, session, nav) = (
-					route.clone(),
-					receipt_id.clone(),
-					session.clone(),
-					nav.clone(),
-				);
-				status.set("Opening original…".into());
-				tasks::spawn(async move {
-					let entity_id = route.entity_id.clone();
-					let result = session
-						.request(move |client, token| {
-							let (entity_id, receipt_id) = (entity_id.clone(), receipt_id.clone());
-							async move {
-								client
-									.receipt_download_url(&token, &entity_id, &receipt_id)
-									.await
-							}
-						})
-						.await;
-					if status.try_get_untracked().is_none()
-						|| nav.current() != crate::routes::Route::JournalDetail(route)
-					{
-						return;
-					}
-					let opened = match result {
-						Ok(url) => crate::receipt_entry::open_download(&url).await.is_ok(),
-						Err(_) => false,
-					};
-					if status.try_get_untracked().is_some() {
-						status.set(if opened {
-							String::new()
-						} else {
-							"Could not open the original. Try again.".into()
-						});
-					}
-				});
-			}),
+			View()
+				.class("flex-row items-center justify-between border-b border-[#72668138]")
+				.child(Text(receipt.file_name.clone()).class("flex-1"))
+				.child(
+					calm::action("Download")
+						.aria_label(format!("Download {}", receipt.file_name))
+						.on_press(move || {
+							let (route, receipt_id, session, nav) = (
+								route.clone(),
+								receipt_id.clone(),
+								session.clone(),
+								nav.clone(),
+							);
+							status.set("Opening original…".into());
+							tasks::spawn(async move {
+								let entity_id = route.entity_id.clone();
+								let result = session
+									.request(move |client, token| {
+										let (entity_id, receipt_id) =
+											(entity_id.clone(), receipt_id.clone());
+										async move {
+											client
+												.receipt_download_url(
+													&token,
+													&entity_id,
+													&receipt_id,
+												)
+												.await
+										}
+									})
+									.await;
+								if status.try_get_untracked().is_none()
+									|| nav.current() != crate::routes::Route::JournalDetail(route)
+								{
+									return;
+								}
+								let opened = match result {
+									Ok(url) => {
+										crate::receipt_entry::open_download(&url).await.is_ok()
+									}
+									Err(_) => false,
+								};
+								if status.try_get_untracked().is_some() {
+									status.set(if opened {
+										String::new()
+									} else {
+										"Could not open the original. Try again.".into()
+									});
+								}
+							});
+						}),
+				),
 		);
 	}
 	view

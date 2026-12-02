@@ -36,14 +36,22 @@ impl DatePicker {
 
 	pub(crate) fn button(self, label: String, date: NaiveDate) -> Element {
 		SketchButton(label).focus_on(self.focus).on_press(move || {
-			if self
-				.selection
-				.try_update(|selection| *selection = Some(Selection::new(date)))
-				.is_some()
-			{
-				self.focus.request();
-			}
+			self.open(date);
 		})
+	}
+
+	pub(crate) fn open(self, date: NaiveDate) {
+		if self
+			.selection
+			.try_update(|selection| *selection = Some(Selection::new(date)))
+			.is_some()
+		{
+			self.focus.request();
+		}
+	}
+
+	pub(crate) fn focus(self) -> FocusRequest {
+		self.focus
 	}
 
 	pub(crate) fn dismiss(self) -> bool {
@@ -66,7 +74,31 @@ impl DatePicker {
 		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
 	) -> Option<Element> {
 		let selection = self.selection.get()?;
-		Some(picker(self, selection, label, current_date, on_change))
+		Some(picker(
+			self,
+			selection,
+			label,
+			current_date,
+			on_change,
+			false,
+		))
+	}
+
+	pub(crate) fn render_calm(
+		self,
+		label: &str,
+		current_date: NaiveDate,
+		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
+	) -> Option<Element> {
+		let selection = self.selection.get()?;
+		Some(picker(
+			self,
+			selection,
+			label,
+			current_date,
+			on_change,
+			true,
+		))
 	}
 }
 
@@ -99,6 +131,7 @@ fn picker(
 	label: &str,
 	current_date: NaiveDate,
 	on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
+	quiet: bool,
 ) -> Element {
 	let month = selection.month;
 	let previous = month.checked_sub_months(Months::new(1));
@@ -127,7 +160,7 @@ fn picker(
 					.checked_sub(offset)
 					.and_then(|slot| month.with_day(slot + 1))
 				{
-					Some(date) => day_button(picker, date, selection.selected == date),
+					Some(date) => day_button(picker, date, selection.selected == date, quiet),
 					None => View().class("flex-1 min-w-11").aria_hidden(true),
 				}
 			}))
@@ -140,14 +173,14 @@ fn picker(
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
-				.child(month_button(picker, previous, "‹", "Previous month"))
+				.child(month_button(picker, previous, "‹", "Previous month", quiet))
 				.child(
 					Heading(2, month.format("%B %Y").to_string())
 						.class("text-xl text-center")
 						.aria_live(Live::Polite)
 						.class(theme::DISPLAY),
 				)
-				.child(month_button(picker, next, "›", "Next month")),
+				.child(month_button(picker, next, "›", "Next month", quiet)),
 		)
 		.child(View().class("-mx-5").child(weekdays).children(days))
 		.child(
@@ -175,8 +208,28 @@ fn picker(
 		}))
 }
 
-fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
+fn month_button(
+	picker: DatePicker,
+	target: Option<NaiveDate>,
+	icon: &str,
+	name: &str,
+	quiet: bool,
+) -> Element {
 	let target = target.filter(|date| (0..=9999).contains(&date.year()));
+	if quiet {
+		return crate::components::calm::action(icon)
+			.aria_label(name)
+			.enabled(target.is_some())
+			.on_press(move || {
+				if let Some(target) = target {
+					picker.selection.try_update(|selection| {
+						if let Some(selection) = selection {
+							selection.month = target;
+						}
+					});
+				}
+			});
+	}
 	WiredButton::builder()
 		.theme(theme::OPENBUDGET)
 		.variant(ButtonVariant::Secondary)
@@ -196,8 +249,8 @@ fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name:
 		.aria_label(name)
 }
 
-fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
-	let variant = if selected {
+fn day_button(picker: DatePicker, date: NaiveDate, selected: bool, quiet: bool) -> Element {
+	let variant = if selected && !quiet {
 		ButtonVariant::Primary
 	} else {
 		ButtonVariant::Secondary

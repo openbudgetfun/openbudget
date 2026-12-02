@@ -50,7 +50,7 @@ async fn corrects_a_suggestion_before_saving_a_draft_with_the_selected_original(
 		})).await;
 		shown(&mut ui, "Review receipt details").await;
 		assert!(ui.query_by_text("Receipt text").unwrap().is_none());
-		assert!(ui.query_by_text("Date · 29 November 2026").unwrap().is_some());
+		assert!(ui.query_by_text("29 Nov 2026 ›").unwrap().is_some());
 		ui.resize(390.0, 844.0).unwrap();
 		let scroll = ui.find(&Finder::test_id("receipt-scroll")).unwrap();
 		assert!(scroll.frame.height > 0.0 && scroll.frame.height <= 844.0);
@@ -86,9 +86,9 @@ async fn chooser_opens_the_receipt_child_and_cancels_back_to_the_same_budget() {
 			shown(&mut ui, "Choose a bank transaction").await;
 			shown(&mut ui, "Enter manually").await;
 			press(&mut ui, "Add a receipt");
-			shown(&mut ui, "Cancel").await;
+			shown(&mut ui, "‹ Add entry").await;
 			assert_eq!(nav.current().href().as_str(), PATH);
-			press(&mut ui, "Cancel");
+			press(&mut ui, "‹ Add entry");
 			assert_eq!(nav.current().href().as_str(), CHOOSER);
 			assert!(!nav.back());
 		})
@@ -138,11 +138,7 @@ async fn manual_details_take_precedence_over_an_inflight_server_suggestion() {
 				Some("Reviewed supplier")
 			);
 			let today = entity_today("Europe/London").unwrap();
-			shown(
-				&mut ui,
-				&format!("Date · {}", crate::components::calendar::date_label(today)),
-			)
-			.await;
+			shown(&mut ui, &format!("{} ›", today.format("%-d %b %Y"))).await;
 		})
 		.await;
 }
@@ -154,7 +150,7 @@ async fn attaching_reopens_the_same_recorded_entry_with_the_original() {
 		load_recorded_entry(&api, json!([])).await;
 		shown(&mut ui, "Attach a receipt").await;
 		press(&mut ui, "Attach a receipt");
-		shown(&mut ui, "Cancel").await;
+		shown(&mut ui, "‹ Book entry").await;
 		assert_eq!(nav.current().href().as_str(), format!("{PATH}?journal_id=recorded"));
 		rpc(&api, "/entity/get", json!({"entityId":"book"}), book()).await;
 		rpc(&api, "/receipt/listForJournal", json!({"entityId":"book", "journalId":"recorded"}), json!([])).await;
@@ -171,7 +167,8 @@ async fn attaching_reopens_the_same_recorded_entry_with_the_original() {
 		shown(&mut ui, "Book entry").await;
 		assert_eq!(nav.current().href().as_str(), DETAIL);
 		load_recorded_entry(&api, json!([receipt])).await;
-		shown(&mut ui, "Download Receipt.pdf").await;
+		shown(&mut ui, "Receipt.pdf").await;
+		ui.find(&Finder::aria_role(Role::Button, "Download Receipt.pdf")).unwrap();
 		assert!(!nav.back());
 	}).await;
 }
@@ -209,7 +206,7 @@ async fn cancelling_the_picker_or_leaving_after_selection_does_not_upload() {
 			shown(&mut ui, "Choose a receipt up to 4 MB.").await;
 			assert!(ui.query_by_text("Receipt.pdf").unwrap().is_some());
 			assert!(ui.query_by_text("Enter details").unwrap().is_some());
-			press(&mut ui, "Cancel");
+			press(&mut ui, "‹ Add entry");
 			assert_eq!(
 				nav.current().href().as_str(),
 				"/budgets/book/books/journals/new"
@@ -234,7 +231,7 @@ async fn a_late_local_result_cannot_overwrite_manual_entry_or_reopen_a_cancelled
 			for exit in [false, true] {
 				let (mut ui, nav, api, result) = pending_local_read().await;
 				if exit {
-					press(&mut ui, "Cancel");
+					press(&mut ui, "‹ Add entry");
 				} else {
 					press(&mut ui, "Enter details");
 					ui.enter_text(&Finder::label("Supplier"), "Reviewed supplier")
