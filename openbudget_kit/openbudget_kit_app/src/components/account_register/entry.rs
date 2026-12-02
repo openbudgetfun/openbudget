@@ -5,6 +5,7 @@ use std::sync::Arc;
 use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::native::KeyPress;
+use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
@@ -113,7 +114,7 @@ fn input(
 	} else if let Some(category) = &draft.category {
 		vec![TransactionLineInput::new(total, Some(category.clone()))]
 	} else {
-		return Err("Choose a category, or a payee you have used before.".into());
+		Vec::new()
 	};
 	let description = if payee.is_empty() {
 		if draft.inflow { "Income" } else { "Spending" }
@@ -142,6 +143,9 @@ struct Entry {
 	calendar: crate::components::calendar::DatePicker,
 	restored: bool,
 	first_field: FocusRequest,
+	payee_open: RwSignal<bool>,
+	choice_cursor: RwSignal<usize>,
+	category_focus: FocusRequest,
 }
 
 struct BalancePreview<'a> {
@@ -355,23 +359,96 @@ impl Entry {
 		}
 	}
 
-	fn payee_field(&self) -> Element {
+	fn payee_field(&self, inline: bool) -> Element {
 		let draft = self.draft();
 		let on_type = self.clone();
 		let enter = self.clone();
+		let open = self.payee_open;
+		let cursor = self.choice_cursor;
 		field("Payee", &draft.payee)
 			.id("register-payee")
-			.on_change(move |text| on_type.typed_payee(text))
+			.on(NativeEventSlot::Focus, move |_| {
+				if inline && !open.get_untracked() {
+					cursor.set(0);
+					open.set(true);
+				}
+				EventOutcome::Unhandled
+			})
+			.on_change(move |text| {
+				on_type.typed_payee(text);
+				if inline {
+					cursor.set(0);
+					open.set(true);
+				}
+			})
 			.on_key(move |key| {
+				if inline {
+					let count = enter.matching_payees().take(5).count();
+					if key.key == "Tab" || key.key == "Escape" && open.get_untracked() {
+						open.set(false);
+						return if key.key == "Escape" {
+							EventOutcome::Handled
+						} else {
+							EventOutcome::Unhandled
+						};
+					}
+					if move_choice(key, count, open, cursor) {
+						return EventOutcome::Handled;
+					}
+				}
 				if key.key != "Enter" || key.shift || key.ctrl || key.meta {
 					return EventOutcome::Unhandled;
 				}
-				if let Some((id, name)) = enter.matching_payees().next() {
+				if (!inline || open.get_untracked())
+					&& let Some((id, name)) =
+						enter.matching_payees().take(5).nth(cursor.get_untracked())
+				{
 					enter.pick_payee(id, name);
+					open.set(false);
+					return EventOutcome::Handled;
+				}
+				if inline {
+					enter.save(true);
 					return EventOutcome::Handled;
 				}
 				EventOutcome::Unhandled
 			})
+	}
+
+	fn inline_payee(&self) -> Element {
+		let options = self
+			.matching_payees()
+			.take(5)
+			.enumerate()
+			.map(|(index, (id, name))| {
+				let (id, name) = (id.clone(), name.clone());
+				let entry = self.clone();
+				Pressable(name.clone())
+					.tab_index(-1)
+					.class("min-h-9 justify-center px-3 text-sm")
+					.class(tone_class(
+						"bg",
+						if self.choice_cursor.get() == index {
+							SELECT
+						} else {
+							PAPER
+						},
+					))
+					.child(Text(name.clone()).class("truncate"))
+					.on_press(move || {
+						entry.pick_payee(&id, &name);
+						entry.payee_open.set(false);
+					})
+			})
+			.collect::<Vec<_>>();
+		View()
+			.class("relative")
+			.class(table::PAYEE)
+			.child(self.payee_field(true))
+			.children(
+				(self.payee_open.get() && !options.is_empty())
+					.then(|| dropdown("Payee suggestions", View().children(options))),
+			)
 	}
 
 	fn payee_choices(&self) -> Element {
@@ -398,6 +475,12 @@ impl Entry {
 	}
 
 	fn category_field(&self, index: Option<usize>) -> Element {
+		let picker = self.picker;
+		self.category_button(index)
+			.on_press(move || picker.set(Some(Picker::Category(index))))
+	}
+
+	fn category_button(&self, index: Option<usize>) -> Element {
 		let draft = self.draft();
 		let selected = match index {
 			Some(index) => {
@@ -419,7 +502,6 @@ impl Entry {
 				})
 			})
 			.unwrap_or_else(|| "Choose category".into());
-		let picker = self.picker;
 		Pressable(format!("Category: {label}"))
 			.class(
 				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
@@ -427,7 +509,107 @@ impl Entry {
 			.class(tone_class("bg", MIST))
 			.child(Text(label).class("min-w-0 truncate text-sm"))
 			.child(Icon::Down.draw("size-4", INK_3))
-			.on_press(move || picker.set(Some(Picker::Category(index))))
+	}
+
+	fn inline_category(&self) -> Element {
+		let picker = self.picker;
+		let cursor = self.choice_cursor;
+		let open = picker.get() == Some(Picker::Category(None));
+		let entry = self.clone();
+		let keys = self.clone();
+		let callback = move |key: &KeyPress| {
+			if key.key == "Tab" || key.key == "Escape" && open {
+				picker.set(None);
+				return if key.key == "Escape" {
+					EventOutcome::Handled
+				} else {
+					EventOutcome::Unhandled
+				};
+			}
+			let categories = keys.categories();
+			if matches!(key.key.as_str(), "ArrowUp" | "ArrowDown") && !categories.is_empty() {
+				if !open {
+					picker.set(Some(Picker::Category(None)));
+				} else {
+					step_choice(key, categories.len(), cursor);
+				}
+				return EventOutcome::Handled;
+			}
+			if key.key == "Enter"
+				&& open
+				&& let Some((id, ..)) = categories.get(cursor.get_untracked())
+			{
+				keys.select_category(None, id);
+				return EventOutcome::Handled;
+			}
+			EventOutcome::Unhandled
+		};
+		View()
+			.class(table::CATEGORY)
+			.class("relative")
+			.child(
+				self.category_button(None)
+					.focus_on(self.category_focus)
+					.aria_expanded(open)
+					.on_key(callback)
+					.on_press(move || {
+						entry.payee_open.set(false);
+						cursor.set(0);
+						picker.set((!open).then_some(Picker::Category(None)));
+					}),
+			)
+			.children(open.then(|| dropdown("Choose category", self.category_options(None, true))))
+	}
+
+	fn categories(&self) -> Vec<(&str, &str, i64, &str)> {
+		self.month
+			.iter()
+			.flat_map(|month| {
+				month.envelopes.iter().filter_map(|row| {
+					(!row.envelope.is_hidden).then_some((
+						row.envelope.id.as_deref()?,
+						row.envelope.name.as_str(),
+						row.available_minor,
+						month.currency_code.as_str(),
+					))
+				})
+			})
+			.collect()
+	}
+
+	fn select_category(&self, index: Option<usize>, id: &str) {
+		self.change(|draft| {
+			if let Some(index) = index {
+				if let Some(line) = draft.splits.get_mut(index) {
+					line.category = Some(id.to_owned());
+				}
+			} else {
+				draft.category = Some(id.to_owned());
+			}
+		});
+		self.picker.set(None);
+		self.category_focus.request();
+	}
+
+	fn category_options(&self, index: Option<usize>, inline: bool) -> Element {
+		View().children(self.categories().into_iter().enumerate().map(
+			|(rank, (id, name, minor, code))| {
+				let entry = self.clone();
+				let id = id.to_owned();
+				let money = budget_amount(minor, code);
+				let state = MoneyState::of(minor);
+				let current = inline && self.choice_cursor.get() == rank;
+				Pressable(format!("{name}, {money} available"))
+					.tab_index(if inline { -1 } else { 0 })
+					.class("relative min-h-11 flex-row items-center justify-between gap-2 px-2")
+					.class(tone_class("hover:bg", MIST))
+					.class(tone_class("bg", if current { SELECT } else { PAPER }))
+					.child(calm::row_rule(calm::Rule::Light))
+					.child(Text(name.to_owned()).class("min-w-0 flex-1 text-sm"))
+					.child(calm::money_marker(state, &money, "text-sm", "size-4", 33))
+					.on_press(move || entry.select_category(index, &id))
+			},
+		))
 	}
 
 	fn picker(&self, selection: Picker) -> Element {
@@ -455,50 +637,7 @@ impl Entry {
 				("Choose account", choices)
 			}
 			Picker::Category(index) => {
-				let choices = self
-					.month
-					.iter()
-					.flat_map(|month| {
-						month
-							.envelopes
-							.iter()
-							.filter(|row| !row.envelope.is_hidden)
-							.filter_map(|row| {
-								let id = row.envelope.id.clone()?;
-								let entry = self.clone();
-								let name = row.envelope.name.clone();
-								let money =
-									budget_amount(row.available_minor, &month.currency_code);
-								let state = MoneyState::of(row.available_minor);
-								Some(
-									Pressable(format!("{name}, {money} available"))
-										.class(
-											"relative min-h-11 flex-row items-center justify-between gap-2 px-2",
-										)
-										.class(tone_class("hover:bg", MIST))
-										.child(calm::row_rule(calm::Rule::Light))
-										.child(Text(name).class("min-w-0 flex-1 text-sm"))
-										.child(calm::money_marker(
-											state, &money, "text-sm", "size-4", 33,
-										))
-										.on_press(move || {
-											entry.change(|draft| {
-												if let Some(index) = index {
-													if let Some(line) = draft.splits.get_mut(index)
-													{
-														line.category = Some(id.clone());
-													}
-												} else {
-													draft.category = Some(id.clone());
-												}
-											});
-											picker.set(None);
-										}),
-								)
-							})
-					})
-					.collect();
-				("Choose category", choices)
+				("Choose category", vec![self.category_options(index, false)])
 			}
 		};
 		View()
@@ -549,12 +688,19 @@ impl Entry {
 		calm_forms::required_date_picker(picker, "Date", table::date(&self.day))
 	}
 
-	fn date_field(&self) -> Element {
-		let entry = self.clone();
-		field("Date", &self.day)
-			.id("register-add-date")
-			.on_change(move |text| {
-				entry.change(|draft| draft.date = text.to_owned());
+	fn inline_date(&self) -> Element {
+		let date = table::date(&self.day);
+		let calendar = self.calendar;
+		let value = date.map_or_else(|| "Date".into(), |day| day.format("%-d %b").to_string());
+		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))
+			.class(table::DATE)
+			.class("min-h-9 justify-center")
+			.focus_on(self.first_field)
+			.child(Text(value).class("text-sm"))
+			.on_press(move || {
+				if let Some(day) = date {
+					calendar.open(day);
+				}
 			})
 	}
 
@@ -565,7 +711,7 @@ impl Entry {
 		})
 	}
 
-	fn warning(&self) -> Option<Element> {
+	fn warning(&self, inline: bool) -> Option<Element> {
 		let draft = self.draft();
 		let value = input(&draft, &self.account, &self.day, self.has_categories()).ok()?;
 		if value.lines.len() != 1 {
@@ -584,7 +730,7 @@ impl Entry {
 			))
 			.class("text-sm")
 			.class(tone_class("text", OVERSPENT_PEN))
-		} else {
+		} else if !inline {
 			Text(format!(
 				"{category} {} → {}",
 				budget_amount(before, currency),
@@ -592,6 +738,8 @@ impl Entry {
 			))
 			.class("text-sm")
 			.class(tone_class("text", INK_3))
+		} else {
+			return None;
 		})
 	}
 
@@ -803,7 +951,7 @@ impl Entry {
 			.children((!inline).then(|| {
 				View()
 					.class("gap-1")
-					.child(labeled("Payee", self.payee_field()))
+					.child(labeled("Payee", self.payee_field(false)))
 					.child(self.payee_choices())
 					.children(
 						(!draft.inflow && self.account.on_budget)
@@ -829,7 +977,7 @@ impl Entry {
 							.on_press(move || reset.change(|draft| *draft = Draft::default())),
 					)
 			}))
-			.children(self.warning())
+			.children(self.warning(inline))
 			.children(self.conversion())
 			.child(
 				calm_forms::disclosure("Memo, split or more", advanced.get())
@@ -885,38 +1033,89 @@ impl Entry {
 					close.close_sheet();
 				}));
 		}
+		let draft = self.draft();
+		let reason = input(&draft, &self.account, &self.day, self.has_categories())
+			.err()
+			.or_else(|| {
+				self.ledger
+					.busy()
+					.then(|| "Resolve the pending transaction first.".into())
+			});
+		let available = reason.is_none();
+		let save = self.clone();
+		let another = self.clone();
+		let advanced = self.advanced;
+		let payee_open = self.payee_open;
+		let hide_payee = move |_: &leptoskit::native::NativeEvent| {
+			if payee_open.get_untracked() {
+				payee_open.set(false);
+			}
+			EventOutcome::Unhandled
+		};
+		let save_name = amount(&draft.amount, &self.account.currency_code).map_or_else(
+			|| "Save".into(),
+			|amount| {
+				format!(
+					"Save {}",
+					budget_amount(amount, &self.account.currency_code)
+				)
+			},
+		);
 		let row = View()
 			.role(leptoskit::native::Role::Row)
 			.class(table::ROW)
 			.class("min-h-11")
 			.child(View().class(table::CHECK))
-			.child(
-				self.date_field()
-					.class(table::DATE)
-					.on_key(self.inline_field_keys())
-					.focus_on(self.first_field),
-			)
-			.child(self.payee_field().class(table::PAYEE))
-			.child(self.category_field(None).class(table::CATEGORY))
+			.child(self.inline_date().on(NativeEventSlot::Focus, hide_payee))
+			.child(self.inline_payee())
+			.child(self.inline_category())
 			.child(
 				self.memo_field()
 					.class(table::MEMO)
+					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys()),
 			)
 			.child(
 				self.amount_field(false, "Outflow")
 					.class(table::MONEY)
+					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys()),
 			)
 			.child(
 				self.amount_field(true, "Inflow")
 					.class(table::MONEY)
+					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys()),
 			)
 			.child(
-				ledger_layout::icon_button("Close add transaction", Icon::Close)
-					.class(table::CLEARED)
-					.on_press(move || close.close_sheet()),
+				View()
+					.class(table::ENTRY_ACTIONS)
+					.class("flex-row items-center justify-end gap-1")
+					.child(
+						SketchPrimary("Save")
+							.aria_label(save_name)
+							.class("w-[3.3rem]! min-h-8! px-1! py-1!")
+							.enabled(available)
+							.on_press(move || save.save(false)),
+					)
+					.child(
+						Pressable("Save and add another")
+							.class("min-h-8 shrink-0 px-1")
+							.enabled(available)
+							.child(Text("+ another").class("text-sm"))
+							.on_press(move || another.save(true)),
+					)
+					.child(
+						ledger_layout::icon_button("Memo, split or more", Icon::More)
+							.class("size-7!")
+							.aria_expanded(advanced.get())
+							.on_press(move || advanced.update(|open| *open = !*open)),
+					)
+					.child(
+						ledger_layout::icon_button("Close add transaction", Icon::Close)
+							.class("size-7!")
+							.on_press(move || close.close_sheet()),
+					),
 			);
 		let entry = self.clone();
 		View()
@@ -924,7 +1123,22 @@ impl Entry {
 			.class(tone_class("bg", SELECT))
 			.class("shrink-0")
 			.child(row)
-			.child(self.controls(true).class("px-4 pb-2"))
+			.children(reason.map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
+			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
+			.children(
+				self.conversion()
+					.map(|conversion| conversion.class("px-4 pb-2")),
+			)
+			.children(advanced.get().then(|| {
+				let account = self.picker;
+				View()
+					.class("gap-2 px-4 pb-2")
+					.child(
+						calm_forms::picker_row("Account", &self.account.name)
+							.on_press(move || account.set(Some(Picker::Account))),
+					)
+					.children((!draft.inflow && self.account.on_budget).then(|| self.splits()))
+			}))
 			.on_key(move |key| {
 				if key.key == "Enter"
 					&& (key.shift || key.meta || key.ctrl || super::selection::text_focused())
@@ -1030,6 +1244,48 @@ impl Entry {
 	}
 }
 
+fn dropdown(label: &str, content: Element) -> Element {
+	View()
+		.aria_label(label.to_owned())
+		.test_id("register-inline-options")
+		.class("absolute left-0 top-full h-40 w-[17rem] rounded-md border")
+		.class(tone_class("bg", PAPER))
+		.class(tone_class("border", CONTROL))
+		.child(
+			ScrollView()
+				.class("min-h-0 flex-1")
+				.test_id("register-picker")
+				.child(content),
+		)
+}
+
+fn move_choice(
+	key: &KeyPress,
+	count: usize,
+	open: RwSignal<bool>,
+	cursor: RwSignal<usize>,
+) -> bool {
+	if count == 0 || !matches!(key.key.as_str(), "ArrowDown" | "ArrowUp") {
+		return false;
+	}
+	if open.get_untracked() {
+		step_choice(key, count, cursor);
+	} else {
+		cursor.set(0);
+		open.set(true);
+	}
+	true
+}
+
+fn step_choice(key: &KeyPress, count: usize, cursor: RwSignal<usize>) {
+	let current = cursor.get_untracked().min(count - 1);
+	cursor.set(if key.key == "ArrowUp" {
+		(current + count - 1) % count
+	} else {
+		(current + 1) % count
+	});
+}
+
 pub(super) fn field(label: &str, value: &str) -> Element {
 	TextInput()
 		.aria_label(label.to_owned())
@@ -1091,7 +1347,10 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let discard = remember_keyed(&scope, || false);
 	let calendar = crate::components::calendar::DatePicker::new(&scope);
 	let restored = remember_keyed(&scope, || draft != Draft::default()).get();
-	let first_field = FocusRequest::new();
+	let first_field = calendar.focus();
+	let payee_open = remember_keyed(&scope, || false);
+	let choice_cursor = remember_keyed(&scope, || 0usize);
+	let category_focus = remember_keyed(&scope, FocusRequest::new).get();
 	remember_keyed(&(&scope, wide), || {
 		if wide {
 			first_field.request();
@@ -1159,6 +1418,9 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		calendar,
 		restored,
 		first_field,
+		payee_open,
+		choice_cursor,
+		category_focus,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {
@@ -1178,7 +1440,10 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 			},
 		);
 	}
-	if let Some(selection) = picker.get() {
+	if let Some(selection) = picker
+		.get()
+		.filter(|selection| !wide || *selection != Picker::Category(None))
+	{
 		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 		crate::navigation::on_system_back(move || {
 			picker.set(None);

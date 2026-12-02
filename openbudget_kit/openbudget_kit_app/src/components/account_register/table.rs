@@ -38,6 +38,7 @@ pub(super) const MEMO: &str = "min-w-0 flex-[2]";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
+pub(super) const ENTRY_ACTIONS: &str = "w-[11rem] shrink-0";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Filter {
@@ -474,6 +475,11 @@ impl Ledger {
 
 	pub(super) fn table(&self, entry: Option<Element>) -> Element {
 		let page = self.page.get();
+		let clearance_column = if entry.is_some() {
+			ENTRY_ACTIONS
+		} else {
+			CLEARED
+		};
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
 		let display = self.optimistic(page.rows.clone());
@@ -507,7 +513,7 @@ impl Ledger {
 					{
 						selection::editor(self, row, true)
 					} else {
-						self.row(row, tab_stop)
+						self.row(row, tab_stop, clearance_column)
 					},
 				)
 				.children(
@@ -570,7 +576,7 @@ impl Ledger {
 			.role(Role::Table)
 			.aria_label("Transactions")
 			.class("flex-1 min-h-0 min-w-0")
-			.child(header())
+			.child(header(clearance_column))
 			.children(entry)
 			.child(
 				ScrollView()
@@ -590,7 +596,12 @@ impl Ledger {
 			)
 	}
 
-	fn row(&self, row: &TransactionView, tab_stop: Option<&str>) -> Element {
+	fn row(
+		&self,
+		row: &TransactionView,
+		tab_stop: Option<&str>,
+		clearance_column: &str,
+	) -> Element {
 		let txn = &row.transaction;
 		let id = txn.id.as_deref().unwrap_or_default();
 		let currency = &row.account_currency_code;
@@ -741,7 +752,13 @@ impl Ledger {
 			} else {
 				"hidden min-[900px]:flex"
 			}))
-			.child(View().role(Role::Cell).class(CLEARED).child(action))
+			.child(
+				View()
+					.role(Role::Cell)
+					.class(clearance_column)
+					.class("items-center")
+					.child(action),
+			)
 			.on_key(move |key| {
 				if selection::focused_transaction().as_deref() == Some(&key_id) {
 					keys.keyboard(key)
@@ -793,7 +810,7 @@ fn near_end(offset: f32, rows: usize) -> bool {
 	offset > (rows.saturating_sub(9) * 38) as f32
 }
 
-fn header() -> Element {
+fn header(clearance_column: &str) -> Element {
 	View()
 		.class("hidden shrink-0 min-[900px]:flex")
 		.class(tone_class("bg", MIST))
@@ -810,7 +827,9 @@ fn header() -> Element {
 				.child(ledger_layout::column("Memo", MEMO, false))
 				.child(ledger_layout::column("Outflow", MONEY, true))
 				.child(ledger_layout::column("Inflow", MONEY, true))
-				.child(ledger_layout::column("Cleared", CLEARED, false)),
+				.child(
+					ledger_layout::column("Cleared", clearance_column, false).class("items-center"),
+				),
 		)
 		.child(calm::rule(calm::Rule::Light))
 }

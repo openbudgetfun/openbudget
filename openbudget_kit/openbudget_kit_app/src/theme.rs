@@ -286,6 +286,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
 		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid^=register-row-]:focus-visible{{
 		   outline-offset:-2px;box-shadow:none;border-radius:0
 		 }}

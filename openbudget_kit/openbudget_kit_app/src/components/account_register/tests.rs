@@ -380,10 +380,18 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			tap(&mut tester, "Add transaction");
-			appeared(&mut tester, &button("Corner Fresh")).await;
-			enter(&mut tester, "Date", "2026-12-02");
+			crate::components::calendar::select_date_for_test(
+				&mut tester,
+				"Date",
+				crate::services::entity_today("UTC"),
+				chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+			);
 			enter(&mut tester, "Outflow", "30.25");
-			tap(&mut tester, "Corner Fresh");
+			enter(&mut tester, "Payee", "cor");
+			appeared(&mut tester, &button("Corner Fresh")).await;
+			tester
+				.press_key(&Finder::label("Payee"), KeyPress::new("Enter"))
+				.unwrap();
 			appeared(
 				&mut tester,
 				&Finder::text(
