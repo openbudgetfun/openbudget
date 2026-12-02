@@ -6,10 +6,13 @@
 pub mod ledger;
 pub mod receipt;
 
+mod budget_structure;
 mod recurring;
 mod register;
 use std::fmt;
 
+pub use budget_structure::CreateEnvelope;
+pub use budget_structure::UpdateEnvelope;
 pub use recurring::*;
 pub use register::*;
 use serde::Deserialize;
@@ -139,6 +142,7 @@ pub struct BudgetMonth {
 	pub envelopes: Vec<EnvelopeMonth>,
 }
 
+/// A Plan group, called a category by Serverpod.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Category {
@@ -163,6 +167,7 @@ pub struct EnvelopeMonth {
 	pub goal_underfunded_minor: i64,
 }
 
+/// A Plan category, called an envelope by Serverpod.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
@@ -192,7 +197,7 @@ pub struct EnvelopeGoal {
 	pub updated_at: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvelopeGoalKind {
 	TargetBalance,

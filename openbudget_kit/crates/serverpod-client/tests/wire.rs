@@ -1349,3 +1349,254 @@ fn transaction_enums_round_trip_generated_names() {
 		let _: FxRateSource = round_trip(json!(wire));
 	}
 }
+
+const CATEGORY_ID: &str = "01951234-0000-7000-8000-000000000009";
+const OTHER_CATEGORY_ID: &str = "01951234-0000-7000-8000-000000000010";
+const GOAL_ID: &str = "01951234-0000-7000-8000-000000000011";
+
+fn category_wire() -> Value {
+	json!({
+		"__className__": "Category", "id": CATEGORY_ID, "entityId": ENTITY_ID,
+		"name": "Fixed costs", "sortOrder": 0, "isHidden": false, "createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+fn envelope_wire() -> Value {
+	json!({
+		"__className__": "Envelope", "id": ENVELOPE_ID, "entityId": ENTITY_ID,
+		"categoryId": CATEGORY_ID, "name": "Food", "sortOrder": 0, "isHidden": false,
+		"createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+fn goal_wire(kind: &str, target_date: Option<&str>) -> Value {
+	let mut goal = json!({
+		"__className__": "EnvelopeGoal", "id": GOAL_ID, "entityId": ENTITY_ID,
+		"envelopeId": ENVELOPE_ID, "kind": kind, "amountMinor": 18000,
+		"createdAt": DATE, "updatedAt": DATE,
+	});
+
+	if let Some(date) = target_date {
+		goal["targetDate"] = json!(date);
+	}
+
+	goal
+}
+
+#[tokio::test]
+async fn category_calls_use_group_ids_and_exact_order() {
+	let category = category_wire();
+	let created = wire_call(
+		"category/create",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "name": "Fixed costs"}),
+		category.clone(),
+		async |client| {
+			client
+				.create_category("token", ENTITY_ID, "Fixed costs")
+				.await
+		},
+	)
+	.await;
+	assert_eq!(created.name, "Fixed costs");
+
+	let mut hidden = category.clone();
+	hidden["isHidden"] = json!(true);
+	hidden["name"] = json!("Bills");
+	let listed = wire_call(
+		"category/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([hidden]),
+		async |client| client.list_categories("token", ENTITY_ID).await,
+	)
+	.await;
+	assert!(listed[0].is_hidden);
+
+	let fetched = wire_call(
+		"category/get",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID}),
+		category.clone(),
+		async |client| client.get_category("token", CATEGORY_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.id.as_deref(), Some(CATEGORY_ID));
+
+	let updated = wire_call(
+		"category/update",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID, "name": "Bills", "isHidden": true}),
+		hidden.clone(),
+		async |client| {
+			client
+				.update_category("token", CATEGORY_ID, Some("Bills"), Some(true))
+				.await
+		},
+	)
+	.await;
+	assert_eq!(updated.name, "Bills");
+	assert!(updated.is_hidden);
+
+	let mut other = category.clone();
+	other["id"] = json!(OTHER_CATEGORY_ID);
+	hidden["sortOrder"] = json!(1);
+	let reordered = wire_call(
+		"category/reorder",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "categoryIds": [OTHER_CATEGORY_ID, CATEGORY_ID]}),
+		json!([other, hidden]),
+		async |client| {
+			client
+				.reorder_categories("token", ENTITY_ID, &[OTHER_CATEGORY_ID, CATEGORY_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(reordered[0].id.as_deref(), Some(OTHER_CATEGORY_ID));
+	assert_eq!(reordered[1].sort_order, 1);
+
+	wire_call(
+		"category/delete",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID}),
+		Value::Null,
+		async |client| client.delete_category("token", CATEGORY_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn envelope_calls_cover_move_hide_order_and_reassignment() {
+	use openbudget_serverpod_client::CreateEnvelope;
+	use openbudget_serverpod_client::UpdateEnvelope;
+
+	let mut envelope = envelope_wire();
+	envelope["note"] = json!("Weekly");
+	let create = CreateEnvelope {
+		category_id: CATEGORY_ID,
+		name: "Food",
+		note: Some("Weekly"),
+		tax_category_code: None,
+	};
+	let created = wire_call(
+		"envelope/create",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID, "name": "Food", "note": "Weekly", "taxCategoryCode": null}),
+		envelope.clone(),
+		async |client| client.create_envelope("token", &create).await,
+	)
+	.await;
+	assert_eq!(created.note.as_deref(), Some("Weekly"));
+
+	let fetched = wire_call(
+		"envelope/get",
+		Some("token"),
+		json!({"envelopeId": ENVELOPE_ID}),
+		envelope,
+		async |client| client.get_envelope("token", ENVELOPE_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.category_id, CATEGORY_ID);
+
+	let mut update = UpdateEnvelope::new(ENVELOPE_ID);
+	update.category_id = Some(OTHER_CATEGORY_ID);
+	update.is_hidden = Some(true);
+	update.name = Some("Groceries");
+	update.note = Some("");
+	update.clear_tax_category_code = Some(true);
+	update.clear_default_ledger_account = Some(true);
+	let mut moved = envelope_wire();
+	moved["categoryId"] = json!(OTHER_CATEGORY_ID);
+	moved["isHidden"] = json!(true);
+	moved["name"] = json!("Groceries");
+	let updated = wire_call(
+		"envelope/update",
+		Some("token"),
+		json!({
+			"envelopeId": ENVELOPE_ID, "categoryId": OTHER_CATEGORY_ID, "name": "Groceries", "note": "",
+			"isHidden": true, "taxCategoryCode": null, "clearTaxCategoryCode": true,
+			"defaultLedgerAccountId": null, "clearDefaultLedgerAccount": true,
+		}),
+		moved.clone(),
+		async |client| client.update_envelope("token", &update).await,
+	)
+	.await;
+	assert_eq!(updated.category_id, OTHER_CATEGORY_ID);
+	assert!(updated.is_hidden);
+	assert!(updated.note.is_none());
+
+	let reordered = wire_call(
+		"envelope/reorder",
+		Some("token"),
+		json!({"categoryId": OTHER_CATEGORY_ID, "envelopeIds": [ENVELOPE_ID]}),
+		json!([moved]),
+		async |client| {
+			client
+				.reorder_envelopes("token", OTHER_CATEGORY_ID, &[ENVELOPE_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(reordered[0].id.as_deref(), Some(ENVELOPE_ID));
+
+	wire_call(
+		"envelope/delete",
+		Some("token"),
+		json!({"envelopeId": ENVELOPE_ID, "reassignToEnvelopeId": PEER_ID}),
+		Value::Null,
+		async |client| {
+			client
+				.delete_envelope("token", ENVELOPE_ID, Some(PEER_ID))
+				.await
+		},
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn envelope_goals_cover_each_kind_and_target_date() {
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+
+	for (kind, wire, target) in [
+		(EnvelopeGoalKind::TargetBalance, "targetBalance", None),
+		(EnvelopeGoalKind::MonthlyFunding, "monthlyFunding", None),
+		(EnvelopeGoalKind::TargetByDate, "targetByDate", Some(DATE)),
+	] {
+		assert_eq!(round_trip::<EnvelopeGoalKind>(json!(wire)), kind);
+		let goal = wire_call(
+			"envelopeGoal/upsert",
+			Some("token"),
+			json!({"envelopeId": ENVELOPE_ID, "kind": wire, "amountMinor": 18000, "targetDate": target}),
+			goal_wire(wire, target),
+			async |client| {
+				client
+					.upsert_envelope_goal("token", ENVELOPE_ID, kind, 18000, target)
+					.await
+			},
+		)
+		.await;
+		assert_eq!(goal.kind, kind);
+		assert_eq!(goal.amount_minor, 18000);
+		assert_eq!(goal.target_date.as_deref(), target);
+	}
+
+	let goals = wire_call(
+		"envelopeGoal/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([goal_wire("monthlyFunding", None)]),
+		async |client| client.list_envelope_goals("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(goals[0].envelope_id, ENVELOPE_ID);
+
+	wire_call(
+		"envelopeGoal/delete",
+		Some("token"),
+		json!({"goalId": GOAL_ID}),
+		Value::Null,
+		async |client| client.delete_envelope_goal("token", GOAL_ID).await,
+	)
+	.await;
+}
