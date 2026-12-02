@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use leptoskit::native::Current;
+use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
+use leptoskit::native::NativeEvent;
+use leptoskit::native::NativeEventSlot;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -119,12 +122,16 @@ impl Shell<'_> {
 			}
 		});
 		let mut sheets = Vec::new();
+		// Whether the page has scrolled under the fixed header, which then
+		// draws a hairline along its bottom edge.
+		let scrolled = remember_keyed(&format!("{}#scrolled", self.route.href()), || false);
+		let mut own_header = false;
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
 			.children(children.into_iter().map(|page| {
-				let mut page = fit_page(page);
+				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
 				lift_sheets(&mut page, &mut sheets);
 				page
 			}));
@@ -134,7 +141,7 @@ impl Shell<'_> {
 		View()
 			.test_id("budget-shell")
 			.class("h-screen w-full overflow-hidden")
-			.child(self.phone_header())
+			.child(self.phone_header(scrolled.get() && !own_header))
 			.child(
 				View()
 					.class("min-h-0 min-w-0 flex-1 flex-row")
@@ -287,7 +294,7 @@ impl Shell<'_> {
 		}
 	}
 
-	fn phone_header(&self) -> Element {
+	fn phone_header(&self, scrolled: bool) -> Element {
 		let (route, _, icon) = Section::More.item(self.entity_id);
 		let search = remember_keyed(&self.route.href(), || None::<String>);
 		let to_search = remember(FocusRequest::new).get_untracked();
@@ -296,8 +303,11 @@ impl Shell<'_> {
 			.test_id("budget-header")
 			.role(Role::Banner)
 			.class(PHONE)
-			.class("shrink-0 px-4 pt-safe")
+			.class("relative shrink-0 px-4 pt-safe")
 			.class(paper_ground())
+			.children(
+				scrolled.then(|| calm::row_rule(calm::Rule::Light).test_id("budget-header-rule")),
+			)
 			.child(
 				View()
 					.class("flex-row items-center")
@@ -905,6 +915,45 @@ fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
 		lift_sheets(&mut child, sheets);
 		element.children.push(child);
 	}
+}
+
+/// Reports whether the page's scroll view has left the top into `scrolled`,
+/// only when that changes. A page with its own fixed header above its scroll
+/// view, such as the journal editor's, draws the hairline under that header;
+/// `own_header` says so, and the shell's phone header then draws none.
+fn watch_scroll(mut page: Element, scrolled: RwSignal<bool>, own_header: &mut bool) -> Element {
+	let watch = |view: Element| {
+		view.on(NativeEventSlot::Scroll, move |event| {
+			if let NativeEvent::Scroll { offset_y, .. } = event {
+				let away = *offset_y > 0.5;
+				if scrolled.get_untracked() != away {
+					scrolled.set(away);
+				}
+			}
+			EventOutcome::Handled
+		})
+	};
+	if page.kind == NativeKind::ScrollView {
+		return watch(page);
+	}
+	let Some(scroll) = page
+		.children
+		.iter()
+		.position(|child| child.kind == NativeKind::ScrollView)
+	else {
+		return page;
+	};
+	page.children[scroll] = watch(page.children[scroll].clone());
+	if let Some(header) = scroll.checked_sub(1) {
+		*own_header = true;
+		if scrolled.get() {
+			page.children[header] = page.children[header]
+				.clone()
+				.class("relative")
+				.child(calm::row_rule(calm::Rule::Light).test_id("page-header-rule"));
+		}
+	}
+	page
 }
 
 fn fit_scroll(mut page: Element) -> Element {
