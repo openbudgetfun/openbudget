@@ -14,6 +14,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeGoalKind;
 use openbudget_serverpod_client::EnvelopeMonth;
 use openbudget_serverpod_client::Error;
+use reactive_graph::signal::ArcRwSignal;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -149,6 +150,26 @@ impl History {
 	}
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct SessionHistory(std::sync::Arc<std::sync::Mutex<HistoryByMonth>>);
+
+type HistoryByMonth = std::collections::BTreeMap<(String, i32), ArcRwSignal<History>>;
+
+impl SessionHistory {
+	fn for_month(&self, entity: &str, month: i32) -> ArcRwSignal<History> {
+		self.0
+			.lock()
+			.expect("Plan history lock poisoned")
+			.entry((entity.to_owned(), month))
+			.or_insert_with(|| ArcRwSignal::new(History::default()))
+			.clone()
+	}
+
+	pub(crate) fn clear(&self) {
+		self.0.lock().expect("Plan history lock poisoned").clear();
+	}
+}
+
 fn consume(stack: &mut Vec<Change>, count: usize, from_end: bool) {
 	if let Some(last) = stack.last_mut() {
 		if from_end {
@@ -171,7 +192,7 @@ pub(crate) struct Money {
 	confirmed: RwSignal<Option<BudgetMonth>>,
 	pending: RwSignal<Option<Change>>,
 	failed: RwSignal<Option<Failed>>,
-	history: RwSignal<History>,
+	history: ArcRwSignal<History>,
 	notice: RwSignal<String>,
 	progress: RwSignal<Option<(usize, usize)>>,
 	draft: RwSignal<Option<Draft>>,
@@ -195,7 +216,9 @@ impl Money {
 			confirmed,
 			pending: remember_keyed(&key, || None::<Change>),
 			failed: remember_keyed(&key, || None::<Failed>),
-			history: remember_keyed(&key, History::default),
+			history: session
+				.plan_history
+				.for_month(&month.entity_id, month.month),
 			notice: remember_keyed(&key, String::new),
 			progress: remember_keyed(&key, || None::<(usize, usize)>),
 			draft: remember_keyed(&key, || None::<Draft>),
@@ -248,6 +271,14 @@ impl Money {
 			Write::Redo => format!("Redone: {}", change.label),
 		};
 
+		let mut optimistic = initial.clone();
+		for transfer in &change.moves {
+			preview(&mut optimistic, transfer);
+		}
+		self.notice.set(format!(
+			"{action}. {} ready to assign.",
+			budget_amount(optimistic.summary.ready_to_assign_minor, &self.currency)
+		));
 		tasks::spawn(async move {
 			let mut latest = initial.clone();
 			let mut applied = 0;
@@ -349,7 +380,9 @@ impl Money {
 				.update(|history| history.record(mode, change, applied));
 			money.pending.set(None);
 			money.progress.set(None);
-			money.notice.set(message);
+			if money.notice.get_untracked() != message {
+				money.notice.set(message);
+			}
 		});
 	}
 
@@ -389,30 +422,52 @@ impl Money {
 			&& self.pending.with(Option::is_none);
 		let undo = self.clone();
 		let dismissal = self.notice;
-		View().class("shrink-0").child(
-			View()
-				.role(Role::Status)
-				.aria_live(Live::Polite)
-				.children(pending.map(|(done, count)| {
-					Text(format!("Saving {done} of {count} changes…")).class("text-sm")
-				}))
-				.children((!message.is_empty()).then(|| {
-					View()
-						.test_id("plan-toast")
-						.class("flex-row items-center gap-2 rounded-lg px-3")
-						.class(tone_class("bg", MIST_2))
-						.child(Text(message).class("min-w-0 flex-1 text-sm"))
-						.children(
-							undoable.then(|| calm::action("Undo").on_press(move || undo.undo())),
-						)
-						.child(plan_inspector::close_button("Dismiss message", move || {
-							dismissal.set(String::new())
-						}))
-				})),
-		)
+		View()
+			.class("shrink-0")
+			.child(
+				Text(message.clone())
+					.test_id("plan-live")
+					.aria_live(Live::Polite)
+					.class("sr-only"),
+			)
+			.child(
+				View()
+					.children(pending.map(|(done, count)| {
+						Text(format!("Saving {done} of {count} changes…")).class("text-sm")
+					}))
+					.children((!message.is_empty()).then(|| {
+						View()
+							.test_id("plan-toast")
+							.class("flex-row items-center gap-2 rounded-lg px-3")
+							.class(tone_class("bg", MIST_2))
+							.child(
+								Text(message)
+									.aria_hidden(true)
+									.class("min-w-0 flex-1 text-sm"),
+							)
+							.children(
+								undoable
+									.then(|| calm::action("Undo").on_press(move || undo.undo())),
+							)
+							.child(plan_inspector::close_button("Dismiss message", move || {
+								dismissal.set(String::new())
+							}))
+					})),
+			)
 	}
 
 	pub(crate) fn failure_on(&self, id: &str) -> Option<Element> {
+		if self
+			.pending
+			.with(|edit| edit.as_ref().is_some_and(|edit| edit.touches(id)))
+		{
+			return Some(
+				Text("Saving…")
+					.test_id("plan-saving")
+					.class("px-3 text-xs")
+					.class(tone_class("text", INK_3)),
+			);
+		}
 		let failure = self
 			.failed
 			.get()
@@ -630,7 +685,22 @@ impl Money {
 					EventOutcome::Handled
 				}
 			});
-		region = region.child(field);
+		let rest = budget_amount(ready.max(0), &self.currency);
+		let hint = if row.goal.is_some() {
+			let target = budget_amount(
+				row.allocated_minor
+					.saturating_add(row.goal_underfunded_minor),
+				&self.currency,
+			);
+			format!("= target {target} · r the rest {rest}")
+		} else {
+			format!("r the rest {rest}")
+		};
+		region = region.child(field).child(
+			Text(hint)
+				.class("text-xs")
+				.class(tone_class("text", BALLPOINT)),
+		);
 		if let Some(error) = draft.error {
 			region = region.child(
 				Text(error)
@@ -690,7 +760,7 @@ impl Money {
 			.collect();
 		let body = View().class("gap-3")
 			.child(View().class("flex-row items-center justify-between")
-				.child(Heading(2, "Fill what’s needed").class(DISPLAY).class("text-xl"))
+				.child(Heading(2, "Fill what's needed").class(DISPLAY).class("text-xl"))
 				.child(plan_inspector::close_button("Close Fill", move || cancel.close_sheet())))
 			.child(Text("This assigns money to every category that is short of its target this month, the soonest due first. Nothing changes until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
@@ -705,7 +775,7 @@ impl Money {
 				else { EventOutcome::Unhandled }
 			});
 		plan_inspector::sheet(
-			"Fill what’s needed",
+			"Fill what's needed",
 			plan_inspector::pane(body),
 			move || dismiss.close_sheet(),
 		)

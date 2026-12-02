@@ -109,6 +109,24 @@ pub(crate) enum Filter {
 impl Filter {
 	const ALL: [Self; 4] = [Self::All, Self::Needs, Self::Overspent, Self::Available];
 
+	pub(crate) fn from_query(query: Option<&str>) -> Self {
+		match query {
+			Some("warn") => Self::Needs,
+			Some("over") => Self::Overspent,
+			Some("good") => Self::Available,
+			_ => Self::All,
+		}
+	}
+
+	fn query(self) -> Option<String> {
+		match self {
+			Self::All => None,
+			Self::Needs => Some("warn".into()),
+			Self::Overspent => Some("over".into()),
+			Self::Available => Some("good".into()),
+		}
+	}
+
 	fn label(self) -> &'static str {
 		match self {
 			Self::All => "All",
@@ -169,14 +187,14 @@ pub(crate) fn rows(month: &BudgetMonth) -> impl Iterator<Item = &EnvelopeMonth> 
 	})
 }
 
-pub(crate) fn filters(month: &BudgetMonth, filter: RwSignal<Filter>) -> Element {
-	let active = filter.get();
+pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> Element {
 	View()
 		.role(Role::Toolbar)
 		.aria_label("Show categories")
 		.class("shrink-0 flex-row flex-wrap gap-x-1")
 		.children(Filter::ALL.map(|choice| {
 			let count = rows(month).filter(|row| choice.matches(row)).count();
+			let select = selection.clone();
 			let label = format!("{} ({count})", choice.label());
 			Pressable(label.clone())
 				.aria_pressed(choice == active)
@@ -187,7 +205,12 @@ pub(crate) fn filters(month: &BudgetMonth, filter: RwSignal<Filter>) -> Element 
 				))
 				.class(tone_class("hover:bg", MIST_2))
 				.child(Text(label).class("text-xs font-semibold"))
-				.on_press(move || filter.set(choice))
+				.on_press(move || {
+					select.navigation.replace(Plan {
+						f: choice.query(),
+						..select.route.clone()
+					})
+				})
 		}))
 }
 
@@ -209,7 +232,7 @@ fn header(has_targets: bool) -> Element {
 				.class(ROW)
 				.child(column("Category", NAME, false))
 				.child(column(
-					"This month’s target",
+					"This month's target",
 					progress_width(has_targets),
 					false,
 				))
@@ -247,19 +270,25 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(class)
-		.class("gap-0.5 min-[900px]:pr-3")
+		.class("flex-row items-center justify-between gap-1 min-[900px]:pr-3")
 		.child(
 			bar(row)
 				.test_id(format!(
 					"plan-bar-{}",
 					row.envelope.id.as_deref().unwrap_or_default()
 				))
-				.class("cursor-grab"),
+				.class("cursor-grab shrink min-w-0 w-[66%] min-[900px]:w-[40%]"),
 		)
 		.child(
 			Text(status(row, currency))
-				.class("text-xs")
-				.class(tone_class("text", state(row).pen())),
+				.class("text-xs shrink text-right")
+				.class(tone_class(
+					"text",
+					match state(row) {
+						MoneyState::Funded | MoneyState::NothingLeft => INK_3,
+						other => other.pen(),
+					},
+				)),
 		)
 }
 
@@ -279,7 +308,14 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 		} else {
 			1.0 + fraction * 98.0
 		};
-		if end > 1.0 {
+		if row.available_minor < 0 {
+			let mut hatch = String::new();
+			for x in (3..97).step_by(4) {
+				use std::fmt::Write;
+				let _ = write!(hatch, "M{x} 7 l2 -5 ");
+			}
+			drawing.push_stroke(hatch, state(row).pen(), 1.3);
+		} else if end > 1.0 {
 			drawing.push_stroke(
 				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
 				state(row).pen(),
@@ -514,7 +550,7 @@ fn category(
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
 		.class(tone_class("hover:bg", if selected { SELECT } else { MIST_2 }))
 
-		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-1 max-[900px]:py-2")
+		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
 		.child(View().class("min-[900px]:hidden flex-row items-center gap-2")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden"))
 			.child(category_marker()).children(menu()))
@@ -677,6 +713,11 @@ pub(crate) fn pencil() -> Element {
 	let line = "M1 12 Q44 10 99 12";
 	View()
 		.test_id("plan-pencil")
+		.child(
+			Text("Sketching the page while your numbers arrive…")
+				.test_id("plan-pencil-slow")
+				.class("text-sm"),
+		)
 		.class("gap-3")
 		.aria_label("Loading month")
 		.child(pencil_mark(

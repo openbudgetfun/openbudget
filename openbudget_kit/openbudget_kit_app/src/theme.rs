@@ -259,7 +259,18 @@ pub(crate) fn budget_chrome_css() -> String {
 		     outline-offset:-3px;box-shadow:inset 0 0 0 5px var(--budget-focus-gap)
 		 }}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
-		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}"
+		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
+		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
+		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
+		 @keyframes plan-ink{{from{{filter:grayscale(1);opacity:.65}}to{{filter:none;opacity:1}}}}
+		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}
+		 [data-testid=plan-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
+		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
+		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
+		 @media(prefers-reduced-motion:no-preference){{
+		   [data-testid=plan-banner], [data-testid=plan-list]{{animation:plan-ink 320ms ease-out both}}
+		 }}"
 	)
 }
 

@@ -41,6 +41,7 @@ pub struct Plan {
 	pub m: Option<String>,
 	pub cat: Option<String>,
 	pub sheet: Option<String>,
+	pub f: Option<String>,
 }
 
 impl Plan {
@@ -50,6 +51,7 @@ impl Plan {
 			m: None,
 			cat: None,
 			sheet: None,
+			f: None,
 		}
 	}
 
@@ -79,6 +81,8 @@ impl PlanState {
 
 		let generation = session.generation();
 		tasks::spawn(async move {
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			let began = js_sys::Date::now();
 			let entity_id = route.entity_id.clone();
 			let result = session
 				.request(move |client, token| {
@@ -86,6 +90,13 @@ impl PlanState {
 					async move { client.budget_month(&token, &entity_id, key).await }
 				})
 				.await;
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			{
+				let elapsed = js_sys::Date::now() - began;
+				if (150.0..450.0).contains(&elapsed) {
+					wait_ms((450.0 - elapsed).ceil() as i32).await;
+				}
+			}
 
 			if !matches!(navigation.current(), crate::routes::Route::Plan(active) if active.entity_id == route.entity_id && active.m == route.m)
 				|| self
@@ -242,11 +253,31 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		}
 		_ => format!("{amount} ready to assign"),
 	};
-	calm::money_headline(
-		"Ready to assign",
-		&amount,
-		MoneyState::of(minor),
-		finished,
+	calm::spoken(
+		View()
+			.role(Role::Group)
+			.class("flex-row flex-wrap items-center gap-2")
+			.child(calm::money_marker(
+				MoneyState::of(minor),
+				&amount,
+				if amount.chars().count() > 12 {
+					"text-xl"
+				} else {
+					"text-[2rem]"
+				},
+				"size-5",
+				23,
+			))
+			.children(finished.map(|line| {
+				View()
+					.class("flex-row items-center gap-1")
+					.test_id("every-unit-has-a-job")
+					.child(
+						crate::components::ledger_icons::Icon::Check
+							.draw("size-5", crate::theme::BALLPOINT),
+					)
+					.child(Text(line).class(HAND).class("text-sm font-bold"))
+			})),
 		phrase,
 	)
 }
@@ -279,15 +310,15 @@ fn banner(
 		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
-		std::cmp::Ordering::Greater => "Give every pound a job.".into(),
+		std::cmp::Ordering::Greater => "Ready to assign. Give every pound a job.".into(),
 	};
 	let action = if money.blocked() {
 		None
 	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
 		let fill = selection.clone();
 		Some(
-			sketch::SketchPrimary("Fill what’s needed")
-				.class("w-auto")
+			sketch::SketchPrimary("Fill what's needed")
+				.class("w-auto max-[600px]:px-3 max-[600px]:py-1")
 				.on_press(move || fill.open_sheet("fill", None)),
 		)
 	} else if ready < 0 && plan_table::rows(month).any(|row| row.available_minor > 0) {
@@ -298,7 +329,7 @@ fn banner(
 				"Take back {}",
 				budget_amount(ready.saturating_neg(), currency)
 			))
-			.class("w-auto")
+			.class("w-auto max-[600px]:px-3 max-[600px]:py-1")
 			.on_press(move || money.take_back(&month)),
 		)
 	} else {
@@ -317,14 +348,14 @@ fn banner(
 	WiredBox::builder()
 		.theme(OPENBUDGET)
 		.seed(51)
-		.class("shrink-0 px-4 py-3")
+		.class("shrink-0 px-3 py-2 min-[900px]:px-5 min-[900px]:py-3")
 		.children(
 			Fragment::new().with(
 				View()
 					.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2")
 					.child(
 						View()
-							.class("min-w-0 gap-1")
+							.class("min-w-0 shrink flex-1 gap-1")
 							.child(ready_to_assign(month).test_id("plan-ready"))
 							.child(
 								Text("")
@@ -340,8 +371,14 @@ fn banner(
 								.class("text-sm")
 							})),
 					)
-					.children(action)
-					.children(drag_token)
+					.child(
+						View()
+							.class(
+								"shrink-0 gap-1 min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3",
+							)
+							.children(drag_token)
+							.children(action),
+					)
 					.child(
 						View()
 							.class("hidden flex-row gap-4 min-[1600px]:flex")
@@ -355,6 +392,32 @@ fn banner(
 			),
 		)
 		.build()
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+async fn wait_ms(milliseconds: i32) {
+	let Some(window) = web_sys::window() else {
+		return;
+	};
+	let promise = js_sys::Promise::new(&mut |resolve, _| {
+		let _ =
+			window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, milliseconds);
+	});
+	let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+fn web_text_input_focused() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		web_sys::window()
+			.and_then(|window| window.document())
+			.and_then(|doc| doc.active_element())
+			.is_some_and(|element| matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA"))
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	{
+		false
+	}
 }
 
 #[component]
@@ -389,7 +452,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		&scope,
 		std::collections::BTreeMap::<String, move_money::MoveDraft>::new,
 	);
-	let filter = remember_keyed(&scope, Filter::default);
+	let filter = Filter::from_query(route.f.as_deref());
 	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
 	let selection = Selection {
 		navigation: navigation.clone(),
@@ -558,9 +621,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
+	let skip = selection.clone();
 	let mut content = View()
-		.class("min-h-0 min-w-0 flex-1 gap-2 px-3 py-2 min-[600px]:px-5 min-[900px]:px-6")
+		.class("min-h-0 min-w-0 flex-1 gap-2 px-4 py-2 min-[600px]:px-5 min-[900px]:px-6")
 		.test_id("plan-content")
+		.child(
+			Pressable("Skip to content")
+				.role(Role::Link)
+				.class("sr-only focus:not-sr-only")
+				.child(Text("Skip to content"))
+				.on_press(move || skip.focus.request()),
+		)
 		.child(
 			View()
 				.role(Role::Group)
@@ -594,6 +665,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 		crate::components::plan_drag::configure(&month, &money);
 		action_sheet = match route.sheet.as_deref() {
+			Some("shortcuts") => Some(plan_inspector::shortcuts(&selection)),
+			Some("jump") => Some(plan_inspector::jump(&month, &selection)),
 			Some("fill") => Some(money.fill_sheet(&month, &selection)),
 			Some(sheet) => {
 				let (kind, id) = sheet
@@ -624,10 +697,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let has_categories = plan_table::rows(&month).next().is_some();
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
-			.child(banner(&month, this_month, &money, &selection))
+			.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
 			.children(is_editing.then_some(month_tools));
 		if has_categories {
-			content = content.child(plan_table::filters(&month, filter));
+			content = content.child(plan_table::filters(&month, filter, &selection));
 		}
 		if has_groups || has_categories {
 			let add = selection.clone();
@@ -651,11 +724,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					),
 			);
 			content = content.child(plan_table::table(
-				&month,
-				filter.get(),
-				collapsed,
-				&selection,
-				&money,
+				&month, filter, collapsed, &selection, &money,
 			));
 			detail = Some(plan_inspector::inspector(
 				&month, &selection, &session, &money,
@@ -740,13 +809,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.child(content)
 		.children(docked)
 		.children(sheet)
-		.children(action_sheet)
-		.child(
-			Text("")
-				.test_id("plan-drag-live")
-				.class("sr-only")
-				.aria_live(leptoskit::native::Live::Polite),
-		);
+		.children(action_sheet);
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()
@@ -755,6 +818,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class(tone_class("bg", crate::theme::PAPER))
 		.on_key(move |key| {
 			use leptoskit::native::EventOutcome;
+			if web_text_input_focused() {
+				return EventOutcome::Unhandled;
+			}
+			if key.key.eq_ignore_ascii_case("k") && (key.ctrl || key.meta) && !key.alt {
+				keyboard_selection.open_sheet("jump", None);
+				return EventOutcome::Handled;
+			}
+			if key.key == "?" && !key.ctrl && !key.meta && !key.alt {
+				keyboard_selection.open_sheet("shortcuts", None);
+				return EventOutcome::Handled;
+			}
 			if let Some((money, can_fill)) = &keyboard_money {
 				if money.editing() {
 					return EventOutcome::Unhandled;
@@ -784,7 +858,13 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					}
 				}
 			}
-			if editing.get_untracked() || key.alt || key.ctrl || key.meta || key.shift {
+			if keyboard_selection.route.sheet.is_some()
+				|| editing.get_untracked()
+				|| key.alt
+				|| key.ctrl
+				|| key.meta
+				|| key.shift
+			{
 				return EventOutcome::Unhandled;
 			}
 			let direction = match key.key.as_str() {

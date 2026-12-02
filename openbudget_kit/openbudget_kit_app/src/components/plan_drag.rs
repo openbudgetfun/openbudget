@@ -113,7 +113,7 @@ pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
 let options, held, drag, frame;
 const token = '[data-testid="plan-drag-token"]';
 const list = '[data-testid="plan-list"]';
-const live = '[data-testid="plan-drag-live"]';
+const live = '[data-testid="plan-live"]';
 const rowSelector = '[data-testid^="plan-row-"]';
 const barSelector = '[data-testid^="plan-bar-"]';
 const marker = '[data-testid="plan-ready"] [data-testid^="money-"]';

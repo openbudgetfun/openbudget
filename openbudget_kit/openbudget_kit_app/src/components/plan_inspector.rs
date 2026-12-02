@@ -312,3 +312,107 @@ pub(crate) fn pane(content: Element) -> Element {
 		.class("min-h-0 flex-1")
 		.child(content.class("px-4 py-3"))
 }
+
+pub(crate) fn shortcuts(selection: &Selection) -> Element {
+	let close = selection.clone();
+	let body = View()
+		.class("gap-3")
+		.child(
+			View()
+				.class("flex-row items-center justify-between")
+				.child(
+					Heading(2, "Plan keyboard shortcuts")
+						.class(DISPLAY)
+						.class("text-xl"),
+				)
+				.child(close_button("Close shortcuts", move || close.close_sheet())),
+		)
+		.children(
+			[
+				("Move between categories", "Up, Down, Home, End"),
+				("Edit the assigned amount", "Enter, F2 or a digit"),
+				("Save and keep typing", "Tab or Shift+Tab"),
+				("Assign to target", "="),
+				("Assign the rest", "R"),
+				("Adjust by ten or one", "Shift+Left/Right or Alt+Left/Right"),
+				("Move money", "M"),
+				("Cover overspending", "C"),
+				("Fill what's needed", "F"),
+				("Previous or next month", "[ or ]"),
+				("Jump to a category", "Command+K or Ctrl+K"),
+				("Undo", "Command+Z or Ctrl+Z"),
+				("Redo", "Shift+Command+Z or Ctrl+Y"),
+				("Close a sheet or cancel an edit", "Escape"),
+			]
+			.map(|(label, keys)| {
+				View()
+					.class("gap-0.5")
+					.child(Text(label).class("text-sm font-semibold"))
+					.child(Text(keys).class(HAND).class("text-sm"))
+			}),
+		);
+	let close = selection.clone();
+	sheet("Plan keyboard shortcuts", pane(body), move || {
+		close.close_sheet()
+	})
+}
+
+pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
+	let query = remember(String::new);
+	let matching = query.get().trim().to_lowercase();
+	let rows: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.envelope.name.to_lowercase().contains(&matching))
+		.filter_map(|row| Some((row.envelope.id.as_ref()?.clone(), row.envelope.name.clone())))
+		.collect();
+	let go = {
+		let select = selection.clone();
+		move |id: &str| {
+			select.focused.set(Some(id.to_owned()));
+			select.navigation.replace(crate::routes::Plan {
+				cat: Some(id.to_owned()),
+				sheet: None,
+				f: None,
+				..select.route.clone()
+			});
+			select.focus.request();
+		}
+	};
+	let first = rows.first().map(|(id, _)| id.clone());
+	let follow = go.clone();
+	let field = crate::components::calm_forms::submits(
+		TextInput()
+			.id("plan-jump-query")
+			.aria_label("Find a category")
+			.class("min-h-11")
+			.value(query.get())
+			.on_change(move |value| query.set(value.to_owned())),
+		move || {
+			if let Some(id) = &first {
+				follow(id);
+			}
+		},
+	);
+	let close = selection.clone();
+	let content = View()
+		.class("gap-2")
+		.child(
+			View()
+				.class("flex-row justify-between")
+				.child(
+					Heading(2, "Jump to a category")
+						.class(DISPLAY)
+						.class("text-xl"),
+				)
+				.child(close_button("Close search", move || close.close_sheet())),
+		)
+		.child(field)
+		.children(rows.into_iter().map(|(id, label)| {
+			let go = go.clone();
+			calm::action(label).on_press(move || go(&id))
+		}));
+	let close = selection.clone();
+	sheet("Jump to a category", pane(content), move || {
+		close.close_sheet()
+	})
+	.initial_focus("plan-jump-query")
+}
