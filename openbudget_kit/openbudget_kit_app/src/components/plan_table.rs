@@ -347,23 +347,30 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 
 fn row_name(name: &str) -> Element {
 	let first = name.chars().next().unwrap_or_default();
-	let (mark, label) = if !first.is_ascii() && !first.is_alphanumeric() {
+	let emoji = matches!(first, '\u{1f000}'..='\u{1faff}' | '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}');
+	let (mark, label) = if emoji {
 		name.split_once(' ').map_or_else(
-			|| (first.to_string(), name),
+			|| (name.to_owned(), ""),
 			|(icon, rest)| (icon.to_owned(), rest),
 		)
 	} else {
 		(first.to_uppercase().collect(), name)
 	};
+	let slot = View()
+		.aria_hidden(true)
+		.class("size-6 shrink-0 items-center justify-center rounded-md");
+	let icon = if emoji {
+		slot.child(Text(mark).class("text-base"))
+	} else {
+		slot.class(tone_class("bg", MIST_2)).child(
+			Text(mark)
+				.class("text-xs font-semibold")
+				.class(tone_class("text", INK_3)),
+		)
+	};
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
-		.child(
-			View()
-				.aria_hidden(true)
-				.class("size-6 shrink-0 items-center justify-center rounded-md")
-				.class(tone_class("bg", MIST_2))
-				.child(Text(mark).class("text-xs font-bold")),
-		)
+		.child(icon)
 		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm"))
 }
 
