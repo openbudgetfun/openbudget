@@ -616,6 +616,7 @@ impl Money {
 		&self,
 		row: &EnvelopeMonth,
 		month: &BudgetMonth,
+		takes_focus: bool,
 		on_step: impl Fn(i32, bool) + Send + Sync + Clone + 'static,
 	) -> Element {
 		let Some(id) = row.envelope.id.as_ref() else {
@@ -644,14 +645,13 @@ impl Money {
 			let this = self.clone();
 			move || this.finish_edit(&row, ready)
 		};
-		let field = TextInput()
+		let mut field = TextInput()
 			.aria_label("Assigned amount")
 			.test_id("plan-assigned-editor")
 			.keyboard(amount_keyboard(&self.currency))
 			.class("h-11 w-full min-w-0 text-sm")
 			.class(FIGURES)
 			.value(draft.text)
-			.focus_on(self.edit_focus)
 			.on_change({
 				let signal = self.draft;
 				move |text| {
@@ -685,6 +685,9 @@ impl Money {
 					EventOutcome::Handled
 				}
 			});
+		if takes_focus {
+			field = field.focus_on(self.edit_focus);
+		}
 		let rest = budget_amount(ready.max(0), &self.currency);
 		let hint = if row.goal.is_some() {
 			let target = budget_amount(

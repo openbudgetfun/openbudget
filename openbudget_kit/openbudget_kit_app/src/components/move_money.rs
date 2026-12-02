@@ -165,11 +165,11 @@ pub(crate) fn cover(
 								Text("Taking from a target can slow it down.").class("text-sm")
 							}))
 							.on_press(move || {
+								select.close_sheet();
 								money.apply(Change {
 									label: label.clone(),
 									moves: vec![transfer.clone()],
 								});
-								select.close_sheet();
 							});
 						View()
 							.role(Role::ListItem)
@@ -328,6 +328,7 @@ pub(crate) fn move_sheet(
 			else {
 				return;
 			};
+			select.close_sheet();
 			money.apply(Change {
 				label: format!("Moved {amount} from {from_name} to {name}"),
 				moves: vec![Transfer {
@@ -339,7 +340,6 @@ pub(crate) fn move_sheet(
 			drafts.update(|drafts| {
 				drafts.remove(&id);
 			});
-			select.close_sheet();
 		}
 	};
 	let enabled = reason.is_none();

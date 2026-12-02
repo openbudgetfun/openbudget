@@ -29,6 +29,7 @@ pub(crate) struct Selection {
 	pub(crate) focused: RwSignal<Option<String>>,
 	pub(crate) focus: FocusRequest,
 	pub(crate) docked: bool,
+	pub(crate) table_layout: bool,
 }
 
 impl Selection {
@@ -445,7 +446,7 @@ fn category(
 		})
 		.or_else(|| order.first().and_then(|row| row.envelope.id.clone()));
 	let tab = id.is_some() && id == focused;
-	let selector = |class: &str, responsive: &str| {
+	let selector = |class: &str, responsive: &str, desktop: bool| {
 		let Some(id) = id.clone() else {
 			return row_name(name).class(class).class(responsive);
 		};
@@ -462,7 +463,7 @@ fn category(
 			.tab_index(if tab { 0 } else { -1 })
 			.test_id(format!("plan-category-{id}"))
 			.child(row_name(name));
-		if tab {
+		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
 		}
 		let pressed = id.clone();
@@ -554,7 +555,7 @@ fn category(
 			}
 		}
 	};
-	let assigned = money.edit_cell(row, month, step);
+	let assigned = money.edit_cell(row, month, selection.table_layout, step.clone());
 	let row_error = id.as_deref().and_then(|id| money.failure_on(id));
 	let menu = || id.as_deref().map(|id| more(name, "manage", id, selection));
 	let mut content = View().role(Role::Row).aria_selected(selected)
@@ -565,13 +566,13 @@ fn category(
 		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
 		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
 			.test_id("plan-phone-row-heading")
-			.child(selector("flex-1 min-w-0", "min-[900px]:hidden"))
+			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu()))
-		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden")).children(menu()))
+		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu()))
 		.child(progress(row, currency, PROGRESS))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
-		.child(cell(MONEY_COLUMN, Some(assigned.clone())).class(DESKTOP))
+		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(
 			View().class("w-full flex-row items-center justify-end").child(category_marker())
@@ -585,7 +586,11 @@ fn category(
 		.children(
 			id.as_deref()
 				.filter(|id| money.is_editing(id) && !selected)
-				.map(|_| assigned.class("min-[900px]:hidden px-3 pb-2")),
+				.map(|_| {
+					money
+						.edit_cell(row, month, !selection.table_layout, step)
+						.class("min-[900px]:hidden px-3 pb-2")
+				}),
 		)
 		.children(row_error)
 }

@@ -202,7 +202,7 @@ pub(crate) fn inspector(
 				View()
 					.class("gap-1 min-[900px]:hidden")
 					.child(Text("Assigned").class("text-sm"))
-					.child(money.edit_cell(row, month, |_, _| {})),
+					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
 			);
 	}
 	details

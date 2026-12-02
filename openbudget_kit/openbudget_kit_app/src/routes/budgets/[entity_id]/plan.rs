@@ -474,6 +474,20 @@ fn web_text_input_focused() -> bool {
 	}
 }
 
+fn table_layout() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		web_sys::window()
+			.and_then(|window| window.inner_width().ok())
+			.and_then(|width| width.as_f64())
+			.is_some_and(|width| width >= 900.0)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	{
+		false
+	}
+}
+
 #[component]
 pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
@@ -514,6 +528,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		focused: remember_keyed(&scope, || None::<String>),
 		focus: FocusRequest::new(),
 		docked: crate::navigation::full_sidebar_width(),
+		table_layout: table_layout(),
 	};
 	let structure = Structure::new(&session, &selection, state.snapshot);
 	let mut detail = None;
