@@ -109,4 +109,65 @@ mod tests {
 			.collect();
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
+
+	/// WCAG relative luminance of a `#rrggbb` colour.
+	fn luminance(hex: &str) -> f64 {
+		let channel = |at: usize| {
+			let value = f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap()) / 255.0;
+			if value <= 0.039_28 {
+				value / 12.92
+			} else {
+				((value + 0.055) / 1.055).powf(2.4)
+			}
+		};
+		0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+	}
+
+	fn contrast(a: &str, b: &str) -> f64 {
+		let (a, b) = (luminance(a), luminance(b));
+		(a.max(b) + 0.05) / (a.min(b) + 0.05)
+	}
+
+	/// The colour the web sheet gives the first rule whose selector contains
+	/// `selector`.
+	fn sheet_colour(selector: &str, property: &str) -> String {
+		let sheet = std::fs::read_to_string(
+			Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/app.css"),
+		)
+		.unwrap();
+		let rule = sheet
+			.split('}')
+			.find(|rule| {
+				rule.split('{')
+					.next()
+					.unwrap_or_default()
+					.contains(selector)
+			})
+			.unwrap_or_else(|| panic!("no rule for {selector}"));
+		let body = rule.split('{').nth(1).unwrap_or_default();
+		let value = body
+			.split(';')
+			.find_map(|line| line.trim().strip_prefix(property))
+			.unwrap_or_else(|| panic!("no {property} in {selector}"));
+		value
+			.split_whitespace()
+			.find(|word| word.starts_with('#'))
+			.unwrap()
+			.to_owned()
+	}
+
+	/// Placeholder text passes 4.5:1 on the paper, and the focus ring passes
+	/// 3:1 on the paper and on the coral primary.
+	#[test]
+	fn the_web_sheet_draws_placeholders_and_focus_in_readable_ink() {
+		const PAPER: &str = "#fff4de";
+		const CORAL: &str = "#ff6b4a";
+		let placeholder = sheet_colour("::placeholder", "color:");
+		assert!(contrast(&placeholder, PAPER) >= 4.5, "{placeholder}");
+		assert_eq!(placeholder, super::MUTED[6..13]);
+		let ring = sheet_colour(":focus-visible", "outline:");
+		for ground in [PAPER, CORAL] {
+			assert!(contrast(&ring, ground) >= 3.0, "{ring} on {ground}");
+		}
+	}
 }

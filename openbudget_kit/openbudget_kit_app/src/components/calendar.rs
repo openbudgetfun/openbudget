@@ -198,6 +198,7 @@ fn picker(
 fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
 	let target = target.filter(|date| (0..=9999).contains(&date.year()));
 	crate::components::calm::action(icon)
+		.class("shrink-0 items-center")
 		.aria_label(name)
 		.enabled(target.is_some())
 		.on_press(move || {

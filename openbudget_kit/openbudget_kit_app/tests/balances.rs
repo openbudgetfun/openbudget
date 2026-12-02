@@ -141,3 +141,27 @@ fn disambiguates_shared_currency_symbols() -> Result<(), Box<dyn std::error::Err
 	tester.get_by_text("SEK kr 12.34")?;
 	Ok(())
 }
+
+#[test]
+fn an_envelope_row_is_read_as_one_phrase() -> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			BalanceList(BalanceState::Ready {
+				month: &month(serde_json::json!([{
+					"envelope": {"id": "groceries", "entityId": "entity", "categoryId": "c", "name": "Groceries", "sortOrder": 0,
+						"isHidden": false, "createdAt": "now", "updatedAt": "now"},
+					"carryoverMinor": 0, "allocatedMinor": 0, "activityMinor": -600,
+					"availableMinor": 39_400, "goalUnderfundedMinor": 0
+				}])),
+				currency_code: "GBP",
+			})
+		},
+		390.0,
+		844.0,
+	)?;
+	tester.get_by_role(
+		Role::ListItem,
+		"Groceries, available £394.00, assigned £0.00, activity minus £6.00",
+	)?;
+	Ok(())
+}

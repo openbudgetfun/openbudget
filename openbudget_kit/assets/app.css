@@ -58,3 +58,11 @@ body {
 [data-lk-root] :is(h1, h2, h3, h4, h5, h6):focus-visible {
 	outline: none;
 }
+
+/* Placeholders. Browsers draw them in their own grey (#757575, 4.2:1 on the
+   paper), and the Tailwind subset has no placeholder: variant, so sample text
+   takes the muted ink here: #5b4f7a, 6.8:1. */
+[data-lk-root] ::placeholder {
+	color: #5b4f7a;
+	opacity: 1;
+}

@@ -1,4 +1,5 @@
 //! Compact ledger presentation shared by books screens.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
 use crate::components::calm::Rule;
@@ -35,7 +36,16 @@ pub(crate) fn navigation_description(label: &str, description: &str) -> Element 
 }
 
 pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> Element {
-	View()
+	let phrase = [
+		Some(label),
+		secondary,
+		Some(&crate::components::calm::spoken_amount(value)),
+	]
+	.into_iter()
+	.flatten()
+	.collect::<Vec<_>>()
+	.join(", ");
+	let row = View()
 		.class("min-h-11 flex-row items-center gap-3 py-2")
 		.child(crate::components::calm::row_rule(
 			crate::components::calm::Rule::Light,
@@ -46,7 +56,8 @@ pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> E
 				.child(Text(label.to_owned()).class("text-base font-semibold"))
 				.children(secondary.map(|text| Text(text.to_owned()).class("text-sm"))),
 		)
-		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"))
+		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"));
+	crate::components::calm::spoken(row.role(Role::Group), phrase)
 }
 
 /// The account column keeps at least this much room before the figures wrap
@@ -57,8 +68,12 @@ const ACCOUNT: &str = "min-w-0 grow basis-[9rem]";
 /// and keep right edges that line up from row to row.
 const FIGURE: &str = "min-w-[5.5rem] text-end";
 
+/// The column names, for sighted readers: each row already says which
+/// figure is the debit and which the credit, so assistive technology skips
+/// this line.
 pub(crate) fn table_header() -> Element {
 	View()
+		.aria_hidden(true)
 		.class("flex-row flex-wrap items-center gap-x-2 py-2")
 		.child(crate::components::calm::row_rule(
 			crate::components::calm::Rule::Light,
@@ -78,13 +93,23 @@ fn figures(debit: String, credit: String, numeric: bool) -> Element {
 		.child(column(credit))
 }
 
+/// One ledger line, read as "account, debit amount, credit amount" with an
+/// empty side left out.
 pub(crate) fn table_row(label: String, debit: String, credit: String, total: bool) -> Element {
 	let weight = if total { Rule::Strong } else { Rule::Light };
+	let mut phrase = label.clone();
+	for (side, amount) in [("debit", &debit), ("credit", &credit)] {
+		if !amount.is_empty() {
+			let amount = crate::components::calm::spoken_amount(amount);
+			phrase.push_str(&format!(", {side} {amount}"));
+		}
+	}
 	let row = View()
 		.class("flex-row flex-wrap items-center gap-x-2 py-2")
 		.child(row_rule(weight))
 		.child(Text(label).class(ACCOUNT))
 		.child(figures(debit, credit, true));
+	let row = crate::components::calm::spoken(row.role(Role::Group), phrase);
 	if total {
 		View().child(rule(Rule::Strong)).child(row)
 	} else {

@@ -37,11 +37,12 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 pub fn sketch_input(field: Element) -> Element {
 	let ink = components::input(1, OPENBUDGET);
 	View()
-		.class("justify-center min-h-11 px-4 py-3")
+		.class("justify-center px-4")
 		.child(layer(&ink.drawing()))
 		.child(
+			// The field fills its frame, so a tap anywhere inside it lands.
 			field
-				.class("w-full border-0 bg-[#00000000] text-base")
+				.class("min-h-11 w-full border-0 bg-[#00000000] py-3 text-base")
 				.class(HAND),
 		)
 }

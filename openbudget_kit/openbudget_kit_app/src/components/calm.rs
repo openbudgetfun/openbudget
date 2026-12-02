@@ -76,7 +76,7 @@ pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
 		.class(HAND)
-		.class("min-h-11 justify-center")
+		.class("min-h-11 min-w-11 justify-center")
 		.child(Text(label).class("text-base"))
 }
 
@@ -228,6 +228,24 @@ pub(crate) fn empty(sentence: impl Into<String>, fix: Option<Element>) -> Elemen
 }
 
 /// A read-only ruled row with its value aligned to the right.
+/// Has assistive technology read a row of figures as one phrase, such as
+/// "Groceries, available £394.00, activity minus £6.00", instead of a run
+/// of unlabelled numbers. The row's parts are hidden from it so the row is
+/// read once.
+pub(crate) fn spoken(mut row: Element, phrase: impl Into<String>) -> Element {
+	row.children = row
+		.children
+		.into_iter()
+		.map(|part| part.aria_hidden(true))
+		.collect();
+	row.aria_label(phrase)
+}
+
+/// An amount as it is said: a leading minus is read as "minus".
+pub(crate) fn spoken_amount(amount: &str) -> String {
+	amount.replacen('-', "minus ", 1)
+}
+
 pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> Element {
 	View()
 		.role(Role::ListItem)
@@ -566,5 +584,104 @@ mod tests {
 		assert!(!open.get_untracked());
 		assert!(tester.find(&opener).unwrap().props.focus_request > before);
 		assert!(tester.press_key(&opener, KeyPress::new("Escape")).is_err());
+	}
+
+	/// Chevrons, "Load" and other quiet actions meet the 44-point target in
+	/// both directions, even when a row sizes them to their glyph.
+	#[test]
+	fn quiet_actions_are_at_least_44_points_square() {
+		let tester = WidgetTester::new(
+			|| {
+				View()
+					.class("flex-row items-center")
+					.child(
+						action("‹")
+							.class("shrink-0 items-center")
+							.aria_label("Previous year"),
+					)
+					.child(Text("2026–27"))
+					.child(action("Load"))
+			},
+			320.0,
+			568.0,
+		)
+		.unwrap();
+		for name in ["Previous year", "Load"] {
+			let frame = tester
+				.find(&Finder::aria_role(Role::Button, name))
+				.unwrap()
+				.frame;
+			assert!(
+				frame.width >= 44.0 && frame.height >= 44.0,
+				"{name}: {frame:?}"
+			);
+		}
+	}
+
+	/// A field fills its sketched frame, so a tap anywhere on the frame
+	/// lands in it.
+	#[test]
+	fn a_framed_field_fills_its_frame() {
+		let tester = WidgetTester::new(
+			|| {
+				crate::components::sketch::sketch_input(
+					TextInput().aria_label("Associated companies"),
+				)
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let field = tester
+			.find(&Finder::label("Associated companies"))
+			.unwrap()
+			.frame;
+		assert!(field.height >= 44.0, "{field:?}");
+	}
+
+	/// Ledger rows and envelope rows are read as one phrase naming each
+	/// figure; the column header is for sighted readers only.
+	#[test]
+	fn figures_are_read_with_their_names() {
+		use crate::components::calm_ledger;
+
+		let tester = WidgetTester::new(
+			|| {
+				View()
+					.child(calm_ledger::table_header())
+					.child(calm_ledger::table_row(
+						"1000 Bank current account".into(),
+						"£128.75".into(),
+						String::new(),
+						false,
+					))
+					.child(calm_ledger::table_row(
+						"Totals".into(),
+						"£128.75".into(),
+						"£128.75".into(),
+						true,
+					))
+					.child(calm_ledger::report_row(
+						"Balance due",
+						Some("Box 9"),
+						"-£12.00",
+					))
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		for phrase in [
+			"1000 Bank current account, debit £128.75",
+			"Totals, debit £128.75, credit £128.75",
+			"Balance due, Box 9, minus £12.00",
+		] {
+			tester
+				.find(&Finder::aria_role(Role::Group, phrase))
+				.unwrap();
+		}
+		let semantics = tester.semantics();
+		// Only the three phrases: no header, and no loose figures.
+		assert_eq!(semantics.lines().count(), 3, "{semantics}");
 	}
 }

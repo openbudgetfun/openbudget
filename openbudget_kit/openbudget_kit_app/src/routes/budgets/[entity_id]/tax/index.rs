@@ -191,6 +191,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						}
 						stepper = stepper.child(
 							calm::action(if offset == -1 { "‹" } else { "›" })
+								.class("shrink-0 items-center")
 								.aria_label(label)
 								.on_press(move || {
 									if let Some(year) = year {

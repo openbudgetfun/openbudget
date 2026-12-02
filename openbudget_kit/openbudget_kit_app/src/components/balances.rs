@@ -62,14 +62,27 @@ fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 		("Activity", row.activity_minor),
 	];
 
-	calm::data_row(
-		&row.envelope.name,
-		Some(
-			View()
-				.class("flex-row flex-wrap gap-x-3 gap-y-1")
-				.children(details.map(|(label, minor)| measure(label, minor, currency_code))),
+	let mut phrase = format!(
+		"{}, available {}",
+		row.envelope.name,
+		calm::spoken_amount(&available)
+	);
+	for (label, minor) in details {
+		let amount = calm::spoken_amount(&budget_amount(minor, currency_code));
+		phrase.push_str(&format!(", {} {amount}", label.to_lowercase()));
+	}
+
+	calm::spoken(
+		calm::data_row(
+			&row.envelope.name,
+			Some(
+				View()
+					.class("flex-row flex-wrap gap-x-3 gap-y-1")
+					.children(details.map(|(label, minor)| measure(label, minor, currency_code))),
+			),
+			&available,
 		),
-		&available,
+		phrase,
 	)
 }
 
