@@ -530,6 +530,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		docked: crate::navigation::full_sidebar_width(),
 		table_layout: table_layout(),
 	};
+	let previous_route = remember_keyed(&scope, || route.clone());
+	let previous = previous_route.get_untracked();
+	if previous != *route {
+		previous_route.set(route.clone());
+		if previous.m == route.m
+			&& ((previous.sheet.is_some() && route.sheet.is_none())
+				|| (previous.cat.is_some() && route.cat.is_none()))
+		{
+			selection.focus.request();
+		}
+	}
 	let structure = Structure::new(&session, &selection, state.snapshot);
 	let mut detail = None;
 	let mut money_controls = None;

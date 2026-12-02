@@ -68,7 +68,6 @@ impl Selection {
 			..self.route.clone()
 		};
 		crate::navigation::return_to(&self.navigation, parent);
-		self.focus.request();
 	}
 
 	pub(crate) fn close(&self) {
@@ -77,7 +76,6 @@ impl Selection {
 			..self.route.clone()
 		};
 		crate::navigation::return_to(&self.navigation, parent);
-		self.focus.request();
 	}
 
 	fn move_focus(&self, id: &str) {
