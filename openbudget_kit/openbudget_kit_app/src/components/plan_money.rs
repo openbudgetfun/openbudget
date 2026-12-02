@@ -764,7 +764,7 @@ impl Money {
 		let body = View().class("gap-3")
 			.child(View().class("flex-row items-center justify-between")
 				.child(Heading(2, "Fill what's needed").class(DISPLAY).class("text-xl"))
-				.child(plan_inspector::close_button("Close Fill", move || cancel.close_sheet())))
+				.child(plan_inspector::close_button("Close Fill", move || cancel.close_sheet()).id("plan-fill-close")))
 			.child(Text("This assigns money to every category that is short of its target this month, the soonest due first. Nothing changes until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
 				let row = find_row(month, entry.to.as_deref()?)?;
@@ -772,16 +772,21 @@ impl Money {
 			}))
 			.children((!skipped.is_empty()).then(|| Text(format!("Still short after Fill: {}.", skipped.join(", "))).class("text-sm")))
 			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))))
-			.child(sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code))).on_press(apply.clone()))
-			.on_key(move |key| {
-				if key.key == "Enter" && (key.meta || key.ctrl) { apply(); EventOutcome::Handled }
-				else { EventOutcome::Unhandled }
-			});
+			.child(sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code))).on_press(apply.clone()));
 		plan_inspector::sheet(
 			"Fill what's needed",
 			plan_inspector::pane(body),
 			move || dismiss.close_sheet(),
 		)
+		.initial_focus("plan-fill-close")
+		.on_key(move |key| {
+			if key.key == "Enter" && (key.meta || key.ctrl) {
+				apply();
+				EventOutcome::Handled
+			} else {
+				EventOutcome::Unhandled
+			}
+		})
 	}
 
 	pub(crate) fn take_back(&self, month: &BudgetMonth) {

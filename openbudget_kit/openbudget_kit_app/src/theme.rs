@@ -276,7 +276,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-month-title] > :last-child{{min-width:0;overflow-wrap:anywhere}}
 		 }}
 		 @media(max-width:429px){{
-		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,11vw)}}
+		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
 		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}

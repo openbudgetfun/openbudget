@@ -67,9 +67,10 @@ fn header(title: &str, selection: &Selection) -> Element {
 				.class(DISPLAY)
 				.class("min-w-0 shrink text-xl"),
 		)
-		.child(plan_inspector::close_button("Close", move || {
-			close.close_sheet()
-		}))
+		.child(
+			plan_inspector::close_button("Close", move || close.close_sheet())
+				.id("plan-money-close"),
+		)
 }
 
 pub(crate) fn cover(
@@ -89,6 +90,11 @@ pub(crate) fn cover(
 		budget_amount(need.max(0), currency)
 	);
 	let suggestions = cover_sources(month, id);
+	let initial_focus = if need > 0 && !suggestions.is_empty() {
+		"plan-cover-source-0"
+	} else {
+		"plan-money-close"
+	};
 	let mut content = View().class("gap-3").child(header(&title, selection));
 	if need <= 0 {
 		content = content.child(Text("This category is already covered."));
@@ -187,7 +193,7 @@ pub(crate) fn cover(
 	plan_inspector::sheet(&title, plan_inspector::pane(content), move || {
 		close.close_sheet()
 	})
-	.initial_focus("plan-cover-source-0")
+	.initial_focus(initial_focus)
 }
 
 pub(crate) fn move_sheet(
