@@ -4,10 +4,12 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
 use reactive_graph::traits::UpdateUntracked;
 
@@ -35,6 +37,7 @@ struct Review {
 	duplicates: HashSet<usize>,
 	excluded: HashSet<usize>,
 	unverified: HashSet<usize>,
+	categories: HashMap<usize, String>,
 }
 
 impl Review {
@@ -133,6 +136,7 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
 			duplicates,
 			excluded,
 			unverified,
+			categories: HashMap::new(),
 		}));
 	});
 }
@@ -164,22 +168,31 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
 			if session.generation() != generation {
 				break;
 			}
+			let lines = review
+				.categories
+				.get(&row.line)
+				.map(|category| {
+					TransactionLineInput::new(row.input.amount_minor, Some(category.clone()))
+				})
+				.into_iter()
+				.collect();
 			let mut input = TransactionInput::new(
 				id.clone(),
 				row.input.date.clone(),
 				row.input.amount_minor,
 				row.input.description.clone(),
-				Vec::new(),
+				lines,
 			);
 			input.payee_name = Some(row.input.description.clone());
-			match crate::services::register::save(session, generation, input).await {
+			match crate::services::register::save(session, generation, input.clone()).await {
 				Ok(record) => {
 					report.imported += 1;
-					if let Some(id) = record.transaction.id {
+					if let Some(id) = record.transaction.id.clone() {
 						report.remaining.push(id);
 					} else {
 						report.unknown.push(row.line);
 					}
+					ledger.apply(&super::changes::Mutation::Create(input), vec![record]);
 				}
 				Err(crate::services::session::SessionError::Request(
 					openbudget_serverpod_client::Error::Server {
@@ -201,7 +214,7 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
 				report.imported, report.skipped
 			)
 		});
-		ledger.load(false);
+		ledger.refresh_filter();
 		ledger.refresh_balances();
 		let _ = phase.try_set(Phase::Result(report));
 	});
@@ -269,6 +282,9 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let columns = remember_keyed(&key, Vec::<Column>::new);
 	let order = remember_keyed(&key, DateOrder::default);
 	let selecting_column = remember_keyed(&key, || None::<usize>);
+	let selecting_category = remember_keyed(&key, || None::<usize>);
+	let category_search = remember_keyed(&key, String::new);
+	let category_focus = remember_keyed(&key, FocusRequest::new).get();
 	let choosing_account = remember_keyed(&key, || false);
 	let phase = remember_keyed(&key, Phase::default);
 	let error = remember_keyed(&key, || {
@@ -461,7 +477,9 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			let duplicates = review.duplicates.len();
 			let need = review
 				.selected()
-				.filter(|row| row.input.amount_minor < 0)
+				.filter(|row| {
+					row.input.amount_minor < 0 && !review.categories.contains_key(&row.line)
+				})
 				.count();
 			body = body
 				.child(
@@ -470,7 +488,14 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 					))
 					.class("text-sm"),
 				)
-				.child(preview_table(ledger, &review, phase))
+				.child(preview_table(
+					ledger,
+					&review,
+					phase,
+					selecting_category,
+					category_search,
+					category_focus,
+				))
 				.children(
 					review
 						.preview
@@ -512,7 +537,9 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		}
 		Phase::Result(report) => {
 			let flow = ledger.clone();
+			let finish = ledger.clone();
 			let done = close.clone();
+			let imported = report.remaining.clone();
 			body = body
 				.child(Heading(2, "Import results").class(DISPLAY).class("text-lg"))
 				.child(
@@ -545,7 +572,19 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 					))
 					.on_press(move || remove(&flow, report.clone(), phase))
 				}))
-				.child(SketchPrimary("Done").on_press(move || done.close_sheet()));
+				.child(SketchPrimary("Done").on_press(move || {
+					finish.replace_checked(imported.clone());
+					crate::navigation::return_to(
+						&done.navigation,
+						crate::routes::Accounts {
+							f: None,
+							q: None,
+							txn: None,
+							sheet: None,
+							..done.route.clone()
+						},
+					);
+				}));
 		}
 	}
 	if !error.get().is_empty() {
@@ -571,7 +610,14 @@ fn lines(rows: &[usize]) -> String {
 		.join(", ")
 }
 
-fn preview_table(ledger: &Ledger, review: &Review, phase: RwSignal<Phase>) -> Element {
+fn preview_table(
+	ledger: &Ledger,
+	review: &Review,
+	phase: RwSignal<Phase>,
+	selecting: RwSignal<Option<usize>>,
+	search: RwSignal<String>,
+	focus: FocusRequest,
+) -> Element {
 	View()
 		.role(Role::Table)
 		.aria_label("CSV preview")
@@ -580,6 +626,22 @@ fn preview_table(ledger: &Ledger, review: &Review, phase: RwSignal<Phase>) -> El
 			let money = budget_amount(row.input.amount_minor, &ledger.account.currency_code);
 			let date = row.date.format("%-d %b").to_string();
 			let name = row.input.description.clone();
+			let key = name.trim().to_lowercase();
+			let category = review.categories.get(&line);
+			let category_name = category
+				.and_then(|id| ledger.category(id))
+				.unwrap_or_else(|| "Uncategorised".into());
+			let same_payee = review
+				.preview
+				.rows
+				.iter()
+				.filter(|other| {
+					other.input.amount_minor < 0
+						&& other.input.description.trim().to_lowercase() == key
+				})
+				.map(|row| row.line)
+				.collect::<Vec<_>>();
+			let choosing = selecting.get() == Some(line);
 			let duplicate = review
 				.duplicates
 				.contains(&line)
@@ -590,10 +652,9 @@ fn preview_table(ledger: &Ledger, review: &Review, phase: RwSignal<Phase>) -> El
 					.contains(&line)
 					.then(|| "Could not check for duplicates.".into())
 			});
-			View()
+			let cells = View()
 				.role(Role::Row)
-				.class("relative min-h-11 flex-row items-center gap-2")
-				.child(calm::row_rule(calm::Rule::Light))
+				.class("min-h-11 flex-row items-center gap-2")
 				.child(
 					Checkbox(review.includes(line))
 						.aria_label(format!("Include {name}, {date}, {money}"))
@@ -609,18 +670,69 @@ fn preview_table(ledger: &Ledger, review: &Review, phase: RwSignal<Phase>) -> El
 							})
 						}),
 				)
-				.child(Text(date).class("text-xs"))
+				.child(Text(date.clone()).class("text-xs"))
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-1")
-						.child(Text(name).class("text-sm"))
+						.child(Text(name.clone()).class("text-sm"))
 						.children(warning.map(|warning| {
 							Text(warning)
 								.class("text-xs")
 								.class(tone_class("text", INK_3))
 						})),
 				)
-				.child(Text(money).class(FIGURES).class("text-sm"))
+				.child(Text(money).class(FIGURES).class("text-sm"));
+			View()
+				.class("relative gap-1 pb-2")
+				.child(calm::row_rule(calm::Rule::Light))
+				.child(cells)
+				.children(
+					(row.input.amount_minor < 0 && ledger.account.on_budget).then(|| {
+						View()
+							.class("gap-1 pl-6")
+							.child(
+								calm_forms::picker_row("Category", &category_name)
+									.aria_label(format!(
+										"Category for {name}, {date}: {category_name}"
+									))
+									.aria_expanded(choosing)
+									.on_press(move || {
+										search.set(String::new());
+										selecting.set((!choosing).then_some(line));
+										if !choosing {
+											focus.request();
+										}
+									}),
+							)
+							.children(choosing.then(|| {
+								super::categorise::picker(ledger, search, focus, move |id, _| {
+									phase.update(|phase| {
+										if let Phase::Review(review) = phase {
+											review.categories.insert(line, id);
+										}
+									});
+									selecting.set(None);
+								})
+							}))
+							.children(category.cloned().filter(|_| same_payee.len() > 1).map(
+								|category| {
+									calm::action("Apply to all rows with this payee")
+										.aria_label(format!("Apply to all rows with payee {name}"))
+										.on_press(move || {
+											phase.update(|phase| {
+												if let Phase::Review(review) = phase {
+													for row in &same_payee {
+														review
+															.categories
+															.insert(*row, category.clone());
+													}
+												}
+											})
+										})
+								},
+							))
+					}),
+				)
 		}))
 }
 
@@ -836,6 +948,7 @@ mod tests {
 			duplicates: HashSet::from([4]),
 			excluded: HashSet::from([4, 5]),
 			unverified: HashSet::new(),
+			categories: HashMap::new(),
 		};
 		assert_eq!(
 			review.selected().map(|row| row.line).collect::<Vec<_>>(),

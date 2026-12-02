@@ -92,6 +92,30 @@ impl Ledger {
 		self.selected.with(|selected| !selected.checked.is_empty())
 	}
 
+	pub(super) fn checked_ids(&self) -> Vec<String> {
+		self.selected
+			.with(|selected| selected.checked.iter().cloned().collect())
+	}
+
+	pub(super) fn replace_checked(&self, ids: impl IntoIterator<Item = String>) {
+		let checked = ids.into_iter().collect::<BTreeSet<_>>();
+		if !checked.is_empty() {
+			self.bulk_focus.request();
+		}
+		self.selected.set(Selected {
+			checked,
+			anchor: None,
+		});
+	}
+
+	fn choose_categories(&self) {
+		if !self.busy() && self.any_checked() {
+			self.ctx
+				.navigation
+				.navigate(self.ctx.route.clone().with_sheet("categorise"));
+		}
+	}
+
 	pub(super) fn check(&self, id: &str, extend: bool) {
 		let rows = self.row_ids();
 		self.selected.update(|selected| {
@@ -133,19 +157,28 @@ impl Ledger {
 		let unclear = self.clone();
 		let cleared = rows.clone();
 		let done = self.selected;
+		let assign = self.clone();
 		Some(
 			View()
 				.test_id("register-bulk")
-				.class("hidden min-[900px]:flex flex-row flex-wrap items-center gap-x-4 px-4")
+				.class("flex-row flex-wrap items-center gap-x-4 px-4")
 				.class(tone_class("bg", SELECT))
 				.child(Text(format!("{} selected", checked.len())).class("text-sm font-bold"))
 				.child(
+					calm::action("Recategorise")
+						.enabled(!self.busy())
+						.focus_on(self.bulk_focus)
+						.on_press(move || assign.choose_categories()),
+				)
+				.child(
 					calm::action("Clear")
+						.class("hidden min-[900px]:flex")
 						.enabled(!self.busy())
 						.on_press(move || clear.clear_rows(&cleared, ClearanceStatus::Cleared)),
 				)
 				.child(
 					calm::action("Unclear")
+						.class("hidden min-[900px]:flex")
 						.enabled(!self.busy())
 						.on_press(move || unclear.clear_rows(&rows, ClearanceStatus::Uncleared)),
 				)
@@ -330,6 +363,7 @@ impl Ledger {
 			"c" | "C" if row.is_some() && !modified => {
 				self.toggle_clear(row.expect("selected row"))
 			}
+			"r" | "R" if self.any_checked() && !modified => self.choose_categories(),
 			"Delete" | "Backspace" if row.is_some() && !modified => {
 				self.remove(row.expect("selected row"))
 			}
@@ -591,7 +625,7 @@ pub(super) fn locked(row: &TransactionView) -> bool {
 	row.transaction.status == Some(TransactionStatus::Reconciled)
 }
 
-fn original_input(row: &TransactionView) -> TransactionInput {
+pub(super) fn original_input(row: &TransactionView) -> TransactionInput {
 	let txn = &row.transaction;
 	let lines = row
 		.lines

@@ -53,6 +53,8 @@ pub(super) struct RegisterState {
 	cover: Option<(String, crate::routes::Plan)>,
 	pub(super) dropped_csv: Option<String>,
 	pub(super) drop_error: Option<String>,
+	pub(super) category_batch: Option<(usize, usize)>,
+	pub(super) category_undo: Option<super::categorise::Undo>,
 	pending: Option<Pending>,
 	undo: Vec<Change>,
 }
@@ -94,21 +96,30 @@ struct Pending {
 
 impl Ledger {
 	pub(super) fn busy(&self) -> bool {
-		self.ctx.memory.with(|state| state.pending.is_some())
+		self.ctx
+			.memory
+			.with(|state| state.pending.is_some() || state.category_batch.is_some())
 	}
 
 	pub(super) fn notice(&self) -> Element {
 		let signal = self.ctx.memory.clone();
 		let undo = self.clone();
-		let (message, can_undo, cover) = signal.with(|state| {
+		let (message, can_undo, cover, batch) = signal.with(|state| {
 			(
 				state.notice.clone(),
-				state.pending.is_none() && !state.undo.is_empty(),
+				state.pending.is_none()
+					&& state.category_batch.is_none()
+					&& (!state.undo.is_empty()
+						|| state
+							.category_undo
+							.as_ref()
+							.is_some_and(|undo| undo.message == state.notice)),
 				state
 					.cover
 					.as_ref()
 					.filter(|(message, _)| message == &state.notice)
 					.map(|(_, cover)| cover.clone()),
+				state.category_batch,
 			)
 		});
 		let recovery = signal.with(|state| {
@@ -127,13 +138,29 @@ impl Ledger {
 			}));
 		ledger_layout::notice(
 			message,
-			recovery.then(|| self.recovery_buttons()),
+			batch
+				.map(|(done, total)| calm::status(format!("Recategorising {done} of {total}…")))
+				.or_else(|| recovery.then(|| self.recovery_buttons())),
 			(!actions.children.is_empty()).then_some(actions),
 			move || signal.update(|state| state.notice.clear()),
 		)
 	}
 
 	pub(super) fn undo(&self) {
+		if self.busy() {
+			return;
+		}
+		let bulk = self.ctx.memory.with_untracked(|state| {
+			state
+				.category_undo
+				.as_ref()
+				.filter(|undo| undo.message == state.notice)
+				.cloned()
+		});
+		if let Some(undo) = bulk {
+			super::categorise::undo(self, undo);
+			return;
+		}
 		let change = self.ctx.memory.with_untracked(|state| {
 			state
 				.pending
@@ -246,7 +273,7 @@ impl Ledger {
 		if self
 			.ctx
 			.memory
-			.with_untracked(|state| state.pending.is_some())
+			.with_untracked(|state| state.pending.is_some() || state.category_batch.is_some())
 		{
 			return;
 		}

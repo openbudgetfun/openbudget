@@ -179,7 +179,12 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
-				"/envelope/list" => json!([{"id":"food","entityId":"budget","name":"Groceries"}]),
+				"/envelope/list" => {
+					json!([
+						{"id":"food","entityId":"budget","name":"Groceries"},
+						{"id":"transport","entityId":"budget","name":"Transport"}
+					])
+				}
 				"/payee/list" => json!([{"id":"market","entityId":"budget","name":"Corner Fresh"}]),
 				"/payee/lastUsedEnvelopeId" => json!("food"),
 				"/budget/getMonth" => month(),
@@ -195,15 +200,26 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							body["input"]["amountMinor"].as_i64().unwrap(),
 						);
 						saved["transaction"]["date"] = body["input"]["date"].clone();
+						saved["transaction"]["accountId"] = body["input"]["accountId"].clone();
+						saved["lines"] = body["input"]["lines"].clone();
 						saved
 					}
 				}
 				"/transaction/update" => {
-					row(
-						body["transactionId"].as_str().unwrap(),
-						body["input"]["description"].as_str().unwrap(),
-						body["input"]["amountMinor"].as_i64().unwrap(),
-					)
+					if body["transactionId"] == json!("created-2")
+						&& body["input"]["lines"][0]["envelopeId"] == json!("transport")
+					{
+						status = "422 Unprocessable Entity";
+						Value::Null
+					} else {
+						let mut updated = row(
+							body["transactionId"].as_str().unwrap(),
+							body["input"]["description"].as_str().unwrap(),
+							body["input"]["amountMinor"].as_i64().unwrap(),
+						);
+						updated["lines"] = body["input"]["lines"].clone();
+						updated
+					}
 				}
 				"/transaction/delete" => Value::Null,
 				"/transaction/setStatus" => json!(body["transactionIds"].as_array().unwrap().len()),
@@ -593,6 +609,79 @@ async fn import_can_change_its_target_without_losing_the_csv() {
 		tap(&mut tester, "Review import");
 		appeared(&mut tester, &button("Import 1")).await;
 	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Import");
+			enter(
+				&mut tester,
+				"Paste CSV",
+				"Date,Description,Amount\n2026-12-02,Train,-7.00\n2026-12-01,Train,-8.00",
+			);
+			tap(&mut tester, "Review import");
+			let category = button("Category for Train, 2 Dec: Uncategorised");
+			appeared(&mut tester, &category).await;
+			tester.tap(&category).unwrap();
+			enter(&mut tester, "Search categories", "gro");
+			tester
+				.press_key(&Finder::label("Search categories"), KeyPress::new("Enter"))
+				.unwrap();
+			tap(&mut tester, "Apply to all rows with payee Train");
+			tester
+				.get(&button("Category for Train, 1 Dec: Groceries"))
+				.unwrap();
+			tap(&mut tester, "Import 2");
+			appeared(&mut tester, &button("Remove these 2 transactions")).await;
+			let creates = requests_for(&requests, "/transaction/create");
+			assert_eq!(creates.len(), 2);
+			for (create, minor) in creates.iter().zip([-700, -800]) {
+				assert_eq!(
+					create["input"]["lines"],
+					json!([
+						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"food"}
+					])
+				);
+			}
+			tap(&mut tester, "Done");
+			appeared(&mut tester, &Finder::text("2 selected")).await;
+			tap(&mut tester, "Recategorise");
+			enter(&mut tester, "Search categories", "trans");
+			tester
+				.press_key(&Finder::label("Search categories"), KeyPress::new("Enter"))
+				.unwrap();
+			notice(
+				&mut tester,
+				"Recategorised 1 of 2 transactions to Transport. Could not change 1.",
+			)
+			.await;
+			let updates = requests_for(&requests, "/transaction/update");
+			assert_eq!(updates.len(), 2);
+			for (update, (id, minor)) in updates
+				.iter()
+				.zip([("created-1", -700), ("created-2", -800)])
+			{
+				assert_eq!(update["transactionId"], id);
+				assert_eq!(
+					update["input"]["lines"],
+					json!([
+						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"transport"}
+					])
+				);
+			}
+			tap(&mut tester, "Undo");
+			notice(&mut tester, "Restored categories for 1 of 1 transactions.").await;
+			let writes = requests_for(&requests, "/transaction/update");
+			assert_eq!(writes.len(), 3);
+			assert_eq!(writes[2]["transactionId"], "created-1");
+			assert_eq!(writes[2]["input"]["lines"][0]["envelopeId"], "food");
+		})
+		.await;
 }
 
 #[tokio::test(flavor = "current_thread")]

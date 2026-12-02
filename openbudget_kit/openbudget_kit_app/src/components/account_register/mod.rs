@@ -1,6 +1,7 @@
 //! The account overview and its transaction register.
 
 mod account;
+mod categorise;
 mod changes;
 mod entry;
 mod import;
@@ -556,6 +557,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		Some("account") => Some(account::sheet(ctx, Some(account))),
 		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
+		Some("categorise") if writable => Some(categorise::sheet(&ledger)),
 		Some("transfer") if writable => {
 			Some(transfer::sheet(
 				&ledger,
