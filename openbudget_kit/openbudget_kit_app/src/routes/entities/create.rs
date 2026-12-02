@@ -29,7 +29,8 @@ pub fn Page(navigation: &Navigation) -> Element {
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();
 		return View()
-			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.class("w-full max-w-md self-center gap-5 py-8")
+			.class(crate::theme::GUTTER)
 			.child(Text("Sign in to create a budget."))
 			.child(
 				HandButton::builder()
@@ -143,9 +144,14 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-4 px-6 py-8")
+			.class("w-full max-w-md self-center gap-4 py-8")
+			.class(crate::theme::GUTTER)
 			.children((!pending).then(|| calm::back(navigation, "Budgets", Budgets)))
-			.child(Heading(1, "Create a personal budget").class(format!("text-4xl {DISPLAY}")))
+			.child(
+				Heading(1, "Create a personal budget")
+					.class(DISPLAY)
+					.class(crate::theme::TITLE),
+			)
 			.child(labeled_editor(
 				"Budget name",
 				TextInput()

@@ -159,7 +159,12 @@ fn picker(
 				)
 				.child(month_button(picker, next, "›", "Next month")),
 		)
-		.child(View().class("-mx-5").child(weekdays).children(days))
+		.child(
+			View()
+				.class("-mx-5 max-[360px]:-mx-3")
+				.child(weekdays)
+				.children(days),
+		)
 		.child(crate::components::calm::primary_with_reason(
 			SketchPrimary(chosen.map_or_else(
 				|| "Choose a day".into(),

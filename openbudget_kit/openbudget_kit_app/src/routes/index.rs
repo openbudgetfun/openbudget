@@ -40,7 +40,8 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-5 px-6 py-12")
+			.class("w-full max-w-md self-center gap-5 py-12")
+			.class(crate::theme::GUTTER)
 			.child(
 				View()
 					.class("flex-row items-center gap-3")
@@ -51,7 +52,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 							.aria_hidden(true)
 							.test_id("brand-mark"),
 					)
-					.child(Heading(1, "OpenBudget").class(DISPLAY).class("text-4xl")),
+					.child(
+						Heading(1, "OpenBudget")
+							.class(DISPLAY)
+							.class(crate::theme::TITLE),
+					),
 			)
 			.child(destination(navigation, En.login_button(), Login, true))
 			.child(navigation_row(

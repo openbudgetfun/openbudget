@@ -92,7 +92,8 @@ pub(crate) fn page(
 
 	let showing_work = work.get();
 	let mut content = View()
-		.class("w-full max-w-md self-center gap-4 px-6 py-8")
+		.class("w-full max-w-md self-center gap-4 py-8")
+		.class(crate::theme::GUTTER)
 		.child(
 			Heading(
 				1,
@@ -103,7 +104,7 @@ pub(crate) fn page(
 				},
 			)
 			.class(DISPLAY)
-			.class("text-4xl"),
+			.class(crate::theme::TITLE),
 		);
 
 	match state.get() {

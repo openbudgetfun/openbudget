@@ -51,18 +51,24 @@ pub(crate) fn frame_with_back_label(
 		.class("h-screen w-full shrink-0")
 		.child(
 			View()
-				.class("w-full max-w-md self-center shrink-0 gap-4 px-6 pt-8 pb-4")
+				.class("w-full max-w-md self-center shrink-0 gap-4 pt-8 pb-4")
+				.class(crate::theme::GUTTER)
 				.child(
 					calm::action(back_label)
 						.enabled(back_enabled)
 						.on_press(back),
 				)
-				.child(Heading(1, title).class(theme::DISPLAY).class("text-4xl")),
+				.child(
+					Heading(1, title)
+						.class(theme::DISPLAY)
+						.class(crate::theme::TITLE),
+				),
 		)
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
 				View()
-					.class("w-full max-w-md self-center shrink-0 px-6 pb-8")
+					.class("w-full max-w-md self-center shrink-0 pb-8")
+					.class(crate::theme::GUTTER)
 					.child(body),
 			),
 		)

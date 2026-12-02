@@ -279,7 +279,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let mut month_controls = View()
 		.role(Role::Group)
 		.aria_label("Choose a month")
-		.class("flex-row flex-wrap items-center gap-2");
+		.class("flex-row items-center gap-1");
 
 	let is_editing = editing.get();
 	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
@@ -289,7 +289,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 		month_controls = month_controls.child(
 			calm::action(label)
-				.class("min-w-11 items-center")
+				.class("min-w-11 shrink-0 items-center")
 				.enabled(!busy && key.is_some())
 				.on_press(move || {
 					if let Some(key) = key {
@@ -306,8 +306,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			month_controls = month_controls.child(
 				Pressable("Jump to month")
 					.enabled(!busy)
-					.class("min-h-11 justify-center")
-					.child(Heading(1, month_label).class(DISPLAY).class("text-3xl"))
+					.class("min-h-11 min-w-0 shrink justify-center")
+					.child(
+						Heading(1, month_label)
+							.class(DISPLAY)
+							.class("text-3xl max-[360px]:text-2xl"),
+					)
 					.on_press(move || {
 						if !is_editing {
 							draft.set(
@@ -439,7 +443,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			.children(is_editing.then_some(month_tools))
 			.child(
 				View()
-					.class("flex-row gap-2")
+					.class("flex-row flex-wrap gap-2")
 					.child(destination(
 						navigation,
 						"Add spending",
@@ -499,7 +503,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	ScrollView()
 		.class(HAND)
-		.class("h-screen w-full shrink-0 items-center px-6 py-8")
+		.class("h-screen w-full shrink-0 items-center py-8")
+		.class(crate::theme::GUTTER)
 		.child(content)
 }
 
@@ -819,6 +824,149 @@ mod tests {
 		assert_eq!(requests[2]["month"], 202611);
 		assert_eq!(requests[3]["month"], 202701);
 		assert_eq!(requests[4]["month"], 202701);
+	}
+
+	fn serve_json(listener: TcpListener, responses: Vec<serde_json::Value>) {
+		std::thread::spawn(move || {
+			for response in responses {
+				let (mut stream, _) = listener.accept().unwrap();
+				stream
+					.set_read_timeout(Some(Duration::from_secs(5)))
+					.unwrap();
+				let mut bytes = Vec::new();
+				let (header_end, length) = loop {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+					if let Some(offset) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+						let headers = String::from_utf8_lossy(&bytes[..offset]).to_lowercase();
+						let length = headers
+							.lines()
+							.find_map(|line| line.strip_prefix("content-length:"))
+							.map_or(0, |value| value.trim().parse().unwrap());
+						break (offset + 4, length);
+					}
+				};
+				while bytes.len() < header_end + length {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+				}
+				let response = response.to_string();
+				write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+			}
+		});
+	}
+
+	/// The right edge of every node, in viewport coordinates, must stay on screen.
+	fn widest_right_edge(tester: &WidgetTester) -> (f32, String) {
+		let surface = tester.surface();
+		let mut widest = (0.0_f32, String::new());
+		let mut pending = vec![(surface.root().unwrap(), 0.0_f32)];
+		while let Some((id, parent_x)) = pending.pop() {
+			let frame = surface.frame(id).unwrap();
+			let x = parent_x + frame.x;
+			if x + frame.width > widest.0 {
+				let props = surface.props(id);
+				let name = props
+					.accessible_name()
+					.or(props.text.as_deref())
+					.unwrap_or_default();
+				widest = (x + frame.width, name.to_owned());
+			}
+			pending.extend(surface.children(id).iter().map(|&child| (child, x)));
+		}
+		widest
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_320_point_phone_keeps_plan_on_screen_with_one_line_month_header() {
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(
+			listener,
+			vec![
+				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
+				serde_json::json!({
+					"entityId": "id", "month": 202609, "currencyCode": "GBP",
+					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
+					"envelopes": [{
+						"envelope": {"id":"food","entityId":"id","categoryId":"c","name":"Groceries and household supplies","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":0,"activityMinor":-600,"availableMinor":39_400,"goalUnderfundedMinor":0
+					}]
+				}),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let route = crate::routes::Route::Plan(Plan {
+					entity_id: "id".into(),
+				});
+				let navigation = Navigation::new(route.clone());
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| route.render(&navigation))
+						})
+					},
+					320.0,
+					568.0,
+				)
+				.unwrap();
+				wait_for(&mut tester, "Groceries and household supplies").await;
+				tester.resize(320.0, 2000.0).unwrap();
+
+				let (right, name) = widest_right_edge(&tester);
+				assert!(
+					right <= 320.5,
+					"{name:?} runs to {right} on a 320-point screen"
+				);
+
+				let header: Vec<_> = ["Previous month", "Jump to month", "Next month"]
+					.into_iter()
+					.map(|label| {
+						tester
+							.find(&Finder::aria_role(Role::Button, label))
+							.unwrap()
+							.frame
+					})
+					.collect();
+				for frame in &header {
+					assert!(
+						(frame.y + frame.height / 2.0 - (header[1].y + header[1].height / 2.0))
+							.abs()
+							< 1.0,
+						"the month and its steppers share one line: {header:?}"
+					);
+				}
+				assert!(header[0].width >= 44.0 && header[2].width >= 44.0);
+				let title = tester
+					.find(&Finder::aria_role(Role::Heading, "September 2026"))
+					.unwrap()
+					.frame;
+				assert!(title.height < 48.0, "the month fits on one line: {title:?}");
+				let move_money = tester
+					.find(&Finder::aria_role(Role::Button, "Move money"))
+					.unwrap()
+					.frame;
+				assert!(move_money.x >= 0.0 && move_money.x + move_money.width <= 320.5);
+			})
+			.await;
 	}
 
 	#[test]

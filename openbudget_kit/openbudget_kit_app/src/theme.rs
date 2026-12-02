@@ -13,6 +13,12 @@ pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 /// Linear Playful with tabular digits where the renderer supports them.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
+/// Page titles, a step smaller on phones narrower than 360 points.
+pub const TITLE: &str = "text-4xl max-[360px]:text-3xl";
+
+/// Side margins for a page column, narrower on phones under 360 points.
+pub const GUTTER: &str = "px-6 max-[360px]:px-4";
+
 /// Muted ink for secondary lines and samples: 6.8:1 on the newsprint paper.
 pub const MUTED: &str = "text-[#5b4f7a]";
 

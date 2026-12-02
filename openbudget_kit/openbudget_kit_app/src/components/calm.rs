@@ -48,10 +48,11 @@ pub(crate) fn page(
 ) -> Element {
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-4 px-6 py-8")
+			.class("w-full max-w-md self-center gap-4 py-8")
+			.class(crate::theme::GUTTER)
 			.children(back)
 			.children(eyebrow.map(|label| Text(label.to_owned()).class("text-base")))
-			.child(Heading(1, title).class(DISPLAY).class("text-4xl"))
+			.child(Heading(1, title).class(DISPLAY).class(crate::theme::TITLE))
 			.child(content),
 	)
 }

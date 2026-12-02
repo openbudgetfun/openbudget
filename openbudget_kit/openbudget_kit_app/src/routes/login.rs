@@ -104,9 +104,14 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.class("w-full max-w-md self-center gap-5 py-8")
+			.class(crate::theme::GUTTER)
 			.child(calm::back(navigation, "Home", Home))
-			.child(Heading(1, "Sign in").class(format!("text-4xl {DISPLAY}")))
+			.child(
+				Heading(1, "Sign in")
+					.class(DISPLAY)
+					.class(crate::theme::TITLE),
+			)
 			.child(labeled_editor(
 				"Email",
 				TextInput()

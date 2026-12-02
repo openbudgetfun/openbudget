@@ -126,9 +126,14 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
-			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.class("w-full max-w-md self-center gap-5 py-8")
+			.class(crate::theme::GUTTER)
 			.child(calm::back(navigation, "Home", Home))
-			.child(Heading(1, "Create an account").class(format!("text-4xl {DISPLAY}")))
+			.child(
+				Heading(1, "Create an account")
+					.class(DISPLAY)
+					.class(crate::theme::TITLE),
+			)
 			.child(labeled_editor(label, field, 2))
 			.children((!message.is_empty()).then(|| Alert(message)))
 			.child(submit)
