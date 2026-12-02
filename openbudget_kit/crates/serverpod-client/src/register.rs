@@ -6,9 +6,10 @@ use serde::Serialize;
 use crate::Client;
 use crate::Error;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
+	#[serde(skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 	pub entity_id: String,
 	pub name: String,
@@ -17,6 +18,7 @@ pub struct Account {
 	pub balance_source: String,
 	pub balance_minor: i64,
 	pub on_budget: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
 	pub closed_at: Option<String>,
 }
 

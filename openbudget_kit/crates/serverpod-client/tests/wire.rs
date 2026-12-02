@@ -1754,3 +1754,238 @@ async fn payee_calls_manage_names_references_and_category_memory() {
 	.await;
 	assert_eq!(deleted.id.as_deref(), Some(PAYEE_ID));
 }
+
+fn account_wire() -> Value {
+	json!({
+		"__className__": "Account", "id": ACCOUNT_ID, "entityId": ENTITY_ID,
+		"name": "Current", "kind": "checking", "currencyCode": "GBP",
+		"balanceSource": "transactions", "balanceMinor": 12000, "onBudget": true,
+		"institutionId": PEER_ID, "note": "Bills", "sortOrder": 0,
+		"createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+#[tokio::test]
+async fn account_calls_cover_opening_balance_editing_and_lifecycle() {
+	use openbudget_serverpod_client::AccountBalanceSource;
+	use openbudget_serverpod_client::AccountDetails;
+	use openbudget_serverpod_client::AccountKind;
+	use openbudget_serverpod_client::CreateAccount;
+	use openbudget_serverpod_client::UpdateAccount;
+
+	let account = account_wire();
+	let _: AccountDetails = round_trip(account.clone());
+	let input = CreateAccount {
+		entity_id: ENTITY_ID,
+		name: "Current",
+		kind: AccountKind::Checking,
+		currency_code: "GBP",
+		balance_source: Some(AccountBalanceSource::Transactions),
+		on_budget: Some(true),
+		opening_balance_minor: Some(12000),
+		opening_date: Some(DATE),
+		institution_id: Some(PEER_ID),
+		note: Some("Bills"),
+	};
+	let created = wire_call(
+		"account/create",
+		Some("token"),
+		json!({
+			"entityId": ENTITY_ID, "name": "Current", "kind": "checking", "currencyCode": "GBP",
+			"balanceSource": "transactions", "onBudget": true, "openingBalanceMinor": 12000,
+			"openingDate": DATE, "institutionId": PEER_ID, "note": "Bills",
+		}),
+		account.clone(),
+		async |client| client.create_account("token", &input).await,
+	)
+	.await;
+	assert_eq!(created.account.balance_minor, 12000);
+	assert_eq!(created.institution_id.as_deref(), Some(PEER_ID));
+
+	let fetched = wire_call(
+		"account/get",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		account.clone(),
+		async |client| client.get_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.note.as_deref(), Some("Bills"));
+
+	let mut input = UpdateAccount::new(ACCOUNT_ID);
+	input.name = Some("Reserve");
+	input.kind = Some(AccountKind::Savings);
+	input.sort_order = Some(1);
+	input.clear_institution = Some(true);
+	input.note = Some("");
+	let mut updated = account;
+	updated["name"] = json!("Reserve");
+	updated["kind"] = json!("savings");
+	updated["sortOrder"] = json!(1);
+	let fields = updated.as_object_mut().unwrap();
+	fields.remove("institutionId");
+	fields.remove("note");
+	let changed = wire_call(
+		"account/update",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID, "name": "Reserve", "kind": "savings", "onBudget": null,
+			"institutionId": null, "clearInstitution": true, "note": "", "sortOrder": 1,
+		}),
+		updated.clone(),
+		async |client| client.update_account("token", &input).await,
+	)
+	.await;
+	assert_eq!(changed.account.name, "Reserve");
+	assert!(changed.institution_id.is_none());
+	assert!(changed.note.is_none());
+
+	let mut other = account_wire();
+	other["id"] = json!(PEER_ACCOUNT_ID);
+	let ordered = wire_call(
+		"account/reorder",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "accountIds": [PEER_ACCOUNT_ID, ACCOUNT_ID]}),
+		json!([other, updated]),
+		async |client| {
+			client
+				.reorder_accounts("token", ENTITY_ID, &[PEER_ACCOUNT_ID, ACCOUNT_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(ordered[0].account.id.as_deref(), Some(PEER_ACCOUNT_ID));
+	assert_eq!(ordered[1].sort_order, 1);
+
+	updated["balanceMinor"] = json!(0);
+	let mut closed = updated.clone();
+	closed["closedAt"] = json!(DATE);
+	let closed = wire_call(
+		"account/close",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		closed,
+		async |client| client.close_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(closed.account.closed_at.as_deref(), Some(DATE));
+
+	let reopened = wire_call(
+		"account/reopen",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		updated,
+		async |client| client.reopen_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert!(reopened.account.closed_at.is_none());
+
+	wire_call(
+		"account/delete",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		Value::Null,
+		async |client| client.delete_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn account_balance_and_valuation_calls_read_generated_views() {
+	use openbudget_serverpod_client::AccountBalancesView;
+	use openbudget_serverpod_client::AccountValuation;
+	use openbudget_serverpod_client::ValuationSource;
+
+	let balances = json!({
+		"__className__": "AccountBalancesView", "accountId": ACCOUNT_ID, "currencyCode": "GBP",
+		"balanceMinor": 530, "clearedMinor": 600, "unclearedMinor": -70,
+		"reportedBalanceMinor": 605, "reportedBalanceAt": DATE, "reconciledThroughDate": DATE,
+	});
+	let _: AccountBalancesView = round_trip(balances.clone());
+	let result = wire_call(
+		"account/getBalances",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		balances,
+		async |client| client.account_balances("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(result.balance_minor, 530);
+	assert_eq!(result.cleared_minor, 600);
+	assert_eq!(result.uncleared_minor, -70);
+	assert_eq!(result.reported_balance_minor, Some(605));
+	assert_eq!(result.reported_balance_at.as_deref(), Some(DATE));
+	assert_eq!(result.reconciled_through_date.as_deref(), Some(DATE));
+
+	let valuation = json!({
+		"__className__": "AccountValuation", "id": TX_ID, "accountId": ACCOUNT_ID,
+		"valuationDate": DATE, "valueMinor": -8200, "source": "manual", "note": "Statement",
+		"createdAt": DATE, "updatedAt": DATE,
+	});
+	let _: AccountValuation = round_trip(valuation.clone());
+	let entries = wire_call(
+		"account/listValuations",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		json!([valuation]),
+		async |client| client.list_account_valuations("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(entries[0].value_minor, -8200);
+
+	let updated = wire_call(
+		"account/setValuation",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID, "valuationDate": DATE, "valueMinor": -8200, "note": "Statement",
+		}),
+		valuation,
+		async |client| {
+			client
+				.set_account_valuation("token", ACCOUNT_ID, DATE, -8200, Some("Statement"))
+				.await
+		},
+	)
+	.await;
+	assert_eq!(updated.source, ValuationSource::Manual);
+	assert_eq!(updated.valuation_date, DATE);
+
+	wire_call(
+		"account/deleteValuation",
+		Some("token"),
+		json!({"valuationId": TX_ID}),
+		Value::Null,
+		async |client| client.delete_account_valuation("token", TX_ID).await,
+	)
+	.await;
+}
+
+#[test]
+fn account_enums_round_trip_generated_names() {
+	use openbudget_serverpod_client::AccountBalanceSource;
+	use openbudget_serverpod_client::AccountKind;
+	use openbudget_serverpod_client::ValuationSource;
+
+	for wire in [
+		"cash",
+		"checking",
+		"savings",
+		"creditCard",
+		"loan",
+		"mortgage",
+		"investment",
+		"crypto",
+		"property",
+		"vehicle",
+		"otherAsset",
+		"otherLiability",
+	] {
+		let _: AccountKind = round_trip(json!(wire));
+	}
+	for wire in ["transactions", "valuations"] {
+		let _: AccountBalanceSource = round_trip(json!(wire));
+	}
+	for wire in ["manual", "plaid", "wallet", "imported"] {
+		let _: ValuationSource = round_trip(json!(wire));
+	}
+}

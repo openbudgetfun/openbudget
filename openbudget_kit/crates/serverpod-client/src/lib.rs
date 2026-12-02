@@ -6,12 +6,14 @@
 pub mod ledger;
 pub mod receipt;
 
+mod accounts;
 mod budget_structure;
 mod payee;
 mod recurring;
 mod register;
 use std::fmt;
 
+pub use accounts::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
 pub use payee::Payee;
