@@ -953,11 +953,23 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester.get_by_text("OpenBudget").unwrap();
 			tester.tap(&button("I already have an account")).unwrap();
 			log_in(&mut tester);
-			wait_for(&mut tester, &button("Household budget")).await;
-			tester.get(&button("Personal budget")).unwrap();
-			assert!(tester.find_all(&button("Studio Ltd")).is_empty());
+			wait_for(
+				&mut tester,
+				&Finder::aria_role(Role::Link, "Household budget"),
+			)
+			.await;
+			tester
+				.get(&Finder::aria_role(Role::Link, "Personal budget"))
+				.unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Studio Ltd"))
+					.is_empty()
+			);
 			assert_eq!(navigation.current(), Route::Home);
-			tester.tap(&button("Household budget")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Household budget"))
+				.unwrap();
 			wait_for(&mut tester, &Finder::text("£50.00")).await;
 			tester
 				.get_by_role(Role::Heading, &today.format("%B %Y").to_string())
@@ -965,7 +977,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.get_by_role(Role::Heading, "Available by category")
 				.unwrap();
-			assert!(tester.find_all(&button("Books")).is_empty());
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Books"))
+					.is_empty()
+			);
 			tester.tap(&button("Add spending")).unwrap();
 			let travel = Finder::aria_role(Role::Radio, "Travel card");
 			wait_for(&mut tester, &travel).await;
@@ -1086,23 +1102,31 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				}
 				.into()
 			);
-			tester.tap(&button("More")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			assert!(
 				tester
 					.find_all(&Finder::test_id("primary-action"))
 					.is_empty()
 			);
-			tester.get(&button("Taxes")).unwrap();
-			assert!(tester.find_all(&button("Books")).is_empty());
-			tester.tap(&button("Switch budget")).unwrap();
+			tester.get(&Finder::aria_role(Role::Link, "Taxes")).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Books"))
+					.is_empty()
+			);
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Switch budget"))
+				.unwrap();
 			assert_eq!(navigation.current(), Budgets.into());
 			wait_for(&mut tester, &button("Business budgets")).await;
 			tester.tap(&button("Business budgets")).unwrap();
-			tester.tap(&button("Studio Ltd")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Studio Ltd"))
+				.unwrap();
 			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
-			tester.tap(&button("More")).unwrap();
-			wait_for(&mut tester, &button("Books")).await;
-			tester.tap(&button("Books")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
+			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
+			tester.tap(&Finder::aria_role(Role::Link, "Books")).unwrap();
 			wait_for(
 				&mut tester,
 				&Finder::text("No posted balances for this period."),
@@ -1122,7 +1146,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				navigation.previous().unwrap().href().as_str(),
 				"/budgets/company/plan"
 			);
-			wait_for(&mut tester, &button("Books")).await;
+			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
 			tester.tap(&button("Sign out")).unwrap();
 			wait_for(&mut tester, &button("Sign in")).await;
 			log_in(&mut tester);
@@ -1131,7 +1155,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				&Finder::text("You don’t have a personal budget yet."),
 			)
 			.await;
-			assert!(tester.find_all(&button("Personal budget")).is_empty());
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Personal budget"))
+					.is_empty()
+			);
 			assert!(tester.find_all(&button("Business budgets")).is_empty());
 		})
 		.await;
