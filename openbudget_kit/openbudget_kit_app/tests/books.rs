@@ -175,3 +175,49 @@ fn trial_balance_keeps_the_credit_column_on_screen_at_double_text()
 	);
 	Ok(())
 }
+
+/// The same trial balance inside the page: the `px-6` gutter is also in
+/// `rem`, so at 200% text a 390-point phone leaves 390 / 2 - 2 × 24 = 147
+/// points of 100% layout. The figure columns wrap rather than run off.
+#[test]
+fn trial_balance_figures_stay_on_screen_inside_the_page_gutter_at_double_text()
+-> Result<(), Box<dyn std::error::Error>> {
+	const COLUMN: f32 = 390.0 / 2.0 - 48.0;
+	let tester = WidgetTester::new(
+		move || {
+			Overview(
+				vec![],
+				TrialBalance {
+					entity_id: "entity".into(),
+					currency_code: "GBP".into(),
+					as_of: "2026-11-30T00:00:00.000Z".into(),
+					rows: vec![TrialBalanceRow {
+						ledger_account_id: "a".into(),
+						account_code: "1000".into(),
+						account_name: "Bank current account".into(),
+						account_type: "asset".into(),
+						system_role: None,
+						debit_minor: 14_125,
+						credit_minor: 0,
+						net_minor: 14_125,
+					}],
+					total_debit_minor: 14_125,
+					total_credit_minor: 14_125,
+				},
+			)
+		},
+		COLUMN,
+		1600.0,
+	)?;
+	for text in ["Debit", "Credit", "£141.25"] {
+		let found = tester.find_all(&Finder::text(text));
+		assert!(!found.is_empty(), "{text} is missing");
+		for frame in found.into_iter().map(|found| found.frame) {
+			assert!(
+				frame.x >= 0.0 && frame.x + frame.width <= COLUMN + 0.5,
+				"{text} runs off a {COLUMN}-point column: {frame:?}"
+			);
+		}
+	}
+	Ok(())
+}
