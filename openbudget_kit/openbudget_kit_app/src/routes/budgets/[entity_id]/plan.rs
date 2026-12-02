@@ -406,12 +406,20 @@ fn banner_panel(
 						.class("min-w-0 gap-1 min-[600px]:flex-1")
 						.child(View().test_id("plan-ready").child(ready_to_assign(month)))
 						.child(
-							Text("")
-								.test_id("plan-drag-countdown")
-								.class("text-sm")
-								.aria_hidden(true),
+							View()
+								.class("relative")
+								.child(
+									Text(explanation)
+										.test_id("plan-ready-explanation")
+										.class("text-sm"),
+								)
+								.child(
+									Text("")
+										.test_id("plan-drag-countdown")
+										.class("absolute inset-0 hidden text-sm")
+										.aria_hidden(true),
+								),
 						)
-						.child(Text(explanation).class("text-sm"))
 						.children(closed.then(|| {
 							Text(
 								"This month is closed. Change where money sits in the current month.",

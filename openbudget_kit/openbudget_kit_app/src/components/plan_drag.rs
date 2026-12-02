@@ -112,20 +112,26 @@ pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
 // The JS owns viewport coordinates only. A release goes through Money like
 // every other write, and the portable ledger continues to own its layout.
 #[wasm_bindgen(inline_js = r#"
-let options, held, drag, frame;
+let options, held, drag, frame, announcement;
 const token = '[data-testid="plan-drag-token"]';
 const list = '[data-testid="plan-list"]';
-const live = '[data-testid="plan-live"]';
 const rowSelector = '[data-testid^="plan-row-"]';
 const barSelector = '[data-testid^="plan-bar-"]';
 const marker = '[data-testid="plan-ready"] [data-testid^="money-"]';
 const selectorId = (element, prefix) => element?.getAttribute('data-testid')?.slice(prefix.length);
-const say = text => { const liveRegion = document.querySelector(live); if (liveRegion) liveRegion.textContent = text; };
+const say = text => { if (announcement) announcement.textContent = text; };
 const amount = minor => options.format.format(minor / options.unit);
 const tick = ms => { if (drag?.touch) navigator.vibrate?.(ms); };
 const shape = document.createElementNS.bind(document, 'http://www.w3.org/2000/svg');
 
 export function configure_plan_drag(scope, enabled, ready, decimals, currency, rows, release) {
+	if (!announcement) {
+		announcement = document.createElement('div');
+		announcement.setAttribute('aria-live','polite');
+		announcement.setAttribute('data-testid','plan-drag-announcement');
+		Object.assign(announcement.style,{position:'absolute',width:'1px',height:'1px',overflow:'hidden'});
+		document.body.append(announcement);
+	}
 	const signature = JSON.stringify([scope, enabled, ready, rows]);
 	if (drag && options.signature !== signature) finish(false);
 	options = {
@@ -243,14 +249,25 @@ function draw() {
 	if (snap && snap !== drag.snap) { say(snap); tick(6); }
 	drag.snap = snap;
 	ghost.textContent = drag.source ? 'Pour from '+options.rows.get(drag.source).name : amount(max-drag.sum);
-	const figure = document.querySelector(marker);
-	const label = document.querySelector('[data-testid="plan-drag-countdown"]');
-	if (!drag.source && figure) {
-		const text = figure.lastElementChild;
-		if (text && !drag.original) drag.original = {text, value:text.textContent};
-		if (text) text.textContent = amount(max-drag.sum);
+	if (!drag.source) {
+		// The renderer retains its plain Text node. Replacing it with
+		// textContent would also detach the next optimistic update.
+		const figure = document.querySelector(marker)?.lastElementChild;
+		const text = figure && Array.from(figure.childNodes).find(node => node.nodeType===Node.TEXT_NODE);
+		if (text && !drag.original) drag.original = {text, value:text.nodeValue};
+		if (text) text.nodeValue = amount(max-drag.sum);
 	}
-	if (label) label.textContent = !drag.source && target ? amount(drag.sum)+' leaving Ready to assign' : '';
+	countdown(!drag.source && target ? amount(drag.sum)+' leaving Ready to assign' : '');
+}
+
+function countdown(message) {
+	const label = document.querySelector('[data-testid="plan-drag-countdown"]');
+	const explanation = document.querySelector('[data-testid="plan-ready-explanation"]');
+	if (label) {
+		label.textContent = message;
+		label.style.display = message ? 'block' : '';
+	}
+	if (explanation) explanation.style.visibility = message ? 'hidden' : '';
 }
 
 function finish(commit) {
@@ -260,9 +277,8 @@ function finish(commit) {
 	tick(8);
 	const {source,target,sum,ghost,ink,hint,original} = drag;
 	ghost.remove(); ink.remove(); hint.remove();
-	if (original) original.text.textContent = original.value;
-	const label = document.querySelector('[data-testid="plan-drag-countdown"]');
-	if (label) label.textContent='';
+	if (original) original.text.nodeValue = original.value;
+	countdown('');
 	const toast = document.querySelector('[data-testid="plan-toast"]');
 	if (toast) toast.style.visibility='';
 	drag = null;
