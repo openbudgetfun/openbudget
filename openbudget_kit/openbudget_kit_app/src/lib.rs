@@ -123,6 +123,7 @@ pub fn hydrate() {
 ))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
+	theme::install_budget_chrome_css();
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
 	leptos::mount::mount_to_body(App);

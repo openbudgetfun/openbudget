@@ -10,6 +10,8 @@ use crate::routes::Route;
 use crate::services::session;
 
 pub fn main(surface: Surface) -> impl Fn() -> Element + Send + Sync + 'static {
+	#[cfg(target_arch = "wasm32")]
+	crate::theme::install_budget_chrome_css();
 	let route = Route::parse(surface.route()).unwrap_or(Route::Home);
 	let navigation = Navigation::new(route);
 	let session = session::create();

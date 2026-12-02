@@ -2,7 +2,6 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
@@ -84,8 +83,8 @@ pub(crate) fn navigation_row(
 		.link(route, label.clone())
 		.role(Role::Link)
 		.test_id("budget-nav-link")
-		.class("min-h-11 flex-row items-center justify-between gap-2 border-b py-2")
-		.class(tone_class("border", crate::theme::RULE))
+		.class("min-h-11 flex-row items-center justify-between gap-2 py-2")
+		.child(calm::row_rule(calm::Rule::Light))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
 		.child(Icon::Right.draw("size-4", crate::theme::INK_2))
 }

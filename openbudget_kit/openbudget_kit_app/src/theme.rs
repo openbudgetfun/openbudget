@@ -30,17 +30,6 @@ pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 /// Side margins for a page column, narrower on phones under 360 points.
 pub const GUTTER: &str = "px-6 max-[360px]:px-4";
 
-/// Muted ink for secondary lines and samples: 6.8:1 on the newsprint paper.
-pub const MUTED: &str = "text-[#5b4f7a]";
-
-/// A light rule between rows: the muted ink at 22% over the paper, given
-/// opaque so every host draws the same colour whatever it composites under
-/// it.
-pub const RULE_LIGHT: &str = "bg-[#e0d5ca]";
-
-/// A strong rule above totals and under a headline: the muted ink, opaque.
-pub const RULE_STRONG: &str = "bg-[#726681]";
-
 const fn tone(light: u32, dark: u32) -> Tone {
 	Tone {
 		light: Rgba::hex(light),
@@ -70,6 +59,8 @@ pub const BALLPOINT: Tone = tone(0x23_42_c8, 0x93_a6_ff);
 pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x2b_35_6b);
 /// The selected row surface.
 pub const SELECT: Tone = tone(0xee_f2_fe, 0x1a_21_42);
+/// A clear fill that exposes the surface beneath a control in both appearances.
+pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
 	light: Rgba::new(INK.light.red, INK.light.green, INK.light.blue, 97),
@@ -136,16 +127,50 @@ pub fn paper_ground() -> String {
 }
 
 /// Browser focus and dynamic viewport behaviour outside the native utilities.
-#[cfg(feature = "web")]
+#[cfg(any(test, feature = "web"))]
 pub(crate) fn budget_chrome_css() -> String {
-	let light = BALLPOINT.light.css_hex();
-	let dark = BALLPOINT.dark.css_hex();
-	let focus = "[data-testid=budget-nav-link]:focus-visible,[data-testid=budget-sidebar-toggle]:focus-visible";
+	let palette = |focus: Rgba, halo: Rgba, placeholder: Rgba| {
+		format!(
+			":root{{--budget-focus:{};--budget-focus-halo:{};--budget-placeholder:{}}}",
+			focus.css_hex(),
+			halo.css_hex(),
+			placeholder.css_hex(),
+		)
+	};
+	let light = palette(BALLPOINT.light, BALLPOINT_MIST.light, INK_3.light);
+	let dark = palette(BALLPOINT.dark, BALLPOINT_MIST.dark, INK_3.dark);
 	format!(
-		"{focus}{{outline:2px solid {light};outline-offset:-2px}}\
-		 @media(prefers-color-scheme:dark){{{focus}{{outline-color:{dark}}}}}\
+		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{dark}}}
+		 [data-lk-root] :focus-visible,
+		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
+		     outline:2px solid var(--budget-focus);outline-offset:1px;
+		     box-shadow:0 0 0 5px var(--budget-focus-halo);border-radius:6px
+		 }}
+		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6):focus-visible{{
+		     outline:none;box-shadow:none
+		 }}
+		 [data-lk-root] [data-testid=budget-nav-link]:focus-visible,
+		 [data-lk-root] [data-testid=budget-sidebar-toggle]:focus-visible{{
+		     outline-offset:-2px;box-shadow:inset 0 0 0 5px var(--budget-focus-halo)
+		 }}
+		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}"
 	)
+}
+
+#[cfg(all(
+	target_arch = "wasm32",
+	feature = "web",
+	any(feature = "extension", not(feature = "hydrate"))
+))]
+pub(crate) fn install_budget_chrome_css() {
+	if let Some(document) = web_sys::window().and_then(|window| window.document())
+		&& let Ok(Some(head)) = document.query_selector("head")
+		&& let Ok(style) = document.create_element("style")
+	{
+		style.set_text_content(Some(&budget_chrome_css()));
+		let _ = head.append_child(&style);
+	}
 }
 
 #[cfg(test)]
@@ -279,16 +304,33 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
-	/// Colours are named here, so a new palette changes this file only. A
-	/// transparent fill is not a palette colour.
+	/// Every colour literal in the app source belongs in the palette.
 	#[test]
 	fn colours_live_in_the_theme() {
 		let offenders: Vec<_> = app_source()
 			.into_iter()
-			.filter(|(location, _)| !location.contains("theme.rs") && !location.contains("tests"))
+			.filter(|(location, _)| {
+				!location
+					.rsplit_once(':')
+					.unwrap()
+					.0
+					.ends_with("/src/theme.rs")
+			})
 			.filter(|(_, line)| {
-				line.match_indices("-[#")
-					.any(|(at, _)| !line[at..].starts_with("-[#00000000]"))
+				line.match_indices('#').any(|(at, _)| {
+					let digits = line[at + 1..]
+						.bytes()
+						.take_while(u8::is_ascii_hexdigit)
+						.count();
+					matches!(digits, 3 | 4 | 6 | 8)
+				}) || line.match_indices("0x").any(|(at, _)| {
+					let digits = line[at + 2..]
+						.bytes()
+						.take_while(|byte| byte.is_ascii_hexdigit() || *byte == b'_')
+						.filter(u8::is_ascii_hexdigit)
+						.count();
+					matches!(digits, 6 | 8)
+				})
 			})
 			.map(|(location, _)| location)
 			.collect();
@@ -308,64 +350,45 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
-	/// WCAG relative luminance of a `#rrggbb` colour.
-	fn luminance(hex: &str) -> f64 {
-		let channel = |at: usize| {
-			let value = f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap()) / 255.0;
-			if value <= 0.039_28 {
-				value / 12.92
-			} else {
-				((value + 0.055) / 1.055).powf(2.4)
-			}
-		};
-		0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-	}
-
-	fn contrast(a: &str, b: &str) -> f64 {
-		let (a, b) = (luminance(a), luminance(b));
-		(a.max(b) + 0.05) / (a.min(b) + 0.05)
-	}
-
-	/// The colour the web sheet gives the first rule whose selector contains
-	/// `selector`.
-	fn sheet_colour(selector: &str, property: &str) -> String {
-		let sheet = std::fs::read_to_string(
-			Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/app.css"),
-		)
-		.unwrap();
-		let rule = sheet
-			.split('}')
-			.find(|rule| {
-				rule.split('{')
-					.next()
-					.unwrap_or_default()
-					.contains(selector)
-			})
-			.unwrap_or_else(|| panic!("no rule for {selector}"));
-		let body = rule.split('{').nth(1).unwrap_or_default();
-		let value = body
-			.split(';')
-			.find_map(|line| line.trim().strip_prefix(property))
-			.unwrap_or_else(|| panic!("no {property} in {selector}"));
-		value
-			.split_whitespace()
-			.find(|word| word.starts_with('#'))
-			.unwrap()
-			.to_owned()
-	}
-
-	/// Placeholder text passes 4.5:1 on the paper, and the focus ring passes
-	/// 3:1 on the paper and on the coral primary.
+	/// The placeholder and focus treatments remain legible on both browser palettes.
 	#[test]
 	fn the_web_sheet_draws_placeholders_and_focus_in_readable_ink() {
-		const PAPER: &str = "#fff4de";
-		const CORAL: &str = "#ff6b4a";
-		let placeholder = sheet_colour("::placeholder", "color:");
-		assert!(contrast(&placeholder, PAPER) >= 4.5, "{placeholder}");
-		assert_eq!(placeholder, super::MUTED[6..13]);
-		let ring = sheet_colour(":focus-visible", "outline:");
-		for ground in [PAPER, CORAL] {
-			assert!(contrast(&ring, ground) >= 3.0, "{ring} on {ground}");
+		use leptoskit_skribble::colorway::Appearance;
+
+		use super::*;
+
+		let css = budget_chrome_css();
+		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1}"));
+		assert!(css.contains("outline:2px solid var(--budget-focus)"));
+		assert!(css.contains("box-shadow:0 0 0 5px var(--budget-focus-halo)"));
+		let (light, dark) = css
+			.split_once("@media(prefers-color-scheme:dark){")
+			.unwrap();
+		for (appearance, rules) in Appearance::ALL.into_iter().zip([light, dark]) {
+			let (paper, primary) = (PAPER.get(appearance), INK.get(appearance));
+			let (placeholder, ring, halo) = (
+				INK_3.get(appearance),
+				BALLPOINT.get(appearance),
+				BALLPOINT_MIST.get(appearance),
+			);
+			let palette = rules
+				.split_once(":root{")
+				.unwrap()
+				.1
+				.split_once('}')
+				.unwrap()
+				.0;
+			for (name, colour) in [
+				("placeholder", placeholder),
+				("focus", ring),
+				("focus-halo", halo),
+			] {
+				assert!(palette.contains(&format!("--budget-{name}:{}", colour.css_hex())));
+			}
+			assert!(placeholder.contrast(paper) >= 4.5);
+			assert!(ring.contrast(paper) >= 3.0);
+			assert!(ring.contrast(halo) >= 3.0);
+			assert!(ring.contrast(primary) >= 3.0 || halo.contrast(primary) >= 3.0);
 		}
 	}
 }

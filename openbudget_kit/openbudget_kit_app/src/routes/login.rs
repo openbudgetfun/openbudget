@@ -18,8 +18,8 @@ use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::OPENBUDGET;
 use crate::theme::LARGE_LEADING;
+use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Login;
@@ -83,7 +83,13 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 				return;
 			};
 			let entity = match entity_id {
-				Some(entity_id) => session.client().entity(&credentials.token, &entity_id).await.ok(),
+				Some(entity_id) => {
+					session
+						.client()
+						.entity(&credentials.token, &entity_id)
+						.await
+						.ok()
+				}
 				None => None,
 			};
 			if !is_current() {
@@ -94,7 +100,9 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 			let destination = if let Some(entity) = entity {
 				session.remember_entities([entity]);
 				route
-			} else { Home.into() };
+			} else {
+				Home.into()
+			};
 			navigation.replace(destination);
 		});
 	});

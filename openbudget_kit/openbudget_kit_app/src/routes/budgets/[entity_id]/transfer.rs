@@ -25,6 +25,7 @@ use crate::routes::Navigation;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BODY;
 use crate::theme::FIGURES;
 use crate::theme::OPENBUDGET;
 
@@ -281,7 +282,7 @@ fn field(
 		&label,
 		calm_forms::submits(
 			TextInput()
-				.class(if currency.is_some() { FIGURES } else { HAND })
+				.class(if currency.is_some() { FIGURES } else { BODY })
 				.keyboard(currency.map_or(Keyboard::Text, calm_forms::amount_keyboard))
 				.placeholder(placeholder)
 				.value(value)

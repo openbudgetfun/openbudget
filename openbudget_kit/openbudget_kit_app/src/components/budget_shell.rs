@@ -22,6 +22,7 @@ use openbudget_serverpod_client::EntityKind;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
+use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
@@ -238,7 +239,7 @@ impl Shell<'_> {
 					.child(Icon::Down.draw("size-3", INK_2))
 			}
 			NavMode::Tab => {
-				link.class("min-h-11 min-w-0 flex-row items-center gap-1.5")
+				link.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
 					.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
 					.child(Icon::Down.draw("size-4", INK_2))
 			}
@@ -260,7 +261,6 @@ impl Shell<'_> {
 				View()
 					.class("flex-row items-center")
 					.child(self.switcher(NavMode::Tab))
-					.child(View().class("flex-1"))
 					.child(
 						Pressable("Search budget navigation")
 							.test_id("budget-nav-link")
@@ -333,8 +333,8 @@ impl Shell<'_> {
 			.role(Role::Navigation)
 			.aria_label("Budget tabs")
 			.class(PHONE)
-			.class("shrink-0 border-t px-1 pt-1 pb-safe-offset-1")
-			.class(tone_class("border", RULE))
+			.class("shrink-0 px-1 pt-1 pb-safe-offset-1")
+			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
 			.child(
 				View().class("flex-row items-end").children(
@@ -374,9 +374,9 @@ impl Shell<'_> {
 			.test_id("budget-rail")
 			.class(SIDE)
 			.class(if collapsed { "" } else { NARROW_SIDE })
-			.class("h-full w-[84px] shrink-0 gap-2 border-r px-1.5 pt-2")
+			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
 			.class(tone_class("bg", MIST))
-			.class(tone_class("border", RULE))
+			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
 			.child(
 				ScrollView()
@@ -395,10 +395,10 @@ impl Shell<'_> {
 	fn sidebar(&self) -> Element {
 		View()
 			.test_id("budget-sidebar")
-			.class("hidden h-full w-[256px] shrink-0 gap-2 border-r pt-2 min-[1600px]:w-[272px]")
+			.class("hidden h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
 			.class(FULL)
 			.class(tone_class("bg", MIST))
-			.class(tone_class("border", RULE))
+			.child(calm::column_rule(calm::Rule::Light))
 			.child(
 				View()
 					.class("flex-row items-center gap-2 px-3")
@@ -477,9 +477,9 @@ impl Shell<'_> {
 							View()
 								.test_id("budget-currency-subtotal")
 								.class(
-									"mt-0.5 flex-row items-center justify-between gap-2 border-t px-2 py-1.5",
+									"mt-0.5 flex-row items-center justify-between gap-2 px-2 py-1.5",
 								)
-								.class(tone_class("border", RULE))
+								.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 								.child(
 									Text(format!("{currency} subtotal"))
 										.class("text-xs")
@@ -562,13 +562,13 @@ impl Shell<'_> {
 		});
 
 		View()
-			.class("shrink-0 border-t p-1")
+			.class("shrink-0 p-1")
 			.class(if mode == NavMode::Sidebar {
 				"flex-row items-center justify-between"
 			} else {
 				"items-center"
 			})
-			.class(tone_class("border", RULE))
+			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.child(settings)
 			.child(sign_out)
 			.children(toggle)

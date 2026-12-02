@@ -899,7 +899,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	if !status.get().is_empty() && !status.get().starts_with("Could not load transactions") {
 		content = content.child(Text(status.get()));
 	}
-	if matches!(account_state, AccountsState::Initial | AccountsState::Loading) {
+	if matches!(
+		account_state,
+		AccountsState::Initial | AccountsState::Loading
+	) {
 		content = content.child(calm::status("Loading accounts…"));
 	}
 	if account_list.is_empty() && matches!(account_state, AccountsState::Ready(_)) {

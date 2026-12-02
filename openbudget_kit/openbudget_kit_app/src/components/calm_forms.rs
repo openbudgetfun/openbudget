@@ -9,11 +9,14 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::theme::BODY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
+use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
+use crate::theme::SELECT;
 
 /// A ruled row whose value wraps under its label instead of colliding with it.
 const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2";
@@ -21,7 +24,7 @@ const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-bet
 /// A ruled picker row showing its current value.
 pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
-		.class(HAND)
+		.class(BODY)
 		.class(WRAPPING_ROW)
 		.child(crate::components::calm::row_rule(
 			crate::components::calm::Rule::Light,
@@ -300,7 +303,13 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
-		.class(HAND)
+		.class(BODY)
+		.class(tone_class("hover:bg", MIST_2))
+		.class(if selected {
+			tone_class("bg", SELECT)
+		} else {
+			String::new()
+		})
 		.child(choice_mark(selected));
 	let row = if let Some(detail) = detail {
 		control
@@ -342,7 +351,13 @@ pub(crate) fn display_date(value: &str) -> String {
 pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 	Pressable(label.to_owned())
 		.aria_pressed(selected)
-		.class(HAND)
+		.class(BODY)
+		.class(tone_class("hover:bg", MIST_2))
+		.class(if selected {
+			tone_class("bg", SELECT)
+		} else {
+			String::new()
+		})
 		.class(WRAPPING_ROW)
 		.child(crate::components::calm::row_rule(
 			crate::components::calm::Rule::Light,

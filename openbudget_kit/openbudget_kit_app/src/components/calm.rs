@@ -7,23 +7,26 @@ use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredDivider;
 use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
 use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
+use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
-use crate::theme::MUTED;
+use crate::theme::INK_3;
 use crate::theme::OPENBUDGET;
+use crate::theme::RULE;
 
 /// How heavy a ruled line is: quiet between rows, firmer around totals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rule {
-	/// The hairline between rows, 22% of the muted ink.
+	/// The hairline between rows.
 	Light,
-	/// The line above and below a total, in the muted ink.
+	/// The stronger line above and below a total.
 	Strong,
 }
 
@@ -34,13 +37,23 @@ pub(crate) enum Rule {
 /// only a border on all four sides and drop a one-sided one, so a bottom
 /// border vanishes there; every host paints a background.
 pub(crate) fn rule(weight: Rule) -> Element {
+	rule_fill(weight).class("h-px w-full")
+}
+
+fn rule_fill(weight: Rule) -> Element {
+	let tone = match weight {
+		Rule::Light => RULE,
+		Rule::Strong => CONTROL,
+	};
 	View()
 		.aria_hidden(true)
-		.class("h-px w-full shrink-0")
-		.class(match weight {
-			Rule::Light => crate::theme::RULE_LIGHT,
-			Rule::Strong => crate::theme::RULE_STRONG,
-		})
+		.class("shrink-0")
+		.class(tone_class("bg", tone))
+}
+
+/// A rule along the trailing edge of a navigation column.
+pub(crate) fn column_rule(weight: Rule) -> Element {
+	rule_fill(weight).class("absolute top-0 right-0 bottom-0 w-px")
 }
 
 /// A rule along the bottom edge of the row it is added to, laid over the
@@ -232,7 +245,9 @@ pub(crate) fn error_retry(
 
 /// The reason a primary action cannot be pressed yet, set under it.
 pub(crate) fn disabled_reason(reason: impl Into<String>) -> Element {
-	Text(reason.into()).class("text-sm").class(MUTED)
+	Text(reason.into())
+		.class("text-sm")
+		.class(tone_class("text", INK_3))
 }
 
 /// A primary action followed, while it is disabled, by the reason why.

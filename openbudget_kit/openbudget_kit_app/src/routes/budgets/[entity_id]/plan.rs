@@ -368,8 +368,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let mut content = calm::column("max-w-[40rem]")
 		.class("shrink-0 gap-4")
 		.test_id("plan-content")
-		.child(View().role(Role::Group).aria_label("Choose a month")
-			.class("flex-row flex-wrap items-center gap-x-1").children(month_title).child(steppers));
+		.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Choose a month")
+				.class("flex-row flex-wrap items-center gap-x-1")
+				.children(month_title)
+				.child(steppers),
+		);
 
 	let balances = state.snapshot.with(|snapshot| {
 		snapshot.as_ref().map(|month| {
@@ -465,12 +471,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class(crate::theme::BODY)
 		.class("h-screen w-full shrink-0")
 		.child(calm::closes_on_escape(content, None, move || {
-			if moving_money.get_untracked() {
+			// A browser key event can still reach this listener while the
+			// previous page is being detached. Its form state has expired.
+			if moving_money.try_get_untracked() == Some(true) {
 				moving_money.set(false);
 				move_opener.request();
 				return true;
 			}
-			if editing.get_untracked() {
+			if editing.try_get_untracked() == Some(true) {
 				editing.set(false);
 				jump_opener.request();
 				return true;
@@ -772,12 +780,12 @@ mod tests {
 					assert_move_scroll_geometry(&tester, height);
 				}
 
-				// On a wide window the column sits in the middle on its own,
-				// as every other page's does.
+				// The Plan page uses all the space the rail leaves it.
 				tester.resize(1024.0, 10000.0).unwrap();
 				let column = tester.find(&Finder::test_id("plan-content")).unwrap();
-				assert_eq!(column.frame.width, 640.0);
-				assert_eq!(column.frame.x, (1024.0 - 640.0) / 2.0);
+				let main = tester.find(&Finder::test_id("budget-main")).unwrap();
+				assert_eq!(column.frame.width, 1024.0 - 84.0);
+				assert_eq!(column.frame.x, main.frame.x);
 
 				// At 200% text a 390-point phone has 195 points of 100% layout,
 				// with the narrow 16-point gutter; the month arrows wrap under
