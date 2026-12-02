@@ -18,7 +18,7 @@ use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::ENTRY;
+use crate::theme::OPENBUDGET;
 use crate::theme::LARGE_LEADING;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -104,7 +104,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 	});
 	let submit = HandButton::builder()
 		.label(if pending { "Signing in…" } else { "Sign in" })
-		.theme(ENTRY)
+		.theme(OPENBUDGET)
 		.disabled(pending)
 		.class("w-full")
 		.on_press({

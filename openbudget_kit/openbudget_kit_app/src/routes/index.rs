@@ -19,9 +19,9 @@ use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::services::session;
 use crate::theme::DISPLAY;
-use crate::theme::ENTRY;
 use crate::theme::HAND;
-use crate::theme::entry_ground;
+use crate::theme::OPENBUDGET;
+use crate::theme::paper_ground;
 
 #[cfg(test)]
 #[path = "../../tests/entry/flows.rs"]
@@ -100,7 +100,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 
 	ScrollView()
 		.class("h-screen w-full shrink-0")
-		.class(entry_ground())
+		.class(paper_ground())
 		.child(
 			View()
 				.class(HAND)
@@ -168,7 +168,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(
 			HandButton::builder()
 				.label("Create account")
-				.theme(ENTRY)
+				.theme(OPENBUDGET)
 				.variant(ButtonVariant::Primary)
 				.class("min-h-11 w-full md:w-auto md:self-start md:px-10")
 				.on_press(move || to_register.navigate(Register))

@@ -16,8 +16,8 @@ use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::Shape;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::WiredHighlight;
-use leptoskit_skribble::colorway::Rgba;
 use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkDrawing;
@@ -28,11 +28,11 @@ use openbudget_money::format_minor_for_code;
 
 use crate::components::calm;
 use crate::theme::DISPLAY;
-use crate::theme::ENTRY;
 use crate::theme::FIGURES;
+use crate::theme::FUNDED_MARKER;
+use crate::theme::FUNDED_PEN;
 use crate::theme::HAND;
-use crate::theme::JOB;
-use crate::theme::JOB_WASH;
+use crate::theme::OPENBUDGET;
 use crate::theme::PAPER;
 
 /// The envelopes the visitor fills, in order.
@@ -259,10 +259,12 @@ fn note(
 			InkShape::Ellipse,
 			Canvas::new(48.0, 48.0).inset(3.0),
 			6,
-			ENTRY,
+			OPENBUDGET,
 		)
-		.filled(FillStyle::Solid, Tone::fixed(JOB_WASH));
-		let tick = Ink::outline(InkShape::Check, Canvas::new(48.0, 48.0), 7, ENTRY);
+		.outlined(OPENBUDGET.on_marker())
+		.filled(FillStyle::Solid, FUNDED_MARKER);
+		let tick = Ink::outline(InkShape::Check, Canvas::new(48.0, 48.0), 7, OPENBUDGET)
+			.outlined(OPENBUDGET.on_marker());
 		return frame
 			.child(
 				status.child(
@@ -298,7 +300,7 @@ fn note(
 	}
 
 	let figure = WiredHighlight::builder()
-		.theme(ENTRY)
+		.theme(OPENBUDGET)
 		.kind(HighlightKind::Underline)
 		.seed(31)
 		.children(
@@ -341,9 +343,9 @@ fn slip(waiting: bool, seed: i64) -> Element {
 		InkShape::Rectangle,
 		Canvas::new(40.0, 24.0).inset(3.0),
 		50 + seed,
-		ENTRY,
+		OPENBUDGET,
 	)
-	.outlined(ENTRY.muted_ink());
+	.outlined(OPENBUDGET.muted_ink());
 	View()
 		.class("h-6 w-10 opacity-40 lg:h-8 lg:w-14")
 		.child(layer(&gap.drawing()))
@@ -371,7 +373,8 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 			note
 		}
 	});
-	let front = if held > 0 { JOB_WASH } else { PAPER };
+	let front = if held > 0 { FUNDED_MARKER } else { PAPER };
+	let front_ink = OPENBUDGET.on(front);
 
 	Pressable(name.to_owned())
 		.aria_label(label)
@@ -388,12 +391,15 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 					"absolute left-[6%] right-[6%] top-[42%] bottom-[5%] items-center justify-center",
 				)
 				.child(
-					Text(name.to_owned()).class(
-						"text-sm font-semibold leading-5 md:text-base lg:text-lg lg:leading-6",
-					),
+					Text(name.to_owned())
+						.class(tone_class("text", front_ink))
+						.class(
+							"text-sm font-semibold leading-5 md:text-base lg:text-lg lg:leading-6",
+						),
 				)
 				.child(
 					Text(holds)
+						.class(tone_class("text", front_ink))
 						.class(FIGURES)
 						.class("text-sm leading-5 md:text-base lg:text-xl lg:leading-7")
 						.motion(
@@ -420,10 +426,10 @@ fn envelope_back() -> Scribble {
 /// The pocket in front of the notes, filled so it hides their lower half:
 /// paper while empty, and the green of money with a job once it holds some.
 /// It is left plain so the name and amount written on it stay clear.
-fn envelope_pocket(front: Rgba) -> Scribble {
+fn envelope_pocket(front: Tone) -> Scribble {
 	Scribble {
 		fill_style: FillStyle::Solid,
-		fill: Tone::fixed(front),
+		fill: front,
 		..Scribble::new(
 			ENVELOPE,
 			ENVELOPE,
@@ -436,20 +442,20 @@ fn envelope_pocket(front: Rgba) -> Scribble {
 fn sketch(scribble: Scribble, seed: i64) -> Element {
 	let scribble = Scribble {
 		seed,
-		stroke: ENTRY.ink(),
-		theme: ENTRY,
+		stroke: OPENBUDGET.ink(),
+		theme: OPENBUDGET,
 		..scribble
 	};
 	layer(&scribble.drawing().expect("the envelope shapes are valid"))
 }
 
 /// A plain note: a frame around a portrait, in `fill`.
-fn note_drawing(fill: Rgba, seed: i64) -> InkDrawing {
+fn note_drawing(fill: Tone, seed: i64) -> InkDrawing {
 	Scribble {
 		fill_style: FillStyle::Solid,
-		fill: Tone::fixed(fill),
-		stroke: ENTRY.ink(),
-		theme: ENTRY,
+		fill,
+		stroke: OPENBUDGET.on(fill),
+		theme: OPENBUDGET,
 		seed,
 		..Scribble::new(
 			70.0,
@@ -482,7 +488,7 @@ fn banknote(slot: u8, seed: i64) -> Element {
 	View()
 		.class("absolute h-[34%] w-[58%]")
 		.class(FAN[usize::from(slot)])
-		.child(layer(&note_drawing(JOB, seed)))
+		.child(layer(&note_drawing(FUNDED_PEN, seed)))
 }
 
 #[cfg(test)]

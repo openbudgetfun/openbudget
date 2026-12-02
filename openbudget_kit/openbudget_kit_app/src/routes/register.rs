@@ -19,7 +19,7 @@ use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::ENTRY;
+use crate::theme::OPENBUDGET;
 use crate::theme::FIGURES;
 use crate::theme::LARGE_LEADING;
 
@@ -141,7 +141,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		} else {
 			"Continue"
 		})
-		.theme(ENTRY)
+		.theme(OPENBUDGET)
 		.disabled(pending)
 		.class("w-full")
 		.on_press({

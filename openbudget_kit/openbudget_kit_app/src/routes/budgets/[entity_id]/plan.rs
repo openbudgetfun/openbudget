@@ -346,7 +346,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let invalid = date_error.get();
 		let input = TextInput()
 			.class(HAND)
-			.class("h-11 w-full border-0 bg-[#00000000] px-2 py-0 text-base leading-6 tabular-nums")
+			.class("h-11 w-full border-0 bg-transparent px-2 py-0 text-base leading-6 tabular-nums")
 			.aria_label("Month (year and month)")
 			.aria_invalid(if invalid {
 				Invalid::True

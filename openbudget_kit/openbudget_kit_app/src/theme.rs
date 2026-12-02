@@ -1,20 +1,18 @@
-//! The typography, colour tokens and themes used by OpenBudget screens.
-//!
-//! Every colour a screen paints comes from the named tokens below, so a new
-//! palette is a change to this file alone.
+//! The typography and light and dark colour tokens of the ledger.
 
 use leptoskit_skribble::Palette;
 use leptoskit_skribble::Theme;
+use leptoskit_skribble::Tone;
 use leptoskit_skribble::colorway::Rgba;
 use leptoskit_skribble::ink::tone_class;
 
-/// Linear Playful for body copy, labels, and input text.
+/// Linear Playful for buttons and handwritten notes.
 pub const HAND: &str = "font-[var(--hand)]";
 
 /// Skribble Noto for page titles and headlines.
 pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
-/// Linear Playful with tabular digits where the renderer supports them.
+/// Linear Playful with fixed-width digits.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
 /// Room above and below large text: the hand-drawn faces reach past their
@@ -40,108 +38,161 @@ pub const RULE_LIGHT: &str = "bg-[#e0d5ca]";
 /// A strong rule above totals and under a headline: the muted ink, opaque.
 pub const RULE_STRONG: &str = "bg-[#726681]";
 
-/// White paper: the ground of the welcome, sign-in and registration screens.
-pub const PAPER: Rgba = Rgba::hex(0xff_ff_ff);
-
-/// Near-black ink for text and drawn lines, 17:1 on [`PAPER`].
-pub const INK: Rgba = Rgba::hex(0x1a_12_33);
-
-/// Quieter ink for secondary marks, 7:1 on [`PAPER`].
-pub const MUTED_INK: Rgba = Rgba::hex(0x5b_4f_7a);
-
-/// The one primary action on a screen.
-pub const ACCENT: Rgba = Palette::LIGHT.accent;
-
-/// Money that has a job. As a shape on [`PAPER`] it keeps 3:1, and [`INK`]
-/// on it keeps 4.5:1.
-pub const JOB: Rgba = Rgba::hex(0x2f_a3_5a);
-
-/// The light wash of [`JOB`] behind ink text, such as an envelope's amount.
-pub const JOB_WASH: Rgba = Rgba::hex(0xd3_f2_dc);
-
-/// The previous cream ground, still used by the signed-in screens.
-const NEWSPRINT_PAPER: Rgba = Rgba::hex(0xff_f4_de);
-
-const NEWSPRINT: Palette = Palette {
-	paper: NEWSPRINT_PAPER,
-	ink: INK,
-	muted_ink: MUTED_INK,
-	..Palette::LIGHT
-};
-
-/// OpenBudget's newsprint and ink with the Skribble pen.
-pub const OPENBUDGET: Theme = Theme {
-	light: NEWSPRINT,
-	// Existing screens use fixed cream backgrounds, so they need dark ink
-	// in both system appearances.
-	dark: NEWSPRINT,
-	..Theme::SKRIBBLE
-};
-
-const WHITE_PAGE: Palette = Palette {
-	paper: PAPER,
-	ink: INK,
-	muted_ink: MUTED_INK,
-	marker: JOB_WASH,
-	accent: ACCENT,
-	..Palette::LIGHT
-};
-
-/// White paper and near-black ink with the Skribble pen, for the screens
-/// people see before they sign in. Like [`OPENBUDGET`], it keeps one look in
-/// both system appearances.
-pub const ENTRY: Theme = Theme {
-	light: WHITE_PAGE,
-	dark: WHITE_PAGE,
-	..Theme::SKRIBBLE
-};
-
-/// The white ground and ink colour for a whole entry screen.
-pub fn entry_ground() -> String {
-	format!(
-		"{} {}",
-		tone_class("bg", ENTRY.paper()),
-		tone_class("text", ENTRY.ink())
-	)
+const fn tone(light: u32, dark: u32) -> Tone {
+	Tone {
+		light: Rgba::hex(light),
+		dark: Rgba::hex(dark),
+	}
 }
 
-#[cfg(test)]
-mod entry_tests {
-	use super::*;
+/// The page, table and inspector surface in each appearance.
+pub const PAPER: Tone = tone(0xff_ff_ff, 0x10_11_16);
+/// The sidebar, table heading and group rows.
+pub const MIST: Tone = tone(0xf6_f7_f9, 0x16_18_1f);
+/// Hover and pressed surfaces.
+pub const MIST_2: Tone = tone(0xee_f0_f4, 0x1d_20_29);
+/// Decorative hairlines between rows and regions.
+pub const RULE: Tone = tone(0xe3_e6_ec, 0x27_2a_34);
+/// Input, chip and progress track boundaries.
+pub const CONTROL: Tone = tone(0x86_8a_98, 0x6e_73_83);
+/// Main text, outlines and the primary action fill.
+pub const INK: Tone = tone(0x15_13_1d, 0xf2_f2_f5);
+/// Secondary text.
+pub const INK_2: Tone = tone(0x4b_4d_5c, 0xbc_bf_cb);
+/// Metadata, labels and placeholders.
+pub const INK_3: Tone = tone(0x64_67_76, 0x9e_a2_b1);
+/// Focus, annotations, selection and drag marks.
+pub const BALLPOINT: Tone = tone(0x23_42_c8, 0x93_a6_ff);
+/// The focus halo and drag token fill.
+pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x2b_35_6b);
+/// The selected row surface.
+pub const SELECT: Tone = tone(0xee_f2_fe, 0x1a_21_42);
+/// The flat overlay behind a sheet.
+pub const SCRIM: Tone = Tone {
+	light: Rgba::new(INK.light.red, INK.light.green, INK.light.blue, 97),
+	dark: Rgba::new(0, 0, 0, 140),
+};
 
-	/// The WCAG 2 contrast ratio between two opaque colours.
-	fn contrast(a: Rgba, b: Rgba) -> f64 {
-		fn luminance(colour: Rgba) -> f64 {
-			let channel = |value: u8| {
-				let value = f64::from(value) / 255.0;
-				if value <= 0.040_45 {
-					value / 12.92
-				} else {
-					((value + 0.055) / 1.055).powf(2.4)
-				}
-			};
-			0.2126 * channel(colour.red)
-				+ 0.7152 * channel(colour.green)
-				+ 0.0722 * channel(colour.blue)
-		}
-		let (a, b) = (luminance(a), luminance(b));
-		(a.max(b) + 0.05) / (a.min(b) + 0.05)
-	}
+/// The highlighter behind funded and available amounts.
+pub const FUNDED_MARKER: Tone = tone(0xb6_ed_b0, 0x86_db_8f);
+/// The pen for funded and available amounts.
+pub const FUNDED_PEN: Tone = tone(0x12_81_3d, 0x5f_d3_7e);
+/// The highlighter behind an amount that needs more money.
+pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_cf_8a, 0xff_c1_6e);
+/// The pen for an amount that needs more money.
+pub const NEEDS_MONEY_PEN: Tone = tone(0xb3_54_00, 0xff_ae_52);
+/// The highlighter behind an overspent amount.
+pub const OVERSPENT_MARKER: Tone = tone(0xff_b8_be, 0xff_9a_a4);
+/// The pen for an overspent amount.
+pub const OVERSPENT_PEN: Tone = tone(0xcc_1f_36, 0xff_7a_86);
+/// The highlighter behind an amount with nothing left.
+pub const NOTHING_LEFT_MARKER: Tone = tone(0xe7_e9_ee, 0x3a_3e_4a);
+/// The pen for an amount with nothing left.
+pub const NOTHING_LEFT_PEN: Tone = INK_3;
 
-	#[test]
-	fn entry_tokens_keep_readable_contrast() {
-		for (name, ground) in [("paper", PAPER), ("job", JOB), ("job wash", JOB_WASH)] {
-			assert!(contrast(INK, ground) >= 4.5, "ink on {name}");
-		}
-		assert!(contrast(MUTED_INK, PAPER) >= 4.5, "muted ink on paper");
-		assert!(contrast(JOB, PAPER) >= 3.0, "a job's shape on paper");
-		assert_eq!(ENTRY.paper().light, PAPER);
-		assert_eq!(OPENBUDGET.paper().light, NEWSPRINT_PAPER);
-	}
+const LIGHT: Palette = Palette {
+	paper: PAPER.light,
+	ink: INK.light,
+	muted_ink: INK_3.light,
+	marker: FUNDED_MARKER.light,
+	accent: INK.light,
+	washes: &[
+		FUNDED_MARKER.light,
+		BALLPOINT_MIST.light,
+		NEEDS_MONEY_MARKER.light,
+		OVERSPENT_MARKER.light,
+		NOTHING_LEFT_MARKER.light,
+	],
+};
+
+const DARK: Palette = Palette {
+	paper: PAPER.dark,
+	ink: INK.dark,
+	muted_ink: INK_3.dark,
+	marker: FUNDED_MARKER.dark,
+	accent: INK.dark,
+	washes: &[
+		FUNDED_MARKER.dark,
+		BALLPOINT_MIST.dark,
+		NEEDS_MONEY_MARKER.dark,
+		OVERSPENT_MARKER.dark,
+		NOTHING_LEFT_MARKER.dark,
+	],
+};
+
+/// The same ledger palette on every screen, following the system appearance.
+pub const OPENBUDGET: Theme = Theme {
+	light: LIGHT,
+	dark: DARK,
+	..Theme::SKRIBBLE
+};
+
+/// The page surface and its default text colour.
+pub fn paper_ground() -> String {
+	format!("{} {}", tone_class("bg", PAPER), tone_class("text", INK))
 }
 
 #[cfg(test)]
 mod tests {
+	use leptoskit_skribble::colorway::Appearance;
+
+	use super::*;
+
+	#[test]
+	fn ledger_colours_keep_readable_contrast_in_both_appearances() {
+		for appearance in Appearance::ALL {
+			let check = |name: &str, foreground: Tone, background: Tone, minimum| {
+				let ratio = foreground
+					.get(appearance)
+					.contrast(background.get(appearance));
+				assert!(ratio >= minimum, "{appearance:?} {name}: {ratio:.2}:1");
+			};
+
+			for (name, surface) in [
+				("paper", PAPER),
+				("mist", MIST),
+				("mist-2", MIST_2),
+				("select", SELECT),
+			] {
+				check(&format!("ink on {name}"), INK, surface, 4.5);
+				check(&format!("ink-2 on {name}"), INK_2, surface, 4.5);
+				check(&format!("ink-3 on {name}"), INK_3, surface, 4.5);
+				check(&format!("control on {name}"), CONTROL, surface, 3.0);
+			}
+
+			check("ballpoint on paper", BALLPOINT, PAPER, 4.5);
+			check("ballpoint on its halo", BALLPOINT, BALLPOINT_MIST, 4.5);
+			check(
+				"primary text on its fill",
+				OPENBUDGET.on_accent(),
+				OPENBUDGET.accent(),
+				4.5,
+			);
+
+			let marker_text = Tone {
+				light: INK.light,
+				dark: PAPER.dark,
+			};
+			for (name, marker, pen, text) in [
+				("funded", FUNDED_MARKER, FUNDED_PEN, marker_text),
+				(
+					"needs money",
+					NEEDS_MONEY_MARKER,
+					NEEDS_MONEY_PEN,
+					marker_text,
+				),
+				("overspent", OVERSPENT_MARKER, OVERSPENT_PEN, marker_text),
+				("nothing left", NOTHING_LEFT_MARKER, NOTHING_LEFT_PEN, INK),
+			] {
+				check(&format!("{name} text on marker"), text, marker, 4.5);
+				check(&format!("{name} pen on paper"), pen, PAPER, 4.5);
+			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod source_tests {
 	use std::path::Path;
 
 	/// Every line of the app's source, as `(location, line)`.
