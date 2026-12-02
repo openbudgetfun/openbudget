@@ -36,6 +36,37 @@ fn account(id: &str, name: &str, currency: &str) -> Value {
 	})
 }
 
+fn entity(id: &str, name: &str) -> Value {
+	json!({"id":id,"ownerId":"user","name":name,"kind":"individual","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"UTC","accountingMode":"cash",
+		"fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,
+		"sortOrder":0,"createdAt":TRANSACTION_DATE,"updatedAt":TRANSACTION_DATE})
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, requests) = fixture(false).await;
+		let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		tap(&mut tester, "Transfer");
+		let target = Finder::test_id("register-transfer-To-usd");
+		appeared(&mut tester, &target).await;
+		tester.tap(&target).unwrap();
+		enter(&mut tester, "Date", "2026-12-02");
+		enter(&mut tester, "Amount sent · GBP", "12");
+		appeared(&mut tester, &Finder::text("Market rate: 27 Nov 2026")).await;
+		enter(&mut tester, "Amount sent · GBP", "20");
+		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("25.00"));
+		tap(&mut tester, "Transfer money");
+		notice(&mut tester, "Transferred £20.00 to Dollars.").await;
+		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
+			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
+			"fromAmountMinor":2000,"useMarketRate":true,"status":"uncleared"
+		}})]);
+	}).await;
+}
+
 fn row(id: &str, description: &str, minor: i64) -> Value {
 	json!({
 		"transaction":{"id":id,"accountId":"bank","date":TRANSACTION_DATE,
@@ -98,6 +129,35 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						account("bank", "Everyday", "GBP"),
 						account("usd", "Dollars", "USD")
 					])
+				}
+				"/entity/list" => {
+					json!([entity("budget", "Household"), entity("travel", "Travel")])
+				}
+				"/account/listAll" => {
+					let mut dollars = account("usd", "Dollars", "USD");
+					dollars["entityId"] = json!("travel");
+					let mut second = account("travel-gbp", "Travel cash", "GBP");
+					second["entityId"] = json!("travel");
+					let mut closed = account("closed", "Closed", "USD");
+					closed["closedAt"] = json!(TRANSACTION_DATE);
+					let mut valuation = account("valued", "Valuation", "GBP");
+					valuation["balanceSource"] = json!("valuations");
+					let mut unauthorised = account("unowned", "Unowned", "USD");
+					unauthorised["entityId"] = json!("outside");
+					json!([
+						account("bank", "Everyday", "GBP"),
+						dollars,
+						second,
+						closed,
+						valuation,
+						unauthorised
+					])
+				}
+				"/fxRate/quote" => {
+					json!({
+						"__className__":"FxQuoteView", "fromCurrencyCode":"GBP", "toCurrencyCode":"USD",
+						"rate":"1.25","rateDate":"2026-11-27T00:00:00.000Z","source":"market","isStale":true,
+					})
 				}
 				"/account/getBalances" => {
 					json!({"accountId":body["accountId"], "currencyCode":"GBP",
@@ -413,10 +473,28 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
 		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 		tap(&mut tester, "Transfer");
+		appeared(&mut tester, &Finder::test_id("register-transfer-To-usd")).await;
+		for unavailable in ["closed", "valued", "unowned"] {
+			assert!(tester.tap(&Finder::test_id(format!("register-transfer-To-{unavailable}"))).is_err());
+		}
+		assert!(tester.tap(&Finder::test_id("register-transfer-To-bank")).is_err());
 		tester.tap(&Finder::test_id("register-transfer-To-usd")).unwrap();
-		enter(&mut tester, "Amount sent · GBP", "12");
-		enter(&mut tester, "Amount received · USD", "14");
 		enter(&mut tester, "Date", "2026-12-02");
+		enter(&mut tester, "Amount sent · GBP", "12");
+		appeared(&mut tester, &Finder::text("Market rate: 27 Nov 2026")).await;
+		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("15.00"));
+		tester.get_by_text("1 GBP = 1.25 USD").unwrap();
+		tester.get_by_text("Stale").unwrap();
+		enter(&mut tester, "Amount received · USD", "14.00");
+		enter(&mut tester, "Amount sent · GBP", "11");
+		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("14.00"));
+		enter(&mut tester, "Amount sent · GBP", "12");
+		tester.get_by_text("Implied rate · 1 GBP = 1.166667 USD").unwrap();
+		assert_eq!(requests_for(&requests, "/account/listAll"), [json!({})]);
+		assert_eq!(requests_for(&requests, "/entity/list"), [json!({"includeArchived":false})]);
+		assert_eq!(requests_for(&requests, "/fxRate/quote"), [json!({
+			"fromCurrencyCode":"GBP","toCurrencyCode":"USD","date":TRANSACTION_DATE,
+		})]);
 		tap(&mut tester, "Transfer money");
 		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
