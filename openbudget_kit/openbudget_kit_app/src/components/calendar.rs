@@ -160,12 +160,11 @@ fn picker(
 				.child(month_button(picker, next, "›", "Next month")),
 		)
 		.child(View().class("-mx-5").child(weekdays).children(days))
-		.child(
+		.child(crate::components::calm::primary_with_reason(
 			SketchPrimary(chosen.map_or_else(
 				|| "Choose a day".into(),
 				|day| format!("Use {}", date_label(day)),
 			))
-			.enabled(chosen.is_some())
 			.on_press(move || {
 				if let Some(chosen) = picker
 					.selection
@@ -179,7 +178,10 @@ fn picker(
 					}
 				}
 			}),
-		)
+			chosen
+				.is_none()
+				.then(|| "Pick a day in this month first.".to_owned()),
+		))
 		.child(SketchButton("Cancel").on_press(move || {
 			picker.dismiss();
 		}))

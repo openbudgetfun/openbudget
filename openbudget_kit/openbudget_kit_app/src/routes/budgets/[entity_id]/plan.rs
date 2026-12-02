@@ -302,7 +302,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		if direction == -1 {
 			let month_label = current_date
 				.map(|date| date.format("%B %Y").to_string())
-				.unwrap_or_else(|| "Budget".into());
+				.unwrap_or_else(|| "Plan".into());
 			month_controls = month_controls.child(
 				Pressable("Jump to month")
 					.enabled(!busy)
@@ -483,23 +483,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let status = state.output.get();
 
 		if busy || status.is_empty() {
-			content = content.child(Text("Loading month…").role(Role::Status));
+			content = content.child(calm::status("Loading month…"));
 		} else {
 			let navigation = navigation.clone();
 			let route = route.clone();
-			content = content.child(Text(status).role(Role::Alert)).child(button(
-				"Retry",
-				30,
-				false,
-				"",
-				move || {
-					if let Some(key) = current_month {
-						load_month(key);
-					} else {
-						state.load_current(session.clone(), navigation.clone(), route.clone());
-					}
-				},
-			));
+			content = content.child(calm::error_retry(status, move || {
+				if let Some(key) = current_month {
+					load_month(key);
+				} else {
+					state.load_current(session.clone(), navigation.clone(), route.clone());
+				}
+			}));
 		}
 	}
 

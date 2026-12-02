@@ -84,17 +84,14 @@ fn content(screen: &Screen) -> Element {
 	let mut can_open = false;
 
 	let body = match &screen.stage.get() {
-		Stage::Loading => status("Loading journal editor…"),
+		Stage::Loading => crate::components::calm::status("Loading journal editor…"),
 		Stage::LoadFailed => {
 			let retry = screen.clone();
-			View()
-				.class("gap-3")
-				.child(status("Could not load the journal editor."))
-				.child(SketchButton("Retry").on_press(move || {
-					if retry.active() && matches!(retry.stage.get_untracked(), Stage::LoadFailed) {
-						retry.load();
-					}
-				}))
+			crate::components::calm::error_retry("Could not load the journal editor.", move || {
+				if retry.active() && matches!(retry.stage.get_untracked(), Stage::LoadFailed) {
+					retry.load();
+				}
+			})
 		}
 		Stage::ReadOnly(message) => {
 			can_open = true;
@@ -102,7 +99,7 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Editing(chart) => {
 			let Some(draft) = &draft else {
-				return status("Loading journal editor…");
+				return crate::components::calm::status("Loading journal editor…");
 			};
 			let form = form(screen, chart, draft);
 			if let Some(message) = screen.message.get() {
@@ -114,12 +111,12 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Confirming(chart) => {
 			let Some(draft) = &draft else {
-				return status("Loading journal editor…");
+				return crate::components::calm::status("Loading journal editor…");
 			};
 			confirmation(screen, chart, draft)
 		}
-		Stage::Saving => status("Saving draft…"),
-		Stage::Posting => status("Posting journal…"),
+		Stage::Saving => crate::components::calm::status("Saving draft…"),
+		Stage::Posting => crate::components::calm::status("Posting book entry…"),
 		Stage::Recovery(message) => {
 			can_open = true;
 			status(*message)

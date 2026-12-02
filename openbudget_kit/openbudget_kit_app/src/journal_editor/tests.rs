@@ -1093,7 +1093,7 @@ async fn journal_detail_offers_retry_after_a_load_error() {
 				json!({}),
 			)
 			.await;
-			shown(&mut tester, "Could not load journal. Try again.").await;
+			shown(&mut tester, "Could not load book entry.").await;
 			tester.find(&button("Retry")).unwrap();
 			press(&mut tester, "Retry");
 			fixture
@@ -1141,7 +1141,7 @@ async fn journal_detail_offers_retry_after_receipts_fail() {
 				json!({}),
 			)
 			.await;
-			shown(&mut tester, "Could not load attachments. Try again.").await;
+			shown(&mut tester, "Could not load receipts.").await;
 			press(&mut tester, "Retry");
 			fixture
 				.detail(journal("posted", "manual", DATE, "J1"), json!([]))

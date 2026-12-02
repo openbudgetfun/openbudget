@@ -415,17 +415,14 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
-		Choices::Loading => Text("Loading accounts…").role(Role::Status),
+		Choices::Loading => calm::status("Loading accounts…"),
 		Choices::Unavailable => {
 			let scope = scope.clone();
-			View()
-				.class("gap-3")
-				.child(Text("Could not load accounts for this entity.").role(Role::Alert))
-				.child(calm::action("Retry loading accounts").on_press(move || {
-					if scope.active() && matches!(choices.get(), Choices::Unavailable) {
-						scope.load_accounts(choices);
-					}
-				}))
+			calm::error_retry("Could not load accounts for this entity.", move || {
+				if scope.active() && matches!(choices.get(), Choices::Unavailable) {
+					scope.load_accounts(choices);
+				}
+			})
 		}
 		Choices::Ready(accounts) => form(&scope, &accounts, selected, csv, stage, chooser),
 	};

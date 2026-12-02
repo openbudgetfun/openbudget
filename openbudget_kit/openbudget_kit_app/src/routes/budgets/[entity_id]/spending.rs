@@ -639,14 +639,11 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		});
 	}
 	let contents = match form.data.get() {
-		Load::Loading => Status("Loading spending form…"),
+		Load::Loading => calm::status("Loading spending form…"),
 		Load::Failed => {
-			View()
-				.class("gap-2")
-				.child(Alert("Could not load your accounts and categories."))
-				.child(action("Retry", false, false, move || {
-					visit.clone().load(form)
-				}))
+			calm::error_retry("Could not load your accounts and categories.", move || {
+				visit.clone().load(form)
+			})
 		}
 		Load::Ready(data) if data.accounts.is_empty() => add_account(visit, form, data),
 		Load::Ready(data) => purchase_form(visit, form, data),

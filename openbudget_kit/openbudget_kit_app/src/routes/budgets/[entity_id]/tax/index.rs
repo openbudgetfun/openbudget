@@ -146,18 +146,15 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			};
 			let mut body = View().class("gap-4");
 			match current_state {
-				State::Loading => body = body.child(Text("Loading taxes…")),
+				State::Loading => body = body.child(calm::status("Loading taxes…")),
 				State::Error(year) => {
 					let nav = navigation.clone();
 					let id = route.entity_id.clone();
 					let s = session.clone();
-					body = body
-						.child(Text(
-							"Could not load taxes. Try again or choose another year.",
-						))
-						.child(SketchButton("Retry").on_press(move || {
-							load(s.clone(), nav.clone(), id.clone(), year, state, generation)
-						}));
+					body = body.child(calm::error_retry(
+						"Could not load taxes. Retry, or choose another year.",
+						move || load(s.clone(), nav.clone(), id.clone(), year, state, generation),
+					));
 				}
 				State::Unsupported(entity) => {
 					body = body

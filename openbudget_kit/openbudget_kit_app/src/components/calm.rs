@@ -1,6 +1,8 @@
 //! Unframed page structure and rows for the paper interface.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::skribble_core::components;
 
 use crate::navigation::return_to;
 use crate::routes::Navigation;
@@ -8,6 +10,8 @@ use crate::routes::Route;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
+use crate::theme::MUTED;
+use crate::theme::OPENBUDGET;
 
 /// A quiet action with a 44-point touch target.
 pub(crate) fn action(label: impl Into<String>) -> Element {
@@ -57,6 +61,58 @@ pub(crate) fn section_heading(label: &str) -> Element {
 	Heading(2, label).class(DISPLAY).class("text-xl")
 }
 
+/// A loading line: a short pen stroke drawn beside the message, so a screen
+/// that is still fetching never reads as an empty one.
+pub(crate) fn status(message: impl Into<String>) -> Element {
+	let stroke = components::divider(7, OPENBUDGET);
+	View()
+		.class("min-h-11 flex-row flex-wrap items-center gap-x-2")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("h-3 w-6 shrink-0 animate-pulse")
+				.child(layer(&stroke.drawing())),
+		)
+		.child(Status(message.into()).class("min-w-0 shrink text-base"))
+}
+
+/// What went wrong, with a quiet Retry beside it and nowhere else.
+pub(crate) fn error_retry(
+	message: impl Into<String>,
+	on_retry: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	View()
+		.class("flex-row flex-wrap items-center gap-x-3")
+		.child(Alert(message.into()).class("min-w-0 shrink text-base"))
+		.child(action("Retry").on_press(on_retry))
+}
+
+/// The reason a primary action cannot be pressed yet, set under it.
+pub(crate) fn disabled_reason(reason: impl Into<String>) -> Element {
+	Text(reason.into()).class("text-sm").class(MUTED)
+}
+
+/// A primary action followed, while it is disabled, by the reason why.
+pub(crate) fn primary_with_reason(button: Element, reason: Option<String>) -> Element {
+	match reason {
+		Some(reason) => {
+			View()
+				.class("gap-1")
+				.child(button.enabled(false).aria_description(reason.clone()))
+				.child(disabled_reason(reason))
+		}
+		None => button,
+	}
+}
+
+/// An empty state: one sentence, and the one action that fixes it.
+pub(crate) fn empty(sentence: impl Into<String>, fix: Option<Element>) -> Element {
+	View()
+		.class("gap-2")
+		.child(Text(sentence.into()).class("text-base"))
+		.children(fix)
+}
+
 /// A read-only ruled row with its value aligned to the right.
 pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> Element {
 	View()
@@ -81,6 +137,7 @@ mod tests {
 	use std::sync::atomic::AtomicBool;
 	use std::sync::atomic::Ordering;
 
+	use leptoskit_router::Routable;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
 
@@ -116,6 +173,99 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "‹ Home"))
 			.unwrap();
 		assert_eq!(navigation.current(), Home.into());
+	}
+
+	#[test]
+	fn loading_error_empty_and_disabled_states_each_have_one_shape() {
+		let retries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+		let counter = retries.clone();
+		let mut tester = WidgetTester::new(
+			move || {
+				let counter = counter.clone();
+				View()
+					.child(status("Loading accounts…"))
+					.child(error_retry("Could not load accounts.", move || {
+						counter.fetch_add(1, Ordering::SeqCst);
+					}))
+					.child(empty("No accounts yet.", Some(action("Add account"))))
+					.child(primary_with_reason(
+						crate::components::sketch::SketchPrimary("Save transfer"),
+						Some("Choose the account to move money to.".into()),
+					))
+					.child(primary_with_reason(
+						crate::components::sketch::SketchPrimary("Save spending"),
+						None,
+					))
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+
+		let loading = tester
+			.find(&Finder::aria_role(Role::Status, "Loading accounts…"))
+			.unwrap();
+		assert!(loading.frame.height > 0.0);
+		tester
+			.find(&Finder::aria_role(Role::Alert, "Could not load accounts."))
+			.unwrap();
+		let retry = Finder::aria_role(Role::Button, "Retry");
+		assert!(tester.find(&retry).unwrap().frame.height >= 44.0);
+		tester.tap(&retry).unwrap();
+		tester.tap(&retry).unwrap();
+		assert_eq!(retries.load(Ordering::SeqCst), 2);
+		tester.find(&Finder::text("No accounts yet.")).unwrap();
+		tester
+			.find(&Finder::aria_role(Role::Button, "Add account"))
+			.unwrap();
+
+		let blocked = tester
+			.find(&Finder::aria_role(Role::Button, "Save transfer"))
+			.unwrap();
+		assert_eq!(blocked.props.enabled, Some(false));
+		assert_eq!(
+			blocked.props.aria().description.as_deref(),
+			Some("Choose the account to move money to.")
+		);
+		let reason = tester
+			.find(&Finder::text("Choose the account to move money to."))
+			.unwrap();
+		assert!(reason.frame.y >= blocked.frame.y + blocked.frame.height);
+		let ready = tester
+			.find(&Finder::aria_role(Role::Button, "Save spending"))
+			.unwrap();
+		assert_ne!(ready.props.enabled, Some(false));
+	}
+
+	#[test]
+	fn not_found_offers_a_back_link_and_a_way_home() {
+		let navigation = Navigation::new(Budgets);
+		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
+		let screen = navigation.clone();
+		let mut tester = WidgetTester::new(
+			move || crate::routes::not_found::Page(&screen),
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let back = tester
+			.find(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.unwrap();
+		let title = tester
+			.find(&Finder::aria_role(Role::Heading, "Page not found"))
+			.unwrap();
+		assert!(back.frame.y < title.frame.y);
+		assert!(title.frame.y < 200.0, "not found is top-aligned: {title:?}");
+		tester
+			.tap(&Finder::aria_role(Role::Button, "Go to the start page"))
+			.unwrap();
+		assert_eq!(navigation.current(), Home.into());
+		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
+		tester.pump();
+		tester
+			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.unwrap();
+		assert_eq!(navigation.current(), Budgets.into());
 	}
 
 	#[test]

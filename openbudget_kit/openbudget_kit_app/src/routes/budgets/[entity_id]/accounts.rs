@@ -81,7 +81,7 @@ fn load_accounts(
 				);
 				status.set(String::new());
 			}
-			Err(_) => status.set("Could not load accounts. Please try again.".into()),
+			Err(_) => status.set("Could not load accounts.".into()),
 		}
 	});
 }
@@ -145,7 +145,7 @@ fn load_register(
 				cursor.set(page.next_cursor);
 				status.set(String::new());
 			}
-			Err(_) => status.set("Could not load transactions. Please try again.".into()),
+			Err(_) => status.set("Could not load transactions.".into()),
 		}
 	});
 }
@@ -297,8 +297,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let mut transactions = View().class("gap-3");
 	if let Some(account) = selected.get() {
 		register = register.child(calm::section_heading(&account.name));
+		if loading.get() && rows.get().is_empty() {
+			transactions = transactions.child(calm::status("Loading transactions…"));
+		}
 		if rows.get().is_empty() && !loading.get() && status.get().is_empty() {
-			transactions = transactions.child(Text(messages.transaction_empty()));
+			transactions = transactions.child(calm::empty(messages.transaction_empty(), None));
 		}
 		for row in rows.get() {
 			let title = row
@@ -351,23 +354,20 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let retry_entity = entity.clone();
 		let retry_account = account.clone();
 		if status.get().starts_with("Could not load transactions") {
-			transactions =
-				transactions
-					.child(Text(status.get()))
-					.child(calm::action("Retry").on_press(move || {
-						load_register(
-							retry_session.clone(),
-							retry_nav.clone(),
-							retry_entity.clone(),
-							retry_account.clone(),
-							rows,
-							cursor,
-							status,
-							loading,
-							false,
-							selected,
-						)
-					}));
+			transactions = transactions.child(calm::error_retry(status.get(), move || {
+				load_register(
+					retry_session.clone(),
+					retry_nav.clone(),
+					retry_entity.clone(),
+					retry_account.clone(),
+					rows,
+					cursor,
+					status,
+					loading,
+					false,
+					selected,
+				)
+			}));
 		}
 	}
 	if selected.get().is_some_and(|account| account.on_budget)
@@ -927,24 +927,25 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(calm::action("Cancel").on_press(move || adding_account.set(false)));
 	let mut content = View().class("gap-4");
 	if !account_status.get().is_empty() {
-		content = content
-			.child(Text(account_status.get()))
-			.child(calm::action("Retry").on_press(move || {
-				load_accounts(
-					retry_session.clone(),
-					retry_nav.clone(),
-					retry_entity.clone(),
-					accounts,
-					account_status,
-					account_loading,
-				)
-			}));
+		content = content.child(calm::error_retry(account_status.get(), move || {
+			load_accounts(
+				retry_session.clone(),
+				retry_nav.clone(),
+				retry_entity.clone(),
+				accounts,
+				account_status,
+				account_loading,
+			)
+		}));
 	}
 	if !status.get().is_empty() && !status.get().starts_with("Could not load transactions") {
 		content = content.child(Text(status.get()));
 	}
+	if account_loading.get() && accounts.get().is_empty() {
+		content = content.child(calm::status("Loading accounts…"));
+	}
 	if accounts.get().is_empty() && !account_loading.get() && account_status.get().is_empty() {
-		content = content.child(Text(messages.account_empty_title()));
+		content = content.child(calm::empty(messages.account_empty_title(), None));
 	}
 	let mut actions = View();
 	actions = actions
@@ -1086,8 +1087,8 @@ mod tests {
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("New").unwrap().is_some() { break; } }
             tester.get_by_text("New").unwrap();
             tester.tap(&Finder::aria_role(Role::Button, "Bank")).unwrap();
-            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load transactions. Please try again.").unwrap().is_some() { break; } }
-            tester.get_by_text("Could not load transactions. Please try again.").unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load transactions.").unwrap().is_some() { break; } }
+            tester.get_by_text("Could not load transactions.").unwrap();
             tester.tap(&Finder::text("Retry")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Lunch").unwrap().is_some() { break; } }
             tester.get_by_text("Transfer to Savings").unwrap();
@@ -1154,8 +1155,8 @@ mod tests {
 			let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
 			let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into(), initial_account_id: None }));
 			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
-			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts. Please try again.").unwrap().is_some() { break; } }
-			tester.get_by_text("Could not load accounts. Please try again.").unwrap();
+			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts.").unwrap().is_some() { break; } }
+			tester.get_by_text("Could not load accounts.").unwrap();
 			tester.get_by_text("Retry").unwrap();
 			assert!(tester.query_by_text("No transactions yet").unwrap().is_none());
 		}).await;

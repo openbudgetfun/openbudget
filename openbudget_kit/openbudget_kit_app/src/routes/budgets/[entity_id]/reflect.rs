@@ -532,7 +532,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					|| "Loading current report…".into(),
 					|period| format!("Loading {}…", period.label()),
 				);
-				Text(message).role(Role::Status)
+				calm::status(message)
 			}
 			LoadState::Failed(period) => {
 				let period = *period;
@@ -541,12 +541,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					|period| format!("Could not load {}.", period.label()),
 				);
 
-				View()
-					.class("gap-2")
-					.child(Text(message).role(Role::Alert))
-					.child(button("Retry", 62, ButtonVariant::Secondary, move || {
-						reload(period)
-					}))
+				calm::error_retry(message, move || reload(period))
 			}
 			LoadState::Ready(report) => {
 				View()

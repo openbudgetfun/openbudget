@@ -13,6 +13,9 @@ pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 /// Linear Playful with tabular digits where the renderer supports them.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
+/// Muted ink for secondary lines and samples: 6.8:1 on the newsprint paper.
+pub const MUTED: &str = "text-[#5b4f7a]";
+
 const NEWSPRINT: Palette = Palette {
 	paper: Rgba::hex(0xff_f4_de),
 	ink: Rgba::hex(0x1a_12_33),

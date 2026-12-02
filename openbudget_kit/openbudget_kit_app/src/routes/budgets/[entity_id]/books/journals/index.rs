@@ -134,7 +134,7 @@ fn load(
 				items.set(all);
 				status.set(String::new());
 			}
-			_ => status.set("Could not load book entries. Try again.".into()),
+			_ => status.set("Could not load book entries.".into()),
 		}
 	});
 }
@@ -182,8 +182,10 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let create = navigation.clone();
 	let mut view = View()
 		.class("gap-4")
-		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())))
-		.child(JournalStatus(status.get()));
+		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())));
+	if busy.get() && !status.get().is_empty() {
+		view = view.child(calm::status(status.get()));
+	}
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
 			items.get(),
@@ -192,7 +194,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		));
 	}
 	if !busy.get() && !status.get().is_empty() {
-		view = view.child(calm::action("Retry").on_press(move || {
+		view = view.child(calm::error_retry(status.get(), move || {
 			load(
 				reload_session.clone(),
 				reload.clone(),

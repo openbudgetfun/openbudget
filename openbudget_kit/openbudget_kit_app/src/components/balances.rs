@@ -97,7 +97,7 @@ pub fn BalanceList(state: BalanceState<'_>) -> Element {
 
 	let (month, currency_code) = match state {
 		BalanceState::Loading => {
-			return list.child(Text("Loading balances…").role(Role::Status));
+			return list.child(calm::status("Loading balances…"));
 		}
 		BalanceState::Failed => {
 			return list

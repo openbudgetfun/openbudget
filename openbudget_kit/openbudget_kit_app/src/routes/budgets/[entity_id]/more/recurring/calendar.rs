@@ -482,23 +482,16 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 	remember_keyed(&key, move || initial.load());
 
 	let body = match screen.stage.get() {
-		Stage::Loading => {
-			Text("Loading recurring calendar…")
-				.class("px-3")
-				.role(Role::Status)
-		}
+		Stage::Loading => calm::status("Loading recurring calendar…").class("px-3"),
 		Stage::Unavailable => {
 			let screen = screen.clone();
-			View()
-				.class("gap-3 px-3")
-				.child(Text("Could not load the recurring calendar.").role(Role::Alert))
-				.child(calm::action("Retry loading calendar").on_press(move || {
-					if screen.active() && matches!(screen.stage.get_untracked(), Stage::Unavailable)
-					{
-						screen.stage.set(Stage::Loading);
-						screen.load();
-					}
-				}))
+			calm::error_retry("Could not load the recurring calendar.", move || {
+				if screen.active() && matches!(screen.stage.get_untracked(), Stage::Unavailable) {
+					screen.stage.set(Stage::Loading);
+					screen.load();
+				}
+			})
+			.class("px-3")
 		}
 		Stage::Ready {
 			data,

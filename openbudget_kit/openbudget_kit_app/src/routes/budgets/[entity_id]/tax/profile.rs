@@ -373,7 +373,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		move |current_state| {
 			let mut view = View().class("gap-4");
 			match current_state {
-				State::Loading => view = view.child(Text("Loading tax profile…")),
+				State::Loading => view = view.child(calm::status("Loading tax profile…")),
 				State::Unsupported => {
 					view = view.child(Text(
 						"Tax profile editing is available here for UK individual and company entities.",
@@ -383,9 +383,9 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					let s = session.clone();
 					let nav = render_nav.clone();
 					let id = render_id.clone();
-					view = view
-						.child(Text("Could not load the tax profile. Try again."))
-						.child(SketchButton("Retry").on_press(move || {
+					view = view.child(calm::error_retry(
+						"Could not load the tax profile.",
+						move || {
 							load(
 								s.clone(),
 								nav.clone(),
@@ -394,7 +394,8 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 								form,
 								request_generation,
 							)
-						}));
+						},
+					));
 				}
 				State::Ready(entity, _) => {
 					let nav = render_nav.clone();

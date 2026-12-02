@@ -767,7 +767,14 @@ fn transfer_form(
 	} else {
 		"Save transfer"
 	};
-	content.child(button(
+	let reason = match (from, to) {
+		_ if !enabled => None,
+		(None, None) => Some("Choose the accounts to move money from and to."),
+		(None, Some(_)) => Some("Choose the account to move money from."),
+		(Some(_), None) => Some("Choose the account to move money to."),
+		(Some(_), Some(_)) => None,
+	};
+	let save = button(
 		label,
 		ButtonVariant::Primary,
 		enabled && selected.is_some(),
@@ -790,7 +797,8 @@ fn transfer_form(
 				}
 			}
 		},
-	))
+	);
+	content.child(calm::primary_with_reason(save, reason.map(str::to_owned)))
 }
 
 #[component]
@@ -823,17 +831,14 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
-		Choices::Loading => Text("Loading accounts…").role(Role::Status),
+		Choices::Loading => calm::status("Loading accounts…"),
 		Choices::Unavailable => {
 			let scope = scope.clone();
-			View()
-				.class("gap-3")
-				.child(Text("Could not load accounts for this entity.").role(Role::Alert))
-				.child(button("Retry", ButtonVariant::Secondary, true, move || {
-					if matches!(choices.get(), Choices::Unavailable) {
-						scope.load_accounts(choices);
-					}
-				}))
+			calm::error_retry("Could not load accounts for this entity.", move || {
+				if matches!(choices.get(), Choices::Unavailable) {
+					scope.load_accounts(choices);
+				}
+			})
 		}
 		Choices::Ready(accounts) => {
 			transfer_form(

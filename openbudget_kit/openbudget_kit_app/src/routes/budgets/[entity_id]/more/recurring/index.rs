@@ -413,15 +413,17 @@ impl Screen {
 
 	fn refresh_button(&self, label: &str) -> Element {
 		let screen = self.clone();
-		calm::action(label).on_press(move || {
-			if screen.active()
-				&& matches!(
-					screen.stage.get_untracked(),
-					Stage::Ready(_) | Stage::Unavailable | Stage::RecoveryRequired
-				) {
-				screen.load();
-			}
-		})
+		calm::action(label).on_press(move || screen.reload())
+	}
+
+	fn reload(&self) {
+		if self.active()
+			&& matches!(
+				self.stage.get_untracked(),
+				Stage::Ready(_) | Stage::Unavailable | Stage::RecoveryRequired
+			) {
+			self.load();
+		}
 	}
 
 	fn edit_button(&self, snapshot: &Arc<Snapshot>, mode: FormMode, label: String) -> Element {
@@ -969,24 +971,22 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				&options.envelopes,
 			))
 		}
-		ReferenceLoad::Loading => {
-			form.child(Text("Loading payees and envelopes…").role(Role::Status))
-		}
+		ReferenceLoad::Loading => form.child(calm::status("Loading payees and envelopes…")),
 		ReferenceLoad::Unavailable => {
 			let screen = screen.clone();
 			let mode = mode.clone();
-			form.child(Text("Could not load payees and envelopes.").role(Role::Alert))
-				.child(
-					calm::action("Retry payees and envelopes").on_press(move || {
-						if screen.is_editing(&mode)
-							&& matches!(
-								screen.references.get_untracked(),
-								ReferenceLoad::Unavailable
-							) {
-							screen.load_references(&mode);
-						}
-					}),
-				)
+			form.child(calm::error_retry(
+				"Could not load payees and envelopes.",
+				move || {
+					if screen.is_editing(&mode)
+						&& matches!(
+							screen.references.get_untracked(),
+							ReferenceLoad::Unavailable
+						) {
+						screen.load_references(&mode);
+					}
+				},
+			))
 		}
 	};
 	if let Some(error) = draft.error {
@@ -1105,6 +1105,12 @@ fn schedules(
 	filter: RwSignal<Filter>,
 	confirmation: Option<&Arc<Action>>,
 ) -> Element {
+	if snapshot.schedules.is_empty() && confirmation.is_none() {
+		return calm::empty(
+			"No recurring transactions yet",
+			Some(screen.edit_button(snapshot, FormMode::Add, "Add schedule".into())),
+		);
+	}
 	let due = match snapshot.due {
 		0 => "No schedules due".to_owned(),
 		1 => "1 schedule due".to_owned(),
@@ -1221,17 +1227,17 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			})
 	});
 	let body = match stage {
-		Stage::Loading => Text("Loading recurring transactions…").role(Role::Status),
+		Stage::Loading => calm::status("Loading recurring transactions…"),
 		Stage::Unavailable => {
-			View()
-				.class("gap-3")
-				.child(Text("Could not load recurring transactions.").role(Role::Alert))
-				.child(screen.refresh_button("Retry loading schedules"))
+			let retry = screen.clone();
+			calm::error_retry("Could not load recurring transactions.", move || {
+				retry.reload()
+			})
 		}
 		Stage::Ready(data) => schedules(&screen, &data, filter, None),
 		Stage::Confirming(data, action) => schedules(&screen, &data, filter, Some(&action)),
 		Stage::Editing(data, mode) => schedule_form(&screen, &data, &mode),
-		Stage::Submitting => Text("Updating recurring transactions…").role(Role::Status),
+		Stage::Submitting => calm::status("Updating recurring transactions…"),
 		Stage::RecoveryRequired => {
 			View()
 				.class("gap-3")

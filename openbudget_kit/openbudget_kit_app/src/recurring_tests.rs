@@ -320,7 +320,7 @@ async fn uncertain_skip_requires_a_read_and_auth_refresh_never_replays_it() {
 			let (mut tester, _) = mount(fixture.session.clone());
 			reply(fixture.recurring("list", entity()).await, 500, json!(null)).await;
 			shown(&mut tester, "Could not load recurring transactions.").await;
-			tester.tap(&button("Retry loading schedules")).unwrap();
+			tester.tap(&button("Retry")).unwrap();
 			fixture
 				.list(
 					json!([schedule("rent", "Rent", -12345, "2026-01-31", true)]),

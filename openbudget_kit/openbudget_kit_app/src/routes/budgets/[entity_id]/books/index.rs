@@ -237,9 +237,7 @@ impl Screen {
 			);
 		match request {
 			ReportRequest::Current => {}
-			ReportRequest::Loading => {
-				body = body.child(Text("Loading trial balance…").role(Role::Status))
-			}
+			ReportRequest::Loading => body = body.child(calm::status("Loading trial balance…")),
 			ReportRequest::Failed(date) => {
 				let retry = self.clone();
 				body = body
@@ -285,18 +283,15 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		crate::navigation::on_system_back(move || back.active() && back.calendar.dismiss());
 	}
 	let body = match screen.state.get() {
-		State::Loading => Text("Loading books…").role(Role::Status),
+		State::Loading => calm::status("Loading books…"),
 		State::Unavailable => Text("Books are unavailable for this budget."),
 		State::Failed => {
 			let retry = screen.clone();
-			View()
-				.class("gap-3")
-				.child(Text("Could not load books. Try again.").role(Role::Status))
-				.child(SketchButton("Retry").on_press(move || {
-					if matches!(retry.state.try_get_untracked(), Some(State::Failed)) {
-						retry.load(None);
-					}
-				}))
+			calm::error_retry("Could not load books.", move || {
+				if matches!(retry.state.try_get_untracked(), Some(State::Failed)) {
+					retry.load(None);
+				}
+			})
 		}
 		State::Ready(snapshot, request) => {
 			let body = screen.ready(&snapshot, request);

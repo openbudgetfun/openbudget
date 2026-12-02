@@ -598,7 +598,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 	let mut content = View().class("gap-4");
 
 	if busy {
-		content = content.child(Text("Loading…").role(Role::Status));
+		content = content.child(calm::status("Loading…"));
 	}
 
 	if let Some(message) = screen.status.get() {
