@@ -1247,32 +1247,26 @@ mod tests {
 				assert_eq!(column.frame.x, main.frame.x);
 				assert!(navigation.current().href().as_str().contains("m=2027-01"));
 
-				// At 200% text a 390-point phone has 195 points of 100% layout,
-				// with the narrow 16-point gutter; the month arrows wrap under
-				// the title rather than pushing it past the gutter.
+				// Even when the title wraps in a narrow column, the two arrow
+				// targets flank it without pushing anything out of the gutter.
 				tester.resize(195.0, 10000.0).unwrap();
-				for name in ["Jump to month", "Previous month", "Next month"] {
-					let frame = tester
-						.find(&Finder::aria_role(Role::Button, name))
-						.unwrap()
-						.frame;
+				let [previous, title, next] = ["Previous month", "Jump to month", "Next month"]
+					.map(|name| {
+						tester
+							.find(&Finder::aria_role(Role::Button, name))
+							.unwrap()
+							.frame
+					});
+				for frame in [previous, title, next] {
 					assert!(
 						frame.x >= 16.0 && frame.x + frame.width <= 195.0 - 16.0 + 0.5,
-						"{name} leaves the column: {frame:?}"
+						"month control leaves the column: {frame:?}"
 					);
 				}
-				let title = tester
-					.find(&Finder::aria_role(Role::Button, "Jump to month"))
-					.unwrap()
-					.frame;
-				let previous = tester
-					.find(&Finder::aria_role(Role::Button, "Previous month"))
-					.unwrap()
-					.frame;
-				assert!(
-					previous.y >= title.y + title.height - 0.5,
-					"the arrows sit under the title: {title:?} {previous:?}"
-				);
+				assert!(previous.x + previous.width <= title.x + 0.5);
+				assert!(title.x + title.width <= next.x + 0.5);
+				assert!(previous.width >= 44.0 && next.width >= 44.0);
+				assert!(previous.height >= 44.0 && next.height >= 44.0);
 
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
@@ -1291,6 +1285,10 @@ mod tests {
 					.find(&Finder::aria_role(Role::Button, "Move £2.50"))
 					.unwrap();
 
+				assert!(tester.tap(&Finder::aria_role(Role::Link, "More")).is_err());
+				assert!(crate::navigation::handle_system_back());
+				tester.pump();
+				assert!(tester.find(&Finder::test_id("plan-sheet")).is_err());
 				tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 				assert_eq!(
 					navigation.current(),
