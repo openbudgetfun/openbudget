@@ -248,8 +248,11 @@ pub(crate) fn radio_group(
 			if selected != Some(next)
 				&& let Some(on_select) = &choose[next]
 			{
-				on_select();
+				// Focus follows the choice, unless choosing moves it
+				// somewhere else, as a chooser that closes does: the newest
+				// request wins.
 				focus.request();
+				on_select();
 			}
 			EventOutcome::Handled
 		})
@@ -566,6 +569,73 @@ mod tests {
 		);
 		tester.tap(&option("Income")).unwrap();
 		assert_eq!(chosen.get_untracked(), 1);
+	}
+
+	/// A choice that sends focus elsewhere, as a chooser that closes does,
+	/// keeps it there: the radio group's own move to the new choice comes
+	/// first, so the choice's request is the newer one and wins.
+	#[test]
+	fn a_choice_that_moves_focus_elsewhere_keeps_it_there() {
+		use leptoskit::native::KeyPress;
+		use leptoskit::remember::ScreenState;
+		use reactive_graph::owner::Owner;
+		use reactive_graph::signal::RwSignal;
+		use reactive_graph::traits::Get;
+		use reactive_graph::traits::Set;
+
+		let owner = Owner::new();
+		let screen = owner.with(ScreenState::new);
+		let chosen = owner.with(|| RwSignal::new(0_usize));
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					screen.provide();
+					screen.build(|| {
+						let opener = leptoskit::native::FocusRequest::new();
+						leptoskit::prelude::View()
+							.child(
+								leptoskit::prelude::Pressable("Account")
+									.test_id("opener")
+									.class("min-h-11")
+									.focus_on(opener),
+							)
+							.child(super::radio_group(
+								"Account",
+								"",
+								["Everyday", "Savings"].into_iter().enumerate().map(
+									|(index, label)| {
+										super::choice(label, chosen.get() == index).on_press(
+											move || {
+												chosen.set(index);
+												opener.request();
+											},
+										)
+									},
+								),
+							))
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		tester
+			.press_key(
+				&Finder::aria_role(Role::Radio, "Everyday, selected"),
+				KeyPress::new("ArrowDown"),
+			)
+			.unwrap();
+		let row = tester.find(&Finder::test_id("opener")).unwrap();
+		let option = tester
+			.find(&Finder::aria_role(Role::Radio, "Savings, selected"))
+			.unwrap();
+		assert!(
+			row.props.focus_request > option.props.focus_request,
+			"{:?} {:?}",
+			row.props.focus_request,
+			option.props.focus_request
+		);
 	}
 
 	/// Amounts open the number pad: with a decimal separator where the
