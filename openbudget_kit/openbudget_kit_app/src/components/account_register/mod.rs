@@ -2,7 +2,10 @@
 
 mod changes;
 mod entry;
+mod selection;
 mod table;
+
+const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
 
 pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
@@ -41,6 +44,12 @@ impl Context {
 	fn close_sheet(&self) {
 		let mut parent = self.route.clone();
 		parent.sheet = None;
+		if self.route.sheet.as_deref() == Some("transaction")
+			|| self.route.sheet.as_deref() == Some("edit")
+				&& !crate::navigation::full_sidebar_width()
+		{
+			parent.txn = None;
+		}
 		crate::navigation::return_to(&self.navigation, parent);
 	}
 }
@@ -349,11 +358,14 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		entity_id: ctx.route.entity_id.clone(),
 	};
 	let writable = register::is_writable(account, &ctx.route.entity_id);
-	let ledger = table::Ledger::new(ctx, account, id, balances);
+	let ledger = table::Ledger::new(ctx, account, id, balances, wide);
+	let selected = ledger.selected_row();
+	let keyboard = ledger.clone();
 	let adding = writable && ctx.route.sheet.as_deref() == Some("add");
 
-	View()
+	let register = View()
 		.test_id("account-register")
+		.on_key(move |key| keyboard.keyboard(key))
 		.class("min-h-0 min-w-0 flex-1")
 		.child(
 			View()
@@ -404,9 +416,58 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		)
 		.child(ledger.toolbar())
 		.child(ledger.notice())
+		.children(ledger.bulk_bar())
 		.children((adding && wide).then(|| entry::form(&ledger, true)))
 		.child(ledger.table())
-		.children((adding && !wide).then(|| entry::form(&ledger, false)))
+		.children((adding && !wide).then(|| entry::form(&ledger, false)));
+	let sheet = ctx.route.sheet.as_deref();
+	let details = selected.as_ref().map(|row| ledger.details(row));
+	let close = ctx.clone();
+	let modal = match sheet {
+		Some("edit") if !wide => {
+			selected
+				.as_ref()
+				.map(|row| selection::editor(&ledger, row, false))
+		}
+		Some("transaction") | None if !ledger.docked => {
+			details.clone().map(|detail| {
+				ledger_layout::sheet(
+					"Transaction details",
+					"register-detail-sheet",
+					DETAIL_PANEL,
+					ledger_layout::pane(detail),
+					move || {
+						if close.route.sheet.is_some() {
+							close.close_sheet();
+						} else {
+							close.navigation.replace(Accounts {
+								txn: None,
+								..close.route.clone()
+							});
+						}
+					},
+				)
+			})
+		}
+		_ => None,
+	};
+	View()
+		.class("min-h-0 min-w-0 flex-1 flex-row")
+		.child(register)
+		.children(
+			(ledger.docked && !adding)
+				.then_some(details)
+				.flatten()
+				.map(|detail| {
+					View()
+						.role(Role::Complementary)
+						.test_id("register-inspector")
+						.class("relative w-[360px] shrink-0 flex-row min-[1600px]:w-[400px]")
+						.child(calm::column_rule(calm::Rule::Light))
+						.child(ledger_layout::pane(detail))
+				}),
+		)
+		.children(modal)
 }
 
 fn pencil(label: &str, rows: usize) -> Element {

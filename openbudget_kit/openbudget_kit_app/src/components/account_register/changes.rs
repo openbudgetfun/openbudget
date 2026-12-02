@@ -46,6 +46,14 @@ pub(super) struct RegisterState {
 
 #[derive(Clone)]
 pub(super) enum Mutation {
+	Update {
+		id: String,
+		input: TransactionInput,
+	},
+	Status {
+		ids: Vec<String>,
+		status: openbudget_serverpod_client::ClearanceStatus,
+	},
 	Create(TransactionInput),
 	Delete(String),
 }
@@ -101,15 +109,61 @@ impl Ledger {
 		}
 	}
 
-	pub(super) fn optimistic(&self) -> Option<TransactionView> {
-		self.ctx
-			.memory
-			.with(|state| state.pending.as_ref()?.change.preview.clone())
+	pub(super) fn optimistic(&self, mut rows: Vec<TransactionView>) -> Vec<TransactionView> {
+		let pending = self.ctx.memory.with(|state| state.pending.clone());
+		let Some(Pending { change, failed, .. }) = pending else {
+			return rows;
+		};
+		match change.mutation {
+			Mutation::Delete(id) if !failed => {
+				rows.retain(|row| row.transaction.id.as_ref() != Some(&id))
+			}
+			Mutation::Status { ids, status } => {
+				for row in &mut rows {
+					if row
+						.transaction
+						.id
+						.as_ref()
+						.is_some_and(|id| ids.contains(id))
+					{
+						row.transaction.status = Some(super::selection::status_value(status));
+					}
+				}
+			}
+			Mutation::Create(_) | Mutation::Update { .. } => {
+				if let Some(preview) = change
+					.preview
+					.filter(|row| Some(&row.transaction.account_id) == self.account.id.as_ref())
+				{
+					if let Some(match_row) = rows
+						.iter_mut()
+						.find(|row| row.transaction.id == preview.transaction.id)
+					{
+						*match_row = preview;
+					} else {
+						rows.insert(0, preview);
+					}
+				}
+			}
+			Mutation::Delete(_) => {}
+		}
+		rows
 	}
 
 	pub(super) fn pending_feedback(&self, id: &str) -> Option<Element> {
 		let pending = self.ctx.memory.with(|state| state.pending.clone())?;
-		if pending.change.preview.as_ref()?.transaction.id.as_deref() != Some(id) {
+		let touches = match &pending.change.mutation {
+			Mutation::Status { ids, .. } => ids.iter().any(|key| key == id),
+			_ => {
+				pending
+					.change
+					.preview
+					.as_ref()
+					.and_then(|row| row.transaction.id.as_deref())
+					== Some(id)
+			}
+		};
+		if !touches {
 			return None;
 		}
 		if !pending.failed {
@@ -134,7 +188,7 @@ impl Ledger {
 				.child(calm::action("Undo").on_press(move || {
 					signal.update(|state| {
 						state.pending = None;
-						state.notice = "Undone. Your entry is back in Add transaction.".into();
+						state.notice = "Undone. The register is back as it was.".into();
 					})
 				})),
 		)
@@ -169,6 +223,27 @@ impl Ledger {
 				Mutation::Create(input) => {
 					register::save(session, generation, input).await.map(Some)
 				}
+				Mutation::Update { id, input } => {
+					session
+						.request(move |client, token| {
+							let (id, input) = (id.clone(), input.clone());
+							async move { client.update_transaction(&token, &id, &input).await }
+						})
+						.await
+						.map(Some)
+				}
+				Mutation::Status { ids, status } => {
+					session
+						.request(move |client, token| {
+							let ids = ids.clone();
+							async move {
+								let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+								client.set_transaction_status(&token, &ids, status).await
+							}
+						})
+						.await
+						.map(|_| None)
+				}
 				Mutation::Delete(id) => {
 					session
 						.request(move |client, token| {
@@ -197,6 +272,11 @@ impl Ledger {
 					.and_then(|row| row.transaction.id.clone())
 					.map(Mutation::Delete);
 			}
+			let undo_message = if matches!(change.mutation, Mutation::Delete(_)) {
+				"Restored as a new transaction.".into()
+			} else {
+				format!("Undone: {}", change.message)
+			};
 			ledger.apply(&change.mutation, result);
 			ledger.ctx.memory.update(|state| {
 				state.pending = None;
@@ -211,7 +291,7 @@ impl Ledger {
 						mutation,
 						inverse: None,
 						preview: change.preview,
-						message: format!("Undone: {}", change.message.trim_end_matches('.')),
+						message: undo_message,
 						submitted: None,
 					});
 					if state.undo.len() > 50 {

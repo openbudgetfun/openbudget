@@ -769,6 +769,7 @@ impl Entry {
 			.role(leptoskit::native::Role::Row)
 			.class(table::ROW)
 			.class("min-h-11")
+			.child(View().class(table::CHECK))
 			.child(self.date_field().class(table::DATE))
 			.child(self.payee_field().class(table::PAYEE))
 			.child(self.category_field(None).class(table::CATEGORY))

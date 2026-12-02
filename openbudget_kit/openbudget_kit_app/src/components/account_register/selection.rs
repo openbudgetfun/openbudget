@@ -1,0 +1,782 @@
+//! Transaction selection, details and row actions.
+
+use std::collections::BTreeSet;
+
+use leptoskit::native::EventOutcome;
+use leptoskit::native::KeyPress;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::ClearanceStatus;
+use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionLineInput;
+use openbudget_serverpod_client::TransactionStatus;
+use openbudget_serverpod_client::TransactionView;
+
+use super::changes::Change;
+use super::changes::Mutation;
+use super::entry::amount;
+use super::entry::field;
+use super::entry::labeled;
+use super::table::Ledger;
+use super::table::{self};
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::routes::Accounts;
+use crate::services::register;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[derive(Clone, Default)]
+pub(super) struct Selected {
+	checked: BTreeSet<String>,
+	anchor: Option<String>,
+}
+
+impl Ledger {
+	pub(super) fn select(&self, id: &str) {
+		let mut route = self.ctx.route.clone();
+		route.initial_account_id.clone_from(&self.account.id);
+		route.txn = Some(id.to_owned());
+		if self.docked {
+			self.ctx.navigation.replace(route);
+		} else {
+			route.sheet = Some("transaction".into());
+			if self.ctx.route.sheet.as_deref() == Some("transaction") {
+				self.ctx.navigation.replace(route);
+			} else {
+				self.ctx.navigation.navigate(route);
+			}
+		}
+	}
+
+	fn clear_selection(&self) {
+		if self.ctx.route.sheet.is_some() {
+			self.ctx.close_sheet();
+		} else {
+			self.ctx.navigation.replace(Accounts {
+				txn: None,
+				..self.ctx.route.clone()
+			});
+		}
+	}
+
+	pub(super) fn row_pressed(&self, id: &str) {
+		let (extend, toggle, repeated) = click_modifiers();
+		if self.wide && (extend || toggle) {
+			self.check(id, extend);
+		} else if self.wide && repeated {
+			let row = self
+				.rows()
+				.into_iter()
+				.find(|row| row.transaction.id.as_deref() == Some(id));
+			if let Some(row) = row {
+				self.begin_edit(&row);
+			}
+		} else {
+			self.select(id);
+		}
+	}
+
+	pub(super) fn is_checked(&self, id: &str) -> bool {
+		self.selected.with(|selected| selected.checked.contains(id))
+	}
+
+	pub(super) fn any_checked(&self) -> bool {
+		self.selected.with(|selected| !selected.checked.is_empty())
+	}
+
+	pub(super) fn check(&self, id: &str, extend: bool) {
+		let rows = self.row_ids();
+		self.selected.update(|selected| {
+			if extend
+				&& let Some(anchor) = selected
+					.anchor
+					.as_ref()
+					.and_then(|id| rows.iter().position(|row| row == id))
+				&& let Some(index) = rows.iter().position(|row| row == id)
+			{
+				selected
+					.checked
+					.extend(rows[anchor.min(index)..=anchor.max(index)].iter().cloned());
+			} else {
+				if !selected.checked.remove(id) {
+					selected.checked.insert(id.to_owned());
+				}
+				selected.anchor = Some(id.to_owned());
+			}
+		});
+	}
+
+	pub(super) fn bulk_bar(&self) -> Option<Element> {
+		let checked = self.selected.with(|selected| selected.checked.clone());
+		if checked.is_empty() {
+			return None;
+		}
+		let rows: Vec<_> = self
+			.rows()
+			.into_iter()
+			.filter(|row| {
+				row.transaction
+					.id
+					.as_ref()
+					.is_some_and(|id| checked.contains(id))
+			})
+			.collect();
+		let clear = self.clone();
+		let unclear = self.clone();
+		let cleared = rows.clone();
+		let done = self.selected;
+		Some(
+			View()
+				.test_id("register-bulk")
+				.class("hidden min-[900px]:flex flex-row flex-wrap items-center gap-x-4 px-4")
+				.class(tone_class("bg", SELECT))
+				.child(Text(format!("{} selected", checked.len())).class("text-sm font-bold"))
+				.child(
+					calm::action("Clear")
+						.enabled(!self.busy())
+						.on_press(move || clear.clear_rows(&cleared, ClearanceStatus::Cleared)),
+				)
+				.child(
+					calm::action("Unclear")
+						.enabled(!self.busy())
+						.on_press(move || unclear.clear_rows(&rows, ClearanceStatus::Uncleared)),
+				)
+				.child(calm::action("Done").on_press(move || done.set(Selected::default()))),
+		)
+	}
+
+	pub(super) fn clear_rows(&self, rows: &[TransactionView], status: ClearanceStatus) {
+		let next = status_value(status);
+		let changes: Vec<_> = rows
+			.iter()
+			.filter_map(|row| {
+				let previous = row
+					.transaction
+					.status
+					.unwrap_or(TransactionStatus::Uncleared);
+				if previous == TransactionStatus::Reconciled || previous == next {
+					return None;
+				}
+				Some(row.transaction.id.clone()?)
+			})
+			.collect();
+		if changes.is_empty() {
+			return;
+		}
+		let previous = match status {
+			ClearanceStatus::Cleared => ClearanceStatus::Uncleared,
+			ClearanceStatus::Uncleared => ClearanceStatus::Cleared,
+		};
+		let verb = if status == ClearanceStatus::Cleared {
+			"Cleared"
+		} else {
+			"Marked uncleared"
+		};
+		let mut preview = (changes.len() == 1)
+			.then(|| {
+				rows.iter()
+					.find(|row| row.transaction.id.as_ref() == changes.first())
+					.cloned()
+			})
+			.flatten();
+		if let Some(row) = &mut preview {
+			row.transaction.status = Some(next);
+		}
+		self.commit(Change {
+			message: format!(
+				"{verb} {} {}.",
+				changes.len(),
+				if changes.len() == 1 {
+					"transaction"
+				} else {
+					"transactions"
+				}
+			),
+			mutation: Mutation::Status {
+				ids: changes.clone(),
+				status,
+			},
+			inverse: Some(Mutation::Status {
+				ids: changes,
+				status: previous,
+			}),
+			preview,
+			submitted: None,
+		});
+	}
+
+	pub(super) fn toggle_clear(&self, row: &TransactionView) {
+		let status = match row.transaction.status {
+			Some(TransactionStatus::Reconciled) => return,
+			Some(TransactionStatus::Cleared) => ClearanceStatus::Uncleared,
+			_ => ClearanceStatus::Cleared,
+		};
+		self.clear_rows(std::slice::from_ref(row), status);
+	}
+
+	pub(super) fn remove(&self, row: &TransactionView) {
+		let Some(id) = row.transaction.id.clone() else {
+			return;
+		};
+		if locked(row) || !self.writable() {
+			return;
+		}
+		let Some(inverse) = restore(row) else { return };
+		self.commit(Change {
+			mutation: Mutation::Delete(id),
+			inverse: Some(inverse),
+			preview: Some(row.clone()),
+			message: format!("Deleted {}.", table::title(row)),
+			submitted: None,
+		});
+		self.clear_selection();
+	}
+
+	pub(super) fn begin_edit(&self, row: &TransactionView) {
+		if locked(row) || !self.writable() {
+			return;
+		}
+		let mut route = self.ctx.route.clone();
+		route.txn = row.transaction.id.clone();
+		route.initial_account_id.clone_from(&self.account.id);
+		route.sheet = Some(
+			if row.transfer_peer.is_some() {
+				"transfer"
+			} else {
+				"edit"
+			}
+			.into(),
+		);
+		if self.ctx.route.sheet.is_some() {
+			self.ctx.navigation.replace(route);
+		} else {
+			self.ctx.navigation.navigate(route);
+		}
+	}
+
+	pub(super) fn writable(&self) -> bool {
+		register::is_writable(&self.account, &self.ctx.route.entity_id)
+	}
+
+	pub(super) fn keyboard(&self, key: &KeyPress) -> EventOutcome {
+		if self.ctx.route.sheet.is_some() || key.alt {
+			return EventOutcome::Unhandled;
+		}
+		let modified = key.meta || key.ctrl;
+		if key.key == "/" || (modified && key.key.eq_ignore_ascii_case("f")) {
+			if !text_focused() {
+				focus_search();
+				return EventOutcome::Handled;
+			}
+		}
+		if text_focused() {
+			return EventOutcome::Unhandled;
+		}
+		if modified && key.key.eq_ignore_ascii_case("z") && !key.shift {
+			self.undo();
+			return EventOutcome::Handled;
+		}
+		if !modified && key.key.eq_ignore_ascii_case("n") && self.writable() {
+			self.ctx
+				.navigation
+				.navigate(self.ctx.route.clone().with_sheet("add"));
+			return EventOutcome::Handled;
+		}
+		let rows = self.rows();
+		let position = self.ctx.route.txn.as_ref().and_then(|id| {
+			rows.iter()
+				.position(|row| row.transaction.id.as_ref() == Some(id))
+		});
+		let row = position.and_then(|index| rows.get(index));
+		match key.key.as_str() {
+			"Escape" if position.is_some() => self.clear_selection(),
+			"a" | "A" if modified && self.wide => {
+				self.selected
+					.update(|selected| selected.checked.extend(self.row_ids()))
+			}
+			"ArrowUp" | "ArrowDown" | "Home" | "End" if !rows.is_empty() => {
+				let index = match key.key.as_str() {
+					"Home" => 0,
+					"End" => rows.len() - 1,
+					"ArrowUp" => position.map_or(0, |index| index.saturating_sub(1)),
+					_ => position.map_or(0, |index| (index + 1).min(rows.len() - 1)),
+				};
+				if let Some(id) = rows[index].transaction.id.as_deref() {
+					if key.shift && self.wide {
+						self.selected.update(|selected| {
+							if selected.anchor.is_none() {
+								selected.anchor = row.and_then(|row| row.transaction.id.clone());
+							}
+						});
+						self.check(id, true);
+					}
+					self.focus.request();
+					self.select(id);
+				}
+			}
+			"Enter" if row.is_some() => self.begin_edit(row.expect("selected row")),
+			"c" | "C" if row.is_some() && !modified => {
+				self.toggle_clear(row.expect("selected row"))
+			}
+			"Delete" | "Backspace" if row.is_some() && !modified => {
+				self.remove(row.expect("selected row"))
+			}
+			" " | "x" | "X" if self.wide && !modified => {
+				if let Some(id) = row.and_then(|row| row.transaction.id.as_deref()) {
+					self.check(id, key.shift);
+				}
+			}
+			_ => return EventOutcome::Unhandled,
+		}
+		EventOutcome::Handled
+	}
+
+	pub(super) fn selected_row(&self) -> Option<TransactionView> {
+		let id = self.ctx.route.txn.as_ref()?;
+		if let Some(found) = self
+			.rows()
+			.into_iter()
+			.find(|row| row.transaction.id.as_ref() == Some(id))
+		{
+			return Some(found);
+		}
+		let key = (self.ctx.session.generation(), id);
+		let row = remember_keyed(&key, || None::<TransactionView>);
+		remember_keyed(&key, || {
+			let session = self.ctx.session.clone();
+			let id = id.to_owned();
+			let account_id = self.account.id.clone();
+			tasks::spawn(async move {
+				let result = session
+					.request(move |client, token| {
+						let id = id.clone();
+						async move { client.get_transaction(&token, &id).await }
+					})
+					.await;
+				if let Ok(found) = result
+					&& Some(&found.transaction.account_id) == account_id.as_ref()
+					&& row.try_get_untracked().is_some()
+				{
+					row.set(Some(found));
+				}
+			});
+			true
+		});
+		row.get()
+	}
+
+	pub(super) fn details(&self, row: &TransactionView) -> Element {
+		let name = table::title(row);
+		let transaction = &row.transaction;
+		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
+		let category = self.category_label(row);
+		let close = self.clone();
+		let edit = self.clone();
+		let edit_row = row.clone();
+		let clear = self.clone();
+		let clear_row = row.clone();
+		let delete = self.clone();
+		let delete_row = row.clone();
+		let mut detail = View()
+			.class("gap-3")
+			.child(
+				View()
+					.class("flex-row items-center justify-between gap-2")
+					.child(Heading(2, name).class(DISPLAY).class("min-w-0 text-xl"))
+					.child(
+						ledger_layout::icon_button("Close transaction", Icon::Close)
+							.on_press(move || close.clear_selection()),
+					),
+			)
+			.child(calm::headline(
+				&calm_forms::display_date(&transaction.date),
+				&budget_amount(transaction.amount_minor, &row.account_currency_code),
+			))
+			.children((!category.is_empty()).then(|| Text(category).class("text-sm font-semibold")))
+			.children(
+				transaction
+					.memo
+					.clone()
+					.map(|memo| Text(memo).class("text-sm")),
+			);
+		if let Some(peer) = &row.transfer_peer {
+			let nav = self.ctx.navigation.clone();
+			let target = Accounts {
+				txn: peer.transaction_id.clone(),
+				..Accounts::for_account(
+					peer.entity_id
+						.as_deref()
+						.unwrap_or(&self.ctx.route.entity_id),
+					peer.account_id.clone(),
+				)
+			};
+			detail = detail.child(
+				calm::action(format!("Open transfer in {}", peer.account_name))
+					.on_press(move || nav.navigate(target.clone())),
+			);
+		}
+		if locked(row) {
+			return detail.child(Text("This is reconciled and locked.").class("text-sm"));
+		}
+		if !self.writable() {
+			return detail;
+		}
+		detail.child(
+			View()
+				.class("flex-row flex-wrap gap-3")
+				.child(calm::action("Edit").on_press(move || edit.begin_edit(&edit_row)))
+				.child(
+					calm::action(if status == TransactionStatus::Cleared {
+						"Mark uncleared"
+					} else {
+						"Mark cleared"
+					})
+					.enabled(!self.busy())
+					.on_press(move || clear.toggle_clear(&clear_row)),
+				)
+				.child(
+					calm::action("Delete")
+						.class(tone_class("text", OVERSPENT_PEN))
+						.enabled(!self.busy() && restore(row).is_some())
+						.on_press(move || delete.remove(&delete_row)),
+				),
+		)
+	}
+}
+
+fn restore(row: &TransactionView) -> Option<Mutation> {
+	if row.transfer_peer.is_some() {
+		return None;
+	}
+	Some(Mutation::Create(original_input(row)))
+}
+
+pub(super) fn status_value(status: ClearanceStatus) -> TransactionStatus {
+	match status {
+		ClearanceStatus::Cleared => TransactionStatus::Cleared,
+		ClearanceStatus::Uncleared => TransactionStatus::Uncleared,
+	}
+}
+
+pub(super) fn locked(row: &TransactionView) -> bool {
+	row.transaction.status == Some(TransactionStatus::Reconciled)
+}
+
+fn original_input(row: &TransactionView) -> TransactionInput {
+	let txn = &row.transaction;
+	let lines = row
+		.lines
+		.iter()
+		.filter_map(|line| {
+			let mut input = TransactionLineInput::new(line.amount_minor?, line.envelope_id.clone());
+			input.memo.clone_from(&line.memo);
+			input.ledger_account_id.clone_from(&line.ledger_account_id);
+			input.tax_category_code.clone_from(&line.tax_category_code);
+			input.business_use_percent = line.business_use_percent;
+			input.sales_tax_minor = line.sales_tax_minor;
+			Some(input)
+		})
+		.collect();
+	let mut input = TransactionInput::new(
+		txn.account_id.clone(),
+		txn.date.clone(),
+		txn.amount_minor,
+		txn.description.clone().unwrap_or_default(),
+		lines,
+	)
+	.with_status(txn.status.unwrap_or(TransactionStatus::Uncleared));
+	input.payee_id.clone_from(&txn.payee_id);
+	input.memo.clone_from(&txn.memo);
+	input.fx_rate.clone_from(&txn.fx_rate);
+	input.flag = txn.flag;
+	input
+}
+
+#[derive(Clone)]
+struct Edit {
+	payee: String,
+	memo: String,
+	outflow: String,
+	inflow: String,
+	category: Option<String>,
+}
+
+pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> Element {
+	let row = row.clone();
+	let txn = &row.transaction;
+	let currency = &row.account_currency_code;
+	let decimals = openbudget_money::currency_decimals_for_code(currency);
+	let key = (ledger.ctx.session.generation(), txn.id.as_deref());
+	let draft = remember_keyed(&key, || {
+		Edit {
+			payee: row
+				.payee_name
+				.clone()
+				.or_else(|| txn.description.clone())
+				.unwrap_or_default(),
+			memo: txn.memo.clone().unwrap_or_default(),
+			outflow: if txn.amount_minor < 0 {
+				openbudget_money::format_minor_units(txn.amount_minor.saturating_abs(), decimals)
+			} else {
+				String::new()
+			},
+			inflow: if txn.amount_minor >= 0 {
+				openbudget_money::format_minor_units(txn.amount_minor, decimals)
+			} else {
+				String::new()
+			},
+			category: row.lines.first().and_then(|line| line.envelope_id.clone()),
+		}
+	});
+	let choosing = remember_keyed(&key, || false);
+	let current = draft.get();
+	let minor = if current.inflow.is_empty() {
+		amount(&current.outflow, currency).and_then(i64::checked_neg)
+	} else {
+		amount(&current.inflow, currency)
+	};
+	let valid = minor.is_some_and(|minor| minor != 0)
+		&& !current.payee.trim().is_empty()
+		&& (row.lines.len() <= 1 || minor == Some(txn.amount_minor));
+	let edit = ledger.clone();
+	let edited = row.clone();
+	let save = std::sync::Arc::new(move || {
+		let (Some(id), Some(minor)) = (edited.transaction.id.clone(), minor.filter(|_| valid))
+		else {
+			return;
+		};
+		if edit.busy() {
+			return;
+		}
+		let current = draft.get_untracked();
+		let original = original_input(&edited);
+		let mut input = original.clone();
+		input.amount_minor = minor;
+		input.description = current.payee.trim().to_owned();
+		input.memo = Some(current.memo.trim().to_owned());
+		if Some(&current.payee) != edited.payee_name.as_ref() {
+			input.payee_id = None;
+			input.payee_name = Some(current.payee.clone());
+		}
+		if edited.lines.len() <= 1 {
+			if let Some(line) = input.lines.first_mut() {
+				line.amount_minor = minor;
+				line.envelope_id.clone_from(&current.category);
+			} else if minor < 0 {
+				input
+					.lines
+					.push(TransactionLineInput::new(minor, current.category.clone()));
+			}
+			if minor > 0
+				&& input
+					.lines
+					.iter()
+					.all(|line| line.ledger_account_id.is_none())
+			{
+				input.lines.clear();
+			}
+		}
+		let mut preview = edited.clone();
+		preview.transaction.amount_minor = minor;
+		preview.transaction.description = Some(input.description.clone());
+		preview.transaction.memo.clone_from(&input.memo);
+		if let Some(line) = preview.lines.first_mut()
+			&& edited.lines.len() == 1
+		{
+			line.amount_minor = Some(minor);
+			line.envelope_id.clone_from(&current.category);
+		}
+		edit.commit(Change {
+			mutation: Mutation::Update {
+				id: id.clone(),
+				input,
+			},
+			inverse: Some(Mutation::Update {
+				id,
+				input: original,
+			}),
+			message: format!(
+				"Saved {} at {}.",
+				budget_amount(minor.saturating_abs(), &edited.account_currency_code),
+				current.payee
+			),
+			preview: Some(preview),
+			submitted: None,
+		});
+		edit.ctx.close_sheet();
+	});
+	let name = current
+		.category
+		.as_deref()
+		.and_then(|id| ledger.category(id))
+		.unwrap_or_else(|| "Uncategorised".into());
+	let payee = field("Payee", &current.payee)
+		.on_change(move |text| draft.update(|draft| draft.payee = text.to_owned()));
+	let category = calm::action(if row.lines.len() > 1 {
+		ledger.category_label(&row)
+	} else {
+		name
+	})
+	.enabled(row.lines.len() <= 1)
+	.on_press(move || choosing.set(!choosing.get()));
+	let memo = field("Memo", &current.memo)
+		.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned()));
+	let outflow = field("Outflow", &current.outflow)
+		.keyboard(calm_forms::amount_keyboard(currency))
+		.enabled(row.lines.len() <= 1)
+		.on_change(move |text| {
+			draft.update(|draft| {
+				draft.outflow = text.to_owned();
+				draft.inflow.clear();
+			})
+		});
+	let inflow = field("Inflow", &current.inflow)
+		.keyboard(calm_forms::amount_keyboard(currency))
+		.enabled(row.lines.len() <= 1)
+		.on_change(move |text| {
+			draft.update(|draft| {
+				draft.inflow = text.to_owned();
+				draft.outflow.clear();
+			})
+		});
+	let close = ledger.ctx.clone();
+	let buttons = View()
+		.class("flex-row flex-wrap items-center gap-x-3")
+		.child(
+			SketchPrimary("Save changes")
+				.enabled(valid && !ledger.busy())
+				.on_press({
+					let save = save.clone();
+					move || save()
+				}),
+		)
+		.child(calm::action("Cancel").on_press(move || close.close_sheet()));
+	let content = if inline {
+		View()
+			.test_id("register-edit-row")
+			.class(tone_class("bg", SELECT))
+			.child(
+				View()
+					.role(Role::Row)
+					.class(table::ROW)
+					.class("min-h-11")
+					.child(
+						Text(calm_forms::display_date(&txn.date))
+							.class(table::DATE)
+							.class("text-xs"),
+					)
+					.child(payee.class(table::PAYEE))
+					.child(category.class(table::CATEGORY))
+					.child(memo.class(table::MEMO))
+					.child(outflow.class(table::MONEY))
+					.child(inflow.class(table::MONEY))
+					.child(View().class(table::CLEARED)),
+			)
+			.child(buttons.class("px-4"))
+	} else {
+		View()
+			.class("gap-2")
+			.child(calm::title("Edit transaction"))
+			.child(labeled("Payee", payee))
+			.child(category)
+			.child(labeled("Memo", memo))
+			.child(labeled("Outflow", outflow))
+			.child(labeled("Inflow", inflow))
+			.child(buttons)
+	};
+	let content =
+		content.children(choosing.get().then(|| {
+			View()
+				.class("max-h-48")
+				.child(ScrollView().child(View().class("gap-1 px-4").children(
+					ledger.categories.with(|rows| {
+						rows.iter()
+							.map(|category| {
+								let id = category.id.clone();
+								calm::action(category.name.clone()).on_press(move || {
+									draft.update(|draft| draft.category.clone_from(&id));
+									choosing.set(false);
+								})
+							})
+							.collect::<Vec<_>>()
+					}),
+				)))
+		}));
+	let content = content.on_key(move |key| {
+		if key.key == "Enter" && (inline || key.ctrl || key.meta) {
+			save();
+			EventOutcome::Handled
+		} else {
+			EventOutcome::Unhandled
+		}
+	});
+	if inline {
+		content
+	} else {
+		let close = ledger.ctx.clone();
+		ledger_layout::sheet(
+			"Edit transaction",
+			"register-edit-sheet",
+			super::DETAIL_PANEL,
+			ledger_layout::pane(content),
+			move || close.close_sheet(),
+		)
+	}
+}
+
+pub(super) fn click_modifiers() -> (bool, bool, bool) {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	if let Some(event) =
+		web_sys::window().and_then(|window| js_sys::Reflect::get(&window, &"event".into()).ok())
+	{
+		let get = |name: &str| js_sys::Reflect::get(&event, &name.into()).ok();
+		let flag = |name: &str| {
+			get(name)
+				.and_then(|value| value.as_bool())
+				.unwrap_or_default()
+		};
+		return (
+			flag("shiftKey"),
+			flag("metaKey") || flag("ctrlKey"),
+			get("detail")
+				.and_then(|value| value.as_f64())
+				.is_some_and(|count| count >= 2.0),
+		);
+	}
+	(false, false, false)
+}
+
+fn text_focused() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	if let Some(field) = web_sys::window()
+		.and_then(|window| window.document())
+		.and_then(|doc| doc.active_element())
+	{
+		return matches!(field.tag_name().as_str(), "INPUT" | "TEXTAREA");
+	}
+	false
+}
+
+fn focus_search() {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		use wasm_bindgen::JsCast;
+		if let Some(field) = web_sys::window()
+			.and_then(|window| window.document())
+			.and_then(|doc| {
+				doc.query_selector("#register-search input, input#register-search")
+					.ok()
+					.flatten()
+			})
+			.and_then(|field| field.dyn_into::<web_sys::HtmlElement>().ok())
+		{
+			let _ = field.focus();
+		}
+	}
+}

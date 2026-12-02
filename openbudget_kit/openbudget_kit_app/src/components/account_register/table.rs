@@ -3,6 +3,7 @@
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::NativeEvent;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
@@ -19,6 +20,8 @@ use super::Context;
 use super::changes::Mutation;
 use super::load_balances;
 use super::pencil;
+use super::selection::Selected;
+use super::selection::{self};
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
@@ -33,6 +36,7 @@ pub(super) const PAYEE: &str = "min-w-0 flex-[3]";
 pub(super) const CATEGORY: &str = "min-w-0 flex-[2]";
 pub(super) const MEMO: &str = "min-w-0 flex-[2]";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
+pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -151,6 +155,10 @@ struct Page {
 pub(super) struct Ledger {
 	pub(super) ctx: Context,
 	pub(super) account: Account,
+	pub(super) wide: bool,
+	pub(super) docked: bool,
+	pub(super) selected: RwSignal<Selected>,
+	pub(super) focus: FocusRequest,
 	pub(super) categories: RwSignal<Vec<RecurringReference>>,
 	page: RwSignal<Page>,
 	balances: RwSignal<Balances>,
@@ -166,6 +174,7 @@ impl Ledger {
 		account: &Account,
 		id: &str,
 		balances: RwSignal<Balances>,
+		wide: bool,
 	) -> Self {
 		let scope = (ctx.session.generation(), &ctx.route.entity_id);
 		let search = ctx.route.q.as_deref().unwrap_or_default().trim().to_owned();
@@ -174,6 +183,10 @@ impl Ledger {
 		let ledger = Self {
 			ctx: ctx.clone(),
 			account: account.clone(),
+			wide,
+			docked: crate::navigation::full_sidebar_width(),
+			selected: remember_keyed(&key, Selected::default),
+			focus: FocusRequest::new(),
 			search: search.clone(),
 			filter,
 			page: remember_keyed(&key, Page::default),
@@ -334,7 +347,7 @@ impl Ledger {
 		}
 		self.page.update(|page| {
 			match mutation {
-				Mutation::Create(_) => {
+				Mutation::Create(_) | Mutation::Update { .. } => {
 					if let Some(row) = result.filter(|row| {
 						Some(&row.transaction.account_id) == self.account.id.as_ref()
 							&& self.filter == Filter::All
@@ -347,6 +360,23 @@ impl Ledger {
 								> (&row.transaction.date, &row.transaction.id)
 						});
 						page.rows.insert(position, row);
+					}
+				}
+				Mutation::Status { ids, status } => {
+					for row in &mut page.rows {
+						if row
+							.transaction
+							.id
+							.as_ref()
+							.is_some_and(|id| ids.contains(id))
+						{
+							row.transaction.status = Some(selection::status_value(*status));
+						}
+					}
+					if self.filter == Filter::Uncleared {
+						page.rows.retain(|row| {
+							row.transaction.status != Some(TransactionStatus::Cleared)
+						});
 					}
 				}
 				Mutation::Delete(id) => {
@@ -363,6 +393,19 @@ impl Ledger {
 		{
 			load_balances(&self.ctx, id, self.balances);
 		}
+	}
+
+	pub(super) fn rows(&self) -> Vec<TransactionView> {
+		self.page.with(|page| page.rows.clone())
+	}
+
+	pub(super) fn row_ids(&self) -> Vec<String> {
+		self.page.with(|page| {
+			page.rows
+				.iter()
+				.filter_map(|row| row.transaction.id.clone())
+				.collect()
+		})
 	}
 
 	fn toggle_split(&self, id: &str) {
@@ -421,10 +464,8 @@ impl Ledger {
 		let page = self.page.get();
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
-		let optimistic = self
-			.optimistic()
-			.filter(|row| Some(&row.transaction.account_id) == self.account.id.as_ref());
-		for row in optimistic.iter().chain(page.rows.iter()) {
+		let display = self.optimistic(page.rows.clone());
+		for row in &display {
 			let day = date(&row.transaction.date);
 			if day != last_date {
 				last_date = day;
@@ -434,12 +475,23 @@ impl Ledger {
 						.class(tone_class("bg", MIST))
 				}));
 			}
-			list = list.child(self.row(row)).children(
-				row.transaction
-					.id
-					.as_deref()
-					.and_then(|id| self.pending_feedback(id)),
-			);
+			list = list
+				.child(
+					if self.wide
+						&& self.ctx.route.sheet.as_deref() == Some("edit")
+						&& self.ctx.route.txn == row.transaction.id
+					{
+						selection::editor(self, row, true)
+					} else {
+						self.row(row)
+					},
+				)
+				.children(
+					row.transaction
+						.id
+						.as_deref()
+						.and_then(|id| self.pending_feedback(id)),
+				);
 		}
 		if page.failed {
 			let ledger = self.clone();
@@ -586,15 +638,52 @@ impl Ledger {
 		};
 		let outflow = figure(&amount, txn.amount_minor < 0);
 		let inflow = figure(&amount, txn.amount_minor >= 0);
-		let destination = Accounts {
-			txn: txn.id.clone(),
-			..self.ctx.route.clone()
-		};
-		let navigation = self.ctx.navigation.clone();
-		let content = Pressable(phrase)
+		let ledger = self.clone();
+		let row_id = id.to_owned();
+		let clear = self.clone();
+		let transaction = row.clone();
+		let action = Pressable(match status {
+			TransactionStatus::Uncleared => "Mark cleared",
+			TransactionStatus::Cleared => "Mark uncleared",
+			TransactionStatus::Reconciled => "Reconciled",
+		})
+		.class("min-h-11 min-w-11 min-[900px]:min-h-[38px] items-center justify-center")
+		.enabled(
+			status != TransactionStatus::Reconciled
+				&& !self.busy()
+				&& self.writable()
+				&& id != "new-entry",
+		)
+		.child(clearance_mark(status))
+		.on_press(move || clear.toggle_clear(&transaction));
+		let toggle = self.clone();
+		let checkbox_id = id.to_owned();
+		let checked = self.is_checked(id);
+		let content = View()
+			.aria_label(phrase)
 			.role(Role::Row)
 			.aria_selected(selected)
 			.test_id(format!("register-row-{id}"))
+			.id(format!("register-row-{id}"))
+			.tab_index(
+				if selected
+					|| self.ctx.route.txn.is_none()
+						&& self.page.with(|page| {
+							page.rows
+								.first()
+								.and_then(|row| row.transaction.id.as_deref())
+								== Some(id)
+						}) {
+					0
+				} else {
+					-1
+				},
+			)
+			.focus_on(if selected {
+				self.focus
+			} else {
+				FocusRequest::new()
+			})
 			.class(ROW)
 			.class("relative min-h-[60px] min-[900px]:min-h-[38px]")
 			.class(tone_class("hover:bg", MIST))
@@ -604,6 +693,20 @@ impl Ledger {
 				String::new()
 			})
 			.child(calm::row_rule(calm::Rule::Light))
+			.child(
+				View().class(CHECK).child(
+					Checkbox(checked)
+						.aria_label("Select transaction")
+						.class(if self.any_checked() {
+							""
+						} else {
+							"register-check"
+						})
+						.on_toggle(move |_| {
+							toggle.check(&checkbox_id, selection::click_modifiers().0)
+						}),
+				),
+			)
 			.child(text_cell(&date, DATE).class("hidden min-[900px]:flex"))
 			.child(payee)
 			.child(
@@ -624,13 +727,12 @@ impl Ledger {
 			} else {
 				"hidden min-[900px]:flex"
 			}))
-			.child(
-				View()
-					.role(Role::Cell)
-					.class(CLEARED)
-					.child(clearance_mark(status)),
-			)
-			.on_press(move || navigation.replace(destination.clone()));
+			.child(View().role(Role::Cell).class(CLEARED).child(action))
+			.on_press(move || {
+				if !row_id.is_empty() && row_id != "new-entry" {
+					ledger.row_pressed(&row_id);
+				}
+			});
 		View()
 			.child(content)
 			.children((row.lines.len() > 1).then(|| {
@@ -680,6 +782,7 @@ fn header() -> Element {
 				.test_id("register-columns")
 				.class(ROW)
 				.class("min-h-[38px]")
+				.child(View().class(CHECK))
 				.child(ledger_layout::column("Date", DATE, false))
 				.child(ledger_layout::column("Payee", PAYEE, false))
 				.child(ledger_layout::column("Category", CATEGORY, false))
