@@ -400,15 +400,42 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		}
 		Balances::Failed => (Some(account.balance_minor), None, None),
 	};
+	let working_balance = View()
+		.class("min-w-0 gap-1")
+		.child(Text("Working").class(DISPLAY).class("text-base"))
+		.children(working.map(|minor| {
+			let formatted = budget_amount(minor, currency);
+			View()
+				.class("min-w-0 gap-1")
+				.child(calm::money_marker(
+					MoneyState::of(minor),
+					&formatted,
+					"text-2xl",
+					"size-5",
+					75,
+				))
+				.children(calm::overdrawn(minor, currency).map(|meaning| {
+					Text(meaning)
+						.class("text-xs")
+						.class(tone_class("text", OVERSPENT_PEN))
+				}))
+		}))
+		.children(
+			working
+				.is_none()
+				.then(|| ledger_layout::pencil_mark("M1 12 Q44 10 99 12", "h-5 w-20")),
+		);
 	let mut strip = View()
 		.test_id("register-balances")
-		.class("flex-row flex-wrap gap-x-6 gap-y-2 rounded-lg px-3 py-2")
-		.class(tone_class("bg", MIST))
-		.child(figure("Working", working));
+		.class("flex-row flex-wrap items-end gap-x-3 gap-y-2")
+		.child(working_balance);
 	if !matches!(state, Balances::Failed) {
-		return strip
-			.child(figure("Cleared", cleared))
-			.child(figure("Uncleared", uncleared));
+		return strip.child(
+			View()
+				.class("flex-row flex-wrap items-end gap-x-3 gap-y-1")
+				.child(figure("Cleared", cleared))
+				.child(figure("Uncleared", uncleared)),
+		);
 	}
 	if let Some(id) = account.id.clone() {
 		let ctx = ctx.clone();
@@ -501,17 +528,17 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				.child(balance_strip(ctx, account, balances))
 				.children(writable.then(|| {
 					View()
-						.class("flex-row flex-wrap gap-x-4")
+						.class("flex-row flex-wrap gap-x-2")
 						.child(
-							calm::action("Reconcile")
+							ledger_layout::quiet_action("Reconcile", Icon::Check)
 								.on_press(move || reconcile.navigate(reconcile_route.clone())),
 						)
 						.child(
-							calm::action("Transfer")
+							ledger_layout::quiet_action("Transfer", Icon::Transfer)
 								.on_press(move || transfer.navigate(transfer_route.clone())),
 						)
 						.child(
-							calm::action("Import")
+							ledger_layout::quiet_action("Import", Icon::Import)
 								.on_press(move || import.navigate(import_route.clone())),
 						)
 				})),

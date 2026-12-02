@@ -32,6 +32,7 @@ pub(crate) enum Icon {
 	Nudge,
 	Close,
 	Transfer,
+	Import,
 	Circle,
 	Lock,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
@@ -80,6 +81,7 @@ impl Icon {
 			Self::Nudge => "M5 3 Q18 8 10 20 M9.9 15 L10 20 L14.6 18.2",
 			Self::Close => "M6 6 L18 18 M18 6 L6 18",
 			Self::Transfer => "M4 8 L19 8 M15 4 L19 8 L15 12 M20 16 L5 16 M9 12 L5 16 L9 20",
+			Self::Import => "M12 3 L12 14 M8 10 L12 14 L16 10 M4 13 L4 20 Q12 21 20 20 L20 13",
 			Self::Circle => "M18 12 C18 20 6 20 6 12 C6 4 18 4 18 12 Z",
 			Self::Lock => {
 				"M6 11 L18 11 L18 20 L6 20 Z M8 11 L8 7 C8 2 16 2 16 7 L16 11 M12 15 L12 17"

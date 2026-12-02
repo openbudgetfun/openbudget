@@ -160,8 +160,13 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					})
 				}
 				"/account/getBalances" => {
-					json!({"accountId":body["accountId"], "currencyCode":"GBP",
+					if body["accountId"] == json!("usd") {
+						json!({"accountId":"usd","currencyCode":"USD","balanceMinor":-12000,
+							"clearedMinor":-10000,"unclearedMinor":-2000})
+					} else {
+						json!({"accountId":body["accountId"], "currencyCode":"GBP",
 					"balanceMinor":12000,"clearedMinor":10000,"unclearedMinor":2000})
+					}
 				}
 				"/transaction/list" => {
 					let mut long = row(
@@ -386,7 +391,7 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 			for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
 				let (session, _) = fixture(false).await;
 				let (_, mut tester) = mount(path(), session, width, height);
-				appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+				appeared(&mut tester, &button("Add transaction")).await;
 				tap(&mut tester, "Add transaction");
 				let keypad = Finder::test_id("register-keypad");
 				appeared(&mut tester, &keypad).await;
@@ -650,6 +655,24 @@ async fn register_restores_address_and_fits_supported_frame_widths() {
 			}
 		}
 	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn negative_working_balance_names_the_overdraft() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let route = Accounts::for_account("budget", Some("usd".into()));
+			let (_, mut tester) = mount(route, session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::text("overdrawn by $120.00")).await;
+			for figure in ["-$120.00", "-$100.00", "-$20.00"] {
+				assert!(
+					!tester.find_all(&Finder::text(figure)).is_empty(),
+					"{figure}"
+				);
+			}
+		})
+		.await;
 }
 
 #[tokio::test(flavor = "current_thread")]
