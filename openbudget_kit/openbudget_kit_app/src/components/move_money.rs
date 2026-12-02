@@ -16,6 +16,7 @@ use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::calm_forms::amount_keyboard;
 use crate::components::calm_forms::submits;
+use crate::components::ledger_layout;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Change;
 use crate::components::plan_money::Money;
@@ -65,7 +66,7 @@ fn header(title: &str, selection: &Selection) -> Element {
 		.child(
 			Heading(2, title.to_owned())
 				.class(DISPLAY)
-				.class("min-w-0 shrink text-xl"),
+				.class("min-w-0 flex-1 text-xl leading-7"),
 		)
 		.child(
 			plan_inspector::close_button("Close", move || close.close_sheet())
@@ -95,7 +96,7 @@ pub(crate) fn cover(
 	} else {
 		"plan-money-close"
 	};
-	let mut content = View().class("gap-3").child(header(&title, selection));
+	let mut content = View().class("gap-3");
 	if need <= 0 {
 		content = content.child(Text("This category is already covered."));
 	} else if suggestions.is_empty() {
@@ -190,9 +191,11 @@ pub(crate) fn cover(
 		content = content.child(list);
 	}
 	let close = selection.clone();
-	plan_inspector::sheet(&title, plan_inspector::pane(content), move || {
-		close.close_sheet()
-	})
+	plan_inspector::sheet(
+		&title,
+		ledger_layout::Parts::new(plan_inspector::pane(content)).header(header(&title, selection)),
+		move || close.close_sheet(),
+	)
 	.initial_focus(initial_focus)
 }
 
@@ -390,7 +393,6 @@ pub(crate) fn move_sheet(
 	}
 	let content = View()
 		.class("gap-3")
-		.child(header(&title, selection))
 		.child(calm::data_row(
 			"Available",
 			None,
@@ -398,7 +400,10 @@ pub(crate) fn move_sheet(
 		))
 		.child(sketch::labeled_editor("Move amount", amount, 53))
 		.child(search_input)
-		.child(options)
+		.child(options);
+	// The preview and the action stay pinned below the list of destinations.
+	let footer = View()
+		.class("gap-2")
 		.children(preview)
 		.child(calm::primary_with_reason(
 			sketch::SketchPrimary(move_label)
@@ -406,22 +411,30 @@ pub(crate) fn move_sheet(
 				.on_press(action.clone()),
 			reason,
 		))
-		.child(calm::action("Cancel").on_press(move || {
-			drafts.update(|drafts| {
-				drafts.remove(&clear);
-			});
-			cancel.close_sheet();
-		}))
-		.on_key(move |key| {
-			if enabled && key.key == "Enter" && (key.meta || key.ctrl) {
-				action();
-				EventOutcome::Handled
-			} else {
-				EventOutcome::Unhandled
-			}
-		});
-	plan_inspector::sheet(&title, plan_inspector::pane(content), move || {
-		close.close_sheet()
-	})
+		.child(
+			calm::action("Cancel")
+				.class("self-start")
+				.on_press(move || {
+					drafts.update(|drafts| {
+						drafts.remove(&clear);
+					});
+					cancel.close_sheet();
+				}),
+		);
+	plan_inspector::tall_sheet(
+		&title,
+		ledger_layout::Parts::new(plan_inspector::pane(content))
+			.header(header(&title, selection))
+			.footer(footer),
+		move || close.close_sheet(),
+	)
 	.initial_focus("plan-move-amount")
+	.on_key(move |key| {
+		if enabled && key.key == "Enter" && (key.meta || key.ctrl) {
+			action();
+			EventOutcome::Handled
+		} else {
+			EventOutcome::Unhandled
+		}
+	})
 }

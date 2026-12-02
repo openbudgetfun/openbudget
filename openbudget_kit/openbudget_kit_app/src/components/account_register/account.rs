@@ -428,8 +428,8 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	ledger_layout::sheet(
 		heading,
 		"register-account-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(form),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(form),
 		move || {
 			if !busy.get_untracked() {
 				close.close_sheet();

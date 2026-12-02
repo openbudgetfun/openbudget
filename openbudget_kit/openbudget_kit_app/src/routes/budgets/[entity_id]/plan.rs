@@ -19,6 +19,7 @@ use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::move_money;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Money;
@@ -863,26 +864,26 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let mut docked = None;
 	let mut sheet = None;
-	if let Some(detail) = detail {
-		let pane = plan_inspector::pane(detail.clone());
+	if let Some((header, detail)) = detail {
 		docked = Some(
 			View()
 				.role(Role::Complementary)
 				.test_id("plan-inspector")
 				.class(crate::components::widths::DOCKED)
-				.class("flex-row w-[360px] shrink-0 min-[1600px]:w-[400px]")
+				.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
 				.child(calm::column_rule(calm::Rule::Light))
-				.child(pane),
+				.children(header.clone().map(ledger_layout::docked_header))
+				.child(plan_inspector::pane(detail.clone()).class("grow")),
 		);
 		if route.cat.is_some() && action_sheet.is_none() && !selection.docked {
 			let select = selection.clone();
+			let mut parts = ledger_layout::Parts::new(plan_inspector::pane(detail));
+			if let Some(header) = header {
+				parts = parts.header(header);
+			}
 			sheet = Some(
-				plan_inspector::sheet(
-					"Category details",
-					plan_inspector::pane(detail),
-					move || select.close(),
-				)
-				.class(crate::components::widths::UNDOCKED),
+				plan_inspector::sheet("Category details", parts, move || select.close())
+					.class(crate::components::widths::UNDOCKED),
 			);
 		}
 	}
@@ -933,9 +934,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				if !editing.get_untracked() && keyboard_selection.route.sheet.is_none() {
 					match key.key.as_str() {
 						"f" if *can_fill
-							&& !money.blocked() && !(key.ctrl
-							|| key.meta || key.alt
-							|| key.shift) =>
+							&& !money.blocked()
+							&& !(key.ctrl || key.meta || key.alt || key.shift) =>
 						{
 							keyboard_selection.open_sheet("fill", None);
 							return EventOutcome::Handled;
@@ -958,8 +958,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			}
 			if keyboard_selection.route.sheet.is_some()
 				|| editing.get_untracked()
-				|| key.alt || key.ctrl
-				|| key.meta || key.shift
+				|| key.alt
+				|| key.ctrl
+				|| key.meta
+				|| key.shift
 			{
 				return EventOutcome::Unhandled;
 			}
@@ -1613,6 +1615,131 @@ mod tests {
 				}
 			})
 			.await;
+	}
+
+	/// Every Plan sheet takes the form the width gives it, drawn by the
+	/// browser or in the app: below 900 points a bottom sheet, centred and no
+	/// wider than 35rem, as tall as its content up to the screen less a strip
+	/// at the top; from 900 a full-height right sheet. Its header stays at
+	/// the top, its body scrolls, and its primary action is pinned to its
+	/// bottom edge. Back closes it first.
+	#[tokio::test(flavor = "current_thread")]
+	async fn plan_sheets_take_their_form_and_pin_their_action_at_every_width() {
+		use crate::components::ledger_layout::IN_APP_SHEETS;
+		use crate::components::widths::testing::Placed;
+		use crate::components::widths::testing::nodes;
+
+		for in_app in [false, true] {
+			IN_APP_SHEETS.set(in_app);
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}/", listener.local_addr().unwrap());
+			serve_json(
+				listener,
+				vec![
+					serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
+					household_month(),
+				],
+			);
+			tokio::task::LocalSet::new()
+				.run_until(async move {
+					let session =
+						session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session.sign_in(
+						serde_json::from_value(
+							serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+						)
+						.unwrap(),
+					);
+					let owner = Owner::new();
+					let state = owner.with(ScreenState::new);
+					let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+					let render = navigation.clone();
+					crate::navigation::TEST_WIDTH.set(390.0);
+					let mut tester = WidgetTester::new(
+						move || {
+							owner.with(|| {
+								state.provide();
+								session::install(Ok(session.clone()));
+								state.build(|| crate::navigation::render(&render))
+							})
+						},
+						390.0,
+						844.0,
+					)
+					.unwrap();
+					wait_for(&mut tester, "Annual insurance").await;
+					let find = |tester: &WidgetTester, id: &str| -> Option<Placed> {
+						nodes(tester, id)
+							.into_iter()
+							.find(|(found, ..)| found == id)
+							.map(|(_, placed, _)| placed)
+					};
+					for (width, height) in [
+						(390.0_f32, 844.0_f32),
+						(390.0, 420.0),
+						(834.0, 1194.0),
+						(1210.0, 834.0),
+					] {
+						crate::navigation::TEST_WIDTH.set(width);
+						tester.resize(width, height).unwrap();
+						for (sheet, cat) in [(Some("fill"), None), (None, Some("power"))] {
+							navigation.replace(Plan {
+								sheet: sheet.map(str::to_owned),
+								cat: cat.map(str::to_owned),
+								..Plan::new("id")
+							});
+							tester.pump();
+							let case = format!("{in_app} {width}x{height} {sheet:?} {cat:?}");
+							let panel = find(&tester, "plan-sheet-panel")
+								.unwrap_or_else(|| panic!("{case}: no sheet"));
+							let bottom = panel.y + panel.size.height;
+							if width < 900.0 {
+								let expected = width.min(560.0);
+								assert_eq!(panel.size.width, expected, "{case}: {panel:?}");
+								assert!(
+									(panel.x - (width - expected) / 2.0).abs() < 0.5,
+									"{case}: centred {panel:?}"
+								);
+								assert!((bottom - height).abs() < 0.5, "{case}: {panel:?}");
+								assert!(panel.y >= 40.0 - 0.5, "{case}: top strip {panel:?}");
+							} else {
+								assert_eq!(panel.size.width, 420.0, "{case}: {panel:?}");
+								assert!((panel.x + 420.0 - width).abs() < 0.5, "{case}: {panel:?}");
+								assert_eq!((panel.y, panel.size.height), (0.0, height), "{case}");
+							}
+							if sheet == Some("fill") {
+								// The action is pinned to the sheet's bottom edge.
+								let footer = find(&tester, "sheet-footer")
+									.unwrap_or_else(|| panic!("{case}: no footer"));
+								assert!(
+									(footer.y + footer.size.height - bottom).abs() < 0.5,
+									"{case}: {footer:?} {panel:?}"
+								);
+								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 · £1,035.00"))
+									.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+								assert!(action.frame.y + action.frame.height <= height + 0.5, "{case}: Fill off screen");
+								if width < 900.0 && height > 600.0 {
+									// A short preview leaves the page showing above it.
+									assert!(panel.size.height < height / 2.0, "{case}: {panel:?}");
+								}
+							}
+							tester.get(&Finder::aria_role(Role::Button, if sheet.is_some() { "Close Fill" } else { "Close category" }))
+								.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+							if in_app {
+								// The sheet covers the shell's header and tab bar.
+								let dialog = find(&tester, "plan-sheet").unwrap();
+								assert_eq!((dialog.y, dialog.size.height, dialog.size.width), (0.0, height, width), "{case}");
+							}
+							assert!(crate::navigation::handle_system_back(), "{case}");
+							tester.pump();
+							assert!(find(&tester, "plan-sheet-panel").is_none(), "{case}: still open");
+						}
+					}
+				})
+				.await;
+		}
+		IN_APP_SHEETS.set(false);
+		crate::navigation::TEST_WIDTH.set(390.0);
 	}
 
 	fn month_with_ready(ready: i64) -> BudgetMonth {

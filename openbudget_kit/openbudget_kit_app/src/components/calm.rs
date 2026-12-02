@@ -105,7 +105,7 @@ pub(crate) fn one_line(text: impl Into<String>, size: Line, style: &str) -> Elem
 			Text(text.into())
 				.class("max-w-full shrink-0 truncate")
 				.class(text_classes)
-				.class(style.to_owned()),
+				.class(style),
 		)
 }
 

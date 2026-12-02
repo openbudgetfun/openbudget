@@ -212,20 +212,20 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let close_button = close.clone();
 	let checking = matches!(value, Phase::Checking);
 	let already_done = matches!(value, Phase::Matched(_));
-	let mut body = View().class("gap-3").child(
-		View()
-			.class("flex-row items-center justify-between gap-2")
-			.child(calm::title("Reconcile"))
-			.child(
-				ledger_layout::icon_button("Close reconcile", Icon::Close)
-					.on_press(move || close_button.close_sheet()),
-			),
-	);
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(calm::title("Reconcile"))
+		.child(
+			ledger_layout::icon_button("Close reconcile", Icon::Close)
+				.on_press(move || close_button.close_sheet()),
+		);
+	let mut body = View().class("gap-3");
+	let footer;
+	let mut submit_key = None;
 	if let Phase::Matched(message) = value {
 		let finish = close.clone();
-		body = body
-			.child(Text(message).role(Role::Status))
-			.child(SketchPrimary("Done").on_press(move || finish.close_sheet()));
+		body = body.child(Text(message).role(Role::Status));
+		footer = SketchPrimary("Done").on_press(move || finish.close_sheet());
 	} else {
 		let statement_label = format!("Statement balance · {code}");
 		let check = flow.clone();
@@ -265,21 +265,21 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 						day.set(value.to_owned());
 						phase.set(Phase::Entry);
 					}),
-			))
-			.child(calm::primary_with_reason(
-				SketchPrimary("Check balance")
-					.enabled(reason.is_none())
-					.on_press(move || check.run(None, false)),
-				reason,
-			))
-			.on_key(move |key| {
-				if key.key == "Enter" && (key.meta || key.ctrl) {
-					submit.run(None, false);
-					EventOutcome::Handled
-				} else {
-					EventOutcome::Unhandled
-				}
-			});
+			));
+		footer = calm::primary_with_reason(
+			SketchPrimary("Check balance")
+				.enabled(reason.is_none())
+				.on_press(move || check.run(None, false)),
+			reason,
+		);
+		submit_key = Some(move |key: &leptoskit::native::KeyPress| {
+			if key.key == "Enter" && (key.meta || key.ctrl) {
+				submit.run(None, false);
+				EventOutcome::Handled
+			} else {
+				EventOutcome::Unhandled
+			}
+		});
 		if let Phase::Mismatch {
 			difference,
 			uncleared,
@@ -335,17 +335,23 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			body = body.child(Text(error).role(Role::Alert).class("text-sm"));
 		}
 	}
-	ledger_layout::sheet(
+	let sheet = ledger_layout::sheet(
 		"Reconcile",
 		"register-reconcile-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::new(ledger_layout::pane(body))
+			.header(header)
+			.footer(footer),
 		move || {
 			if !checking || already_done {
 				close.close_sheet();
 			}
 		},
-	)
+	);
+	match submit_key {
+		Some(submit) => sheet.on_key(submit),
+		None => sheet,
+	}
 }
 
 #[cfg(test)]

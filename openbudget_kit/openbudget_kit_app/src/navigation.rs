@@ -109,7 +109,10 @@ pub(crate) fn inspector_docks() -> bool {
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-	SYSTEM_BACK.set(None);
+	{
+		SYSTEM_BACK.set(None);
+		SHEET_BACK.set(None);
+	}
 	let route = navigation.current();
 
 	if let Some(session) = session::current().filter(|session| !session.is_signed_in())
@@ -127,7 +130,7 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 				Fragment::new().with(crate::components::ledger_layout::sheet(
 					"Sign in to Accounts",
 					"register-expired-session",
-					"min-h-0 h-full w-full max-w-[35rem]",
+					crate::components::ledger_layout::Form::Fit,
 					crate::components::ledger_layout::pane(body),
 					|| {},
 				)),
@@ -145,6 +148,8 @@ type SystemBack = Rc<dyn Fn() -> bool>;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 thread_local! {
 	static SYSTEM_BACK: RefCell<Option<SystemBack>> = const { RefCell::new(None) };
+	/// Closes the topmost open sheet.
+	static SHEET_BACK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
 /// Lets the active route consume Back before the generated router pops it.
@@ -153,8 +158,19 @@ pub(crate) fn on_system_back(handle: impl Fn() -> bool + 'static) {
 	SYSTEM_BACK.set(Some(Rc::new(handle)));
 }
 
+/// Lets an open sheet close on Back before its route sees it. Sheets build
+/// inside out, so the last one registered is the topmost.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_sheet_back(close: impl Fn() + 'static) {
+	SHEET_BACK.set(Some(Rc::new(close)));
+}
+
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn handle_system_back() -> bool {
+	if let Some(close) = SHEET_BACK.take() {
+		close();
+		return true;
+	}
 	let handle = SYSTEM_BACK.with_borrow(Clone::clone);
 	handle.is_some_and(|handle| handle())
 }

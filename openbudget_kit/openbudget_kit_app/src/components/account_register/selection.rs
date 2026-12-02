@@ -420,7 +420,9 @@ impl Ledger {
 		row.get()
 	}
 
-	pub(super) fn details(&self, row: &TransactionView) -> Element {
+	/// A transaction's details: a header naming it, with its close control,
+	/// and the body below it.
+	pub(super) fn details(&self, row: &TransactionView) -> (Element, Element) {
 		let name = table::title(row);
 		let transaction = &row.transaction;
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
@@ -447,21 +449,19 @@ impl Ledger {
 		let delete = self.clone();
 		let delete_row = row.clone();
 		let deleting_available = restore(row).is_some();
+		let header = View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(
+				Heading(2, name)
+					.class(DISPLAY)
+					.class("min-w-0 flex-1 text-xl leading-7"),
+			)
+			.child(
+				ledger_layout::icon_button("Close transaction", Icon::Close)
+					.on_press(move || close.clear_selection()),
+			);
 		let mut detail = View()
 			.class("gap-3")
-			.child(
-				View()
-					.class("flex-row items-center justify-between gap-2")
-					.child(
-						Heading(2, name)
-							.class(DISPLAY)
-							.class("min-w-0 flex-1 text-xl"),
-					)
-					.child(
-						ledger_layout::icon_button("Close transaction", Icon::Close)
-							.on_press(move || close.clear_selection()),
-					),
-			)
 			.child(detail_marker(
 				Text(amount).class(FIGURES).class("text-3xl"),
 				on_amount,
@@ -549,17 +549,20 @@ impl Ledger {
 			);
 		}
 		if locked(row) {
-			return detail
-				.child(Text("This is reconciled and locked.").class("text-sm"))
-				.child(
-					Text("Record an adjustment if the statement balance needs correcting.")
-						.class("text-sm"),
-				);
+			return (
+				header,
+				detail
+					.child(Text("This is reconciled and locked.").class("text-sm"))
+					.child(
+						Text("Record an adjustment if the statement balance needs correcting.")
+							.class("text-sm"),
+					),
+			);
 		}
 		if !self.writable() {
-			return detail;
+			return (header, detail);
 		}
-		detail
+		let body = detail
 			.child(
 				View()
 					.class("flex-row flex-wrap items-center gap-3")
@@ -618,7 +621,8 @@ impl Ledger {
 					} else {
 						None
 					}),
-			)
+			);
+		(header, body)
 	}
 }
 
@@ -953,7 +957,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		ledger_layout::sheet(
 			"Edit transaction",
 			"register-edit-sheet",
-			super::DETAIL_PANEL,
+			ledger_layout::Form::Full,
 			ledger_layout::pane(content),
 			move || close.close_sheet(),
 		)

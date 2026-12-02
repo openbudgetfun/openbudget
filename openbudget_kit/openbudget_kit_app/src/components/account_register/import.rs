@@ -705,8 +705,8 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let sheet = ledger_layout::sheet(
 		"Import transactions",
 		"register-import-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(body),
 		move || {
 			if !working {
 				close.close_sheet();

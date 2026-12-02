@@ -1,6 +1,9 @@
 //! Shared layout and feedback for the budget ledgers.
 
+use leptoskit::native::EventOutcome;
+use leptoskit::native::KeyPress;
 use leptoskit::native::Live;
+use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::InkDrawing;
@@ -8,33 +11,235 @@ use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::InkScaling;
 
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
 use crate::theme::*;
 
+/// How a sheet sits on the screen.
+///
+/// Below 900 points every sheet rises from the bottom edge, no wider than
+/// 35rem and centred, leaving a strip of the page showing above it; from 900
+/// it is a full-height sheet along the right edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+	/// As tall as its content, up to the height the screen leaves: details,
+	/// previews and short choices.
+	Fit,
+	/// As tall as the screen leaves: forms with text fields, which keep them
+	/// near the top, clear of a keyboard, and long lists.
+	Full,
+}
+
+impl Form {
+	fn panel(self) -> &'static str {
+		match self {
+			Self::Fit => {
+				"max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none"
+			}
+			Self::Full => {
+				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[420px] min-[900px]:rounded-none"
+			}
+		}
+	}
+}
+
+/// What a sheet shows: a header that stays put, a body that scrolls inside
+/// the sheet, and a footer pinned to the bottom above the safe area, where
+/// the sheet's primary action stays in reach however long the body is.
+pub(crate) struct Parts {
+	header: Option<Element>,
+	body: Element,
+	footer: Option<Element>,
+}
+
+impl Parts {
+	/// A body that scrolls inside the sheet; [`pane`] makes one.
+	pub(crate) fn new(body: Element) -> Self {
+		Self {
+			header: None,
+			body,
+			footer: None,
+		}
+	}
+
+	/// A body whose first child is its title row: that row becomes the
+	/// header, which stays put, and the rest scrolls below it.
+	pub(crate) fn titled(mut body: Element) -> Self {
+		let header = (!body.children.is_empty()).then(|| body.children.remove(0));
+		Self {
+			header,
+			body: pane(body),
+			footer: None,
+		}
+	}
+
+	/// The title row, with the sheet's close control.
+	pub(crate) fn header(mut self, header: Element) -> Self {
+		self.header = Some(header);
+		self
+	}
+
+	/// The primary action and anything that must stay beside it.
+	pub(crate) fn footer(mut self, footer: Element) -> Self {
+		self.footer = Some(footer);
+		self
+	}
+}
+
+impl From<Element> for Parts {
+	fn from(body: Element) -> Self {
+		Self::new(body)
+	}
+}
+
+/// A sheet over the screen, closed by `close`.
+///
+/// On the web it is a [`Modal`]: the browser's top layer traps focus and
+/// Escape closes it. Native hosts present a `Modal` as a platform form sheet
+/// sized to what it holds, which cuts a tall sheet off on a phone, leaves a
+/// short one half blank, and centres a card on a tablet. There the sheet is
+/// drawn in the app instead, as a dialog the budget shell lifts above its
+/// header and tab bar, so it takes the same form on every host. The last
+/// sheet built is the topmost, and system Back closes it before anything
+/// else.
 pub(crate) fn sheet(
 	title: &str,
 	test_id: &str,
-	panel_classes: &str,
-	content: Element,
+	form: Form,
+	content: impl Into<Parts>,
 	close: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+	let Parts {
+		header,
+		body,
+		footer,
+	} = content.into();
+	// A full-height sheet's body takes the height its header and footer
+	// leave, which keeps the footer on the bottom edge. A fitted bottom
+	// sheet's body only shrinks: a growing one would fill the sheet's
+	// maximum height on native hosts.
+	let body = match form {
+		Form::Fit => body.class("min-[900px]:grow"),
+		Form::Full => body.class("grow"),
+	};
+	let close = std::sync::Arc::new(close);
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let close = close.clone();
+		crate::navigation::on_sheet_back(move || close());
+	}
+	let panel = View()
+		.test_id(format!("{test_id}-panel"))
+		.class(form.panel())
+		.class("overflow-hidden")
+		.class(tone_class("bg", PAPER))
+		.children(header.map(docked_header))
+		.child(body)
+		.children(footer.map(|footer| {
+			View()
+				.test_id("sheet-footer")
+				.class("relative shrink-0 gap-2 px-4 pt-3 pb-safe-offset-3")
+				.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
+				.child(footer)
+		}));
+	// Escape closes a sheet wherever focus is inside it, on every host with
+	// a keyboard.
+	let escape = {
+		let close = close.clone();
+		move |key: &KeyPress| {
+			if key.key == "Escape" {
+				close();
+				EventOutcome::Handled
+			} else {
+				EventOutcome::Unhandled
+			}
+		}
+	};
+	if drawn_in_app() {
+		return View()
+			.role(Role::Dialog)
+			.aria_modal(true)
+			.aria_label(title.to_owned())
+			.test_id(test_id.to_owned())
+			.class(
+				"absolute inset-0 justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0",
+			)
+			.child(
+				Pressable("Dismiss")
+					.aria_hidden(true)
+					.class("absolute inset-0")
+					.class(tone_class("bg", SCRIM))
+					.on_press(move || close()),
+			)
+			.child(panel.on_key(escape));
+	}
 	Modal(true)
-		.on_dismiss(close)
+		.on_dismiss(move || close())
 		.aria_label(title.to_owned())
 		.test_id(test_id.to_owned())
-		.class("p-0 border-0 justify-end items-center min-[900px]:items-end")
-		.class(tone_class("bg", SCRIM))
-		.child(
-			View()
-				.class(panel_classes)
-				.class(tone_class("bg", PAPER))
-				.child(content),
+		.class(
+			"p-0 border-0 justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0",
 		)
+		.class(tone_class("bg", SCRIM))
+		.child(panel.on_key(escape))
 }
 
+/// Whether `element` is a sheet: a modal, or the modal dialog a native host
+/// draws in its place. The budget shell lifts sheets to the top of the
+/// screen, above its header and tab bar and outside the page's clip.
+pub(crate) fn is_sheet(element: &Element) -> bool {
+	match element.kind {
+		NativeKind::Modal => true,
+		NativeKind::View => element.props.aria().modal == Some(true),
+		_ => false,
+	}
+}
+
+#[cfg(test)]
+thread_local! {
+	/// Whether a test draws sheets as a native host does.
+	pub(crate) static IN_APP_SHEETS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether sheets are drawn in the app rather than presented by the host.
+fn drawn_in_app() -> bool {
+	#[cfg(test)]
+	{
+		IN_APP_SHEETS.get()
+	}
+	#[cfg(all(
+		not(test),
+		target_arch = "wasm32",
+		feature = "native",
+		not(feature = "web")
+	))]
+	{
+		true
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", feature = "native", not(feature = "web")))
+	))]
+	{
+		false
+	}
+}
+
+/// The header of a docked inspector: it stays put above the scrolling body,
+/// as a sheet's does.
+pub(crate) fn docked_header(header: Element) -> Element {
+	View()
+		.class("relative shrink-0 px-4 pt-3 pb-2")
+		.child(header)
+		.child(calm::row_rule(Rule::Light))
+}
+
+/// A sheet's body: it scrolls inside the sheet once its content is taller
+/// than the sheet allows.
 pub(crate) fn pane(content: Element) -> Element {
 	ScrollView()
-		.class("min-h-0 flex-1")
+		.class("min-h-0 shrink")
 		.child(content.class("px-4 py-3"))
 }
 

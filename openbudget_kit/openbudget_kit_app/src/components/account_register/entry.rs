@@ -1162,9 +1162,7 @@ impl Entry {
 
 		View()
 			.test_id("register-add-footer")
-			.class("shrink-0 gap-1 px-4 pb-2")
-			.class(tone_class("bg", PAPER))
-			.child(calm::rule(calm::Rule::Light))
+			.class("gap-1")
 			.child(
 				View()
 					.class("flex-row items-center justify-end gap-2")
@@ -1370,17 +1368,15 @@ impl Entry {
 				.unwrap_or(currency);
 			format!("{prefix}{}", draft.amount)
 		};
+		let header = View()
+			.class("flex-row items-center justify-between")
+			.child(calm::title("Add transaction"))
+			.child(
+				ledger_layout::icon_button("Close add transaction", Icon::Close)
+					.on_press(move || close_button.close_sheet()),
+			);
 		let panel = View()
 			.class("gap-2")
-			.child(
-				View()
-					.class("flex-row items-center justify-between")
-					.child(calm::title("Add transaction"))
-					.child(
-						ledger_layout::icon_button("Close add transaction", Icon::Close)
-							.on_press(move || close_button.close_sheet()),
-					),
-			)
 			.child(
 				Pressable(format!("Amount {digits}"))
 					.id("register-amount-display")
@@ -1417,11 +1413,10 @@ impl Entry {
 		ledger_layout::sheet(
 			"Add transaction",
 			"register-add-sheet",
-			"min-h-0 h-full w-full max-w-[35rem]",
-			View()
-				.class("min-h-0 flex-1")
-				.child(ledger_layout::pane(panel))
-				.child(self.phone_footer()),
+			ledger_layout::Form::Full,
+			ledger_layout::Parts::new(ledger_layout::pane(panel))
+				.header(header)
+				.footer(self.phone_footer()),
 			move || {
 				if picker.get_untracked().is_some() {
 					picker.set(None);
@@ -1680,7 +1675,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		return ledger_layout::sheet(
 			"Choose transaction date",
 			"register-date-sheet",
-			super::DETAIL_PANEL,
+			ledger_layout::Form::Fit,
 			ledger_layout::pane(date),
 			move || {
 				cancel.dismiss();
@@ -1703,7 +1698,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		return ledger_layout::sheet(
 			"Transaction options",
 			"register-picker",
-			super::FORM_PANEL,
+			ledger_layout::Form::Full,
 			ledger_layout::pane(content),
 			move || entry.dismiss_picker(selection),
 		);

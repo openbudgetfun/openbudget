@@ -604,17 +604,25 @@ async fn resting_routes_keep_actions_quiet() {
 				for width in [390.0, 700.0, 1024.0, 1440.0, 1920.0] {
 					tester.resize(width, 844.0).unwrap();
 					let surface = tester.surface();
-					let mut root = surface.root().unwrap();
+					let root = surface.root().unwrap();
+					let mut pending = vec![root];
 					if path.starts_with("/budgets/") {
 						let shell = surface.children(root)[0];
 						let row = surface.children(shell)[1];
-						root = *surface
-							.children(row)
-							.iter()
-							.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
-							.expect("the budget's main region");
+						pending = vec![
+							*surface
+								.children(row)
+								.iter()
+								.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+								.expect("the budget's main region"),
+						];
+						// The shell lifts an open sheet above its header and tab
+						// bar; its buttons come first.
+						pending.extend(surface.children(shell).iter().copied().filter(|&id| {
+							surface.kind(id) == NativeKind::Modal
+								|| surface.props(id).aria().modal == Some(true)
+						}));
 					}
-					let mut pending = vec![root];
 					let mut buttons = Vec::new();
 					while let Some(id) = pending.pop() {
 						let kind = surface.kind(id);

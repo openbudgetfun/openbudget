@@ -25,6 +25,7 @@ use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::widths;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
@@ -117,11 +118,16 @@ impl Shell<'_> {
 				_ => navigation.navigate(add.clone()),
 			}
 		});
+		let mut sheets = Vec::new();
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
-			.children(children.into_iter().map(fit_page));
+			.children(children.into_iter().map(|page| {
+				let mut page = fit_page(page);
+				lift_sheets(&mut page, &mut sheets);
+				page
+			}));
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
@@ -138,6 +144,7 @@ impl Shell<'_> {
 			)
 			.children((!full_height_add).then(|| self.tab_bar()))
 			.children(self.palette())
+			.children(sheets)
 	}
 
 	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
@@ -454,7 +461,7 @@ impl Shell<'_> {
 			crate::components::ledger_layout::sheet(
 				"Search budget",
 				"budget-palette",
-				"min-h-0 h-full w-full max-w-[35rem]",
+				ledger_layout::Form::Full,
 				crate::components::ledger_layout::pane(body),
 				move || active.set(None),
 			)
@@ -852,6 +859,26 @@ fn fit_page(mut page: Element) -> Element {
 		return page.class("h-full! min-h-0");
 	}
 	page
+}
+
+/// Takes a page's sheets out of `element`, so the shell can put them above
+/// its header and tab bar, where they cover the screen.
+fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
+	let children = std::mem::take(&mut element.children);
+	for mut child in children {
+		if ledger_layout::is_sheet(&child) {
+			// A sheet drawn in the app is a view: the initial focus a page
+			// asks of a modal would make it a closed overlay, which shows
+			// nothing.
+			if child.kind == NativeKind::View {
+				child.props.overlay = None;
+			}
+			sheets.push(child);
+			continue;
+		}
+		lift_sheets(&mut child, sheets);
+		element.children.push(child);
+	}
 }
 
 fn fit_scroll(mut page: Element) -> Element {

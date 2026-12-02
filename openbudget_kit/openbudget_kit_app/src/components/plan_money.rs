@@ -18,6 +18,7 @@ use reactive_graph::signal::ArcRwSignal;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
+use crate::components::ledger_layout;
 use crate::components::plan_inspector;
 use crate::components::plan_table;
 use crate::components::plan_table::Selection;
@@ -744,21 +745,33 @@ impl Money {
 				(gives < row.goal_underfunded_minor).then_some(row.envelope.name.as_str())
 			})
 			.collect();
+		let header = View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(
+				Heading(2, "Fill what's needed")
+					.class(DISPLAY)
+					.class("min-w-0 flex-1 text-xl leading-7"),
+			)
+			.child(
+				plan_inspector::close_button("Close Fill", move || cancel.close_sheet())
+					.id("plan-fill-close"),
+			);
 		let body = View().class("gap-3")
-			.child(View().class("flex-row items-center justify-between")
-				.child(Heading(2, "Fill what's needed").class(DISPLAY).class("text-xl"))
-				.child(plan_inspector::close_button("Close Fill", move || cancel.close_sheet()).id("plan-fill-close")))
 			.child(Text("This assigns money to every category that is short of its target this month, the soonest due first. Nothing changes until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
 				let row = find_row(month, entry.to.as_deref()?)?;
 				Some(calm::data_row(&row.envelope.name, Some(Text(plan_table::status(row, code)).class("text-sm")), &budget_amount(entry.minor, code)))
 			}))
 			.children((!skipped.is_empty()).then(|| Text(format!("Still short after Fill: {}.", skipped.join(", "))).class("text-sm")))
-			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))))
-			.child(sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code))).on_press(apply.clone()));
+			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))));
+		let footer =
+			sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code)))
+				.on_press(apply.clone());
 		plan_inspector::sheet(
 			"Fill what's needed",
-			plan_inspector::pane(body),
+			ledger_layout::Parts::new(plan_inspector::pane(body))
+				.header(header)
+				.footer(footer),
 			move || dismiss.close_sheet(),
 		)
 		.initial_focus("plan-fill-close")

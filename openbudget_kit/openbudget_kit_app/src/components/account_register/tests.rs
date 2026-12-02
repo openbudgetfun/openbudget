@@ -415,13 +415,36 @@ async fn keypad_remembers_payee_category_and_posts_exact_minor_units() {
 async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
+			// Drawn by the browser and drawn in the app as native hosts do.
+			for (in_app, width, height) in [
+				(false, 320.0, 568.0),
+				(false, 390.0, 844.0),
+				(true, 390.0, 844.0),
+				(true, 834.0, 1194.0),
+			] {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
 				let (session, _) = fixture(false).await;
 				let (_, mut tester) = mount(path(), session, width, height);
 				appeared(&mut tester, &button("Add transaction")).await;
 				tap(&mut tester, "Add transaction");
 				let keypad = Finder::test_id("register-keypad");
 				appeared(&mut tester, &keypad).await;
+				// A bottom sheet as tall as the screen less a strip at the top,
+				// its close control at the top and Save on its bottom edge.
+				let panel = tester
+					.get(&Finder::test_id("register-add-sheet-panel"))
+					.unwrap()
+					.frame;
+				assert!((panel.y + panel.height - height).abs() < 0.5, "{panel:?}");
+				assert!((panel.y - 40.0).abs() < 0.5, "{panel:?}");
+				assert_eq!(panel.width, width.min(560.0));
+				let close = tester.get(&button("Close add transaction")).unwrap().frame;
+				assert!(close.y < panel.y + 64.0, "{close:?}");
+				let footer = tester.get(&Finder::test_id("sheet-footer")).unwrap().frame;
+				assert!(
+					(footer.y + footer.height - height).abs() < 0.5,
+					"{footer:?}"
+				);
 				tap(&mut tester, "1");
 				let save = button("Save £1.00");
 				let assert_save = |tester: &WidgetTester| {
@@ -442,6 +465,7 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 				assert!(tester.query(&keypad).unwrap().is_none());
 				assert_save(&tester);
 			}
+			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 		})
 		.await;
 }

@@ -113,8 +113,8 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	ledger_layout::sheet(
 		&label,
 		"register-categorise",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(body),
 		move || close.close_sheet(),
 	)
 	.initial_focus("register-category-search")

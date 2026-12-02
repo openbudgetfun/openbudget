@@ -18,6 +18,7 @@ use openbudget_serverpod_client::UpdateEnvelope;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
+use crate::components::ledger_layout;
 use crate::components::plan_inspector;
 use crate::components::plan_money::find_row;
 use crate::components::plan_table::Selection;
@@ -302,20 +303,18 @@ impl Structure {
 			_ => return None,
 		};
 		let error = self.error.get();
+		let header = View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(
+				Heading(2, title.clone())
+					.class(DISPLAY)
+					.class("min-w-0 flex-1 text-xl leading-7"),
+			)
+			.child(plan_inspector::close_button("Close", move || {
+				close.close_sheet()
+			}));
 		let contents = View()
 			.class("gap-2")
-			.child(
-				View()
-					.class("flex-row items-center justify-between")
-					.child(
-						Heading(2, title.clone())
-							.class(DISPLAY)
-							.class("min-w-0 shrink text-xl"),
-					)
-					.child(plan_inspector::close_button("Close", move || {
-						close.close_sheet()
-					})),
-			)
 			.children(
 				self.busy
 					.get()
@@ -324,11 +323,18 @@ impl Structure {
 			.children((!error.is_empty()).then(|| Text(error).role(Role::Alert)))
 			.child(controls);
 		let close = self.selection.clone();
-		Some(plan_inspector::sheet(
-			&title,
-			plan_inspector::pane(contents),
-			move || close.close_sheet(),
-		))
+		let parts = ledger_layout::Parts::new(plan_inspector::pane(contents)).header(header);
+		// A name or a target is typed: the field sits near the top of a tall
+		// sheet, clear of the keyboard.
+		let sheet = if matches!(
+			kind,
+			"new-group" | "new-category" | "rename-group" | "rename-category" | "target"
+		) {
+			plan_inspector::tall_sheet
+		} else {
+			plan_inspector::sheet
+		};
+		Some(sheet(&title, parts, move || close.close_sheet()))
 	}
 
 	fn menu(&self, label: &str, kind: &'static str, id: &str) -> Element {

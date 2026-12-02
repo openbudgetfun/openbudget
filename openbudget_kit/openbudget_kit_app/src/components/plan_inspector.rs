@@ -23,15 +23,32 @@ use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::*;
 
+/// A Plan sheet as tall as its content: details, previews and moves.
 pub(crate) fn sheet(
 	title: &str,
-	content: Element,
+	content: impl Into<ledger_layout::Parts>,
 	close: impl Fn() + Send + Sync + Clone + 'static,
 ) -> Element {
 	ledger_layout::sheet(
 		title,
 		"plan-sheet",
-		"min-h-0 h-1/2 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none",
+		ledger_layout::Form::Fit,
+		content,
+		close,
+	)
+}
+
+/// A Plan sheet as tall as the screen leaves, for a search field and its
+/// results.
+pub(crate) fn tall_sheet(
+	title: &str,
+	content: impl Into<ledger_layout::Parts>,
+	close: impl Fn() + Send + Sync + Clone + 'static,
+) -> Element {
+	ledger_layout::sheet(
+		title,
+		"plan-sheet",
+		ledger_layout::Form::Full,
 		content,
 		close,
 	)
@@ -92,16 +109,19 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 	details
 }
 
+/// The selected category's details, or the month at a glance when none is
+/// selected: a header that stays put above the scrolling body, when there is
+/// a category to name and close.
 pub(crate) fn inspector(
 	month: &BudgetMonth,
 	selection: &Selection,
 	session: &Session,
 	money: &Money,
-) -> Element {
+) -> (Option<Element>, Element) {
 	let Some(row) = plan_table::rows(month).find(|row| {
 		row.envelope.id.as_ref() == selection.route.cat.as_ref() && row.envelope.id.is_some()
 	}) else {
-		return glance(month, selection, money);
+		return (None, glance(month, selection, money));
 	};
 	let currency = &month.currency_code;
 	let close = {
@@ -112,22 +132,20 @@ pub(crate) fn inspector(
 	let id = row.envelope.id.clone();
 	let target = selection.clone();
 	let target_id = id.clone();
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			Heading(2, row.envelope.name.clone())
+				.class(DISPLAY)
+				.class("min-w-0 flex-1 text-xl leading-7"),
+		)
+		.child(
+			icon_button("Category actions", Icon::More)
+				.on_press(move || tools.open_sheet("manage", id.as_deref())),
+		)
+		.child(close_button("Close category", close));
 	let mut details = View()
 		.class("gap-3")
-		.child(
-			View()
-				.class("flex-row items-center justify-between gap-2")
-				.child(
-					Heading(2, row.envelope.name.clone())
-						.class(DISPLAY)
-						.class("min-w-0 flex-1 text-xl"),
-				)
-				.child(
-					icon_button("Category actions", Icon::More)
-						.on_press(move || tools.open_sheet("manage", id.as_deref())),
-				)
-				.child(close_button("Close category", close)),
-		)
 		.child(calm::money_headline(
 			"Available",
 			&budget_amount(row.available_minor, currency),
@@ -199,7 +217,7 @@ pub(crate) fn inspector(
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
 			);
 	}
-	details
+	let body = details
 		.child(calm::rule(Rule::Light))
 		.child(
 			Heading(3, "This month’s breakdown")
@@ -233,7 +251,8 @@ pub(crate) fn inspector(
 						.child(Heading(3, "Note").class(DISPLAY).class("text-lg"))
 						.child(Text(note.clone()).class("text-sm"))
 				}),
-		)
+		);
+	(Some(header), body)
 }
 
 fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
@@ -359,9 +378,11 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 			}),
 		);
 	let close = selection.clone();
-	sheet("Plan keyboard shortcuts", pane(body), move || {
-		close.close_sheet()
-	})
+	sheet(
+		"Plan keyboard shortcuts",
+		ledger_layout::Parts::titled(body),
+		move || close.close_sheet(),
+	)
 }
 
 pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
@@ -418,8 +439,10 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			calm::action(label).on_press(move || go(&id))
 		}));
 	let close = selection.clone();
-	sheet("Jump to a category", pane(content), move || {
-		close.close_sheet()
-	})
+	tall_sheet(
+		"Jump to a category",
+		ledger_layout::Parts::titled(content),
+		move || close.close_sheet(),
+	)
 	.initial_focus("plan-jump-query")
 }

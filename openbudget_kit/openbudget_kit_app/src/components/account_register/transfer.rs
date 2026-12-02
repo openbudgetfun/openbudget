@@ -345,7 +345,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		return ledger_layout::sheet(
 			"Choose transfer date",
 			"register-transfer-date",
-			super::DETAIL_PANEL,
+			ledger_layout::Form::Fit,
 			ledger_layout::pane(picker),
 			move || {
 				calendar.dismiss();
@@ -668,8 +668,8 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	ledger_layout::sheet(
 		title,
 		"register-transfer-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(body),
 		move || close.close_sheet(),
 	)
 }
