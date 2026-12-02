@@ -1600,3 +1600,64 @@ async fn envelope_goals_cover_each_kind_and_target_date() {
 	)
 	.await;
 }
+
+#[tokio::test]
+async fn allocation_batch_encodes_absolute_totals_and_reads_goal_and_carryover() {
+	use openbudget_serverpod_client::AllocationInput;
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+
+	let zero = json!({
+		"__className__": "AllocationInput", "envelopeId": PEER_ID, "allocatedMinor": 0,
+	});
+	let replacement = json!({
+		"__className__": "AllocationInput", "envelopeId": ENVELOPE_ID, "allocatedMinor": 12500,
+	});
+	let allocations = [
+		AllocationInput {
+			envelope_id: PEER_ID.into(),
+			allocated_minor: 0,
+		},
+		AllocationInput {
+			envelope_id: ENVELOPE_ID.into(),
+			allocated_minor: 12500,
+		},
+	];
+	let _: AllocationInput = round_trip(replacement.clone());
+	let plan = wire_call(
+		"budget/setAllocations",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "month": 202611, "allocations": [zero, replacement]}),
+		json!({
+			"__className__": "BudgetMonthView", "entityId": ENTITY_ID,
+			"month": 202611, "currencyCode": "GBP",
+			"summary": {
+				"__className__": "BudgetMonthSummary", "month": 202611, "incomeMinor": 24000,
+				"uncategorizedMinor": 0, "fxDifferenceMinor": 0, "allocatedMinor": 12500,
+				"activityMinor": -1000, "overspentLastMonthMinor": 0, "assignedInFutureMinor": 0,
+				"readyToAssignMinor": 11500, "availableMinor": 11800,
+			},
+			"categories": [category_wire()],
+			"envelopes": [{
+				"__className__": "EnvelopeMonthView", "envelope": envelope_wire(),
+				"goal": goal_wire("monthlyFunding", None), "carryoverMinor": 300,
+				"allocatedMinor": 12500, "activityMinor": -1000, "availableMinor": 11800,
+				"goalUnderfundedMinor": 5500,
+			}],
+		}),
+		async |client| {
+			client
+				.set_allocations("token", ENTITY_ID, 202611, &allocations)
+				.await
+		},
+	)
+	.await;
+	let envelope = &plan.envelopes[0];
+	assert_eq!(
+		envelope.goal.as_ref().unwrap().kind,
+		EnvelopeGoalKind::MonthlyFunding
+	);
+	assert_eq!(envelope.carryover_minor, 300);
+	assert_eq!(envelope.allocated_minor, 12500);
+	assert_eq!(envelope.goal_underfunded_minor, 5500);
+	assert_eq!(plan.summary.ready_to_assign_minor, 11500);
+}

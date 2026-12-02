@@ -142,6 +142,15 @@ pub struct BudgetMonth {
 	pub envelopes: Vec<EnvelopeMonth>,
 }
 
+/// An absolute monthly allocation in the entity's base minor units.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "__className__")]
+pub struct AllocationInput {
+	pub envelope_id: String,
+	/// Zero removes the stored allocation; negative amounts are allowed.
+	pub allocated_minor: i64,
+}
+
 /// A Plan group, called a category by Serverpod.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -698,6 +707,25 @@ impl Client {
 			&serde_json::json!({"entityId": entity_id, "month": month,
 				"fromEnvelopeId": from_envelope_id, "toEnvelopeId": to_envelope_id,
 				"amountMinor": amount_minor}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Atomically replaces the named envelopes' absolute allocations and
+	/// returns the updated month. Omitted envelopes keep their allocations,
+	/// zero removes an allocation, and duplicate envelope IDs are rejected.
+	pub async fn set_allocations(
+		&self,
+		token: &str,
+		entity_id: &str,
+		month: i32,
+		allocations: &[AllocationInput],
+	) -> Result<BudgetMonth, Error> {
+		self.call(
+			"budget",
+			"setAllocations",
+			&serde_json::json!({"entityId": entity_id, "month": month, "allocations": allocations}),
 			Some(token),
 		)
 		.await
