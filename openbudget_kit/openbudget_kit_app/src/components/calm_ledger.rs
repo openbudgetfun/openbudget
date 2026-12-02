@@ -56,7 +56,12 @@ pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> E
 				.child(Text(label.to_owned()).class("text-base font-semibold"))
 				.children(secondary.map(|text| Text(text.to_owned()).class("text-sm"))),
 		)
-		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"));
+		.child(
+			Text(value.to_owned())
+				.class(FIGURES)
+				.class("text-lg")
+				.class(crate::theme::LARGE_LEADING),
+		);
 	crate::components::calm::spoken(row.role(Role::Group), phrase)
 }
 

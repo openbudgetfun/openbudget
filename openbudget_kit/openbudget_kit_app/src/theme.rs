@@ -13,8 +13,14 @@ pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 /// Linear Playful with tabular digits where the renderer supports them.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
+/// Room above and below large text: the hand-drawn faces reach past their
+/// declared ascent, and a native label with the font's own line height cuts
+/// the tops of the glyphs off. An explicit line height centres them in a
+/// taller line, on every host.
+pub const LARGE_LEADING: &str = "leading-snug";
+
 /// Page titles, a step smaller on phones narrower than 360 points.
-pub const TITLE: &str = "text-4xl max-[360px]:text-3xl";
+pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 
 /// Side margins for a page column, narrower on phones under 360 points.
 pub const GUTTER: &str = "px-6 max-[360px]:px-4";

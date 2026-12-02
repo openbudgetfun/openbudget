@@ -355,7 +355,8 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 		.child(
 			Text(value.to_owned())
 				.class(FIGURES)
-				.class("min-w-0 grow text-end text-lg"),
+				.class("min-w-0 grow text-end text-lg")
+				.class(crate::theme::LARGE_LEADING),
 		)
 }
 

@@ -287,7 +287,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					.child(
 						Heading(1, month_label)
 							.class(DISPLAY)
-							.class("text-3xl max-[360px]:text-2xl"),
+							.class("text-3xl max-[360px]:text-2xl")
+							.class(crate::theme::LARGE_LEADING),
 					)
 					.on_press(move || {
 						if !is_editing {

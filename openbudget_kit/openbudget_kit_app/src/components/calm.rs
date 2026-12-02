@@ -179,7 +179,12 @@ pub(crate) fn headline(label: &str, figure: &str) -> Element {
 	View()
 		.class("gap-1")
 		.child(marked)
-		.child(Text(figure.to_owned()).class(FIGURES).class(size))
+		.child(
+			Text(figure.to_owned())
+				.class(FIGURES)
+				.class(size)
+				.class(crate::theme::LARGE_LEADING),
+		)
 		.child(
 			WiredDivider::builder()
 				.theme(OPENBUDGET)
@@ -617,6 +622,37 @@ mod tests {
 		assert!(!open.get_untracked());
 		assert!(tester.find(&opener).unwrap().props.focus_request > before);
 		assert!(tester.press_key(&opener, KeyPress::new("Escape")).is_err());
+	}
+
+	/// Headline figures and page titles carry an explicit line height, so a
+	/// native label centres the hand-drawn glyphs in a line tall enough for
+	/// them instead of cutting their tops off.
+	#[test]
+	fn large_text_leaves_room_above_its_glyphs() {
+		use leptoskit::native::LineHeight;
+		let tester = WidgetTester::new(
+			|| {
+				View()
+					.child(super::title("Taxes"))
+					.child(super::headline("Balance due", "£1,234.56"))
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		for text in ["Taxes", "£1,234.56"] {
+			let found = tester.find(&Finder::text(text)).unwrap();
+			assert_eq!(
+				found.props.line_height,
+				Some(LineHeight::Relative(1.375)),
+				"{text}"
+			);
+			assert!(
+				found.frame.height >= found.props.font_size.unwrap() * 1.375 - 0.5,
+				"{text}: {:?}",
+				found.frame
+			);
+		}
 	}
 
 	/// Chevrons, "Load" and other quiet actions meet the 44-point target in

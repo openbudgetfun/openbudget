@@ -1088,7 +1088,12 @@ fn schedule_card(
 					)
 					.class("text-base font-semibold"),
 				)
-				.child(Text(amount).class("text-lg").class(theme::FIGURES)),
+				.child(
+					Text(amount)
+						.class("text-lg")
+						.class(theme::FIGURES)
+						.class(theme::LARGE_LEADING),
+				),
 		)
 		.child(Text(account_name.to_owned()));
 	if schedule.is_active {
