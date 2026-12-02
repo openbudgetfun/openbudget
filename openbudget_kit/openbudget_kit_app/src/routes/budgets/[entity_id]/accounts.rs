@@ -438,7 +438,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					split_editor = split_editor.child(labeled_editor(
 						&label,
 						TextInput()
-							.placeholder(label.clone())
 							.aria_label(label.clone())
 							.value(line.amount.clone())
 							.on_change(move |v| {
@@ -534,7 +533,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			.child(labeled_editor(
 				messages.transaction_description_label(),
 				TextInput()
-					.placeholder(messages.transaction_description_label())
 					.aria_label(messages.transaction_description_label())
 					.value(description.get())
 					.on_change(move |v| {
@@ -546,7 +544,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			.child(labeled_editor(
 				messages.transaction_amount_label(),
 				TextInput()
-					.placeholder(messages.transaction_amount_label())
 					.aria_label(messages.transaction_amount_label())
 					.value(amount.get())
 					.on_change(move |v| {
@@ -563,7 +560,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				labeled_editor(
 					"Exchange rate (optional)",
 					TextInput()
-						.placeholder("Exchange rate (optional)")
 						.aria_label("Exchange rate")
 						.value(fx_rate.get())
 						.on_change(move |v| {
@@ -850,7 +846,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(labeled_editor(
 			messages.account_name_label(),
 			TextInput()
-				.placeholder(messages.account_name_label())
 				.aria_label(messages.account_name_label())
 				.value(name.get())
 				.on_change(move |v| name.set(v.to_owned())),
@@ -859,7 +854,6 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(labeled_editor(
 			"Currency code",
 			TextInput()
-				.placeholder("Currency code")
 				.aria_label("Currency code")
 				.value(currency.get())
 				.on_change(move |v| currency.set(v.to_owned())),
