@@ -217,7 +217,10 @@ pub(crate) fn radio_group(
 			None => row,
 		};
 		if option.selected {
-			row.focus_on(focus)
+			// Apple hosts do not pass the checked state to VoiceOver, so the
+			// name says it.
+			let name = row.props.accessibility_label.clone().unwrap_or_default();
+			row.aria_label(format!("{name}, selected")).focus_on(focus)
 		} else {
 			row
 		}
@@ -432,7 +435,7 @@ mod tests {
 		)
 		.unwrap();
 		let surface = tester.surface();
-		for name in ["Expense", "Income"] {
+		for name in ["Expense, selected", "Income"] {
 			let row = tester.find(&Finder::aria_role(Role::Radio, name)).unwrap();
 			assert!(row.frame.height >= 44.0, "{row:?}");
 			let id = surface
@@ -495,7 +498,14 @@ mod tests {
 			844.0,
 		)
 		.unwrap();
-		let option = |label: &str| Finder::aria_role(Role::Radio, label);
+		// The chosen option says so in its name.
+		let option = |label: &str| {
+			if labels[chosen.get_untracked()] == label {
+				Finder::aria_role(Role::Radio, format!("{label}, selected"))
+			} else {
+				Finder::aria_role(Role::Radio, label)
+			}
+		};
 		let tab_stops = |tester: &WidgetTester| {
 			labels.map(|label| tester.find(&option(label)).unwrap().props.aria().tab_index)
 		};

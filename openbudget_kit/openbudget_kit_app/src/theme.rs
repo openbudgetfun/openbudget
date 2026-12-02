@@ -22,8 +22,10 @@ pub const GUTTER: &str = "px-6 max-[360px]:px-4";
 /// Muted ink for secondary lines and samples: 6.8:1 on the newsprint paper.
 pub const MUTED: &str = "text-[#5b4f7a]";
 
-/// A light rule between rows: the muted ink at 22% alpha.
-pub const RULE_LIGHT: &str = "bg-[#72668138]";
+/// A light rule between rows: the muted ink at 22% over the paper, given
+/// opaque so every host draws the same colour whatever it composites under
+/// it.
+pub const RULE_LIGHT: &str = "bg-[#e0d5ca]";
 
 /// A strong rule above totals and under a headline: the muted ink, opaque.
 pub const RULE_STRONG: &str = "bg-[#726681]";

@@ -621,9 +621,9 @@ mod route_tests {
 						)
 						.unwrap();
 						let expected = if reload {
-							"Tax resident: Yes"
+							"Tax resident: Yes, selected"
 						} else {
-							"Tax resident: Not answered"
+							"Tax resident: Not answered, selected"
 						};
 						for _ in 0..200 {
 							tokio::time::sleep(Duration::from_millis(10)).await;
