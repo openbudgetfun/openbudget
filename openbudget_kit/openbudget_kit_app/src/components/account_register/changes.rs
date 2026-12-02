@@ -1,0 +1,249 @@
+//! Register writes, optimistic rows and session undo.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use leptoskit::prelude::*;
+use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionView;
+use reactive_graph::signal::ArcRwSignal;
+
+use super::entry::Draft;
+use super::table::Ledger;
+use crate::components::calm;
+use crate::components::ledger_layout;
+use crate::services::register;
+use crate::services::session::SessionError;
+use crate::services::tasks;
+
+#[derive(Clone, Default)]
+pub(crate) struct RegisterMemory(Arc<Mutex<HashMap<String, ArcRwSignal<RegisterState>>>>);
+
+impl RegisterMemory {
+	pub(crate) fn clear(&self) {
+		self.0.lock().expect("register lock poisoned").clear();
+	}
+
+	pub(super) fn for_budget(&self, id: &str) -> ArcRwSignal<RegisterState> {
+		self.0
+			.lock()
+			.expect("register lock poisoned")
+			.entry(id.to_owned())
+			.or_default()
+			.clone()
+	}
+}
+
+#[derive(Clone, Default)]
+pub(super) struct RegisterState {
+	pub(super) draft: Draft,
+	pub(super) last_account: Option<String>,
+	pub(super) notice: String,
+	pending: Option<Pending>,
+	undo: Vec<Change>,
+}
+
+#[derive(Clone)]
+pub(super) enum Mutation {
+	Create(TransactionInput),
+	Delete(String),
+}
+
+#[derive(Clone)]
+pub(super) struct Change {
+	pub(super) mutation: Mutation,
+	pub(super) inverse: Option<Mutation>,
+	pub(super) preview: Option<TransactionView>,
+	pub(super) message: String,
+	pub(super) submitted: Option<Draft>,
+}
+
+#[derive(Clone)]
+struct Pending {
+	change: Change,
+	failed: bool,
+	undoing: bool,
+}
+
+impl Ledger {
+	pub(super) fn busy(&self) -> bool {
+		self.ctx.memory.with(|state| state.pending.is_some())
+	}
+
+	pub(super) fn notice(&self) -> Element {
+		let signal = self.ctx.memory.clone();
+		let undo = self.clone();
+		let (message, can_undo) = signal.with(|state| {
+			(
+				state.notice.clone(),
+				state.pending.is_none() && !state.undo.is_empty(),
+			)
+		});
+		ledger_layout::notice(
+			message,
+			None,
+			can_undo.then(|| calm::action("Undo").on_press(move || undo.undo())),
+			move || signal.update(|state| state.notice.clear()),
+		)
+	}
+
+	pub(super) fn undo(&self) {
+		let change = self.ctx.memory.with_untracked(|state| {
+			state
+				.pending
+				.is_none()
+				.then(|| state.undo.last().cloned())
+				.flatten()
+		});
+		if let Some(change) = change {
+			self.run(change, true);
+		}
+	}
+
+	pub(super) fn optimistic(&self) -> Option<TransactionView> {
+		self.ctx
+			.memory
+			.with(|state| state.pending.as_ref()?.change.preview.clone())
+	}
+
+	pub(super) fn pending_feedback(&self, id: &str) -> Option<Element> {
+		let pending = self.ctx.memory.with(|state| state.pending.clone())?;
+		if pending.change.preview.as_ref()?.transaction.id.as_deref() != Some(id) {
+			return None;
+		}
+		if !pending.failed {
+			return Some(Text("Saving…").test_id("plan-saving").class("px-4 text-xs"));
+		}
+		let retry = self.clone();
+		let signal = self.ctx.memory.clone();
+		Some(
+			View()
+				.class("flex-row flex-wrap items-center gap-2 px-4")
+				.child(Text("Not saved.").class("text-sm"))
+				.child(calm::action("Try again").on_press(move || {
+					let failed = retry
+						.ctx
+						.memory
+						.with_untracked(|state| state.pending.clone());
+					if let Some(failed) = failed.filter(|pending| pending.failed) {
+						retry.ctx.memory.update(|state| state.pending = None);
+						retry.run(failed.change, failed.undoing);
+					}
+				}))
+				.child(calm::action("Undo").on_press(move || {
+					signal.update(|state| {
+						state.pending = None;
+						state.notice = "Undone. Your entry is back in Add transaction.".into();
+					})
+				})),
+		)
+	}
+
+	pub(super) fn commit(&self, change: Change) {
+		self.run(change, false);
+	}
+
+	fn run(&self, change: Change, undoing: bool) {
+		if self
+			.ctx
+			.memory
+			.with_untracked(|state| state.pending.is_some())
+		{
+			return;
+		}
+		self.ctx.memory.update(|state| {
+			state.pending = Some(Pending {
+				change: change.clone(),
+				failed: false,
+				undoing,
+			});
+			state.notice.clear();
+		});
+		let ledger = self.clone();
+		tasks::spawn(async move {
+			let session = &ledger.ctx.session;
+			let generation = session.generation();
+			let mutation = change.mutation.clone();
+			let result = match mutation {
+				Mutation::Create(input) => {
+					register::save(session, generation, input).await.map(Some)
+				}
+				Mutation::Delete(id) => {
+					session
+						.request(move |client, token| {
+							let id = id.clone();
+							async move { client.delete_transaction(&token, &id).await }
+						})
+						.await
+						.map(|()| None)
+				}
+			};
+			if session.generation() != generation {
+				ledger.mark_failure(SessionError::Changed);
+				return;
+			}
+			let result = match result {
+				Ok(result) => result,
+				Err(error) => {
+					ledger.mark_failure(error);
+					return;
+				}
+			};
+			let mut inverse = change.inverse;
+			if matches!(change.mutation, Mutation::Create(_)) && inverse.is_none() {
+				inverse = result
+					.as_ref()
+					.and_then(|row| row.transaction.id.clone())
+					.map(Mutation::Delete);
+			}
+			ledger.apply(&change.mutation, result);
+			ledger.ctx.memory.update(|state| {
+				state.pending = None;
+				state.notice = change.message.clone();
+				if change.submitted.as_ref() == Some(&state.draft) {
+					state.draft = Draft::default();
+				}
+				if undoing {
+					state.undo.pop();
+				} else if let Some(mutation) = inverse {
+					state.undo.push(Change {
+						mutation,
+						inverse: None,
+						preview: change.preview,
+						message: format!("Undone: {}", change.message.trim_end_matches('.')),
+						submitted: None,
+					});
+					if state.undo.len() > 50 {
+						state.undo.remove(0);
+					}
+				}
+			});
+			ledger.refresh_balances();
+		});
+	}
+
+	fn mark_failure(&self, error: SessionError) {
+		let uncertain = matches!(
+			error,
+			SessionError::Request(
+				openbudget_serverpod_client::Error::Transport
+					| openbudget_serverpod_client::Error::InvalidPayload
+			)
+		);
+		self.ctx.memory.update(|state| {
+			if let Some(pending) = &mut state.pending {
+				pending.failed = !uncertain;
+				if uncertain {
+					state.pending = None;
+				}
+			}
+			state.notice = if uncertain {
+				"Save unconfirmed. Check the register before trying again. Your draft is kept."
+					.into()
+			} else {
+				"Not saved. Try again, or undo it.".into()
+			};
+		});
+	}
+}

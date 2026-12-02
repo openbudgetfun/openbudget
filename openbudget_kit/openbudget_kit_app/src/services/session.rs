@@ -59,6 +59,7 @@ pub struct Session {
 	refresh: Arc<futures::lock::Mutex<()>>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
+	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
 }
 
@@ -88,6 +89,7 @@ impl Session {
 			entities: ArcRwSignal::new(HashMap::new()),
 			sidebar_collapsed: ArcRwSignal::new(false),
 			plan_history: crate::components::plan_money::SessionHistory::default(),
+			register_memory: crate::components::account_register::RegisterMemory::default(),
 		}
 	}
 
@@ -149,6 +151,7 @@ impl Session {
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
+		self.register_memory.clear();
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}

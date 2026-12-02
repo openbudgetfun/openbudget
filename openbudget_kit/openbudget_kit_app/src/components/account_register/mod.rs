@@ -1,7 +1,10 @@
 //! The account overview and its transaction register.
 
+mod changes;
+mod entry;
 mod table;
 
+pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -17,7 +20,6 @@ use crate::routes::Accounts;
 use crate::routes::Import;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::Spending;
 use crate::routes::Transfer;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
@@ -32,6 +34,7 @@ struct Context {
 	navigation: Navigation,
 	session: session::Session,
 	accounts: BudgetAccounts,
+	memory: reactive_graph::signal::ArcRwSignal<changes::RegisterState>,
 }
 
 impl Context {
@@ -93,11 +96,13 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
+	let memory = session.register_memory.for_budget(&route.entity_id);
 	let ctx = Context {
 		route: route.clone(),
 		navigation: navigation.clone(),
 		session,
 		accounts,
+		memory,
 	};
 	let mut body = match accounts.state() {
 		AccountsState::Initial | AccountsState::Loading => pencil("Loading accounts", 5),
@@ -114,22 +119,29 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
 			let account = account.or_else(|| {
-				(wide && route.initial_account_id.is_none())
-					.then(|| {
-						items.iter().find(|item| {
+				((wide || route.sheet.as_deref() == Some("add"))
+					&& route.initial_account_id.is_none())
+				.then(|| {
+					items
+						.iter()
+						.filter(|item| {
 							item.on_budget && register::is_writable(item, &route.entity_id)
 						})
-					})
-					.flatten()
+						.max_by_key(|item| {
+							ctx.memory.with(|state| {
+								state.last_account.is_some() && item.id == state.last_account
+							})
+						})
+				})
+				.flatten()
 			});
 			match account {
-				Some(account) => register_frame(&ctx, account),
+				Some(account) => register_frame(&ctx, account, wide),
 				None => overview(&ctx, &items),
 			}
 		}
 	};
-	if route.sheet.as_deref() == Some("accounts") {
-		let close = ctx.clone();
+	if route.sheet.is_some() {
 		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 		{
 			let back = ctx.clone();
@@ -138,6 +150,9 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				true
 			});
 		}
+	}
+	if route.sheet.as_deref() == Some("accounts") {
+		let close = ctx.clone();
 		if let AccountsState::Ready(items) = accounts.state() {
 			body = body.child(ledger_layout::sheet(
 				"Accounts", "register-sheet",
@@ -309,7 +324,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	strip
 }
 
-fn register_frame(ctx: &Context, account: &Account) -> Element {
+fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let Some(id) = &account.id else {
 		return calm::empty("This account is unavailable.", None);
 	};
@@ -324,9 +339,7 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 	let picker = ctx.route.clone().with_sheet("accounts");
 	let picker_nav = ctx.navigation.clone();
 	let add = ctx.navigation.clone();
-	let add_route = Spending {
-		entity_id: ctx.route.entity_id.clone(),
-	};
+	let add_route = ctx.route.clone().with_sheet("add");
 	let transfer = ctx.navigation.clone();
 	let transfer_route = Transfer {
 		entity_id: ctx.route.entity_id.clone(),
@@ -336,7 +349,8 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 		entity_id: ctx.route.entity_id.clone(),
 	};
 	let writable = register::is_writable(account, &ctx.route.entity_id);
-	let ledger = table::Ledger::new(ctx, account, id);
+	let ledger = table::Ledger::new(ctx, account, id, balances);
+	let adding = writable && ctx.route.sheet.as_deref() == Some("add");
 
 	View()
 		.test_id("account-register")
@@ -369,7 +383,7 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 										.on_press(move || picker_nav.navigate(picker.clone())),
 								),
 						)
-						.children(writable.then(|| {
+						.children((writable && !adding).then(|| {
 							SketchPrimary("Add transaction")
 								.on_press(move || add.navigate(add_route.clone()))
 						})),
@@ -389,7 +403,10 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 				})),
 		)
 		.child(ledger.toolbar())
+		.child(ledger.notice())
+		.children((adding && wide).then(|| entry::form(&ledger, true)))
 		.child(ledger.table())
+		.children((adding && !wide).then(|| entry::form(&ledger, false)))
 }
 
 fn pencil(label: &str, rows: usize) -> Element {

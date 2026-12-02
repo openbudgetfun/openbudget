@@ -1,0 +1,1037 @@
+//! One draft for the register's sheet and inline transaction entry.
+
+use std::sync::Arc;
+
+use chrono::Datelike;
+use leptoskit::native::EventOutcome;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::FxQuoteView;
+use openbudget_serverpod_client::Transaction;
+use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionLineInput;
+use openbudget_serverpod_client::TransactionStatus;
+use openbudget_serverpod_client::TransactionView;
+
+use super::changes::Change;
+use super::changes::Mutation;
+use super::table::Ledger;
+use super::table::{self};
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::register;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Draft {
+	account: Option<String>,
+	amount: String,
+	inflow: bool,
+	payee: String,
+	payee_id: Option<String>,
+	category: Option<String>,
+	memo: String,
+	date: String,
+	splits: Vec<Split>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Split {
+	category: Option<String>,
+	amount: String,
+}
+
+pub(super) fn amount(value: &str, currency: &str) -> Option<i64> {
+	openbudget_money::parse_minor_units(
+		value,
+		openbudget_money::currency_decimals_for_code(currency),
+	)
+}
+
+fn split_sum(splits: &[Split], currency: &str) -> Option<i64> {
+	splits.iter().try_fold(0i64, |sum, line| {
+		let value = amount(&line.amount, currency).filter(|value| *value > 0)?;
+		sum.checked_add(value)
+	})
+}
+
+fn input(draft: &Draft, account: &Account, day: &str) -> Result<TransactionInput, String> {
+	let currency = &account.currency_code;
+	let Some(value) = amount(&draft.amount, currency).filter(|value| *value > 0) else {
+		return Err("Type an amount first.".into());
+	};
+	let Some(date) = table::date(day) else {
+		return Err("Enter a date in YYYY-MM-DD format.".into());
+	};
+	let Some(id) = account.id.clone() else {
+		return Err("Choose an account.".into());
+	};
+	let payee = draft.payee.trim();
+	if payee.is_empty() {
+		return Err("Enter a payee.".into());
+	}
+	let total = if draft.inflow { value } else { -value };
+	let lines = if draft.inflow || !account.on_budget {
+		Vec::new()
+	} else if !draft.splits.is_empty() {
+		let Some(sum) = split_sum(&draft.splits, currency) else {
+			return Err("Enter an amount on each split line.".into());
+		};
+		if sum != value {
+			return Err(format!(
+				"The split lines add up to {}; the total is {}.",
+				budget_amount(sum, currency),
+				budget_amount(value, currency)
+			));
+		}
+		if draft.splits.iter().any(|line| line.category.is_none()) {
+			return Err("Choose a category on each split line.".into());
+		}
+		draft
+			.splits
+			.iter()
+			.filter_map(|line| {
+				amount(&line.amount, currency)
+					.map(|value| TransactionLineInput::new(-value, line.category.clone()))
+			})
+			.collect()
+	} else if let Some(category) = &draft.category {
+		vec![TransactionLineInput::new(total, Some(category.clone()))]
+	} else {
+		return Err("Choose a category, or a payee you have used before.".into());
+	};
+	let mut input = TransactionInput::new(id, table::wire_day(date), total, payee.into(), lines);
+	input.payee_id = draft.payee_id.clone();
+	input.payee_name = input.payee_id.is_none().then(|| payee.to_owned());
+	input.memo = (!draft.memo.trim().is_empty()).then(|| draft.memo.trim().into());
+	Ok(input)
+}
+
+#[derive(Clone)]
+struct Entry {
+	ledger: Ledger,
+	account: Account,
+	month: Option<BudgetMonth>,
+	quote: Option<FxQuoteView>,
+	payees: Vec<(String, String)>,
+	day: String,
+	picker: RwSignal<Option<Picker>>,
+	advanced: RwSignal<bool>,
+	discard: RwSignal<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picker {
+	Category(Option<usize>),
+	Account,
+}
+
+impl Entry {
+	fn change(&self, edit: impl FnOnce(&mut Draft)) {
+		self.ledger
+			.ctx
+			.memory
+			.update(|state| edit(&mut state.draft));
+	}
+
+	fn draft(&self) -> Draft {
+		self.ledger.ctx.memory.with(|state| state.draft.clone())
+	}
+
+	fn typed_payee(&self, text: &str) {
+		self.change(|draft| {
+			draft.payee = text.to_owned();
+			draft.payee_id = None;
+		});
+	}
+
+	fn pick_payee(&self, id: &str, name: &str) {
+		self.change(|draft| {
+			draft.payee = name.to_owned();
+			draft.payee_id = Some(id.to_owned());
+		});
+		let ledger = self.ledger.clone();
+		let id = id.to_owned();
+		tasks::spawn(async move {
+			let entity = ledger.ctx.route.entity_id.clone();
+			let payee = id.clone();
+			let result = ledger
+				.ctx
+				.session
+				.request(move |client, token| {
+					let (entity, payee) = (entity.clone(), payee.clone());
+					async move { client.last_used_envelope_id(&token, &entity, &payee).await }
+				})
+				.await;
+			if let Ok(Some(category)) = result {
+				ledger.ctx.memory.update(|state| {
+					if state.draft.payee_id.as_ref() == Some(&id) && state.draft.category.is_none()
+					{
+						state.draft.category = Some(category);
+					}
+				});
+			}
+		});
+	}
+
+	fn matching_payees(&self) -> impl Iterator<Item = &(String, String)> {
+		let text = self.draft().payee.to_lowercase();
+		self.payees
+			.iter()
+			.filter(move |(_, name)| name.to_lowercase().contains(&text))
+	}
+
+	fn consequence(&self, input: &TransactionInput) -> Option<(String, i64, &str)> {
+		let month = self.month.as_ref()?;
+		let line = input.lines.first()?;
+		let envelope = month
+			.envelopes
+			.iter()
+			.find(|row| row.envelope.id == line.envelope_id)?;
+		let amount = self.base_minor(line.amount_minor)?;
+		Some((
+			envelope.envelope.name.clone(),
+			envelope.available_minor.checked_add(amount)?,
+			&month.currency_code,
+		))
+	}
+
+	fn base_minor(&self, value: i64) -> Option<i64> {
+		let budget = &self.month.as_ref()?.currency_code;
+		let account = &self.account.currency_code;
+		if account == budget {
+			return Some(value);
+		}
+		let quote = self.quote.as_ref()?;
+		openbudget_money::convert_minor_units(
+			value,
+			&quote.rate,
+			openbudget_money::currency_decimals_for_code(account),
+			openbudget_money::currency_decimals_for_code(budget),
+		)
+	}
+
+	fn save(&self, another: bool) {
+		let draft = self.draft();
+		let Ok(input) = input(&draft, &self.account, &self.day) else {
+			return;
+		};
+		if self.ledger.busy() {
+			return;
+		}
+		let amount = budget_amount(
+			input.amount_minor.saturating_abs(),
+			&self.account.currency_code,
+		);
+		let mut notice = format!("Saved {amount} at {}.", input.description);
+		if input.lines.len() == 1
+			&& let Some((category, available, currency)) = self.consequence(&input)
+		{
+			let figure = budget_amount(available.saturating_abs(), currency);
+			if available < 0 {
+				notice.push_str(&format!(" {category} is {figure} over."));
+			} else {
+				notice.push_str(&format!(" {category} has {figure} left."));
+			}
+		}
+		let preview = TransactionView {
+			transaction: Transaction {
+				id: Some("new-entry".into()),
+				account_id: input.account_id.clone(),
+				date: input.date.clone(),
+				amount_minor: input.amount_minor,
+				base_amount_minor: None,
+				fx_rate: None,
+				fx_rate_date: None,
+				fx_rate_source: None,
+				kind: None,
+				status: Some(TransactionStatus::Uncleared),
+				flag: None,
+				payee_id: input.payee_id.clone(),
+				description: Some(input.description.clone()),
+				memo: input.memo.clone(),
+				revision: 0,
+			},
+			account_currency_code: self.account.currency_code.clone(),
+			account_name: self.account.name.clone(),
+			payee_name: Some(input.description.clone()),
+			transfer_peer: None,
+			lines: Vec::new(),
+		};
+		self.ledger
+			.ctx
+			.memory
+			.update(|state| state.last_account = self.account.id.clone());
+		self.ledger.commit(Change {
+			mutation: Mutation::Create(input),
+			inverse: None,
+			preview: Some(preview),
+			message: notice,
+			submitted: Some(draft),
+		});
+		if !another {
+			self.ledger.ctx.close_sheet();
+		}
+	}
+
+	fn payee_field(&self) -> Element {
+		let draft = self.draft();
+		let on_type = self.clone();
+		let enter = self.clone();
+		field("Payee", &draft.payee)
+			.id("register-payee")
+			.on_change(move |text| on_type.typed_payee(text))
+			.on_key(move |key| {
+				if key.key != "Enter" || key.shift || key.ctrl || key.meta {
+					return EventOutcome::Unhandled;
+				}
+				if let Some((id, name)) = enter.matching_payees().next() {
+					enter.pick_payee(id, name);
+					return EventOutcome::Handled;
+				}
+				EventOutcome::Unhandled
+			})
+	}
+
+	fn payee_choices(&self) -> Element {
+		let draft = self.draft();
+		if draft.payee_id.is_some() {
+			return View();
+		}
+		let choices: Vec<_> = self
+			.matching_payees()
+			.take(5)
+			.map(|(id, name)| {
+				let (id, name) = (id.clone(), name.clone());
+				let entry = self.clone();
+				ledger_layout::chip(&name, name.clone(), false, None)
+					.on_press(move || entry.pick_payee(&id, &name))
+			})
+			.collect();
+		let new = (!draft.payee.trim().is_empty() && choices.is_empty())
+			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-xs"));
+		View()
+			.class("flex-row flex-wrap items-center gap-x-2")
+			.children(choices)
+			.children(new)
+	}
+
+	fn category_field(&self, index: Option<usize>) -> Element {
+		let draft = self.draft();
+		let selected = match index {
+			Some(index) => {
+				draft
+					.splits
+					.get(index)
+					.and_then(|line| line.category.as_deref())
+			}
+			None => draft.category.as_deref(),
+		};
+		let label = selected
+			.and_then(|id| {
+				self.month.as_ref().and_then(|month| {
+					month
+						.envelopes
+						.iter()
+						.find(|row| row.envelope.id.as_deref() == Some(id))
+						.map(|row| row.envelope.name.clone())
+				})
+			})
+			.unwrap_or_else(|| "Choose category".into());
+		let picker = self.picker;
+		Pressable(format!("Category: {label}"))
+			.class(
+				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
+			)
+			.class(tone_class("bg", MIST))
+			.child(Text(label).class("min-w-0 truncate text-sm"))
+			.child(Icon::Down.draw("size-4", INK_3))
+			.on_press(move || picker.set(Some(Picker::Category(index))))
+	}
+
+	fn picker(&self, selection: Picker) -> Element {
+		let picker = self.picker;
+		let (title, choices) = match selection {
+			Picker::Account => {
+				let accounts = match self.ledger.ctx.accounts.state() {
+					AccountsState::Ready(accounts) => accounts,
+					_ => Vec::new(),
+				};
+				let choices: Vec<_> = accounts
+					.into_iter()
+					.filter(|account| {
+						register::is_writable(account, &self.ledger.ctx.route.entity_id)
+					})
+					.map(|account| {
+						let entry = self.clone();
+						let name = format!("{} · {}", account.name, account.currency_code);
+						calm::action(name).on_press(move || {
+							entry.change(|draft| draft.account = account.id.clone());
+							picker.set(None);
+						})
+					})
+					.collect();
+				("Choose account", choices)
+			}
+			Picker::Category(index) => {
+				let choices = self
+					.month
+					.iter()
+					.flat_map(|month| {
+						month
+							.envelopes
+							.iter()
+							.filter(|row| !row.envelope.is_hidden)
+							.filter_map(|row| {
+								let id = row.envelope.id.clone()?;
+								let entry = self.clone();
+								let name = row.envelope.name.clone();
+								let money =
+									budget_amount(row.available_minor, &month.currency_code);
+								let state = MoneyState::of(row.available_minor);
+								Some(
+									Pressable(format!("{name}, {money} available"))
+										.class(
+											"relative min-h-11 flex-row items-center justify-between gap-2 px-2",
+										)
+										.class(tone_class("hover:bg", MIST))
+										.child(calm::row_rule(calm::Rule::Light))
+										.child(Text(name).class("min-w-0 flex-1 text-sm"))
+										.child(calm::money_marker(
+											state, &money, "text-sm", "size-4", 33,
+										))
+										.on_press(move || {
+											entry.change(|draft| {
+												if let Some(index) = index {
+													if let Some(line) = draft.splits.get_mut(index)
+													{
+														line.category = Some(id.clone());
+													}
+												} else {
+													draft.category = Some(id.clone());
+												}
+											});
+											picker.set(None);
+										}),
+								)
+							})
+					})
+					.collect();
+				("Choose category", choices)
+			}
+		};
+		View()
+			.class("gap-2")
+			.child(
+				View()
+					.class("flex-row items-center justify-between")
+					.child(Heading(2, title).class(DISPLAY).class("text-lg"))
+					.child(
+						ledger_layout::icon_button("Back to transaction", Icon::Left)
+							.on_press(move || picker.set(None)),
+					),
+			)
+			.children(choices)
+	}
+
+	fn amount_field(&self, inflow: bool, label: &str) -> Element {
+		let draft = self.draft();
+		let entry = self.clone();
+		field(
+			label,
+			if draft.inflow == inflow {
+				&draft.amount
+			} else {
+				""
+			},
+		)
+		.keyboard(calm_forms::amount_keyboard(&self.account.currency_code))
+		.class(FIGURES)
+		.class("text-right")
+		.on_change(move |text| {
+			entry.change(|draft| {
+				draft.amount = text.to_owned();
+				draft.inflow = inflow;
+			})
+		})
+	}
+
+	fn date_field(&self) -> Element {
+		let entry = self.clone();
+		field("Date", &self.day)
+			.id("register-add-date")
+			.on_change(move |text| {
+				entry.change(|draft| draft.date = text.to_owned());
+			})
+	}
+
+	fn memo_field(&self) -> Element {
+		let entry = self.clone();
+		field("Memo", &self.draft().memo).on_change(move |text| {
+			entry.change(|draft| draft.memo = text.to_owned());
+		})
+	}
+
+	fn warning(&self) -> Option<Element> {
+		let draft = self.draft();
+		let value = input(&draft, &self.account, &self.day).ok()?;
+		if value.lines.len() != 1 {
+			return None;
+		}
+		let (category, available, currency) = self.consequence(&value)?;
+		(available < 0).then(|| {
+			Text(format!(
+				"This puts {category} {} over. You can save it and cover it straight after.",
+				budget_amount(available.saturating_abs(), currency)
+			))
+			.class("text-sm")
+			.class(tone_class("text", OVERSPENT_PEN))
+		})
+	}
+
+	fn conversion(&self) -> Option<Element> {
+		let month = self.month.as_ref()?;
+		let account = &self.account.currency_code;
+		if month.currency_code == *account {
+			return None;
+		}
+		let label = match (
+			self.quote.as_ref(),
+			amount(&self.draft().amount, account).and_then(|minor| self.base_minor(minor)),
+		) {
+			(Some(quote), Some(converted)) => {
+				format!(
+					"≈ {} · 1 {} = {} {} · {} rate from {}",
+					budget_amount(converted, &month.currency_code),
+					account,
+					quote.rate,
+					month.currency_code,
+					quote.source,
+					calm_forms::display_date(&quote.rate_date)
+				)
+			}
+			_ => {
+				format!(
+					"Entered in {account}. The conversion will use the rate recorded by the server."
+				)
+			}
+		};
+		Some(
+			Text(label)
+				.class("text-sm")
+				.class(tone_class("text", INK_3)),
+		)
+	}
+
+	fn keypad(&self) -> Element {
+		let decimals = openbudget_money::currency_decimals_for_code(&self.account.currency_code);
+		let mut keys = [
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+			"7",
+			"8",
+			"9",
+			".",
+			"0",
+			"Backspace",
+		]
+		.into_iter();
+		View()
+			.test_id("register-keypad")
+			.class("gap-1")
+			.children((0..4).map(|_| {
+				View()
+					.class("flex-row gap-1")
+					.children(keys.by_ref().take(3).map(|key| {
+						let entry = self.clone();
+						let label = if key == "." { "Decimal point" } else { key };
+						Pressable(label)
+							.enabled(key != "." || decimals > 0)
+							.class("min-h-11 flex-1 items-center justify-center rounded-lg")
+							.class(tone_class("bg", MIST))
+							.child(if key == "Backspace" {
+								Icon::Left.draw("size-5", INK_2)
+							} else {
+								Text(key).class(FIGURES).class("text-lg")
+							})
+							.on_press(move || {
+								entry.change(|draft| {
+									match key {
+										"Backspace" => {
+											draft.amount.pop();
+										}
+										"." if !draft.amount.contains('.') && decimals > 0 => {
+											if draft.amount.is_empty() {
+												draft.amount.push('0');
+											}
+											draft.amount.push('.');
+										}
+										"." => {}
+										digit if draft.amount.len() < 20 => {
+											if draft.amount.split_once('.').is_none_or(
+												|(_, fraction)| fraction.len() < decimals as usize,
+											) {
+												draft.amount.push_str(digit);
+											}
+										}
+										_ => {}
+									}
+								})
+							})
+					}))
+			}))
+	}
+
+	fn splits(&self) -> Element {
+		let draft = self.draft();
+		let add = self.clone();
+		let toggle = self.clone();
+		let currency = &self.account.currency_code;
+		let remainder = amount(&draft.amount, currency)
+			.unwrap_or_default()
+			.saturating_sub(split_sum(&draft.splits, currency).unwrap_or_else(|| {
+				draft
+					.splits
+					.iter()
+					.filter_map(|line| amount(&line.amount, currency))
+					.fold(0i64, i64::saturating_add)
+			}));
+		let mut body = View().class("gap-1");
+		if draft.splits.is_empty() {
+			return body.child(calm::action("Split").on_press(move || {
+				toggle.change(|draft| {
+					draft.splits = vec![
+						Split {
+							category: draft.category.clone(),
+							amount: String::new(),
+						},
+						Split::default(),
+					];
+				});
+			}));
+		}
+		for (index, split) in draft.splits.iter().enumerate() {
+			let edit = self.clone();
+			let remove = self.clone();
+			let label = format!("Line {} amount", index + 1);
+			body = body.child(
+				View()
+					.class("flex-row items-center gap-2")
+					.child(self.category_field(Some(index)).class("flex-1"))
+					.child(
+						field(&label, &split.amount)
+							.class("w-24")
+							.keyboard(calm_forms::amount_keyboard(currency))
+							.on_change(move |text| {
+								edit.change(|draft| {
+									if let Some(line) = draft.splits.get_mut(index) {
+										line.amount = text.to_owned();
+									}
+								})
+							}),
+					)
+					.child(
+						ledger_layout::icon_button(
+							&format!("Remove line {}", index + 1),
+							Icon::Close,
+						)
+						.on_press(move || {
+							remove.change(|draft| {
+								if index < draft.splits.len() {
+									draft.splits.remove(index);
+								}
+							})
+						}),
+					),
+			);
+		}
+		body.child(
+			Text(format!(
+				"{} left to split",
+				budget_amount(remainder, currency)
+			))
+			.class(FIGURES),
+		)
+		.child(
+			calm::action("Add a line")
+				.on_press(move || add.change(|draft| draft.splits.push(Split::default()))),
+		)
+		.child(
+			calm::action("Use one category")
+				.on_press(move || toggle.change(|draft| draft.splits.clear())),
+		)
+	}
+
+	fn controls(&self, inline: bool) -> Element {
+		let draft = self.draft();
+		let validation = input(&draft, &self.account, &self.day);
+		let busy = self.ledger.busy();
+		let label = validation
+			.as_ref()
+			.map(|input| {
+				format!(
+					"Save {}",
+					budget_amount(
+						input.amount_minor.saturating_abs(),
+						&self.account.currency_code
+					)
+				)
+			})
+			.unwrap_or_else(|_| "Save".into());
+		let reason = validation
+			.err()
+			.or_else(|| busy.then(|| "Resolve the pending transaction first.".into()));
+		let save = self.clone();
+		let another = self.clone();
+		let advanced = self.advanced;
+		let account = self.picker;
+		View()
+			.class("gap-1")
+			.children((!inline).then(|| {
+				View()
+					.class("gap-1")
+					.child(labeled("Payee", self.payee_field()))
+					.child(self.payee_choices())
+					.children(
+						(!draft.inflow && self.account.on_budget)
+							.then(|| self.category_field(None)),
+					)
+					.child(
+						calm_forms::picker_row(
+							"Account",
+							&format!("{} · {}", self.account.name, self.account.currency_code),
+						)
+						.on_press(move || account.set(Some(Picker::Account))),
+					)
+					.child(labeled("Date", self.date_field()))
+			}))
+			.children(inline.then(|| self.payee_choices()))
+			.children(self.warning())
+			.children(self.conversion())
+			.child(
+				calm_forms::disclosure("Memo, split or more", advanced.get())
+					.on_press(move || advanced.set(!advanced.get())),
+			)
+			.children(advanced.get().then(|| {
+				View()
+					.class("gap-1")
+					.children((!inline).then(|| labeled("Memo", self.memo_field())))
+					.children((!draft.inflow && self.account.on_budget).then(|| self.splits()))
+			}))
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-3")
+					.child(calm::primary_with_reason(
+						SketchPrimary(label)
+							.enabled(reason.is_none())
+							.on_press(move || save.save(false)),
+						reason,
+					))
+					.child(
+						calm::action("Save and add another")
+							.enabled(!busy && input(&draft, &self.account, &self.day).is_ok())
+							.on_press(move || another.save(true)),
+					),
+			)
+	}
+
+	fn inline(&self) -> Element {
+		let discard = self.discard;
+		let close = self.ledger.ctx.clone();
+		let signal = self.ledger.ctx.memory.clone();
+		if discard.get() {
+			let keep = close.clone();
+			return View()
+				.class("gap-1 px-4")
+				.child(Text("Discard this transaction draft?"))
+				.child(calm::action("Keep draft").on_press(move || {
+					discard.set(false);
+					keep.close_sheet();
+				}))
+				.child(calm::action("Discard draft").on_press(move || {
+					signal.update(|state| state.draft = Draft::default());
+					close.close_sheet();
+				}));
+		}
+		let row = View()
+			.role(leptoskit::native::Role::Row)
+			.class(table::ROW)
+			.class("min-h-11")
+			.child(self.date_field().class(table::DATE))
+			.child(self.payee_field().class(table::PAYEE))
+			.child(self.category_field(None).class(table::CATEGORY))
+			.child(self.memo_field().class(table::MEMO))
+			.child(self.amount_field(false, "Outflow").class(table::MONEY))
+			.child(self.amount_field(true, "Inflow").class(table::MONEY))
+			.child(
+				ledger_layout::icon_button("Close add transaction", Icon::Close)
+					.class(table::CLEARED)
+					.on_press(move || close.close_sheet()),
+			);
+		let entry = self.clone();
+		View()
+			.test_id("register-add-row")
+			.class(tone_class("bg", SELECT))
+			.class("shrink-0")
+			.child(row)
+			.child(self.controls(true).class("px-4 pb-2"))
+			.on_key(move |key| {
+				if key.key == "Enter" {
+					entry.save(!key.shift && !key.meta && !key.ctrl);
+					return EventOutcome::Handled;
+				}
+				if key.key == "Escape" {
+					if entry.draft() != Draft::default() {
+						discard.set(true);
+					} else {
+						entry.ledger.ctx.close_sheet();
+					}
+					return EventOutcome::Handled;
+				}
+				EventOutcome::Unhandled
+			})
+	}
+
+	fn phone(&self) -> Element {
+		let close = self.ledger.ctx.clone();
+		let close_button = close.clone();
+		let draft = self.draft();
+		let out = self.clone();
+		let income = self.clone();
+		let save = self.clone();
+		let digits = budget_amount(
+			amount(&draft.amount, &self.account.currency_code).unwrap_or_default(),
+			&self.account.currency_code,
+		);
+		let panel = View()
+			.class("gap-2")
+			.child(
+				View()
+					.class("flex-row items-center justify-between")
+					.child(calm::title("Add transaction"))
+					.child(
+						ledger_layout::icon_button("Close add transaction", Icon::Close)
+							.on_press(move || close_button.close_sheet()),
+					),
+			)
+			.child(
+				Text(digits)
+					.class(DISPLAY)
+					.class(FIGURES)
+					.class("text-3xl")
+					.aria_label("Amount"),
+			)
+			.child(calm_forms::choice_group(
+				"Type",
+				[
+					calm_forms::choice("Outflow", !draft.inflow)
+						.on_press(move || out.change(|draft| draft.inflow = false)),
+					calm_forms::choice("Inflow", draft.inflow)
+						.on_press(move || income.change(|draft| draft.inflow = true)),
+				],
+			))
+			.child(self.controls(false))
+			.child(self.keypad());
+		let picker = self.picker;
+		let close_pane = close.clone();
+		ledger_layout::sheet(
+			"Add transaction",
+			"register-add-sheet",
+			"min-h-0 h-full w-full max-w-[35rem]",
+			ledger_layout::pane(panel),
+			move || {
+				if picker.get_untracked().is_some() {
+					picker.set(None);
+				} else {
+					close_pane.close_sheet();
+				}
+			},
+		)
+		.on_key(move |key| {
+			if key.key == "Enter" && (key.meta || key.ctrl) {
+				save.save(false);
+				EventOutcome::Handled
+			} else {
+				EventOutcome::Unhandled
+			}
+		})
+	}
+}
+
+pub(super) fn field(label: &str, value: &str) -> Element {
+	TextInput()
+		.aria_label(label.to_owned())
+		.value(value.to_owned())
+		.placeholder(label.to_owned())
+		.class("min-w-0 min-h-11 min-[900px]:min-h-8 rounded-md border px-2 text-sm")
+		.class(tone_class("border", CONTROL))
+		.class(tone_class("bg", PAPER))
+}
+
+pub(super) fn labeled(label: &str, field: Element) -> Element {
+	View()
+		.class("min-w-0 gap-1")
+		.child(Text(label.to_owned()).class("text-xs font-semibold"))
+		.child(field)
+}
+
+pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
+	let scope = (ledger.ctx.session.generation(), &ledger.ctx.route.entity_id);
+	let draft = ledger.ctx.memory.with(|state| state.draft.clone());
+	let account = draft
+		.account
+		.as_ref()
+		.and_then(|id| {
+			match ledger.ctx.accounts.state() {
+				AccountsState::Ready(accounts) => {
+					accounts
+						.into_iter()
+						.find(|account| account.id.as_ref() == Some(id))
+				}
+				_ => None,
+			}
+		})
+		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
+		.unwrap_or_else(|| ledger.account.clone());
+	let entity = ledger
+		.ctx
+		.session
+		.budget_entity(&ledger.ctx.route.entity_id);
+	let today = crate::services::entity_today(
+		entity
+			.as_ref()
+			.map_or("UTC", |entity| entity.time_zone.as_str()),
+	);
+	let day = if draft.date.is_empty() {
+		today.map(|today| today.to_string()).unwrap_or_default()
+	} else {
+		draft.date
+	};
+	let month_key = table::date(&day).map(|day| day.year() * 100 + day.month() as i32);
+	let month = remember_keyed(&(&scope, month_key), || {
+		Arc::new(reactive_graph::signal::ArcRwSignal::new(
+			None::<BudgetMonth>,
+		))
+	});
+	let payees = remember_keyed(&scope, Vec::<(String, String)>::new);
+	let picker = remember_keyed(&scope, || None::<Picker>);
+	let advanced = remember_keyed(&scope, || false);
+	let discard = remember_keyed(&scope, || false);
+	remember_keyed(&(&scope, month_key), || {
+		if let Some(key) = month_key {
+			let session = ledger.ctx.session.clone();
+			let entity = ledger.ctx.route.entity_id.clone();
+			let month = month.get_untracked();
+			tasks::spawn(async move {
+				let snapshot = session
+					.request(move |client, token| {
+						let entity = entity.clone();
+						async move { client.budget_month(&token, &entity, key).await }
+					})
+					.await;
+				if let Ok(snapshot) = snapshot {
+					month.set(Some(snapshot));
+				}
+			});
+		}
+		true
+	});
+	remember_keyed(&scope, || {
+		let session = ledger.ctx.session.clone();
+		let entity = ledger.ctx.route.entity_id.clone();
+		tasks::spawn(async move {
+			let list = session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move { client.list_payees(&token, &entity).await }
+				})
+				.await;
+			if let Ok(list) = list
+				&& payees.try_get_untracked().is_some()
+			{
+				payees.set(
+					list.into_iter()
+						.filter_map(|payee| Some((payee.id?, payee.name)))
+						.collect(),
+				);
+			}
+		});
+		true
+	});
+	let snapshot = month.get().get();
+	let quote = load_quote(
+		ledger,
+		&account.currency_code,
+		snapshot.as_ref().map(|month| month.currency_code.as_str()),
+		&day,
+	);
+	let entry = Entry {
+		ledger: ledger.clone(),
+		account,
+		month: snapshot,
+		quote,
+		payees: payees.get(),
+		day,
+		picker,
+		advanced,
+		discard,
+	};
+	if let Some(selection) = picker.get() {
+		let content = entry.picker(selection);
+		if wide {
+			return ledger_layout::sheet(
+				"Transaction options",
+				"register-picker",
+				"min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]",
+				ledger_layout::pane(content),
+				move || picker.set(None),
+			);
+		}
+		return ledger_layout::sheet(
+			"Transaction options",
+			"register-picker",
+			"min-h-0 h-full w-full max-w-[35rem]",
+			ledger_layout::pane(content),
+			move || picker.set(None),
+		);
+	}
+	if wide { entry.inline() } else { entry.phone() }
+}
+
+fn load_quote(ledger: &Ledger, from: &str, to: Option<&str>, day: &str) -> Option<FxQuoteView> {
+	let to = to.filter(|to| *to != from)?;
+	let date = table::wire_day(table::date(day)?);
+	let key = (ledger.ctx.session.generation(), from, to, &date);
+	let quote = remember_keyed(&key, || None::<FxQuoteView>);
+	remember_keyed(&key, || {
+		let (from, to, date) = (from.to_owned(), to.to_owned(), date.clone());
+		let session = ledger.ctx.session.clone();
+		tasks::spawn(async move {
+			let result = session
+				.request(move |client, token| {
+					let (from, to, date) = (from.clone(), to.clone(), date.clone());
+					async move { client.fx_quote(&token, &from, &to, &date).await }
+				})
+				.await;
+			if let Ok(result) = result
+				&& quote.try_get_untracked().is_some()
+			{
+				quote.set(Some(result));
+			}
+		});
+		true
+	});
+	quote.get()
+}

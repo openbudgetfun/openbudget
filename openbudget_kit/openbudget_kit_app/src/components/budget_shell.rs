@@ -57,6 +57,7 @@ impl Section {
 	fn current(route: &Route) -> Option<Self> {
 		Some(match route {
 			Route::Plan(_) => Self::Plan,
+			Route::Accounts(route) if route.sheet.as_deref() == Some("add") => Self::Add,
 			Route::Accounts(_) | Route::Import(_) | Route::Transfer(_) => Self::Accounts,
 			Route::Spending(_) => Self::Add,
 			Route::Reflect(_) => Self::Reflect,
@@ -81,7 +82,13 @@ impl Section {
 		match self {
 			Self::Plan => (Plan::new(entity_id).into(), "Plan", Icon::Plan),
 			Self::Accounts => (Accounts::new(entity_id).into(), "Accounts", Icon::Accounts),
-			Self::Add => (Spending { entity_id }.into(), "Add", Icon::Add),
+			Self::Add => {
+				(
+					Accounts::new(entity_id).with_sheet("add").into(),
+					"Add",
+					Icon::Add,
+				)
+			}
 			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
 			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
@@ -145,7 +152,12 @@ impl Shell<'_> {
 	}
 
 	fn link(&self, section: Section, mode: NavMode) -> Element {
-		let (route, label, icon) = section.item(self.entity_id);
+		let (mut route, label, icon) = section.item(self.entity_id);
+		if section == Section::Add
+			&& let Route::Accounts(active) = self.route
+		{
+			route = active.clone().with_sheet("add").into();
+		}
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
 		let prominent = mode == NavMode::Tab && section == Section::Add;

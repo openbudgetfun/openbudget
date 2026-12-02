@@ -14,7 +14,10 @@ use openbudget_serverpod_client::TransactionQuery;
 use openbudget_serverpod_client::TransactionStatus;
 use openbudget_serverpod_client::TransactionView;
 
+use super::Balances;
 use super::Context;
+use super::changes::Mutation;
+use super::load_balances;
 use super::pencil;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -150,6 +153,7 @@ pub(super) struct Ledger {
 	pub(super) account: Account,
 	pub(super) categories: RwSignal<Vec<RecurringReference>>,
 	page: RwSignal<Page>,
+	balances: RwSignal<Balances>,
 	filter: Filter,
 	search: String,
 	amount_search: Option<i64>,
@@ -157,7 +161,12 @@ pub(super) struct Ledger {
 }
 
 impl Ledger {
-	pub(super) fn new(ctx: &Context, account: &Account, id: &str) -> Self {
+	pub(super) fn new(
+		ctx: &Context,
+		account: &Account,
+		id: &str,
+		balances: RwSignal<Balances>,
+	) -> Self {
 		let scope = (ctx.session.generation(), &ctx.route.entity_id);
 		let search = ctx.route.q.as_deref().unwrap_or_default().trim().to_owned();
 		let filter = Filter::from_address(ctx.route.f.as_deref());
@@ -168,6 +177,7 @@ impl Ledger {
 			search: search.clone(),
 			filter,
 			page: remember_keyed(&key, Page::default),
+			balances,
 			categories: remember_keyed(&scope, Vec::new),
 			expanded: remember_keyed(&(&scope, id), Vec::new),
 			amount_search: openbudget_money::parse_minor_units(
@@ -318,6 +328,43 @@ impl Ledger {
 		});
 	}
 
+	pub(super) fn apply(&self, mutation: &Mutation, result: Option<TransactionView>) {
+		if self.page.try_get_untracked().is_none() {
+			return;
+		}
+		self.page.update(|page| {
+			match mutation {
+				Mutation::Create(_) => {
+					if let Some(row) = result.filter(|row| {
+						Some(&row.transaction.account_id) == self.account.id.as_ref()
+							&& self.filter == Filter::All
+							&& self.search.is_empty()
+					}) {
+						page.rows
+							.retain(|previous| previous.transaction.id != row.transaction.id);
+						let position = page.rows.partition_point(|previous| {
+							(&previous.transaction.date, &previous.transaction.id)
+								> (&row.transaction.date, &row.transaction.id)
+						});
+						page.rows.insert(position, row);
+					}
+				}
+				Mutation::Delete(id) => {
+					page.rows
+						.retain(|row| row.transaction.id.as_ref() != Some(id))
+				}
+			}
+		});
+	}
+
+	pub(super) fn refresh_balances(&self) {
+		if self.balances.try_get_untracked().is_some()
+			&& let Some(id) = self.account.id.as_deref()
+		{
+			load_balances(&self.ctx, id, self.balances);
+		}
+	}
+
 	fn toggle_split(&self, id: &str) {
 		self.expanded.update(|expanded| {
 			if let Some(index) = expanded.iter().position(|item| item == id) {
@@ -374,7 +421,10 @@ impl Ledger {
 		let page = self.page.get();
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
-		for row in &page.rows {
+		let optimistic = self
+			.optimistic()
+			.filter(|row| Some(&row.transaction.account_id) == self.account.id.as_ref());
+		for row in optimistic.iter().chain(page.rows.iter()) {
 			let day = date(&row.transaction.date);
 			if day != last_date {
 				last_date = day;
@@ -384,7 +434,12 @@ impl Ledger {
 						.class(tone_class("bg", MIST))
 				}));
 			}
-			list = list.child(self.row(row));
+			list = list.child(self.row(row)).children(
+				row.transaction
+					.id
+					.as_deref()
+					.and_then(|id| self.pending_feedback(id)),
+			);
 		}
 		if page.failed {
 			let ledger = self.clone();
