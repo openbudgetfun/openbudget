@@ -77,11 +77,16 @@ impl Form {
 		};
 		let postgraduate =
 			boolean("postgraduateLoan")?.unwrap_or(plan.as_deref() == Some("postgraduate"));
+		// The count is the field's value, never a placeholder: native text
+		// fields do not show a placeholder the way the web does, so "0" would
+		// read as empty there.
 		let associated = match original.get("associatedCompanies") {
-			None | Some(Value::Null) => String::new(),
+			None | Some(Value::Null) => "0".to_owned(),
 			Some(v) => {
-				let n = v.as_i64().filter(|n| *n >= 0).ok_or("Invalid profile")?;
-				if n == 0 { String::new() } else { n.to_string() }
+				v.as_i64()
+					.filter(|n| *n >= 0)
+					.ok_or("Invalid profile")?
+					.to_string()
 			}
 		};
 		Ok(Self {
@@ -249,7 +254,6 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					.child(sketch_input(
 						TextInput()
 							.aria_label("Associated companies")
-							.placeholder("0")
 							.value(f.associated)
 							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
 					));

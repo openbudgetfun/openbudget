@@ -93,3 +93,18 @@ fn profile_defaults_and_calendar_match_server_contract() {
 	assert!(Form::from_json(true, 2, 30, None).is_err());
 	assert!(Form::from_json(true, 13, 1, None).is_err());
 }
+
+/// Native text fields show no placeholder, so the count starts as the
+/// field's value and both hosts show 0; saving 0 still omits the key.
+#[test]
+fn associated_companies_start_at_zero_as_a_value() -> Result<(), Box<dyn std::error::Error>> {
+	let owner = reactive_graph::owner::Owner::new();
+	let form = owner.with(|| RwSignal::new(Form::from_json(true, 12, 31, None).unwrap()));
+	let tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
+	let field = tester.find(&Finder::label("Associated companies"))?;
+	assert_eq!(field.props.value.as_deref(), Some("0"));
+	assert_eq!(field.props.placeholder, None);
+	let payload: serde_json::Value = serde_json::from_str(&form.get().payload("company")?)?;
+	assert!(payload.get("associatedCompanies").is_none());
+	Ok(())
+}

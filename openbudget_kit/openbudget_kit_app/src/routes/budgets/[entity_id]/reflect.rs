@@ -319,7 +319,10 @@ fn spending(report: &Report) -> Element {
 		let amount = outflow(row);
 		let mut item = View()
 			.role(Role::ListItem)
-			.class("gap-1 border-b border-[#72668138] py-2")
+			.class("gap-1 py-2")
+			.child(crate::components::calm::row_rule(
+				crate::components::calm::Rule::Light,
+			))
 			.child(Text(name).class("text-base font-semibold"))
 			.child(Text(format_minor_total_for_code(amount, currency)).class(FIGURES));
 
@@ -369,7 +372,10 @@ fn monthly_summaries(report: &Report) -> Element {
 
 			View()
 				.role(Role::ListItem)
-				.class("gap-2 border-b border-[#72668138] py-3")
+				.class("gap-2 py-3")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(
 					Heading(3, date.format("%B %Y").to_string())
 						.class(DISPLAY)

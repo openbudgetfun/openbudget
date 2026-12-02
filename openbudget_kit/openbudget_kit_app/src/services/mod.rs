@@ -40,16 +40,13 @@ pub(crate) fn entity_date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
 	)
 }
 
-// Older date fields open empty on the native guest.
+/// Today in UTC as `YYYY-MM-DD`, read from the host clock on every platform so
+/// a new form opens on the same date natively and on the web. Empty only while
+/// a native host has not supplied the time.
 pub(crate) fn initial_date() -> String {
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	{
-		String::new()
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	{
-		chrono::Utc::now().format("%Y-%m-%d").to_string()
-	}
+	entity_today("UTC")
+		.map(|day| day.to_string())
+		.unwrap_or_default()
 }
 
 /// Creates a client for the current platform and configured API origin.
@@ -102,6 +99,14 @@ pub fn configured_serverpod_api_url() -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// New forms open on the host clock's date through the same path on
+	/// every platform, rather than empty on the native guest.
+	#[test]
+	fn new_forms_open_on_today_in_utc() {
+		let today = entity_today("UTC").unwrap();
+		assert_eq!(initial_date(), today.to_string());
+	}
 
 	#[test]
 	fn override_takes_precedence_and_is_normalized() {

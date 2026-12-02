@@ -42,12 +42,12 @@ pub const OPENBUDGET: Theme = Theme {
 mod tests {
 	use std::path::Path;
 
-	/// Text grows with the reader's text size only when it is sized in `rem`.
-	fn visit(directory: &Path, offenders: &mut Vec<String>) {
+	/// Every line of the app's source, as `(location, line)`.
+	fn source_lines(directory: &Path, lines: &mut Vec<(String, String)>) {
 		for entry in std::fs::read_dir(directory).unwrap() {
 			let path = entry.unwrap().path();
 			if path.is_dir() {
-				visit(&path, offenders);
+				source_lines(&path, lines);
 				continue;
 			}
 			if path.extension().is_none_or(|extension| extension != "rs") {
@@ -55,25 +55,58 @@ mod tests {
 			}
 			let source = std::fs::read_to_string(&path).unwrap();
 			for (number, line) in source.lines().enumerate() {
-				let mut rest = line;
-				while let Some(start) = rest.find("text-[") {
-					rest = &rest[start + "text-[".len()..];
-					let value = rest.split(']').next().unwrap_or_default();
-					if value.ends_with("px") {
-						offenders.push(format!("{}:{}: {value}", path.display(), number + 1));
-					}
-				}
+				lines.push((
+					format!("{}:{}", path.display(), number + 1),
+					line.to_owned(),
+				));
 			}
 		}
 	}
 
+	fn app_source() -> Vec<(String, String)> {
+		let mut lines = Vec::new();
+		source_lines(
+			&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+			&mut lines,
+		);
+		lines
+	}
+
+	/// Text grows with the reader's text size only when it is sized in `rem`.
 	#[test]
 	fn no_text_is_sized_in_fixed_pixels() {
 		let mut offenders = Vec::new();
-		visit(
-			&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-			&mut offenders,
-		);
+		for (location, line) in app_source() {
+			let mut rest = line.as_str();
+			while let Some(start) = rest.find("text-[") {
+				rest = &rest[start + "text-[".len()..];
+				let value = rest.split(']').next().unwrap_or_default();
+				if value.ends_with("px") {
+					offenders.push(format!("{location}: {value}"));
+				}
+			}
+		}
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// The Android, iOS and macOS hosts drop one-sided borders, so rules are
+	/// drawn with `calm::rule` instead.
+	#[test]
+	fn no_rule_is_a_one_sided_border() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(_, line)| !line.trim_start().starts_with("//"))
+			.filter(|(_, line)| {
+				["\"border-", " border-"].iter().any(|start| {
+					["t", "b", "l", "r", "x", "y", "s", "e"].iter().any(|edge| {
+						line.contains(&format!("{start}{edge} "))
+							|| line.contains(&format!("{start}{edge}\""))
+							|| line.contains(&format!("{start}{edge}-"))
+					})
+				})
+			})
+			.map(|(location, _)| location)
+			.collect();
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 }

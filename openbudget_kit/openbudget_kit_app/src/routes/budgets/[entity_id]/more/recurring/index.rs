@@ -1037,7 +1037,10 @@ fn schedule_card(
 	let date = calm_forms::display_date(&schedule.next_date);
 	let cadence = frequency_label(schedule.frequency);
 	let mut card = View()
-		.class("gap-2 border-b border-[#72668138] py-3")
+		.class("gap-2 py-3")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			View()
 				.class("flex-row flex-wrap justify-between gap-2")

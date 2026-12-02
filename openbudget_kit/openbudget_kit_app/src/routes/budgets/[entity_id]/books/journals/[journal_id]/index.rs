@@ -44,9 +44,20 @@ enum ReceiptLoad {
 fn detail_row(label: &str, value: &str, figures: bool) -> Element {
 	let value = Text(value.to_owned()).class("text-base");
 	View()
-		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class(crate::theme::HAND).class("text-base"))
-		.child(if figures { value.class(crate::theme::FIGURES) } else { value.class(crate::theme::HAND) })
+		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
+		.child(
+			Text(label.to_owned())
+				.class(crate::theme::HAND)
+				.class("text-base"),
+		)
+		.child(if figures {
+			value.class(crate::theme::FIGURES)
+		} else {
+			value.class(crate::theme::HAND)
+		})
 }
 
 #[component]
@@ -399,7 +410,10 @@ fn receipt_section(
 		let nav = navigation.clone();
 		view = view.child(
 			View()
-				.class("flex-row items-center justify-between border-b border-[#72668138]")
+				.class("flex-row items-center justify-between")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(Text(receipt.file_name.clone()).class("flex-1"))
 				.child(
 					calm::action("Download")

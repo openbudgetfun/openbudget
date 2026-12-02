@@ -1,6 +1,9 @@
 //! Compact ledger presentation shared by books screens.
 use leptoskit::prelude::*;
 
+use crate::components::calm::Rule;
+use crate::components::calm::row_rule;
+use crate::components::calm::rule;
 use crate::theme::FIGURES;
 
 pub(crate) fn display_kind(value: &str) -> &str {
@@ -18,9 +21,10 @@ pub(crate) fn display_kind(value: &str) -> &str {
 
 pub(crate) fn navigation_description(label: &str, description: &str) -> Element {
 	Pressable(label.to_owned())
-		.class(
-			"min-h-11 flex-row items-center justify-between gap-2 border-b border-[#72668138] py-2",
-		)
+		.class("min-h-11 flex-row items-center justify-between gap-2 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-1")
@@ -32,7 +36,10 @@ pub(crate) fn navigation_description(label: &str, description: &str) -> Element 
 
 pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> Element {
 	View()
-		.class("min-h-11 flex-row items-center gap-3 border-b border-[#72668138] py-2")
+		.class("min-h-11 flex-row items-center gap-3 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			View()
 				.class("flex-1 min-w-0 gap-1")
@@ -52,7 +59,10 @@ const FIGURE: &str = "min-w-[5.5rem] text-end";
 
 pub(crate) fn table_header() -> Element {
 	View()
-		.class("flex-row flex-wrap items-center gap-x-2 border-b border-[#72668138] py-2")
+		.class("flex-row flex-wrap items-center gap-x-2 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(Text("Account").class(ACCOUNT))
 		.child(figures("Debit".into(), "Credit".into(), false))
 }
@@ -69,20 +79,14 @@ fn figures(debit: String, credit: String, numeric: bool) -> Element {
 }
 
 pub(crate) fn table_row(label: String, debit: String, credit: String, total: bool) -> Element {
-	let rule = if total {
-		"border-b border-[#726681]"
-	} else {
-		"border-b border-[#72668138]"
-	};
+	let weight = if total { Rule::Strong } else { Rule::Light };
 	let row = View()
 		.class("flex-row flex-wrap items-center gap-x-2 py-2")
-		.class(rule)
+		.child(row_rule(weight))
 		.child(Text(label).class(ACCOUNT))
 		.child(figures(debit, credit, true));
 	if total {
-		View()
-			.child(View().class("border-b border-[#726681]"))
-			.child(row)
+		View().child(rule(Rule::Strong)).child(row)
 	} else {
 		row
 	}

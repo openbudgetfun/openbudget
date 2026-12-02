@@ -295,7 +295,10 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 
 fn total(label: &str, amount: i128, chart: &Chart) -> Element {
 	View()
-		.class("flex-row flex-wrap justify-between gap-x-4 border-b border-[#72668138] py-2")
+		.class("flex-row flex-wrap justify-between gap-x-4 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(Text(label))
 		.child(Text(format_minor_total_for_code(amount, chart.currency.code)).class(theme::FIGURES))
 }
@@ -427,7 +430,11 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 			}),
 		);
 	}
-	fields.class("border-b border-[#72668138] pb-4")
+	fields
+		.class("pb-4")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 }
 
 fn side(label: &str, selected: bool, debit: bool, key: usize, screen: &Screen) -> Element {

@@ -46,9 +46,10 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 				.to_owned();
 			view = view.child(
 				Pressable(title.clone())
-					.class(
-						"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
-					)
+					.class("min-h-11 flex-row items-center justify-between py-2")
+					.child(crate::components::calm::row_rule(
+						crate::components::calm::Rule::Light,
+					))
 					.child(
 						View()
 							.class("gap-1")

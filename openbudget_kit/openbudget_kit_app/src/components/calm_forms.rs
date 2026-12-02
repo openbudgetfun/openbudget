@@ -1,19 +1,24 @@
 //! Quiet controls and display formatting for forms.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::FIGURES;
 use crate::theme::HAND;
+use crate::theme::OPENBUDGET;
 
 /// A ruled row whose value wraps under its label instead of colliding with it.
-const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 \
-                            border-b border-[#72668138] py-2";
+const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2";
 
 /// A ruled picker row showing its current value.
 pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class(HAND)
 		.class(WRAPPING_ROW)
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(Text(label.to_owned()).class("min-w-0 text-base"))
 		// The value drops under its label rather than clipping when the text is
 		// large or the screen is narrow.
@@ -94,13 +99,25 @@ pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Elemen
 		.children(options)
 }
 
+/// The choice mark: a hand-drawn ring, with a dot when chosen, at a fixed
+/// size in `rem`. A text glyph would take its size from whichever font the
+/// host falls back to for "●", which is far smaller on Android than on the web.
+fn choice_mark(selected: bool) -> Element {
+	let ink = components::radio(selected, 3, OPENBUDGET);
+	View()
+		.aria_hidden(true)
+		.class("h-5 w-5 shrink-0")
+		.child(layer(&ink.ring.drawing()))
+		.children(ink.dot.map(|dot| layer(&dot.drawing())))
+}
+
 fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Element {
 	let control = Pressable(label.to_owned())
 		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(HAND)
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true));
+		.child(choice_mark(selected));
 	if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
@@ -137,6 +154,9 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 		.aria_pressed(selected)
 		.class(HAND)
 		.class(WRAPPING_ROW)
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			Text(if selected {
 				format!("{label} ✓")
@@ -154,6 +174,7 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::native::Role;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
 
@@ -176,6 +197,47 @@ mod tests {
 			.frame;
 		assert!(value.x + value.width <= 160.5, "{value:?}");
 		assert!(value.y >= label.y + label.height, "{label:?} {value:?}");
+	}
+
+	/// The mark is a fixed-size drawing, not a glyph whose size depends on
+	/// the host's fallback font, and the whole row stays a 44-point target.
+	#[test]
+	fn choice_marks_are_fixed_size_drawings_in_44_point_rows() {
+		let tester = WidgetTester::new(
+			|| {
+				super::choice_group(
+					"Type",
+					[
+						super::choice("Expense", true),
+						super::choice("Income", false),
+					],
+				)
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let surface = tester.surface();
+		for name in ["Expense", "Income"] {
+			let row = tester.find(&Finder::aria_role(Role::Radio, name)).unwrap();
+			assert!(row.frame.height >= 44.0, "{row:?}");
+			let id = surface
+				.children(surface.root().unwrap())
+				.iter()
+				.copied()
+				.find(|&id| surface.props(id).accessible_name() == Some(name))
+				.unwrap();
+			let mark = surface.children(id)[0];
+			let props = surface.props(mark);
+			assert_eq!(props.text, None, "the mark is drawn, not typed");
+			assert_eq!(props.aria().hidden, Some(true));
+			let frame = surface.frame(mark).unwrap();
+			assert_eq!((frame.width, frame.height), (20.0, 20.0), "{frame:?}");
+			assert!(
+				!surface.children(mark).is_empty(),
+				"the ring is drawn inside the mark"
+			);
+		}
 	}
 
 	#[test]

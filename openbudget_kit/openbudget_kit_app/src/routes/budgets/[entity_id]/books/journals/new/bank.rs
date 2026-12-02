@@ -465,9 +465,10 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		let action = screen.clone();
 		body = body.child(
 			Pressable(label.clone())
-				.class(
-					"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
-				)
+				.class("min-h-11 flex-row items-center justify-between py-2")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(
 					View()
 						.class("gap-1")

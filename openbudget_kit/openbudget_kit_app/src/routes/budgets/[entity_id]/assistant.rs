@@ -277,7 +277,9 @@ fn message_view(
 			card = card.child(Text(disclosure));
 		}
 	}
-	card.class("border-b border-[#72668138] pb-4")
+	card.class("pb-4").child(crate::components::calm::row_rule(
+		crate::components::calm::Rule::Light,
+	))
 }
 #[component]
 pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {

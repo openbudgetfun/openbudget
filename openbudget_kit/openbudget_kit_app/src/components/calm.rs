@@ -16,6 +16,37 @@ use crate::theme::HAND;
 use crate::theme::MUTED;
 use crate::theme::OPENBUDGET;
 
+/// How heavy a ruled line is: quiet between rows, firmer around totals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rule {
+	/// The hairline between rows, 22% of the muted ink.
+	Light,
+	/// The line above and below a total, in the muted ink.
+	Strong,
+}
+
+/// A ruled line across the column: a one-point view filled with the rule's
+/// colour.
+///
+/// Rules are fills, not `border-b`. The Android, iOS and macOS hosts paint
+/// only a border on all four sides and drop a one-sided one, so a bottom
+/// border vanishes there; every host paints a background.
+pub(crate) fn rule(weight: Rule) -> Element {
+	View()
+		.aria_hidden(true)
+		.class("h-px w-full shrink-0")
+		.class(match weight {
+			Rule::Light => "bg-[#72668138]",
+			Rule::Strong => "bg-[#726681]",
+		})
+}
+
+/// A rule along the bottom edge of the row it is added to, laid over the
+/// row's padding so the row keeps its height.
+pub(crate) fn row_rule(weight: Rule) -> Element {
+	rule(weight).class("absolute bottom-0 left-0")
+}
+
 /// A quiet action with a 44-point touch target.
 pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
@@ -30,7 +61,10 @@ pub(crate) fn navigation_row(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
 		.class(HAND)
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
+		.class("min-h-11 flex-row items-center justify-between py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
 		.child(Text("›").aria_hidden(true).class("shrink-0 text-xl"))
 }
@@ -153,7 +187,10 @@ pub(crate) fn empty(sentence: impl Into<String>, fix: Option<Element>) -> Elemen
 pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> Element {
 	View()
 		.role(Role::ListItem)
-		.class("gap-1.5 border-b border-[#72668138] py-2.5")
+		.class("gap-1.5 py-2.5")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			View()
 				.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
@@ -302,6 +339,66 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
 			.unwrap();
 		assert_eq!(navigation.current(), Budgets.into());
+	}
+
+	/// Every rule is a filled view (which every host paints) along the bottom
+	/// of its row and as wide as it, never a one-sided border (which the
+	/// Android, iOS and macOS hosts drop).
+	#[test]
+	fn rules_are_filled_lines_along_the_bottom_of_each_row() {
+		let tester = WidgetTester::new(
+			|| {
+				View()
+					.child(navigation_row("Book entries"))
+					.child(data_row("Total liability", None, "£12.00"))
+					.child(crate::components::calm_ledger::table_row(
+						"1000 Bank current account".into(),
+						"£128.75".into(),
+						String::new(),
+						false,
+					))
+					.child(crate::components::calm_ledger::table_row(
+						"Totals".into(),
+						"£128.75".into(),
+						"£128.75".into(),
+						true,
+					))
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let surface = tester.surface();
+		let mut rules = Vec::new();
+		let mut pending = vec![(surface.root().unwrap(), None)];
+		while let Some((id, parent)) = pending.pop() {
+			let props = surface.props(id);
+			assert!(
+				props.border_widths.is_none(),
+				"a one-sided border does not render natively: {props:?}"
+			);
+			let frame = surface.frame(id).unwrap();
+			if props.background.is_some() && props.aria().hidden == Some(true) {
+				rules.push((frame, parent));
+			}
+			pending.extend(
+				surface
+					.children(id)
+					.iter()
+					.map(|&child| (child, Some(frame))),
+			);
+		}
+		// One under each row, plus the strong rule above the totals.
+		assert_eq!(rules.len(), 5, "{rules:?}");
+		for (rule, parent) in rules {
+			let parent = parent.unwrap();
+			assert!(rule.height >= 1.0 && rule.height < 2.0, "{rule:?}");
+			assert_eq!(rule.width, parent.width, "{rule:?} in {parent:?}");
+			assert!(
+				rule.y == 0.0 || (rule.y + rule.height - parent.height).abs() < 0.5,
+				"a rule sits on the top or bottom edge: {rule:?} in {parent:?}"
+			);
+		}
 	}
 
 	#[test]
