@@ -90,7 +90,7 @@ impl Selection {
 }
 
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[25%] min-[900px]:max-w-[14rem]";
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[22%] min-[900px]:max-w-[13rem]";
 const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1";
 const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
 const DESKTOP: &str = "hidden min-[900px]:flex";
@@ -189,52 +189,44 @@ pub(crate) fn rows(month: &BudgetMonth) -> impl Iterator<Item = &EnvelopeMonth> 
 	})
 }
 
-pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> Element {
-	View()
-		.role(Role::Toolbar)
-		.aria_label("Show categories")
-		.class("shrink-0 flex-row flex-wrap gap-x-1")
-		.children(Filter::ALL.map(|choice| {
-			let count = rows(month).filter(|row| choice.matches(row)).count();
-			let select = selection.clone();
-			let label = format!("{} ({count})", choice.label());
-			let selected = choice == active;
-			let badge = match choice {
-				Filter::Needs => MoneyState::NeedsMoney.marker(),
-				Filter::Overspent => MoneyState::Overspent.marker(),
-				Filter::All | Filter::Available => MIST_2,
-			};
-			Pressable(label)
-				.aria_pressed(choice == active)
-				.class(
-					"min-h-11 shrink-0 items-center justify-center rounded-full min-[900px]:min-h-8",
-				)
-				.child(
-					View()
-						.aria_hidden(true)
-						.class(
-							"min-h-7 flex-row items-center gap-1 rounded-full border px-2 py-0.5",
-						)
-						.class(tone_class(
-							"border",
-							if selected { BALLPOINT } else { CONTROL },
-						))
-						.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-						.child(Text(choice.label()).class("text-xs font-semibold"))
-						.child(
-							Text(count.to_string())
-								.class("rounded-full px-1 text-xs font-bold")
-								.class(tone_class("bg", badge))
-								.class(tone_class("text", OPENBUDGET.on(badge))),
-						),
-				)
-				.on_press(move || {
-					select.navigation.replace(Plan {
-						f: choice.query(),
-						..select.route.clone()
-					})
+pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> [Element; 4] {
+	Filter::ALL.map(|choice| {
+		let count = rows(month).filter(|row| choice.matches(row)).count();
+		let select = selection.clone();
+		let label = format!("{} ({count})", choice.label());
+		let selected = choice == active;
+		let badge = match choice {
+			Filter::Needs => MoneyState::NeedsMoney.marker(),
+			Filter::Overspent => MoneyState::Overspent.marker(),
+			Filter::All | Filter::Available => MIST_2,
+		};
+		Pressable(label)
+			.aria_pressed(choice == active)
+			.class("min-h-11 shrink-0 items-center justify-center rounded-full min-[900px]:min-h-8")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("min-h-7 flex-row items-center gap-1 rounded-full border px-2 py-0.5")
+					.class(tone_class(
+						"border",
+						if selected { BALLPOINT } else { CONTROL },
+					))
+					.class(tone_class("bg", if selected { SELECT } else { PAPER }))
+					.child(Text(choice.label()).class("text-xs font-semibold"))
+					.child(
+						Text(count.to_string())
+							.class("rounded-full px-1 text-xs font-bold")
+							.class(tone_class("bg", badge))
+							.class(tone_class("text", OPENBUDGET.on(badge))),
+					),
+			)
+			.on_press(move || {
+				select.navigation.replace(Plan {
+					f: choice.query(),
+					..select.route.clone()
 				})
-		}))
+			})
+	})
 }
 
 fn column(label: &str, class: &str, right: bool) -> Element {
@@ -292,7 +284,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 		)
 		.child(
 			Text(status(row, currency))
-				.class("min-w-0 max-w-[49%] shrink-0 truncate text-end text-xs")
+				.class("min-w-0 max-w-[52%] shrink-0 truncate text-end text-xs")
 				.class(tone_class(
 					"text",
 					match state(row) {
@@ -581,7 +573,9 @@ fn category(
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned.clone())).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(category_marker())).class(DESKTOP));
+		.child(cell(MONEY_COLUMN, Some(
+			View().class("w-full flex-row items-center justify-end").child(category_marker())
+		)).class(DESKTOP));
 	if let Some(id) = id.clone() {
 		let select = selection.clone();
 		content = content.on_press(move || select.open(&id));

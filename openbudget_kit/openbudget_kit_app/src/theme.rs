@@ -266,6 +266,15 @@ pub(crate) fn budget_chrome_css() -> String {
 		 @keyframes plan-ink{{from{{filter:grayscale(1);opacity:.65}}to{{filter:none;opacity:1}}}}
 		 [data-testid=plan-skip]:focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
 		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
+		 @media(max-width:599px){{
+		   [data-testid=plan-ready]{{container-type:inline-size}}
+		   [data-testid=plan-ready] [data-testid^=money-]{{max-width:100cqi}}
+		   [data-testid=plan-ready] [data-testid^=money-] > :not(:last-child){{width:min(1.25rem,6cqi);flex-shrink:0}}
+		   [data-testid=plan-ready-regular] [data-testid^=money-] > :last-child{{font-size:min(2rem,16cqi)}}
+		   [data-testid=plan-ready] [data-testid^=money-] > :last-child,
+		   [data-testid=plan-drag-token] > :last-child,
+		   [data-testid=plan-month-title] > :last-child{{min-width:0;overflow-wrap:anywhere}}
+		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
 		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}
 		 [data-testid=plan-pencil-slow]{{animation:plan-show 0s 1500ms both}}

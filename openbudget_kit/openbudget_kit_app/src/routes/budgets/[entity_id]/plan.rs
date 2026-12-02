@@ -8,8 +8,11 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::WiredBox;
+use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::components;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
@@ -244,6 +247,7 @@ fn button(
 
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
+	let digits = amount.chars().count();
 	let minor = plan.summary.ready_to_assign_minor;
 	let finished = (minor == 0).then(|| every_unit_has_a_job(&plan.currency_code));
 	let phrase = match (minor.signum(), &finished) {
@@ -261,10 +265,15 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		View()
 			.role(Role::Group)
 			.class("flex-wrap items-start gap-2 min-[600px]:flex-row min-[600px]:items-center")
+			.test_id(if digits <= 12 {
+				"plan-ready-regular"
+			} else {
+				"plan-ready-long"
+			})
 			.child(calm::money_marker(
 				MoneyState::of(minor),
 				&amount,
-				match amount.chars().count() {
+				match digits {
 					0..=12 => "text-[2rem]",
 					13..=16 => "text-2xl",
 					17..=22 => "text-lg",
@@ -383,56 +392,52 @@ fn banner_panel(
 	actions: impl IntoIterator<Item = Element>,
 	stats: [(&str, i64); 3],
 ) -> Element {
-	WiredBox::builder()
-		.theme(OPENBUDGET)
-		.seed(51)
-		.class("shrink-0 px-3 py-2 min-[900px]:px-5 min-[900px]:py-3")
-		.children(
-			Fragment::new().with(
-				View()
-					.class(
-						"gap-x-4 gap-y-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center",
-					)
-					.child(
-						View()
-							.class("min-w-0 gap-1 min-[600px]:flex-1")
-							.child(ready_to_assign(month).test_id("plan-ready"))
-							.child(
-								Text("")
-									.test_id("plan-drag-countdown")
-									.class("text-sm")
-									.aria_hidden(true),
-							)
-							.child(Text(explanation).class("text-sm"))
-							.children(closed.then(|| {
-								Text(
-									"This month is closed. Change where money sits in the current month.",
-								)
+	let frame = components::boxed(51, FillStyle::None, None, OPENBUDGET);
+	View()
+		.class("relative shrink-0 px-2 py-2 min-[600px]:px-3 min-[900px]:px-5 min-[900px]:py-3")
+		.child(layer(&frame.drawing()))
+		.child(
+			View()
+				.class(
+					"gap-x-4 gap-y-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center",
+				)
+				.child(
+					View()
+						.class("min-w-0 gap-1 min-[600px]:flex-1")
+						.child(View().test_id("plan-ready").child(ready_to_assign(month)))
+						.child(
+							Text("")
+								.test_id("plan-drag-countdown")
 								.class("text-sm")
-							})),
-					)
-					.child(
-						View()
-							.test_id("plan-banner-actions")
-							.class("max-w-full shrink-0 flex-row flex-wrap items-center gap-2")
-							.children(actions),
-					)
-					.child(
-						View()
-							.class("hidden flex-row gap-4 min-[1600px]:flex")
-							.children(stats.map(|(label, value)| {
-								View()
-									.class("gap-1")
-									.child(Text(label).class("text-xs"))
-									.child(
-										Text(budget_amount(value, &month.currency_code))
-											.class(FIGURES),
-									)
-							})),
-					),
-			),
+								.aria_hidden(true),
+						)
+						.child(Text(explanation).class("text-sm"))
+						.children(closed.then(|| {
+							Text(
+								"This month is closed. Change where money sits in the current month.",
+							)
+							.class("text-sm")
+						})),
+				)
+				.child(
+					View()
+						.test_id("plan-banner-actions")
+						.class("max-w-full shrink-0 flex-row flex-wrap items-center gap-2")
+						.children(actions),
+				)
+				.child(
+					View()
+						.class("hidden flex-row gap-4 min-[1600px]:flex")
+						.children(stats.map(|(label, value)| {
+							View()
+								.class("gap-1")
+								.child(Text(label).class("text-xs"))
+								.child(
+									Text(budget_amount(value, &month.currency_code)).class(FIGURES),
+								)
+						})),
+				),
 		)
-		.build()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -571,6 +576,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	} else {
 		"Jump to month"
 	})
+	.test_id("plan-month-title")
 	.enabled(!busy)
 	.class("min-h-11 min-w-0 shrink justify-center")
 	.child(
@@ -744,9 +750,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.class("text-sm")
 			}))
 			.children(is_editing.then_some(month_tools));
-		if has_categories {
-			content = content.child(plan_table::filters(&month, filter, &selection));
-		}
 		if has_groups || has_categories {
 			let add = selection.clone();
 			let hidden = selection.clone();
@@ -754,9 +757,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
 			content = content.child(
 				View()
-					.class("shrink-0 flex-row justify-end gap-3")
+					.role(Role::Toolbar)
+					.aria_label("Show and manage categories")
+					.class("shrink-0 flex-row flex-wrap items-center gap-x-1")
+					.children(
+						has_categories
+							.then(|| plan_table::filters(&month, filter, &selection))
+							.into_iter()
+							.flatten(),
+					)
 					.child(
 						calm::action("Add group")
+							.class("ml-auto min-[900px]:min-h-8")
 							.on_press(move || add.open_sheet("new-group", None)),
 					)
 					.children(
@@ -1183,14 +1195,14 @@ mod tests {
 						"Enter a year and month, for example 2026-11.",
 					))
 					.unwrap();
-				tester.get_by_text("£56.78").unwrap();
+				assert_eq!(tester.query_all_by_text("£56.78").len(), 2);
 				tester.get_by_text("Previous food").unwrap();
 
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Cancel month selection"))
 					.unwrap();
 				assert!(tester.find_all(&field).is_empty());
-				tester.get_by_text("£56.78").unwrap();
+				assert_eq!(tester.query_all_by_text("£56.78").len(), 2);
 				tester.get_by_text("Previous food").unwrap();
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Jump to month"))
