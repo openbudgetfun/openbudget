@@ -26,6 +26,26 @@ pub(crate) fn date_picker(
 		.on_press(move || picker.open(value))
 }
 
+pub(crate) fn required_date_picker(
+	picker: super::calendar::DatePicker,
+	label: &str,
+	value: Option<chrono::NaiveDate>,
+) -> Element {
+	let initial = value.or_else(|| crate::services::entity_today("UTC"));
+	let text = value.map_or_else(
+		|| "Choose date".to_owned(),
+		|day| display_date(&day.to_string()),
+	);
+	picker_row(label, &text)
+		.enabled(initial.is_some())
+		.focus_on(picker.focus())
+		.on_press(move || {
+			if let Some(day) = initial {
+				picker.open(day);
+			}
+		})
+}
+
 /// An unboxed option which announces its selection.
 pub(crate) fn choice(label: &str, selected: bool) -> Element {
 	choice_disabled(label, selected, false)

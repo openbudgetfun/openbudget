@@ -14,6 +14,7 @@ use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::TransferInput;
 use openbudget_serverpod_client::TransferReceipt;
 
+use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
@@ -587,9 +588,20 @@ fn transfer_form(
 	work: RwSignal<Work>,
 	feedback: RwSignal<String>,
 	controls: (RwSignal<bool>, RwSignal<Option<bool>>),
+	calendar: DatePicker,
 ) -> Element {
 	let (details, chooser) = controls;
 	let current = draft.get();
+	let date = parse_date(&current.date);
+	if let Some(calendar) = calendar.render_optional("Choose transfer date", date, move |value| {
+		draft.update(|draft| {
+			draft.date = value.to_string();
+			draft.rate_inputs_changed();
+			draft.clear_envelope();
+		});
+	}) {
+		return calendar;
+	}
 	let from = accounts
 		.iter()
 		.find(|item| current.from.as_ref() == Some(&item.id));
@@ -725,22 +737,8 @@ fn transfer_form(
 			));
 	}
 
-	content = content.child(field(
-		"Date".into(),
-		"YYYY-MM-DD",
-		current.date.clone(),
-		enabled,
-		FIGURES,
-		move |value| {
-			draft.update(|draft| {
-				if draft.date != value {
-					draft.date = value.to_owned();
-					draft.rate_inputs_changed();
-					draft.clear_envelope();
-				}
-			});
-		},
-	));
+	content =
+		content.child(calm_forms::required_date_picker(calendar, "Date", date).enabled(enabled));
 
 	content = content.child(
 		calm_forms::disclosure("More details", details.get())
@@ -821,6 +819,7 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	let feedback = remember_keyed(&key, String::new);
 	let details = remember_keyed(&key, || false);
 	let chooser = remember_keyed(&key, || None::<bool>);
+	let calendar = DatePicker::new(&key);
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
@@ -844,6 +843,7 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 				work,
 				feedback,
 				(details, chooser),
+				calendar,
 			)
 		}
 	};
@@ -1215,9 +1215,14 @@ mod tests {
 				};
 				assert!(surface.frame(*content).unwrap().height > 650.0);
 				tester.resize(390.0, 1400.0).unwrap();
-				tester
-					.enter_text(&Finder::label("Date"), "2026-11-29")
-					.unwrap();
+				let today = crate::services::entity_today("UTC").unwrap();
+				let previous = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+				crate::components::calendar::select_date_for_test(
+					&mut tester,
+					"Date",
+					Some(today),
+					previous,
+				);
 				tester
 					.enter_text(&Finder::label("Sent (JPY)"), "123.4")
 					.unwrap();
@@ -1237,9 +1242,12 @@ mod tests {
 					.unwrap();
 				let use_rate = Finder::aria_role(Role::Button, "Use rate for transfer date");
 				assert!(tester.tap(&use_rate).is_err());
-				tester
-					.enter_text(&Finder::label("Date"), "2026-11-30")
-					.unwrap();
+				crate::components::calendar::select_date_for_test(
+					&mut tester,
+					"Date",
+					Some(previous),
+					NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+				);
 				wait_for(&mut tester, "≈ KWD 2.522").await;
 				tester.get_by_text("1 JPY = 0.0205 KWD").unwrap();
 				tester.get_by_text("Market rate: 27 Nov 2026").unwrap();

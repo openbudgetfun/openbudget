@@ -183,6 +183,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let description = remember_keyed(key, String::new);
 	let amount = remember_keyed(key, String::new);
 	let date = remember_keyed(key, String::new);
+	let date_picker = crate::components::calendar::DatePicker::new(key);
 	let envelope = remember_keyed(key, String::new);
 	let splits = remember_keyed(key, Vec::<SplitLine>::new);
 	let fx_rate = remember_keyed(key, String::new);
@@ -193,6 +194,32 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let adding_transaction = remember_keyed(key, || false);
 	let more_details = remember_keyed(key, || false);
 	let envelope_open = remember_keyed(key, || false);
+	let selected_date = chrono::NaiveDate::parse_from_str(&date.get(), "%Y-%m-%d").ok();
+	if let Some(calendar) =
+		date_picker.render_optional("Choose transaction date", selected_date, move |day| {
+			date.set(day.to_string());
+			envelopes.set(Vec::new());
+			envelope.set(String::new());
+			splits.update(|lines| {
+				for line in lines {
+					line.envelope.clear();
+				}
+			});
+			confirmation.set(String::new());
+		}) {
+		return calm::page(
+			Some(calm::back(
+				navigation,
+				"More",
+				More {
+					entity_id: route.entity_id.clone(),
+				},
+			)),
+			None,
+			messages.account_list_title(),
+			calendar,
+		);
+	}
 	let entity = route.entity_id.clone();
 	let start_session = session.clone();
 	let start_nav = navigation.clone();
@@ -546,24 +573,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					1,
 				)
 			}))
-			.child(labeled_editor(
+			.child(calm_forms::required_date_picker(
+				date_picker,
 				messages.transaction_date_label(),
-				TextInput()
-					.placeholder("YYYY-MM-DD")
-					.aria_label(messages.transaction_date_label())
-					.value(date.get())
-					.on_change(move |v| {
-						date.set(v.to_owned());
-						envelopes.set(Vec::new());
-						envelope.set(String::new());
-						splits.update(|lines| {
-							for line in lines {
-								line.envelope.clear();
-							}
-						});
-						confirmation.set(String::new());
-					}),
-				1,
+				selected_date,
 			))
 			.child(calm::action("Load envelopes for date").on_press(move || {
 				if working.get() {
@@ -1050,6 +1063,7 @@ mod tests {
                         } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":"invalid"}) } else { serde_json::json!({"items":[row, outgoing, incoming, payee]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["input"]["amountMinor"], -123);
+                            assert_eq!(body["input"]["date"], "2026-01-01T00:00:00.000Z");
                             assert_eq!(body["input"]["lines"][0]["amountMinor"], -100);
                             assert_eq!(body["input"]["lines"][0]["envelopeId"], "food");
                             assert_eq!(body["input"]["lines"][1]["amountMinor"], -23);
@@ -1099,7 +1113,13 @@ mod tests {
             tester.get_by_text("Save Transaction").unwrap();
             tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
             tester.enter_text(&Finder::label("Amount"), "123").unwrap();
-            tester.enter_text(&Finder::label("Date"), "2026-01-01").unwrap();
+            tester.tap(&Finder::label("Date: Choose date")).unwrap();
+            tester.tap(&Finder::label("Cancel")).unwrap();
+            tester.find(&Finder::label("Date: Choose date")).unwrap();
+            let today = crate::services::entity_today("UTC").unwrap();
+            crate::components::calendar::select_date_for_test(&mut tester, "Date", None, today);
+            tester.find(&Finder::label(format!("Date: {}", calm_forms::display_date(&today.to_string())))).unwrap();
+            crate::components::calendar::select_date_for_test(&mut tester, "Date", Some(today), chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
             tester.tap(&Finder::text("Load envelopes for date")).unwrap();
             tester.tap(&Finder::aria_role(Role::Button, "Envelope: Uncategorized")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Food").unwrap().is_some() { break; } }

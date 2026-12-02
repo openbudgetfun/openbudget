@@ -395,14 +395,14 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 	let date = form.date.get().unwrap_or(data.today);
 	let change = visit.clone();
-	if let Some(calendar) = form
-		.calendar
-		.render("Choose spending date", date, move |date| {
-			if !form.busy.get_untracked() && change.active(form) {
-				form.date.set(Some(date));
-				form.change();
-			}
-		}) {
+	if let Some(calendar) =
+		form.calendar
+			.render_optional("Choose spending date", form.date.get(), move |date| {
+				if !form.busy.get_untracked() && change.active(form) {
+					form.date.set(Some(date));
+					form.change();
+				}
+			}) {
 		return calendar;
 	}
 
@@ -462,20 +462,14 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 				(form.details.get() && !data.categories.is_empty())
 					.then(|| category_picker(form, &data)),
 			)
-			.child({
-				let value = date.format("%-d %b %Y").to_string();
-				let mut control = form.calendar.button(format!("Date: {value}"), date);
-				control.children = vec![
-					View()
-						.class("-mx-5 grow flex-row items-center justify-between")
-						.children(calm_forms::picker_row("Date", &value).children),
-				];
-				control
-					.class(
-						"flex-row items-center justify-between border-b border-[#72668138] px-0 py-2",
-					)
-					.enabled(!busy)
-			})
+			.child(
+				calm_forms::date_picker(form.calendar, "Date", date)
+					.aria_label(format!(
+						"Date: {}",
+						calm_forms::display_date(&date.to_string())
+					))
+					.enabled(!busy),
+			)
 			.child(action(
 				if busy {
 					"Saving…"

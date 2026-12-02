@@ -23,6 +23,7 @@ use openbudget_serverpod_client::RecurringReference;
 use openbudget_serverpod_client::RecurringTransaction;
 use openbudget_serverpod_client::UpdateRecurring;
 
+use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::SketchPrimary;
@@ -227,6 +228,37 @@ fn civil_date(text: &str) -> Option<&str> {
 	(text.len() == 10 && text >= "1900-01-01" && day.to_string() == text).then_some(text)
 }
 
+#[cfg(test)]
+mod date_validation_tests {
+	use super::*;
+
+	#[test]
+	fn required_date_still_rejects_empty_and_invalid_dates() {
+		let account: Account = serde_json::from_value(serde_json::json!({
+			"id": "account", "entityId": "entity", "name": "Savings", "kind": "checking",
+			"currencyCode": "KWD", "balanceSource": "transactions", "balanceMinor": 0,
+			"onBudget": true
+		}))
+		.unwrap();
+		let snapshot = Snapshot {
+			schedules: vec![],
+			accounts: HashMap::from([("account".into(), account)]),
+			due: 0,
+		};
+		let mut draft = Draft::new();
+		draft.account_id = Some("account".into());
+		draft.description = "Contract fees".into();
+		draft.amount = "12.345".into();
+		for value in ["", "2027-02-29"] {
+			draft.next_date = value.into();
+			assert!(matches!(
+				draft.prepare(&snapshot, FormMode::Add),
+				Err("Enter a valid schedule date as YYYY-MM-DD.")
+			));
+		}
+	}
+}
+
 fn utc_midnight(date: &str) -> String {
 	format!("{date}T00:00:00.000Z")
 }
@@ -310,6 +342,7 @@ struct Screen {
 	outcome: RwSignal<Option<Outcome>>,
 	draft: RwSignal<Draft>,
 	references: RwSignal<ReferenceLoad>,
+	date_picker: DatePicker,
 }
 
 impl Screen {
@@ -761,6 +794,17 @@ fn reference_picker(
 
 fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>) -> Element {
 	let draft = screen.draft.get();
+	let date = NaiveDate::parse_from_str(&draft.next_date, "%Y-%m-%d").ok();
+	let change_screen = screen.clone();
+	let change_mode = mode.clone();
+	if let Some(calendar) =
+		screen
+			.date_picker
+			.render_optional("Choose schedule date", date, move |day| {
+				change_screen.change(&change_mode, |draft| draft.next_date = day.to_string());
+			}) {
+		return calendar;
+	}
 	let editing = matches!(**mode, FormMode::Edit(_));
 	let heading = if editing {
 		"Edit schedule"
@@ -884,13 +928,10 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 		}),
 	));
 	let date_label = if editing { "Next date" } else { "Start date" };
-	form = form.child(editor_field(
-		screen,
-		mode,
+	form = form.child(calm_forms::required_date_picker(
+		screen.date_picker,
 		date_label,
-		&draft.next_date,
-		"YYYY-MM-DD",
-		|draft| &mut draft.next_date,
+		date,
 	));
 	let sc = screen.clone();
 	let editor = mode.clone();
@@ -1166,6 +1207,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		outcome: remember_keyed(&key, || None),
 		draft: remember_keyed(&key, Draft::new),
 		references: remember_keyed(&key, || ReferenceLoad::Loading),
+		date_picker: DatePicker::new(&key),
 	};
 	let filter = remember_keyed(&key, || Filter::All);
 	let initial = screen.clone();
