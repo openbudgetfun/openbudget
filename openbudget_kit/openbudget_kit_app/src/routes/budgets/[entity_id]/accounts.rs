@@ -511,25 +511,21 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		}
 		register = register
 			.child(Text("Type").class("font-semibold"))
-			.child(
-				View()
-					.role(Role::RadioGroup)
-					.aria_label("Type")
-					.child(
-						calm_forms::choice(messages.transaction_filter_expense(), expense.get())
-							.on_press(move || {
-								expense.set(true);
-								confirmation.set(String::new());
-							}),
-					)
-					.child(
-						calm_forms::choice(messages.transaction_filter_income(), !expense.get())
-							.on_press(move || {
-								expense.set(false);
-								confirmation.set(String::new());
-							}),
-					),
-			)
+			.child(calm_forms::choice_group(
+				"Type",
+				[
+					calm_forms::choice(messages.transaction_filter_expense(), expense.get())
+						.on_press(move || {
+							expense.set(true);
+							confirmation.set(String::new());
+						}),
+					calm_forms::choice(messages.transaction_filter_income(), !expense.get())
+						.on_press(move || {
+							expense.set(false);
+							confirmation.set(String::new());
+						}),
+				],
+			))
 			.child(labeled_editor(
 				messages.transaction_description_label(),
 				TextInput()
