@@ -245,10 +245,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		move |key| state.load(session.clone(), navigation.clone(), route.clone(), key)
 	};
 
-	let mut month_controls = View()
-		.role(Role::Group)
-		.aria_label("Choose a month")
-		.class("flex-row items-center gap-1");
+	// The month title comes first and the arrows follow it, so when large
+	// text leaves no room beside the title the arrows wrap beneath it
+	// instead of squeezing it off the screen.
+	let mut month_title = None;
+	let mut steppers = View().class("shrink-0 flex-row items-center gap-1");
 
 	let is_editing = editing.get();
 	// Focus returns to the month heading when Escape closes the month jump.
@@ -264,7 +265,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
 
-		month_controls = month_controls.child(
+		steppers = steppers.child(
 			calm::action(label)
 				.class("min-w-11 shrink-0 items-center")
 				.enabled(!busy && key.is_some())
@@ -280,7 +281,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let month_label = current_date
 				.map(|date| date.format("%B %Y").to_string())
 				.unwrap_or_else(|| "Plan".into());
-			month_controls = month_controls.child(
+			month_title = Some(
 				Pressable("Jump to month")
 					.enabled(!busy)
 					.class("min-h-11 min-w-0 shrink justify-center")
@@ -330,7 +331,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.on_press(move || more_navigation.navigate(more_route.clone())),
 				),
 		)
-		.child(month_controls);
+		.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Choose a month")
+				.class("flex-row flex-wrap items-center gap-x-1")
+				.children(month_title)
+				.child(steppers),
+		);
 
 	let mut month_tools = View();
 	if is_editing {
@@ -789,6 +797,33 @@ mod tests {
 				assert_eq!(column.frame.width, 640.0);
 				assert_eq!(column.frame.x, (1024.0 - 640.0) / 2.0);
 
+				// At 200% text a 390-point phone has 195 points of 100% layout,
+				// with the narrow 16-point gutter; the month arrows wrap under
+				// the title rather than pushing it past the gutter.
+				tester.resize(195.0, 10000.0).unwrap();
+				for name in ["Jump to month", "Previous month", "Next month"] {
+					let frame = tester
+						.find(&Finder::aria_role(Role::Button, name))
+						.unwrap()
+						.frame;
+					assert!(
+						frame.x >= 16.0 && frame.x + frame.width <= 195.0 - 16.0 + 0.5,
+						"{name} leaves the column: {frame:?}"
+					);
+				}
+				let title = tester
+					.find(&Finder::aria_role(Role::Button, "Jump to month"))
+					.unwrap()
+					.frame;
+				let previous = tester
+					.find(&Finder::aria_role(Role::Button, "Previous month"))
+					.unwrap()
+					.frame;
+				assert!(
+					previous.y >= title.y + title.height - 0.5,
+					"the arrows sit under the title: {title:?} {previous:?}"
+				);
+
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
 				let amount = Finder::aria_role(Role::TextBox, "Move amount");
@@ -944,10 +979,11 @@ mod tests {
 							.frame
 					})
 					.collect();
+				let middle = header[1].y + header[1].height / 2.0;
 				for frame in &header {
+					let offset = frame.y + frame.height / 2.0 - middle;
 					assert!(
-						(frame.y + frame.height / 2.0 - (header[1].y + header[1].height / 2.0))
-							.abs() < 1.0,
+						offset.abs() < 1.0,
 						"the month and its steppers share one line: {header:?}"
 					);
 				}
