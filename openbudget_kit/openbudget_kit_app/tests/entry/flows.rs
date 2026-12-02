@@ -633,6 +633,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				.into()
 			);
 			tester.tap(&button("More")).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::test_id("primary-action"))
+					.is_empty()
+			);
 			tester.get(&button("Taxes")).unwrap();
 			assert!(tester.find_all(&button("Books")).is_empty());
 			tester.tap(&button("Switch budget")).unwrap();

@@ -1,9 +1,9 @@
 //! Email verification and account registration.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
 
+use crate::components::calm;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Login;
@@ -127,19 +127,14 @@ pub fn Page(navigation: &Navigation) -> Element {
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
 			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.child(calm::back(navigation, "Home", Home))
 			.child(Heading(1, "Create an account").class(format!("text-4xl {DISPLAY}")))
 			.child(labeled_editor(label, field, 2))
 			.children((!message.is_empty()).then(|| Alert(message)))
 			.child(submit)
 			.child(
-				WiredButton::builder()
-					.label("Already have an account? Sign in")
-					.theme(OPENBUDGET)
-					.variant(ButtonVariant::Secondary)
-					.seed(3)
-					.class("w-full")
-					.on_press(move || to_login.navigate(Login))
-					.build(),
+				calm::navigation_row("Already have an account? Sign in")
+					.on_press(move || to_login.navigate(Login)),
 			),
 	)
 }

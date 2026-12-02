@@ -2,9 +2,9 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
-use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
 
+use crate::components::calm;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Navigation;
@@ -105,6 +105,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
 			.class("w-full max-w-md self-center gap-5 px-6 py-8")
+			.child(calm::back(navigation, "Home", Home))
 			.child(Heading(1, "Sign in").class(format!("text-4xl {DISPLAY}")))
 			.child(labeled_editor(
 				"Email",
@@ -123,14 +124,8 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 			.children((!message.is_empty()).then(|| Alert(message)))
 			.child(submit)
 			.child(
-				WiredButton::builder()
-					.label("Create an account")
-					.theme(OPENBUDGET)
-					.variant(ButtonVariant::Secondary)
-					.seed(4)
-					.class("w-full")
-					.on_press(move || to_register.navigate(Register))
-					.build(),
+				calm::navigation_row("Create an account")
+					.on_press(move || to_register.navigate(Register)),
 			),
 	)
 }
