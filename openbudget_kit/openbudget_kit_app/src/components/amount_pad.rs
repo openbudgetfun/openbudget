@@ -13,6 +13,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 
+use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
 use crate::theme::*;
 
@@ -107,7 +108,9 @@ pub(crate) fn keypad(
 					};
 					let enabled = key != "." || decimals > 0;
 					Pressable(label)
-						.enabled(enabled)
+						.unavailable(
+							(!enabled).then_some("This currency has no amounts below one unit."),
+						)
 						.tab_index(-1)
 						.class("min-h-11 flex-1 items-center justify-center rounded-lg")
 						.class(tone_class("bg", MIST_2))

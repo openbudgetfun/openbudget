@@ -62,7 +62,7 @@ async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
 		enter(&mut tester, "Amount sent · GBP", "20");
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("25.00"));
 			tap(&mut tester, "Transfer £20.00");
-		notice(&mut tester, "Transferred £20.00 to Dollars.").await;
+		notice(&mut tester, "Transferred £20.00 to Dollars. Everyday has £100.00.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
 			"fromAmountMinor":2000,"useMarketRate":true,"status":"uncleared"
@@ -186,7 +186,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						-500,
 					);
 					long["transaction"]["memo"] =
-						json!("This long memo must always end before the outflow column begins.");
+						json!("This long memo must always end before the spent column begins.");
 					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
@@ -445,6 +445,8 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 					(footer.y + footer.height - height).abs() < 0.5,
 					"{footer:?}"
 				);
+				// Save waits for an amount, and says so.
+				crate::components::calm::assert_disabled_controls_say_why(&tester);
 				tap(&mut tester, "1");
 				let save = button("Save £1.00");
 				let assert_save = |tester: &WidgetTester| {
@@ -513,7 +515,7 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 				crate::services::entity_today("UTC"),
 				chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
 			);
-			enter(&mut tester, "Outflow", "30.25");
+			enter(&mut tester, "Spent", "30.25");
 			enter(&mut tester, "Payee", "cor");
 			appeared(&mut tester, &button("Corner Fresh")).await;
 			tester
@@ -529,7 +531,7 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let mut enter_key = KeyPress::new("Enter");
 			enter_key.shift = true;
 			tester
-				.press_key(&Finder::label("Outflow"), enter_key)
+				.press_key(&Finder::label("Spent"), enter_key)
 				.unwrap();
 			appeared(&mut tester, &Finder::text("Not saved.")).await;
 			tester
@@ -560,9 +562,9 @@ async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			tap(&mut tester, "Add transaction");
-			let out = Finder::label("Outflow");
-			let into = Finder::label("Inflow");
-			enter(&mut tester, "Outflow", "12.34");
+			let out = Finder::label("Spent");
+			let into = Finder::label("Received");
+			enter(&mut tester, "Spent", "12.34");
 			tester.press_key(&out, KeyPress::new("+")).unwrap();
 			assert_eq!(
 				tester.find(&into).unwrap().props.value.as_deref(),
@@ -620,7 +622,7 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 			appeared(&mut tester, &Finder::test_id("register-inspector")).await;
 			tap(&mut tester, "Edit");
 			enter(&mut tester, "Memo", "Weekly shop");
-			enter(&mut tester, "Outflow", "12.40");
+			enter(&mut tester, "Spent", "12.40");
 			tap(&mut tester, "Save changes");
 			notice(&mut tester, "Saved £12.40 at Corner Fresh.").await;
 			let mut edit = expected_create(TRANSACTION_DATE, 1240, Some("market"));
@@ -628,7 +630,11 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 			edit["transactionId"] = json!("first");
 			assert_eq!(requests_for(&requests, "/transaction/update"), [edit]);
 			tap(&mut tester, "Delete");
-			notice(&mut tester, "Deleted Corner Fresh.").await;
+			notice(
+				&mut tester,
+				"Deleted £12.40 at Corner Fresh. Everyday has £132.40.",
+			)
+			.await;
 			assert_eq!(
 				requests_for(&requests, "/transaction/delete"),
 				[json!({"transactionId":"first"})]
@@ -694,7 +700,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 			"fromCurrencyCode":"GBP","toCurrencyCode":"USD","date":TRANSACTION_DATE,
 		})]);
 		tap(&mut tester, "Transfer £12.00");
-		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
+		notice(&mut tester, "Transferred £12.00 to Dollars. Everyday has £108.00.").await;
 		appeared(&mut tester, &button("Undo")).await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
@@ -783,7 +789,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				.unwrap();
 			notice(
 				&mut tester,
-				"Recategorised 1 of 2 transactions to Transport. Could not change 1.",
+				"Recategorised 1 of 2 transactions, £7.00, to Transport. Could not change 1.",
 			)
 			.await;
 			let updates = requests_for(&requests, "/transaction/update");

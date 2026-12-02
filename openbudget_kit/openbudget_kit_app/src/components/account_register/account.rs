@@ -14,12 +14,18 @@ use super::entry::field;
 use super::entry::labeled;
 use super::table;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Accounts;
 use crate::services::tasks;
+
+/// Why the account's controls wait while it saves.
+const SAVING: &str = "Saving the account…";
+/// Why an account with money in it cannot close.
+const CLOSE_AT_ZERO: &str = "Bring this account’s balance to zero before closing it.";
 
 const KINDS: [(AccountKind, &str); 4] = [
 	(AccountKind::Checking, "Checking"),
@@ -271,14 +277,14 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				.child(calm::title(heading))
 				.child(
 					ledger_layout::icon_button("Close account settings", Icon::Close)
-						.enabled(!busy.get())
+						.unavailable(busy.get().then_some(SAVING))
 						.on_press(move || close_button.close_sheet()),
 				),
 		)
 		.child(labeled(
 			"Account name",
 			field("Account name", &current.name)
-				.enabled(!busy.get())
+				.unavailable(busy.get().then_some(SAVING))
 				.on_change(move |value| draft.update(|draft| draft.name = value.to_owned())),
 		));
 	let action;
@@ -307,7 +313,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			form = form
 				.child(
 					calm::action(label)
-						.enabled(!busy.get() && can_close)
+						.unavailable(if busy.get() {
+							Some(SAVING)
+						} else {
+							(!can_close).then_some(CLOSE_AT_ZERO)
+						})
 						.on_press(move || {
 							run(
 								&flow,
@@ -320,9 +330,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 							)
 						}),
 				)
-				.children((!can_close).then(|| {
-					Text("Bring this account’s balance to zero before closing it.").class("text-sm")
-				}));
+				.children((!can_close).then(|| Text(CLOSE_AT_ZERO).class("text-sm")));
 		}
 	} else {
 		let code = openbudget_money::normalize_currency_code(&current.currency);
@@ -372,7 +380,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.child(labeled(
 				"Currency code",
 				field("Currency code", &current.currency)
-					.enabled(!busy.get())
+					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| {
 						draft.update(|draft| draft.currency = value.to_owned())
 					}),
@@ -381,13 +389,13 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				"Opening balance",
 				field("Opening balance", &current.balance)
 					.keyboard(calm_forms::amount_keyboard(&code))
-					.enabled(!busy.get())
+					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
 			))
 			.child(labeled(
 				"Opening date",
 				field("Opening date", &current.day)
-					.enabled(!busy.get())
+					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.day = value.to_owned())),
 			));
 	}
@@ -398,7 +406,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		}
 	});
 	let reason = if busy.get() {
-		Some("Saving the account…".into())
+		Some(SAVING.into())
 	} else {
 		reason
 	};

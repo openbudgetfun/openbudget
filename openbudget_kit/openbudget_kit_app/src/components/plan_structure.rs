@@ -1,5 +1,7 @@
 //! Plan catalogue changes, using the same group and category IDs as the ledger.
 
+use leptoskit::native::EventOutcome;
+use leptoskit::native::KeyPress;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use openbudget_money::currency_decimals_for_code;
@@ -18,6 +20,7 @@ use openbudget_serverpod_client::UpdateEnvelope;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
+use crate::components::calm_forms::submits;
 use crate::components::ledger_layout;
 use crate::components::plan_inspector;
 use crate::components::plan_money::find_row;
@@ -366,23 +369,37 @@ impl Structure {
 			"Add category" => format!("Added {name}."),
 			_ => format!("Saved the name {name}."),
 		};
+		let ready = reason.is_none();
+		let save = std::sync::Arc::new(move || {
+			if ready {
+				action.submit(command(name.clone()), status.clone());
+			}
+		});
 		View()
 			.class("gap-2")
 			.child(sketch::labeled_editor(
 				label,
-				TextInput()
-					.value(draft.get())
-					.on_change(move |text| draft.set(text.to_owned())),
+				submits(
+					TextInput()
+						.value(draft.get())
+						.on_change(move |text| draft.set(text.to_owned())),
+					{
+						let save = save.clone();
+						move || save()
+					},
+				),
 				64,
 			))
 			.child(calm::primary_with_reason(
 				sketch::SketchPrimary(button)
 					.test_id("plan-structure-save")
-					.on_press(move || {
-						action.submit(command(name.clone()), status.clone());
+					.on_press({
+						let save = save.clone();
+						move || save()
 					}),
 				reason,
 			))
+			.on_key(move |key| command_enter(key, &*save))
 	}
 
 	fn group(&self, group: &Category) -> Element {
@@ -516,6 +533,21 @@ impl Structure {
 		};
 		let action = self.clone();
 		let name = row.envelope.name.clone();
+		let ready = reason.is_none();
+		let save = std::sync::Arc::new({
+			let id = id.clone();
+			move || {
+				if let (true, Some(minor)) = (ready, minor) {
+					let date = valid_date
+						.filter(|_| choice == EnvelopeGoalKind::TargetByDate)
+						.map(|date| format!("{date}T00:00:00.000Z"));
+					action.submit(
+						Command::Target(id.clone(), choice, minor, date),
+						format!("Saved the target for {name}."),
+					);
+				}
+			}
+		});
 		let label = minor.map_or_else(
 			|| "Save target".into(),
 			|minor| {
@@ -561,19 +593,13 @@ impl Structure {
 				)
 			}))
 			.child(calm::primary_with_reason(
-				sketch::SketchPrimary(label).on_press(move || {
-					if let Some(minor) = minor {
-						let date = valid_date
-							.filter(|_| choice == EnvelopeGoalKind::TargetByDate)
-							.map(|date| format!("{date}T00:00:00.000Z"));
-						action.submit(
-							Command::Target(id.clone(), choice, minor, date),
-							format!("Saved the target for {name}."),
-						);
-					}
+				sketch::SketchPrimary(label).on_press({
+					let save = save.clone();
+					move || save()
 				}),
 				reason,
-			));
+			))
+			.on_key(move |key| command_enter(key, &*save));
 		if let Some(goal) = row.goal.as_ref().and_then(|goal| goal.id.clone()) {
 			let remove = self.clone();
 			view = view.child(calm::action("Remove target").on_press(move || {
@@ -662,5 +688,16 @@ impl Structure {
 				.with(Option::is_none)
 				.then(|| "Choose a category to keep the money or history.".into()),
 		))
+	}
+}
+
+/// Cmd-Enter or Ctrl-Enter anywhere in a sheet's form does what its primary
+/// action does.
+fn command_enter(key: &KeyPress, save: &dyn Fn()) -> EventOutcome {
+	if key.key == "Enter" && (key.meta || key.ctrl) {
+		save();
+		EventOutcome::Handled
+	} else {
+		EventOutcome::Unhandled
 	}
 }

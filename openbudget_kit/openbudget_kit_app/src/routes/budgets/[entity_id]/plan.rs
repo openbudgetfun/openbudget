@@ -17,10 +17,12 @@ use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::move_money;
+use crate::components::plan_coach;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Money;
 use crate::components::plan_money::{self};
@@ -350,9 +352,13 @@ fn banner(
 		None
 	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
 		let fill = selection.clone();
-		Some(banner_action("Fill what's needed", move || {
-			fill.open_sheet("fill", None)
-		}))
+		let opener = FocusRequest::new();
+		Some(
+			banner_action("Fill what's needed", move || {
+				fill.open_sheet_from("fill", None, opener)
+			})
+			.focus_on(opener),
+		)
 	} else if ready < 0 && plan_table::rows(month).any(|row| row.available_minor > 0) {
 		let money = money.clone();
 		let month = month.clone();
@@ -475,6 +481,9 @@ fn web_text_input_focused() -> bool {
 	}
 }
 
+/// Why the month's controls wait while a month loads.
+const LOADING_MONTH: &str = "Wait for this month to finish loading.";
+
 fn table_layout() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
@@ -528,6 +537,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		route: route.clone(),
 		focused: remember_keyed(&scope, || None::<String>),
 		focus: FocusRequest::new(),
+		opener: remember_keyed(&scope, || None::<FocusRequest>),
 		docked: crate::navigation::inspector_docks(),
 		table_layout: table_layout(),
 	};
@@ -591,11 +601,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let stepper = |direction, icon: Icon, label| {
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
+		let reason = if busy {
+			Some(LOADING_MONTH)
+		} else if key.is_none() {
+			Some("There is no month further that way.")
+		} else {
+			None
+		};
 		Pressable(label)
 			.class("size-[44px] shrink-0 items-center justify-center rounded-md")
 			.class(tone_class("hover:bg", MIST_2))
 			.child(icon.draw("size-4", INK_3).test_id("plan-button-icon"))
-			.enabled(!busy && key.is_some())
+			.unavailable(reason)
 			.on_press(move || {
 				if let Some(key) = key {
 					editing.set(false);
@@ -612,7 +629,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		"Jump to month"
 	})
 	.test_id("plan-month-title")
-	.enabled(!busy)
+	.unavailable(busy.then_some(LOADING_MONTH))
 	.class("min-h-11 min-w-0 shrink justify-center")
 	.child(
 		Heading(1, month_label)
@@ -649,7 +666,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			})
 			.placeholder("YYYY-MM")
 			.value(draft.get())
-			.enabled(!busy)
+			.unavailable(busy.then_some(LOADING_MONTH))
 			.on_change(move |value| {
 				draft.set(value.to_owned());
 				date_error.set(false);
@@ -668,7 +685,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				)
 				.child(
 					calm::action("Load")
-						.enabled(!busy)
+						.unavailable(busy.then_some(LOADING_MONTH))
 						.on_press(move || {
 							let Some(key) = parse_month(&draft.get()) else {
 								date_error.set(true);
@@ -778,6 +795,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
 			.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
+			.children(plan_coach::first_payday(&month, &selection))
 			.children((month.summary.uncategorized_minor < 0).then(|| {
 				Text(format!(
 					"Spending without a category: {}",
@@ -789,6 +807,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		if has_groups || has_categories {
 			let add = selection.clone();
 			let hidden = selection.clone();
+			let add_opener = FocusRequest::new();
+			let hidden_opener = FocusRequest::new();
 			content = content
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
 			content = content.child(
@@ -805,7 +825,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					.child(
 						calm::action("Add group")
 							.class("ml-auto min-[900px]:min-h-8")
-							.on_press(move || add.open_sheet("new-group", None)),
+							.focus_on(add_opener)
+							.on_press(move || add.open_sheet_from("new-group", None, add_opener)),
 					)
 					.children(
 						month
@@ -814,7 +835,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							.any(|row| row.envelope.is_hidden)
 							.then(|| {
 								calm::action("Hidden categories")
-									.on_press(move || hidden.open_sheet("hidden", None))
+									.focus_on(hidden_opener)
+									.on_press(move || {
+										hidden.open_sheet_from("hidden", None, hidden_opener)
+									})
 							}),
 					),
 			);
@@ -826,6 +850,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			));
 		} else {
 			let add = selection.clone();
+			let add_opener = FocusRequest::new();
 			content = content
 				.child(
 					crate::components::ledger_icons::Icon::Plan
@@ -836,7 +861,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					Some(
 						sketch::SketchPrimary("Add a group")
 							.class("self-start w-auto")
-							.on_press(move || add.open_sheet("new-group", None)),
+							.focus_on(add_opener)
+							.on_press(move || add.open_sheet_from("new-group", None, add_opener)),
 					),
 				));
 		}
@@ -1174,6 +1200,8 @@ mod tests {
 				)
 				.unwrap();
 				tester.find(&Finder::test_id("plan-pencil")).unwrap();
+				// While the month loads, its controls wait and say so.
+				crate::components::calm::assert_disabled_controls_say_why(&tester);
 				wait_for(&mut tester, "£12.34").await;
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
@@ -1619,9 +1647,66 @@ mod tests {
 							assert!(!text.wraps(), "{width}: {id} wraps {text:?}");
 						}
 					}
+					assert_rows_are_one_tab_stop(&tester, width);
 				}
+				// Right from a row's name reaches its assigned figure.
+				let name = Finder::test_id("plan-category-rent");
+				let rent = tester.find(&name).unwrap();
+				assert_eq!(rent.props.aria().tab_index, Some(0));
+				tester
+					.press_key(&name, leptoskit::native::KeyPress::new("ArrowRight"))
+					.unwrap();
+				let assigned = tester
+					.find(&Finder::aria_role(
+						Role::Button,
+						"Assigned £900.00 to 🏠 Rent. Press to change.",
+					))
+					.unwrap();
+				assert_eq!(assigned.props.aria().tab_index, Some(-1));
+				assert!(
+					assigned.props.focus_request.is_some(),
+					"{:?}",
+					assigned.props
+				);
 			})
 			.await;
+	}
+
+	/// Each table row is one tab stop: its other controls are reached with
+	/// the arrow keys, so Tab moves from row to row.
+	fn assert_rows_are_one_tab_stop(tester: &WidgetTester, width: f32) {
+		let surface = tester.surface();
+		let shown = |id| {
+			let layout = surface.layout(id);
+			layout.width > 0.0 && layout.height > 0.0 && surface.props(id).hidden != Some(true)
+		};
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		while let Some(id) = pending.pop() {
+			if !shown(id) {
+				continue;
+			}
+			if surface.props(id).aria().role != Some(Role::Row) {
+				pending.extend(surface.children(id).iter().copied());
+				continue;
+			}
+			let mut stops = Vec::new();
+			let mut inside: Vec<_> = surface.children(id).to_vec();
+			while let Some(child) = inside.pop() {
+				if !shown(child) {
+					continue;
+				}
+				let props = surface.props(child);
+				let focusable = matches!(
+					surface.kind(child),
+					NativeKind::Pressable | NativeKind::TextInput
+				) && props.enabled != Some(false);
+				if focusable && props.aria().tab_index != Some(-1) {
+					stops.push(props.accessibility_label.clone());
+				}
+				inside.extend(surface.children(child).iter().copied());
+			}
+			assert!(stops.len() <= 1, "{width}: a row has tab stops {stops:?}");
+		}
 	}
 
 	/// Every Plan sheet takes the form the width gives it, drawn by the
@@ -1722,6 +1807,7 @@ mod tests {
 									(footer.y + footer.size.height - bottom).abs() < 0.5,
 									"{case}: {footer:?} {panel:?}"
 								);
+								crate::components::calm::assert_disabled_controls_say_why(&tester);
 								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 · £1,035.00"))
 									.unwrap_or_else(|error| panic!("{case}: {error:?}"));
 								assert!(action.frame.y + action.frame.height <= height + 0.5, "{case}: Fill off screen");

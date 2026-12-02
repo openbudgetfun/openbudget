@@ -931,7 +931,7 @@ async fn first_budget_can_record_spending_without_bookkeeping() {
 			let save = button("Save £1.20");
 			wait_for(&mut tester, &save).await;
 			tester.tap(&save).unwrap();
-			wait_for_text_count(&mut tester, "Saved £1.20.", 2).await;
+			wait_for_text_count(&mut tester, "Saved £1.20. Everyday card has £98.80.", 2).await;
 			tester.tap(&Finder::aria_role(Role::Link, "Plan")).unwrap();
 			wait_for(
 				&mut tester,
@@ -1113,7 +1113,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester.get(&button("Category: Groceries")).unwrap();
 			tester.get_by_text("¥1200").unwrap();
 			tester.tap(&button("Save ¥1,200")).unwrap();
-			wait_for_text_count(&mut tester, "Saved ¥1,200 at Market.", 2).await;
+			wait_for_text_count(&mut tester, "Saved ¥1,200 at Market. Travel card has ¥8,800.", 2).await;
 			tester.tap(&Finder::aria_role(Role::Link, "Plan")).unwrap();
 			wait_for_text_count(&mut tester, "£43.80", 2).await;
 
@@ -1432,6 +1432,56 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 	server.join().unwrap();
 }
 
+/// A new budget gets a three-step first-payday coach inline above its plan:
+/// steps finish from the budget's own state, any can be skipped, the coach
+/// can be hidden, and the plan stays usable around it.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_coaches_a_new_budget_through_its_first_payday() {
+	let mut fresh = plan_month("home");
+	for row in fresh["envelopes"].as_array_mut().unwrap() {
+		row["allocatedMinor"] = json!(0);
+		row["activityMinor"] = json!(0);
+		row["availableMinor"] = json!(0);
+		row["goalUnderfundedMinor"] = json!(0);
+		row["goal"] = Value::Null;
+	}
+	fresh["summary"]["allocatedMinor"] = json!(0);
+	let (session, server) = plan_fixture(&fresh, []);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			let coach = Finder::test_id("plan-first-payday");
+			wait_for(&mut tester, &coach).await;
+			// Money is waiting, so the first step is done and the second is next.
+			tester
+				.get(&Finder::label("Step 1 of 3, Record your pay, done"))
+				.unwrap();
+			tester
+				.get(&Finder::label("Step 2 of 3, Give every pound a job, next"))
+				.unwrap();
+			// It never blocks: the plan's own controls stay in reach.
+			tester
+				.get(&Finder::test_id("plan-category-groceries"))
+				.unwrap();
+			tester.get(&button("Add group")).unwrap();
+			tester.tap(&button("Skip Give every pound a job")).unwrap();
+			tester
+				.get(&Finder::label("Step 3 of 3, Plan for what's coming, next"))
+				.unwrap();
+			tester.tap(&button("Set a target")).unwrap();
+			assert!(matches!(
+				navigation.current(),
+				Route::Plan(plan) if plan.sheet.as_deref() == Some("target:groceries")
+			));
+			tester.tap(&button("Close")).unwrap();
+			tester.tap(&button("Hide these tips")).unwrap();
+			assert!(tester.query(&coach).unwrap().is_none());
+		})
+		.await;
+	server.join().unwrap();
+}
+
 /// A phone types the amount on the app keypad, which stays in view with the
 /// figure until Save.
 #[tokio::test(flavor = "current_thread")]
@@ -1717,12 +1767,23 @@ async fn plan_adds_groups_and_categories_through_the_catalogue() {
 			tester.resize(390.0, 1400.0).unwrap();
 			let more = button("More actions for Holidays");
 			wait_for(&mut tester, &more).await;
+			// Closing the sheet hands focus back to the control that opened it.
+			assert!(
+				tester
+					.find(&button("Add group"))
+					.unwrap()
+					.props
+					.focus_request
+					.is_some()
+			);
 			tester.tap(&more).unwrap();
 			tester.tap(&button("Add a category")).unwrap();
-			tester
-				.enter_text(&Finder::label("Category name"), "Tickets")
-				.unwrap();
-			tester.tap(&button("Add category")).unwrap();
+			let name = Finder::label("Category name");
+			tester.enter_text(&name, "Tickets").unwrap();
+			// Cmd-Enter in the form does what its primary action does.
+			let mut command_enter = leptoskit::native::KeyPress::new("Enter");
+			command_enter.meta = true;
+			tester.press_key(&name, command_enter).unwrap();
 			wait_for(&mut tester, &Finder::test_id("plan-row-tickets")).await;
 		})
 		.await;

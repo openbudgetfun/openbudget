@@ -17,6 +17,7 @@ use crate::components::amount_pad;
 use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -247,7 +248,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		let date = labeled(
 			"Statement date",
 			field("Statement date", &flow.day)
-				.enabled(!checking)
+				.unavailable(checking.then_some("Checking the statement…"))
 				.on_change(move |value| {
 					day.set(value.to_owned());
 					phase.set(Phase::Entry);
@@ -262,7 +263,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			body.child(labeled(
 				&statement_label,
 				field(&statement_label, &statement.get())
-					.enabled(!checking)
+					.unavailable(checking.then_some("Checking the statement…"))
 					.keyboard(calm_forms::amount_keyboard(code))
 					.on_change(move |value| {
 						statement.set(value.to_owned());

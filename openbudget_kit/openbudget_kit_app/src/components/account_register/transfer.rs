@@ -467,8 +467,23 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					input,
 				}
 			});
-		let result_message = sent.zip(from_code).zip(to).map(|((sent, code), to)| {
-			format!("Transferred {} to {}.", budget_amount(sent, code), to.name)
+		// A new transfer names what is left in the account it came from.
+		let result_message = sent.zip(from).zip(to).map(|((sent, from), to)| {
+			let code = &from.currency_code;
+			let left = if existing.is_none() {
+				format!(
+					" {} has {}.",
+					from.name,
+					budget_amount(from.balance_minor.saturating_sub(sent), code)
+				)
+			} else {
+				String::new()
+			};
+			format!(
+				"Transferred {} to {}.{left}",
+				budget_amount(sent, code),
+				to.name
+			)
 		});
 		let save = std::sync::Arc::new(move || {
 			let (Some(input), Some(message)) = (input.clone(), result_message.clone()) else {

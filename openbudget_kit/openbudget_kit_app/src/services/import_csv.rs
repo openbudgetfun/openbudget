@@ -278,14 +278,14 @@ impl Columns {
 					value => parse_amount(value, currency).ok_or(error),
 				}
 			};
-			let inflow = leg(self.inflow, "Enter a valid inflow amount.")?;
-			let outflow = leg(self.outflow, "Enter a valid outflow amount.")?;
+			let inflow = leg(self.inflow, "Enter a valid received amount.")?;
+			let outflow = leg(self.outflow, "Enter a valid spent amount.")?;
 
 			match (inflow, outflow) {
 				(0, outflow) => Some(-outflow.abs()),
 				(inflow, 0) if inflow > 0 => Some(inflow),
-				(_, 0) => return Err("Enter a positive inflow amount."),
-				_ => return Err("A row cannot have both inflow and outflow amounts."),
+				(_, 0) => return Err("Enter a positive received amount."),
+				_ => return Err("A row cannot have both a received and a spent amount."),
 			}
 		};
 		let amount = amount
@@ -570,10 +570,10 @@ mod tests {
 		);
 		assert_eq!(parsed.errors.len(), 4);
 		for (error, (line, reason)) in parsed.errors.iter().zip([
-			(2, "both inflow and outflow"),
-			(5, "outflow"),
-			(6, "inflow"),
-			(7, "inflow"),
+			(2, "both a received and a spent"),
+			(5, "spent"),
+			(6, "received"),
+			(7, "received"),
 		]) {
 			assert!(error.starts_with(&format!("Row {line}: ")), "{error}");
 			assert!(error.contains(reason), "{error}");

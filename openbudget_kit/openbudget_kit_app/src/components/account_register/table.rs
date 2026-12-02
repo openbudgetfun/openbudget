@@ -26,6 +26,7 @@ use super::selection::{self};
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Line;
+use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::routes::Accounts;
@@ -454,7 +455,8 @@ impl Ledger {
 			.page
 			.with(|page| {
 				if !page.loaded
-					|| page.loading || page.failed
+					|| page.loading
+					|| page.failed
 					|| page.cursor.is_some()
 					|| !self.search.is_empty()
 					|| !self.account.on_budget
@@ -771,12 +773,17 @@ impl Ledger {
 		})
 		.class("min-h-11 min-w-11 min-[900px]:min-h-[38px] items-center justify-center")
 		.tab_index(-1)
-		.enabled(
-			status != TransactionStatus::Reconciled
-				&& !self.busy()
-				&& self.writable()
-				&& id != "new-entry",
-		)
+		.unavailable(if status == TransactionStatus::Reconciled {
+			Some("This is reconciled and locked.")
+		} else if self.busy() {
+			Some("Wait for the current change to finish.")
+		} else if !self.writable() {
+			Some("This account's transactions are read-only here.")
+		} else if id == "new-entry" {
+			Some("Save the transaction first.")
+		} else {
+			None
+		})
 		.child(clearance_mark(status))
 		.on_press(move || clear.toggle_clear(&transaction));
 		let toggle = self.clone();
@@ -936,8 +943,8 @@ fn header(clearance_column: &str) -> Element {
 				.child(ledger_layout::column("Payee", PAYEE, false))
 				.child(ledger_layout::column("Category", CATEGORY, false))
 				.child(ledger_layout::column("Memo", MEMO, false))
-				.child(ledger_layout::column("Outflow", MONEY, true))
-				.child(ledger_layout::column("Inflow", MONEY, true))
+				.child(ledger_layout::column("Spent", MONEY, true))
+				.child(ledger_layout::column("Received", MONEY, true))
 				.child(
 					ledger_layout::column("Cleared", clearance_column, false).class("items-center"),
 				),

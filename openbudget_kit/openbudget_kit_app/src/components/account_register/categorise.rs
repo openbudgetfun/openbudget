@@ -10,6 +10,7 @@ use super::changes::Mutation;
 use super::entry::field;
 use super::selection;
 use super::table::Ledger;
+use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -199,6 +200,7 @@ fn run(ledger: &Ledger, batch: Batch) {
 		};
 		let generation = ledger.ctx.session.generation();
 		let mut changed = 0;
+		let mut moved_minor = 0_i64;
 		let mut skipped = 0;
 		let mut rejected = 0;
 		let mut unconfirmed = 0;
@@ -263,6 +265,7 @@ fn run(ledger: &Ledger, batch: Batch) {
 			match output {
 				Ok(saved) => {
 					changed += 1;
+					moved_minor = moved_minor.saturating_add(input.amount_minor.saturating_abs());
 					if let Some(before) = before {
 						reverse.push((id.clone(), before));
 					}
@@ -277,7 +280,10 @@ fn run(ledger: &Ledger, batch: Batch) {
 		}
 		let mut message = match assignment {
 			Some((_, name)) => {
-				format!("Recategorised {changed} of {total} transactions to {name}.")
+				format!(
+					"Recategorised {changed} of {total} transactions, {}, to {name}.",
+					budget_amount(moved_minor, &ledger.account.currency_code)
+				)
 			}
 			None => format!("Restored categories for {changed} of {total} transactions."),
 		};

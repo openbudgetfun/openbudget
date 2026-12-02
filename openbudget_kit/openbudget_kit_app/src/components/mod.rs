@@ -17,6 +17,7 @@ pub(crate) mod ledger_icons;
 pub(crate) mod ledger_layout;
 
 pub mod move_money;
+pub(crate) mod plan_coach;
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 pub(crate) mod plan_drag;
 pub(crate) mod plan_inspector;

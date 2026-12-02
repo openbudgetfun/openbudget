@@ -24,6 +24,7 @@ use super::table::{self};
 use crate::components::amount_pad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -369,6 +370,18 @@ impl Entry {
 			} else {
 				notice.push_str(&format!(" {category} has {figure} left."));
 			}
+		} else if self.account.id.as_deref() == Some(input.account_id.as_str()) {
+			// Without a category to report, the account's balance is the
+			// figure that moved.
+			let after = self
+				.account
+				.balance_minor
+				.saturating_add(input.amount_minor);
+			notice.push_str(&format!(
+				" {} has {}.",
+				self.account.name,
+				budget_amount(after, &self.account.currency_code)
+			));
 		}
 		let preview = TransactionView {
 			transaction: Transaction {
@@ -1093,7 +1106,6 @@ impl Entry {
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		});
-		let enabled = reason.is_none();
 		let save = self.clone();
 		let another = self.clone();
 		let keypad = self.keypad_open;
@@ -1105,11 +1117,13 @@ impl Entry {
 				View()
 					.class("flex-row items-center justify-end gap-2")
 					.children(
-						reason.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
+						reason
+							.clone()
+							.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
 					)
 					.child(
 						calm::action("Save and add another")
-							.enabled(enabled)
+							.unavailable(reason.clone())
 							.on_press(move || {
 								another.save(true);
 								keypad.set(true);
@@ -1118,7 +1132,7 @@ impl Entry {
 			)
 			.child(
 				SketchPrimary(label)
-					.enabled(enabled)
+					.unavailable(reason.clone())
 					.on_press(move || save.save(false)),
 			)
 			.children(keypad.get().then(|| self.keypad()))
@@ -1134,7 +1148,6 @@ impl Entry {
 					.busy()
 					.then(|| "Resolve the pending transaction first.".into())
 			});
-		let available = reason.is_none();
 		let save = self.clone();
 		let another = self.clone();
 		let advanced = self.advanced;
@@ -1170,13 +1183,13 @@ impl Entry {
 					.on_key(self.inline_field_keys(false)),
 			)
 			.child(
-				self.amount_field(false, "Outflow")
+				self.amount_field(false, "Spent")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
 			)
 			.child(
-				self.amount_field(true, "Inflow")
+				self.amount_field(true, "Received")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
@@ -1189,13 +1202,13 @@ impl Entry {
 						SketchPrimary("Save")
 							.aria_label(save_name)
 							.class("w-[3.3rem]! min-h-8! px-1! py-1!")
-							.enabled(available)
+							.unavailable(reason.clone())
 							.on_press(move || save.save(false)),
 					)
 					.child(
 						Pressable("Save and add another")
 							.class("min-h-8 shrink-0 px-1")
-							.enabled(available)
+							.unavailable(reason.clone())
 							.child(Text("+ another").class("text-sm"))
 							.on_press(move || another.save(true)),
 					)
@@ -1342,9 +1355,9 @@ impl Entry {
 				calm_forms::choice_group(
 					"Type",
 					[
-						calm_forms::choice("Outflow", !draft.inflow)
+						calm_forms::choice("Spent", !draft.inflow)
 							.on_press(move || out.change(|draft| draft.inflow = false)),
-						calm_forms::choice("Inflow", draft.inflow)
+						calm_forms::choice("Received", draft.inflow)
 							.on_press(move || income.change(|draft| draft.inflow = true)),
 					],
 				)

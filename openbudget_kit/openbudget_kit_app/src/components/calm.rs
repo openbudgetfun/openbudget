@@ -383,6 +383,59 @@ pub(crate) fn disabled_reason(reason: impl Into<String>) -> Element {
 		.class(tone_class("text", INK_3))
 }
 
+/// A control that cannot be used right now, disabled with the reason it
+/// cannot, which assistive technology reads with the control. A primary
+/// action also shows its reason, with [`primary_with_reason`].
+pub(crate) trait Unavailable {
+	/// Disables the control with `reason` when there is one, and leaves it
+	/// as it is otherwise.
+	fn unavailable(self, reason: Option<impl Into<String>>) -> Self;
+}
+
+impl Unavailable for Element {
+	fn unavailable(self, reason: Option<impl Into<String>>) -> Self {
+		match reason {
+			Some(reason) => self.enabled(false).aria_description(reason.into()),
+			None => self,
+		}
+	}
+}
+
+/// Fails when a control the reader can reach is disabled without saying
+/// why: every disabled control carries its reason as its description.
+#[cfg(test)]
+pub(crate) fn assert_disabled_controls_say_why(tester: &leptoskit_testing::WidgetTester) {
+	use leptoskit::native::NativeKind;
+
+	let surface = tester.surface();
+	let mut pending: Vec<_> = surface.root().into_iter().collect();
+	while let Some(id) = pending.pop() {
+		let props = surface.props(id);
+		if props.aria().hidden == Some(true) {
+			continue;
+		}
+		let control = matches!(
+			surface.kind(id),
+			NativeKind::Pressable
+				| NativeKind::TextInput
+				| NativeKind::TextArea
+				| NativeKind::PasswordInput
+		);
+		if control && props.enabled == Some(false) {
+			assert!(
+				props
+					.aria()
+					.description
+					.as_deref()
+					.is_some_and(|why| !why.is_empty()),
+				"{:?} is disabled without a reason",
+				props.accessibility_label
+			);
+		}
+		pending.extend(surface.children(id).iter().copied());
+	}
+}
+
 /// A primary action followed, while it is disabled, by the reason why.
 pub(crate) fn primary_with_reason(button: Element, reason: Option<String>) -> Element {
 	match reason {

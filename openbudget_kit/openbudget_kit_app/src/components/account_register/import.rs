@@ -16,6 +16,7 @@ use reactive_graph::traits::UpdateUntracked;
 use super::table::Ledger;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -408,7 +409,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			)
 			.child(
 				ledger_layout::icon_button("Close import", Icon::Close)
-					.enabled(!working)
+					.unavailable(working.then_some("Wait for the import to finish."))
 					.on_press(move || close_button.close_sheet()),
 			),
 	);
