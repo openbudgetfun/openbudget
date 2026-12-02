@@ -269,6 +269,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let columns = remember_keyed(&key, Vec::<Column>::new);
 	let order = remember_keyed(&key, DateOrder::default);
 	let selecting_column = remember_keyed(&key, || None::<usize>);
+	let choosing_account = remember_keyed(&key, || false);
 	let phase = remember_keyed(&key, Phase::default);
 	let error = remember_keyed(&key, || {
 		ledger
@@ -283,32 +284,64 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		current,
 		Phase::Reviewing | Phase::Importing { .. } | Phase::Removing
 	);
-	let mut body = View()
-		.class("gap-3")
-		.child(
-			View()
-				.class("flex-row items-center justify-between")
-				.child(
-					calm::title(if matches!(current, Phase::Review(_)) {
-						"Review the import"
-					} else {
-						"Import transactions"
-					})
-					.class("min-w-0 flex-1 text-2xl!"),
-				)
-				.child(
-					ledger_layout::icon_button("Close import", Icon::Close)
-						.enabled(!working)
-						.on_press(move || close_button.close_sheet()),
-				),
-		)
-		.child(
-			Text(format!(
-				"Into {} · {}",
-				ledger.account.name, ledger.account.currency_code
-			))
-			.class("text-sm"),
+	let mut body = View().class("gap-3").child(
+		View()
+			.class("flex-row items-center justify-between")
+			.child(
+				calm::title(if matches!(current, Phase::Review(_)) {
+					"Review the import"
+				} else {
+					"Import transactions"
+				})
+				.class("min-w-0 flex-1 text-2xl!"),
+			)
+			.child(
+				ledger_layout::icon_button("Close import", Icon::Close)
+					.enabled(!working)
+					.on_press(move || close_button.close_sheet()),
+			),
+	);
+	let accounts = match ledger.ctx.accounts.state() {
+		crate::services::budget_accounts::AccountsState::Ready(accounts) => accounts,
+		_ => Vec::new(),
+	};
+	let available = accounts.iter().filter(|account| {
+		crate::services::register::is_writable(account, &ledger.ctx.route.entity_id)
+	});
+	let account_label = format!("{} · {}", ledger.account.name, ledger.account.currency_code);
+	if matches!(current, Phase::Source) && available.clone().count() > 1 {
+		body = body.child(
+			calm_forms::picker_row("Target account", &account_label)
+				.aria_expanded(choosing_account.get())
+				.on_press(move || choosing_account.update(|open| *open = !*open)),
 		);
+		if choosing_account.get() {
+			let choices = available.filter_map(|account| {
+				let id = account.id.clone()?;
+				let close = close.clone();
+				let selected = ledger.account.id.as_ref() == Some(&id);
+				Some(
+					calm_forms::choice_detail(&account.name, &account.currency_code, selected)
+						.on_press(move || {
+							choosing_account.set(false);
+							if !selected {
+								close
+									.memory
+									.update(|state| state.dropped_csv = Some(csv.get_untracked()));
+								close.navigation.replace(crate::routes::Accounts {
+									initial_account_id: Some(id.clone()),
+									txn: None,
+									..close.route.clone()
+								});
+							}
+						}),
+				)
+			});
+			body = body.child(calm_forms::choice_group("Target account", choices));
+		}
+	} else {
+		body = body.child(Text(format!("Into {account_label}")).class("text-sm"));
+	}
 	match current {
 		Phase::Source => {
 			#[cfg(target_arch = "wasm32")]

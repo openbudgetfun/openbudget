@@ -490,6 +490,10 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("14.00"));
 		enter(&mut tester, "Amount sent · GBP", "12");
 		tester.get_by_text("Implied rate · 1 GBP = 1.166667 USD").unwrap();
+		tap(&mut tester, "Choose an envelope (optional)");
+		let envelope = Finder::aria_role(Role::Radio, "Groceries");
+		appeared(&mut tester, &envelope).await;
+		tester.tap(&envelope).unwrap();
 		assert_eq!(requests_for(&requests, "/account/listAll"), [json!({})]);
 		assert_eq!(requests_for(&requests, "/entity/list"), [json!({"includeArchived":false})]);
 		assert_eq!(requests_for(&requests, "/fxRate/quote"), [json!({
@@ -499,7 +503,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
-			"fromAmountMinor":1200,"toAmountMinor":1400,"useMarketRate":false,"status":"uncleared"
+			"fromAmountMinor":1200,"toAmountMinor":1400,"useMarketRate":false,"status":"uncleared","envelopeId":"food"
 		}})]);
 		tap(&mut tester, "Reconcile");
 		enter(&mut tester, "Statement date", "2026-12-02");
@@ -514,6 +518,25 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 			json!({"accountId":"bank","statementDate":TRANSACTION_DATE,"statementBalanceMinor":10000,"createAdjustment":false})]);
 		tap(&mut tester, "Done");
 		assert!(matches!(nav.current(), Route::Accounts(route) if route.sheet.is_none()));
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn import_can_change_its_target_without_losing_the_csv() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, _) = fixture(false).await;
+		let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
+		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		tap(&mut tester, "Import");
+		let source = "Date,Description,Amount\n2026-12-02,Station,-7.00";
+		enter(&mut tester, "Paste CSV", source);
+		tap(&mut tester, "Target account: Everyday · GBP");
+		tester.tap(&Finder::aria_role(Role::Radio, "Dollars")).unwrap();
+		assert!(matches!(nav.current(), Route::Accounts(route) if route.initial_account_id.as_deref() == Some("usd") && route.sheet.as_deref() == Some("import")));
+		appeared(&mut tester, &Finder::label("Paste CSV")).await;
+		assert_eq!(tester.find(&Finder::label("Paste CSV")).unwrap().props.value.as_deref(), Some(source));
+		tap(&mut tester, "Review import");
+		appeared(&mut tester, &button("Import 1")).await;
 	}).await;
 }
 

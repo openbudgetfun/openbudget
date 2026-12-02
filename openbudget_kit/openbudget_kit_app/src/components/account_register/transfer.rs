@@ -1,5 +1,6 @@
 //! A linked transfer between open transaction accounts in the user's budgets.
 
+use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -34,6 +35,7 @@ struct Draft {
 	received: Option<String>,
 	date: String,
 	memo: String,
+	envelope: Option<String>,
 }
 
 #[derive(Clone)]
@@ -186,7 +188,68 @@ fn from_existing(row: &TransactionView) -> Option<Draft> {
 		received: Some(to.1),
 		date: table::date(&row.transaction.date)?.to_string(),
 		memo: row.transaction.memo.clone().unwrap_or_default(),
+		envelope: row.lines.first().and_then(|line| line.envelope_id.clone()),
 	})
+}
+
+fn envelope_picker(
+	ledger: &Ledger,
+	from: &Account,
+	day: chrono::NaiveDate,
+	draft: RwSignal<Draft>,
+) -> Element {
+	let month = day.year() * 100 + day.month() as i32;
+	let entity = &from.entity_id;
+	let key = (ledger.ctx.session.generation(), entity, month);
+	let result = remember_keyed(&key, || None);
+	remember_keyed(&key, || {
+		let session = ledger.ctx.session.clone();
+		let entity = entity.clone();
+		tasks::spawn(async move {
+			let request = session
+				.request(|client, token| {
+					let entity = entity.clone();
+					async move { client.budget_month(&token, &entity, month).await }
+				})
+				.await;
+			let envelopes = request
+				.ok()
+				.filter(|plan| plan.entity_id == entity && plan.month == month)
+				.map(|plan| {
+					plan.envelopes
+						.into_iter()
+						.filter_map(|row| {
+							let envelope = row.envelope;
+							if envelope.is_hidden || envelope.entity_id != entity {
+								return None;
+							}
+							Some((envelope.id?, envelope.name))
+						})
+						.collect::<Vec<_>>()
+				});
+			let _ = result.try_set(Some(envelopes));
+		});
+		true
+	});
+	match result.get() {
+		None => calm::status("Loading envelopes…"),
+		Some(None) => {
+			calm::status("Could not load envelopes. You can leave this transfer unassigned.")
+		}
+		Some(Some(envelopes)) => {
+			let selected = draft.get().envelope;
+			calm_forms::choice_group(
+				"Envelope",
+				std::iter::once((None, "Unassigned".into()))
+					.chain(envelopes.into_iter().map(|(id, name)| (Some(id), name)))
+					.map(|(id, name)| {
+						calm_forms::choice(&name, selected == id).on_press(move || {
+							draft.update(|draft| draft.envelope.clone_from(&id));
+						})
+					}),
+			)
+		}
+	}
 }
 
 fn picker(
@@ -269,6 +332,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	let value = draft.get();
 	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
 	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
+	let show_envelopes = remember_keyed(&scope, || false);
 	let from = accounts
 		.iter()
 		.map(|choice| &choice.account)
@@ -313,6 +377,9 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			&& (from.entity_id == ledger.ctx.route.entity_id
 				|| to.entity_id == ledger.ctx.route.entity_id)
 	});
+	let leaves_plan = from.zip(to).is_some_and(|(from, to)| {
+		from.on_budget && (!to.on_budget || from.entity_id != to.entity_id)
+	});
 	let input = if can_pair {
 		day.zip(sent).zip(receipt).map(|((day, sent), receipt)| {
 			let mut input = TransferInput::new(
@@ -324,12 +391,16 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			);
 			input.memo = (!value.memo.trim().is_empty()).then(|| value.memo.trim().to_owned());
 			if let Some(row) = existing {
-				input.envelope_id = row.lines.first().and_then(|line| line.envelope_id.clone());
 				input.status = row
 					.transaction
 					.status
 					.unwrap_or(openbudget_serverpod_client::TransactionStatus::Uncleared);
 			}
+			input.envelope_id = if leaves_plan {
+				value.envelope.clone()
+			} else {
+				None
+			};
 			input
 		})
 	} else {
@@ -488,6 +559,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 						draft.from = id;
 						draft.sent.clear();
 						draft.received = None;
+						draft.envelope = None;
 					})
 				},
 			))
@@ -502,6 +574,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					draft.update(|draft| {
 						draft.to = id;
 						draft.received = None;
+						draft.envelope = None;
 					})
 				},
 			))
@@ -526,9 +599,22 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.children(rate)
 			.child(labeled(
 				"Date",
-				field("Date", &value.date)
-					.on_change(move |text| draft.update(|draft| draft.date = text.to_owned())),
+				field("Date", &value.date).on_change(move |text| {
+					draft.update(|draft| {
+						draft.date = text.to_owned();
+						draft.envelope = None;
+					})
+				}),
 			))
+			.children(leaves_plan.then(|| {
+				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
+					.on_press(move || show_envelopes.set(!show_envelopes.get()))
+			}))
+			.children(
+				from.zip(day)
+					.filter(|_| leaves_plan && show_envelopes.get())
+					.map(|(from, day)| envelope_picker(ledger, from, day, draft)),
+			)
 			.child(
 				calm_forms::disclosure("Memo", show_memo.get())
 					.on_press(move || show_memo.set(!show_memo.get())),
