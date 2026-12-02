@@ -1,6 +1,7 @@
 //! The responsive ledger for a single month of Plan.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::Role;
@@ -16,6 +17,7 @@ use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
+use crate::components::plan_money::Money;
 use crate::routes::Navigation;
 use crate::routes::Plan;
 use crate::theme::*;
@@ -286,11 +288,13 @@ fn row_name(name: &str) -> Element {
 
 fn category(
 	row: &EnvelopeMonth,
-	currency: &str,
+	month: &BudgetMonth,
 	has_targets: bool,
 	selection: &Selection,
-	order: &[String],
+	order: &Arc<[EnvelopeMonth]>,
+	money: &Money,
 ) -> Element {
+	let currency = &month.currency_code;
 	let name = &row.envelope.name;
 	let available = budget_amount(row.available_minor, currency);
 	let spoken_state = match state(row) {
@@ -318,9 +322,15 @@ fn category(
 	let focused = selection
 		.focused
 		.get()
-		.filter(|id| order.contains(id))
-		.or_else(|| selection.route.cat.clone().filter(|id| order.contains(id)))
-		.or_else(|| order.first().cloned());
+		.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
+		.or_else(|| {
+			selection
+				.route
+				.cat
+				.clone()
+				.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
+		})
+		.or_else(|| order.first().and_then(|row| row.envelope.id.clone()));
 	let tab = id.is_some() && id == focused;
 	let selector = |class: &str, responsive: &str| {
 		let Some(id) = id.clone() else {
@@ -328,7 +338,10 @@ fn category(
 		};
 		let selection = selection.clone();
 		let keys = selection.clone();
-		let order = order.to_vec();
+		let order = order.clone();
+		let money = money.clone();
+		let row = row.clone();
+		let ready = month.summary.ready_to_assign_minor;
 		let mut button = Pressable(phrase.clone())
 			.class(class)
 			.class(responsive)
@@ -343,25 +356,85 @@ fn category(
 		button
 			.on_press(move || selection.open(&pressed))
 			.on_key(move |key| {
+				if !key.ctrl
+					&& !key.meta
+					&& !(key.alt && key.shift)
+					&& (key.alt || key.shift)
+					&& matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight")
+				{
+					let scale = 10_i64.pow(u32::from(
+						openbudget_money::currency_decimals_for_code(&money.currency),
+					));
+					let step = scale
+						* if key.shift { 10 } else { 1 }
+						* if key.key == "ArrowLeft" { -1 } else { 1 };
+					money.nudge(&row, step);
+					return EventOutcome::Handled;
+				}
 				if key.alt || key.ctrl || key.meta || key.shift {
 					return EventOutcome::Unhandled;
 				}
-				let Some(index) = order.iter().position(|row| row == &id) else {
+				let Some(index) = order
+					.iter()
+					.position(|row| row.envelope.id.as_deref() == Some(id.as_str()))
+				else {
 					return EventOutcome::Unhandled;
 				};
 				let next = match key.key.as_str() {
+					"Enter" | "F2" => {
+						money.edit(&row, None);
+						return EventOutcome::Handled;
+					}
+					"=" | "t" => {
+						money.target(&row);
+						return EventOutcome::Handled;
+					}
+					"r" => {
+						money.nudge(&row, ready.max(0));
+						return EventOutcome::Handled;
+					}
+					digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+						money.edit(&row, Some(digit));
+						return EventOutcome::Handled;
+					}
 					"ArrowDown" | "j" => order.get(index + 1),
 					"ArrowUp" | "k" => index.checked_sub(1).and_then(|index| order.get(index)),
 					"Home" => order.first(),
 					"End" => order.last(),
 					_ => return EventOutcome::Unhandled,
 				};
-				if let Some(next) = next {
+				if let Some(next) = next.and_then(|row| row.envelope.id.as_ref()) {
 					keys.move_focus(next);
 				}
 				EventOutcome::Handled
 			})
 	};
+	let step = {
+		let money = money.clone();
+		let selection = selection.clone();
+		let ordered = order.clone();
+		let id = row.envelope.id.clone();
+		move |direction: i32, keep_editing: bool| {
+			let Some(index) = ordered.iter().position(|row| row.envelope.id == id) else {
+				return;
+			};
+			let next = index
+				.checked_add_signed(direction as isize)
+				.and_then(|index| ordered.get(index))
+				.unwrap_or(&ordered[index]);
+			let Some(next_id) = next.envelope.id.as_ref() else {
+				return;
+			};
+			if keep_editing {
+				selection.focused.set(Some(next_id.clone()));
+				money.edit(next, None);
+			} else {
+				selection.move_focus(next_id);
+			}
+		}
+	};
+	let assigned = money.edit_cell(row, month, step);
+	let row_error = id.as_deref().and_then(|id| money.failure_on(id));
 	let mut content = View().role(Role::Row).aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
@@ -374,14 +447,21 @@ fn category(
 		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex").child(selector("w-full", "max-[900px]:hidden")))
 		.child(progress(row, currency, progress_width(has_targets)))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
-		.child(cell(ASSIGNED, Some(figure(row.allocated_minor, currency))))
+		.child(cell(ASSIGNED, Some(assigned.clone())))
 		.child(cell(ACTIVITY, Some(figure(row.activity_minor, currency))))
 		.child(cell(AVAILABLE, Some(category_marker())).class("hidden min-[900px]:flex"));
-	if let Some(id) = id {
+	if let Some(id) = id.clone() {
 		let select = selection.clone();
 		content = content.on_press(move || select.open(&id));
 	}
-	content
+	View()
+		.child(content)
+		.children(
+			id.as_deref()
+				.filter(|id| money.is_editing(id) && !selected)
+				.map(|_| assigned.class("min-[900px]:hidden px-3 pb-2")),
+		)
+		.children(row_error)
 }
 
 pub(crate) fn table(
@@ -389,6 +469,7 @@ pub(crate) fn table(
 	filter: Filter,
 	collapsed: RwSignal<BTreeSet<String>>,
 	selection: &Selection,
+	money: &Money,
 ) -> Element {
 	let currency = &month.currency_code;
 	let has_targets = rows(month).any(|row| row.goal.is_some());
@@ -400,10 +481,10 @@ pub(crate) fn table(
 			.iter()
 			.any(|group| group.id.as_deref() == Some(id))
 	};
-	let order: Vec<_> = matching
+	let order: Arc<[EnvelopeMonth]> = matching
 		.iter()
 		.filter(|row| !collapsed_groups.contains(&row.envelope.category_id))
-		.filter_map(|row| row.envelope.id.clone())
+		.map(|row| (*row).clone())
 		.collect();
 	let mut groups = View().role(Role::RowGroup).class("min-w-0");
 	for (group_id, name) in month
@@ -478,7 +559,7 @@ pub(crate) fn table(
 		if !closed {
 			groups = groups.children(group_rows.into_iter().map(|row| {
 				View()
-					.child(category(row, currency, has_targets, selection, &order))
+					.child(category(row, month, has_targets, selection, &order, money))
 					.child(calm::rule(Rule::Light))
 			}));
 		}

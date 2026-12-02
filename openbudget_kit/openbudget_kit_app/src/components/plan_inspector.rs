@@ -13,6 +13,7 @@ use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
+use crate::components::plan_money::Money;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::services::session::Session;
@@ -97,7 +98,12 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection) -> Element {
 	details
 }
 
-pub(crate) fn inspector(month: &BudgetMonth, selection: &Selection, session: &Session) -> Element {
+pub(crate) fn inspector(
+	month: &BudgetMonth,
+	selection: &Selection,
+	session: &Session,
+	money: &Money,
+) -> Element {
 	let Some(row) = plan_table::rows(month).find(|row| {
 		row.envelope.id.as_ref() == selection.route.cat.as_ref() && row.envelope.id.is_some()
 	}) else {
@@ -133,6 +139,26 @@ pub(crate) fn inspector(month: &BudgetMonth, selection: &Selection, session: &Se
 			.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
 			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
 			.child(plan_table::bar(row));
+	}
+	if !money.read_only {
+		let assign = money.clone();
+		let selected = row.clone();
+		details = details
+			.children(
+				(row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
+					crate::components::sketch::SketchPrimary(format!(
+						"Assign {}",
+						budget_amount(row.goal_underfunded_minor, currency)
+					))
+					.on_press(move || assign.target(&selected))
+				}),
+			)
+			.child(
+				View()
+					.class("gap-1 min-[900px]:hidden")
+					.child(Text("Assigned").class("text-sm"))
+					.child(money.edit_cell(row, month, |_, _| {})),
+			);
 	}
 	details
 		.child(calm::rule(Rule::Light))

@@ -13,11 +13,12 @@ use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
-use crate::components::budget_navigation::destination;
 use crate::components::calm;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::move_money;
 use crate::components::plan_inspector;
+use crate::components::plan_money::Money;
+use crate::components::plan_money::{self};
 use crate::components::plan_table::Filter;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
@@ -25,7 +26,6 @@ use crate::components::sketch;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::Spending;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
@@ -248,7 +248,7 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	)
 }
 
-fn banner(month: &BudgetMonth, current: Option<i32>) -> Element {
+fn banner(month: &BudgetMonth, current: Option<i32>, money: &Money) -> Element {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
 	let needed = plan_table::rows(month)
@@ -272,6 +272,29 @@ fn banner(month: &BudgetMonth, current: Option<i32>) -> Element {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
 		std::cmp::Ordering::Greater => "Give every pound a job.".into(),
+	};
+	let action = if money.blocked() {
+		None
+	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
+		let fill = money.filling;
+		Some(
+			sketch::SketchPrimary("Fill what’s needed")
+				.class("w-auto")
+				.on_press(move || fill.set(true)),
+		)
+	} else if ready < 0 && plan_table::rows(month).any(|row| row.available_minor > 0) {
+		let money = money.clone();
+		let month = month.clone();
+		Some(
+			sketch::SketchPrimary(format!(
+				"Take back {}",
+				budget_amount(ready.saturating_neg(), currency)
+			))
+			.class("w-auto")
+			.on_press(move || money.take_back(&month)),
+		)
+	} else {
+		None
 	};
 	let stats = [
 		("Assigned", month.summary.allocated_minor),
@@ -298,6 +321,7 @@ fn banner(month: &BudgetMonth, current: Option<i32>) -> Element {
 								.class("text-sm")
 							})),
 					)
+					.children(action)
 					.child(
 						View()
 							.class("hidden flex-row gap-4 min-[1600px]:flex")
@@ -355,6 +379,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		docked: crate::navigation::full_sidebar_width(),
 	};
 	let mut detail = None;
+	let mut money_controls = None;
+	let mut fill_sheet = None;
 
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -537,39 +563,39 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.get()
 		.filter(|month| Some(month.month) == current_month)
 	{
+		let money = Money::for_month(
+			&month,
+			&session,
+			state.snapshot,
+			this_month.is_some_and(|now| month.month < now),
+		);
+		let month = money.display(month);
+		if money.filling.get() {
+			fill_sheet = Some(money.fill_sheet(&month));
+		}
 		let has_categories = plan_table::rows(&month).next().is_some();
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
-			.child(banner(&month, this_month))
+			.child(banner(&month, this_month, &money))
 			.children(is_editing.then_some(month_tools));
 		if has_categories {
 			let open = moving_money.get();
 			content = content.child(
-				View()
-					.class("shrink-0 flex-row flex-wrap gap-2")
-					.child(destination(
-						navigation,
-						"Add spending",
-						Spending {
-							entity_id: route.entity_id.clone(),
+				View().class("shrink-0 flex-row flex-wrap gap-2").child(
+					button(
+						if open {
+							"Close move money"
+						} else {
+							"Move money"
 						},
-						true,
-					))
-					.child(
-						button(
-							if open {
-								"Close move money"
-							} else {
-								"Move money"
-							},
-							35,
-							false,
-							"min-h-11",
-							move || moving_money.set(!open),
-						)
-						.aria_expanded(open)
-						.focus_on(move_opener),
-					),
+						35,
+						false,
+						"min-h-11",
+						move || moving_money.set(!open),
+					)
+					.aria_expanded(open)
+					.focus_on(move_opener),
+				),
 			);
 			if open {
 				content = content.child(move_money::panel(
@@ -589,8 +615,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				filter.get(),
 				collapsed,
 				&selection,
+				&money,
 			));
-			detail = Some(plan_inspector::inspector(&month, &selection, &session));
+			detail = Some(plan_inspector::inspector(
+				&month, &selection, &session, &money,
+			));
 		} else if !adding_group.get() {
 			content = content.child(calm::empty(
 				"Add your first group to give your categories a place.",
@@ -660,6 +689,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.child(calm::action("Cancel").on_press(move || adding_group.set(false))),
 				);
 		}
+		content = content.child(money.toast());
+		money_controls = Some((money, !plan_money::fill_plan(&month).is_empty()));
 	} else {
 		let status = state.output.get();
 		if busy || status.is_empty() {
@@ -721,13 +752,47 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class("min-h-0 min-w-0 flex-1 flex-row")
 		.child(content)
 		.children(docked)
-		.children(sheet);
+		.children(sheet)
+		.children(fill_sheet);
+	let keyboard_money = money_controls.clone();
 	View()
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
 		.class(tone_class("bg", crate::theme::PAPER))
 		.on_key(move |key| {
 			use leptoskit::native::EventOutcome;
+			if let Some((money, can_fill)) = &keyboard_money {
+				if money.editing() {
+					return EventOutcome::Unhandled;
+				}
+				if !editing.get_untracked()
+					&& !adding_group.get_untracked()
+					&& !moving_money.get_untracked()
+				{
+					match key.key.as_str() {
+						"f" if *can_fill
+							&& !money.blocked()
+							&& !(key.ctrl || key.meta || key.alt || key.shift) =>
+						{
+							money.filling.set(true);
+							return EventOutcome::Handled;
+						}
+						"z" | "Z" if (key.ctrl || key.meta) && !key.alt => {
+							if key.shift {
+								money.redo();
+							} else {
+								money.undo();
+							}
+							return EventOutcome::Handled;
+						}
+						"y" if key.ctrl && !key.alt => {
+							money.redo();
+							return EventOutcome::Handled;
+						}
+						_ => {}
+					}
+				}
+			}
 			if editing.get_untracked() || key.alt || key.ctrl || key.meta || key.shift {
 				return EventOutcome::Unhandled;
 			}
@@ -748,6 +813,15 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				moving_money.set(false);
 				move_opener.request();
 				return true;
+			}
+			if let Some((money, _)) = &money_controls {
+				if money.cancel_edit() {
+					return true;
+				}
+				if money.filling.get_untracked() {
+					money.filling.set(false);
+					return true;
+				}
 			}
 			if selection.route.cat.is_some() {
 				selection.close();
