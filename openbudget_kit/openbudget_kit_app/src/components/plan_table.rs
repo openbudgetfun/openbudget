@@ -96,7 +96,8 @@ const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px
 const DESKTOP: &str = "hidden min-[900px]:flex";
 const MONEY_COLUMN: &str =
 	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1600px]:w-[7.5rem]";
-const ROW: &str = "min-h-10 flex-row items-center px-3 min-[900px]:flex-nowrap";
+const ROW: &str =
+	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Filter {
@@ -259,18 +260,18 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(class)
-		.class("flex-row items-center justify-between gap-1 min-[900px]:pr-3")
+		.class("flex-row items-center justify-between gap-2 min-[900px]:pl-2")
 		.child(
 			bar(row)
 				.test_id(format!(
 					"plan-bar-{}",
 					row.envelope.id.as_deref().unwrap_or_default()
 				))
-				.class("shrink min-w-0 w-[66%] min-[900px]:w-[40%]"),
+				.class("min-w-0 flex-1"),
 		)
 		.child(
 			Text(status(row, currency))
-				.class("text-xs shrink text-end")
+				.class("min-w-0 max-w-[49%] shrink-0 truncate text-end text-xs")
 				.class(tone_class(
 					"text",
 					match state(row) {
@@ -283,7 +284,9 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 
 pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 	let mut drawing = InkDrawing::new(100.0, 9.0, InkScaling::Stretch);
-	drawing.push_stroke("M1 4.7 Q46 3.6 99 4.5".into(), CONTROL, 1.0);
+	let track = "M1 1.7 Q51 2.4 99 1.4 L98.8 7.6 Q49 6.8 1.3 7.7 Z";
+	drawing.push_fill(track.into(), MIST_2);
+	drawing.push_stroke(track.into(), CONTROL, 0.65);
 	if row.goal.is_some() || row.available_minor < 0 {
 		let supplied = row.allocated_minor.max(0) as f64;
 		let short = row.goal_underfunded_minor.max(0) as f64;
@@ -308,7 +311,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 			drawing.push_stroke(
 				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
 				state(row).pen(),
-				5.4,
+				5.2,
 			);
 		}
 		if row.goal.is_some() {
@@ -317,7 +320,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 	}
 	View()
 		.aria_hidden(true)
-		.class("relative h-2 w-full")
+		.class("relative h-2.5 w-full")
 		.child(layer(&drawing))
 }
 
@@ -620,7 +623,7 @@ pub(crate) fn table(
 		let group_id = group_id.to_owned();
 		let toggle = Pressable(name.to_owned())
 			.aria_expanded(!closed)
-			.class("min-h-11 min-w-0 flex-row items-center gap-1.5")
+			.class("min-h-11 min-w-0 flex-row items-center gap-1.5 min-[900px]:min-h-9")
 			.child(
 				if closed { Icon::Right } else { Icon::Down }
 					.draw("size-4", INK_3)
