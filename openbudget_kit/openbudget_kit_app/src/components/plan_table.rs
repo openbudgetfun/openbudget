@@ -399,8 +399,7 @@ fn category(
 			"text-sm",
 			"size-3.5",
 			60 + i64::from(row.envelope.sort_order),
-		)
-		.class("self-end");
+		);
 		if let Some(id) = row
 			.envelope
 			.id
@@ -552,9 +551,11 @@ fn category(
 		.class(tone_class("hover:bg", if selected { SELECT } else { MIST_2 }))
 
 		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
-		.child(View().class("min-[900px]:hidden flex-row items-center gap-2")
+		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
+			.test_id("plan-phone-row-heading")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden"))
-			.child(category_marker()).children(menu()))
+			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
+			.children(menu()))
 		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden")).children(menu()))
 		.child(progress(row, currency, progress_width(has_targets)))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))

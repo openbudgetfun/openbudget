@@ -1388,6 +1388,26 @@ mod tests {
 				)
 				.unwrap();
 				wait_for(&mut tester, "Groceries and household supplies").await;
+				for width in [320.0, 360.0, 390.0, 430.0] {
+					tester.resize(width, 2000.0).unwrap();
+					let frame = |id: &str| tester.get(&Finder::test_id(id)).unwrap().frame;
+					let row = frame("plan-row-food");
+					let heading = frame("plan-phone-row-heading");
+					let marker = frame("plan-phone-available");
+					assert!(
+						marker.y >= row.y && marker.y + marker.height <= row.y + row.height + 0.5,
+						"{width}"
+					);
+					assert!(
+						marker.x >= row.x && marker.x + marker.width <= row.x + row.width + 0.5,
+						"{width}"
+					);
+					assert!(
+						(marker.y + marker.height / 2.0 - heading.y - heading.height / 2.0).abs()
+							<= 0.5,
+						"{width}"
+					);
+				}
 				tester.resize(320.0, 2000.0).unwrap();
 
 				let (right, name) = widest_right_edge(&tester);
