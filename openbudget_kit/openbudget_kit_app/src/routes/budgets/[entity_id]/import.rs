@@ -287,11 +287,10 @@ fn form(
 		.child(calm_forms::picker_row("Target account", account.map_or("Choose account", |account| account.name.as_str()))
 			.aria_expanded(chooser.get()).enabled(editable).on_press(move || chooser.set(!chooser.get())))
 		.children(chooser.get().then(||
-			View()
-				.class("gap-0")
-				.role(Role::RadioGroup)
-				.aria_label("Target account")
-				.children(choices),
+			crate::components::calm_forms::radio_group(
+"Target account",
+"gap-0",
+choices),
 		))
 		.child(
 			View()

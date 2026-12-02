@@ -454,13 +454,11 @@ fn period_controls(
 		.class("gap-2")
 		.child(header)
 		.child(labeled_editor("Ending month (YYYY-MM)", input, 60))
-		.child(
-			View()
-				.role(Role::RadioGroup)
-				.aria_label("Period length")
-				.class("gap-1")
-				.children(presets),
-		);
+		.child(crate::components::calm_forms::radio_group(
+			"Period length",
+			"gap-1",
+			presets,
+		));
 
 	if invalid.get() {
 		filters = filters.child(
@@ -497,7 +495,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(Heading(1, "Reflect").class(DISPLAY).class("text-3xl"))
+			.child(calm::title("Reflect"))
 			.child(Text("Sign in to see your reports."))
 			.child(button("Sign in", 55, ButtonVariant::Primary, move || {
 				navigation.replace(Login)

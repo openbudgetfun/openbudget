@@ -143,7 +143,7 @@ fn picker(
 			}))
 	});
 
-	View()
+	let calendar = View()
 		.class("gap-3")
 		.role(Role::Group)
 		.aria_label(label)
@@ -189,7 +189,10 @@ fn picker(
 		))
 		.child(SketchButton("Cancel").on_press(move || {
 			picker.dismiss();
-		}))
+		}));
+	// Escape cancels like Cancel; dismiss hands focus back to the row that
+	// opened the calendar.
+	crate::components::calm::closes_on_escape(calendar, None, move || picker.dismiss())
 }
 
 fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
@@ -268,4 +271,59 @@ pub(crate) fn select_date_for_test(
 	tester
 		.tap(&Finder::label(format!("Use {}", date_label(target))))
 		.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit::native::KeyPress;
+	use leptoskit::prelude::*;
+	use leptoskit::remember::ScreenState;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+	use reactive_graph::owner::Owner;
+
+	use super::DatePicker;
+
+	#[test]
+	fn escape_closes_the_calendar_and_returns_focus_to_its_row() {
+		let owner = Owner::new();
+		let screen = owner.with(ScreenState::new);
+		let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 14).unwrap();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					screen.provide();
+					screen.build(|| {
+						let picker = DatePicker::new("date");
+						let row = crate::components::calm_forms::date_picker(picker, "Date", day);
+						let view = View().child(row);
+						match picker.render_calm("Date", day, |_| {}) {
+							Some(calendar) => view.child(calendar),
+							None => view,
+						}
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let row = Finder::label("Date 14 Mar 2026");
+		let serial = |tester: &WidgetTester| tester.find(&row).unwrap().props.focus_request;
+		let before = serial(&tester);
+		tester.tap(&row).unwrap();
+		let selected = Finder::label("Saturday, 14 March 2026");
+		assert!(tester.find(&selected).is_ok());
+
+		tester
+			.press_key(&selected, KeyPress::new("Escape"))
+			.unwrap();
+		assert!(tester.find(&selected).is_err(), "the calendar closes");
+		assert!(
+			serial(&tester) > before,
+			"focus returns to the row that opened it"
+		);
+		// With the calendar closed, Escape is left for the page.
+		assert!(tester.press_key(&row, KeyPress::new("Escape")).is_err());
+	}
 }

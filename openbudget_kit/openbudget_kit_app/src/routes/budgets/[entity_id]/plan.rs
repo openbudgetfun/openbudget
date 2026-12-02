@@ -251,6 +251,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class("flex-row items-center gap-1");
 
 	let is_editing = editing.get();
+	// Focus returns to the month heading when Escape closes the month jump.
+	let jump_opener = calm::on_arrival("Plan", FocusRequest::new());
+	let move_opener = FocusRequest::new();
 	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
 	{
 		let key = current_month.and_then(|key| adjacent(key, direction));
@@ -298,7 +301,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					} else {
 						"Jump to month"
 					})
-					.aria_expanded(is_editing),
+					.aria_expanded(is_editing)
+					.focus_on(jump_opener),
 			);
 		}
 	}
@@ -435,6 +439,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							move || moving_money.set(!open),
 						)
 						.aria_expanded(open)
+						.focus_on(move_opener)
 					})),
 			)
 			.child(balances);
@@ -474,7 +479,19 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class(HAND)
 		.class("h-screen w-full shrink-0 items-center py-8")
 		.class(crate::theme::GUTTER)
-		.child(content)
+		.child(calm::closes_on_escape(content, None, move || {
+			if moving_money.get_untracked() {
+				moving_money.set(false);
+				move_opener.request();
+				return true;
+			}
+			if editing.get_untracked() {
+				editing.set(false);
+				jump_opener.request();
+				return true;
+			}
+			false
+		}))
 }
 
 #[cfg(test)]

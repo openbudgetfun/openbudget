@@ -1,6 +1,9 @@
 //! Unframed page structure and rows for the paper interface.
+use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit::remember::remember_keyed;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredDivider;
 use leptoskit_skribble::WiredHighlight;
@@ -47,6 +50,27 @@ pub(crate) fn row_rule(weight: Rule) -> Element {
 	rule(weight).class("absolute bottom-0 left-0")
 }
 
+/// Escape pressed anywhere inside `content` closes what `close` closes and
+/// sends focus back to `opener`, the control that opened it. `close` says
+/// whether anything was open, so an Escape with nothing to close is left for
+/// the page.
+pub(crate) fn closes_on_escape(
+	content: Element,
+	opener: Option<FocusRequest>,
+	close: impl Fn() -> bool + Send + Sync + 'static,
+) -> Element {
+	content.on_key(move |key| {
+		let plain = !(key.ctrl || key.alt || key.meta || key.shift);
+		if key.key != "Escape" || !plain || !close() {
+			return EventOutcome::Unhandled;
+		}
+		if let Some(opener) = opener {
+			opener.request();
+		}
+		EventOutcome::Handled
+	})
+}
+
 /// A quiet action with a 44-point touch target.
 pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
@@ -76,6 +100,26 @@ pub(crate) fn back(navigation: &Navigation, label: &str, parent: impl Into<Route
 	action(format!("‹ {label}")).on_press(move || return_to(&navigation, parent.clone()))
 }
 
+/// Requests `focus` once when the page named `key` is reached, so keyboard
+/// and screen-reader users start at the top of the new page rather than on
+/// the control that led there. Rebuilds of the same page leave focus where
+/// the person put it.
+pub(crate) fn on_arrival(key: &str, focus: FocusRequest) -> FocusRequest {
+	remember_keyed(&("arrival", key), || focus.request());
+	focus
+}
+
+/// A page title that takes focus when the page is reached. Hosts give a
+/// heading that is asked for focus a `-1` tab index, so it stays out of the
+/// Tab order.
+#[track_caller]
+pub(crate) fn title(text: &str) -> Element {
+	Heading(1, text)
+		.class(DISPLAY)
+		.class(crate::theme::TITLE)
+		.focus_on(on_arrival(text, FocusRequest::new()))
+}
+
 /// A scrollable page with the standard width, spacing and title.
 pub(crate) fn page(
 	back: Option<Element>,
@@ -89,7 +133,7 @@ pub(crate) fn page(
 			.class(crate::theme::GUTTER)
 			.children(back)
 			.children(eyebrow.map(|label| Text(label.to_owned()).class("text-base")))
-			.child(Heading(1, title).class(DISPLAY).class(crate::theme::TITLE))
+			.child(self::title(title))
 			.child(content),
 	)
 }
@@ -427,5 +471,100 @@ mod tests {
 		let tester = WidgetTester::new(move || navigation_row(label), 320.0, 844.0).unwrap();
 		let text = tester.find(&Finder::text(label)).unwrap();
 		assert!(text.frame.width <= 320.0, "{:?}", text.frame);
+	}
+
+	/// Builds `screen` inside a remembering screen, the way the renderers do.
+	fn remembering(
+		screen: impl Fn() -> Element + Send + Sync + 'static,
+	) -> (WidgetTester, reactive_graph::owner::Owner) {
+		use leptoskit::remember::ScreenState;
+		let owner = reactive_graph::owner::Owner::new();
+		let state = owner.with(ScreenState::new);
+		let build = owner.clone();
+		let tester = WidgetTester::new(
+			move || {
+				build.with(|| {
+					state.provide();
+					state.build(&screen)
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		(tester, owner)
+	}
+
+	#[test]
+	fn the_title_takes_focus_once_when_a_page_is_reached() {
+		use reactive_graph::signal::RwSignal;
+		use reactive_graph::traits::Get;
+		use reactive_graph::traits::Set;
+
+		let owner = reactive_graph::owner::Owner::new();
+		let page = owner.with(|| RwSignal::new("Accounts"));
+		let redraws = owner.with(|| RwSignal::new(0));
+		let (mut tester, _owner) = remembering(move || {
+			let _ = redraws.get();
+			View()
+				.child(title(page.get()))
+				.child(action("Redraw").on_press(move || redraws.set(1)))
+		});
+		let request = |tester: &WidgetTester, name: &str| {
+			tester
+				.find(&Finder::aria_role(Role::Heading, name))
+				.unwrap()
+				.props
+				.focus_request
+		};
+		let arrived = request(&tester, "Accounts");
+		assert!(arrived.is_some(), "the first title takes focus");
+
+		// A rebuild of the same page leaves focus alone.
+		tester
+			.tap(&Finder::aria_role(Role::Button, "Redraw"))
+			.unwrap();
+		assert_eq!(request(&tester, "Accounts"), arrived);
+
+		// Reaching another page asks again.
+		page.set("Transfer");
+		tester.pump();
+		assert!(request(&tester, "Transfer") > arrived);
+	}
+
+	#[test]
+	fn escape_closes_what_is_open_then_is_left_for_the_page() {
+		use leptoskit::native::KeyPress;
+		use reactive_graph::signal::RwSignal;
+		use reactive_graph::traits::Get;
+		use reactive_graph::traits::GetUntracked;
+		use reactive_graph::traits::Set;
+
+		let owner = reactive_graph::owner::Owner::new();
+		let open = owner.with(|| RwSignal::new(true));
+		let (mut tester, _owner) = remembering(move || {
+			let opener = FocusRequest::new();
+			let form = View()
+				.child(action("Add account").focus_on(opener))
+				.children(open.get().then(|| Text("Name")));
+			closes_on_escape(form, Some(opener), move || {
+				let was_open = open.get_untracked();
+				open.set(false);
+				was_open
+			})
+		});
+		let opener = Finder::aria_role(Role::Button, "Add account");
+		let before = tester.find(&opener).unwrap().props.focus_request;
+
+		// A modified Escape is not a close.
+		let mut shifted = KeyPress::new("Escape");
+		shifted.shift = true;
+		assert!(tester.press_key(&opener, shifted).is_err());
+		assert!(open.get_untracked());
+
+		tester.press_key(&opener, KeyPress::new("Escape")).unwrap();
+		assert!(!open.get_untracked());
+		assert!(tester.find(&opener).unwrap().props.focus_request > before);
+		assert!(tester.press_key(&opener, KeyPress::new("Escape")).is_err());
 	}
 }

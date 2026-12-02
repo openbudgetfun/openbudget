@@ -14,7 +14,6 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::services::session;
-use crate::theme::DISPLAY;
 
 #[cfg(test)]
 #[path = "../../tests/entry/flows.rs"]
@@ -52,11 +51,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 							.aria_hidden(true)
 							.test_id("brand-mark"),
 					)
-					.child(
-						Heading(1, "OpenBudget")
-							.class(DISPLAY)
-							.class(crate::theme::TITLE),
-					),
+					.child(crate::components::calm::title("OpenBudget")),
 			)
 			.child(destination(navigation, En.login_button(), Login, true))
 			.child(navigation_row(

@@ -159,7 +159,8 @@ impl Form {
 		serde_json::to_string(&data).map_err(|_| "Could not prepare the profile.")
 	}
 }
-fn choices(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
+#[track_caller]
+fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.child(Text(label.to_owned()))
 		.child(calm_forms::choice_group(label, options))

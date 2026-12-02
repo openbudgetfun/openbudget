@@ -74,21 +74,17 @@ pub fn panel(
 		.class(HAND)
 		.child(calm::section_heading(messages.move_money_title()))
 		.child(Text(messages.move_money_from()))
-		.child(
-			View()
-				.class("gap-2")
-				.role(Role::RadioGroup)
-				.aria_label(messages.move_money_from())
-				.children(source_buttons),
-		)
+		.child(crate::components::calm_forms::radio_group(
+			messages.move_money_from(),
+			"gap-2",
+			source_buttons,
+		))
 		.child(Text(messages.move_money_to()))
-		.child(
-			View()
-				.class("gap-2")
-				.role(Role::RadioGroup)
-				.aria_label(messages.move_money_to())
-				.children(destination_buttons),
-		)
+		.child(crate::components::calm_forms::radio_group(
+			messages.move_money_to(),
+			"gap-2",
+			destination_buttons,
+		))
 		.child(Text(format!("Amount ({currency})")))
 		.child(sketch_editor(
 			TextInput()

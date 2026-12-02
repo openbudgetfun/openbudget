@@ -176,6 +176,41 @@ async fn login_reports_failure_and_accepts_retry() {
 	server.join().unwrap();
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn enter_in_the_password_field_signs_in() {
+	let (session, server) = fixture(vec![
+		login_request(),
+		(
+			"entity/list",
+			json!({"includeArchived":null}),
+			"200 OK",
+			json!([]),
+		),
+	]);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(Navigation::new(Route::Login), session);
+			tester
+				.enter_text(&Finder::label("Email"), "kit@example.test")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Password"), "fixture-password")
+				.unwrap();
+			assert_eq!(
+				crate::components::calm_forms::press_enter_in(&mut tester, "Password"),
+				leptoskit::native::EventOutcome::Handled
+			);
+			assert_pending(&mut tester, "Signing in…");
+			wait_for(
+				&mut tester,
+				&Finder::text("You don’t have a personal budget yet."),
+			)
+			.await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
 fn ok(
 	path: &'static str,
 	request: Value,

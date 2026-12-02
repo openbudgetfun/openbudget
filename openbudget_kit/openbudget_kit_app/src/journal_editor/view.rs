@@ -58,11 +58,7 @@ pub(crate) fn frame_with_back_label(
 						.enabled(back_enabled)
 						.on_press(back),
 				)
-				.child(
-					Heading(1, title)
-						.class(theme::DISPLAY)
-						.class(crate::theme::TITLE),
-				),
+				.child(calm::title(title)),
 		)
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
@@ -354,9 +350,12 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 		account_label(chart, account)
 	};
 	let picker = screen.clone();
-	let mut fields = View().class("gap-3").child(heading).child(
+	// Focus returns to the account row when Escape closes its choices.
+	let opener = FocusRequest::new();
+	let mut choosing = View().class("gap-3").child(
 		calm::navigation_row(label)
 			.aria_label(format!("Account for line {index}"))
+			.focus_on(opener)
 			.on_press(move || picker.pick_account((!picking).then_some(key))),
 	);
 
@@ -379,25 +378,34 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 					}),
 				)
 			});
-		fields = fields.child(
-			View()
-				.class("gap-2")
-				.role(Role::RadioGroup)
-				.aria_label("Ledger accounts")
-				.children(choices),
-		);
+		choosing = choosing.child(crate::components::calm_forms::radio_group(
+			"Ledger accounts",
+			"gap-2",
+			choices,
+		));
 	}
+	let close = screen.clone();
+	let mut fields = View()
+		.class("gap-3")
+		.child(heading)
+		.child(calm::closes_on_escape(choosing, Some(opener), move || {
+			if !picking {
+				return false;
+			}
+			close.pick_account(None);
+			true
+		}));
 
 	let edit = screen.clone();
 	fields = fields
-		.child(
-			View()
-				.class("flex-row gap-4")
-				.role(Role::RadioGroup)
-				.aria_label(format!("Side for line {index}"))
-				.child(side("Debit", *debit, true, key, screen))
-				.child(side("Credit", !debit, false, key, screen)),
-		)
+		.child(crate::components::calm_forms::radio_group(
+			format!("Side for line {index}"),
+			"flex-row gap-4",
+			[
+				side("Debit", *debit, true, key, screen),
+				side("Credit", !debit, false, key, screen),
+			],
+		))
 		.child(labeled_editor(
 			&format!("Amount for line {index} ({})", chart.currency.code),
 			TextInput()
@@ -437,7 +445,13 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 		))
 }
 
-fn side(label: &str, selected: bool, debit: bool, key: usize, screen: &Screen) -> Element {
+fn side(
+	label: &str,
+	selected: bool,
+	debit: bool,
+	key: usize,
+	screen: &Screen,
+) -> crate::components::calm_forms::Choice {
 	let screen = screen.clone();
 	crate::components::calm_forms::choice(label, selected)
 		.on_press(move || change_line(&screen, key, |_, side, _| *side = debit))
