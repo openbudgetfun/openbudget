@@ -581,8 +581,9 @@ async fn redirect_does_not_forward_credentials() {
 	let url = format!("http://{}", source.local_addr().unwrap());
 	let responder = tokio::spawn(async move {
 		let (mut stream, _) = source.accept().await.unwrap();
-		let mut request = [0; 4096];
-		stream.read(&mut request).await.unwrap();
+		let mut method = [0; 5];
+		stream.read_exact(&mut method).await.unwrap();
+		assert_eq!(&method, b"POST ");
 		let reply = format!(
 			"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{destination_addr}/capture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 		);
@@ -2171,4 +2172,38 @@ async fn money_guide_proposals_list_apply_and_dismiss_with_typed_actions() {
 	for status in ["pending", "applied", "dismissed"] {
 		let _: AgentProposalStatus = round_trip(json!(status));
 	}
+}
+
+#[tokio::test]
+async fn ledger_sets_inclusive_lock_and_posts_stored_draft() {
+	let lock = wire_call(
+		"ledger/setLockDate",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "lockDate": DATE}),
+		json!({
+			"__className__": "LedgerPeriodLock", "id": TX_ID, "entityId": ENTITY_ID,
+			"lockDate": DATE, "setBy": PEER_ID, "setAt": DATE,
+		}),
+		async |client| client.set_ledger_lock_date("token", ENTITY_ID, DATE).await,
+	)
+	.await;
+	assert_eq!(lock.entity_id, ENTITY_ID);
+	assert_eq!(lock.lock_date, DATE);
+
+	let journal_date = "2026-11-02T00:00:00.000Z";
+	let posted = wire_call(
+		"ledger/postJournal",
+		Some("token"),
+		json!({"journalId": TX_ID}),
+		json!({
+			"__className__": "Journal", "id": TX_ID, "entityId": ENTITY_ID, "date": journal_date,
+			"reference": "JB-2026-0001", "status": "posted", "source": "manual",
+			"postedAt": journal_date, "postedBy": PEER_ID, "createdAt": DATE,
+		}),
+		async |client| client.post_journal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(posted.id.as_deref(), Some(TX_ID));
+	assert_eq!(posted.date, journal_date);
+	assert_eq!(posted.status, "posted");
 }
