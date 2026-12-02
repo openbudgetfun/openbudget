@@ -1,5 +1,6 @@
 //! The account overview and its transaction register.
 
+mod account;
 mod changes;
 mod entry;
 mod import;
@@ -129,25 +130,52 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
 			let account = account.or_else(|| {
-				((wide || matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import")))
-					&& route.initial_account_id.is_none())
-				.then(|| {
-					items
-						.iter()
-						.filter(|item| {
-							item.on_budget && register::is_writable(item, &route.entity_id)
-						})
-						.max_by_key(|item| {
-							ctx.memory.with(|state| {
-								state.last_account.is_some() && item.id == state.last_account
-							})
-						})
-				})
-				.flatten()
+				if route.initial_account_id.is_some()
+					|| !(wide
+						|| matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import")))
+				{
+					return None;
+				}
+				let last = ctx.memory.with(|state| state.last_account.clone());
+				let candidates = || {
+					items.iter().filter(|item| {
+						item.on_budget && register::is_writable(item, &route.entity_id)
+					})
+				};
+				last.and_then(|id| candidates().find(|item| item.id.as_ref() == Some(&id)))
+					.or_else(|| candidates().next())
 			});
-			match account {
+			let register = match account {
 				Some(account) => register_frame(&ctx, account, wide),
 				None => overview(&ctx, &items),
+			};
+			match route.sheet.as_deref() {
+				Some("new-account") => register.child(account::sheet(&ctx, None)),
+				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
+				Some("transfer") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Transfer",
+						"You need two open transaction accounts to transfer money.",
+					))
+				}
+				Some("import") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Import transactions",
+						"There are no open transaction accounts for this budget.",
+					))
+				}
+				Some(settings) if settings.starts_with("account:") => {
+					let id = &settings["account:".len()..];
+					register.children(
+						items
+							.iter()
+							.find(|account| account.id.as_deref() == Some(id))
+							.map(|account| account::sheet(&ctx, Some(account))),
+					)
+				}
+				_ => register,
 			}
 		}
 	};
@@ -179,6 +207,24 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(body)
 }
 
+fn no_account(ctx: &Context, title: &str, message: &str) -> Element {
+	let close = ctx.clone();
+	let done = ctx.clone();
+	ledger_layout::sheet(
+		title,
+		"register-unavailable-sheet",
+		DETAIL_PANEL,
+		ledger_layout::pane(
+			View()
+				.class("gap-3")
+				.child(calm::title(title))
+				.child(Text(message.to_owned()))
+				.child(calm::action("Back to accounts").on_press(move || done.close_sheet())),
+		),
+		move || close.close_sheet(),
+	)
+}
+
 fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	let title = if ctx.route.sheet.as_deref() == Some("accounts") {
 		let close = ctx.clone();
@@ -200,6 +246,8 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let Some(id) = &account.id else { continue };
 		let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
 		let nav = ctx.navigation.clone();
+		let settings_nav = nav.clone();
+		let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
 		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
 		let status = if account.closed_at.is_some() {
 			" · Closed"
@@ -209,35 +257,55 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			""
 		};
 		list = list.child(
-			Pressable(account.name.clone())
-				.aria_description(format!(
-					"{}{} · {}",
-					account.currency_code,
-					status,
-					budget_amount(account.balance_minor, &account.currency_code)
-				))
-				.class("relative min-h-16 flex-row items-center justify-between gap-3 px-2")
-				.class(tone_class("hover:bg", MIST_2))
-				.child(calm::row_rule(calm::Rule::Light))
+			View()
+				.class("flex-row items-center gap-1")
 				.child(
-					View()
-						.class("min-w-0 flex-1 gap-0.5")
-						.child(Text(account.name.clone()).class("font-semibold"))
+					Pressable(account.name.clone())
+						.aria_description(format!(
+							"{}{} · {}",
+							account.currency_code,
+							status,
+							budget_amount(account.balance_minor, &account.currency_code)
+						))
+						.class(
+							"relative min-h-16 min-w-0 flex-1 flex-row items-center justify-between gap-3 px-2",
+						)
+						.class(tone_class("hover:bg", MIST_2))
+						.child(calm::row_rule(calm::Rule::Light))
 						.child(
-							Text(format!("{}{status}", account.currency_code))
-								.class("text-xs")
-								.class(tone_class("text", INK_3)),
-						),
+							View()
+								.class("min-w-0 flex-1 gap-0.5")
+								.child(Text(account.name.clone()).class("font-semibold"))
+								.child(
+									Text(format!("{}{status}", account.currency_code))
+										.class("text-xs")
+										.class(tone_class("text", INK_3)),
+								),
+						)
+						.child(
+							Text(budget_amount(account.balance_minor, &account.currency_code))
+								.class(FIGURES)
+								.class(crate::components::budget_shell::balance_ink(i128::from(
+									account.balance_minor,
+								))),
+						)
+						.child(Icon::Right.draw("size-4", INK_3))
+						.on_press(move || {
+							if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
+							{
+								nav.replace(destination.clone());
+							} else {
+								nav.navigate(destination.clone());
+							}
+						}),
 				)
 				.child(
-					Text(budget_amount(account.balance_minor, &account.currency_code))
-						.class(FIGURES)
-						.class(crate::components::budget_shell::balance_ink(i128::from(
-							account.balance_minor,
-						))),
-				)
-				.child(Icon::Right.draw("size-4", INK_3))
-				.on_press(move || nav.navigate(destination.clone())),
+					ledger_layout::icon_button(
+						&format!("Settings for {}", account.name),
+						Icon::More,
+					)
+					.on_press(move || settings_nav.navigate(settings.clone())),
+				),
 		);
 	}
 	if list.children.is_empty() {
@@ -247,7 +315,19 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		View()
 			.test_id("accounts-overview")
 			.class("w-full gap-4 px-4 py-4 min-[600px]:px-6")
-			.child(title)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center justify-between gap-2")
+					.child(title)
+					.children(
+						matches!(ctx.route.sheet.as_deref(), None | Some("accounts")).then(|| {
+							let nav = ctx.navigation.clone();
+							let target = ctx.route.clone().with_sheet("new-account");
+							SketchPrimary("Add account")
+								.on_press(move || nav.navigate(target.clone()))
+						}),
+					),
+			)
 			.child(list),
 	)
 }
@@ -348,6 +428,8 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let parent = Accounts::new(&ctx.route.entity_id);
 	let picker = ctx.route.clone().with_sheet("accounts");
 	let picker_nav = ctx.navigation.clone();
+	let settings_nav = ctx.navigation.clone();
+	let settings_route = ctx.route.clone().with_sheet("account");
 	let add = ctx.navigation.clone();
 	let add_route = ctx.route.clone().with_sheet("add");
 	let transfer = ctx.navigation.clone();
@@ -396,6 +478,12 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 									ledger_layout::icon_button("Choose account", Icon::Down)
 										.class("hidden min-[900px]:flex")
 										.on_press(move || picker_nav.navigate(picker.clone())),
+								)
+								.child(
+									ledger_layout::icon_button("Account settings", Icon::More)
+										.on_press(move || {
+											settings_nav.navigate(settings_route.clone())
+										}),
 								),
 						)
 						.children((writable && !adding).then(|| {
@@ -432,9 +520,15 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let details = selected.as_ref().map(|row| ledger.details(row));
 	let close = ctx.clone();
 	let modal = match sheet {
+		Some("account") => Some(account::sheet(ctx, Some(account))),
 		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
-		Some("transfer") if writable => Some(transfer::sheet(&ledger, selected.as_ref())),
+		Some("transfer") if writable => {
+			Some(transfer::sheet(
+				&ledger,
+				selected.as_ref().filter(|row| row.transfer_peer.is_some()),
+			))
+		}
 		Some("edit") if !wide => {
 			selected
 				.as_ref()

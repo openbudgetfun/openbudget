@@ -92,6 +92,18 @@ impl BudgetAccounts {
 		self.0.set(AccountsState::Initial);
 	}
 
+	pub(crate) fn update(self, account: Account) {
+		self.0.update(|state| {
+			if let AccountsState::Ready(accounts) = state
+				&& let Some(existing) = accounts
+					.iter_mut()
+					.find(|existing| existing.id == account.id)
+			{
+				*existing = account;
+			}
+		});
+	}
+
 	pub(crate) fn add(self, account: Account) {
 		self.0.update(|state| {
 			if let AccountsState::Ready(accounts) = state {
