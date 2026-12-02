@@ -50,6 +50,7 @@ pub(super) struct RegisterState {
 	pub(super) draft: Draft,
 	pub(super) last_account: Option<String>,
 	pub(super) notice: String,
+	cover: Option<(String, crate::routes::Plan)>,
 	pub(super) dropped_csv: Option<String>,
 	pub(super) drop_error: Option<String>,
 	pending: Option<Pending>,
@@ -81,6 +82,7 @@ pub(super) struct Change {
 	pub(super) preview: Option<TransactionView>,
 	pub(super) message: String,
 	pub(super) submitted: Option<Draft>,
+	pub(super) cover: Option<crate::routes::Plan>,
 }
 
 #[derive(Clone)]
@@ -98,10 +100,15 @@ impl Ledger {
 	pub(super) fn notice(&self) -> Element {
 		let signal = self.ctx.memory.clone();
 		let undo = self.clone();
-		let (message, can_undo) = signal.with(|state| {
+		let (message, can_undo, cover) = signal.with(|state| {
 			(
 				state.notice.clone(),
 				state.pending.is_none() && !state.undo.is_empty(),
+				state
+					.cover
+					.as_ref()
+					.filter(|(message, _)| message == &state.notice)
+					.map(|(_, cover)| cover.clone()),
 			)
 		});
 		let recovery = signal.with(|state| {
@@ -111,10 +118,17 @@ impl Ledger {
 					&& !matches!(pending.change.mutation, Mutation::Status { .. })
 			})
 		});
+		let navigation = self.ctx.navigation.clone();
+		let actions = View()
+			.class("flex-row flex-wrap items-center gap-x-2")
+			.children(can_undo.then(|| calm::action("Undo").on_press(move || undo.undo())))
+			.children(cover.map(|cover| {
+				calm::action("Cover it").on_press(move || navigation.navigate(cover.clone()))
+			}));
 		ledger_layout::notice(
 			message,
 			recovery.then(|| self.recovery_buttons()),
-			can_undo.then(|| calm::action("Undo").on_press(move || undo.undo())),
+			(!actions.children.is_empty()).then_some(actions),
 			move || signal.update(|state| state.notice.clear()),
 		)
 	}
@@ -243,6 +257,7 @@ impl Ledger {
 				undoing,
 			});
 			state.notice.clear();
+			state.cover = None;
 		});
 		let ledger = self.clone();
 		tasks::spawn(async move {
@@ -250,46 +265,56 @@ impl Ledger {
 			let generation = session.generation();
 			let mutation = change.mutation.clone();
 			let result = match mutation {
-				Mutation::Transfer { id, input } => session
-					.request(move |client, token| {
-						let (id, input) = (id.clone(), input.clone());
-						async move {
-							if let Some(id) = id {
-								client.update_transfer(&token, &id, &input).await
-							} else {
-								client.create_transfer(&token, &input).await
+				Mutation::Transfer { id, input } => {
+					session
+						.request(move |client, token| {
+							let (id, input) = (id.clone(), input.clone());
+							async move {
+								if let Some(id) = id {
+									client.update_transfer(&token, &id, &input).await
+								} else {
+									client.create_transfer(&token, &input).await
+								}
 							}
-						}
-					})
-					.await
-					.map(Vec::from),
-				Mutation::Create(input) => register::save(session, generation, input)
-					.await
-					.map(|row| vec![row]),
-				Mutation::Update { id, input } => session
-					.request(move |client, token| {
-						let (id, input) = (id.clone(), input.clone());
-						async move { client.update_transaction(&token, &id, &input).await }
-					})
-					.await
-					.map(|row| vec![row]),
-				Mutation::Status { ids, status } => session
-					.request(move |client, token| {
-						let ids = ids.clone();
-						async move {
-							let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-							client.set_transaction_status(&token, &ids, status).await
-						}
-					})
-					.await
-					.map(|_| Vec::new()),
-				Mutation::Delete(id) => session
-					.request(move |client, token| {
-						let id = id.clone();
-						async move { client.delete_transaction(&token, &id).await }
-					})
-					.await
-					.map(|()| Vec::new()),
+						})
+						.await
+						.map(Vec::from)
+				}
+				Mutation::Create(input) => {
+					register::save(session, generation, input)
+						.await
+						.map(|row| vec![row])
+				}
+				Mutation::Update { id, input } => {
+					session
+						.request(move |client, token| {
+							let (id, input) = (id.clone(), input.clone());
+							async move { client.update_transaction(&token, &id, &input).await }
+						})
+						.await
+						.map(|row| vec![row])
+				}
+				Mutation::Status { ids, status } => {
+					session
+						.request(move |client, token| {
+							let ids = ids.clone();
+							async move {
+								let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+								client.set_transaction_status(&token, &ids, status).await
+							}
+						})
+						.await
+						.map(|_| Vec::new())
+				}
+				Mutation::Delete(id) => {
+					session
+						.request(move |client, token| {
+							let id = id.clone();
+							async move { client.delete_transaction(&token, &id).await }
+						})
+						.await
+						.map(|()| Vec::new())
+				}
 			};
 			if session.generation() != generation {
 				ledger.mark_failure(SessionError::Changed);
@@ -322,10 +347,12 @@ impl Ledger {
 			} else {
 				format!("Undone: {}", change.message)
 			};
+			let inverse_preview = result.first().cloned().or(change.preview);
 			ledger.apply(&change.mutation, result);
 			ledger.ctx.memory.update(|state| {
 				state.pending = None;
 				state.notice = change.message.clone();
+				state.cover = change.cover.map(|cover| (change.message.clone(), cover));
 				if change.submitted.as_ref() == Some(&state.draft) {
 					state.draft = Draft::default();
 				}
@@ -335,9 +362,10 @@ impl Ledger {
 					state.undo.push(Change {
 						mutation,
 						inverse: None,
-						preview: change.preview,
+						preview: inverse_preview,
 						message: undo_message,
 						submitted: None,
+						cover: None,
 					});
 					if state.undo.len() > 50 {
 						state.undo.remove(0);
@@ -345,6 +373,7 @@ impl Ledger {
 				}
 			});
 			ledger.refresh_balances();
+			ledger.refresh_filter();
 		});
 	}
 

@@ -35,6 +35,21 @@ struct Draft {
 	memo: String,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Side {
+	From,
+	To,
+}
+
+impl Side {
+	fn label(self) -> &'static str {
+		match self {
+			Self::From => "From",
+			Self::To => "To",
+		}
+	}
+}
+
 pub(super) fn original(row: &TransactionView) -> Option<TransferInput> {
 	let peer = row.transfer_peer.as_ref()?;
 	let own_id = row.transaction.account_id.clone();
@@ -103,26 +118,45 @@ fn from_existing(row: &TransactionView) -> Option<Draft> {
 }
 
 fn picker(
-	label: &str,
+	side: Side,
 	accounts: &[Account],
 	chosen: &str,
 	exclude: &str,
+	active: RwSignal<Option<Side>>,
 	pick: impl Fn(String) + Send + Sync + Clone + 'static,
 ) -> Element {
-	let choices = accounts.iter().filter_map(|account| {
-		let id = account.id.clone().filter(|id| id != exclude)?;
-		let selected = chosen == id;
-		let pick = pick.clone();
-		Some(
-			calm_forms::choice_detail(&account.name, &account.currency_code, selected)
-				.test_id(format!("register-transfer-{label}-{id}"))
-				.on_press(move || pick(id.clone())),
-		)
-	});
+	let label = side.label();
+	let open = active.get() == Some(side);
+	let value = accounts
+		.iter()
+		.find(|account| account.id.as_deref() == Some(chosen))
+		.map(|account| format!("{} · {}", account.name, account.currency_code))
+		.unwrap_or_else(|| "Choose account".into());
 	View()
 		.class("gap-1")
-		.child(Text(label.to_owned()).class("text-xs font-semibold"))
-		.child(calm_forms::choice_group(label, choices))
+		.child(
+			calm_forms::picker_row(label, &value)
+				.aria_expanded(open)
+				.on_press(move || {
+					active.set(if open { None } else { Some(side) });
+				}),
+		)
+		.children(open.then(|| {
+			let choices = accounts.iter().filter_map(|account| {
+				let id = account.id.clone().filter(|id| id != exclude)?;
+				let selected = chosen == id;
+				let pick = pick.clone();
+				Some(
+					calm_forms::choice_detail(&account.name, &account.currency_code, selected)
+						.test_id(format!("register-transfer-{label}-{id}"))
+						.on_press(move || {
+							pick(id.clone());
+							active.set(None);
+						}),
+				)
+			});
+			calm_forms::choice_group(label, choices)
+		}))
 }
 
 pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Element {
@@ -140,13 +174,17 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
 		.collect();
 	let draft = remember_keyed(&scope, || {
-		existing.and_then(from_existing).unwrap_or_else(|| Draft {
-			from: ledger.account.id.clone().unwrap_or_default(),
-			date: crate::services::initial_date(),
-			..Draft::default()
+		existing.and_then(from_existing).unwrap_or_else(|| {
+			Draft {
+				from: ledger.account.id.clone().unwrap_or_default(),
+				date: crate::services::initial_date(),
+				..Draft::default()
+			}
 		})
 	});
 	let value = draft.get();
+	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
+	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
 	let from = accounts
 		.iter()
 		.find(|account| account.id.as_deref() == Some(&value.from));
@@ -218,9 +256,11 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		let inverse = existing
 			.and_then(original)
 			.zip(existing_id.clone())
-			.map(|(input, id)| Mutation::Transfer {
-				id: Some(id),
-				input,
+			.map(|(input, id)| {
+				Mutation::Transfer {
+					id: Some(id),
+					input,
+				}
 			});
 		let result_message = sent.zip(from_code).zip(to).map(|((sent, code), to)| {
 			format!("Transferred {} to {}.", budget_amount(sent, code), to.name)
@@ -241,6 +281,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				preview: None,
 				message,
 				submitted: None,
+				cover: None,
 			});
 			update_amount.ctx.close_sheet();
 		});
@@ -281,10 +322,11 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		};
 		body = body
 			.child(picker(
-				"From",
+				Side::From,
 				&accounts,
 				&value.from,
 				&value.to,
+				active,
 				move |id| {
 					draft.update(|draft| {
 						draft.from = id;
@@ -292,12 +334,19 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					})
 				},
 			))
-			.child(picker("To", &accounts, &value.to, &value.from, move |id| {
-				draft.update(|draft| {
-					draft.to = id;
-					draft.received.clear();
-				})
-			}))
+			.child(picker(
+				Side::To,
+				&accounts,
+				&value.to,
+				&value.from,
+				active,
+				move |id| {
+					draft.update(|draft| {
+						draft.to = id;
+						draft.received.clear();
+					})
+				},
+			))
 			.child(labeled(
 				&sent_label,
 				field(&sent_label, &value.sent)
@@ -320,11 +369,17 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				field("Date", &value.date)
 					.on_change(move |text| draft.update(|draft| draft.date = text.to_owned())),
 			))
-			.child(labeled(
-				"Memo",
-				field("Memo", &value.memo)
-					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
-			))
+			.child(
+				calm_forms::disclosure("Memo", show_memo.get())
+					.on_press(move || show_memo.set(!show_memo.get())),
+			)
+			.children(show_memo.get().then(|| {
+				labeled(
+					"Memo",
+					field("Memo", &value.memo)
+						.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
+				)
+			}))
 			.child(calm::primary_with_reason(
 				SketchPrimary(if existing.is_some() {
 					"Save transfer"
@@ -350,7 +405,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	ledger_layout::sheet(
 		title,
 		"register-transfer-sheet",
-		super::DETAIL_PANEL,
+		super::FORM_PANEL,
 		ledger_layout::pane(body),
 		move || close.close_sheet(),
 	)

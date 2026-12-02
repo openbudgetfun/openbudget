@@ -1,0 +1,529 @@
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use leptoskit::native::KeyPress;
+use leptoskit::native::Role;
+use leptoskit::remember::ScreenState;
+use leptoskit_router::Routable;
+use leptoskit_testing::Finder;
+use leptoskit_testing::Queries;
+use leptoskit_testing::WidgetTester;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Environment;
+use reactive_graph::owner::Owner;
+use serde_json::Value;
+use serde_json::json;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+use tokio::net::TcpListener;
+
+use super::TEST_WIDTH;
+use crate::routes::Accounts;
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::services::session;
+
+const TRANSACTION_DATE: &str = "2026-12-02T00:00:00.000Z";
+type Requests = Arc<Mutex<Vec<(String, Value)>>>;
+
+fn account(id: &str, name: &str, currency: &str) -> Value {
+	json!({
+		"id":id,"name":name,"currencyCode":currency,"entityId":"budget",
+		"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,"onBudget":true,
+	})
+}
+
+fn row(id: &str, description: &str, minor: i64) -> Value {
+	json!({
+		"transaction":{"id":id,"accountId":"bank","date":TRANSACTION_DATE,
+			"description":description,"amountMinor":minor,"payeeId":"market","status":"uncleared"},
+		"accountCurrencyCode":"GBP","accountName":"Everyday","payeeName":description,
+		"lines":[{"amountMinor":minor,"envelopeId":"food"}],
+	})
+}
+
+fn month() -> Value {
+	json!({
+		"entityId":"budget","month":202612,"currencyCode":"GBP",
+		"summary":{"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,
+			"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,
+			"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":2000},
+		"categories":[],
+		"envelopes":[{"envelope":{"id":"food","entityId":"budget","categoryId":"living",
+			"name":"Groceries","sortOrder":0,"isHidden":false,"createdAt":"2026-12-01","updatedAt":"2026-12-01"},
+			"carryoverMinor":0,"allocatedMinor":2000,"activityMinor":0,"availableMinor":2000,"goalUnderfundedMinor":0}]
+	})
+}
+
+async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let url = format!("http://{}", listener.local_addr().unwrap());
+	let requests: Requests = Arc::default();
+	let capture = requests.clone();
+	tokio::spawn(async move {
+		let mut creates = 0;
+		loop {
+			let (mut socket, _) = listener.accept().await.unwrap();
+			let mut reader = BufReader::new(&mut socket);
+			let mut request = String::new();
+			reader.read_line(&mut request).await.unwrap();
+			let path = request
+				.split_whitespace()
+				.nth(1)
+				.unwrap_or_default()
+				.to_owned();
+			let mut length = 0;
+			loop {
+				let mut header = String::new();
+				if reader.read_line(&mut header).await.unwrap() == 0 || header == "\r\n" {
+					break;
+				}
+				if let Some((name, value)) = header.split_once(':')
+					&& name.eq_ignore_ascii_case("content-length")
+				{
+					length = value.trim().parse().unwrap();
+				}
+			}
+			let mut body = vec![0; length];
+			reader.read_exact(&mut body).await.unwrap();
+			let body: Value = serde_json::from_slice(&body).unwrap();
+			capture.lock().unwrap().push((path.clone(), body.clone()));
+			let mut status = "200 OK";
+			let response = match path.as_str() {
+				"/account/list" => {
+					json!([
+						account("bank", "Everyday", "GBP"),
+						account("usd", "Dollars", "USD")
+					])
+				}
+				"/account/getBalances" => {
+					json!({"accountId":body["accountId"], "currencyCode":"GBP",
+					"balanceMinor":12000,"clearedMinor":10000,"unclearedMinor":2000})
+				}
+				"/transaction/list" => {
+					json!({"items":[row("first","Corner Fresh",-400), row("second","Bookshop",-500)],"nextCursor":null})
+				}
+				"/transaction/get" => row("first", "Corner Fresh", -400),
+				"/envelope/list" => json!([{"id":"food","entityId":"budget","name":"Groceries"}]),
+				"/payee/list" => json!([{"id":"market","entityId":"budget","name":"Corner Fresh"}]),
+				"/payee/lastUsedEnvelopeId" => json!("food"),
+				"/budget/getMonth" => month(),
+				"/transaction/create" => {
+					creates += 1;
+					if reject_first_create && creates == 1 {
+						status = "422 Unprocessable Entity";
+						Value::Null
+					} else {
+						let mut saved = row(
+							&format!("created-{creates}"),
+							body["input"]["description"].as_str().unwrap(),
+							body["input"]["amountMinor"].as_i64().unwrap(),
+						);
+						saved["transaction"]["date"] = body["input"]["date"].clone();
+						saved
+					}
+				}
+				"/transaction/update" => {
+					row(
+						body["transactionId"].as_str().unwrap(),
+						body["input"]["description"].as_str().unwrap(),
+						body["input"]["amountMinor"].as_i64().unwrap(),
+					)
+				}
+				"/transaction/delete" => Value::Null,
+				"/transaction/setStatus" => json!(body["transactionIds"].as_array().unwrap().len()),
+				"/transaction/createTransfer" => {
+					json!([
+						row("from", "Transfer to Dollars", -1200),
+						row("to", "Transfer from Everyday", 1400)
+					])
+				}
+				"/transaction/reconcile" => {
+					json!({"clearedBalanceMinor": 10_000, "differenceMinor":
+					body["statementBalanceMinor"].as_i64().unwrap() - 10_000,
+					"reconciledCount": if body["statementBalanceMinor"] == json!(10_000) { 2 } else { 0 }})
+				}
+				"/transaction/findDuplicates" => {
+					if body["amountMinor"] == json!(-400) {
+						json!([row("first", "Corner Fresh", -400)])
+					} else {
+						json!([])
+					}
+				}
+				_ => {
+					status = "404 Not Found";
+					Value::Null
+				}
+			};
+			let response = response.to_string();
+			let header = format!(
+				"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+				response.len()
+			);
+			socket.write_all(header.as_bytes()).await.unwrap();
+		}
+	});
+	let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+	session.sign_in(
+		serde_json::from_value(
+			json!({"authStrategy":"jwt","token":"fixture","authUserId":"user","scopeNames":[]}),
+		)
+		.unwrap(),
+	);
+	(session, requests)
+}
+
+fn mount(
+	route: Accounts,
+	session: session::Session,
+	width: f32,
+	height: f32,
+) -> (Navigation, WidgetTester) {
+	let navigation = Navigation::new(route.clone());
+	let nav = navigation.clone();
+	let owner = Owner::new();
+	let screen = owner.with(ScreenState::new);
+	let tester = WidgetTester::new(
+		move || {
+			owner.with(|| {
+				TEST_WIDTH.set(width);
+				screen.provide();
+				session::install(Ok(session.clone()));
+				screen.build(|| crate::navigation::render(&nav))
+			})
+		},
+		width,
+		height,
+	)
+	.unwrap();
+	(navigation, tester)
+}
+
+fn button(name: &str) -> Finder {
+	Finder::aria_role(Role::Button, name)
+}
+
+async fn appeared(tester: &mut WidgetTester, finder: &Finder) {
+	tokio::time::timeout(Duration::from_secs(3), async {
+		while tester.query(finder).unwrap().is_none() {
+			tokio::time::sleep(Duration::from_millis(8)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("{finder:?} missing\n{}", tester.describe()));
+}
+
+async fn notice(tester: &mut WidgetTester, message: &str) {
+	tokio::time::timeout(Duration::from_secs(3), async {
+		while tester.find_all(&Finder::text(message)).len() < 2 {
+			tokio::time::sleep(Duration::from_millis(8)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("Announcement missing: {message}"));
+	tester.get(&Finder::test_id("plan-toast")).unwrap();
+	assert_eq!(
+		tester.find_all(&Finder::text(message)).len(),
+		2,
+		"one spoken and one visual instance"
+	);
+}
+
+fn requests_for(requests: &Requests, path: &str) -> Vec<Value> {
+	requests
+		.lock()
+		.unwrap()
+		.iter()
+		.filter(|(seen, _)| seen == path)
+		.map(|(_, body)| body.clone())
+		.collect()
+}
+
+fn path() -> Accounts {
+	Accounts::for_account("budget", Some("bank".into()))
+}
+
+fn tap(tester: &mut WidgetTester, name: &str) {
+	tester.tap(&button(name)).unwrap();
+}
+
+fn enter(tester: &mut WidgetTester, label: &str, value: &str) {
+	tester.enter_text(&Finder::label(label), value).unwrap();
+}
+
+fn expected_create(date: &str, value: i64, payee_id: Option<&str>) -> Value {
+	let mut body = json!({
+		"input":{"__className__":"TransactionInput","accountId":"bank","date":date,
+			"amountMinor":-value,"description":"Corner Fresh","status":"uncleared",
+			"lines":[{"__className__":"TransactionLineInput","amountMinor":-value,"envelopeId":"food"}]}
+	});
+	if let Some(id) = payee_id {
+		body["input"]["payeeId"] = json!(id);
+	} else {
+		body["input"]["payeeName"] = json!("Corner Fresh");
+	}
+	body
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn keypad_remembers_payee_category_and_posts_exact_minor_units() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Add transaction");
+			appeared(&mut tester, &button("Corner Fresh")).await;
+			for key in ["1", "2", "Decimal point", "4", "0"] {
+				tap(&mut tester, key);
+			}
+			tap(&mut tester, "Corner Fresh");
+			appeared(&mut tester, &button("Category: Groceries")).await;
+			assert!(
+				matches!(nav.current(), Route::Accounts(route) if route.sheet.as_deref() == Some("add"))
+			);
+			tap(&mut tester, "Save £12.40");
+			notice(
+				&mut tester,
+				"Saved £12.40 at Corner Fresh. Groceries has £7.60 left.",
+			)
+			.await;
+			assert_eq!(
+				requests_for(&requests, "/payee/lastUsedEnvelopeId"),
+				[json!({"entityId":"budget","payeeId":"market"})]
+			);
+			let day = super::table::wire_day(crate::services::entity_today("UTC").unwrap());
+			assert_eq!(
+				requests_for(&requests, "/transaction/create"),
+				[expected_create(&day, 1240, Some("market"))]
+			);
+			assert!(
+				tester
+					.query(&Finder::test_id("register-add-sheet"))
+					.unwrap()
+					.is_none()
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(true).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Add transaction");
+			appeared(&mut tester, &button("Corner Fresh")).await;
+			enter(&mut tester, "Date", "2026-12-02");
+			enter(&mut tester, "Outflow", "30.25");
+			tap(&mut tester, "Corner Fresh");
+			appeared(
+				&mut tester,
+				&Finder::text(
+					"This puts Groceries £10.25 over. You can save it and cover it straight after.",
+				),
+			)
+			.await;
+			let mut enter_key = KeyPress::new("Enter");
+			enter_key.shift = true;
+			tester
+				.press_key(&Finder::label("Outflow"), enter_key)
+				.unwrap();
+			appeared(&mut tester, &Finder::text("Not saved.")).await;
+			tester
+				.get(&Finder::test_id("register-row-new-entry"))
+				.unwrap();
+			tap(&mut tester, "Try again");
+			notice(
+				&mut tester,
+				"Saved £30.25 at Corner Fresh. Groceries is £10.25 over.",
+			)
+			.await;
+			assert_eq!(
+				requests_for(&requests, "/transaction/create"),
+				[
+					expected_create(TRANSACTION_DATE, 3025, Some("market")),
+					expected_create(TRANSACTION_DATE, 3025, Some("market"))
+				]
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			let selection = Finder::test_id("register-row-first");
+			appeared(&mut tester, &selection).await;
+			tester.tap(&selection).unwrap();
+			appeared(&mut tester, &Finder::test_id("register-inspector")).await;
+			tap(&mut tester, "Edit");
+			enter(&mut tester, "Memo", "Weekly shop");
+			enter(&mut tester, "Outflow", "12.40");
+			tap(&mut tester, "Save changes");
+			notice(&mut tester, "Saved £12.40 at Corner Fresh.").await;
+			let mut edit = expected_create(TRANSACTION_DATE, 1240, Some("market"));
+			edit["input"]["memo"] = json!("Weekly shop");
+			edit["transactionId"] = json!("first");
+			assert_eq!(requests_for(&requests, "/transaction/update"), [edit]);
+			tap(&mut tester, "Delete");
+			notice(&mut tester, "Deleted Corner Fresh.").await;
+			assert_eq!(
+				requests_for(&requests, "/transaction/delete"),
+				[json!({"transactionId":"first"})]
+			);
+			tap(&mut tester, "Undo");
+			notice(&mut tester, "Restored as a new transaction.").await;
+			assert_eq!(
+				requests_for(&requests, "/transaction/create"),
+				[expected_create(TRANSACTION_DATE, 1240, Some("market"))]
+			);
+			let boxes = tester.find_all(&Finder::aria_role(Role::Checkbox, "Select transaction"));
+			assert_eq!(boxes.len(), 2);
+			for id in ["register-row-created-1", "register-row-second"] {
+				tester.tap(&Finder::test_id(id)).unwrap();
+				tester
+					.press_key(&Finder::test_id(id), KeyPress::new("x"))
+					.unwrap();
+			}
+			tap(&mut tester, "Clear");
+			notice(&mut tester, "Cleared 2 transactions.").await;
+			assert_eq!(
+				requests_for(&requests, "/transaction/setStatus"),
+				[json!({"transactionIds":["second","created-1"],"status":"cleared"})]
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, requests) = fixture(false).await;
+		let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
+		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		tap(&mut tester, "Transfer");
+		tester.tap(&Finder::test_id("register-transfer-To-usd")).unwrap();
+		enter(&mut tester, "Amount sent · GBP", "12");
+		enter(&mut tester, "Amount received · USD", "14");
+		enter(&mut tester, "Date", "2026-12-02");
+		tap(&mut tester, "Transfer money");
+		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
+		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
+			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
+			"fromAmountMinor":1200,"toAmountMinor":1400,"useMarketRate":false,"status":"uncleared"
+		}})]);
+		tap(&mut tester, "Reconcile");
+		enter(&mut tester, "Statement date", "2026-12-02");
+		enter(&mut tester, "Statement balance · GBP", "96");
+		tap(&mut tester, "Check balance");
+		appeared(&mut tester, &button("Add an adjustment of -£4.00")).await;
+		enter(&mut tester, "Statement balance · GBP", "100");
+		tap(&mut tester, "Check balance");
+		appeared(&mut tester, &button("Done")).await;
+		let requests = requests_for(&requests, "/transaction/reconcile");
+		assert_eq!(requests, [json!({"accountId":"bank","statementDate":TRANSACTION_DATE,"statementBalanceMinor":9600,"createAdjustment":false}),
+			json!({"accountId":"bank","statementDate":TRANSACTION_DATE,"statementBalanceMinor":10000,"createAdjustment":false})]);
+		tap(&mut tester, "Done");
+		assert!(matches!(nav.current(), Route::Accounts(route) if route.sheet.is_none()));
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn import_skips_duplicate_and_deselected_rows_then_removes_only_its_creates() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, requests) = fixture(false).await;
+		let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		tap(&mut tester, "Import");
+		enter(&mut tester, "Paste CSV", "Date,Description,Amount\n2026-12-02,Corner Fresh,-4\n2026-12-02,Café,-7.50\n2026-12-02,Books,-8.10\n");
+		tap(&mut tester, "Review import");
+		appeared(&mut tester, &Finder::text("Already here: 2 Dec, -£4.00")).await;
+		tester.tap(&Finder::label("Include Books, 2 Dec, -£8.10")).unwrap();
+		tap(&mut tester, "Import 1");
+		appeared(&mut tester, &button("Remove these 1 transactions")).await;
+		assert_eq!(requests_for(&requests, "/transaction/create"), [json!({"input":{
+			"__className__":"TransactionInput","accountId":"bank","date":TRANSACTION_DATE,"amountMinor":-750,
+			"description":"Café","payeeName":"Café","status":"uncleared","lines":[]
+		}})]);
+		tap(&mut tester, "Remove these 1 transactions");
+		appeared(&mut tester, &button("Done")).await;
+		assert_eq!(requests_for(&requests, "/transaction/delete"), [json!({"transactionId":"created-1"})]);
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn register_restores_address_and_fits_supported_frame_widths() {
+	tokio::task::LocalSet::new().run_until(async {
+		for (width, height) in [(390.0, 844.0), (700.0, 1000.0), (1024.0, 768.0), (1440.0, 900.0), (1920.0, 1080.0)] {
+			let (session, requests) = fixture(false).await;
+			let route = Accounts { f: Some("uncleared".into()), q: Some("corner".into()), ..path() };
+			let (nav, mut tester) = mount(route.clone(), session, width, height);
+			let row = Finder::test_id("register-row-first");
+			appeared(&mut tester, &row).await;
+			let found = tester.get_by_label("Search transactions").unwrap();
+			assert_eq!(found.props.value.as_deref(), Some("corner"));
+			assert_eq!(requests_for(&requests, "/transaction/list")[0]["query"], json!({
+				"__className__":"TransactionQuery","entityId":"budget","accountId":"bank","status":"uncleared",
+				"search":"corner","uncategorizedOnly":false,"limit":50
+			}));
+			// The table's columns and data row use the same width, including
+			// the selection gutter. The header stays outside the scroll view.
+			if width >= 900.0 {
+				let header = tester.get(&Finder::test_id("register-columns")).unwrap().frame;
+				let data = tester.get(&row).unwrap().frame;
+				assert!((header.x - data.x).abs() < 1.0 && (header.width - data.width).abs() < 1.0);
+			}
+			tester.tap(&row).unwrap();
+			let detail = if width >= 1200.0 { "register-inspector" } else { "register-detail-sheet" };
+			appeared(&mut tester, &Finder::test_id(detail)).await;
+			let frame = tester.get(&Finder::test_id(detail)).unwrap().frame;
+			assert!(frame.x >= 0.0 && frame.x + frame.width <= width + 1.0);
+			assert!(frame.y >= 0.0 && frame.y + frame.height <= height + 1.0);
+			assert!(nav.current().href().as_str().contains("txn=first"));
+			assert_eq!(Route::parse(nav.current().href().as_str()).unwrap(), nav.current());
+			if width < 1200.0 {
+				assert!(crate::navigation::handle_system_back());
+				tester.pump();
+				assert_eq!(nav.current(), route.into());
+			}
+		}
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn failed_account_load_does_not_present_an_empty_register() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let url = format!("http://{}", listener.local_addr().unwrap());
+			drop(listener);
+			let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+			session.sign_in(
+				serde_json::from_value(json!({
+					"authStrategy":"jwt","token":"fixture","authUserId":"user","scopeNames":[]
+				}))
+				.unwrap(),
+			);
+			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::text("Could not load accounts.")).await;
+			tester.get(&button("Retry")).unwrap();
+			assert!(
+				tester
+					.query(&Finder::text("No transactions yet."))
+					.unwrap()
+					.is_none()
+			);
+		})
+		.await;
+}

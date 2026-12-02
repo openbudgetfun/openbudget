@@ -289,8 +289,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid^=register-row-]:focus-visible{{
 		   outline-offset:-2px;box-shadow:none;border-radius:0
 		 }}
+		 [data-testid^=register-row-] input[type=checkbox]{{
+		   color-scheme:light dark;accent-color:var(--budget-focus)
+		 }}
 		 @media(hover:hover){{
-		   [data-testid^=register-row-]:not(:hover):not(:focus-within) .register-check{{opacity:0}}
+		   [data-testid^=register-row-]:not(:hover):not(:focus-within) [data-testid=register-check]{{opacity:0}}
 		 }}
 		 @media(prefers-reduced-motion:no-preference){{
 		   [data-testid=plan-banner], [data-testid=plan-list], [data-testid=register-rows]{{animation:plan-ink 320ms ease-out both}}

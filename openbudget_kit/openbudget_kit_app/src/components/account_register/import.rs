@@ -288,11 +288,14 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center justify-between")
-				.child(calm::title(if matches!(current, Phase::Review(_)) {
-					"Review the import"
-				} else {
-					"Import transactions"
-				}))
+				.child(
+					calm::title(if matches!(current, Phase::Review(_)) {
+						"Review the import"
+					} else {
+						"Import transactions"
+					})
+					.class("min-w-0 flex-1 text-2xl!"),
+				)
 				.child(
 					ledger_layout::icon_button("Close import", Icon::Close)
 						.enabled(!working)
@@ -518,7 +521,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	ledger_layout::sheet(
 		"Import transactions",
 		"register-import-sheet",
-		super::DETAIL_PANEL,
+		super::FORM_PANEL,
 		ledger_layout::pane(body),
 		move || {
 			if !working {
@@ -599,16 +602,18 @@ fn pick_file(csv: RwSignal<String>, columns: RwSignal<Vec<Column>>, error: RwSig
 		#[cfg(all(feature = "native", not(feature = "web")))]
 		let selected = picker::pick(options).await;
 		match selected {
-			Ok(document) => match file_text(&document.name, &document.bytes) {
-				Ok(text) => {
-					let _ = csv.try_set(text);
-					let _ = columns.try_set(Vec::new());
-					let _ = error.try_set(String::new());
+			Ok(document) => {
+				match file_text(&document.name, &document.bytes) {
+					Ok(text) => {
+						let _ = csv.try_set(text);
+						let _ = columns.try_set(Vec::new());
+						let _ = error.try_set(String::new());
+					}
+					Err(message) => {
+						let _ = error.try_set(message);
+					}
 				}
-				Err(message) => {
-					let _ = error.try_set(message);
-				}
-			},
+			}
 			Err(leptoskit_bridge::Error::Cancelled) => {}
 			Err(_) => {
 				let _ = error.try_set(
@@ -634,99 +639,140 @@ fn file_text(name: &str, bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub(super) fn drop_target(ledger: &Ledger) -> Option<Element> {
+	browser_drop::target(ledger)
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod browser_drop {
+	use std::cell::OnceCell;
+	use std::cell::RefCell;
+
+	use leptos::leptos_dom::helpers::WindowListenerHandle;
 	use leptos::leptos_dom::helpers::window_event_listener_untyped;
-	use reactive_graph::owner::on_cleanup;
 	use wasm_bindgen::JsCast;
 
-	let key = (
-		ledger.ctx.session.generation(),
-		&ledger.ctx.route.entity_id,
-		&ledger.account.id,
-	);
-	let active = remember_keyed(&key, || false);
-	let accepts = |event: &web_sys::DragEvent| {
-		event
-			.target()
-			.and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-			.and_then(|target| {
-				target
-					.closest("[data-testid=account-register]")
-					.ok()
-					.flatten()
-			})
-			.is_some()
-	};
-	remember_keyed(&key, || {
-		let ledger = ledger.clone();
-		let nav = ledger.ctx.navigation.clone();
-		let account = ledger.account.id.clone();
-		let over = window_event_listener_untyped("dragover", move |event| {
-			let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
-				return;
-			};
-			if !accepts(drag)
-				|| !matches!(nav.current(), crate::routes::Route::Accounts(route) if route.sheet.is_none())
-				|| !drag.data_transfer().is_some_and(|data| {
-					data.types()
-						.iter()
-						.any(|kind| kind.as_string().as_deref() == Some("Files"))
-				}) {
-				return;
-			}
-			event.prevent_default();
-			if active.try_get_untracked() == Some(false) {
-				active.set(true);
-			}
+	use super::*;
+	use crate::routes::Accounts;
+	use crate::routes::Route;
+
+	#[derive(Clone)]
+	struct Target {
+		ctx: super::super::Context,
+		account: Option<String>,
+		active: RwSignal<bool>,
+	}
+
+	thread_local! {
+		static CURRENT: RefCell<Option<Target>> = const { RefCell::new(None) };
+		static LISTENERS: OnceCell<[WindowListenerHandle; 3]> = const { OnceCell::new() };
+	}
+
+	pub(super) fn target(ledger: &Ledger) -> Option<Element> {
+		let key = (
+			ledger.ctx.session.generation(),
+			&ledger.ctx.route.entity_id,
+			&ledger.account.id,
+		);
+		let active = remember_keyed(&key, || false);
+		CURRENT.replace(Some(Target {
+			ctx: ledger.ctx.clone(),
+			account: ledger.account.id.clone(),
+			active,
+		}));
+		// These listeners belong to the browser, whose register view can
+		// rebuild while a file is over it.
+		LISTENERS.with(|listeners| {
+			listeners.get_or_init(|| {
+				[
+					window_event_listener_untyped("dragover", drag_over),
+					window_event_listener_untyped("dragleave", |_| {
+						if let Some(target) = CURRENT.with_borrow(Clone::clone) {
+							let _ = target.active.try_set(false);
+						}
+					}),
+					window_event_listener_untyped("drop", drop_file),
+				]
+			});
 		});
-		let leave = window_event_listener_untyped("dragleave", move |_| {
-			let _ = active.try_set(false);
+		active.get().then(|| {
+			Text(format!("Drop to import into {}", ledger.account.name))
+				.class("px-4 py-2 text-sm font-bold")
+				.class(tone_class("bg", SELECT))
+		})
+	}
+
+	fn active_register(event: &web_sys::DragEvent) -> Option<(Target, Accounts)> {
+		let element = event.target()?.dyn_into::<web_sys::Element>().ok()?;
+		element
+			.closest("[data-testid=account-register]")
+			.ok()
+			.flatten()?;
+		let target = CURRENT.with_borrow(Clone::clone)?;
+		let Route::Accounts(route) = target.ctx.navigation.current() else {
+			return None;
+		};
+		(route.sheet.is_none()
+			&& route.entity_id == target.ctx.route.entity_id
+			&& route.initial_account_id == target.account)
+			.then_some((target, route))
+	}
+
+	fn drag_over(event: web_sys::Event) {
+		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+			return;
+		};
+		let Some((target, _)) = active_register(drag) else {
+			return;
+		};
+		let has_files = drag.data_transfer().is_some_and(|data| {
+			data.types()
+				.iter()
+				.any(|kind| kind.as_string().as_deref() == Some("Files"))
 		});
-		let drop = window_event_listener_untyped("drop", move |event| {
-			let _ = active.try_set(false);
-			let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
-				return;
-			};
-			if !accepts(drag) {
-				return;
-			}
-			let crate::routes::Route::Accounts(mut target) = ledger.ctx.navigation.current() else {
-				return;
-			};
-			if target.sheet.is_some() {
-				return;
-			}
-			let Some(file) = drag
-				.data_transfer()
-				.and_then(|data| data.files())
-				.and_then(|files| files.get(0))
-			else {
-				return;
-			};
+		if has_files {
 			event.prevent_default();
-			target.sheet = Some("import".into());
-			target.initial_account_id.clone_from(&account);
-			let ledger = ledger.clone();
-			tasks::spawn(async move {
-				use leptoskit_plugin_document_picker::Options;
-				use leptoskit_plugin_document_picker::web::read_file;
-				let options = Options::new(MAX_FILE_BYTES).expect("valid CSV size limit");
-				let result = if !file.name().to_ascii_lowercase().ends_with(".csv") {
-					Err(format!(
-						"“{}” isn't a CSV file. Export a CSV from your bank and drop that.",
-						file.name()
-					))
-				} else {
-					match read_file(&file, options).await {
-						Ok(file) => file_text(&file.name, &file.bytes),
-						Err(_) => Err("Could not open the CSV file. Choose a file up to 1 MB, or paste its contents.".into()),
-					}
-				};
-				if !matches!(ledger.ctx.navigation.current(), crate::routes::Route::Accounts(route)
-					if route.sheet.is_none() && route.entity_id == target.entity_id)
-				{
-					return;
+			if target.active.try_get_untracked() == Some(false) {
+				target.active.set(true);
+			}
+		}
+	}
+
+	fn drop_file(event: web_sys::Event) {
+		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+			return;
+		};
+		let Some((target, origin)) = active_register(drag) else {
+			return;
+		};
+		let Some(file) = drag
+			.data_transfer()
+			.and_then(|data| data.files())
+			.and_then(|files| files.get(0))
+		else {
+			return;
+		};
+		event.prevent_default();
+		let _ = target.active.try_set(false);
+		tasks::spawn(async move {
+			use leptoskit_plugin_document_picker::Options;
+			use leptoskit_plugin_document_picker::web::read_file;
+			let options = Options::new(MAX_FILE_BYTES).expect("valid CSV size limit");
+			let result = if !file.name().to_ascii_lowercase().ends_with(".csv") {
+				Err(format!(
+					"“{}” isn't a CSV file. Export a CSV from your bank and drop that.",
+					file.name()
+				))
+			} else {
+				match read_file(&file, options).await {
+					Ok(file) => file_text(&file.name, &file.bytes),
+					Err(_) => Err("Could not open the CSV file. Choose a file up to 1 MB, or paste its contents.".into()),
 				}
-				ledger.ctx.memory.update(|state| match result {
+			};
+			if target.ctx.navigation.current() != origin.clone().into() {
+				return;
+			}
+			target.ctx.memory.update(|state| {
+				match result {
 					Ok(text) => {
 						state.dropped_csv = Some(text);
 						state.drop_error = None;
@@ -735,20 +781,38 @@ pub(super) fn drop_target(ledger: &Ledger) -> Option<Element> {
 						state.dropped_csv = None;
 						state.drop_error = Some(error);
 					}
-				});
-				ledger.ctx.navigation.navigate(target);
+				}
 			});
+			target.ctx.navigation.navigate(origin.with_sheet("import"));
 		});
-		on_cleanup(move || {
-			over.remove();
-			leave.remove();
-			drop.remove();
-		});
-		true
-	});
-	active.get().then(|| {
-		Text(format!("Drop to import into {}", ledger.account.name))
-			.class("px-4 py-2 text-sm font-bold")
-			.class(tone_class("bg", SELECT))
-	})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn included_rows_keep_csv_line_identity_and_order() {
+		let preview = import_csv::parse(
+			"Date,Description,Amount\n2026-12-01,A,-2\nbad,skip,4\n2026-12-02,B,-3\n2026-12-02,C,-4",
+			openbudget_money::currency_for_code("GBP").unwrap(),
+		);
+		let mut review = Review {
+			preview,
+			duplicates: HashSet::from([4]),
+			excluded: HashSet::from([4, 5]),
+			unverified: HashSet::new(),
+		};
+		assert_eq!(
+			review.selected().map(|row| row.line).collect::<Vec<_>>(),
+			[2]
+		);
+		review.excluded.remove(&5);
+		assert_eq!(
+			review.selected().map(|row| row.line).collect::<Vec<_>>(),
+			[2, 5]
+		);
+		assert!(review.duplicates.contains(&4));
+	}
 }

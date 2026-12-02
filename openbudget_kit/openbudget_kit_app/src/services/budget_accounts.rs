@@ -69,7 +69,11 @@ impl BudgetAccounts {
 				return;
 			}
 			if !session.is_signed_in() && navigation.current() == expected {
-				navigation.replace(Login);
+				if matches!(expected, crate::routes::Route::Accounts(_)) {
+					navigation.replace(expected);
+				} else {
+					navigation.replace(Login);
+				}
 				return;
 			}
 			if session.generation() != generation {

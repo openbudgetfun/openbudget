@@ -10,7 +10,6 @@ use openbudget_serverpod_client::CreateAccount;
 use openbudget_serverpod_client::UpdateAccount;
 
 use super::Context;
-use super::entry::amount;
 use super::entry::field;
 use super::entry::labeled;
 use super::table;
@@ -160,12 +159,14 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		&ctx.route.entity_id,
 		account.and_then(|account| account.id.as_deref()),
 	);
-	let draft = remember_keyed(&scope, || Draft {
-		name: account.map_or_else(String::new, |account| account.name.clone()),
-		currency: default_currency,
-		kind: AccountKind::Checking,
-		balance: String::new(),
-		day: crate::services::initial_date(),
+	let draft = remember_keyed(&scope, || {
+		Draft {
+			name: account.map_or_else(String::new, |account| account.name.clone()),
+			currency: default_currency,
+			kind: AccountKind::Checking,
+			balance: String::new(),
+			day: crate::services::initial_date(),
+		}
 	});
 	let busy = remember_keyed(&scope, || false);
 	let error = remember_keyed(&scope, String::new);
@@ -205,9 +206,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.id
 			.clone()
 			.filter(|_| !current.name.trim().is_empty() && current.name != account.name)
-			.map(|id| Save::Rename {
-				id,
-				name: current.name.clone(),
+			.map(|id| {
+				Save::Rename {
+					id,
+					name: current.name.clone(),
+				}
 			});
 		reason = action.is_none().then(|| "Enter a new account name.".into());
 		let reopen = account.closed_at.is_some();
@@ -244,7 +247,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		let balance = if current.balance.trim().is_empty() {
 			Some(0)
 		} else {
-			amount(&current.balance, &code)
+			openbudget_money::parse_money_input(
+				&current.balance,
+				openbudget_money::currency_decimals_for_code(&code),
+				true,
+			)
 		};
 		let date = table::date(&current.day).map(table::wire_day);
 		reason = if current.name.trim().is_empty() {
@@ -259,13 +266,15 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			None
 		};
 		action = if reason.is_none() {
-			balance.zip(date).map(|(balance, date)| Save::Create {
-				draft: Draft {
-					currency: code.clone(),
-					..current.clone()
-				},
-				balance,
-				date,
+			balance.zip(date).map(|(balance, date)| {
+				Save::Create {
+					draft: Draft {
+						currency: code.clone(),
+						..current.clone()
+					},
+					balance,
+					date,
+				}
 			})
 		} else {
 			None
@@ -337,7 +346,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	ledger_layout::sheet(
 		heading,
 		"register-account-sheet",
-		super::DETAIL_PANEL,
+		super::FORM_PANEL,
 		ledger_layout::pane(form),
 		move || {
 			if !busy.get_untracked() {

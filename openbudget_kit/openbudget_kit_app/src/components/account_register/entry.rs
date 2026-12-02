@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use chrono::Datelike;
 use leptoskit::native::EventOutcome;
+use leptoskit::native::KeyPress;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
@@ -140,6 +141,14 @@ struct Entry {
 	discard: RwSignal<bool>,
 	calendar: crate::components::calendar::DatePicker,
 	restored: bool,
+	first_field: FocusRequest,
+}
+
+struct BalancePreview<'a> {
+	category: &'a str,
+	before: i64,
+	after: i64,
+	currency: &'a str,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -223,7 +232,7 @@ impl Entry {
 			.filter(move |(_, name)| name.to_lowercase().contains(&text))
 	}
 
-	fn consequence(&self, input: &TransactionInput) -> Option<(String, i64, &str)> {
+	fn consequence(&self, input: &TransactionInput) -> Option<BalancePreview<'_>> {
 		let month = self.month.as_ref()?;
 		let line = input.lines.first()?;
 		let envelope = month
@@ -231,11 +240,12 @@ impl Entry {
 			.iter()
 			.find(|row| row.envelope.id == line.envelope_id)?;
 		let amount = self.base_minor(line.amount_minor)?;
-		Some((
-			envelope.envelope.name.clone(),
-			envelope.available_minor.checked_add(amount)?,
-			&month.currency_code,
-		))
+		Some(BalancePreview {
+			category: &envelope.envelope.name,
+			before: envelope.available_minor,
+			after: envelope.available_minor.checked_add(amount)?,
+			currency: &month.currency_code,
+		})
 	}
 
 	fn base_minor(&self, value: i64) -> Option<i64> {
@@ -270,12 +280,26 @@ impl Entry {
 		} else {
 			format!("Saved {amount} at {}.", input.description)
 		};
+		let mut cover = None;
 		if input.lines.len() == 1
-			&& let Some((category, available, currency)) = self.consequence(&input)
+			&& let Some(BalancePreview {
+				category,
+				after,
+				currency,
+				..
+			}) = self.consequence(&input)
 		{
-			let figure = budget_amount(available.saturating_abs(), currency);
-			if available < 0 {
+			let figure = budget_amount(after.saturating_abs(), currency);
+			if after < 0 {
 				notice.push_str(&format!(" {category} is {figure} over."));
+				cover = input.lines[0].envelope_id.as_ref().map(|id| {
+					crate::routes::Plan {
+						m: table::date(&self.day).map(|day| day.format("%Y-%m").to_string()),
+						cat: Some(id.clone()),
+						sheet: Some(format!("cover:{id}")),
+						..crate::routes::Plan::new(&self.ledger.ctx.route.entity_id)
+					}
+				});
 			} else {
 				notice.push_str(&format!(" {category} has {figure} left."));
 			}
@@ -314,6 +338,7 @@ impl Entry {
 			preview: Some(preview),
 			message: notice,
 			submitted: Some(draft),
+			cover,
 		});
 		if !another {
 			let ctx = &self.ledger.ctx;
@@ -375,10 +400,12 @@ impl Entry {
 	fn category_field(&self, index: Option<usize>) -> Element {
 		let draft = self.draft();
 		let selected = match index {
-			Some(index) => draft
-				.splits
-				.get(index)
-				.and_then(|line| line.category.as_deref()),
+			Some(index) => {
+				draft
+					.splits
+					.get(index)
+					.and_then(|line| line.category.as_deref())
+			}
 			None => draft.category.as_deref(),
 		};
 		let label = selected
@@ -501,7 +528,7 @@ impl Entry {
 		)
 		.keyboard(calm_forms::amount_keyboard(&self.account.currency_code))
 		.class(FIGURES)
-		.class("text-right")
+		.class("text-end")
 		.on_change(move |text| {
 			entry.change(|draft| {
 				draft.amount = text.to_owned();
@@ -511,6 +538,14 @@ impl Entry {
 	}
 
 	fn date_button(&self, picker: crate::components::calendar::DatePicker) -> Element {
+		if let Some(day) = table::date(&self.day)
+			&& self.day == crate::services::initial_date()
+		{
+			return calm_forms::picker_row("Date", "Today")
+				.aria_label(format!("Date: {}", calm_forms::display_date(&self.day)))
+				.focus_on(picker.focus())
+				.on_press(move || picker.open(day));
+		}
 		calm_forms::required_date_picker(picker, "Date", table::date(&self.day))
 	}
 
@@ -536,14 +571,27 @@ impl Entry {
 		if value.lines.len() != 1 {
 			return None;
 		}
-		let (category, available, currency) = self.consequence(&value)?;
-		(available < 0).then(|| {
+		let BalancePreview {
+			category,
+			before,
+			after,
+			currency,
+		} = self.consequence(&value)?;
+		Some(if after < 0 {
 			Text(format!(
 				"This puts {category} {} over. You can save it and cover it straight after.",
-				budget_amount(available.saturating_abs(), currency)
+				budget_amount(after.saturating_abs(), currency)
 			))
 			.class("text-sm")
 			.class(tone_class("text", OVERSPENT_PEN))
+		} else {
+			Text(format!(
+				"{category} {} → {}",
+				budget_amount(before, currency),
+				budget_amount(after, currency)
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_3))
 		})
 	}
 
@@ -617,25 +665,30 @@ impl Entry {
 								Text(key).class(FIGURES).class("text-lg")
 							})
 							.on_press(move || {
-								entry.change(|draft| match key {
-									"Backspace" => {
-										draft.amount.pop();
-									}
-									"." if !draft.amount.contains('.') && decimals > 0 => {
-										if draft.amount.is_empty() {
-											draft.amount.push('0');
+								entry.change(|draft| {
+									match key {
+										"Backspace" => {
+											draft.amount.pop();
 										}
-										draft.amount.push('.');
-									}
-									"." => {}
-									digit if draft.amount.len() < 20 => {
-										if draft.amount.split_once('.').is_none_or(
-											|(_, fraction)| fraction.len() < decimals as usize,
-										) {
+										"." if !draft.amount.contains('.') && decimals > 0 => {
+											if draft.amount.is_empty() {
+												draft.amount.push('0');
+											}
+											draft.amount.push('.');
+										}
+										"." => {}
+										digit
+											if draft.amount.len() < 20
+												&& draft.amount.split_once('.').is_none_or(
+													|(_, fraction)| {
+														fraction.len() < decimals as usize
+													},
+												) =>
+										{
 											draft.amount.push_str(digit);
 										}
+										_ => {}
 									}
-									_ => {}
 								})
 							})
 					}))
@@ -837,12 +890,29 @@ impl Entry {
 			.class(table::ROW)
 			.class("min-h-11")
 			.child(View().class(table::CHECK))
-			.child(self.date_field().class(table::DATE))
+			.child(
+				self.date_field()
+					.class(table::DATE)
+					.on_key(self.inline_field_keys())
+					.focus_on(self.first_field),
+			)
 			.child(self.payee_field().class(table::PAYEE))
 			.child(self.category_field(None).class(table::CATEGORY))
-			.child(self.memo_field().class(table::MEMO))
-			.child(self.amount_field(false, "Outflow").class(table::MONEY))
-			.child(self.amount_field(true, "Inflow").class(table::MONEY))
+			.child(
+				self.memo_field()
+					.class(table::MEMO)
+					.on_key(self.inline_field_keys()),
+			)
+			.child(
+				self.amount_field(false, "Outflow")
+					.class(table::MONEY)
+					.on_key(self.inline_field_keys()),
+			)
+			.child(
+				self.amount_field(true, "Inflow")
+					.class(table::MONEY)
+					.on_key(self.inline_field_keys()),
+			)
 			.child(
 				ledger_layout::icon_button("Close add transaction", Icon::Close)
 					.class(table::CLEARED)
@@ -856,7 +926,9 @@ impl Entry {
 			.child(row)
 			.child(self.controls(true).class("px-4 pb-2"))
 			.on_key(move |key| {
-				if key.key == "Enter" {
+				if key.key == "Enter"
+					&& (key.shift || key.meta || key.ctrl || super::selection::text_focused())
+				{
 					entry.save(!key.shift && !key.meta && !key.ctrl);
 					return EventOutcome::Handled;
 				}
@@ -870,6 +942,17 @@ impl Entry {
 				}
 				EventOutcome::Unhandled
 			})
+	}
+
+	fn inline_field_keys(&self) -> impl Fn(&KeyPress) -> EventOutcome + Send + Sync + 'static {
+		let entry = self.clone();
+		move |key| {
+			if key.key != "Enter" {
+				return EventOutcome::Unhandled;
+			}
+			entry.save(!key.shift && !key.meta && !key.ctrl);
+			EventOutcome::Handled
+		}
 	}
 
 	fn phone(&self) -> Element {
@@ -901,6 +984,8 @@ impl Entry {
 			)
 			.child(
 				Text(digits)
+					.id("register-amount-display")
+					.tab_index(0)
 					.class(DISPLAY)
 					.class(FIGURES)
 					.class("text-3xl")
@@ -933,6 +1018,7 @@ impl Entry {
 				}
 			},
 		)
+		.initial_focus("register-amount-display")
 		.on_key(move |key| {
 			if key.key == "Enter" && (key.meta || key.ctrl) {
 				save.save(false);
@@ -967,11 +1053,15 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let account = draft
 		.account
 		.as_ref()
-		.and_then(|id| match ledger.ctx.accounts.state() {
-			AccountsState::Ready(accounts) => accounts
-				.into_iter()
-				.find(|account| account.id.as_ref() == Some(id)),
-			_ => None,
+		.and_then(|id| {
+			match ledger.ctx.accounts.state() {
+				AccountsState::Ready(accounts) => {
+					accounts
+						.into_iter()
+						.find(|account| account.id.as_ref() == Some(id))
+				}
+				_ => None,
+			}
 		})
 		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
 		.unwrap_or_else(|| ledger.account.clone());
@@ -987,7 +1077,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let day = if draft.date.is_empty() {
 		today.map(|today| today.to_string()).unwrap_or_default()
 	} else {
-		draft.date
+		draft.date.clone()
 	};
 	let month_key = table::date(&day).map(|day| day.year() * 100 + day.month() as i32);
 	let month = remember_keyed(&(&scope, month_key), || {
@@ -1001,6 +1091,13 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let discard = remember_keyed(&scope, || false);
 	let calendar = crate::components::calendar::DatePicker::new(&scope);
 	let restored = remember_keyed(&scope, || draft != Draft::default()).get();
+	let first_field = FocusRequest::new();
+	remember_keyed(&(&scope, wide), || {
+		if wide {
+			first_field.request();
+		}
+		true
+	});
 	remember_keyed(&(&scope, month_key), || {
 		if let Some(key) = month_key {
 			let session = ledger.ctx.session.clone();
@@ -1061,6 +1158,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		discard,
 		calendar,
 		restored,
+		first_field,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {
@@ -1131,4 +1229,62 @@ fn load_quote(ledger: &Ledger, from: &str, to: Option<&str>, day: &str) -> Optio
 		true
 	});
 	quote.get()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn amount_parser_never_rounds_an_entered_fraction() {
+		assert_eq!(amount("12.40", "GBP"), Some(1240));
+		assert_eq!(amount("1200", "JPY"), Some(1200));
+		assert_eq!(amount("1200.5", "JPY"), None);
+		assert_eq!(amount("12.401", "GBP"), None);
+		assert_eq!(amount("92233720368547758.08", "GBP"), None);
+	}
+
+	#[test]
+	fn split_arithmetic_uses_minor_units_and_rejects_partial_lines() {
+		let split = |amount: &str| {
+			Split {
+				amount: amount.into(),
+				category: Some("food".into()),
+			}
+		};
+		assert_eq!(split_sum(&[split("10"), split("2.40")], "GBP"), Some(1240));
+		assert_eq!(split_sum(&[split("10"), split("")], "GBP"), None);
+		assert_eq!(split_sum(&[split("10"), split("2.401")], "GBP"), None);
+		assert_eq!(
+			split_sum(&[split("92233720368547758.07"), split("0.01")], "GBP"),
+			None
+		);
+		let account: Account = serde_json::from_value(serde_json::json!({
+			"id":"bank", "entityId":"budget", "name":"Everyday", "kind":"checking",
+			"currencyCode":"JPY", "balanceSource":"transactions", "balanceMinor":0, "onBudget":true
+		}))
+		.unwrap();
+		let draft = Draft {
+			amount: "123".into(),
+			payee: "Lunch".into(),
+			splits: vec![
+				split("100"),
+				Split {
+					category: Some("travel".into()),
+					amount: "23".into(),
+				},
+			],
+			..Draft::default()
+		};
+		let parsed = input(&draft, &account, "2026-01-01", true).unwrap();
+		assert_eq!(
+			serde_json::to_value(parsed).unwrap(),
+			serde_json::json!({
+				"__className__":"TransactionInput", "accountId":"bank", "date":"2026-01-01T00:00:00.000Z",
+				"amountMinor":-123, "description":"Lunch", "payeeName":"Lunch", "status":"uncleared",
+				"lines":[{"__className__":"TransactionLineInput","amountMinor":-100,"envelopeId":"food"},
+						 {"__className__":"TransactionLineInput","amountMinor":-23,"envelopeId":"travel"}]
+			})
+		);
+	}
 }

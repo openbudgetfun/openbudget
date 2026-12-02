@@ -9,7 +9,6 @@ use openbudget_serverpod_client::TransactionQuery;
 use openbudget_serverpod_client::TransactionStatus;
 use openbudget_serverpod_client::TransactionView;
 
-use super::entry::amount;
 use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
@@ -76,6 +75,14 @@ struct Reconcile {
 	balance: Option<i64>,
 }
 
+fn statement_balance(value: &str, currency: &str) -> Option<i64> {
+	openbudget_money::parse_money_input(
+		value,
+		openbudget_money::currency_decimals_for_code(currency),
+		true,
+	)
+}
+
 impl Reconcile {
 	fn run(&self, clear: Option<String>, adjustment: bool) {
 		if self.ledger.busy() || matches!(self.phase.get_untracked(), Phase::Checking) {
@@ -137,9 +144,11 @@ impl Reconcile {
 				Ok(result) => {
 					Phase::comparison(&result, adjustment, &flow.ledger.account.currency_code)
 				}
-				Err(_) => Phase::Failed(
-					"Could not check the statement. Your entries are kept. Try again.".into(),
-				),
+				Err(_) => {
+					Phase::Failed(
+						"Could not check the statement. Your entries are kept. Try again.".into(),
+					)
+				}
 			};
 			if let Phase::Matched(message) = &next {
 				flow.ledger.load(false);
@@ -197,7 +206,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		ledger: ledger.clone(),
 		phase,
 		day: day.get(),
-		balance: amount(&statement.get(), code),
+		balance: statement_balance(&statement.get(), code),
 	};
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
@@ -329,7 +338,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	ledger_layout::sheet(
 		"Reconcile",
 		"register-reconcile-sheet",
-		super::DETAIL_PANEL,
+		super::FORM_PANEL,
 		ledger_layout::pane(body),
 		move || {
 			if !checking || already_done {
@@ -337,4 +346,49 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			}
 		},
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn statements_can_have_a_negative_balance() {
+		assert_eq!(statement_balance("-25.42", "GBP"), Some(-2542));
+		assert_eq!(statement_balance("0", "GBP"), Some(0));
+		assert_eq!(statement_balance("-25.2", "JPY"), None);
+	}
+
+	#[test]
+	fn comparison_only_completes_when_matched_or_adjustment_returned() {
+		let mut result = ReconcileResult {
+			cleared_balance_minor: 1000,
+			difference_minor: -250,
+			adjustment_transaction_id: None,
+			reconciled_count: 0,
+		};
+		assert!(matches!(
+			Phase::comparison(&result, false, "GBP"),
+			Phase::Mismatch {
+				difference: -250,
+				uncleared: None
+			}
+		));
+		assert!(matches!(
+			Phase::comparison(&result, true, "GBP"),
+			Phase::Failed(_)
+		));
+		result.difference_minor = 0;
+		result.reconciled_count = 1;
+		assert!(
+			matches!(Phase::comparison(&result, false, "GBP"), Phase::Matched(message)
+			if message == "Reconciled. 1 cleared transaction is now locked.")
+		);
+		result.difference_minor = -250;
+		result.adjustment_transaction_id = Some("adjustment".into());
+		assert!(
+			matches!(Phase::comparison(&result, true, "GBP"), Phase::Matched(message)
+			if message.contains("-£2.50"))
+		);
+	}
 }

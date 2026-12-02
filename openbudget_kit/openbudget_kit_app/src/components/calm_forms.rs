@@ -268,9 +268,11 @@ fn roving_target(
 	let open = |index: &usize| choose[*index].is_some();
 	match key.key.as_str() {
 		"ArrowDown" | "ArrowRight" => (1..=count).map(|step| (current + step) % count).find(open),
-		"ArrowUp" | "ArrowLeft" => (1..=count)
-			.map(|step| (current + count - step) % count)
-			.find(open),
+		"ArrowUp" | "ArrowLeft" => {
+			(1..=count)
+				.map(|step| (current + count - step) % count)
+				.find(open)
+		}
 		"Home" => (0..count).find(open),
 		"End" => (0..count).rev().find(open),
 		_ => None,

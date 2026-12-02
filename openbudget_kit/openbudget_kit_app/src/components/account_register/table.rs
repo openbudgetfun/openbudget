@@ -184,7 +184,7 @@ impl Ledger {
 			ctx: ctx.clone(),
 			account: account.clone(),
 			wide,
-			docked: crate::navigation::full_sidebar_width(),
+			docked: super::docked_register(),
 			selected: remember_keyed(&key, Selected::default),
 			focus: FocusRequest::new(),
 			search: search.clone(),
@@ -331,10 +331,12 @@ impl Ledger {
 						page.loaded = true;
 					});
 				}
-				Err(_) => ledger.page.update(|page| {
-					page.loading = false;
-					page.failed = true;
-				}),
+				Err(_) => {
+					ledger.page.update(|page| {
+						page.loading = false;
+						page.failed = true;
+					})
+				}
 			}
 		});
 	}
@@ -343,46 +345,51 @@ impl Ledger {
 		if self.page.try_get_untracked().is_none() {
 			return;
 		}
-		self.page.update(|page| match mutation {
-			Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
-				for row in result.into_iter().filter(|row| {
-					Some(&row.transaction.account_id) == self.account.id.as_ref()
-						&& self.filter == Filter::All
-						&& self.search.is_empty()
-				}) {
-					page.rows
-						.retain(|previous| previous.transaction.id != row.transaction.id);
-					let position = page.rows.partition_point(|previous| {
-						(&previous.transaction.date, &previous.transaction.id)
-							> (&row.transaction.date, &row.transaction.id)
-					});
-					page.rows.insert(position, row);
-				}
-			}
-			Mutation::Status { ids, status } => {
-				for row in &mut page.rows {
-					if row
-						.transaction
-						.id
-						.as_ref()
-						.is_some_and(|id| ids.contains(id))
-					{
-						row.transaction.status = Some(selection::status_value(*status));
+		self.page.update(|page| {
+			match mutation {
+				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
+					for row in result.into_iter().filter(|row| {
+						Some(&row.transaction.account_id) == self.account.id.as_ref()
+							&& self.filter == Filter::All
+							&& self.search.is_empty()
+					}) {
+						page.rows
+							.retain(|previous| previous.transaction.id != row.transaction.id);
+						let position = page.rows.partition_point(|previous| {
+							(&previous.transaction.date, &previous.transaction.id)
+								> (&row.transaction.date, &row.transaction.id)
+						});
+						page.rows.insert(position, row);
 					}
 				}
-				if self.filter == Filter::Uncleared {
-					page.rows
-						.retain(|row| row.transaction.status != Some(TransactionStatus::Cleared));
+				Mutation::Status { ids, status } => {
+					for row in &mut page.rows {
+						if row
+							.transaction
+							.id
+							.as_ref()
+							.is_some_and(|id| ids.contains(id))
+						{
+							row.transaction.status = Some(selection::status_value(*status));
+						}
+					}
+					if self.filter == Filter::Uncleared {
+						page.rows.retain(|row| {
+							row.transaction.status != Some(TransactionStatus::Cleared)
+						});
+					}
+				}
+				Mutation::Delete(id) => {
+					page.rows.retain(|row| {
+						row.transaction.id.as_ref() != Some(id)
+							&& row
+								.transfer_peer
+								.as_ref()
+								.and_then(|peer| peer.transaction_id.as_ref())
+								!= Some(id)
+					})
 				}
 			}
-			Mutation::Delete(id) => page.rows.retain(|row| {
-				row.transaction.id.as_ref() != Some(id)
-					&& row
-						.transfer_peer
-						.as_ref()
-						.and_then(|peer| peer.transaction_id.as_ref())
-						!= Some(id)
-			}),
 		});
 	}
 
@@ -391,6 +398,12 @@ impl Ledger {
 			&& let Some(id) = self.account.id.as_deref()
 		{
 			load_balances(&self.ctx, id, self.balances);
+		}
+	}
+
+	pub(super) fn refresh_filter(&self) {
+		if self.filter != Filter::All || !self.search.is_empty() {
+			self.load(false);
 		}
 	}
 
@@ -464,6 +477,18 @@ impl Ledger {
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
 		let display = self.optimistic(page.rows.clone());
+		let tab_stop = self
+			.ctx
+			.route
+			.txn
+			.as_ref()
+			.filter(|id| {
+				display
+					.iter()
+					.any(|row| row.transaction.id.as_ref() == Some(id))
+			})
+			.or_else(|| display.first()?.transaction.id.as_ref())
+			.map(String::as_str);
 		for row in &display {
 			let day = date(&row.transaction.date);
 			if day != last_date {
@@ -482,7 +507,7 @@ impl Ledger {
 					{
 						selection::editor(self, row, true)
 					} else {
-						self.row(row)
+						self.row(row, tab_stop)
 					},
 				)
 				.children(
@@ -565,7 +590,7 @@ impl Ledger {
 			)
 	}
 
-	fn row(&self, row: &TransactionView) -> Element {
+	fn row(&self, row: &TransactionView, tab_stop: Option<&str>) -> Element {
 		let txn = &row.transaction;
 		let id = txn.id.as_deref().unwrap_or_default();
 		let currency = &row.account_currency_code;
@@ -595,7 +620,7 @@ impl Ledger {
 		let selected = txn.id.is_some() && self.ctx.route.txn == txn.id;
 		let payee = View()
 			.role(Role::Cell)
-			.class("min-w-0 flex-[3] gap-0.5")
+			.class("min-w-0 flex-[3] overflow-hidden gap-0.5")
 			.child(
 				View()
 					.class("min-w-0 flex-row items-center gap-1")
@@ -640,6 +665,8 @@ impl Ledger {
 		let inflow = figure(&amount, txn.amount_minor >= 0);
 		let ledger = self.clone();
 		let row_id = id.to_owned();
+		let keys = self.clone();
+		let key_id = row_id.clone();
 		let clear = self.clone();
 		let transaction = row.clone();
 		let action = Pressable(match status {
@@ -665,20 +692,7 @@ impl Ledger {
 			.aria_selected(selected)
 			.test_id(format!("register-row-{id}"))
 			.id(format!("register-row-{id}"))
-			.tab_index(
-				if selected
-					|| self.ctx.route.txn.is_none()
-						&& self.page.with(|page| {
-							page.rows
-								.first()
-								.and_then(|row| row.transaction.id.as_deref())
-								== Some(id)
-						}) {
-					0
-				} else {
-					-1
-				},
-			)
+			.tab_index(if Some(id) == tab_stop { 0 } else { -1 })
 			.focus_on(if selected {
 				self.focus
 			} else {
@@ -686,7 +700,7 @@ impl Ledger {
 			})
 			.class(ROW)
 			.class("relative min-h-[60px] min-[900px]:min-h-[38px]")
-			.class(tone_class("hover:bg", MIST))
+			.class(tone_class("hover:bg", if selected { SELECT } else { MIST }))
 			.class(if selected {
 				tone_class("bg", SELECT)
 			} else {
@@ -697,8 +711,8 @@ impl Ledger {
 				View().class(CHECK).child(
 					Checkbox(checked)
 						.aria_label("Select transaction")
-						.class(if self.any_checked() {
-							""
+						.test_id(if self.any_checked() {
+							"register-checked"
 						} else {
 							"register-check"
 						})
@@ -728,6 +742,13 @@ impl Ledger {
 				"hidden min-[900px]:flex"
 			}))
 			.child(View().role(Role::Cell).class(CLEARED).child(action))
+			.on_key(move |key| {
+				if selection::focused_transaction().as_deref() == Some(&key_id) {
+					keys.keyboard(key)
+				} else {
+					EventOutcome::Unhandled
+				}
+			})
 			.on_press(move || {
 				if !row_id.is_empty() && row_id != "new-entry" {
 					ledger.row_pressed(&row_id);
@@ -806,6 +827,7 @@ fn figure(value: &str, present: bool) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(MONEY)
+		.class("pr-1")
 		.children(present.then(|| {
 			Text(value.to_owned())
 				.class(FIGURES)
@@ -818,5 +840,52 @@ pub(super) fn clearance_mark(status: TransactionStatus) -> Element {
 		TransactionStatus::Uncleared => Icon::Circle.draw("size-4", INK_3),
 		TransactionStatus::Cleared => Icon::Check.draw("size-4", FUNDED_PEN),
 		TransactionStatus::Reconciled => Icon::Lock.draw("size-4", INK_3),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::json;
+
+	use super::*;
+
+	#[test]
+	fn title_keeps_description_transfer_payee_and_fallback_precedence() {
+		let row: TransactionView = serde_json::from_value(json!({
+			"transaction":{"id":"t","accountId":"bank","date":"2026-12-02","amountMinor":-400,"description":"Memo title"},
+			"accountCurrencyCode":"GBP","accountName":"Bank","payeeName":"Corner Fresh",
+			"transferPeer":{"accountName":"Savings"}
+		})).unwrap();
+		assert_eq!(title(&row), "Memo title");
+		let mut row = row;
+		row.transaction.description = Some(" ".into());
+		assert_eq!(title(&row), "Transfer to Savings");
+		row.transaction.amount_minor = 400;
+		assert_eq!(title(&row), "Transfer from Savings");
+		row.transfer_peer = None;
+		assert_eq!(title(&row), "Corner Fresh");
+		row.payee_name = None;
+		assert_eq!(title(&row), "No description");
+	}
+
+	#[test]
+	fn register_filters_send_the_supported_server_fields() {
+		let route = Accounts::new("budget");
+		let day = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+		let query = |filter: Filter| filter.query(&route, "bank", "corner", Some(day));
+		assert_eq!(
+			query(Filter::Uncleared).status,
+			Some(TransactionStatus::Uncleared)
+		);
+		assert!(query(Filter::Uncategorised).uncategorized_only);
+		assert_eq!(
+			query(Filter::Month).from_date.as_deref(),
+			Some("2026-12-01T00:00:00.000Z")
+		);
+		assert_eq!(
+			query(Filter::Month).to_date.as_deref(),
+			Some("2026-12-31T00:00:00.000Z")
+		);
+		assert_eq!(query(Filter::Transfers).search.as_deref(), Some("corner"));
 	}
 }

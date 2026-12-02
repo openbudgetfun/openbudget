@@ -163,7 +163,7 @@ impl Ledger {
 				if previous == TransactionStatus::Reconciled || previous == next {
 					return None;
 				}
-				Some(row.transaction.id.clone()?)
+				row.transaction.id.clone()
 			})
 			.collect();
 		if changes.is_empty() {
@@ -208,6 +208,7 @@ impl Ledger {
 			}),
 			preview,
 			submitted: None,
+			cover: None,
 		});
 	}
 
@@ -234,6 +235,7 @@ impl Ledger {
 			preview: Some(row.clone()),
 			message: format!("Deleted {}.", table::title(row)),
 			submitted: None,
+			cover: None,
 		});
 		self.clear_selection();
 	}
@@ -269,11 +271,9 @@ impl Ledger {
 			return EventOutcome::Unhandled;
 		}
 		let modified = key.meta || key.ctrl;
-		if key.key == "/" || (modified && key.key.eq_ignore_ascii_case("f")) {
-			if !text_focused() {
-				focus_search();
-				return EventOutcome::Handled;
-			}
+		if (key.key == "/" || modified && key.key.eq_ignore_ascii_case("f")) && !text_focused() {
+			focus_search();
+			return EventOutcome::Handled;
 		}
 		if text_focused() {
 			return EventOutcome::Unhandled;
@@ -289,16 +289,21 @@ impl Ledger {
 			return EventOutcome::Handled;
 		}
 		let rows = self.rows();
-		let position = self.ctx.route.txn.as_ref().and_then(|id| {
-			rows.iter()
-				.position(|row| row.transaction.id.as_ref() == Some(id))
-		});
+		let focused = focused_transaction();
+		let position = focused
+			.as_ref()
+			.or(self.ctx.route.txn.as_ref())
+			.and_then(|id| {
+				rows.iter()
+					.position(|row| row.transaction.id.as_ref() == Some(id))
+			});
 		let row = position.and_then(|index| rows.get(index));
 		match key.key.as_str() {
 			"Escape" if position.is_some() => self.clear_selection(),
-			"a" | "A" if modified && self.wide => self
-				.selected
-				.update(|selected| selected.checked.extend(self.row_ids())),
+			"a" | "A" if modified && self.wide => {
+				self.selected
+					.update(|selected| selected.checked.extend(self.row_ids()))
+			}
 			"ArrowUp" | "ArrowDown" | "Home" | "End" if !rows.is_empty() => {
 				let index = match key.key.as_str() {
 					"Home" => 0,
@@ -387,7 +392,11 @@ impl Ledger {
 			.child(
 				View()
 					.class("flex-row items-center justify-between gap-2")
-					.child(Heading(2, name).class(DISPLAY).class("min-w-0 text-xl"))
+					.child(
+						Heading(2, name)
+							.class(DISPLAY)
+							.class("min-w-0 flex-1 text-xl"),
+					)
 					.child(
 						ledger_layout::icon_button("Close transaction", Icon::Close)
 							.on_press(move || close.clear_selection()),
@@ -512,26 +521,36 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	let currency = &row.account_currency_code;
 	let decimals = openbudget_money::currency_decimals_for_code(currency);
 	let key = (ledger.ctx.session.generation(), txn.id.as_deref());
-	let draft = remember_keyed(&key, || Edit {
-		payee: row
-			.payee_name
-			.clone()
-			.or_else(|| txn.description.clone())
-			.unwrap_or_default(),
-		memo: txn.memo.clone().unwrap_or_default(),
-		outflow: if txn.amount_minor < 0 {
-			openbudget_money::format_minor_units(txn.amount_minor.saturating_abs(), decimals)
-		} else {
-			String::new()
-		},
-		inflow: if txn.amount_minor >= 0 {
-			openbudget_money::format_minor_units(txn.amount_minor, decimals)
-		} else {
-			String::new()
-		},
-		category: row.lines.first().and_then(|line| line.envelope_id.clone()),
+	let draft = remember_keyed(&key, || {
+		Edit {
+			payee: row
+				.payee_name
+				.clone()
+				.or_else(|| txn.description.clone())
+				.unwrap_or_default(),
+			memo: txn.memo.clone().unwrap_or_default(),
+			outflow: if txn.amount_minor < 0 {
+				openbudget_money::format_minor_units(txn.amount_minor.saturating_abs(), decimals)
+			} else {
+				String::new()
+			},
+			inflow: if txn.amount_minor >= 0 {
+				openbudget_money::format_minor_units(txn.amount_minor, decimals)
+			} else {
+				String::new()
+			},
+			category: row.lines.first().and_then(|line| line.envelope_id.clone()),
+		}
 	});
 	let choosing = remember_keyed(&key, || false);
+	let to_payee = FocusRequest::new();
+	let to_category = FocusRequest::new();
+	remember_keyed(&key, || {
+		if inline {
+			to_payee.request();
+		}
+		true
+	});
 	let current = draft.get();
 	let minor = if current.inflow.is_empty() {
 		amount(&current.outflow, currency).and_then(i64::checked_neg)
@@ -605,6 +624,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			),
 			preview: Some(preview),
 			submitted: None,
+			cover: None,
 		});
 		edit.ctx.close_sheet();
 	});
@@ -614,12 +634,14 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		.and_then(|id| ledger.category(id))
 		.unwrap_or_else(|| "Uncategorised".into());
 	let payee = field("Payee", &current.payee)
+		.focus_on(to_payee)
 		.on_change(move |text| draft.update(|draft| draft.payee = text.to_owned()));
 	let category = calm::action(if row.lines.len() > 1 {
 		ledger.category_label(&row)
 	} else {
 		name
 	})
+	.focus_on(to_category)
 	.enabled(row.lines.len() <= 1)
 	.on_press(move || choosing.set(!choosing.get()));
 	let memo = field("Memo", &current.memo)
@@ -643,6 +665,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			})
 		});
 	let close = ledger.ctx.clone();
+	let escape = close.clone();
 	let buttons = View()
 		.class("flex-row flex-wrap items-center gap-x-3")
 		.child(
@@ -663,6 +686,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 					.role(Role::Row)
 					.class(table::ROW)
 					.class("min-h-11")
+					.child(View().class(table::CHECK))
 					.child(
 						Text(calm_forms::display_date(&txn.date))
 							.class(table::DATE)
@@ -687,26 +711,33 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			.child(labeled("Inflow", inflow))
 			.child(buttons)
 	};
-	let content =
-		content.children(choosing.get().then(|| {
-			View()
-				.class("max-h-48")
-				.child(ScrollView().child(View().class("gap-1 px-4").children(
-					ledger.categories.with(|rows| {
-						rows.iter()
-							.map(|category| {
-								let id = category.id.clone();
-								calm::action(category.name.clone()).on_press(move || {
-									draft.update(|draft| draft.category.clone_from(&id));
-									choosing.set(false);
+	let content = content.children(choosing.get().then(|| {
+		View().class("h-48 shrink-0").child(
+			ScrollView()
+				.class("min-h-0 flex-1")
+				.child(
+					View()
+						.class("gap-1 px-4")
+						.children(ledger.categories.with(|rows| {
+							rows.iter()
+								.map(|category| {
+									let id = category.id.clone();
+									calm::action(category.name.clone()).on_press(move || {
+										draft.update(|draft| draft.category.clone_from(&id));
+										choosing.set(false);
+										to_category.request();
+									})
 								})
-							})
-							.collect::<Vec<_>>()
-					}),
-				)))
-		}));
+								.collect::<Vec<_>>()
+						})),
+				),
+		)
+	}));
 	let content = content.on_key(move |key| {
-		if key.key == "Enter" && (inline || key.ctrl || key.meta) {
+		if key.key == "Escape" && inline {
+			escape.close_sheet();
+			EventOutcome::Handled
+		} else if key.key == "Enter" && (inline && text_focused() || key.ctrl || key.meta) {
 			save();
 			EventOutcome::Handled
 		} else {
@@ -749,7 +780,7 @@ pub(super) fn click_modifiers() -> (bool, bool, bool) {
 	(false, false, false)
 }
 
-fn text_focused() -> bool {
+pub(super) fn text_focused() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	if let Some(field) = web_sys::window()
 		.and_then(|window| window.document())
@@ -758,6 +789,20 @@ fn text_focused() -> bool {
 		return matches!(field.tag_name().as_str(), "INPUT" | "TEXTAREA");
 	}
 	false
+}
+
+pub(super) fn focused_transaction() -> Option<String> {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		return web_sys::window()?
+			.document()?
+			.active_element()?
+			.id()
+			.strip_prefix("register-row-")
+			.map(str::to_owned);
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	None
 }
 
 fn focus_search() {

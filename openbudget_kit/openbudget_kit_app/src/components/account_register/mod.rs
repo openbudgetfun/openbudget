@@ -10,6 +10,7 @@ mod table;
 mod transfer;
 
 const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
+const FORM_PANEL: &str = "min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]";
 
 pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
@@ -47,8 +48,7 @@ impl Context {
 		let mut parent = self.route.clone();
 		parent.sheet = None;
 		if self.route.sheet.as_deref() == Some("transaction")
-			|| self.route.sheet.as_deref() == Some("edit")
-				&& !crate::navigation::full_sidebar_width()
+			|| self.route.sheet.as_deref() == Some("edit") && !docked_register()
 		{
 			parent.txn = None;
 		}
@@ -56,7 +56,21 @@ impl Context {
 	}
 }
 
+#[cfg(test)]
+thread_local! {
+	static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
+}
+
+fn docked_register() -> bool {
+	#[cfg(test)]
+	return TEST_WIDTH.get() >= 1200.0;
+	#[cfg(not(test))]
+	crate::navigation::full_sidebar_width()
+}
+
 fn wide_register() -> bool {
+	#[cfg(test)]
+	return TEST_WIDTH.get() >= 900.0;
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
 		use leptos::leptos_dom::helpers::window_event_listener_untyped;
@@ -86,7 +100,10 @@ fn wide_register() -> bool {
 	{
 		leptoskit::guest::viewport().is_some_and(|(width, _)| width >= 900.0)
 	}
-	#[cfg(not(all(target_arch = "wasm32", any(feature = "native", feature = "web"))))]
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", any(feature = "native", feature = "web")))
+	))]
 	{
 		false
 	}
@@ -171,16 +188,20 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 			match route.sheet.as_deref() {
 				Some("new-account") => register.child(account::sheet(&ctx, None)),
 				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
-				Some("transfer") if account.is_none() => register.child(no_account(
-					&ctx,
-					"Transfer",
-					"You need two open transaction accounts to transfer money.",
-				)),
-				Some("import") if account.is_none() => register.child(no_account(
-					&ctx,
-					"Import transactions",
-					"There are no open transaction accounts for this budget.",
-				)),
+				Some("transfer") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Transfer",
+						"You need two open transaction accounts to transfer money.",
+					))
+				}
+				Some("import") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Import transactions",
+						"There are no open transaction accounts for this budget.",
+					))
+				}
 				Some(settings) if settings.starts_with("account:") => {
 					let id = &settings["account:".len()..];
 					register.children(
@@ -308,6 +329,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							let nav = ctx.navigation.clone();
 							let target = ctx.route.clone().with_sheet("new-account");
 							SketchPrimary("Add account")
+								.class("max-w-[9.5rem]")
 								.on_press(move || nav.navigate(target.clone()))
 						}),
 					),
@@ -369,11 +391,13 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	let state = balances.get();
 	let (working, cleared, uncleared) = match &state {
 		Balances::Loading => (None, None, None),
-		Balances::Ready(value) => (
-			Some(value.balance_minor),
-			Some(value.cleared_minor),
-			Some(value.uncleared_minor),
-		),
+		Balances::Ready(value) => {
+			(
+				Some(value.balance_minor),
+				Some(value.cleared_minor),
+				Some(value.uncleared_minor),
+			)
+		}
 		Balances::Failed => (Some(account.balance_minor), None, None),
 	};
 	let mut strip = View()
@@ -470,6 +494,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						)
 						.children((writable && !adding).then(|| {
 							SketchPrimary("Add transaction")
+								.class("max-w-[12rem]")
 								.on_press(move || add.navigate(add_route.clone()))
 						})),
 				)
@@ -504,31 +529,37 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		Some("account") => Some(account::sheet(ctx, Some(account))),
 		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
-		Some("transfer") if writable => Some(transfer::sheet(
-			&ledger,
-			selected.as_ref().filter(|row| row.transfer_peer.is_some()),
-		)),
-		Some("edit") if !wide => selected
-			.as_ref()
-			.map(|row| selection::editor(&ledger, row, false)),
-		Some("transaction") | None if !ledger.docked => details.clone().map(|detail| {
-			ledger_layout::sheet(
-				"Transaction details",
-				"register-detail-sheet",
-				DETAIL_PANEL,
-				ledger_layout::pane(detail),
-				move || {
-					if close.route.sheet.is_some() {
-						close.close_sheet();
-					} else {
-						close.navigation.replace(Accounts {
-							txn: None,
-							..close.route.clone()
-						});
-					}
-				},
-			)
-		}),
+		Some("transfer") if writable => {
+			Some(transfer::sheet(
+				&ledger,
+				selected.as_ref().filter(|row| row.transfer_peer.is_some()),
+			))
+		}
+		Some("edit") if !wide => {
+			selected
+				.as_ref()
+				.map(|row| selection::editor(&ledger, row, false))
+		}
+		Some("transaction") | None if !ledger.docked => {
+			details.clone().map(|detail| {
+				ledger_layout::sheet(
+					"Transaction details",
+					"register-detail-sheet",
+					DETAIL_PANEL,
+					ledger_layout::pane(detail),
+					move || {
+						if close.route.sheet.is_some() {
+							close.close_sheet();
+						} else {
+							close.navigation.replace(Accounts {
+								txn: None,
+								..close.route.clone()
+							});
+						}
+					},
+				)
+			})
+		}
 		_ => None,
 	};
 	View()
@@ -544,7 +575,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.test_id("register-inspector")
 						.class("relative w-[360px] shrink-0 flex-row min-[1600px]:w-[400px]")
 						.child(calm::column_rule(calm::Rule::Light))
-						.child(ledger_layout::pane(detail))
+						.child(ledger_layout::pane(detail).class("min-w-0"))
 				}),
 		)
 		.children(modal)
@@ -590,3 +621,6 @@ fn drop_target(ledger: &table::Ledger, writable: bool) -> Option<Element> {
 	let _ = (ledger, writable);
 	None
 }
+
+#[cfg(test)]
+mod tests;
