@@ -82,23 +82,19 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 				error.set("Could not sign in. Check your details and try again.".into());
 				return;
 			};
-			let destination = match entity_id {
-				Some(entity_id)
-					if session
-						.client()
-						.entity(&credentials.token, &entity_id)
-						.await
-						.is_ok() =>
-				{
-					route.clone()
-				}
-				_ => Home.into(),
+			let entity = match entity_id {
+				Some(entity_id) => session.client().entity(&credentials.token, &entity_id).await.ok(),
+				None => None,
 			};
 			if !is_current() {
 				return;
 			}
 			password.set(String::new());
 			session.sign_in(credentials);
+			let destination = if let Some(entity) = entity {
+				session.remember_entities([entity]);
+				route
+			} else { Home.into() };
 			navigation.replace(destination);
 		});
 	});

@@ -16,6 +16,57 @@ use crate::routes::layout;
 use crate::routes::login;
 use crate::services::session;
 
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+#[derive(Clone)]
+pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<bool>);
+
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+impl WideViewport {
+	pub(crate) fn watch() -> Self {
+		use leptos::leptos_dom::helpers::window_event_listener_untyped;
+		use reactive_graph::owner::on_cleanup;
+		use reactive_graph::traits::GetUntracked;
+
+		let wide = || {
+			web_sys::window()
+				.and_then(|window| window.inner_width().ok())
+				.and_then(|width| width.as_f64())
+				.is_some_and(|width| width >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH)
+		};
+		let state = reactive_graph::signal::ArcRwSignal::new(wide());
+		let signal = state.clone();
+		let listener = window_event_listener_untyped("resize", move |_| {
+			let next = wide();
+			if signal.get_untracked() != next {
+				signal.set(next);
+			}
+		});
+		on_cleanup(move || listener.remove());
+		Self(state)
+	}
+}
+
+/// Only the full sidebar needs an account list before Accounts is visited.
+pub(crate) fn full_sidebar_width() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get())
+	}
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	{
+		leptoskit::guest::viewport().is_some_and(|(width, _)| {
+			f64::from(width) >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH
+		})
+	}
+	#[cfg(not(any(
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
+		all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+	)))]
+	{
+		false
+	}
+}
+
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -54,7 +105,7 @@ pub(crate) fn handle_system_back() -> bool {
 }
 
 /// Reads the entity scope of a matched route from its generated internal href.
-fn entity_id(route: &Route) -> Option<String> {
+pub(crate) fn entity_id(route: &Route) -> Option<String> {
 	if matches!(route, Route::NotFound(_)) {
 		return None;
 	}

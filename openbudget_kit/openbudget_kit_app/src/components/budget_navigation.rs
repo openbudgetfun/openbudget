@@ -2,10 +2,12 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
 use crate::components::calm;
+use crate::components::ledger_icons::Icon;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::More;
@@ -49,9 +51,17 @@ pub(crate) fn destination(
 }
 
 pub(crate) fn sign_out(navigation: &Navigation, session: session::Session) -> Element {
+	on_sign_out(calm::action("Sign out"), navigation, session)
+}
+
+pub(crate) fn on_sign_out(
+	control: Element,
+	navigation: &Navigation,
+	session: session::Session,
+) -> Element {
 	let nav = navigation.clone();
 
-	calm::action("Sign out").on_press(move || {
+	control.on_press(move || {
 		let nav = nav.clone();
 		let session = session.clone();
 		tasks::spawn(async move {
@@ -69,18 +79,21 @@ pub(crate) fn navigation_row(
 	label: impl Into<String>,
 	route: impl Into<Route>,
 ) -> Element {
-	let navigation = navigation.clone();
-	let route = route.into();
-	calm::navigation_row(label).on_press(move || navigation.navigate(route.clone()))
+	let label = label.into();
+	navigation
+		.link(route, label.clone())
+		.role(Role::Link)
+		.test_id("budget-nav-link")
+		.class("min-h-11 flex-row items-center justify-between gap-2 border-b py-2")
+		.class(tone_class("border", crate::theme::RULE))
+		.child(Text(label).class("min-w-0 flex-1 text-base"))
+		.child(Icon::Right.draw("size-4", crate::theme::INK_2))
 }
 
-pub(crate) fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Element {
+pub(crate) fn back_to_more(navigation: &Navigation, entity_id: &str) -> Element {
 	let more = More {
 		entity_id: entity_id.to_owned(),
 	};
 
-	View()
-		.role(Role::Navigation)
-		.aria_label("Budget navigation")
-		.child(calm::back(navigation, "More", more))
+	calm::back(navigation, "More", more).class("min-[600px]:hidden")
 }

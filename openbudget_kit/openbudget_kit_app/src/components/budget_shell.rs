@@ -1,0 +1,659 @@
+//! Persistent navigation around the current budget route.
+
+use std::collections::BTreeMap;
+
+use leptoskit::native::Current;
+use leptoskit::native::FocusRequest;
+use leptoskit::native::NativeKind;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_router::Routable;
+use leptoskit_skribble::FillStyle;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Canvas;
+use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkShape;
+use openbudget_money::format_minor_for_code;
+use openbudget_money::format_minor_total_for_code;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::Entity;
+use openbudget_serverpod_client::EntityKind;
+
+use crate::components::budget_navigation::books_available;
+use crate::components::budget_navigation::on_sign_out;
+use crate::components::ledger_icons::Icon;
+use crate::routes::*;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::session::Session;
+use crate::theme::*;
+
+const PHONE: &str = "min-[600px]:hidden";
+const SIDE: &str = "max-[600px]:hidden";
+const FULL: &str = "min-[1200px]:flex";
+const NARROW_SIDE: &str = "min-[1200px]:hidden";
+#[cfg(all(
+	target_arch = "wasm32",
+	any(feature = "native", all(feature = "web", not(feature = "extension")))
+))]
+pub(crate) const FULL_SIDEBAR_WIDTH: f64 = 1200.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+	Plan,
+	Accounts,
+	Add,
+	Reflect,
+	Recurring,
+	Guide,
+	Books,
+	Taxes,
+	More,
+}
+
+impl Section {
+	fn current(route: &Route) -> Option<Self> {
+		Some(match route {
+			Route::Plan(_) => Self::Plan,
+			Route::Accounts(_) | Route::Import(_) | Route::Transfer(_) => Self::Accounts,
+			Route::Spending(_) => Self::Add,
+			Route::Reflect(_) => Self::Reflect,
+			Route::Recurring(_) | Route::RecurringCalendar(_) => Self::Recurring,
+			Route::Assistant(_) => Self::Guide,
+			Route::Books(_)
+			| Route::Journals(_)
+			| Route::JournalDetail(_)
+			| Route::JournalEdit(_)
+			| Route::JournalNew(_)
+			| Route::JournalManual(_)
+			| Route::JournalBank(_)
+			| Route::JournalReceipt(_) => Self::Books,
+			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
+			Route::More(_) => Self::More,
+			_ => return None,
+		})
+	}
+
+	fn item(self, entity_id: &str) -> (Route, &'static str, Icon) {
+		let entity_id = entity_id.to_owned();
+		match self {
+			Self::Plan => (Plan { entity_id }.into(), "Plan", Icon::Plan),
+			Self::Accounts => {
+				(
+					Accounts {
+						entity_id,
+						initial_account_id: None,
+					}
+					.into(),
+					"Accounts",
+					Icon::Accounts,
+				)
+			}
+			Self::Add => (Spending { entity_id }.into(), "Add", Icon::Add),
+			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
+			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
+			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
+			Self::Books => (Books { entity_id }.into(), "Books", Icon::Books),
+			Self::Taxes => (Tax { entity_id }.into(), "Taxes", Icon::Taxes),
+			Self::More => (More { entity_id }.into(), "More", Icon::More),
+		}
+	}
+}
+
+pub(crate) struct Shell<'a> {
+	pub(crate) navigation: &'a Navigation,
+	pub(crate) route: &'a Route,
+	pub(crate) entity_id: &'a str,
+	pub(crate) entity: Option<&'a Entity>,
+	pub(crate) session: &'a Session,
+	pub(crate) accounts: AccountsState,
+}
+
+impl Shell<'_> {
+	pub(crate) fn render(self, children: Children) -> Element {
+		let collapsed = self.session.sidebar_collapsed.get();
+		let main = View()
+			.test_id("budget-main")
+			.role(Role::Main)
+			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
+			.children(children.into_iter().map(fit_page));
+
+		View()
+			.test_id("budget-shell")
+			.class("h-screen w-full overflow-hidden")
+			.child(self.phone_header())
+			.child(
+				View()
+					.class("min-h-0 min-w-0 flex-1 flex-row")
+					.child(self.rail(collapsed))
+					.children((!collapsed).then(|| self.sidebar()))
+					.child(main),
+			)
+			.child(self.tab_bar())
+	}
+
+	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
+		let current = Section::current(self.route)?;
+		if phone
+			&& matches!(
+				current,
+				Section::Recurring | Section::Guide | Section::Books | Section::Taxes
+			) {
+			return (section == Section::More).then_some(Current::Location);
+		}
+		if section != current {
+			return None;
+		}
+		let (root, ..) = section.item(self.entity_id);
+		Some(if &root == self.route {
+			Current::Page
+		} else {
+			Current::Location
+		})
+	}
+
+	fn link(&self, section: Section, mode: NavMode) -> Element {
+		let (route, label, icon) = section.item(self.entity_id);
+		let current = self.selected(section, mode == NavMode::Tab);
+		let selected = current.is_some();
+		let prominent = mode == NavMode::Tab && section == Section::Add;
+		let ink = if selected { INK } else { INK_2 };
+		let size = if mode == NavMode::Sidebar {
+			"size-5"
+		} else {
+			"size-[22px]"
+		};
+		let mut link = navigation_link(self.navigation, route, label)
+			.class(mode.classes())
+			.class(tone_class("text", ink))
+			.class(tone_class("hover:bg", MIST_2));
+
+		if let Some(current) = current {
+			link = link.aria_current(current);
+			if mode != NavMode::Tab {
+				link = link.class(tone_class("bg", SELECT)).child(frame(false, 11));
+			}
+		}
+
+		link.child(if prominent {
+			View()
+				.class("relative h-9 w-12 items-center justify-center")
+				.child(frame(true, 41))
+				.child(icon.draw("size-6", PAPER))
+		} else {
+			icon.draw(size, ink)
+		})
+		.child(
+			Text(label)
+				.class(if mode == NavMode::Sidebar {
+					"text-sm"
+				} else {
+					"text-xs text-center leading-4"
+				})
+				.class(if selected || prominent {
+					"font-bold"
+				} else {
+					"font-semibold"
+				}),
+		)
+	}
+
+	fn switcher(&self, mode: NavMode) -> Element {
+		let (name, detail) = match self.entity {
+			Some(entity) => {
+				let kind = match entity.kind {
+					EntityKind::Individual => "Personal",
+					EntityKind::SoleTrader => "Sole trader",
+					EntityKind::Company => "Company",
+				};
+				(
+					entity.name.as_str(),
+					Some(format!("{kind} · {}", entity.base_currency_code)),
+				)
+			}
+			None => ("Budget", None),
+		};
+		let link = navigation_link(self.navigation, Budgets, &format!("Switch budget: {name}"));
+		match mode {
+			NavMode::Sidebar => {
+				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
+					.class(tone_class("bg", PAPER))
+					.child(frame(false, 15))
+					.child(
+						View()
+							.class("min-w-0 flex-1")
+							.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
+							.children(detail.map(|detail| {
+								Text(detail)
+									.class("text-xs")
+									.class(tone_class("text", INK_3))
+							})),
+					)
+					.child(Icon::Down.draw("size-4", INK_2))
+			}
+			NavMode::Rail => {
+				link.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
+					.child(index::brand_mark("size-8"))
+					.child(Text("OpenBudget").class("text-xs font-semibold"))
+					.child(Icon::Down.draw("size-3", INK_2))
+			}
+			NavMode::Tab => {
+				link.class("min-h-11 min-w-0 flex-row items-center gap-1.5")
+					.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
+					.child(Icon::Down.draw("size-4", INK_2))
+			}
+		}
+	}
+
+	fn phone_header(&self) -> Element {
+		let (route, _, icon) = Section::More.item(self.entity_id);
+		let search = remember_keyed(&self.route.href(), || None::<String>);
+		let to_search = remember(FocusRequest::new).get_untracked();
+		let opened = search.with(Option::is_some);
+		View()
+			.test_id("budget-header")
+			.role(Role::Banner)
+			.class(PHONE)
+			.class("shrink-0 px-4 pt-safe")
+			.class(paper_ground())
+			.child(
+				View()
+					.class("flex-row items-center")
+					.child(self.switcher(NavMode::Tab))
+					.child(View().class("flex-1"))
+					.child(
+						Pressable("Search budget navigation")
+							.test_id("budget-nav-link")
+							.class("size-11 shrink-0 items-center justify-center")
+							.aria_expanded(opened)
+							.child(Icon::Search.draw("size-5", INK_2))
+							.on_press(move || {
+								if opened {
+									search.set(None);
+								} else {
+									to_search.request();
+									search.set(Some(String::new()));
+								}
+							}),
+					)
+					.child(
+						navigation_link(self.navigation, route, "Budget options")
+							.class("size-10 shrink-0 items-center justify-center")
+							.child(icon.draw("size-5", INK_2)),
+					),
+			)
+			.children(
+				search
+					.get()
+					.map(|query| self.search(search, to_search, query)),
+			)
+	}
+
+	fn search(
+		&self,
+		search: RwSignal<Option<String>>,
+		focus: FocusRequest,
+		query: String,
+	) -> Element {
+		let filter = query.trim().to_lowercase();
+		let results = self
+			.sections()
+			.chain([Section::Add, Section::More])
+			.filter(|section| {
+				section
+					.item(self.entity_id)
+					.1
+					.to_lowercase()
+					.contains(&filter)
+			})
+			.map(|section| self.link(section, NavMode::Sidebar));
+		View()
+			.class("gap-1 pb-2")
+			.child(
+				TextInput()
+					.aria_label("Search budget destinations")
+					.placeholder("Search pages")
+					.value(query)
+					.focus_on(focus)
+					.class("min-h-11 rounded-lg border px-3")
+					.class(tone_class("border", CONTROL))
+					.class(paper_ground())
+					.on_change(move |query| search.set(Some(query.to_owned()))),
+			)
+			.child(
+				ScrollView()
+					.class("max-h-[176px]")
+					.child(View().class("gap-0.5").children(results)),
+			)
+	}
+
+	fn tab_bar(&self) -> Element {
+		View()
+			.test_id("budget-tabs")
+			.role(Role::Navigation)
+			.aria_label("Budget tabs")
+			.class(PHONE)
+			.class("shrink-0 border-t px-1 pt-1 pb-safe-offset-1")
+			.class(tone_class("border", RULE))
+			.class(paper_ground())
+			.child(
+				View().class("flex-row items-end").children(
+					[
+						Section::Plan,
+						Section::Accounts,
+						Section::Add,
+						Section::Reflect,
+						Section::More,
+					]
+					.map(|section| self.link(section, NavMode::Tab)),
+				),
+			)
+	}
+
+	fn sections(&self) -> impl Iterator<Item = Section> + use<> {
+		let books = self.entity.is_some_and(books_available);
+		[
+			Section::Plan,
+			Section::Accounts,
+			Section::Reflect,
+			Section::Recurring,
+			Section::Guide,
+			Section::Books,
+			Section::Taxes,
+		]
+		.into_iter()
+		.filter(move |section| *section != Section::Books || books)
+	}
+
+	fn section_links(&self, mode: NavMode) -> impl Iterator<Item = Element> + '_ {
+		self.sections().map(move |section| self.link(section, mode))
+	}
+
+	fn rail(&self, collapsed: bool) -> Element {
+		View()
+			.test_id("budget-rail")
+			.class(SIDE)
+			.class(if collapsed { "" } else { NARROW_SIDE })
+			.class("h-full w-[84px] shrink-0 gap-2 border-r px-1.5 pt-2")
+			.class(tone_class("bg", MIST))
+			.class(tone_class("border", RULE))
+			.child(self.switcher(NavMode::Rail))
+			.child(
+				ScrollView()
+					.role(Role::Navigation)
+					.aria_label("Budget navigation")
+					.class("min-h-0 flex-1")
+					.child(
+						View()
+							.class("gap-1")
+							.children(self.section_links(NavMode::Rail)),
+					),
+			)
+			.child(self.footer(NavMode::Rail, collapsed))
+	}
+
+	fn sidebar(&self) -> Element {
+		View()
+			.test_id("budget-sidebar")
+			.class("hidden h-full w-[256px] shrink-0 gap-2 border-r pt-2 min-[1600px]:w-[272px]")
+			.class(FULL)
+			.class(tone_class("bg", MIST))
+			.class(tone_class("border", RULE))
+			.child(
+				View()
+					.class("flex-row items-center gap-2 px-3")
+					.child(index::brand_mark("size-8"))
+					.child(Text("OpenBudget").class(DISPLAY).class("text-xl leading-7")),
+			)
+			.child(
+				ScrollView()
+					.role(Role::Navigation)
+					.aria_label("Budget navigation")
+					.class("min-h-0 flex-1")
+					.child(
+						View()
+							.class("shrink-0 gap-3 px-3 pb-3")
+							.child(self.switcher(NavMode::Sidebar))
+							.child(
+								View()
+									.class("gap-0.5")
+									.children(self.section_links(NavMode::Sidebar)),
+							)
+							.child(self.account_balances()),
+					),
+			)
+			.child(self.footer(NavMode::Sidebar, false))
+	}
+
+	fn account_balances(&self) -> Element {
+		let header = Text("ACCOUNTS")
+			.class("px-2 text-xs font-bold tracking-wider")
+			.class(tone_class("text", INK_3));
+		let list = View()
+			.test_id("budget-sidebar-accounts")
+			.class("gap-2")
+			.child(header);
+		match &self.accounts {
+			AccountsState::Initial | AccountsState::Loading => {
+				list.child(
+					Text("Loading accounts…")
+						.class("px-2 text-xs")
+						.role(Role::Status),
+				)
+			}
+			AccountsState::Failed => {
+				list.child(Text("Could not load accounts.").class("px-2 text-xs"))
+			}
+			AccountsState::Ready(accounts) => {
+				let mut groups = BTreeMap::<&str, Vec<&Account>>::new();
+				for account in accounts.iter().filter(|account| {
+					account.entity_id == self.entity_id
+						&& account.id.is_some()
+						&& account.closed_at.is_none()
+				}) {
+					groups
+						.entry(account.currency_code.as_str())
+						.or_default()
+						.push(account);
+				}
+				list.children(groups.into_iter().map(|(currency, accounts)| {
+					let subtotal = accounts
+						.iter()
+						.map(|account| i128::from(account.balance_minor))
+						.sum();
+					View()
+						.class("gap-0.5")
+						.child(
+							Text(currency.to_owned())
+								.class("px-2 text-xs font-bold")
+								.class(tone_class("text", INK_3)),
+						)
+						.children(
+							accounts
+								.into_iter()
+								.map(|account| self.account_link(account)),
+						)
+						.child(
+							View()
+								.test_id("budget-currency-subtotal")
+								.class(
+									"mt-0.5 flex-row items-center justify-between gap-2 border-t px-2 py-1.5",
+								)
+								.class(tone_class("border", RULE))
+								.child(
+									Text(format!("{currency} subtotal"))
+										.class("text-xs")
+										.class(tone_class("text", INK_3)),
+								)
+								.child(
+									Text(format_minor_total_for_code(subtotal, currency))
+										.class(FIGURES)
+										.class("text-sm"),
+								),
+						)
+				}))
+			}
+		}
+	}
+
+	fn account_link(&self, account: &Account) -> Element {
+		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
+		let route = Accounts {
+			entity_id: self.entity_id.to_owned(),
+			initial_account_id: account.id.clone(),
+		};
+		let current = self.route == &Route::Accounts(route.clone());
+		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
+			navigation_link(self.navigation, route, &account.name)
+				.class(tone_class("hover:bg", MIST_2))
+		} else {
+			View()
+		}
+		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 px-2 py-1");
+		if current {
+			item = item
+				.aria_current(Current::Page)
+				.class(tone_class("bg", SELECT))
+				.child(frame(false, 28));
+		}
+		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
+			.child(Text(balance).class(FIGURES).class("shrink-0 text-sm"))
+	}
+
+	fn footer(&self, mode: NavMode, collapsed: bool) -> Element {
+		let (more, ..) = Section::More.item(self.entity_id);
+		let current = self.route == &more;
+		let mut settings = navigation_link(self.navigation, more, "Settings").class(mode.classes());
+		if current {
+			settings = settings.aria_current(Current::Page).child(frame(false, 35));
+		}
+		let settings = settings
+			.child(Icon::Settings.draw("size-4", INK_2))
+			.child(Text("Settings").class("text-xs font-semibold"));
+
+		let sign_out = on_sign_out(
+			Pressable("Sign out")
+				.class(mode.classes())
+				.child(Icon::SignOut.draw("size-4", INK_2))
+				.child(Text("Sign out").class("text-xs font-semibold")),
+			self.navigation,
+			self.session.clone(),
+		);
+		let toggle = (collapsed || mode == NavMode::Sidebar).then(|| {
+			let state = self.session.sidebar_collapsed.clone();
+			let (label, icon) = if collapsed {
+				("Expand sidebar", Icon::Expand)
+			} else {
+				("Collapse sidebar", Icon::Collapse)
+			};
+			Pressable(label)
+				.test_id("budget-sidebar-toggle")
+				.class(format!(
+					"size-11 shrink-0 items-center justify-center {}",
+					if collapsed {
+						"hidden min-[1200px]:flex"
+					} else {
+						""
+					}
+				))
+				.aria_expanded(!collapsed)
+				.child(icon.draw("size-5", INK_2))
+				.on_press(move || state.set(!collapsed))
+		});
+
+		View()
+			.class("shrink-0 border-t p-1")
+			.class(if mode == NavMode::Sidebar {
+				"flex-row items-center justify-between"
+			} else {
+				"items-center"
+			})
+			.class(tone_class("border", RULE))
+			.child(settings)
+			.child(sign_out)
+			.children(toggle)
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavMode {
+	Tab,
+	Rail,
+	Sidebar,
+}
+
+impl NavMode {
+	fn classes(self) -> &'static str {
+		match self {
+			Self::Tab => {
+				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 py-1"
+			}
+			Self::Rail => {
+				"relative min-h-11 w-full items-center justify-center gap-0.5 px-0.5 py-1.5"
+			}
+			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
+		}
+	}
+}
+
+fn navigation_link(navigation: &Navigation, route: impl Into<Route>, label: &str) -> Element {
+	navigation
+		.link(route, label)
+		.role(Role::Link)
+		.test_id("budget-nav-link")
+}
+
+fn frame(filled: bool, seed: i64) -> Element {
+	let ink = Ink::outline(
+		InkShape::Rectangle,
+		Canvas::new(120.0, 40.0),
+		seed,
+		OPENBUDGET,
+	);
+	let ink = if filled {
+		ink.filled(FillStyle::Solid, INK)
+	} else {
+		ink
+	};
+	layer(&ink.drawing())
+}
+
+/// Fit the existing page viewport into the shell. Its content column fills
+/// the allocated width in every layout.
+fn fit_page(mut page: Element) -> Element {
+	if page.kind == NativeKind::ScrollView {
+		return with_page_gutters(fit_scroll(page)).class("h-full! min-h-0");
+	}
+	if page
+		.classes()
+		.classes()
+		.split_whitespace()
+		.any(|class| class == "h-screen")
+	{
+		for child in &mut page.children {
+			*child = if child.kind == NativeKind::ScrollView {
+				fit_scroll(child.clone())
+			} else {
+				with_page_gutters(child.clone()).class("max-w-full!")
+			};
+		}
+		return page.class("h-full! min-h-0");
+	}
+	page
+}
+
+fn fit_scroll(mut page: Element) -> Element {
+	for child in &mut page.children {
+		*child = with_page_gutters(child.clone()).class("max-w-full!");
+	}
+	page
+}
+
+fn with_page_gutters(page: Element) -> Element {
+	let classes = page.classes().classes();
+	if classes.split_whitespace().any(|class| class == "px-6") {
+		page.class("px-4! min-[600px]:px-5! min-[1200px]:px-6! pt-3! min-[600px]:pt-5!")
+	} else {
+		page
+	}
+}

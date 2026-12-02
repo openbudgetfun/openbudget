@@ -17,7 +17,6 @@ use crate::components::calm;
 use crate::components::move_money;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Spending;
 use crate::services::session;
@@ -34,7 +33,6 @@ pub struct Plan {
 
 #[derive(Clone, Copy)]
 struct PlanState {
-	name: RwSignal<String>,
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
@@ -131,7 +129,7 @@ impl PlanState {
 			};
 
 			if month_date(summary.month).is_some() {
-				self.name.set(summary.entity.name);
+				session.remember_entities([summary.entity]);
 				self.load(session, navigation, route, summary.month);
 			} else {
 				self.output.set("Could not load the current month.".into());
@@ -216,7 +214,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let scope = (session.generation(), &route.entity_id);
 	let state = PlanState {
-		name: remember_keyed(&scope, String::new),
 		month: remember_keyed(&scope, String::new),
 		output: remember_keyed(&scope, String::new),
 		busy: remember_keyed(&scope, || false),
@@ -314,32 +311,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
-	let name = state.name.get();
-	let more_navigation = navigation.clone();
-	let more_route = More {
-		entity_id: route.entity_id.clone(),
-	};
-	let header = View()
-		.class("gap-2")
-		.child(
-			View()
-				.class("flex-row flex-wrap items-center justify-between gap-x-3")
-				.children((!name.is_empty()).then(|| Text(name).class("min-w-0 shrink text-base")))
-				.child(
-					calm::action("More ›")
-						.aria_label("More")
-						.on_press(move || more_navigation.navigate(more_route.clone())),
-				),
-		)
-		.child(
-			View()
-				.role(Role::Group)
-				.aria_label("Choose a month")
-				.class("flex-row flex-wrap items-center gap-x-1")
-				.children(month_title)
-				.child(steppers),
-		);
-
 	let mut month_tools = View();
 	if is_editing {
 		let submit_month = load_month.clone();
@@ -397,7 +368,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let mut content = calm::column("max-w-[40rem]")
 		.class("shrink-0 gap-4")
 		.test_id("plan-content")
-		.child(header);
+		.child(View().role(Role::Group).aria_label("Choose a month")
+			.class("flex-row flex-wrap items-center gap-x-1").children(month_title).child(steppers));
 
 	let balances = state.snapshot.with(|snapshot| {
 		snapshot.as_ref().map(|month| {

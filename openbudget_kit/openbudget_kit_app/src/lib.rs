@@ -41,6 +41,9 @@ pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
 pub fn App() -> impl leptos::prelude::IntoView {
 	use leptos::prelude::*;
 
+	#[cfg(all(target_arch = "wasm32", not(feature = "extension")))]
+	provide_context(navigation::WideViewport::watch());
+
 	let navigation = {
 		#[cfg(target_arch = "wasm32")]
 		{
@@ -81,15 +84,17 @@ pub fn App() -> impl leptos::prelude::IntoView {
 pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::IntoView {
 	use leptos::prelude::*;
 
+	let chrome = theme::budget_chrome_css();
 	leptos::view! {
 		<!DOCTYPE html>
 		<html lang="en">
 			<head>
 				<meta charset="utf-8" />
-				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 				<link rel="icon" href="/assets/mark-small.svg" type="image/svg+xml" />
 				<link rel="stylesheet" href="/assets/app.css" />
 				<link rel="stylesheet" href="/leptoskit-fonts.css" />
+				<style>{chrome}</style>
 				<title>"OpenBudget"</title>
 				<HydrationScripts options />
 			</head>
@@ -134,6 +139,13 @@ pub extern "C" fn leptoskit_main() {
 		services::session::install(session.clone());
 		crate::navigation::render(&navigation)
 	});
+}
+
+/// Receives the logical window size before first render and on native resize.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+#[unsafe(no_mangle)]
+pub extern "C" fn leptoskit_viewport(width: f32, height: f32) {
+	leptoskit::guest::set_viewport(width, height);
 }
 
 /// Android system Back and similar host signals: 1 when the app handled Back,

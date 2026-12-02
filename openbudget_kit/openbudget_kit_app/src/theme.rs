@@ -49,7 +49,7 @@ const fn tone(light: u32, dark: u32) -> Tone {
 }
 
 /// The page, table and inspector surface in each appearance.
-pub const PAPER: Tone = tone(0xff_ff_ff, 0x10_11_16);
+pub const PAPER: Tone = tone(0xff_ff_ff, 0x101116);
 /// The sidebar, table heading and group rows.
 pub const MIST: Tone = tone(0xf6_f7_f9, 0x16_18_1f);
 /// Hover and pressed surfaces.
@@ -133,6 +133,19 @@ pub const OPENBUDGET: Theme = Theme {
 /// The page surface and its default text colour.
 pub fn paper_ground() -> String {
 	format!("{} {}", tone_class("bg", PAPER), tone_class("text", INK))
+}
+
+/// Browser focus and dynamic viewport behaviour outside the native utilities.
+#[cfg(feature = "web")]
+pub(crate) fn budget_chrome_css() -> String {
+	let light = BALLPOINT.light.css_hex();
+	let dark = BALLPOINT.dark.css_hex();
+	let focus = "[data-testid=budget-nav-link]:focus-visible,[data-testid=budget-sidebar-toggle]:focus-visible";
+	format!(
+		"{focus}{{outline:2px solid {light};outline-offset:-2px}}\
+		 @media(prefers-color-scheme:dark){{{focus}{{outline-color:{dark}}}}}\
+		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}"
+	)
 }
 
 #[cfg(test)]

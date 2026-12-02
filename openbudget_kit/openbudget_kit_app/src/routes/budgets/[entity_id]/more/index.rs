@@ -15,7 +15,6 @@ use crate::routes::Books;
 use crate::routes::Budgets;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::Plan;
 use crate::routes::Recurring;
 use crate::routes::Reflect;
 use crate::routes::Tax;
@@ -61,13 +60,14 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 				return;
 			}
 			if saved_session.generation() == generation {
-				state.set(result.ok());
+				let entity = result.ok();
+				saved_session.remember_entities(entity.iter().cloned());
+				state.set(entity);
 			}
 		});
 		true
 	});
 	let books = state.with(|entity| entity.as_ref().is_some_and(books_available));
-	let parent = Plan { entity_id: id() };
 	let mut content = View()
 		.role(Role::Navigation)
 		.aria_label("More options")
@@ -105,7 +105,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	}
 
 	calm::page(
-		Some(calm::back(navigation, "Plan", parent)),
+		None,
 		None,
 		"More",
 		content.child(

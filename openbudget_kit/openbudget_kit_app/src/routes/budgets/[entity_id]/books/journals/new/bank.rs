@@ -21,6 +21,7 @@ use crate::routes::JournalDetail;
 use crate::routes::JournalNew;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
@@ -47,6 +48,7 @@ struct Screen {
 	navigation: Navigation,
 	session: Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 	accounts: RwSignal<Option<Vec<Account>>>,
 	account: RwSignal<Option<Account>>,
 	rows: RwSignal<Vec<TransactionView>>,
@@ -113,6 +115,7 @@ impl Screen {
 
 			match result {
 				Ok(accounts) if accounts.iter().all(|account| account.entity_id == entity) => {
+					screen.budget_accounts.publish(accounts.clone());
 					screen
 						.accounts
 						.set(Some(accounts.into_iter().filter(bank_register).collect()));
@@ -572,6 +575,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 	let screen = Screen {
 		route: route.clone(),
 		navigation: navigation.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 		accounts: remember_keyed(&key, || None),

@@ -30,9 +30,9 @@ use crate::components::calm_forms;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::RecurringCalendar;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::initial_date;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -339,6 +339,7 @@ struct Screen {
 	route: Recurring,
 	session: Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 	stage: RwSignal<Stage>,
 	outcome: RwSignal<Option<Outcome>>,
 	draft: RwSignal<Draft>,
@@ -387,9 +388,11 @@ impl Screen {
 						if !screen.active() {
 							return Err(Error::Transport);
 						}
-						let accounts = client
-							.list_accounts(&token, entity)
-							.await?
+						let accounts = client.list_accounts(&token, entity).await?;
+						if screen.active() {
+							screen.budget_accounts.publish(accounts.clone());
+						}
+						let accounts = accounts
 							.into_iter()
 							.filter(|account| account.entity_id == *entity)
 							.filter_map(|account| Some((account.id.clone()?, account)))
@@ -1239,6 +1242,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let screen = Screen {
 		navigation: navigation.clone(),
 		route: route.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),
@@ -1291,12 +1295,9 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		}
 	};
 	calm::page(
-		Some(calm::back(
+		Some(crate::components::budget_navigation::back_to_more(
 			navigation,
-			"More",
-			More {
-				entity_id: route.entity_id.clone(),
-			},
+			&route.entity_id,
 		)),
 		None,
 		"Recurring",

@@ -18,6 +18,7 @@ use crate::components::sketch::labeled_editor;
 use crate::routes::Accounts;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::import_csv;
 use crate::services::import_csv::Preview;
 use crate::services::session;
@@ -96,6 +97,7 @@ struct Scope {
 	navigation: Navigation,
 	session: session::Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 }
 
 impl Scope {
@@ -141,6 +143,7 @@ impl Scope {
 			}
 			choices.set(match result {
 				Ok(accounts) => {
+					scope.budget_accounts.publish(accounts.clone());
 					Choices::Ready(
 						accounts
 							.into_iter()
@@ -381,6 +384,7 @@ fn register_button(scope: &Scope, account_id: Option<String>) -> Element {
 	let scope = scope.clone();
 	SketchPrimary("View account register").on_press(move || {
 		if scope.active() {
+			scope.budget_accounts.invalidate();
 			scope.navigation.replace(scope.accounts(account_id.clone()));
 		}
 	})
@@ -403,6 +407,7 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 	let scope = Scope {
 		route: route.clone(),
 		navigation: navigation.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 	};
