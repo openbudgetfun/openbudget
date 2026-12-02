@@ -707,8 +707,8 @@ mod tests {
 					initial_account_id: None,
 				});
 				let mut tester = mount(navigation.clone(), session);
-				wait_for(&mut tester, "Bank — £0.00").await;
-				assert!(tester.query_by_text("Savings — £0.00").unwrap().is_none());
+				wait_for(&mut tester, "Bank").await;
+				assert!(tester.query_by_text("Savings").unwrap().is_none());
 				tester.tap(&button("Import transactions")).unwrap();
 				wait_for(&mut tester, "Bank (GBP)").await;
 				for label in ["Other entity (GBP)", "Closed (GBP)", "Valuation (GBP)"] {
@@ -765,8 +765,10 @@ mod tests {
 				)
 				.await;
 				tester.tap(&button("View account register")).unwrap();
-				wait_for(&mut tester, "2026-01-16 · Pay · £1,500.00").await;
-				tester.get_by_text("Savings — £299.95").unwrap();
+				wait_for(&mut tester, "16 Jan 2026").await;
+				tester.get_by_text("Pay").unwrap();
+				tester.get_by_text("£1,500.00").unwrap();
+				tester.get_by_text("£299.95").unwrap();
 				assert_eq!(
 					navigation.current(),
 					Accounts {

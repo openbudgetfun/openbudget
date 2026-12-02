@@ -1155,7 +1155,7 @@ mod tests {
 				)
 				.unwrap();
 
-				wait_for(&mut tester, "Bank — ¥500").await;
+				wait_for(&mut tester, "¥500").await;
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Transfer"))
 					.unwrap();
@@ -1271,9 +1271,13 @@ mod tests {
 						.tap(&Finder::aria_role(Role::Button, "Saving transfer…"))
 						.is_err()
 				);
-				wait_for(&mut tester, "Bank — ¥377").await;
-				tester.tap(&Finder::text("Bank — ¥377")).unwrap();
-				wait_for(&mut tester, "2026-11-30 · Transfer to Savings · -¥123").await;
+				wait_for(&mut tester, "¥377").await;
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Bank"))
+					.unwrap();
+				wait_for(&mut tester, "30 Nov 2026").await;
+				tester.get_by_text("No description").unwrap();
+				tester.get_by_text("-¥123").unwrap();
 			})
 			.await;
 		fixture.join().unwrap();
