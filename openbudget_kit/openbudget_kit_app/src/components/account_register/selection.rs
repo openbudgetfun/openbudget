@@ -6,6 +6,8 @@ use leptoskit::native::EventOutcome;
 use leptoskit::native::KeyPress;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::HighlightKind;
+use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ClearanceStatus;
 use openbudget_serverpod_client::TransactionInput;
@@ -380,6 +382,20 @@ impl Ledger {
 		let transaction = &row.transaction;
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
 		let category = self.category_label(row);
+		let date = calm_forms::display_date(&transaction.date);
+		let amount = budget_amount(transaction.amount_minor, &row.account_currency_code);
+		let on_amount = if transaction.amount_minor < 0 {
+			OVERSPENT_MARKER
+		} else if transaction.amount_minor > 0 {
+			FUNDED_MARKER
+		} else {
+			NOTHING_LEFT_MARKER
+		};
+		let state = match status {
+			TransactionStatus::Uncleared => "Uncleared",
+			TransactionStatus::Cleared => "Cleared",
+			TransactionStatus::Reconciled => "Reconciled",
+		};
 		let close = self.clone();
 		let edit = self.clone();
 		let edit_row = row.clone();
@@ -402,17 +418,57 @@ impl Ledger {
 							.on_press(move || close.clear_selection()),
 					),
 			)
-			.child(calm::headline(
-				&calm_forms::display_date(&transaction.date),
-				&budget_amount(transaction.amount_minor, &row.account_currency_code),
+			.child(detail_marker(
+				Text(amount).class(FIGURES).class("text-3xl"),
+				on_amount,
+				65,
 			))
-			.children((!category.is_empty()).then(|| Text(category).class("text-sm font-semibold")))
-			.children(
-				transaction
-					.memo
-					.clone()
-					.map(|memo| Text(memo).class("text-sm")),
-			);
+			.child(calm::rule(calm::Rule::Strong))
+			.child(detail_field("Date", Text(date).class("text-sm")))
+			.child(detail_field(
+				"Account",
+				Text(format!(
+					"{} · {}",
+					row.account_name, row.account_currency_code
+				))
+				.class("text-sm"),
+			))
+			.children((!category.is_empty()).then(|| {
+				detail_field(
+					"Category",
+					detail_marker(
+						Text(category).class("text-sm font-semibold"),
+						BALLPOINT_MIST,
+						31,
+					),
+				)
+			}))
+			.child(detail_field(
+				"Memo",
+				Text(
+					transaction
+						.memo
+						.as_deref()
+						.filter(|memo| !memo.trim().is_empty())
+						.unwrap_or("No memo")
+						.to_owned(),
+				)
+				.class("text-sm"),
+			))
+			.child(detail_field(
+				"Status",
+				View()
+					.class("flex-row items-center gap-2")
+					.child(table::clearance_mark(status))
+					.child(Text(state).class("text-sm")),
+			));
+		if let Some(payee) = row
+			.payee_name
+			.as_ref()
+			.filter(|payee| **payee != table::title(row))
+		{
+			detail = detail.child(detail_field("Payee", Text(payee.clone()).class("text-sm")));
+		}
 		if let Some(peer) = &row.transfer_peer {
 			let nav = self.ctx.navigation.clone();
 			let target = Accounts {
@@ -425,8 +481,24 @@ impl Ledger {
 				)
 			};
 			detail = detail.child(
-				calm::action(format!("Open transfer in {}", peer.account_name))
-					.on_press(move || nav.navigate(target.clone())),
+				View()
+					.class("gap-1")
+					.child(calm::rule(calm::Rule::Light))
+					.children(peer.amount_minor.zip(peer.currency_code.as_deref()).map(
+						|(minor, code)| {
+							detail_field(
+								"Other side",
+								Text(budget_amount(minor, code)).class(FIGURES),
+							)
+						},
+					))
+					.child(
+						ledger_layout::quiet_action(
+							&format!("Open transfer in {}", peer.account_name),
+							Icon::Transfer,
+						)
+						.on_press(move || nav.navigate(target.clone())),
+					),
 			);
 		}
 		if locked(row) {
@@ -435,27 +507,70 @@ impl Ledger {
 		if !self.writable() {
 			return detail;
 		}
-		detail.child(
-			View()
-				.class("flex-row flex-wrap gap-3")
-				.child(calm::action("Edit").on_press(move || edit.begin_edit(&edit_row)))
-				.child(
-					calm::action(if status == TransactionStatus::Cleared {
-						"Mark uncleared"
-					} else {
-						"Mark cleared"
-					})
-					.enabled(!self.busy())
-					.on_press(move || clear.toggle_clear(&clear_row)),
-				)
-				.child(
-					calm::action("Delete")
-						.class(tone_class("text", OVERSPENT_PEN))
-						.enabled(!self.busy() && restore(row).is_some())
-						.on_press(move || delete.remove(&delete_row)),
-				),
-		)
+		detail
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-3")
+					.child(
+						crate::components::sketch::SketchButton("Edit")
+							.class("w-24!")
+							.enabled(!self.busy())
+							.on_press(move || edit.begin_edit(&edit_row)),
+					)
+					.child(
+						ledger_layout::quiet_action(
+							if status == TransactionStatus::Cleared {
+								"Mark uncleared"
+							} else {
+								"Mark cleared"
+							},
+							Icon::Check,
+						)
+						.enabled(!self.busy())
+						.on_press(move || clear.toggle_clear(&clear_row)),
+					),
+			)
+			.child(
+				View()
+					.class("mt-3")
+					.child(calm::rule(calm::Rule::Light))
+					.child(
+						calm::action("Delete")
+							.class("self-start")
+							.class(tone_class("text", INK_2))
+							.enabled(!self.busy() && restore(row).is_some())
+							.on_press(move || delete.remove(&delete_row)),
+					),
+			)
 	}
+}
+
+fn detail_field(label: &str, value: Element) -> Element {
+	View()
+		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
+		.child(
+			Text(label.to_owned())
+				.class("w-16 text-xs")
+				.class(tone_class("text", INK_3)),
+		)
+		.child(View().class("min-w-0 flex-1").child(value))
+}
+
+fn detail_marker(value: Element, marker: leptoskit_skribble::Tone, seed: i64) -> Element {
+	WiredHighlight::builder()
+		.theme(OPENBUDGET)
+		.kind(HighlightKind::Marker)
+		.color(marker)
+		.seed(seed)
+		.class("self-start")
+		.children(
+			Fragment::new().with(
+				value
+					.class("px-1")
+					.class(tone_class("text", OPENBUDGET.on(marker))),
+			),
+		)
+		.build()
 }
 
 fn restore(row: &TransactionView) -> Option<Mutation> {
