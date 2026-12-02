@@ -135,6 +135,14 @@ impl Form {
 		true
 	}
 
+	/// Closes `field`'s chooser after a choice and puts focus back on the
+	/// row that opened it, which now names the choice, so a keyboard user
+	/// is not dropped at the top of the page.
+	fn chosen(self, field: Field) {
+		self.expanded.set(None);
+		self.opener(field).request();
+	}
+
 	fn change(self) {
 		self.confirmed.set(false);
 		self.message.set(String::new());
@@ -359,7 +367,7 @@ fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) ->
 							form.amount.set(String::new());
 							form.account.set(Some(id.clone()));
 						}
-						form.expanded.set(None);
+						form.chosen(Field::Account);
 						form.change();
 					}),
 				)
@@ -394,7 +402,7 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 					.enabled(!form.busy.get())
 					.on_press(move || {
 						form.category.set(None);
-						form.expanded.set(None);
+						form.chosen(Field::Category);
 						form.change();
 					}),
 			)
@@ -404,7 +412,7 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 					.enabled(!form.busy.get())
 					.on_press(move || {
 						form.category.set(Some(id.clone()));
-						form.expanded.set(None);
+						form.chosen(Field::Category);
 						form.change();
 					})
 			}));

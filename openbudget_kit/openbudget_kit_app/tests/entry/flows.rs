@@ -951,6 +951,14 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 					.is_empty()
 			);
 			tester.tap(&travel).unwrap();
+			// The chooser closes and focus lands on the row that now names
+			// the choice, not at the top of the page.
+			let chosen = tester.find(&button("Account: Travel card (JPY)")).unwrap();
+			assert!(
+				chosen.props.focus_request.is_some_and(|serial| serial > 0),
+				"{:?}",
+				chosen.props.focus_request
+			);
 			let date_button =
 				|date: NaiveDate| button(&format!("Date: {}", date.format("%-d %b %Y")));
 			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %b %Y")));
