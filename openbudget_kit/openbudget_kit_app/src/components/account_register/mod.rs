@@ -1,5 +1,7 @@
 //! The account overview and its transaction register.
 
+mod table;
+
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -334,6 +336,7 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 		entity_id: ctx.route.entity_id.clone(),
 	};
 	let writable = register::is_writable(account, &ctx.route.entity_id);
+	let ledger = table::Ledger::new(ctx, account, id);
 
 	View()
 		.test_id("account-register")
@@ -385,6 +388,8 @@ fn register_frame(ctx: &Context, account: &Account) -> Element {
 						)
 				})),
 		)
+		.child(ledger.toolbar())
+		.child(ledger.table())
 }
 
 fn pencil(label: &str, rows: usize) -> Element {
