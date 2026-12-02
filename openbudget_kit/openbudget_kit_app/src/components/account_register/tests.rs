@@ -461,9 +461,38 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 				};
 				assert_save(&tester);
 				tap(&mut tester, "Payee: Choose or type");
-				tester.find(&Finder::label("Payee")).unwrap();
+				let payee = tester.find(&Finder::label("Payee")).unwrap();
 				assert!(tester.query(&keypad).unwrap().is_none());
 				assert_save(&tester);
+				// A text field sits in the top third of the sheet, above the
+				// system keyboard.
+				assert!(payee.frame.y < height / 3.0, "{:?}", payee.frame);
+				// The field's focus brings up a Done bar on a native phone,
+				// which puts the system keyboard away.
+				let surface = tester.surface();
+				let mut pending: Vec<_> = surface.root().into_iter().collect();
+				while let Some(id) = pending.pop() {
+					if surface.kind(id) == leptoskit::native::NativeKind::TextInput
+						&& surface.props(id).accessibility_label.as_deref() == Some("Payee")
+					{
+						surface.dispatch_event(id, &leptoskit::native::NativeEvent::Focus);
+						break;
+					}
+					pending.extend(surface.children(id).iter().copied());
+				}
+				tester.pump();
+				let done = Finder::test_id("sheet-done");
+				assert_eq!(
+					tester.query(&done).unwrap().is_some(),
+					in_app && width < 900.0,
+					"{width}"
+				);
+				if in_app && width < 900.0 {
+					let done_frame = tester.get(&done).unwrap().frame;
+					assert!(done_frame.y < height / 3.0, "{done_frame:?}");
+					tester.tap(&done).unwrap();
+					assert!(tester.query(&done).unwrap().is_none());
+				}
 			}
 			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 		})

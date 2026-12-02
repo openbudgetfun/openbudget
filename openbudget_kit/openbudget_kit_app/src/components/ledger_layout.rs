@@ -3,6 +3,7 @@
 use leptoskit::native::EventOutcome;
 use leptoskit::native::KeyPress;
 use leptoskit::native::Live;
+use leptoskit::native::NativeEventSlot;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -129,12 +130,41 @@ pub(crate) fn sheet(
 		let close = close.clone();
 		crate::navigation::on_sheet_back(move || close());
 	}
+	// While a text field in the sheet has focus on a native phone, a Done
+	// bar under the header puts the system keyboard away: iOS's return key
+	// submits but keeps the keyboard up, and a tap outside the field is what
+	// lowers it. Native hosts report focus only for text fields; a phone
+	// browser draws its own Done above its keyboard.
+	let typing = remember_keyed(&format!("{test_id}#typing"), || false);
+	let done = (typing.get() && drawn_in_app() && !crate::navigation::table_width()).then(|| {
+		View()
+			.class("relative shrink-0 flex-row justify-end px-4")
+			.child(calm::row_rule(Rule::Light))
+			.child(
+				calm::action("Done")
+					.test_id("sheet-done")
+					.on_press(move || typing.set(false)),
+			)
+	});
 	let panel = View()
 		.test_id(format!("{test_id}-panel"))
 		.class(form.panel())
 		.class("overflow-hidden")
 		.class(tone_class("bg", PAPER))
+		.on(NativeEventSlot::Focus, move |_| {
+			if !typing.get_untracked() {
+				typing.set(true);
+			}
+			EventOutcome::Unhandled
+		})
+		.on(NativeEventSlot::Blur, move |_| {
+			if typing.get_untracked() {
+				typing.set(false);
+			}
+			EventOutcome::Unhandled
+		})
 		.children(header.map(docked_header))
+		.children(done)
 		.child(body)
 		.children(footer.map(|footer| {
 			View()

@@ -45,7 +45,6 @@ pub(crate) const GUTTERS: f64 = 48.0;
 /// The narrowest main column beside a docked inspector.
 pub(crate) const MAIN_MINIMUM: f64 = TABLE_MINIMUM + GUTTERS;
 /// The window width from which the table layout replaces the phone column.
-#[cfg(test)]
 pub(crate) const TABLE: f64 = 900.0;
 /// The window width from which the full sidebar replaces the rail.
 pub(crate) const FULL_SIDEBAR: f64 = 1200.0;

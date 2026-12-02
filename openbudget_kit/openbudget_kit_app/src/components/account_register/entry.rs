@@ -21,6 +21,7 @@ use super::changes::Change;
 use super::changes::Mutation;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::amount_pad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms;
@@ -892,68 +893,10 @@ impl Entry {
 
 	fn keypad(&self) -> Element {
 		let decimals = openbudget_money::currency_decimals_for_code(&self.account.currency_code);
-		let mut keys = [
-			"1",
-			"2",
-			"3",
-			"4",
-			"5",
-			"6",
-			"7",
-			"8",
-			"9",
-			".",
-			"0",
-			"Backspace",
-		]
-		.into_iter();
-		View()
-			.test_id("register-keypad")
-			.class("gap-1")
-			.children((0..4).map(|_| {
-				View()
-					.class("flex-row gap-1")
-					.children(keys.by_ref().take(3).map(|key| {
-						let entry = self.clone();
-						let label = if key == "." { "Decimal point" } else { key };
-						Pressable(label)
-							.enabled(key != "." || decimals > 0)
-							.class("min-h-11 flex-1 items-center justify-center rounded-lg")
-							.class(tone_class("bg", MIST))
-							.child(if key == "Backspace" {
-								Icon::Left.draw("size-5", INK_2)
-							} else {
-								Text(key).class(FIGURES).class("text-lg")
-							})
-							.on_press(move || {
-								entry.change(|draft| {
-									match key {
-										"Backspace" => {
-											draft.amount.pop();
-										}
-										"." if !draft.amount.contains('.') && decimals > 0 => {
-											if draft.amount.is_empty() {
-												draft.amount.push('0');
-											}
-											draft.amount.push('.');
-										}
-										"." => {}
-										digit
-											if draft.amount.len() < 20
-												&& draft.amount.split_once('.').is_none_or(
-													|(_, fraction)| {
-														fraction.len() < decimals as usize
-													},
-												) =>
-										{
-											draft.amount.push_str(digit);
-										}
-										_ => {}
-									}
-								})
-							})
-					}))
-			}))
+		let entry = self.clone();
+		amount_pad::keypad("register-keypad", decimals, move |key| {
+			entry.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
+		})
 	}
 
 	fn splits(&self) -> Element {
@@ -1075,25 +1018,20 @@ impl Entry {
 		let account = format!("{} · {}", self.account.name, self.account.currency_code);
 		View()
 			.class("gap-1")
-			.child(
+			// The payee row becomes its field while the payee is typed, so the
+			// field keeps the row's place near the top of the sheet.
+			.child(if editing.get() {
+				self.payee_field(false).focus_on(payee_focus)
+			} else {
 				phone_picker("Payee", payee, Text(payee.to_owned()).class("text-sm"))
-					.focus_on(if editing.get() {
-						FocusRequest::new()
-					} else {
-						payee_focus
-					})
-					.aria_expanded(editing.get())
+					.focus_on(payee_focus)
+					.aria_expanded(false)
 					.on_press(move || {
 						keypad.set(false);
-						editing.update(|open| *open = !*open);
+						editing.set(true);
 						payee_focus.request();
-					}),
-			)
-			.children(
-				editing
-					.get()
-					.then(|| self.payee_field(false).focus_on(payee_focus)),
-			)
+					})
+			})
 			.child(self.payee_choices())
 			.children((!draft.inflow && self.account.on_budget).then_some(chosen))
 			.child(
@@ -1398,15 +1336,19 @@ impl Entry {
 						keypad.update(|open| *open = !*open);
 					}),
 			)
-			.child(calm_forms::choice_group(
-				"Type",
-				[
-					calm_forms::choice("Outflow", !draft.inflow)
-						.on_press(move || out.change(|draft| draft.inflow = false)),
-					calm_forms::choice("Inflow", draft.inflow)
-						.on_press(move || income.change(|draft| draft.inflow = true)),
-				],
-			))
+			// While the payee is typed, the type folds away so the field sits
+			// in the top third, clear of the system keyboard.
+			.children((!editing.get()).then(|| {
+				calm_forms::choice_group(
+					"Type",
+					[
+						calm_forms::choice("Outflow", !draft.inflow)
+							.on_press(move || out.change(|draft| draft.inflow = false)),
+						calm_forms::choice("Inflow", draft.inflow)
+							.on_press(move || income.change(|draft| draft.inflow = true)),
+					],
+				)
+			}))
 			.child(self.phone_fields());
 		let picker = self.picker;
 		let close_pane = close.clone();

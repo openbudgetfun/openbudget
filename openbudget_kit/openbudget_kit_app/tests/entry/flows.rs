@@ -1409,7 +1409,10 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(plan_navigation(), session);
-			tester.resize(1440.0, 900.0).unwrap();
+			// A window wide enough for the table types into a field, not the
+			// phone keypad.
+			crate::navigation::TEST_WIDTH.set(1024.0);
+			tester.resize(1024.0, 768.0).unwrap();
 			let before = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &before).await;
 			tester.tap(&before).unwrap();
@@ -1424,6 +1427,76 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			tester.tap(&button("Undo")).unwrap();
 			plan_save_settles(&mut tester).await;
 			wait_for(&mut tester, &before).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// A phone types the amount on the app keypad, which stays in view with the
+/// figure until Save.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
+	let initial = plan_month("home");
+	let assigned = assign_snapshot(initial.clone(), 0, 5000);
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"transaction/list",
+				json!({"query":{
+					"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+					"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+					"uncategorizedOnly":false,"limit":5
+				}}),
+				json!({"items":[],"nextCursor":null}),
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(None, Some("groceries"), 5000),
+				assigned,
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			// The category sheet carries the assigned field on a phone.
+			let navigation =
+				Navigation::new(Route::parse("/budgets/home/plan?cat=groceries").unwrap());
+			let mut tester = mount(navigation, session);
+			let before = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &before).await;
+			tester.tap(&before).unwrap();
+			assert!(
+				tester
+					.query(&Finder::test_id("plan-assigned-editor"))
+					.unwrap()
+					.is_none(),
+				"no system keyboard field on a phone"
+			);
+			// The first key replaces the figure shown, as on a calculator.
+			tester
+				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £200.00"))
+				.unwrap();
+			for key in ["2", "5", "0"] {
+				tester.tap(&button(key)).unwrap();
+			}
+			tester
+				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £250"))
+				.unwrap();
+			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
+			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");
+			tester.tap(&button("Save")).unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			tester
+				.get(&button("Assigned £250.00 to Groceries. Press to change."))
+				.unwrap();
 		})
 		.await;
 	server.join().unwrap();
@@ -1452,7 +1525,10 @@ async fn plan_assignment_refusal_keeps_the_entered_amount_and_retries_the_same_d
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(plan_navigation(), session);
-			tester.resize(1440.0, 900.0).unwrap();
+			// A window wide enough for the table types into a field, not the
+			// phone keypad.
+			crate::navigation::TEST_WIDTH.set(1024.0);
+			tester.resize(1024.0, 768.0).unwrap();
 			let assign = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &assign).await;
 			tester.tap(&assign).unwrap();
@@ -1766,12 +1842,15 @@ async fn plan_move_checks_precision_keeps_its_draft_and_reverses_a_transfer() {
 				Route::Plan(plan) => plan,
 				_ => unreachable!(),
 			};
+			// Precision is checked where the amount is typed into a field; the
+			// phone keypad cannot take a third decimal at all.
+			crate::navigation::TEST_WIDTH.set(1024.0);
 			navigation.navigate(crate::routes::Plan {
 				sheet: Some("move:groceries".into()),
 				..plan.clone()
 			});
 			tester.pump();
-			tester.resize(390.0, 1600.0).unwrap();
+			tester.resize(1024.0, 1600.0).unwrap();
 			let amount = Finder::label("Move amount");
 			tester.enter_text(&amount, "20.001").unwrap();
 			tester.tap(&Finder::test_id("destination-gifts")).unwrap();

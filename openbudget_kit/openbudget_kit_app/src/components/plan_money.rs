@@ -3,6 +3,7 @@
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::EventOutcome;
+use leptoskit::native::KeyPress;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -15,6 +16,8 @@ use openbudget_serverpod_client::EnvelopeMonth;
 use openbudget_serverpod_client::Error;
 use reactive_graph::signal::ArcRwSignal;
 
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
@@ -23,6 +26,7 @@ use crate::components::plan_inspector;
 use crate::components::plan_table;
 use crate::components::plan_table::Selection;
 use crate::components::sketch;
+use crate::navigation;
 use crate::routes::budgets::entity_id::plan::month_date;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -115,6 +119,10 @@ struct Draft {
 	id: String,
 	before: i64,
 	text: String,
+	/// Whether `text` is a whole figure put there for the person, the
+	/// current amount or a shortcut's, which the first key on the keypad
+	/// replaces rather than extends.
+	whole: bool,
 	error: Option<String>,
 }
 
@@ -478,6 +486,7 @@ impl Money {
 			return;
 		}
 		let before = row.allocated_minor;
+		let whole = text.is_none();
 		let text = text.map(str::to_owned).unwrap_or_else(|| {
 			format_minor_units(before, currency_decimals_for_code(&self.currency))
 		});
@@ -485,6 +494,7 @@ impl Money {
 			id: id.clone(),
 			before,
 			text,
+			whole,
 			error: None,
 		}));
 		self.edit_focus.request();
@@ -629,49 +639,92 @@ impl Money {
 			let this = self.clone();
 			move || this.finish_edit(&row, ready)
 		};
-		let mut field = TextInput()
-			.aria_label("Assigned amount")
-			.test_id("plan-assigned-editor")
-			.keyboard(amount_keyboard(&self.currency))
-			.class("h-11 w-full min-w-0 text-sm")
-			.class(FIGURES)
-			.value(draft.text)
-			.on_change({
-				let signal = self.draft;
-				move |text| {
+		let on_key = {
+			let money = self.clone();
+			let finish = finish.clone();
+			let step = on_step.clone();
+			move |key: &KeyPress| {
+				let (direction, keep_editing) = match key.key.as_str() {
+					"Escape" => {
+						money.cancel_edit();
+						step(0, false);
+						return EventOutcome::Handled;
+					}
+					"Enter" | "ArrowDown" => (1, false),
+					"ArrowUp" => (-1, false),
+					"Tab" => (if key.shift { -1 } else { 1 }, true),
+					_ => return EventOutcome::Unhandled,
+				};
+				if finish() {
+					step(direction, keep_editing);
+				}
+				EventOutcome::Handled
+			}
+		};
+		let field = if navigation::table_width() {
+			let mut field = TextInput()
+				.aria_label("Assigned amount")
+				.test_id("plan-assigned-editor")
+				.keyboard(amount_keyboard(&self.currency))
+				.class("h-11 w-full min-w-0 text-sm")
+				.class(FIGURES)
+				.value(draft.text)
+				.on_change({
+					let signal = self.draft;
+					move |text| {
+						signal.update(|draft| {
+							if let Some(draft) = draft {
+								draft.text = text.to_owned();
+								draft.error = None;
+							}
+						})
+					}
+				})
+				.on_key(on_key);
+			if takes_focus {
+				field = field.focus_on(self.edit_focus);
+			}
+			field
+		} else {
+			let decimals = currency_decimals_for_code(&self.currency);
+			let signal = self.draft;
+			let submit = {
+				let finish = finish.clone();
+				let step = on_step.clone();
+				move || {
+					if finish() {
+						step(0, false);
+					}
+				}
+			};
+			AmountPad {
+				label: "Assigned amount",
+				currency_code: &self.currency,
+				text: &draft.text,
+				signed: false,
+				id: None,
+				focus: takes_focus.then_some(self.edit_focus),
+			}
+			.render(
+				move |key| {
 					signal.update(|draft| {
 						if let Some(draft) = draft {
-							draft.text = text.to_owned();
+							let typed = if draft.whole && key != "Minus" {
+								""
+							} else {
+								&draft.text
+							};
+							draft.text = amount_pad::press(typed, key, decimals);
+							draft.whole = false;
 							draft.error = None;
 						}
 					})
-				}
-			})
-			.on_key({
-				let money = self.clone();
-				let finish = finish.clone();
-				let step = on_step.clone();
-				move |key| {
-					let (direction, keep_editing) = match key.key.as_str() {
-						"Escape" => {
-							money.cancel_edit();
-							step(0, false);
-							return EventOutcome::Handled;
-						}
-						"Enter" | "ArrowDown" => (1, false),
-						"ArrowUp" => (-1, false),
-						"Tab" => (if key.shift { -1 } else { 1 }, true),
-						_ => return EventOutcome::Unhandled,
-					};
-					if finish() {
-						step(direction, keep_editing);
-					}
-					EventOutcome::Handled
-				}
-			});
-		if takes_focus {
-			field = field.focus_on(self.edit_focus);
-		}
+				},
+				submit,
+			)
+			.test_id("plan-assigned-pad")
+			.on_key(on_key)
+		};
 		let rest = budget_amount(ready.max(0), &self.currency);
 		let hint = if row.goal.is_some() {
 			let target = budget_amount(
@@ -683,11 +736,43 @@ impl Money {
 		} else {
 			format!("r the rest {rest}")
 		};
-		region = region.child(field).child(
+		let shortcuts = if navigation::table_width() {
 			Text(hint)
 				.class("text-xs")
-				.class(tone_class("text", BALLPOINT)),
-		);
+				.class(tone_class("text", BALLPOINT))
+		} else {
+			// The keypad has no letters: the shortcuts are buttons that type
+			// the figure they stand for.
+			let decimals = currency_decimals_for_code(&self.currency);
+			let target = row.goal.is_some().then(|| {
+				row.allocated_minor
+					.saturating_add(row.goal_underfunded_minor)
+			});
+			let the_rest = row.allocated_minor.saturating_add(ready.max(0));
+			let fill = |label: String, minor: i64| {
+				let signal = self.draft;
+				let text = format_minor_units(minor, decimals);
+				ledger_layout::chip(&label, label.clone(), false, None).on_press(move || {
+					signal.update(|draft| {
+						if let Some(draft) = draft {
+							draft.text = text.clone();
+							draft.whole = true;
+							draft.error = None;
+						}
+					})
+				})
+			};
+			View()
+				.class("flex-row flex-wrap gap-2")
+				.children(target.map(|minor| {
+					fill(
+						format!("Target {}", budget_amount(minor, &self.currency)),
+						minor,
+					)
+				}))
+				.child(fill(format!("All of the rest {rest}"), the_rest))
+		};
+		region = region.child(field).child(shortcuts);
 		if let Some(error) = draft.error {
 			region = region.child(
 				Text(error)

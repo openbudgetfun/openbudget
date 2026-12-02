@@ -13,12 +13,15 @@ use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::navigation;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -241,13 +244,22 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		};
-		body = body
-			.child(
-				Heading(2, "What does your bank say the balance is?")
-					.class(DISPLAY)
-					.class("text-lg"),
-			)
-			.child(labeled(
+		let date = labeled(
+			"Statement date",
+			field("Statement date", &flow.day)
+				.enabled(!checking)
+				.on_change(move |value| {
+					day.set(value.to_owned());
+					phase.set(Phase::Entry);
+				}),
+		);
+		body = body.child(
+			Heading(2, "What does your bank say the balance is?")
+				.class(DISPLAY)
+				.class("text-lg"),
+		);
+		body = if navigation::table_width() {
+			body.child(labeled(
 				&statement_label,
 				field(&statement_label, &statement.get())
 					.enabled(!checking)
@@ -257,15 +269,45 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 						phase.set(Phase::Entry);
 					}),
 			))
-			.child(labeled(
-				"Statement date",
-				field("Statement date", &flow.day)
-					.enabled(!checking)
-					.on_change(move |value| {
-						day.set(value.to_owned());
-						phase.set(Phase::Entry);
-					}),
-			));
+			.child(date)
+		} else {
+			// The date is the one text field, so it comes first, in the top
+			// of the sheet above the system keyboard; the balance is typed
+			// on the app keypad below it.
+			let decimals = openbudget_money::currency_decimals_for_code(code);
+			let submit_pad = flow.clone();
+			let ready = reason.is_none();
+			body.child(date).child(
+				View()
+					.class("gap-1")
+					.child(Text(statement_label.clone()).class("text-sm font-semibold"))
+					.child(
+						AmountPad {
+							label: &statement_label,
+							currency_code: code,
+							text: &statement.get(),
+							signed: true,
+							id: None,
+							focus: None,
+						}
+						.render(
+							move |key| {
+								if checking {
+									return;
+								}
+								statement
+									.update(|text| *text = amount_pad::press(text, key, decimals));
+								phase.set(Phase::Entry);
+							},
+							move || {
+								if ready {
+									submit_pad.run(None, false);
+								}
+							},
+						),
+					),
+			)
+		};
 		footer = calm::primary_with_reason(
 			SketchPrimary("Check balance")
 				.enabled(reason.is_none())

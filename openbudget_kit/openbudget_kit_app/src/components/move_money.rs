@@ -11,6 +11,8 @@ use openbudget_money::parse_minor_units;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
@@ -25,6 +27,7 @@ use crate::components::plan_money::find_row;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::components::sketch;
+use crate::navigation;
 use crate::theme::*;
 
 #[derive(Clone, Default)]
@@ -259,15 +262,37 @@ pub(crate) fn move_sheet(
 			drafts.update(|drafts| drafts.entry(id.clone()).or_default().amount = amount.to_owned())
 		}
 	};
-	let amount = submits(
-		TextInput()
-			.id("plan-move-amount")
-			.aria_label("Move amount")
-			.keyboard(amount_keyboard(code))
-			.value(draft.amount)
-			.on_change(updated),
-		move || destination_focus.request(),
-	);
+	let amount = if navigation::table_width() {
+		submits(
+			TextInput()
+				.id("plan-move-amount")
+				.aria_label("Move amount")
+				.keyboard(amount_keyboard(code))
+				.value(draft.amount.clone())
+				.on_change(updated),
+			move || destination_focus.request(),
+		)
+	} else {
+		let decimals = openbudget_money::currency_decimals_for_code(code);
+		let id = id.clone();
+		AmountPad {
+			label: "Move amount",
+			currency_code: code,
+			text: &draft.amount,
+			signed: false,
+			id: Some("plan-move-amount"),
+			focus: None,
+		}
+		.render(
+			move |key| {
+				drafts.update(|drafts| {
+					let amount = &mut drafts.entry(id.clone()).or_default().amount;
+					*amount = amount_pad::press(amount, key, decimals);
+				})
+			},
+			move || destination_focus.request(),
+		)
+	};
 	let changing_search = {
 		let id = id.clone();
 		move |search: &str| {
@@ -398,7 +423,11 @@ pub(crate) fn move_sheet(
 			None,
 			&budget_amount(from.available_minor, code),
 		))
-		.child(sketch::labeled_editor("Move amount", amount, 53))
+		.child(if navigation::table_width() {
+			sketch::labeled_editor("Move amount", amount, 53)
+		} else {
+			amount
+		})
 		.child(search_input)
 		.child(options);
 	// The preview and the action stay pinned below the list of destinations.
