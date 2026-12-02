@@ -2069,3 +2069,106 @@ async fn password_reset_sends_unauthenticated_code_flow_and_reads_provider_error
 		let _: PasswordResetReason = round_trip(json!(wire));
 	}
 }
+
+#[tokio::test]
+async fn money_guide_proposals_list_apply_and_dismiss_with_typed_actions() {
+	use openbudget_serverpod_client::AgentProposal;
+	use openbudget_serverpod_client::AgentProposalKind;
+	use openbudget_serverpod_client::AgentProposalPayload;
+	use openbudget_serverpod_client::AgentProposalStatus;
+	use openbudget_serverpod_client::ProposalEnvelopeTaxCategory;
+	use openbudget_serverpod_client::ProposalMoveMoney;
+	use openbudget_serverpod_client::ProposalTransactionTaxCategory;
+
+	fn proposal_wire(kind: &str, payload: &Value) -> Value {
+		json!({
+			"__className__": "AgentProposal", "id": TX_ID, "userId": PEER_ID,
+			"entityId": ENTITY_ID, "conversationId": PEER_ACCOUNT_ID, "kind": kind,
+			"payloadJson": payload.to_string(), "summary": "Review the change",
+			"status": "pending", "createdAt": DATE,
+		})
+	}
+
+	let move_action = json!({
+		"entityId": ENTITY_ID, "fromEnvelopeId": ENVELOPE_ID, "toEnvelopeId": PEER_ID,
+		"amountMinor": 1700, "month": 202611, "reason": "Cover groceries",
+	});
+	let line_action = json!({
+		"entityId": ENTITY_ID, "transactionLineId": PEER_ID, "code": "materials",
+		"businessUsePercent": null, "reason": "Business purchase",
+	});
+	let envelope_action = json!({
+		"entityId": ENTITY_ID, "envelopeId": ENVELOPE_ID, "code": "materials",
+		"reason": "Business supplies",
+	});
+	let _: ProposalMoveMoney = round_trip(move_action.clone());
+	let _: ProposalTransactionTaxCategory = round_trip(line_action.clone());
+	let _: ProposalEnvelopeTaxCategory = round_trip(envelope_action.clone());
+
+	let proposal = proposal_wire("moveMoney", &move_action);
+	let line = proposal_wire("setTransactionTaxCategory", &line_action);
+	let envelope = proposal_wire("setEnvelopeTaxCategory", &envelope_action);
+	for wire in [&proposal, &line, &envelope] {
+		let _: AgentProposal = round_trip(wire.clone());
+	}
+
+	let listed = wire_call(
+		"agent/listProposals",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "pendingOnly": false}),
+		json!([proposal, line, envelope]),
+		async |client| client.list_agent_proposals("token", ENTITY_ID, false).await,
+	)
+	.await;
+	assert!(matches!(
+		listed[0].payload().unwrap(),
+		AgentProposalPayload::MoveMoney(change) if change.amount_minor == 1700 && change.from_envelope_id == ENVELOPE_ID
+	));
+	assert!(matches!(
+		listed[1].payload().unwrap(),
+		AgentProposalPayload::SetTransactionTaxCategory(change) if change.transaction_line_id == PEER_ID && change.business_use_percent.is_none()
+	));
+	assert!(matches!(
+		listed[2].payload().unwrap(),
+		AgentProposalPayload::SetEnvelopeTaxCategory(change) if change.envelope_id == ENVELOPE_ID && change.code == "materials"
+	));
+
+	let mut applied = proposal.clone();
+	applied["status"] = json!("applied");
+	applied["resolvedAt"] = json!(DATE);
+	let result = wire_call(
+		"agent/applyProposal",
+		Some("token"),
+		json!({"proposalId": TX_ID}),
+		applied,
+		async |client| client.apply_agent_proposal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(result.status, AgentProposalStatus::Applied);
+	assert_eq!(result.resolved_at.as_deref(), Some(DATE));
+
+	let mut dismissed = proposal_wire("setTransactionTaxCategory", &json!({}));
+	dismissed["status"] = json!("dismissed");
+	dismissed["resolvedAt"] = json!(DATE);
+	let result = wire_call(
+		"agent/dismissProposal",
+		Some("token"),
+		json!({"proposalId": TX_ID}),
+		dismissed,
+		async |client| client.dismiss_agent_proposal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(result.status, AgentProposalStatus::Dismissed);
+	assert!(matches!(result.payload(), Err(Error::InvalidPayload)));
+
+	for kind in [
+		"moveMoney",
+		"setTransactionTaxCategory",
+		"setEnvelopeTaxCategory",
+	] {
+		let _: AgentProposalKind = round_trip(json!(kind));
+	}
+	for status in ["pending", "applied", "dismissed"] {
+		let _: AgentProposalStatus = round_trip(json!(status));
+	}
+}
