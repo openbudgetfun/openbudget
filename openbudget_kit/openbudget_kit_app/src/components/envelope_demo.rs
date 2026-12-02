@@ -27,16 +27,23 @@ use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 
 use crate::components::calm;
+use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
 use crate::theme::FUNDED_PEN;
 use crate::theme::HAND;
+use crate::theme::INK_3;
+use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
-use crate::theme::PAPER;
 
 /// The envelopes the visitor fills, in order.
 pub(crate) const ENVELOPES: [&str; 3] = ["Rent", "Food", "Fun"];
+
+/// The stamp on each envelope, as a person would pick for a category, so the
+/// three read as three different things. Their colours are the emoji's own;
+/// green stays the only colour that means "has money".
+const STAMPS: [&str; ENVELOPES.len()] = ["🏠", "🛒", "🎉"];
 
 /// How many equal slices the arriving money is cut into.
 const SLICES: u8 = 5;
@@ -106,21 +113,26 @@ impl Money {
 		self.slice_minor * i64::from(slices)
 	}
 
-	/// "Every pound has a job." in the visitor's currency, when it has a
-	/// common everyday name.
+	/// "Every pound has a job." in the visitor's currency.
 	fn finished(self) -> String {
-		let unit = match self.code {
-			"GBP" => "pound",
-			"EUR" => "euro",
-			"USD" | "CAD" | "AUD" | "NZD" | "SGD" | "HKD" => "dollar",
-			"JPY" => "yen",
-			"NGN" => "naira",
-			"INR" => "rupee",
-			"ZAR" => "rand",
-			_ => return "All of it has a job.".to_owned(),
-		};
-		format!("Every {unit} has a job.")
+		every_unit_has_a_job(self.code)
 	}
+}
+
+/// "Every pound has a job." in the currency `code`, when it has a common
+/// everyday name, and "All of it has a job." otherwise.
+pub(crate) fn every_unit_has_a_job(code: &str) -> String {
+	let unit = match code {
+		"GBP" => "pound",
+		"EUR" => "euro",
+		"USD" | "CAD" | "AUD" | "NZD" | "SGD" | "HKD" => "dollar",
+		"JPY" => "yen",
+		"NGN" => "naira",
+		"INR" => "rupee",
+		"ZAR" => "rand",
+		_ => return "All of it has a job.".to_owned(),
+	};
+	format!("Every {unit} has a job.")
 }
 
 /// The currency a visitor most likely thinks in, from a region subtag such
@@ -281,9 +293,18 @@ fn note(
 							View()
 								.class("min-w-0 flex-1 gap-0.5")
 								.child(
-									Text(money.finished())
-										.class(DISPLAY)
-										.class("text-2xl leading-8 lg:text-3xl lg:leading-10"),
+									WiredHighlight::builder()
+										.theme(OPENBUDGET)
+										.kind(HighlightKind::Marker)
+										.color(FUNDED_MARKER)
+										.seed(37)
+										.children(Fragment::new().with(
+											Text(money.finished()).class(DISPLAY).class(
+												"px-1 text-2xl leading-8 lg:text-3xl lg:leading-10",
+											),
+										))
+										.build()
+										.test_id("demo-finished-line"),
 								)
 								.child(
 									Text("That is the whole idea.").class("text-base lg:text-lg"),
@@ -301,7 +322,8 @@ fn note(
 
 	let figure = WiredHighlight::builder()
 		.theme(OPENBUDGET)
-		.kind(HighlightKind::Underline)
+		.kind(HighlightKind::Marker)
+		.color(FUNDED_MARKER)
 		.seed(31)
 		.children(
 			Fragment::new().with(Text(money.slices(waiting)).class(FIGURES).class(
@@ -332,23 +354,27 @@ fn note(
 		)
 }
 
-/// One white note in the waiting pile, or the faint place it left.
+/// One green note in the waiting pile, or the grey place it left.
 fn slip(waiting: bool, seed: i64) -> Element {
+	let place = View().class("h-6 w-10 lg:h-8 lg:w-14").test_id(if waiting {
+		"demo-note"
+	} else {
+		"demo-note-gap"
+	});
 	if waiting {
-		return View()
-			.class("h-6 w-10 lg:h-8 lg:w-14")
-			.child(layer(&note_drawing(PAPER, 50 + seed)));
+		return place.child(layer(&note_drawing(FUNDED_PEN, 50 + seed)));
 	}
-	let gap = Ink::outline(
-		InkShape::Rectangle,
-		Canvas::new(40.0, 24.0).inset(3.0),
-		50 + seed,
-		OPENBUDGET,
-	)
-	.outlined(OPENBUDGET.muted_ink());
-	View()
-		.class("h-6 w-10 opacity-40 lg:h-8 lg:w-14")
-		.child(layer(&gap.drawing()))
+	let gap = Scribble {
+		fill_style: FillStyle::Solid,
+		fill: NOTHING_LEFT_MARKER,
+		stroke: CONTROL,
+		theme: OPENBUDGET,
+		seed: 50 + seed,
+		..Scribble::new(40.0, 24.0, vec![Shape::rectangle(3.0, 3.0, 34.0, 18.0)])
+	}
+	.drawing()
+	.expect("the gap shape is valid");
+	place.child(layer(&gap))
 }
 
 /// The pressable envelope: notes rising out of its pocket as it fills, and
@@ -373,7 +399,7 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 			note
 		}
 	});
-	let front = if held > 0 { FUNDED_MARKER } else { PAPER };
+	let front = envelope_front(held);
 	let front_ink = OPENBUDGET.on(front);
 
 	Pressable(name.to_owned())
@@ -381,14 +407,18 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 		.enabled(!jobs.is_done())
 		.class("relative min-w-0 flex-1 aspect-square active:scale-95")
 		.test_id(format!("envelope-{}", name.to_lowercase()))
-		.child(sketch(envelope_back(), seed + 1))
+		.child(sketch(envelope_back(front), front, seed + 1))
 		.children(notes)
-		.child(sketch(envelope_pocket(front), seed + 2))
+		.child(sketch(envelope_pocket(front), front, seed + 2))
 		.child(
 			View()
 				.aria_hidden(true)
 				.class(
 					"absolute left-[6%] right-[6%] top-[42%] bottom-[5%] items-center justify-center",
+				)
+				.child(
+					Text(STAMPS[index])
+						.class("text-base leading-6 md:text-lg lg:text-2xl lg:leading-8"),
 				)
 				.child(
 					Text(name.to_owned())
@@ -414,17 +444,30 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 /// The nominal envelope the shapes are drawn on; the square box keeps it.
 const ENVELOPE: f32 = 120.0;
 
-/// The open flap behind the notes.
-fn envelope_back() -> Scribble {
-	Scribble::new(
-		ENVELOPE,
-		ENVELOPE,
-		vec![Shape::polygon([(8.0, 44.0), (60.0, 14.0), (112.0, 44.0)])],
-	)
+/// An envelope's paper: the funded highlighter once it holds money, and the
+/// grey of nothing left while it is empty, so it is never a hollow outline.
+pub(crate) fn envelope_front(held: u8) -> Tone {
+	if held > 0 {
+		FUNDED_MARKER
+	} else {
+		NOTHING_LEFT_MARKER
+	}
 }
 
-/// The pocket in front of the notes, filled so it hides their lower half:
-/// paper while empty, and the green of money with a job once it holds some.
+/// The open flap behind the notes, in the same paper as the pocket.
+fn envelope_back(front: Tone) -> Scribble {
+	Scribble {
+		fill_style: FillStyle::Solid,
+		fill: front,
+		..Scribble::new(
+			ENVELOPE,
+			ENVELOPE,
+			vec![Shape::polygon([(8.0, 44.0), (60.0, 14.0), (112.0, 44.0)])],
+		)
+	}
+}
+
+/// The pocket in front of the notes, filled so it hides their lower half.
 /// It is left plain so the name and amount written on it stay clear.
 fn envelope_pocket(front: Tone) -> Scribble {
 	Scribble {
@@ -438,11 +481,18 @@ fn envelope_pocket(front: Tone) -> Scribble {
 	}
 }
 
-/// `scribble` drawn in the entry pen over its whole parent.
-fn sketch(scribble: Scribble, seed: i64) -> Element {
+/// `scribble` drawn over its whole parent. A funded envelope is outlined in
+/// the ink that reads on its green; an empty one in the quieter meta ink, so
+/// it reads as a grey envelope rather than a white wireframe in the dark.
+fn sketch(scribble: Scribble, paper: Tone, seed: i64) -> Element {
+	let stroke = if paper == NOTHING_LEFT_MARKER {
+		INK_3
+	} else {
+		OPENBUDGET.on(paper)
+	};
 	let scribble = Scribble {
 		seed,
-		stroke: OPENBUDGET.ink(),
+		stroke,
 		theme: OPENBUDGET,
 		..scribble
 	};
@@ -656,6 +706,84 @@ mod tests {
 		);
 		assert_eq!(accessible_name(&tester, "Rent"), "Rent holds £40.00.");
 		assert_eq!(accessible_name(&tester, "Fun"), "Fun holds £20.00.");
+	}
+
+	/// Every colour painted anywhere in `element` in one appearance.
+	fn colours(element: &Element, dark: bool) -> Vec<leptoskit::native::Color> {
+		fn walk(element: &Element, found: &mut Vec<leptoskit::native::Color>) {
+			found.extend(element.props.color);
+			found.extend(element.props.background);
+			for child in &element.children {
+				walk(child, found);
+			}
+		}
+		let resolved = element.resolved(&leptoskit::native::tailwind::StyleContext {
+			dark,
+			..Default::default()
+		});
+		let mut found = Vec::new();
+		walk(&resolved, &mut found);
+		found
+	}
+
+	#[test]
+	fn funded_envelopes_and_notes_carry_fills_in_both_appearances() {
+		use leptoskit_skribble::colorway::Appearance;
+		use leptoskit_skribble::ink::color;
+
+		let money = Money::new("GBP");
+		let jobs = Jobs::default().give(0).give(0);
+		let done = jobs.give(1).give(1).give(2);
+		let owner = Owner::new();
+		for appearance in Appearance::ALL {
+			let dark = appearance == Appearance::Dark;
+			let paint = |tone: Tone| color(tone.get(appearance));
+
+			let rent = colours(&envelope(0, "Rent", jobs, money), dark);
+			assert!(
+				rent.contains(&paint(FUNDED_MARKER)),
+				"{appearance:?} Rent is filled"
+			);
+			assert!(
+				rent.contains(&paint(FUNDED_PEN)),
+				"{appearance:?} Rent holds green notes"
+			);
+			assert!(
+				rent.contains(&paint(OPENBUDGET.on(FUNDED_MARKER))),
+				"{appearance:?} amount ink"
+			);
+
+			let food = colours(&envelope(1, "Food", jobs, money), dark);
+			assert!(
+				food.contains(&paint(NOTHING_LEFT_MARKER)),
+				"{appearance:?} Food is tinted"
+			);
+			assert!(
+				!food.contains(&paint(FUNDED_MARKER)),
+				"{appearance:?} Food holds nothing"
+			);
+
+			assert!(colours(&slip(true, 0), dark).contains(&paint(FUNDED_PEN)));
+			assert!(colours(&slip(false, 0), dark).contains(&paint(NOTHING_LEFT_MARKER)));
+
+			let waiting = owner.with(|| note(jobs, money, || {}, FocusRequest::new()));
+			assert!(
+				colours(&waiting, dark).contains(&paint(FUNDED_MARKER)),
+				"{appearance:?} the amount to give a job sits on a swipe"
+			);
+			let finished = owner.with(|| note(done, money, || {}, FocusRequest::new()));
+			assert!(
+				colours(&finished, dark).contains(&paint(FUNDED_MARKER)),
+				"{appearance:?} the finished line is highlighted"
+			);
+			for (index, name) in ENVELOPES.iter().enumerate() {
+				assert!(
+					colours(&envelope(index, name, done, money), dark)
+						.contains(&paint(FUNDED_MARKER)),
+					"{appearance:?} {name} is funded at the end"
+				);
+			}
+		}
 	}
 
 	#[test]

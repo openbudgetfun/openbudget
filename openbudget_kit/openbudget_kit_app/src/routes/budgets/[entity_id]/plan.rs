@@ -14,6 +14,7 @@ use crate::components::balances::BalanceState;
 use crate::components::balances::budget_amount;
 use crate::components::budget_navigation::destination;
 use crate::components::calm;
+use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::move_money;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
@@ -24,6 +25,7 @@ use crate::services::tasks;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
+use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -192,7 +194,13 @@ fn button(
 
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
-	calm::headline("Ready to assign", &amount)
+	let minor = plan.summary.ready_to_assign_minor;
+	calm::money_headline(
+		"Ready to assign",
+		&amount,
+		MoneyState::of(minor),
+		(minor == 0).then(|| every_unit_has_a_job(&plan.currency_code)),
+	)
 }
 
 #[component]
@@ -988,6 +996,42 @@ mod tests {
 				assert!(move_money.x >= 0.0 && move_money.x + move_money.width <= 320.5);
 			})
 			.await;
+	}
+
+	#[test]
+	fn ready_to_assign_sits_on_the_marker_of_its_state() {
+		let month = |ready: i64| -> BudgetMonth {
+			serde_json::from_value(serde_json::json!({
+				"entityId": "entity", "month": 202612, "currencyCode": "GBP", "categories": [],
+				"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,
+					"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,
+					"assignedInFutureMinor":0,"readyToAssignMinor":ready,"availableMinor":0},
+				"envelopes": []
+			}))
+			.unwrap()
+		};
+		for (ready, figure, state, finished) in [
+			(209_877, "£2,098.77", "money-funded", false),
+			(-4_000, "-£40.00", "money-overspent", false),
+			(0, "£0.00", "money-nothing-left", true),
+		] {
+			let plan = month(ready);
+			let tester = WidgetTester::new(move || ready_to_assign(&plan), 390.0, 844.0).unwrap();
+			let marker = tester.find(&Finder::test_id(state)).unwrap().frame;
+			let amount = tester.get_by_text(figure).unwrap().frame;
+			assert!(
+				amount.y >= marker.y && amount.y + amount.height <= marker.y + marker.height + 0.5,
+				"{figure} on {state}"
+			);
+			assert_eq!(
+				tester
+					.query_by_text("Every pound has a job.")
+					.unwrap()
+					.is_some(),
+				finished,
+				"{figure}"
+			);
+		}
 	}
 
 	#[test]

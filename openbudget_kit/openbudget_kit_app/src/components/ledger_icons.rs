@@ -24,6 +24,9 @@ pub(crate) enum Icon {
 	Collapse,
 	Expand,
 	SignOut,
+	Check,
+	Up,
+	Alert,
 }
 
 impl Icon {
@@ -61,6 +64,9 @@ impl Icon {
 			Self::Collapse => "M4 4 Q12 4.3 20 4 L20 20 L4 20 Z M9.5 4 L9.5 20 M16 9 L13 12 L16 15",
 			Self::Expand => "M4 4 Q12 4.3 20 4 L20 20 L4 20 Z M9.5 4 L9.5 20 M13 9 L16 12 L13 15",
 			Self::SignOut => "M12 4 L4 4 L4 20 L12 20 M9 12 Q15 12.2 21 12 M17 8 L21 12 L17 16",
+			Self::Check => "M4.5 12.5 Q7.5 15 9.8 18 Q13.5 10.5 19.5 5.5",
+			Self::Up => "M12 19.5 Q11.8 12 12 4.5 M6 10.5 L12 4.5 L18 10.5",
+			Self::Alert => "M12 3.5 L21.5 20 Q12 20.3 2.5 20 Z M12 9.5 L12 14.5 M12 17.4 l0.1 0.1",
 		}
 	}
 

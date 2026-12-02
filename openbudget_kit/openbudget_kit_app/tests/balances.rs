@@ -165,3 +165,49 @@ fn an_envelope_row_is_read_as_one_phrase() -> Result<(), Box<dyn std::error::Err
 	)?;
 	Ok(())
 }
+
+#[test]
+fn available_figures_carry_the_state_of_their_money() -> Result<(), Box<dyn std::error::Error>> {
+	let envelope = |id: &str, available: i64, underfunded: i64| {
+		serde_json::json!({
+			"envelope": {"id": id, "entityId": "entity", "categoryId": "c", "name": id, "sortOrder": 0,
+				"isHidden": false, "createdAt": "now", "updatedAt": "now"},
+			"carryoverMinor": 0, "allocatedMinor": 7, "activityMinor": -3,
+			"availableMinor": available, "goalUnderfundedMinor": underfunded
+		})
+	};
+	let tester = WidgetTester::new(
+		move || {
+			BalanceList(BalanceState::Ready {
+				month: &month(serde_json::json!([
+					envelope("Groceries", 39_400, 0),
+					envelope("Rent", 0, 0),
+					envelope("Eating out", -2_650, 0),
+					envelope("Gifts", 13_600, 10_000),
+				])),
+				currency_code: "GBP",
+			})
+		},
+		390.0,
+		844.0,
+	)?;
+	for (name, figure, state) in [
+		("Groceries", "£394.00", "money-funded"),
+		("Rent", "£0.00", "money-nothing-left"),
+		("Eating out", "-£26.50", "money-overspent"),
+		("Gifts", "£136.00", "money-needs-money"),
+	] {
+		let markers = tester.find_all(&Finder::test_id(state));
+		assert_eq!(markers.len(), 1, "{name}: one {state} marker");
+		let marker = markers[0].frame;
+		let amount = tester.get_by_text(figure)?.frame;
+		assert!(
+			amount.x >= marker.x
+				&& amount.y >= marker.y
+				&& amount.x + amount.width <= marker.x + marker.width + 0.5
+				&& amount.y + amount.height <= marker.y + marker.height + 0.5,
+			"{name}: {figure} sits on its {state} marker ({amount:?} in {marker:?})"
+		);
+	}
+	Ok(())
+}

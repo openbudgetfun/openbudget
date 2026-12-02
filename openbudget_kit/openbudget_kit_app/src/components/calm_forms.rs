@@ -347,8 +347,9 @@ pub(crate) fn display_date(value: &str) -> String {
 		.unwrap_or_else(|_| value.to_owned())
 }
 
-/// A selectable account row with a right-aligned balance.
-pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
+/// A selectable account row with a right-aligned balance, written in the
+/// overspent pen when it is below zero.
+pub(crate) fn account_row(label: &str, value: &str, negative: bool, selected: bool) -> Element {
 	Pressable(label.to_owned())
 		.aria_pressed(selected)
 		.class(BODY)
@@ -374,7 +375,12 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 			Text(value.to_owned())
 				.class(FIGURES)
 				.class("min-w-0 grow text-end text-lg")
-				.class(crate::theme::LARGE_LEADING),
+				.class(crate::theme::LARGE_LEADING)
+				.class(if negative {
+					tone_class("text", crate::theme::OVERSPENT_PEN)
+				} else {
+					String::new()
+				}),
 		)
 }
 

@@ -15,6 +15,7 @@ use crate::components::calm;
 use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
+use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
 
 /// The state supplied by the monthly data owner.
@@ -73,7 +74,7 @@ fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 	}
 
 	calm::spoken(
-		calm::data_row(
+		calm::money_row(
 			&row.envelope.name,
 			Some(
 				View()
@@ -81,6 +82,8 @@ fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 					.children(details.map(|(label, minor)| measure(label, minor, currency_code))),
 			),
 			&available,
+			MoneyState::of_envelope(row.available_minor, row.goal_underfunded_minor),
+			60 + i64::from(row.envelope.sort_order),
 		),
 		phrase,
 	)

@@ -10,14 +10,18 @@ use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::components::ledger_icons::Icon;
 use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
+use crate::theme::BALLPOINT_MIST;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
+use crate::theme::FUNDED_PEN;
 use crate::theme::HAND;
 use crate::theme::INK_3;
+use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
 use crate::theme::RULE;
 
@@ -181,40 +185,119 @@ pub(crate) fn section_heading(label: &str) -> Element {
 }
 
 /// The one headline figure on a screen: unframed, because a drawn box means
-/// "press this", with the yellow marker behind its label as the only
-/// ornament and an ink rule beneath. Long figures step down a size so they
-/// stay on one line on a phone.
+/// "press this", with a light ballpoint swipe behind its label, the mark a
+/// hand leaves on what matters, and an ink rule beneath. Long figures step
+/// down a size so they stay on one line on a phone.
 pub(crate) fn headline(label: &str, figure: &str) -> Element {
-	let size = match figure.chars().count() {
-		0..=12 => "text-[2rem]",
-		13..=16 => "text-2xl",
-		17..=22 => "text-lg",
-		_ => "text-sm",
-	};
 	let marked = WiredHighlight::builder()
 		.theme(OPENBUDGET)
 		.kind(HighlightKind::Marker)
+		.color(BALLPOINT_MIST)
 		.seed(23)
 		.class("self-start")
 		.children(Fragment::new().with(Heading(2, label).class("text-base").class(DISPLAY)))
 		.build();
-	View()
-		.class("gap-1")
-		.child(marked)
-		.child(
-			Text(figure.to_owned())
-				.class(FIGURES)
-				.class(size)
-				.class(crate::theme::LARGE_LEADING),
+	headline_parts(
+		marked,
+		Text(figure.to_owned())
+			.class(FIGURES)
+			.class(headline_size(figure))
+			.class(crate::theme::LARGE_LEADING),
+	)
+}
+
+/// A headline money figure set on the highlighter of its state, with the
+/// state's mark beside it: Ready to assign on Plan. At zero, `finished`
+/// says in the funded pen that every unit has a job.
+pub(crate) fn money_headline(
+	label: &str,
+	figure: &str,
+	state: MoneyState,
+	finished: Option<String>,
+) -> Element {
+	let figure = money_marker(state, figure, headline_size(figure), "size-6", 23);
+	let figure = match finished {
+		Some(line) => {
+			View()
+				.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
+				.child(figure)
+				.child(
+					View()
+						.test_id("every-unit-has-a-job")
+						.class("flex-row items-center gap-1")
+						.child(Icon::Check.draw("size-5", FUNDED_PEN))
+						.child(
+							Text(line)
+								.class("text-base font-bold")
+								.class(tone_class("text", FUNDED_PEN)),
+						),
+				)
+		}
+		None => figure.class("self-start"),
+	};
+	headline_parts(Heading(2, label).class("text-base").class(DISPLAY), figure)
+}
+
+fn headline_size(figure: &str) -> &'static str {
+	match figure.chars().count() {
+		0..=12 => "text-[2rem]",
+		13..=16 => "text-2xl",
+		17..=22 => "text-lg",
+		_ => "text-sm",
+	}
+}
+
+fn headline_parts(label: Element, figure: Element) -> Element {
+	View().class("gap-1").child(label).child(figure).child(
+		WiredDivider::builder()
+			.theme(OPENBUDGET)
+			.seed(24)
+			.class("h-2")
+			.build()
+			.aria_hidden(true),
+	)
+}
+
+/// A money figure on the highlighter of its state, led by the state's mark:
+/// a tick when funded, an arrow when it needs money, a warning when
+/// overspent and nothing when there is nothing left. The figure is drawn in
+/// the ink that reads on the highlighter, so the colour is never the only
+/// signal.
+pub(crate) fn money_marker(
+	state: MoneyState,
+	figure: &str,
+	size: &str,
+	icon_size: &str,
+	seed: i64,
+) -> Element {
+	let ink = OPENBUDGET.on(state.marker());
+	let icon = match state {
+		MoneyState::Funded => Some(Icon::Check),
+		MoneyState::NeedsMoney => Some(Icon::Up),
+		MoneyState::Overspent => Some(Icon::Alert),
+		MoneyState::NothingLeft => None,
+	};
+	WiredHighlight::builder()
+		.theme(OPENBUDGET)
+		.kind(HighlightKind::Marker)
+		.color(state.marker())
+		.seed(seed)
+		.children(
+			Fragment::new().with(
+				View()
+					.test_id(format!("money-{}", state.name()))
+					.class("flex-row items-center gap-1 px-1")
+					.children(icon.map(|icon| icon.draw(icon_size, ink)))
+					.child(
+						Text(figure.to_owned())
+							.class(FIGURES)
+							.class(size)
+							.class(crate::theme::LARGE_LEADING)
+							.class(tone_class("text", ink)),
+					),
+			),
 		)
-		.child(
-			WiredDivider::builder()
-				.theme(OPENBUDGET)
-				.seed(24)
-				.class("h-2")
-				.build()
-				.aria_hidden(true),
-		)
+		.build()
 }
 
 /// A loading line: a short pen stroke drawn beside the message, so a screen
@@ -291,6 +374,31 @@ pub(crate) fn spoken_amount(amount: &str) -> String {
 }
 
 pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> Element {
+	data_row_with(
+		label,
+		secondary,
+		Text(value.to_owned())
+			.class(FIGURES)
+			.class("text-lg font-bold"),
+	)
+}
+
+/// A ruled row whose value is an amount on the highlighter of its state.
+pub(crate) fn money_row(
+	label: &str,
+	secondary: Option<Element>,
+	value: &str,
+	state: MoneyState,
+	seed: i64,
+) -> Element {
+	data_row_with(
+		label,
+		secondary,
+		money_marker(state, value, "text-lg", "size-4", seed),
+	)
+}
+
+fn data_row_with(label: &str, secondary: Option<Element>, value: Element) -> Element {
 	View()
 		.role(Role::ListItem)
 		.class("gap-1.5 py-2.5")
@@ -306,11 +414,7 @@ pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> 
 					Text(label.to_owned())
 						.class("min-w-0 shrink grow basis-[6.5rem] text-base font-semibold"),
 				)
-				.child(
-					Text(value.to_owned())
-						.class(FIGURES)
-						.class("text-lg font-bold"),
-				),
+				.child(value),
 		)
 		.children(secondary)
 }

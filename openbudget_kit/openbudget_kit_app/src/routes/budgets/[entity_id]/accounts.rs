@@ -207,7 +207,13 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		let entity = entity.clone();
 		list = list.child(
-			calm_forms::account_row(&account.name, &balance, is_selected).on_press(move || {
+			calm_forms::account_row(
+				&account.name,
+				&balance,
+				account.balance_minor < 0,
+				is_selected,
+			)
+			.on_press(move || {
 				if working.get() || loading.get() {
 					return;
 				}
