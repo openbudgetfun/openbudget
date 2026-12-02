@@ -1,0 +1,420 @@
+//! The responsive ledger for a single month of Plan.
+
+use std::collections::BTreeSet;
+
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::InkDrawing;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::InkScaling;
+use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::EnvelopeMonth;
+
+use crate::components::balances::budget_amount;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
+use crate::components::ledger_icons::Icon;
+use crate::theme::*;
+
+const NAME: &str = "min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[25%]";
+const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-[25%] min-[1600px]:w-[22%]";
+const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[11%]";
+const ASSIGNED: &str = "hidden min-[900px]:flex w-[15%] min-[1600px]:w-[12%]";
+const ACTIVITY: &str = "hidden min-[900px]:flex w-[15%] min-[1600px]:w-[12%]";
+const AVAILABLE: &str = "ml-auto min-[900px]:ml-0 min-[900px]:w-[20%] min-[1600px]:w-[18%]";
+const ROW: &str = "min-h-10 flex-row items-center px-3 min-[900px]:flex-nowrap";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Filter {
+	#[default]
+	All,
+	Needs,
+	Overspent,
+	Available,
+}
+
+impl Filter {
+	const ALL: [Self; 4] = [Self::All, Self::Needs, Self::Overspent, Self::Available];
+
+	fn label(self) -> &'static str {
+		match self {
+			Self::All => "All",
+			Self::Needs => "Needs money",
+			Self::Overspent => "Overspent",
+			Self::Available => "Money available",
+		}
+	}
+
+	pub(crate) fn matches(self, row: &EnvelopeMonth) -> bool {
+		match self {
+			Self::All => true,
+			Self::Needs => state(row) == MoneyState::NeedsMoney,
+			Self::Overspent => state(row) == MoneyState::Overspent,
+			Self::Available => row.available_minor > 0,
+		}
+	}
+}
+
+pub(crate) fn state(row: &EnvelopeMonth) -> MoneyState {
+	MoneyState::of_envelope(row.available_minor, row.goal_underfunded_minor)
+}
+
+pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
+	match state(row) {
+		MoneyState::Funded if row.goal.is_none() => "Money available".into(),
+		MoneyState::Funded => "Funded".into(),
+		MoneyState::NeedsMoney => {
+			let amount = budget_amount(row.goal_underfunded_minor, currency);
+			let due = row
+				.goal
+				.as_ref()
+				.and_then(|goal| goal.target_date.as_deref())
+				.and_then(|date| date.get(..10))
+				.and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+			match due {
+				Some(due) => format!("{amount} more by {}", due.format("%-d %b")),
+				None => format!("{amount} more this month"),
+			}
+		}
+		MoneyState::Overspent => {
+			format!(
+				"Overspent by {}",
+				budget_amount(row.available_minor.saturating_neg(), currency)
+			)
+		}
+		MoneyState::NothingLeft if row.activity_minor < 0 => "Paid".into(),
+		MoneyState::NothingLeft => "Nothing left".into(),
+	}
+}
+
+pub(crate) fn rows(month: &BudgetMonth) -> impl Iterator<Item = &EnvelopeMonth> {
+	month.envelopes.iter().filter(|row| {
+		!row.envelope.is_hidden
+			&& !month.categories.iter().any(|group| {
+				group.is_hidden && group.id.as_deref() == Some(row.envelope.category_id.as_str())
+			})
+	})
+}
+
+pub(crate) fn filters(month: &BudgetMonth, filter: RwSignal<Filter>) -> Element {
+	let active = filter.get();
+	View()
+		.role(Role::Toolbar)
+		.aria_label("Show categories")
+		.class("shrink-0 flex-row flex-wrap gap-x-1")
+		.children(Filter::ALL.map(|choice| {
+			let count = rows(month).filter(|row| choice.matches(row)).count();
+			let label = format!("{} ({count})", choice.label());
+			Pressable(label.clone())
+				.aria_pressed(choice == active)
+				.class("min-h-11 shrink-0 items-center justify-center rounded-xl px-2")
+				.class(tone_class(
+					"bg",
+					if choice == active { SELECT } else { PAPER },
+				))
+				.class(tone_class("hover:bg", MIST_2))
+				.child(Text(label).class("text-xs font-semibold"))
+				.on_press(move || filter.set(choice))
+		}))
+}
+
+fn column(label: &str, class: &str, right: bool) -> Element {
+	View()
+		.role(Role::ColumnHeader)
+		.class(class)
+		.class(if right { "items-end" } else { "" })
+		.child(Text(label.to_owned()).class("text-xs font-bold"))
+}
+
+fn header(has_targets: bool) -> Element {
+	View()
+		.class("hidden shrink-0 min-[900px]:flex")
+		.class(tone_class("bg", MIST))
+		.child(
+			View()
+				.role(Role::Row)
+				.class(ROW)
+				.child(column("Category", NAME, false))
+				.child(column("This month’s target", PROGRESS, false))
+				.children(has_targets.then(|| column("Target", TARGET, true)))
+				.child(column("Assigned", ASSIGNED, true))
+				.child(column("Activity", ACTIVITY, true))
+				.child(column("Available", AVAILABLE, true)),
+		)
+		.child(calm::rule(Rule::Light))
+}
+
+fn figure(minor: i64, currency: &str) -> Element {
+	Text(budget_amount(minor, currency))
+		.class(FIGURES)
+		.class("text-sm")
+}
+
+fn cell(class: &str, value: Option<Element>) -> Element {
+	View()
+		.role(Role::Cell)
+		.class(class)
+		.class("items-end")
+		.children(value)
+}
+
+fn progress_width(has_targets: bool) -> &'static str {
+	if has_targets {
+		PROGRESS
+	} else {
+		"min-w-0 w-full min-[900px]:w-[25%] min-[1600px]:w-[33%]"
+	}
+}
+
+fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
+	View()
+		.role(Role::Cell)
+		.class(class)
+		.class("gap-0.5 min-[900px]:pr-3")
+		.child(bar(row))
+		.child(
+			Text(status(row, currency))
+				.class("text-xs")
+				.class(tone_class("text", state(row).pen())),
+		)
+}
+
+pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
+	let mut drawing = InkDrawing::new(100.0, 9.0, InkScaling::Stretch);
+	drawing.push_stroke("M1 4.7 Q46 3.6 99 4.5".into(), CONTROL, 1.0);
+	if row.goal.is_some() || row.available_minor < 0 {
+		let supplied = row.allocated_minor.max(0) as f64;
+		let short = row.goal_underfunded_minor.max(0) as f64;
+		let fraction = if supplied + short > 0.0 {
+			supplied / (supplied + short)
+		} else {
+			1.0
+		};
+		let end = if row.available_minor < 0 {
+			99.0
+		} else {
+			1.0 + fraction * 98.0
+		};
+		if end > 1.0 {
+			drawing.push_stroke(
+				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
+				state(row).pen(),
+				3.4,
+			);
+		}
+		if row.goal.is_some() {
+			drawing.push_stroke("M98 0.6 L98 8.3".into(), CONTROL, 1.0);
+		}
+	}
+	View()
+		.aria_hidden(true)
+		.class("relative h-2 w-full")
+		.child(layer(&drawing))
+}
+
+fn row_name(name: &str) -> Element {
+	let first = name.chars().next().unwrap_or_default();
+	let (mark, label) = if !first.is_ascii() && !first.is_alphanumeric() {
+		name.split_once(' ').map_or_else(
+			|| (first.to_string(), name),
+			|(icon, rest)| (icon.to_owned(), rest),
+		)
+	} else {
+		(first.to_uppercase().collect(), name)
+	};
+	View()
+		.class("min-w-0 flex-row items-center gap-2")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("size-6 shrink-0 items-center justify-center rounded-md")
+				.class(tone_class("bg", MIST_2))
+				.child(Text(mark).class("text-xs font-bold")),
+		)
+		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm font-semibold"))
+}
+
+fn category(row: &EnvelopeMonth, currency: &str, has_targets: bool) -> Element {
+	let name = &row.envelope.name;
+	let available = budget_amount(row.available_minor, currency);
+	let spoken_state = match state(row) {
+		MoneyState::Funded => "funded".to_owned(),
+		MoneyState::NothingLeft => "nothing left".to_owned(),
+		_ => status(row, currency).to_lowercase(),
+	};
+	let phrase = format!(
+		"{name}, {} available, {spoken_state}, assigned {}, activity {}",
+		calm::spoken_amount(&available),
+		calm::spoken_amount(&budget_amount(row.allocated_minor, currency)),
+		calm::spoken_amount(&budget_amount(row.activity_minor, currency))
+	);
+	let category_marker = || {
+		calm::money_marker(
+			state(row),
+			&available,
+			"text-sm",
+			"size-3.5",
+			60 + i64::from(row.envelope.sort_order),
+		)
+	};
+	View().role(Role::Row).aria_label(phrase)
+		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-1 max-[900px]:py-2")
+		.child(View().class("min-[900px]:hidden flex-row items-center gap-2")
+			.child(row_name(name).class("flex-1"))
+			.child(category_marker()))
+		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex").child(row_name(name)))
+		.child(progress(row, currency, progress_width(has_targets)))
+		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
+		.child(cell(ASSIGNED, Some(figure(row.allocated_minor, currency))))
+		.child(cell(ACTIVITY, Some(figure(row.activity_minor, currency))))
+		.child(cell(AVAILABLE, Some(category_marker())).class("hidden min-[900px]:flex"))
+}
+
+pub(crate) fn table(
+	month: &BudgetMonth,
+	filter: Filter,
+	collapsed: RwSignal<BTreeSet<String>>,
+) -> Element {
+	let currency = &month.currency_code;
+	let has_targets = rows(month).any(|row| row.goal.is_some());
+	let collapsed_groups = collapsed.get();
+	let matching: Vec<_> = rows(month).filter(|row| filter.matches(row)).collect();
+	let known = |id: &str| {
+		month
+			.categories
+			.iter()
+			.any(|group| group.id.as_deref() == Some(id))
+	};
+	let mut groups = View().role(Role::RowGroup).class("min-w-0");
+	for (group_id, name) in month
+		.categories
+		.iter()
+		.filter(|group| !group.is_hidden)
+		.filter_map(|group| Some((group.id.as_deref()?, group.name.as_str())))
+		.chain([("", "Uncategorised")])
+	{
+		let group_rows: Vec<_> = matching
+			.iter()
+			.copied()
+			.filter(|row| {
+				if group_id.is_empty() {
+					!known(&row.envelope.category_id)
+				} else {
+					row.envelope.category_id == group_id
+				}
+			})
+			.collect();
+		if group_rows.is_empty() && (filter != Filter::All || group_id.is_empty()) {
+			continue;
+		}
+		let sum = |value: fn(&EnvelopeMonth) -> i64| {
+			group_rows
+				.iter()
+				.map(|row| value(row))
+				.fold(0_i64, i64::saturating_add)
+		};
+		let closed = collapsed_groups.contains(group_id);
+		let group_id = group_id.to_owned();
+		let toggle = Pressable(name.to_owned())
+			.aria_expanded(!closed)
+			.class("min-h-11 min-w-0 flex-row items-center gap-1.5")
+			.child(if closed { Icon::Right } else { Icon::Down }.draw("size-4", INK_3))
+			.child(Text(name.to_owned()).class("min-w-0 shrink text-sm font-bold"))
+			.on_press(move || {
+				collapsed.update(|groups| {
+					if !groups.remove(&group_id) {
+						groups.insert(group_id.clone());
+					}
+				});
+			});
+		groups = groups
+			.child(
+				View()
+					.role(Role::Row)
+					.class(ROW)
+					.class(tone_class("bg", MIST))
+					.child(View().role(Role::Cell).class(NAME).child(toggle))
+					.child(
+						View()
+							.role(Role::Cell)
+							.class(progress_width(has_targets))
+							.class("hidden min-[900px]:flex"),
+					)
+					.children(has_targets.then(|| cell(TARGET, None)))
+					.child(cell(
+						ASSIGNED,
+						Some(figure(sum(|row| row.allocated_minor), currency)),
+					))
+					.child(cell(
+						ACTIVITY,
+						Some(figure(sum(|row| row.activity_minor), currency)),
+					))
+					.child(cell(
+						AVAILABLE,
+						Some(figure(sum(|row| row.available_minor), currency)),
+					)),
+			)
+			.child(calm::rule(Rule::Light));
+		if !closed {
+			groups = groups.children(group_rows.into_iter().map(|row| {
+				View()
+					.child(category(row, currency, has_targets))
+					.child(calm::rule(Rule::Light))
+			}));
+		}
+	}
+	View()
+		.role(Role::Table)
+		.aria_label("Categories")
+		.class("min-h-0 min-w-0 flex-1")
+		.child(header(has_targets))
+		.child(
+			ScrollView()
+				.test_id("plan-list")
+				.class("min-h-0 flex-1")
+				.child(if matching.is_empty() && filter != Filter::All {
+					calm::empty("No categories match this filter.", None).class("p-3")
+				} else {
+					groups
+				}),
+		)
+}
+
+fn pencil_mark(path: &str, class: &str) -> Element {
+	let mut drawing = InkDrawing::new(100.0, 26.0, InkScaling::Stretch);
+	drawing.push_stroke(path.to_owned(), CONTROL, 0.8);
+	View()
+		.class("relative")
+		.class(class)
+		.aria_hidden(true)
+		.child(layer(&drawing))
+}
+
+pub(crate) fn pencil() -> Element {
+	let line = "M1 12 Q44 10 99 12";
+	View()
+		.test_id("plan-pencil")
+		.class("gap-3")
+		.aria_label("Loading month")
+		.child(pencil_mark(
+			"M1 2 Q49 1 99 2 L99 24 Q49 25 1 24 Z M5 10 L27 10 M5 15 L40 15",
+			"h-24 w-full",
+		))
+		.child(
+			View()
+				.class("flex-row gap-3")
+				.children((0..4).map(|_| pencil_mark(line, "h-7 flex-1"))),
+		)
+		.children((0..6).map(|_| {
+			View()
+				.class("h-11 gap-1")
+				.child(
+					View()
+						.class("flex-row justify-between")
+						.child(pencil_mark(line, "h-4 w-1/3"))
+						.child(pencil_mark(line, "h-4 w-1/6")),
+				)
+				.child(pencil_mark(line, "h-3 w-full"))
+		}))
+}

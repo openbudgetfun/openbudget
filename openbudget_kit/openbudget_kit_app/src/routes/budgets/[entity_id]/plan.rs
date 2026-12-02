@@ -1,5 +1,7 @@
 //! Monthly plan for one entity.
 
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
 use leptoskit::native::Invalid;
 use leptoskit::native::Role;
@@ -7,15 +9,17 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredBox;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::BudgetMonth;
 
-use crate::components::balances::BalanceList;
-use crate::components::balances::BalanceState;
 use crate::components::balances::budget_amount;
 use crate::components::budget_navigation::destination;
 use crate::components::calm;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::move_money;
+use crate::components::plan_table::Filter;
+use crate::components::plan_table::{self};
+use crate::components::sketch;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -244,6 +248,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let draft = remember_keyed(&scope, String::new);
 	let date_error = remember_keyed(&scope, || false);
 	let moving_money = remember_keyed(&scope, || false);
+	let filter = remember_keyed(&scope, Filter::default);
+	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
+	let adding_group = remember_keyed(&scope, || false);
+	let group_name = remember_keyed(&scope, String::new);
+	let group_error = remember_keyed(&scope, || false);
 
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -386,8 +395,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
-	let mut content = calm::column("max-w-[40rem]")
-		.class("shrink-0 gap-4")
+	let mut content = View()
+		.class("min-h-0 min-w-0 flex-1 gap-2 px-3 py-2 min-[600px]:px-5 min-[900px]:px-6")
 		.test_id("plan-content")
 		.child(
 			View()
@@ -398,38 +407,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.child(steppers),
 		);
 
-	let balances = state.snapshot.with(|snapshot| {
-		snapshot.as_ref().map(|month| {
-			(
-				View()
-					.class("gap-2")
-					.children((month.summary.uncategorized_minor < 0).then(|| {
-						Text(format!(
-							"Spending without a category: {}",
-							budget_amount(month.summary.uncategorized_minor, &month.currency_code,)
-						))
-						.class(FIGURES)
-					}))
-					.child(ready_to_assign(month)),
-				BalanceList(BalanceState::Ready {
-					month,
-					currency_code: &month.currency_code,
-				}),
-				month
-					.envelopes
-					.iter()
-					.any(|category| !category.envelope.is_hidden),
-			)
-		})
-	});
-
-	if let Some((total, balances, has_categories)) = balances {
+	if let Some(month) = state.snapshot.get() {
+		let has_categories = plan_table::rows(&month).next().is_some();
+		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
-			.child(total)
-			.children(is_editing.then_some(month_tools))
-			.child(
+			.child(ready_to_assign(&month))
+			.children(is_editing.then_some(month_tools));
+		if has_categories {
+			let open = moving_money.get();
+			content = content.child(
 				View()
-					.class("flex-row flex-wrap gap-2")
+					.class("shrink-0 flex-row flex-wrap gap-2")
 					.child(destination(
 						navigation,
 						"Add spending",
@@ -438,8 +426,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						},
 						true,
 					))
-					.children(has_categories.then(|| {
-						let open = moving_money.get();
+					.child(
 						button(
 							if open {
 								"Close move money"
@@ -452,45 +439,116 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							move || moving_money.set(!open),
 						)
 						.aria_expanded(open)
-						.focus_on(move_opener)
-					})),
-			)
-			.child(balances);
-
-		if has_categories {
-			let open = moving_money.get();
-			content = content.children(open.then(|| {
-				move_money::panel(
+						.focus_on(move_opener),
+					),
+			);
+			if open {
+				content = content.child(move_money::panel(
 					session.clone(),
 					navigation.clone(),
 					route.entity_id.clone(),
 					state.month,
 					state.busy,
 					state.snapshot,
-				)
-			}));
+				));
+			}
+			content = content.child(plan_table::filters(&month, filter));
+		}
+		if has_groups || has_categories {
+			content = content.child(plan_table::table(&month, filter.get(), collapsed));
+		} else if !adding_group.get() {
+			content = content.child(calm::empty(
+				"Add your first group to give your categories a place.",
+				Some(
+					sketch::SketchPrimary("Add a group")
+						.class("self-start w-auto")
+						.on_press(move || adding_group.set(true)),
+				),
+			));
+		} else {
+			let create_session = session.clone();
+			let create_route = route.clone();
+			let create_navigation = navigation.clone();
+			content =
+				content.child(
+					View()
+						.class("max-w-sm gap-2")
+						.child(sketch::labeled_editor(
+							"Group name",
+							TextInput()
+								.value(group_name.get())
+								.on_change(move |name| group_name.set(name.to_owned())),
+							31,
+						))
+						.children(group_error.get().then(|| {
+							Alert("Could not add the group. Your name is kept. Try again.")
+						}))
+						.child(calm::primary_with_reason(
+							sketch::SketchPrimary("Add group").on_press(move || {
+								let session = create_session.clone();
+								let route = create_route.clone();
+								let navigation = create_navigation.clone();
+								let name = group_name.get_untracked().trim().to_owned();
+								if name.is_empty() || state.busy.get_untracked() {
+									return;
+								}
+								state.busy.set(true);
+								tasks::spawn(async move {
+									let entity = route.entity_id.clone();
+									let result = session
+										.request(move |client, token| {
+											let (entity, name) = (entity.clone(), name.clone());
+											async move {
+												client.create_category(&token, &entity, &name).await
+											}
+										})
+										.await;
+									if state.busy.try_get_untracked().is_none() {
+										return;
+									}
+									state.busy.set(false);
+									if result.is_ok() {
+										adding_group.set(false);
+										group_name.set(String::new());
+										state.load(session, navigation, route, month.month);
+									} else {
+										group_error.set(true);
+									}
+								});
+							}),
+							group_name
+								.get()
+								.trim()
+								.is_empty()
+								.then(|| "Enter a group name.".into()),
+						))
+						.child(calm::action("Cancel").on_press(move || adding_group.set(false))),
+				);
 		}
 	} else {
 		let status = state.output.get();
-
 		if busy || status.is_empty() {
-			content = content.child(calm::status("Loading month…"));
+			content = content.child(plan_table::pencil());
 		} else {
 			let navigation = navigation.clone();
 			let route = route.clone();
-			content = content.child(calm::error_retry(status, move || {
-				if let Some(key) = current_month {
-					load_month(key);
-				} else {
-					state.load_current(session.clone(), navigation.clone(), route.clone());
-				}
-			}));
+			content = content.child(calm::error_retry(
+				format!("{status} Your plan is safe."),
+				move || {
+					if let Some(key) = current_month {
+						load_month(key);
+					} else {
+						state.load_current(session.clone(), navigation.clone(), route.clone());
+					}
+				},
+			));
 		}
 	}
 
-	ScrollView()
+	View()
 		.class(crate::theme::BODY)
-		.class("h-screen w-full shrink-0")
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", crate::theme::PAPER))
 		.child(calm::closes_on_escape(content, None, move || {
 			// A browser key event can still reach this listener while the
 			// previous page is being detached. Its form state has expired.
