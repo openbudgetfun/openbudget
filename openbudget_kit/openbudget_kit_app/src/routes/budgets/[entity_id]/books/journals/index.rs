@@ -53,7 +53,13 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 						View()
 							.class("gap-1")
 							.child(Text(title).class("text-base"))
-							.child(Text(format!("{date} · {}", journal.status)).class("text-sm")),
+							.child(
+								Text(format!(
+									"{date} · {}",
+									crate::components::calm_ledger::display_kind(&journal.status)
+								))
+								.class("text-sm"),
+							),
 					)
 					.child(Text("›").aria_hidden(true).class("text-xl"))
 					.on_press(move || {

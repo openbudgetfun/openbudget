@@ -265,10 +265,10 @@ fn journal_label(journal: &openbudget_serverpod_client::ledger::Journal) -> Stri
 }
 
 fn journal_status(journal: &openbudget_serverpod_client::ledger::Journal) -> &'static str {
-	if journal.status == "draft" {
-		"Draft"
-	} else {
-		"Recorded"
+	match journal.status.as_str() {
+		"draft" => "Draft",
+		"posted" => "Posted",
+		_ => "Recorded",
 	}
 }
 
@@ -444,7 +444,7 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 			found = true;
 			let pick = screen.clone();
 			fields = fields.child(
-				calm::navigation_row(format!("{} · {}", account.name, account.code)).on_press(
+				calm::navigation_row(format!("{} {}", account.code, account.name)).on_press(
 					move || {
 						pick.state.update(|state| {
 							if payment {

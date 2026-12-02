@@ -364,7 +364,7 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 				let select = screen.clone();
 				Some(
 					crate::components::calm_forms::choice(
-						&format!("{} · {}", option.code, option.name),
+						&format!("{} {}", option.code, option.name),
 						account == &option_id,
 					)
 					.on_press(move || {
@@ -460,7 +460,7 @@ fn account_label(chart: &Chart, id: &str) -> String {
 		.find(|account| account.id.as_deref() == Some(id))
 		.map_or_else(
 			|| "Unavailable account".into(),
-			|account| format!("{} · {}", account.code, account.name),
+			|account| format!("{} {}", account.code, account.name),
 		)
 }
 

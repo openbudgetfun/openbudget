@@ -3,6 +3,19 @@ use leptoskit::prelude::*;
 
 use crate::theme::FIGURES;
 
+pub(crate) fn display_kind(value: &str) -> &str {
+	match value {
+		"draft" => "Draft",
+		"posted" => "Posted",
+		"asset" => "Asset",
+		"liability" => "Liability",
+		"equity" => "Equity",
+		"income" => "Income",
+		"expense" => "Expense",
+		_ => value,
+	}
+}
+
 pub(crate) fn navigation_description(label: &str, description: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(
