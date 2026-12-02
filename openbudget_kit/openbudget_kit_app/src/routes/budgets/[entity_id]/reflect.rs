@@ -256,7 +256,7 @@ fn button(
 		.label(label)
 		.seed(seed)
 		.variant(variant)
-		.class("min-h-11 px-3 py-2")
+		.class(format!("{} min-h-11 px-3 py-2", crate::theme::HAND))
 		.on_press(on_press)
 		.build()
 }

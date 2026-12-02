@@ -103,7 +103,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 		.class(paper_ground())
 		.child(
 			View()
-				.class(HAND)
+				.class(crate::theme::BODY)
 				.class(
 					"min-h-screen w-full items-center justify-center px-5 py-5 md:px-12 md:py-12",
 				)
@@ -170,7 +170,9 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.label("Create account")
 				.theme(OPENBUDGET)
 				.variant(ButtonVariant::Primary)
-				.class("min-h-11 w-full md:w-auto md:self-start md:px-10")
+				.class(format!(
+					"{HAND} min-h-11 w-full md:w-auto md:self-start md:px-10"
+				))
 				.on_press(move || to_register.navigate(Register))
 				.build()
 				.test_id("primary-action"),

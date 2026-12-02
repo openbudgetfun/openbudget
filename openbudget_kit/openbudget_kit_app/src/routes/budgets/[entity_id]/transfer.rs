@@ -25,7 +25,6 @@ use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]

@@ -314,7 +314,7 @@ fn action(
 			ButtonVariant::Secondary
 		})
 		.disabled(busy)
-		.class("min-h-11 w-full")
+		.class(format!("{} min-h-11 w-full", crate::theme::HAND))
 		.on_press(on_press)
 		.build()
 }

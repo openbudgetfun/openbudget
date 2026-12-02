@@ -187,7 +187,7 @@ fn button(
 		.seed(seed)
 		.variant(ButtonVariant::Secondary)
 		.disabled(disabled)
-		.class(class)
+		.class(format!("{HAND} {class}"))
 		.on_press(on_press)
 		.build()
 }
@@ -345,7 +345,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let submit_month = load_month.clone();
 		let invalid = date_error.get();
 		let input = TextInput()
-			.class(HAND)
+			.class(crate::theme::BODY)
 			.class("h-11 w-full border-0 bg-transparent px-2 py-0 text-base leading-6 tabular-nums")
 			.aria_label("Month (year and month)")
 			.aria_invalid(if invalid {
@@ -490,7 +490,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 
 	ScrollView()
-		.class(HAND)
+		.class(crate::theme::BODY)
 		.class("h-screen w-full shrink-0")
 		.child(calm::closes_on_escape(content, None, move || {
 			if moving_money.get_untracked() {

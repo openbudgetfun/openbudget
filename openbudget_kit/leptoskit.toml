@@ -56,6 +56,14 @@ faces = [
   { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
 ]
 
+[theme.fonts.body]
+family = "Atkinson Hyperlegible Next"
+faces = [
+  { file = "fonts/AtkinsonHyperlegibleNext-Regular.ttf", weight = 400 },
+  { file = "fonts/AtkinsonHyperlegibleNext-SemiBold.ttf", weight = 600 },
+  { file = "fonts/AtkinsonHyperlegibleNext-Bold.ttf", weight = 700 },
+]
+
 [native]
 update_contract = "mobile-v1"
 package_id = "com.openbudget.app"

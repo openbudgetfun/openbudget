@@ -9,6 +9,9 @@ use leptoskit_skribble::ink::tone_class;
 /// Linear Playful for buttons and handwritten notes.
 pub const HAND: &str = "font-[var(--hand)]";
 
+/// Atkinson Hyperlegible Next for body copy, tables and forms.
+pub const BODY: &str = "font-[var(--body)]";
+
 /// Skribble Noto for page titles and headlines.
 pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
