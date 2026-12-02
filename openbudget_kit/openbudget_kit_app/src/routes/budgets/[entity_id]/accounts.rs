@@ -267,18 +267,30 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		);
 	}
 	let mut register = View().class("gap-3");
+	let mut transactions = View().class("gap-3");
 	if let Some(account) = selected.get() {
 		register = register.child(calm::section_heading(&account.name));
 		if rows.get().is_empty() && !loading.get() && status.get().is_empty() {
-			register = register.child(Text(messages.transaction_empty()));
+			transactions = transactions.child(Text(messages.transaction_empty()));
 		}
 		for row in rows.get() {
 			let title = row
 				.transaction
 				.description
 				.filter(|description| !description.trim().is_empty())
+				.or_else(|| {
+					row.transfer_peer.map(|peer| {
+						let direction = if row.transaction.amount_minor < 0 {
+							"to"
+						} else {
+							"from"
+						};
+						format!("Transfer {direction} {}", peer.account_name)
+					})
+				})
+				.or(row.payee_name)
 				.unwrap_or_else(|| "No description".into());
-			register = register.child(calm::data_row(
+			transactions = transactions.child(calm::data_row(
 				&title,
 				Some(Text(calm_forms::display_date(&row.transaction.date)).class("text-sm")),
 				&openbudget_money::format_minor_for_code(
@@ -292,7 +304,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			let nav = navigation.clone();
 			let entity = entity.clone();
 			let account = account.clone();
-			register = register.child(calm::action("Load more").on_press(move || {
+			transactions = transactions.child(calm::action("Load more").on_press(move || {
 				load_register(
 					session.clone(),
 					nav.clone(),
@@ -312,22 +324,23 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let retry_entity = entity.clone();
 		let retry_account = account.clone();
 		if status.get().starts_with("Could not load transactions") {
-			register = register
-				.child(Text(status.get()))
-				.child(calm::action("Retry").on_press(move || {
-					load_register(
-						retry_session.clone(),
-						retry_nav.clone(),
-						retry_entity.clone(),
-						retry_account.clone(),
-						rows,
-						cursor,
-						status,
-						loading,
-						false,
-						selected,
-					)
-				}));
+			transactions =
+				transactions
+					.child(Text(status.get()))
+					.child(calm::action("Retry").on_press(move || {
+						load_register(
+							retry_session.clone(),
+							retry_nav.clone(),
+							retry_entity.clone(),
+							retry_account.clone(),
+							rows,
+							cursor,
+							status,
+							loading,
+							false,
+							selected,
+						)
+					}));
 		}
 	}
 	if selected.get().is_some_and(|account| account.on_budget)
@@ -803,6 +816,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}),
 			);
 	}
+	register = register.child(transactions);
 	let create_session = session.clone();
 	let create_nav = navigation.clone();
 	let retry_nav = navigation.clone();
@@ -929,8 +943,8 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	if accounts.get().is_empty() && !account_loading.get() && account_status.get().is_empty() {
 		content = content.child(Text(messages.account_empty_title()));
 	}
-	content = content
-		.child(list)
+	let mut actions = View();
+	actions = actions
 		.child(
 			calm::action("Transfer ›")
 				.aria_label("Transfer")
@@ -952,14 +966,14 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}),
 		);
 	if adding_account.get() {
-		content = content.child(account_form);
+		actions = actions.child(account_form);
 	} else {
-		content = content.child(calm::action("Add account").on_press(move || {
+		actions = actions.child(calm::action("Add account").on_press(move || {
 			adding_transaction.set(false);
 			adding_account.set(true);
 		}));
 	}
-	content = content.child(register);
+	content = content.child(list).child(actions).child(register);
 	calm::page(
 		Some(calm::back(
 			navigation,
@@ -1022,6 +1036,9 @@ mod tests {
                         let path = header.lines().next().unwrap();
                         let account = serde_json::json!({"id":"a", "entityId":"e", "name":"Bank", "kind":"checking", "currencyCode":"JPY", "balanceSource":"transactions", "balanceMinor":500, "onBudget":true});
                         let row = serde_json::json!({"transaction":{"id":"t", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch"}, "accountCurrencyCode":"JPY", "accountName":"Bank"});
+                        let outgoing = serde_json::json!({"transaction":{"id":"out", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-1}, "accountCurrencyCode":"JPY", "accountName":"Bank", "transferPeer":{"accountName":"Savings"}});
+                        let incoming = serde_json::json!({"transaction":{"id":"in", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":1}, "accountCurrencyCode":"JPY", "accountName":"Bank", "transferPeer":{"accountName":"Wallet"}});
+                        let payee = serde_json::json!({"transaction":{"id":"payee", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-2}, "accountCurrencyCode":"JPY", "accountName":"Bank", "payeeName":"Market"});
                         let response = if path.starts_with("POST /account/list ") { serde_json::json!([account]) } else if path.starts_with("POST /account/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["onBudget"], true);
@@ -1030,7 +1047,7 @@ mod tests {
                         } else if path.starts_with("POST /budget/getMonth ") {
                             let envelope = |id, name| serde_json::json!({"envelope":{"id":id,"entityId":"e","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"2026-01-01","updatedAt":"2026-01-01"},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0});
                             serde_json::json!({"entityId":"e","month":202601,"currencyCode":"JPY","summary":{"month":202601,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},"categories":[],"envelopes":[envelope("food", "Food"),envelope("travel", "Travel")]})
-                        } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":"invalid"}) } else { serde_json::json!({"items":[row]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
+                        } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":"invalid"}) } else { serde_json::json!({"items":[row, outgoing, incoming, payee]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["input"]["amountMinor"], -123);
                             assert_eq!(body["input"]["lines"][0]["amountMinor"], -100);
@@ -1069,7 +1086,10 @@ mod tests {
             tester.get_by_text("Could not load transactions. Please try again.").unwrap();
             tester.tap(&Finder::text("Retry")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Lunch").unwrap().is_some() { break; } }
-            tester.get_by_text("01 Jan 2026").unwrap();
+            tester.get_by_text("Transfer to Savings").unwrap();
+            tester.get_by_text("Transfer from Wallet").unwrap();
+            tester.get_by_text("Market").unwrap();
+            assert_eq!(tester.find_all(&Finder::text("1 Jan 2026")).len(), 4);
             assert!(tester.query_by_text("Retry").unwrap().is_none());
             assert!(tester.semantics().contains("button \"Bank\" [pressed=true]"));
             assert!(tester.query_by_text("Reload transactions").unwrap().is_none());

@@ -593,6 +593,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 				)
 				.await;
 			shown(&mut tester, "No payee ›").await;
+			tester.tap(&button("Account: Choose account")).unwrap();
 			for label in ["Closed (GBP)", "Other entity (KWD)", "Snapshot (GBP)"] {
 				assert!(tester.find(&radio(label)).is_err());
 			}
@@ -610,6 +611,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			)
 			.await;
 			fixture.quiet().await;
+			tester.tap(&button("Account: Cash")).unwrap();
 			tester.tap(&radio("Savings (KWD)")).unwrap();
 			tester.tap(&button("Save schedule")).unwrap();
 			shown(
@@ -758,6 +760,7 @@ async fn failed_create_requires_reading_current_schedules_before_another_save() 
 			tester.tap(&button("Add schedule")).unwrap();
 			fixture.references(json!([]), json!([])).await;
 			shown(&mut tester, "No payee ›").await;
+			tester.tap(&button("Account: Choose account")).unwrap();
 			tester.tap(&radio("Cash (JPY)")).unwrap();
 			tester
 				.enter_text(&Finder::label("Description"), "Insurance")

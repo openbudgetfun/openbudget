@@ -25,6 +25,23 @@ pub(crate) fn choice(label: &str, selected: bool) -> Element {
 		.child(Text(label.to_owned()))
 }
 
+/// An option with separate context beneath its name.
+pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Element {
+	Pressable(label.to_owned())
+		.role(Role::Radio)
+		.aria_checked(selected)
+		.aria_description(detail.to_owned())
+		.class(HAND)
+		.class("min-h-11 flex-row items-start gap-2 py-2")
+		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true))
+		.child(
+			View()
+				.class("min-w-0 grow gap-1")
+				.child(Text(label.to_owned()).class("text-base"))
+				.child(Text(detail.to_owned()).class("text-sm")),
+		)
+}
+
 /// A quiet disclosure control.
 pub(crate) fn disclosure(label: &str, expanded: bool) -> Element {
 	super::calm::action(label).aria_expanded(expanded)
@@ -34,7 +51,7 @@ pub(crate) fn disclosure(label: &str, expanded: bool) -> Element {
 pub(crate) fn display_date(value: &str) -> String {
 	let date = value.get(..10).unwrap_or(value);
 	chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-		.map(|date| date.format("%d %b %Y").to_string())
+		.map(|date| date.format("%-d %b %Y").to_string())
 		.unwrap_or_else(|_| value.to_owned())
 }
 
@@ -59,6 +76,7 @@ mod tests {
 	#[test]
 	fn formats_wire_dates_for_display() {
 		assert_eq!(display_date("2026-11-30T00:00:00.000Z"), "30 Nov 2026");
+		assert_eq!(display_date("2026-12-02"), "2 Dec 2026");
 		assert_eq!(display_date("unknown"), "unknown");
 	}
 }

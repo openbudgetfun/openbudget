@@ -210,7 +210,7 @@ fn preview_card(preview: &Preview, account: &Account) -> Element {
 			} else {
 				&row.input.description
 			},
-			Some(Text(row.date.format("%d %b %Y").to_string())),
+			Some(Text(row.date.format("%-d %b %Y").to_string())),
 			&format_minor_for_code(row.input.amount_minor, &account.currency_code),
 		));
 	}
@@ -254,6 +254,7 @@ fn form(
 	selected: RwSignal<Option<String>>,
 	csv: RwSignal<String>,
 	stage: RwSignal<Stage>,
+	chooser: RwSignal<bool>,
 ) -> Element {
 	if accounts.is_empty() {
 		return Text("There are no open transaction accounts for this entity.");
@@ -267,17 +268,15 @@ fn form(
 		let id = account.id.clone();
 		let checked = id == selected_id;
 		let scope = scope.clone();
-		calm_forms::choice(
-			&format!("{} ({})", account.name, account.currency_code),
-			checked,
-		)
-		.enabled(editable)
-		.on_press(move || {
-			if scope.active() && stage.get().editable() && selected.get() != id {
-				selected.set(id.clone());
-				stage.set(Stage::Editing);
-			}
-		})
+		calm_forms::choice_detail(&account.name, &account.currency_code, checked)
+			.enabled(editable)
+			.on_press(move || {
+				if scope.active() && stage.get().editable() && selected.get() != id {
+					selected.set(id.clone());
+					stage.set(Stage::Editing);
+				}
+				chooser.set(false);
+			})
 	});
 	let draft = csv.get();
 	let can_preview = editable && currency.is_some() && !draft.trim().is_empty();
@@ -285,14 +284,15 @@ fn form(
 	let preview_scope = scope.clone();
 	let mut body = View()
 		.class("gap-4")
-		.child(calm::section_heading("Target account"))
-		.child(
+		.child(calm_forms::picker_row("Target account", account.map_or("Choose account", |account| account.name.as_str()))
+			.aria_expanded(chooser.get()).enabled(editable).on_press(move || chooser.set(!chooser.get())))
+		.children(chooser.get().then(||
 			View()
-				.class("gap-2")
+				.class("gap-0")
 				.role(Role::RadioGroup)
 				.aria_label("Target account")
 				.children(choices),
-		)
+		))
 		.child(
 			View()
 				.class("gap-3")
@@ -411,6 +411,7 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 	let selected = remember_keyed(&key, || None);
 	let csv = remember_keyed(&key, String::new);
 	let stage = remember_keyed(&key, Stage::default);
+	let chooser = remember_keyed(&key, || false);
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
@@ -426,7 +427,7 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 					}
 				}))
 		}
-		Choices::Ready(accounts) => form(&scope, &accounts, selected, csv, stage),
+		Choices::Ready(accounts) => form(&scope, &accounts, selected, csv, stage, chooser),
 	};
 	let back = calm::action("‹ Accounts")
 		.aria_label("Back to accounts")
@@ -436,7 +437,7 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 				crate::navigation::return_to(&scope.navigation, scope.accounts(None));
 			}
 		});
-	calm::page(Some(back), None, "Import transactions", form)
+	calm::page(Some(back), None, "Import", form)
 }
 
 #[cfg(test)]
@@ -682,8 +683,11 @@ mod tests {
 				wait_for(&mut tester, "Bank").await;
 				assert!(tester.query_by_text("Savings").unwrap().is_none());
 				tester.tap(&button("Import transactions")).unwrap();
-				wait_for(&mut tester, "Bank (GBP)").await;
-				for label in ["Other entity (GBP)", "Closed (GBP)", "Valuation (GBP)"] {
+				wait_for(&mut tester, "Target account").await;
+				tester
+					.tap(&button("Target account: Choose account"))
+					.unwrap();
+				for label in ["Other entity", "Closed", "Valuation"] {
 					assert!(tester.query(&radio(label)).unwrap().is_none());
 				}
 
@@ -696,7 +700,7 @@ mod tests {
 				assert_eq!(field.props.value.as_deref(), Some(CSV));
 				assert!(tester.tap(&preview).is_err());
 
-				tester.tap(&radio("Savings (GBP)")).unwrap();
+				tester.tap(&radio("Savings")).unwrap();
 				tester.tap(&preview).unwrap();
 				tester.get_by_text("3 ready").unwrap();
 				tester.get_by_text("1 skipped locally").unwrap();
@@ -706,13 +710,15 @@ mod tests {
 				tester.enter_text(&editor, CSV.trim()).unwrap();
 				assert!(tester.query(&confirm).unwrap().is_none());
 				tester.tap(&preview).unwrap();
-				tester.tap(&radio("Yen (JPY)")).unwrap();
+				tester.tap(&button("Target account: Savings")).unwrap();
+				tester.tap(&radio("Yen")).unwrap();
 				assert!(tester.query(&confirm).unwrap().is_none());
 				tester.tap(&preview).unwrap();
 				tester.get_by_text("0 ready").unwrap();
 				tester.get_by_text("4 skipped locally").unwrap();
 
-				tester.tap(&radio("Savings (GBP)")).unwrap();
+				tester.tap(&button("Target account: Yen")).unwrap();
+				tester.tap(&radio("Savings")).unwrap();
 				tester.tap(&preview).unwrap();
 				tester.tap(&confirm).unwrap();
 				tester.get_by_text("Importing transactions…").unwrap();
@@ -772,8 +778,11 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let mut tester = mount(Navigation::new(import_route()), session);
-				wait_for(&mut tester, "Bank (GBP)").await;
-				tester.tap(&radio("Bank (GBP)")).unwrap();
+				wait_for(&mut tester, "Target account").await;
+				tester
+					.tap(&button("Target account: Choose account"))
+					.unwrap();
+				tester.tap(&radio("Bank")).unwrap();
 				tester
 					.enter_text(
 						&Finder::label("CSV data"),

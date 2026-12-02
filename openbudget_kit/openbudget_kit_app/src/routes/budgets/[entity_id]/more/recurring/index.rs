@@ -80,6 +80,7 @@ struct Draft {
 	error: Option<&'static str>,
 	open_picker: Option<ReferenceKind>,
 	details: bool,
+	account_open: bool,
 }
 
 impl Draft {
@@ -98,6 +99,7 @@ impl Draft {
 			error: None,
 			open_picker: None,
 			details: false,
+			account_open: false,
 		}
 	}
 
@@ -122,6 +124,7 @@ impl Draft {
 			error: None,
 			open_picker: None,
 			details: false,
+			account_open: false,
 		}
 	}
 
@@ -678,7 +681,7 @@ fn radio_group(label: &str, choices: impl IntoIterator<Item = Element>) -> Eleme
 			View()
 				.role(Role::RadioGroup)
 				.aria_label(label)
-				.class("gap-1")
+				.class("gap-0")
 				.children(choices),
 		)
 }
@@ -795,24 +798,39 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				Text("No open transactions accounts with a supported currency.").role(Role::Status),
 			);
 		} else {
-			form = form.child(radio_group(
-				"Account",
-				accounts.into_iter().map(|(id, account, currency)| {
-					let id = id.clone();
-					editor_radio(
-						screen,
-						mode,
-						format!("{} ({})", account.name, currency.code),
-						draft.account_id.as_ref() == Some(&id),
-						move |draft| {
-							if draft.account_id.as_ref() != Some(&id) {
-								draft.account_id = Some(id.clone());
-								draft.amount.clear();
-							}
-						},
-					)
+			let sc = screen.clone();
+			let editor = mode.clone();
+			form = form.child(
+				calm_forms::picker_row(
+					"Account",
+					account.map_or("Choose account", |account| account.name.as_str()),
+				)
+				.aria_expanded(draft.account_open)
+				.on_press(move || {
+					sc.change(&editor, |draft| draft.account_open = !draft.account_open)
 				}),
-			));
+			);
+			if draft.account_open {
+				form = form.child(radio_group(
+					"Account",
+					accounts.into_iter().map(|(id, account, currency)| {
+						let id = id.clone();
+						editor_radio(
+							screen,
+							mode,
+							format!("{} ({})", account.name, currency.code),
+							draft.account_id.as_ref() == Some(&id),
+							move |draft| {
+								if draft.account_id.as_ref() != Some(&id) {
+									draft.account_id = Some(id.clone());
+									draft.amount.clear();
+								}
+								draft.account_open = false;
+							},
+						)
+					}),
+				));
+			}
 		}
 	}
 	form = form.child(editor_field(
@@ -1207,7 +1225,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			},
 		)),
 		None,
-		"Recurring transactions",
+		"Recurring",
 		View().class("gap-4").children(
 			calendar
 				.into_iter()

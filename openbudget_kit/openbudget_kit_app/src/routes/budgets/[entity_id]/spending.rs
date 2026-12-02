@@ -301,18 +301,21 @@ fn toggle(form: Form, field: Field, label: &str, value: &str) -> Element {
 }
 
 fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) -> Element {
-	let selected = account.map_or("Choose an account", |account| account.name.as_str());
+	let selected = account.map_or_else(
+		|| "Choose an account".to_owned(),
+		|account| format!("{} ({})", account.name, account.currency_code),
+	);
 	let open = form.expanded.get() == Some(Field::Account) || account.is_none();
 	let mut content = View().class("gap-1");
 
 	if data.accounts.len() == 1 {
 		return content
 			.child(Text("Account").class("font-semibold"))
-			.child(Text(selected.to_owned()));
+			.child(Text(selected.clone()));
 	}
 
 	if account.is_some() {
-		content = content.child(toggle(form, Field::Account, "Account", selected));
+		content = content.child(toggle(form, Field::Account, "Account", &selected));
 	}
 
 	if open {
@@ -326,8 +329,9 @@ fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) ->
 				.children(data.accounts.iter().filter_map(|account| {
 					let id = account.id.clone()?;
 					Some(
-						calm_forms::choice(
+						calm_forms::choice_detail(
 							&account.name,
+							&account.currency_code,
 							form.account.get().as_deref() == Some(&id),
 						)
 						.enabled(!form.busy.get())
@@ -458,11 +462,20 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 				(form.details.get() && !data.categories.is_empty())
 					.then(|| category_picker(form, &data)),
 			)
-			.child(
-				form.calendar
-					.button(format!("Date: {}", date.format("%d %b %Y")), date)
-					.enabled(!busy),
-			)
+			.child({
+				let value = date.format("%-d %b %Y").to_string();
+				let mut control = form.calendar.button(format!("Date: {value}"), date);
+				control.children = vec![
+					View()
+						.class("-mx-5 grow flex-row items-center justify-between")
+						.children(calm_forms::picker_row("Date", &value).children),
+				];
+				control
+					.class(
+						"flex-row items-center justify-between border-b border-[#72668138] px-0 py-2",
+					)
+					.enabled(!busy)
+			})
 			.child(action(
 				if busy {
 					"Saving…"

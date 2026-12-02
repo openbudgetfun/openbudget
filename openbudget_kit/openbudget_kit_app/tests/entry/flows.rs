@@ -540,7 +540,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			);
 			tester.tap(&travel).unwrap();
 			let date_button =
-				|date: NaiveDate| button(&format!("Date: {}", date.format("%d %b %Y")));
+				|date: NaiveDate| button(&format!("Date: {}", date.format("%-d %b %Y")));
 			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %B %Y")));
 			tester.get(&date_button(today)).unwrap();
 			assert!(
@@ -611,7 +611,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			pick_previous_month(&mut tester, recent, older);
 			tester.tap(&use_date(older)).unwrap();
 			tester.get(&date_button(older)).unwrap();
-			tester.get(&button("Account: Travel card")).unwrap();
+			tester.get(&button("Account: Travel card (JPY)")).unwrap();
 			tester
 				.get(&button("Category (optional): Groceries"))
 				.unwrap();

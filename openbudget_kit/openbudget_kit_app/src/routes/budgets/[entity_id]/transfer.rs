@@ -379,7 +379,7 @@ fn transfer_quote(
 
 	let preview = openbudget_money::format_minor_for_code(converted, to_code);
 	let rate = quote.rate;
-	let rate_date = rate_day.format("%d %b %Y");
+	let rate_date = rate_day.format("%-d %b %Y");
 	let revision = current.quote_revision;
 	let received = openbudget_money::format_minor_units(converted, to_decimals);
 	Some(
@@ -586,8 +586,9 @@ fn transfer_form(
 	draft: RwSignal<Draft>,
 	work: RwSignal<Work>,
 	feedback: RwSignal<String>,
-	details: RwSignal<bool>,
+	controls: (RwSignal<bool>, RwSignal<Option<bool>>),
 ) -> Element {
+	let (details, chooser) = controls;
 	let current = draft.get();
 	let from = accounts
 		.iter()
@@ -606,16 +607,11 @@ fn transfer_form(
 	let account_radio = |item: &AccountChoice, source: bool| {
 		let selected = if source { from } else { to };
 		let id = item.id.clone();
-		calm_forms::choice(
+		calm_forms::choice_detail(
 			&item.account.name,
+			&format!("{} · {}", item.account.currency_code, item.entity_name),
 			selected.is_some_and(|choice| choice.id == id),
 		)
-		.aria_description(format!(
-			"{} account in {}",
-			item.account.currency_code, item.entity_name
-		))
-		.child(Text(item.account.currency_code.clone()))
-		.child(Text(item.entity_name.clone()))
 		.enabled(enabled)
 		.on_press(move || {
 			if work.get() != Work::Idle {
@@ -640,6 +636,7 @@ fn transfer_form(
 				}
 			});
 			feedback.set(String::new());
+			chooser.set(None);
 		})
 		.test_id(format!(
 			"{}-{}",
@@ -647,22 +644,34 @@ fn transfer_form(
 			item.id
 		))
 	};
-	let mut content = View()
-		.class("gap-4")
-		.child(picker(
-			"From account",
-			accounts
-				.iter()
-				.filter(|item| to.is_none_or(|to| can_pair(entity_id, item, to)))
-				.map(|item| account_radio(item, true)),
-		))
-		.child(picker(
-			"To account",
-			accounts
-				.iter()
-				.filter(|item| from.is_none_or(|from| can_pair(entity_id, from, item)))
-				.map(|item| account_radio(item, false)),
-		));
+	let mut content = View().class("gap-4");
+	for (source, label, selected) in [(true, "From", from), (false, "To", to)] {
+		let open = chooser.get() == Some(source);
+		content = content.child(
+			calm_forms::picker_row(
+				label,
+				selected.map_or("Choose account", |item| item.account.name.as_str()),
+			)
+			.aria_expanded(open)
+			.enabled(enabled)
+			.on_press(move || chooser.set((!open).then_some(source))),
+		);
+		if open {
+			content = content.child(picker(
+				if source { "From account" } else { "To account" },
+				accounts
+					.iter()
+					.filter(|item| {
+						if source {
+							to.is_none_or(|to| can_pair(entity_id, item, to))
+						} else {
+							from.is_none_or(|from| can_pair(entity_id, from, item))
+						}
+					})
+					.map(|item| account_radio(item, source)),
+			));
+		}
+	}
 	let pair = from.zip(to);
 
 	if let Some(from) = from {
@@ -811,6 +820,7 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	let work = remember_keyed(&key, || Work::Idle);
 	let feedback = remember_keyed(&key, String::new);
 	let details = remember_keyed(&key, || false);
+	let chooser = remember_keyed(&key, || None::<bool>);
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
@@ -827,7 +837,14 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 				}))
 		}
 		Choices::Ready(accounts) => {
-			transfer_form(scope.clone(), &accounts, draft, work, feedback, details)
+			transfer_form(
+				scope.clone(),
+				&accounts,
+				draft,
+				work,
+				feedback,
+				(details, chooser),
+			)
 		}
 	};
 	let message = feedback.get();
@@ -1164,14 +1181,26 @@ mod tests {
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Transfer"))
 					.unwrap();
-				wait_for(&mut tester, "From account").await;
+				wait_for(&mut tester, "From").await;
+				tester
+					.tap(&Finder::aria_role(Role::Button, "From: Choose account"))
+					.unwrap();
 
 				for id in ["from-foreign", "from-closed", "from-valuation"] {
 					assert!(tester.tap(&Finder::test_id(id)).is_err());
 				}
 				tester.tap(&Finder::test_id("from-third")).unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "To: Choose account"))
+					.unwrap();
 				assert!(tester.tap(&Finder::test_id("to-target")).is_err());
+				tester
+					.tap(&Finder::aria_role(Role::Button, "From: Other"))
+					.unwrap();
 				tester.tap(&Finder::test_id("from-source")).unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "To: Choose account"))
+					.unwrap();
 				assert!(tester.tap(&Finder::test_id("to-source")).is_err());
 				tester.tap(&Finder::test_id("to-target")).unwrap();
 
@@ -1284,7 +1313,7 @@ mod tests {
 					.tap(&Finder::aria_role(Role::Button, "Bank"))
 					.unwrap();
 				wait_for(&mut tester, "30 Nov 2026").await;
-				tester.get_by_text("No description").unwrap();
+				tester.get_by_text("Transfer to Savings").unwrap();
 				tester.get_by_text("-¥123").unwrap();
 			})
 			.await;

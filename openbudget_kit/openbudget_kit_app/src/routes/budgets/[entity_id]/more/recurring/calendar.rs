@@ -345,8 +345,11 @@ fn day_button(
 }
 
 fn detail(data: &CalendarData, day: NaiveDate, schedules: &[&Schedule]) -> Element {
-	let heading = calm::section_heading(&day.format("%d %b %Y").to_string());
-	let mut detail = View().class("gap-2 px-3").child(heading);
+	let heading = calm::section_heading(&day.format("%-d %b %Y").to_string());
+	let mut detail = View()
+		.class("gap-2 px-3")
+		.child(heading)
+		.child(Text(day.format("%A").to_string()));
 
 	if schedules.is_empty() {
 		return detail.child(Text("No projected occurrences on this day.").role(Role::Status));
@@ -365,6 +368,7 @@ fn detail(data: &CalendarData, day: NaiveDate, schedules: &[&Schedule]) -> Eleme
 			Some(
 				View()
 					.child(Text(account_label.to_owned()))
+					.children(account.map(|account| Text(account.currency_code.clone())))
 					.child(Text(frequency_label(row.frequency))),
 			),
 			&schedule_amount(row, account),
@@ -518,7 +522,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 	calm::page(
 		Some(back),
 		None,
-		"Recurring calendar",
+		"Calendar",
 		View()
 			.class("gap-4")
 			.child(Text(
