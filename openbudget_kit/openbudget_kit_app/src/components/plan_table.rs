@@ -198,15 +198,36 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 			let count = rows(month).filter(|row| choice.matches(row)).count();
 			let select = selection.clone();
 			let label = format!("{} ({count})", choice.label());
-			Pressable(label.clone())
+			let selected = choice == active;
+			let badge = match choice {
+				Filter::Needs => MoneyState::NeedsMoney.marker(),
+				Filter::Overspent => MoneyState::Overspent.marker(),
+				Filter::All | Filter::Available => MIST_2,
+			};
+			Pressable(label)
 				.aria_pressed(choice == active)
-				.class("min-h-11 shrink-0 items-center justify-center rounded-xl px-2")
-				.class(tone_class(
-					"bg",
-					if choice == active { SELECT } else { PAPER },
-				))
-				.class(tone_class("hover:bg", MIST_2))
-				.child(Text(label).class("text-xs font-semibold"))
+				.class(
+					"min-h-11 shrink-0 items-center justify-center rounded-full min-[900px]:min-h-8",
+				)
+				.child(
+					View()
+						.aria_hidden(true)
+						.class(
+							"min-h-7 flex-row items-center gap-1 rounded-full border px-2 py-0.5",
+						)
+						.class(tone_class(
+							"border",
+							if selected { BALLPOINT } else { CONTROL },
+						))
+						.class(tone_class("bg", if selected { SELECT } else { PAPER }))
+						.child(Text(choice.label()).class("text-xs font-semibold"))
+						.child(
+							Text(count.to_string())
+								.class("rounded-full px-1 text-xs font-bold")
+								.class(tone_class("bg", badge))
+								.class(tone_class("text", OPENBUDGET.on(badge))),
+						),
+				)
 				.on_press(move || {
 					select.navigation.replace(Plan {
 						f: choice.query(),
