@@ -66,6 +66,49 @@ pub(crate) fn row_rule(weight: Rule) -> Element {
 	rule(weight).class("absolute bottom-0 left-0")
 }
 
+/// The size of a line of text that must stay on one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+	/// Captions, statuses and table metadata.
+	Small,
+	/// Table cells, names and amounts.
+	Body,
+}
+
+impl Line {
+	fn classes(self) -> (&'static str, &'static str) {
+		match self {
+			Self::Small => ("text-xs leading-4", "h-4"),
+			Self::Body => ("text-sm leading-5", "h-5"),
+		}
+	}
+}
+
+/// Text that stays on one line on every host, cut at its end and never
+/// part-way through a glyph.
+///
+/// The web draws an ellipsis. The native hosts ignore `truncate` and wrap a
+/// label at word boundaries; a label squeezed shorter than its lines is
+/// drawn centred, which cuts both lines in half. So the label keeps the
+/// height of all its lines and sits at the top of a frame exactly one line
+/// tall that clips the rest: a long name shows its first words, never half
+/// a line. The full text stays the label's accessible name.
+///
+/// `style` dresses the text (face, weight, colour, alignment); classes added
+/// to the returned frame place it (`flex-1`, `items-end`).
+pub(crate) fn one_line(text: impl Into<String>, size: Line, style: &str) -> Element {
+	let (text_classes, height) = size.classes();
+	View()
+		.class("min-w-0 shrink overflow-hidden justify-start")
+		.class(height)
+		.child(
+			Text(text.into())
+				.class("max-w-full shrink-0 truncate")
+				.class(text_classes)
+				.class(style.to_owned()),
+		)
+}
+
 /// Escape pressed anywhere inside `content` closes what `close` closes and
 /// sends focus back to `opener`, the control that opened it. `close` says
 /// whether anything was open, so an Escape with nothing to close is left for
@@ -294,7 +337,9 @@ pub(crate) fn money_marker(
 					.class("flex-row items-center gap-1 px-1")
 					.children(icon.map(|icon| icon.draw(icon_size, ink)))
 					.child(
+						// An amount never wraps.
 						Text(figure.to_owned())
+							.class("shrink-0")
 							.class(FIGURES)
 							.class(size)
 							.class(crate::theme::LARGE_LEADING)

@@ -78,15 +78,10 @@ impl Context {
 }
 
 #[cfg(test)]
-thread_local! {
-	static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
-}
+use crate::navigation::TEST_WIDTH;
 
 fn docked_register() -> bool {
-	#[cfg(test)]
-	return TEST_WIDTH.get() >= 1200.0;
-	#[cfg(not(test))]
-	crate::navigation::full_sidebar_width()
+	crate::navigation::inspector_docks()
 }
 
 fn wide_register() -> bool {

@@ -10,15 +10,18 @@ use leptoskit_router::Render;
 use leptoskit_router::Routable;
 use leptoskit_router::RouteUrl;
 
+use crate::components::widths;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::routes::layout;
 use crate::routes::login;
 use crate::services::session;
 
+/// The browser window's width band: which of the width model's thresholds
+/// it has passed. Only a change of band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<bool>);
+pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<(bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
@@ -27,16 +30,17 @@ impl WideViewport {
 		use reactive_graph::owner::on_cleanup;
 		use reactive_graph::traits::GetUntracked;
 
-		let wide = || {
-			web_sys::window()
+		let band = || {
+			let width = web_sys::window()
 				.and_then(|window| window.inner_width().ok())
 				.and_then(|width| width.as_f64())
-				.is_some_and(|width| width >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH)
+				.unwrap_or_default();
+			(width >= widths::FULL_SIDEBAR, widths::docks(width))
 		};
-		let state = reactive_graph::signal::ArcRwSignal::new(wide());
+		let state = reactive_graph::signal::ArcRwSignal::new(band());
 		let signal = state.clone();
 		let listener = window_event_listener_untyped("resize", move |_| {
-			let next = wide();
+			let next = band();
 			if signal.get_untracked() != next {
 				signal.set(next);
 			}
@@ -46,24 +50,59 @@ impl WideViewport {
 	}
 }
 
+#[cfg(test)]
+thread_local! {
+	/// The window width a test renders at.
+	pub(crate) static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
+}
+
+/// The window's width in points, where the host reports one.
+#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+fn window_width() -> Option<f64> {
+	#[cfg(test)]
+	{
+		Some(f64::from(TEST_WIDTH.get()))
+	}
+	#[cfg(all(
+		not(test),
+		target_arch = "wasm32",
+		feature = "native",
+		not(feature = "web")
+	))]
+	{
+		leptoskit::guest::viewport().map(|(width, _)| f64::from(width))
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", feature = "native", not(feature = "web")))
+	))]
+	{
+		None
+	}
+}
+
 /// Only the full sidebar needs an account list before Accounts is visited.
 pub(crate) fn full_sidebar_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get())
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
 	}
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
-		leptoskit::guest::viewport().is_some_and(|(width, _)| {
-			f64::from(width) >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH
-		})
+		window_width().is_some_and(|width| width >= widths::FULL_SIDEBAR)
 	}
-	#[cfg(not(any(
-		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
-		all(target_arch = "wasm32", feature = "native", not(feature = "web"))
-	)))]
+}
+
+/// Whether a selected row's inspector docks beside the table at this window
+/// width, by the width model in [`widths`].
+pub(crate) fn inspector_docks() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		false
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_width().is_some_and(widths::docks)
 	}
 }
 

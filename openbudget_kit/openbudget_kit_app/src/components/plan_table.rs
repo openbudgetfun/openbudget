@@ -14,6 +14,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
 use crate::components::balances::budget_amount;
+use crate::components::calm::Line;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
@@ -91,13 +92,17 @@ impl Selection {
 	}
 }
 
+// The column widths that make up the table's minimum in `widths`: a fixed
+// category column, a target column that takes what is left but never less
+// than 15rem, and money columns wide enough for "−£12,345.67".
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[22%] min-[900px]:max-w-[13rem]";
-const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1";
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12rem] min-[1920px]:w-[15rem]";
+const PROGRESS: &str =
+	"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[15rem]";
 const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
 const DESKTOP: &str = "hidden min-[900px]:flex";
 const MONEY_COLUMN: &str =
-	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1600px]:w-[7.5rem]";
+	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1920px]:w-[7.5rem]";
 const ROW: &str =
 	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
 
@@ -241,9 +246,12 @@ fn header(has_targets: bool) -> Element {
 }
 
 fn figure(minor: i64, currency: &str) -> Element {
-	Text(budget_amount(minor, currency))
-		.class(FIGURES)
-		.class("text-end pr-1 text-sm")
+	calm::one_line(
+		budget_amount(minor, currency),
+		Line::Body,
+		&format!("text-end pr-1 {FIGURES}"),
+	)
+	.class("items-end")
 }
 
 fn cell(class: &str, value: Option<Element>) -> Element {
@@ -257,6 +265,7 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 	View()
 		.role(Role::Cell)
+		.test_id("plan-cell-target")
 		.class(class)
 		.class("flex-row items-center justify-between gap-2 min-[900px]:pl-2")
 		.child(
@@ -265,18 +274,24 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 					"plan-bar-{}",
 					row.envelope.id.as_deref().unwrap_or_default()
 				))
-				.class("min-w-0 flex-1"),
+				.class("min-w-12 flex-1"),
 		)
 		.child(
-			Text(status(row, currency))
-				.class("min-w-0 max-w-[52%] shrink-0 truncate text-end text-xs")
-				.class(tone_class(
-					"text",
-					match state(row) {
-						MoneyState::Funded | MoneyState::NothingLeft => INK_3,
-						other => other.pen(),
-					},
-				)),
+			calm::one_line(
+				status(row, currency),
+				Line::Small,
+				&format!(
+					"text-end {}",
+					tone_class(
+						"text",
+						match state(row) {
+							MoneyState::Funded | MoneyState::NothingLeft => INK_3,
+							other => other.pen(),
+						},
+					)
+				),
+			)
+			.class("items-end"),
 		)
 }
 
@@ -348,7 +363,7 @@ fn row_name(name: &str) -> Element {
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
 		.child(icon)
-		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm min-[900px]:truncate"))
+		.child(calm::one_line(label, Line::Body, ""))
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
@@ -455,8 +470,7 @@ fn category(
 			.on_press(move || selection.open(&pressed))
 			.on_key(move |key| {
 				if !key.ctrl
-					&& !key.meta
-					&& !(key.alt && key.shift)
+					&& !key.meta && !(key.alt && key.shift)
 					&& (key.alt || key.shift)
 					&& matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight")
 				{
@@ -553,7 +567,7 @@ fn category(
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu()))
-		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu()))
+		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu()))
 		.child(progress(row, currency, PROGRESS))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
@@ -640,7 +654,7 @@ pub(crate) fn table(
 					.draw("size-4", INK_3)
 					.test_id("plan-button-icon"),
 			)
-			.child(Text(name.to_owned()).class("min-w-0 shrink text-sm font-bold"))
+			.child(calm::one_line(name, Line::Body, "font-bold"))
 			.on_press(move || {
 				collapsed.update(|groups| {
 					if !groups.remove(&group_id) {

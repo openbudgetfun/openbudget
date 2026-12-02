@@ -527,7 +527,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		route: route.clone(),
 		focused: remember_keyed(&scope, || None::<String>),
 		focus: FocusRequest::new(),
-		docked: crate::navigation::full_sidebar_width(),
+		docked: crate::navigation::inspector_docks(),
 		table_layout: table_layout(),
 	};
 	let previous_route = remember_keyed(&scope, || route.clone());
@@ -869,9 +869,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			View()
 				.role(Role::Complementary)
 				.test_id("plan-inspector")
-				.class(
-					"hidden min-[1200px]:flex flex-row w-[360px] shrink-0 min-[1600px]:w-[400px]",
-				)
+				.class(crate::components::widths::DOCKED)
+				.class("flex-row w-[360px] shrink-0 min-[1600px]:w-[400px]")
 				.child(calm::column_rule(calm::Rule::Light))
 				.child(pane),
 		);
@@ -883,7 +882,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					plan_inspector::pane(detail),
 					move || select.close(),
 				)
-				.class("min-[1200px]:hidden"),
+				.class(crate::components::widths::UNDOCKED),
 			);
 		}
 	}
@@ -934,8 +933,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				if !editing.get_untracked() && keyboard_selection.route.sheet.is_none() {
 					match key.key.as_str() {
 						"f" if *can_fill
-							&& !money.blocked()
-							&& !(key.ctrl || key.meta || key.alt || key.shift) =>
+							&& !money.blocked() && !(key.ctrl
+							|| key.meta || key.alt
+							|| key.shift) =>
 						{
 							keyboard_selection.open_sheet("fill", None);
 							return EventOutcome::Handled;
@@ -958,10 +958,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			}
 			if keyboard_selection.route.sheet.is_some()
 				|| editing.get_untracked()
-				|| key.alt
-				|| key.ctrl
-				|| key.meta
-				|| key.shift
+				|| key.alt || key.ctrl
+				|| key.meta || key.shift
 			{
 				return EventOutcome::Unhandled;
 			}
@@ -1491,6 +1489,128 @@ mod tests {
 					.unwrap()
 					.frame;
 				assert!(menu.x >= 0.0 && menu.x + menu.width <= 320.5);
+			})
+			.await;
+	}
+
+	/// A household month with long names, dated and undated targets, an
+	/// overspent category and no target at all.
+	fn household_month() -> serde_json::Value {
+		let envelope = |id: &str,
+		                group: &str,
+		                name: &str,
+		                order: i64,
+		                allocated: i64,
+		                activity: i64,
+		                goal: Option<(i64, Option<&str>)>| {
+			let available = allocated + activity;
+			let underfunded = goal.map_or(0, |(amount, _)| (amount - allocated).max(0));
+			serde_json::json!({
+				"envelope": {"id":id,"entityId":"id","categoryId":group,"name":name,"sortOrder":order,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+				"carryoverMinor":0,"allocatedMinor":allocated,"activityMinor":activity,"availableMinor":available,
+				"goalUnderfundedMinor":underfunded,
+				"goal": goal.map(|(amount, date)| serde_json::json!({"id":id,"entityId":"id","envelopeId":id,"kind":"targetByDate","amountMinor":amount,"targetDate":date,"createdAt":"now","updatedAt":"now"})),
+			})
+		};
+		serde_json::json!({
+			"entityId": "id", "month": 202612, "currencyCode": "GBP",
+			"categories": [
+				{"id":"bills","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+				{"id":"everyday","entityId":"id","name":"Everyday","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"}
+			],
+			"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":125_700,"availableMinor":0},
+			"envelopes": [
+				envelope("rent", "bills", "🏠 Rent", 0, 90_000, 0, Some((90_000, None))),
+				envelope("power", "bills", "Electricity", 1, 3_000, 0, Some((6_500, None))),
+				envelope("insurance", "bills", "Annual insurance", 2, 0, 0, Some((100_000, Some("2026-12-24T00:00:00.000Z")))),
+				envelope("council", "bills", "Council tax", 3, 15_200, 0, Some((15_200, None))),
+				envelope("eating", "everyday", "Eating out", 4, 6_000, -8_650, Some((6_000, None))),
+				envelope("rainy", "everyday", "Rainy day fund", 5, 25_000, -1_234_567, None),
+			]
+		})
+	}
+
+	/// The table keeps its category and target columns at their minimums
+	/// and nothing in a row wraps, at every desktop and tablet width, with
+	/// the inspector docked where the width model docks it.
+	#[tokio::test(flavor = "current_thread")]
+	async fn plan_table_keeps_its_columns_at_every_tablet_and_desktop_width() {
+		use crate::components::widths;
+		use crate::components::widths::testing::nodes;
+
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(
+			listener,
+			vec![
+				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
+				household_month(),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| crate::navigation::render(&navigation))
+						})
+					},
+					390.0,
+					844.0,
+				)
+				.unwrap();
+				wait_for(&mut tester, "Annual insurance").await;
+				for width in [
+					1024.0, 1112.0, 1210.0, 1280.0, 1366.0, 1440.0, 1600.0, 1920.0_f32,
+				] {
+					crate::navigation::TEST_WIDTH.set(width);
+					tester.resize(width, 900.0).unwrap();
+					tester.pump();
+					let layout = widths::Layout::at(width.into(), true);
+					let present = |id: &str| !nodes(&tester, id).is_empty();
+					assert_eq!(present("plan-inspector"), layout.docked, "{width}");
+					assert_eq!(
+						present("budget-sidebar"),
+						layout.navigation == widths::Navigation::Sidebar,
+						"{width}"
+					);
+					assert_eq!(
+						present("budget-rail"),
+						layout.navigation == widths::Navigation::Rail,
+						"{width}"
+					);
+					let names = nodes(&tester, "plan-cell-name");
+					let targets = nodes(&tester, "plan-cell-target");
+					assert_eq!(names.len(), 6, "{width}");
+					for (_, cell, _) in &names {
+						assert!(cell.size.width >= 192.0, "{width}: category {cell:?}");
+					}
+					for (_, cell, _) in &targets {
+						assert!(cell.size.width >= 240.0, "{width}: target {cell:?}");
+					}
+					for (id, row, texts) in nodes(&tester, "plan-row-") {
+						assert!(
+							row.x + row.size.width <= width + 0.5,
+							"{width}: {id} {row:?}"
+						);
+						for text in texts {
+							assert!(!text.wraps(), "{width}: {id} wraps {text:?}");
+						}
+					}
+				}
 			})
 			.await;
 	}

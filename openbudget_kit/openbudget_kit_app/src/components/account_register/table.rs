@@ -25,6 +25,7 @@ use super::selection::Selected;
 use super::selection::{self};
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Line;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::routes::Accounts;
@@ -453,8 +454,7 @@ impl Ledger {
 			.page
 			.with(|page| {
 				if !page.loaded
-					|| page.loading
-					|| page.failed
+					|| page.loading || page.failed
 					|| page.cursor.is_some()
 					|| !self.search.is_empty()
 					|| !self.account.on_budget
@@ -710,7 +710,9 @@ impl Ledger {
 		let selected = txn.id.is_some() && self.ctx.route.txn == txn.id;
 		let payee = View()
 			.role(Role::Cell)
-			.class("min-w-0 flex-[3] overflow-hidden gap-0.5")
+			.test_id("register-cell-payee")
+			.class(PAYEE)
+			.class("overflow-hidden gap-0.5")
 			.child(
 				View()
 					.class("min-w-0 flex-row items-center gap-1")
@@ -719,7 +721,7 @@ impl Ledger {
 							.as_ref()
 							.map(|_| Icon::Transfer.draw("size-4 shrink-0", BALLPOINT)),
 					)
-					.child(cell_text(&label, "flex-1 text-sm font-semibold")),
+					.child(cell_text(&label, Line::Body, "font-semibold", "flex-1")),
 			)
 			.children((!category.is_empty() || !memo.is_empty()).then(|| {
 				let details = [category.as_str(), memo]
@@ -727,7 +729,12 @@ impl Ledger {
 					.filter(|text| !text.is_empty())
 					.collect::<Vec<_>>()
 					.join(" · ");
-				cell_text(&details, "text-xs min-[900px]:hidden").class(tone_class("text", INK_3))
+				cell_text(
+					&details,
+					Line::Small,
+					&tone_class("text", INK_3),
+					"min-[900px]:hidden",
+				)
 			}));
 		let expanded = self
 			.expanded
@@ -739,10 +746,15 @@ impl Ledger {
 				.aria_expanded(expanded)
 				.tab_index(-1)
 				.class("min-w-0 justify-center")
-				.child(cell_text(&category, "w-full text-xs").class(tone_class("text", BALLPOINT)))
+				.child(cell_text(
+					&category,
+					Line::Small,
+					&tone_class("text", BALLPOINT),
+					"w-full",
+				))
 				.on_press(move || ledger.toggle_split(&row_id))
 		} else {
-			cell_text(&category, "w-full text-xs").class(tone_class("text", INK_3))
+			cell_text(&category, Line::Small, &tone_class("text", INK_3), "w-full")
 		};
 		let outflow = figure(&amount, txn.amount_minor < 0);
 		let inflow = figure(&amount, txn.amount_minor >= 0);
@@ -938,14 +950,22 @@ fn text_cell(value: &str, class: &str) -> Element {
 		.role(Role::Cell)
 		.class(class)
 		.class("overflow-hidden")
-		.child(cell_text(value, "w-full text-xs").class(tone_class("text", INK_3)))
+		.child(cell_text(
+			value,
+			Line::Small,
+			&tone_class("text", INK_3),
+			"w-full",
+		))
 }
 
-fn cell_text(value: &str, class: &str) -> Element {
-	Text(value.to_owned())
-		.test_id("register-cell-text")
-		.class("min-w-0 max-w-full truncate")
-		.class(class)
+/// A cell's text on one line: an ellipsis on the web, the first line and
+/// never a part-drawn second on native hosts (`calm::one_line`).
+fn cell_text(value: &str, size: Line, style: &str, place: &str) -> Element {
+	let mut text = calm::one_line(value, size, style).class(place);
+	if let Some(label) = text.children.first_mut() {
+		*label = label.clone().test_id("register-cell-text");
+	}
+	text
 }
 
 fn figure(value: &str, present: bool) -> Element {
@@ -953,10 +973,14 @@ fn figure(value: &str, present: bool) -> Element {
 		.role(Role::Cell)
 		.class(MONEY)
 		.class("overflow-hidden pr-1")
-		.children(
-			present
-				.then(|| cell_text(value, "w-full text-end text-sm tabular-nums").class(FIGURES)),
-		)
+		.children(present.then(|| {
+			cell_text(
+				value,
+				Line::Body,
+				&format!("text-end {FIGURES}"),
+				"w-full items-end",
+			)
+		}))
 }
 
 pub(super) fn clearance_mark(status: TransactionStatus) -> Element {

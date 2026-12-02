@@ -803,14 +803,15 @@ async fn register_restores_address_and_fits_supported_frame_widths() {
 				assert!((header.x - data.x).abs() < 1.0 && (header.width - data.width).abs() < 1.0);
 			}
 			tester.tap(&row).unwrap();
-			let detail = if width >= 1200.0 { "register-inspector" } else { "register-detail-sheet" };
+			let docked = crate::components::widths::docks(width.into());
+			let detail = if docked { "register-inspector" } else { "register-detail-sheet" };
 			appeared(&mut tester, &Finder::test_id(detail)).await;
 			let frame = tester.get(&Finder::test_id(detail)).unwrap().frame;
 			assert!(frame.x >= 0.0 && frame.x + frame.width <= width + 1.0);
 			assert!(frame.y >= 0.0 && frame.y + frame.height <= height + 1.0);
 			assert!(nav.current().href().as_str().contains("txn=first"));
 			assert_eq!(Route::parse(nav.current().href().as_str()).unwrap(), nav.current());
-			if width < 1200.0 {
+			if !docked {
 				assert!(crate::navigation::handle_system_back());
 				tester.pump();
 				assert_eq!(nav.current(), route.into());
@@ -879,7 +880,7 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 				for selected in [false, true] {
 					if selected {
 						tester.tap(&transaction).unwrap();
-						let detail = if width >= 1200.0 {
+						let detail = if crate::components::widths::docks(width.into()) {
 							"register-inspector"
 						} else {
 							"register-detail-sheet"
@@ -938,6 +939,55 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 						tested >= 5,
 						"at {width}, selection {selected}, only {tested} text frames checked"
 					);
+				}
+			}
+		})
+		.await;
+}
+
+/// The payee column keeps its minimum and no cell wraps, at every tablet
+/// and desktop width, with a transaction selected and the inspector docked
+/// where the width model docks it.
+#[tokio::test(flavor = "current_thread")]
+async fn register_keeps_its_payee_column_at_every_tablet_and_desktop_width() {
+	use crate::components::widths;
+	use crate::components::widths::testing::nodes;
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for width in [
+				1024.0, 1112.0, 1210.0, 1280.0, 1366.0, 1440.0, 1600.0, 1920.0_f32,
+			] {
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, 900.0);
+				let transaction = Finder::test_id("register-row-second");
+				appeared(&mut tester, &transaction).await;
+				tester.tap(&transaction).unwrap();
+				let layout = widths::Layout::at(width.into(), true);
+				let detail = if layout.docked {
+					"register-inspector"
+				} else {
+					"register-detail-sheet"
+				};
+				appeared(&mut tester, &Finder::test_id(detail)).await;
+				assert_eq!(
+					!nodes(&tester, "budget-sidebar").is_empty(),
+					layout.navigation == widths::Navigation::Sidebar,
+					"{width}"
+				);
+				let payees = nodes(&tester, "register-cell-payee");
+				assert!(payees.len() >= 2, "{width}");
+				for (_, cell, _) in &payees {
+					assert!(cell.size.width >= 144.0, "{width}: payee {cell:?}");
+				}
+				for (id, row, texts) in nodes(&tester, "register-row-") {
+					assert!(
+						row.x + row.size.width <= width + 0.5,
+						"{width}: {id} {row:?}"
+					);
+					for text in texts {
+						assert!(!text.wraps(), "{width}: {id} wraps {text:?}");
+					}
 				}
 			}
 		})

@@ -85,20 +85,67 @@ fn mount(width: f32) -> (WidgetTester, Navigation) {
 	(tester, navigation)
 }
 
+fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
+	let (session, navigation, entity, accounts) = fixture();
+	navigation.replace(route);
+	let nav = navigation.clone();
+	let owner = reactive_graph::owner::Owner::new();
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let tester = WidgetTester::new(
+		move || {
+			owner.with(|| {
+				state.provide();
+				state.build(|| screen(&session, &nav, &entity, accounts.clone()))
+			})
+		},
+		width,
+		844.0,
+	)
+	.unwrap();
+	(tester, navigation)
+}
+
+/// A page with nothing docked gets the full sidebar from 1200 points. Plan,
+/// which docks its inspector from 1260, takes the rail there until the
+/// sidebar and the inspector both fit beside its table's minimum at 1432
+/// (`widths`).
 #[test]
 fn chrome_adapts_and_gives_the_page_the_remaining_width() {
-	let (mut tester, _) = mount(390.0);
-	for (width, height, tabs, rail, sidebar, reserved) in [
-		(390.0, 844.0, true, false, false, 0.0),
-		(599.0, 844.0, true, false, false, 0.0),
-		(600.0, 844.0, false, true, false, 84.0),
-		(700.0, 1000.0, false, true, false, 84.0),
-		(1024.0, 768.0, false, true, false, 84.0),
-		(1199.0, 768.0, false, true, false, 84.0),
-		(1200.0, 900.0, false, false, true, 256.0),
-		(1440.0, 900.0, false, false, true, 256.0),
-		(1920.0, 1080.0, false, false, true, 272.0),
-	] {
+	chrome_fits(
+		Reflect {
+			entity_id: "studio".into(),
+		},
+		[
+			(390.0, 844.0, true, false, false, 0.0),
+			(599.0, 844.0, true, false, false, 0.0),
+			(600.0, 844.0, false, true, false, 84.0),
+			(700.0, 1000.0, false, true, false, 84.0),
+			(1024.0, 768.0, false, true, false, 84.0),
+			(1199.0, 768.0, false, true, false, 84.0),
+			(1200.0, 900.0, false, false, true, 256.0),
+			(1440.0, 900.0, false, false, true, 256.0),
+			(1920.0, 1080.0, false, false, true, 272.0),
+		],
+	);
+	chrome_fits(
+		Plan::new("studio"),
+		[
+			(390.0, 844.0, true, false, false, 0.0),
+			(599.0, 844.0, true, false, false, 0.0),
+			(600.0, 844.0, false, true, false, 84.0),
+			(1024.0, 768.0, false, true, false, 84.0),
+			(1210.0, 834.0, false, false, true, 256.0),
+			(1280.0, 800.0, false, true, false, 84.0),
+			(1431.0, 900.0, false, true, false, 84.0),
+			(1432.0, 900.0, false, false, true, 256.0),
+			(1920.0, 1080.0, false, false, true, 272.0),
+		],
+	);
+}
+
+fn chrome_fits(route: impl Into<Route>, cases: [(f32, f32, bool, bool, bool, f32); 9]) {
+	let (mut tester, _) = mount_at(route, 390.0);
+	for (width, height, tabs, rail, sidebar, reserved) in cases {
 		tester.resize(width, height).unwrap();
 		let present = |id| tester.query(&Finder::test_id(id)).unwrap().is_some();
 		assert_eq!(present("budget-tabs"), tabs, "{width}");

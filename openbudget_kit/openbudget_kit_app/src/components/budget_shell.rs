@@ -25,6 +25,7 @@ use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
+use crate::components::widths;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::session::Session;
@@ -32,13 +33,6 @@ use crate::theme::*;
 
 const PHONE: &str = "min-[600px]:hidden";
 const SIDE: &str = "max-[600px]:hidden";
-const FULL: &str = "min-[1200px]:flex";
-const NARROW_SIDE: &str = "min-[1200px]:hidden";
-#[cfg(all(
-	target_arch = "wasm32",
-	any(feature = "native", all(feature = "web", not(feature = "extension")))
-))]
-pub(crate) const FULL_SIDEBAR_WIDTH: f64 = 1200.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -491,6 +485,37 @@ impl Shell<'_> {
 			)
 	}
 
+	/// Whether this page docks an inspector beside its table when the window
+	/// is wide enough: Plan always (its glance or a category), the register
+	/// while a transaction is selected.
+	fn docks_inspector(&self) -> bool {
+		match self.route {
+			Route::Plan(_) => true,
+			Route::Accounts(route) => {
+				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))
+			}
+			_ => false,
+		}
+	}
+
+	/// The full sidebar yields to the rail where it and a docked inspector
+	/// would squeeze the table below its minimum ([`widths`]).
+	fn sidebar_classes(&self) -> &'static str {
+		if self.docks_inspector() {
+			widths::SIDEBAR_WITH_INSPECTOR
+		} else {
+			widths::SIDEBAR_ALONE
+		}
+	}
+
+	fn rail_classes(&self) -> &'static str {
+		if self.docks_inspector() {
+			widths::RAIL_WITH_INSPECTOR
+		} else {
+			widths::RAIL_ALONE
+		}
+	}
+
 	fn sections(&self) -> impl Iterator<Item = Section> + use<> {
 		let books = self.entity.is_some_and(books_available);
 		[
@@ -534,7 +559,7 @@ impl Shell<'_> {
 		View()
 			.test_id("budget-rail")
 			.class(SIDE)
-			.class(if collapsed { "" } else { NARROW_SIDE })
+			.class(if collapsed { "" } else { self.rail_classes() })
 			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
@@ -557,8 +582,8 @@ impl Shell<'_> {
 	fn sidebar(&self) -> Element {
 		View()
 			.test_id("budget-sidebar")
-			.class("hidden h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
-			.class(FULL)
+			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
+			.class(self.sidebar_classes())
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(
@@ -726,7 +751,7 @@ impl Shell<'_> {
 				.class(format!(
 					"size-11 shrink-0 items-center justify-center {}",
 					if collapsed {
-						"hidden min-[1200px]:flex"
+						self.sidebar_classes()
 					} else {
 						""
 					}
