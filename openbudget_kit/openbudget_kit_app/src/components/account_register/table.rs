@@ -11,6 +11,7 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::RecurringReference;
+use openbudget_serverpod_client::TransactionKind;
 use openbudget_serverpod_client::TransactionQuery;
 use openbudget_serverpod_client::TransactionStatus;
 use openbudget_serverpod_client::TransactionView;
@@ -123,6 +124,9 @@ pub(super) fn date(value: &str) -> Option<NaiveDate> {
 }
 
 pub(super) fn title(row: &TransactionView) -> String {
+	if row.transaction.kind == Some(TransactionKind::OpeningBalance) {
+		return "Opening balance".into();
+	}
 	row.transaction
 		.description
 		.as_ref()
@@ -882,6 +886,17 @@ mod tests {
 		row.transfer_peer = None;
 		assert_eq!(title(&row), "Corner Fresh");
 		row.payee_name = None;
+		assert_eq!(title(&row), "No description");
+	}
+
+	#[test]
+	fn opening_balance_label_uses_the_server_kind() {
+		let mut row: TransactionView = serde_json::from_value(json!({
+			"transaction":{"id":"t","accountId":"bank","date":"2026-12-02","amountMinor":400,"kind":"openingBalance"},
+			"accountCurrencyCode":"GBP","accountName":"Bank"
+		})).unwrap();
+		assert_eq!(title(&row), "Opening balance");
+		row.transaction.kind = None;
 		assert_eq!(title(&row), "No description");
 	}
 
