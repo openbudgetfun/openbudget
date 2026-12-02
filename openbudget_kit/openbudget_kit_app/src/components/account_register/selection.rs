@@ -296,10 +296,9 @@ impl Ledger {
 		let row = position.and_then(|index| rows.get(index));
 		match key.key.as_str() {
 			"Escape" if position.is_some() => self.clear_selection(),
-			"a" | "A" if modified && self.wide => {
-				self.selected
-					.update(|selected| selected.checked.extend(self.row_ids()))
-			}
+			"a" | "A" if modified && self.wide => self
+				.selected
+				.update(|selected| selected.checked.extend(self.row_ids())),
 			"ArrowUp" | "ArrowDown" | "Home" | "End" if !rows.is_empty() => {
 				let index = match key.key.as_str() {
 					"Home" => 0,
@@ -513,26 +512,24 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	let currency = &row.account_currency_code;
 	let decimals = openbudget_money::currency_decimals_for_code(currency);
 	let key = (ledger.ctx.session.generation(), txn.id.as_deref());
-	let draft = remember_keyed(&key, || {
-		Edit {
-			payee: row
-				.payee_name
-				.clone()
-				.or_else(|| txn.description.clone())
-				.unwrap_or_default(),
-			memo: txn.memo.clone().unwrap_or_default(),
-			outflow: if txn.amount_minor < 0 {
-				openbudget_money::format_minor_units(txn.amount_minor.saturating_abs(), decimals)
-			} else {
-				String::new()
-			},
-			inflow: if txn.amount_minor >= 0 {
-				openbudget_money::format_minor_units(txn.amount_minor, decimals)
-			} else {
-				String::new()
-			},
-			category: row.lines.first().and_then(|line| line.envelope_id.clone()),
-		}
+	let draft = remember_keyed(&key, || Edit {
+		payee: row
+			.payee_name
+			.clone()
+			.or_else(|| txn.description.clone())
+			.unwrap_or_default(),
+		memo: txn.memo.clone().unwrap_or_default(),
+		outflow: if txn.amount_minor < 0 {
+			openbudget_money::format_minor_units(txn.amount_minor.saturating_abs(), decimals)
+		} else {
+			String::new()
+		},
+		inflow: if txn.amount_minor >= 0 {
+			openbudget_money::format_minor_units(txn.amount_minor, decimals)
+		} else {
+			String::new()
+		},
+		category: row.lines.first().and_then(|line| line.envelope_id.clone()),
 	});
 	let choosing = remember_keyed(&key, || false);
 	let current = draft.get();

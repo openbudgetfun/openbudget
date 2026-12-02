@@ -599,18 +599,16 @@ fn pick_file(csv: RwSignal<String>, columns: RwSignal<Vec<Column>>, error: RwSig
 		#[cfg(all(feature = "native", not(feature = "web")))]
 		let selected = picker::pick(options).await;
 		match selected {
-			Ok(document) => {
-				match file_text(&document.name, &document.bytes) {
-					Ok(text) => {
-						let _ = csv.try_set(text);
-						let _ = columns.try_set(Vec::new());
-						let _ = error.try_set(String::new());
-					}
-					Err(message) => {
-						let _ = error.try_set(message);
-					}
+			Ok(document) => match file_text(&document.name, &document.bytes) {
+				Ok(text) => {
+					let _ = csv.try_set(text);
+					let _ = columns.try_set(Vec::new());
+					let _ = error.try_set(String::new());
 				}
-			}
+				Err(message) => {
+					let _ = error.try_set(message);
+				}
+			},
 			Err(leptoskit_bridge::Error::Cancelled) => {}
 			Err(_) => {
 				let _ = error.try_set(
@@ -728,16 +726,14 @@ pub(super) fn drop_target(ledger: &Ledger) -> Option<Element> {
 				{
 					return;
 				}
-				ledger.ctx.memory.update(|state| {
-					match result {
-						Ok(text) => {
-							state.dropped_csv = Some(text);
-							state.drop_error = None;
-						}
-						Err(error) => {
-							state.dropped_csv = None;
-							state.drop_error = Some(error);
-						}
+				ledger.ctx.memory.update(|state| match result {
+					Ok(text) => {
+						state.dropped_csv = Some(text);
+						state.drop_error = None;
+					}
+					Err(error) => {
+						state.dropped_csv = None;
+						state.drop_error = Some(error);
 					}
 				});
 				ledger.ctx.navigation.navigate(target);

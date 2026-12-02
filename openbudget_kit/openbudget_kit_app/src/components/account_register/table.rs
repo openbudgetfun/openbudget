@@ -331,12 +331,10 @@ impl Ledger {
 						page.loaded = true;
 					});
 				}
-				Err(_) => {
-					ledger.page.update(|page| {
-						page.loading = false;
-						page.failed = true;
-					})
-				}
+				Err(_) => ledger.page.update(|page| {
+					page.loading = false;
+					page.failed = true;
+				}),
 			}
 		});
 	}
@@ -345,51 +343,46 @@ impl Ledger {
 		if self.page.try_get_untracked().is_none() {
 			return;
 		}
-		self.page.update(|page| {
-			match mutation {
-				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
-					for row in result.into_iter().filter(|row| {
-						Some(&row.transaction.account_id) == self.account.id.as_ref()
-							&& self.filter == Filter::All
-							&& self.search.is_empty()
-					}) {
-						page.rows
-							.retain(|previous| previous.transaction.id != row.transaction.id);
-						let position = page.rows.partition_point(|previous| {
-							(&previous.transaction.date, &previous.transaction.id)
-								> (&row.transaction.date, &row.transaction.id)
-						});
-						page.rows.insert(position, row);
-					}
-				}
-				Mutation::Status { ids, status } => {
-					for row in &mut page.rows {
-						if row
-							.transaction
-							.id
-							.as_ref()
-							.is_some_and(|id| ids.contains(id))
-						{
-							row.transaction.status = Some(selection::status_value(*status));
-						}
-					}
-					if self.filter == Filter::Uncleared {
-						page.rows.retain(|row| {
-							row.transaction.status != Some(TransactionStatus::Cleared)
-						});
-					}
-				}
-				Mutation::Delete(id) => {
-					page.rows.retain(|row| {
-						row.transaction.id.as_ref() != Some(id)
-							&& row
-								.transfer_peer
-								.as_ref()
-								.and_then(|peer| peer.transaction_id.as_ref())
-								!= Some(id)
-					})
+		self.page.update(|page| match mutation {
+			Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
+				for row in result.into_iter().filter(|row| {
+					Some(&row.transaction.account_id) == self.account.id.as_ref()
+						&& self.filter == Filter::All
+						&& self.search.is_empty()
+				}) {
+					page.rows
+						.retain(|previous| previous.transaction.id != row.transaction.id);
+					let position = page.rows.partition_point(|previous| {
+						(&previous.transaction.date, &previous.transaction.id)
+							> (&row.transaction.date, &row.transaction.id)
+					});
+					page.rows.insert(position, row);
 				}
 			}
+			Mutation::Status { ids, status } => {
+				for row in &mut page.rows {
+					if row
+						.transaction
+						.id
+						.as_ref()
+						.is_some_and(|id| ids.contains(id))
+					{
+						row.transaction.status = Some(selection::status_value(*status));
+					}
+				}
+				if self.filter == Filter::Uncleared {
+					page.rows
+						.retain(|row| row.transaction.status != Some(TransactionStatus::Cleared));
+				}
+			}
+			Mutation::Delete(id) => page.rows.retain(|row| {
+				row.transaction.id.as_ref() != Some(id)
+					&& row
+						.transfer_peer
+						.as_ref()
+						.and_then(|peer| peer.transaction_id.as_ref())
+						!= Some(id)
+			}),
 		});
 	}
 
@@ -466,7 +459,7 @@ impl Ledger {
 			)
 	}
 
-	pub(super) fn table(&self) -> Element {
+	pub(super) fn table(&self, entry: Option<Element>) -> Element {
 		let page = self.page.get();
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
@@ -553,6 +546,7 @@ impl Ledger {
 			.aria_label("Transactions")
 			.class("flex-1 min-h-0 min-w-0")
 			.child(header())
+			.children(entry)
 			.child(
 				ScrollView()
 					.id("register-scroll")

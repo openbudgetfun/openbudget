@@ -87,11 +87,6 @@ impl BudgetAccounts {
 		self.0.set(AccountsState::Ready(accounts));
 	}
 
-	/// After a write, the next account view needs a fresh snapshot.
-	pub(crate) fn invalidate(self) {
-		self.0.set(AccountsState::Initial);
-	}
-
 	pub(crate) fn update(self, account: Account) {
 		self.0.update(|state| {
 			if let AccountsState::Ready(accounts) = state

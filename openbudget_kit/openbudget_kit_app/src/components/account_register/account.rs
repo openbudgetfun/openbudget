@@ -21,7 +21,6 @@ use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Accounts;
 use crate::services::tasks;
-use crate::theme::*;
 
 const KINDS: [(AccountKind, &str); 4] = [
 	(AccountKind::Checking, "Checking"),
@@ -161,14 +160,12 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		&ctx.route.entity_id,
 		account.and_then(|account| account.id.as_deref()),
 	);
-	let draft = remember_keyed(&scope, || {
-		Draft {
-			name: account.map_or_else(String::new, |account| account.name.clone()),
-			currency: default_currency,
-			kind: AccountKind::Checking,
-			balance: String::new(),
-			day: crate::services::initial_date(),
-		}
+	let draft = remember_keyed(&scope, || Draft {
+		name: account.map_or_else(String::new, |account| account.name.clone()),
+		currency: default_currency,
+		kind: AccountKind::Checking,
+		balance: String::new(),
+		day: crate::services::initial_date(),
 	});
 	let busy = remember_keyed(&scope, || false);
 	let error = remember_keyed(&scope, String::new);
@@ -208,11 +205,9 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.id
 			.clone()
 			.filter(|_| !current.name.trim().is_empty() && current.name != account.name)
-			.map(|id| {
-				Save::Rename {
-					id,
-					name: current.name.clone(),
-				}
+			.map(|id| Save::Rename {
+				id,
+				name: current.name.clone(),
 			});
 		reason = action.is_none().then(|| "Enter a new account name.".into());
 		let reopen = account.closed_at.is_some();
@@ -264,15 +259,13 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			None
 		};
 		action = if reason.is_none() {
-			balance.zip(date).map(|(balance, date)| {
-				Save::Create {
-					draft: Draft {
-						currency: code.clone(),
-						..current.clone()
-					},
-					balance,
-					date,
-				}
+			balance.zip(date).map(|(balance, date)| Save::Create {
+				draft: Draft {
+					currency: code.clone(),
+					..current.clone()
+				},
+				balance,
+				date,
 			})
 		} else {
 			None

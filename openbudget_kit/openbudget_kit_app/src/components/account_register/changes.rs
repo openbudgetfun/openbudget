@@ -21,6 +21,16 @@ use crate::services::tasks;
 pub(crate) struct RegisterMemory(Arc<Mutex<HashMap<String, ArcRwSignal<RegisterState>>>>);
 
 impl RegisterMemory {
+	pub(crate) fn has_draft(&self, id: &str) -> bool {
+		let state = self
+			.0
+			.lock()
+			.expect("register lock poisoned")
+			.get(id)
+			.cloned();
+		state.is_some_and(|state| state.with(|state| state.draft != Draft::default()))
+	}
+
 	pub(crate) fn clear(&self) {
 		self.0.lock().expect("register lock poisoned").clear();
 	}
@@ -94,9 +104,16 @@ impl Ledger {
 				state.pending.is_none() && !state.undo.is_empty(),
 			)
 		});
+		let recovery = signal.with(|state| {
+			state.pending.as_ref().is_some_and(|pending| {
+				pending.failed
+					&& pending.change.preview.is_none()
+					&& !matches!(pending.change.mutation, Mutation::Status { .. })
+			})
+		});
 		ledger_layout::notice(
 			message,
-			None,
+			recovery.then(|| self.recovery_buttons()),
 			can_undo.then(|| calm::action("Undo").on_press(move || undo.undo())),
 			move || signal.update(|state| state.notice.clear()),
 		)
@@ -175,29 +192,36 @@ impl Ledger {
 		if !pending.failed {
 			return Some(Text("Saving…").test_id("plan-saving").class("px-4 text-xs"));
 		}
-		let retry = self.clone();
-		let signal = self.ctx.memory.clone();
+
 		Some(
 			View()
 				.class("flex-row flex-wrap items-center gap-2 px-4")
 				.child(Text("Not saved.").class("text-sm"))
-				.child(calm::action("Try again").on_press(move || {
-					let failed = retry
-						.ctx
-						.memory
-						.with_untracked(|state| state.pending.clone());
-					if let Some(failed) = failed.filter(|pending| pending.failed) {
-						retry.ctx.memory.update(|state| state.pending = None);
-						retry.run(failed.change, failed.undoing);
-					}
-				}))
-				.child(calm::action("Undo").on_press(move || {
-					signal.update(|state| {
-						state.pending = None;
-						state.notice = "Undone. The register is back as it was.".into();
-					})
-				})),
+				.child(self.recovery_buttons()),
 		)
+	}
+
+	fn recovery_buttons(&self) -> Element {
+		let retry = self.clone();
+		let signal = self.ctx.memory.clone();
+		View()
+			.class("flex-row flex-wrap gap-x-2")
+			.child(calm::action("Try again").on_press(move || {
+				let failed = retry
+					.ctx
+					.memory
+					.with_untracked(|state| state.pending.clone());
+				if let Some(failed) = failed.filter(|pending| pending.failed) {
+					retry.ctx.memory.update(|state| state.pending = None);
+					retry.run(failed.change, failed.undoing);
+				}
+			}))
+			.child(calm::action("Undo").on_press(move || {
+				signal.update(|state| {
+					state.pending = None;
+					state.notice = "Undone. The register is back as it was.".into();
+				})
+			}))
 	}
 
 	pub(super) fn commit(&self, change: Change) {
@@ -226,56 +250,46 @@ impl Ledger {
 			let generation = session.generation();
 			let mutation = change.mutation.clone();
 			let result = match mutation {
-				Mutation::Transfer { id, input } => {
-					session
-						.request(move |client, token| {
-							let (id, input) = (id.clone(), input.clone());
-							async move {
-								if let Some(id) = id {
-									client.update_transfer(&token, &id, &input).await
-								} else {
-									client.create_transfer(&token, &input).await
-								}
+				Mutation::Transfer { id, input } => session
+					.request(move |client, token| {
+						let (id, input) = (id.clone(), input.clone());
+						async move {
+							if let Some(id) = id {
+								client.update_transfer(&token, &id, &input).await
+							} else {
+								client.create_transfer(&token, &input).await
 							}
-						})
-						.await
-						.map(Vec::from)
-				}
-				Mutation::Create(input) => {
-					register::save(session, generation, input)
-						.await
-						.map(|row| vec![row])
-				}
-				Mutation::Update { id, input } => {
-					session
-						.request(move |client, token| {
-							let (id, input) = (id.clone(), input.clone());
-							async move { client.update_transaction(&token, &id, &input).await }
-						})
-						.await
-						.map(|row| vec![row])
-				}
-				Mutation::Status { ids, status } => {
-					session
-						.request(move |client, token| {
-							let ids = ids.clone();
-							async move {
-								let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-								client.set_transaction_status(&token, &ids, status).await
-							}
-						})
-						.await
-						.map(|_| Vec::new())
-				}
-				Mutation::Delete(id) => {
-					session
-						.request(move |client, token| {
-							let id = id.clone();
-							async move { client.delete_transaction(&token, &id).await }
-						})
-						.await
-						.map(|()| Vec::new())
-				}
+						}
+					})
+					.await
+					.map(Vec::from),
+				Mutation::Create(input) => register::save(session, generation, input)
+					.await
+					.map(|row| vec![row]),
+				Mutation::Update { id, input } => session
+					.request(move |client, token| {
+						let (id, input) = (id.clone(), input.clone());
+						async move { client.update_transaction(&token, &id, &input).await }
+					})
+					.await
+					.map(|row| vec![row]),
+				Mutation::Status { ids, status } => session
+					.request(move |client, token| {
+						let ids = ids.clone();
+						async move {
+							let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+							client.set_transaction_status(&token, &ids, status).await
+						}
+					})
+					.await
+					.map(|_| Vec::new()),
+				Mutation::Delete(id) => session
+					.request(move |client, token| {
+						let id = id.clone();
+						async move { client.delete_transaction(&token, &id).await }
+					})
+					.await
+					.map(|()| Vec::new()),
 			};
 			if session.generation() != generation {
 				ledger.mark_failure(SessionError::Changed);

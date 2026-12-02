@@ -137,11 +137,9 @@ impl Reconcile {
 				Ok(result) => {
 					Phase::comparison(&result, adjustment, &flow.ledger.account.currency_code)
 				}
-				Err(_) => {
-					Phase::Failed(
-						"Could not check the statement. Your entries are kept. Try again.".into(),
-					)
-				}
+				Err(_) => Phase::Failed(
+					"Could not check the statement. Your entries are kept. Try again.".into(),
+				),
 			};
 			if let Phase::Matched(message) = &next {
 				flow.ledger.load(false);

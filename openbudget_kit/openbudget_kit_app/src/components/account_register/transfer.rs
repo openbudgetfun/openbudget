@@ -114,11 +114,9 @@ fn picker(
 		let selected = chosen == id;
 		let pick = pick.clone();
 		Some(
-			calm_forms::choice(
-				&format!("{} · {}", account.name, account.currency_code),
-				selected,
-			)
-			.on_press(move || pick(id.clone())),
+			calm_forms::choice_detail(&account.name, &account.currency_code, selected)
+				.test_id(format!("register-transfer-{label}-{id}"))
+				.on_press(move || pick(id.clone())),
 		)
 	});
 	View()
@@ -142,12 +140,10 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
 		.collect();
 	let draft = remember_keyed(&scope, || {
-		existing.and_then(from_existing).unwrap_or_else(|| {
-			Draft {
-				from: ledger.account.id.clone().unwrap_or_default(),
-				date: crate::services::initial_date(),
-				..Draft::default()
-			}
+		existing.and_then(from_existing).unwrap_or_else(|| Draft {
+			from: ledger.account.id.clone().unwrap_or_default(),
+			date: crate::services::initial_date(),
+			..Draft::default()
 		})
 	});
 	let value = draft.get();
@@ -222,11 +218,9 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		let inverse = existing
 			.and_then(original)
 			.zip(existing_id.clone())
-			.map(|(input, id)| {
-				Mutation::Transfer {
-					id: Some(id),
-					input,
-				}
+			.map(|(input, id)| Mutation::Transfer {
+				id: Some(id),
+				input,
 			});
 		let result_message = sent.zip(from_code).zip(to).map(|((sent, code), to)| {
 			format!("Transferred {} to {}.", budget_amount(sent, code), to.name)

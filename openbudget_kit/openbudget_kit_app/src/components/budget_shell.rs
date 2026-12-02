@@ -82,13 +82,11 @@ impl Section {
 		match self {
 			Self::Plan => (Plan::new(entity_id).into(), "Plan", Icon::Plan),
 			Self::Accounts => (Accounts::new(entity_id).into(), "Accounts", Icon::Accounts),
-			Self::Add => {
-				(
-					Accounts::new(entity_id).with_sheet("add").into(),
-					"Add",
-					Icon::Add,
-				)
-			}
+			Self::Add => (
+				Accounts::new(entity_id).with_sheet("add").into(),
+				"Add",
+				Icon::Add,
+			),
 			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
 			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
@@ -161,6 +159,7 @@ impl Shell<'_> {
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
 		let prominent = mode == NavMode::Tab && section == Section::Add;
+		let has_draft = prominent && self.session.register_memory.has_draft(self.entity_id);
 		let ink = if selected { INK } else { INK_2 };
 		let icon_ink = if selected { BALLPOINT } else { INK_2 };
 		let size = if mode == NavMode::Sidebar {
@@ -188,6 +187,12 @@ impl Shell<'_> {
 				.class("relative h-9 w-12 items-center justify-center")
 				.child(frame(OPENBUDGET.ink(), Some(BRAND), 41))
 				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
+				.children(has_draft.then(|| {
+					View()
+						.class("absolute right-0 top-0 size-2 rounded-full")
+						.aria_hidden(true)
+						.class(tone_class("bg", BALLPOINT))
+				}))
 		} else {
 			icon.draw(size, icon_ink)
 		})
@@ -223,33 +228,30 @@ impl Shell<'_> {
 		};
 		let link = navigation_link(self.navigation, Budgets, &format!("Switch budget: {name}"));
 		match mode {
-			NavMode::Sidebar => {
-				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
-					.class(tone_class("bg", PAPER))
-					.child(frame(OPENBUDGET.ink(), None, 15))
-					.child(
-						View()
-							.class("min-w-0 flex-1")
-							.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
-							.children(detail.map(|detail| {
-								Text(detail)
-									.class("text-xs")
-									.class(tone_class("text", INK_3))
-							})),
-					)
-					.child(Icon::Down.draw("size-4", INK_2))
-			}
-			NavMode::Rail => {
-				link.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
-					.child(index::brand_mark("size-8"))
-					.child(Text("OpenBudget").class("text-xs font-semibold"))
-					.child(Icon::Down.draw("size-3", INK_2))
-			}
-			NavMode::Tab => {
-				link.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
-					.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
-					.child(Icon::Down.draw("size-4", INK_2))
-			}
+			NavMode::Sidebar => link
+				.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
+				.class(tone_class("bg", PAPER))
+				.child(frame(OPENBUDGET.ink(), None, 15))
+				.child(
+					View()
+						.class("min-w-0 flex-1")
+						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
+						.children(detail.map(|detail| {
+							Text(detail)
+								.class("text-xs")
+								.class(tone_class("text", INK_3))
+						})),
+				)
+				.child(Icon::Down.draw("size-4", INK_2)),
+			NavMode::Rail => link
+				.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
+				.child(index::brand_mark("size-8"))
+				.child(Text("OpenBudget").class("text-xs font-semibold"))
+				.child(Icon::Down.draw("size-3", INK_2)),
+			NavMode::Tab => link
+				.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
+				.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
+				.child(Icon::Down.draw("size-4", INK_2)),
 		}
 	}
 
@@ -372,6 +374,26 @@ impl Shell<'_> {
 		.filter(move |section| *section != Section::Books || books)
 	}
 
+	fn desktop_add(&self, mode: NavMode) -> Option<Element> {
+		if matches!(self.route, Route::Accounts(_)) {
+			return None;
+		}
+		let target = Accounts::new(self.entity_id).with_sheet("add");
+		let label = if mode == NavMode::Rail {
+			"Add"
+		} else {
+			"Add transaction"
+		};
+		Some(
+			navigation_link(self.navigation, target, "Add transaction")
+				.class(mode.classes())
+				.class(tone_class("text", BALLPOINT))
+				.class(tone_class("hover:bg", MIST_2))
+				.child(Icon::Add.draw("size-5", BALLPOINT))
+				.child(Text(label).class("text-sm font-semibold")),
+		)
+	}
+
 	fn section_links(&self, mode: NavMode) -> impl Iterator<Item = Element> + '_ {
 		self.sections().map(move |section| self.link(section, mode))
 	}
@@ -385,6 +407,7 @@ impl Shell<'_> {
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
+			.children(self.desktop_add(NavMode::Rail))
 			.child(
 				ScrollView()
 					.role(Role::Navigation)
@@ -421,6 +444,7 @@ impl Shell<'_> {
 						View()
 							.class("shrink-0 gap-3 px-3 pb-3")
 							.child(self.switcher(NavMode::Sidebar))
+							.children(self.desktop_add(NavMode::Sidebar))
 							.child(
 								View()
 									.class("gap-0.5")
@@ -441,13 +465,11 @@ impl Shell<'_> {
 			.class("gap-2")
 			.child(header);
 		match &self.accounts {
-			AccountsState::Initial | AccountsState::Loading => {
-				list.child(
-					Text("Loading accounts…")
-						.class("px-2 text-xs")
-						.role(Role::Status),
-				)
-			}
+			AccountsState::Initial | AccountsState::Loading => list.child(
+				Text("Loading accounts…")
+					.class("px-2 text-xs")
+					.role(Role::Status),
+			),
 			AccountsState::Failed => {
 				list.child(Text("Could not load accounts.").class("px-2 text-xs"))
 			}

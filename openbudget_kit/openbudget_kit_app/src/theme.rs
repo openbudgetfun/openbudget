@@ -284,8 +284,16 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
+		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
+		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid^=register-row-]:focus-visible{{
+		   outline-offset:-2px;box-shadow:none;border-radius:0
+		 }}
+		 @media(hover:hover){{
+		   [data-testid^=register-row-]:not(:hover):not(:focus-within) .register-check{{opacity:0}}
+		 }}
 		 @media(prefers-reduced-motion:no-preference){{
-		   [data-testid=plan-banner], [data-testid=plan-list]{{animation:plan-ink 320ms ease-out both}}
+		   [data-testid=plan-banner], [data-testid=plan-list], [data-testid=register-rows]{{animation:plan-ink 320ms ease-out both}}
 		   [data-testid=every-unit-has-a-job] svg path{{stroke-dasharray:22;animation:plan-tick 450ms 100ms both}}
 		 }}"
 	)

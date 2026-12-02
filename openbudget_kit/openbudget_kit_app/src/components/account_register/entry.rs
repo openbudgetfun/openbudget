@@ -63,10 +63,19 @@ fn split_sum(splits: &[Split], currency: &str) -> Option<i64> {
 	})
 }
 
-fn input(draft: &Draft, account: &Account, day: &str) -> Result<TransactionInput, String> {
+fn input(
+	draft: &Draft,
+	account: &Account,
+	day: &str,
+	has_categories: bool,
+) -> Result<TransactionInput, String> {
 	let currency = &account.currency_code;
 	let Some(value) = amount(&draft.amount, currency).filter(|value| *value > 0) else {
-		return Err("Type an amount first.".into());
+		return Err(if draft.amount.is_empty() {
+			"Type an amount first.".into()
+		} else {
+			format!("Enter a valid amount in {currency}.")
+		});
 	};
 	let Some(date) = table::date(day) else {
 		return Err("Enter a date in YYYY-MM-DD format.".into());
@@ -75,11 +84,8 @@ fn input(draft: &Draft, account: &Account, day: &str) -> Result<TransactionInput
 		return Err("Choose an account.".into());
 	};
 	let payee = draft.payee.trim();
-	if payee.is_empty() {
-		return Err("Enter a payee.".into());
-	}
 	let total = if draft.inflow { value } else { -value };
-	let lines = if draft.inflow || !account.on_budget {
+	let lines = if draft.inflow || !account.on_budget || !has_categories {
 		Vec::new()
 	} else if !draft.splits.is_empty() {
 		let Some(sum) = split_sum(&draft.splits, currency) else {
@@ -108,9 +114,15 @@ fn input(draft: &Draft, account: &Account, day: &str) -> Result<TransactionInput
 	} else {
 		return Err("Choose a category, or a payee you have used before.".into());
 	};
-	let mut input = TransactionInput::new(id, table::wire_day(date), total, payee.into(), lines);
+	let description = if payee.is_empty() {
+		if draft.inflow { "Income" } else { "Spending" }
+	} else {
+		payee
+	};
+	let mut input =
+		TransactionInput::new(id, table::wire_day(date), total, description.into(), lines);
 	input.payee_id = draft.payee_id.clone();
-	input.payee_name = input.payee_id.is_none().then(|| payee.to_owned());
+	input.payee_name = (input.payee_id.is_none() && !payee.is_empty()).then(|| payee.to_owned());
 	input.memo = (!draft.memo.trim().is_empty()).then(|| draft.memo.trim().into());
 	Ok(input)
 }
@@ -126,6 +138,8 @@ struct Entry {
 	picker: RwSignal<Option<Picker>>,
 	advanced: RwSignal<bool>,
 	discard: RwSignal<bool>,
+	calendar: crate::components::calendar::DatePicker,
+	restored: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,6 +149,12 @@ enum Picker {
 }
 
 impl Entry {
+	fn has_categories(&self) -> bool {
+		self.month
+			.as_ref()
+			.is_none_or(|month| month.envelopes.iter().any(|row| !row.envelope.is_hidden))
+	}
+
 	fn change(&self, edit: impl FnOnce(&mut Draft)) {
 		self.ledger
 			.ctx
@@ -154,9 +174,23 @@ impl Entry {
 	}
 
 	fn pick_payee(&self, id: &str, name: &str) {
+		let previous = self.ledger.rows().into_iter().find(|row| {
+			row.transaction.payee_id.as_deref() == Some(id)
+				&& row.account_currency_code == self.account.currency_code
+		});
 		self.change(|draft| {
 			draft.payee = name.to_owned();
 			draft.payee_id = Some(id.to_owned());
+			if let Some(previous) = &previous
+				&& draft.amount.is_empty()
+				&& !draft.inflow
+				&& previous.transaction.amount_minor < 0
+			{
+				draft.amount = openbudget_money::format_minor_units(
+					previous.transaction.amount_minor.saturating_abs(),
+					openbudget_money::currency_decimals_for_code(&previous.account_currency_code),
+				);
+			}
 		});
 		let ledger = self.ledger.clone();
 		let id = id.to_owned();
@@ -221,7 +255,7 @@ impl Entry {
 
 	fn save(&self, another: bool) {
 		let draft = self.draft();
-		let Ok(input) = input(&draft, &self.account, &self.day) else {
+		let Ok(input) = input(&draft, &self.account, &self.day, self.has_categories()) else {
 			return;
 		};
 		if self.ledger.busy() {
@@ -231,7 +265,11 @@ impl Entry {
 			input.amount_minor.saturating_abs(),
 			&self.account.currency_code,
 		);
-		let mut notice = format!("Saved {amount} at {}.", input.description);
+		let mut notice = if draft.payee.trim().is_empty() {
+			format!("Saved {amount}.")
+		} else {
+			format!("Saved {amount} at {}.", input.description)
+		};
 		if input.lines.len() == 1
 			&& let Some((category, available, currency)) = self.consequence(&input)
 		{
@@ -278,7 +316,17 @@ impl Entry {
 			submitted: Some(draft),
 		});
 		if !another {
-			self.ledger.ctx.close_sheet();
+			let ctx = &self.ledger.ctx;
+			if ctx.route.initial_account_id.is_some()
+				&& ctx.route.initial_account_id == self.account.id
+			{
+				ctx.close_sheet();
+			} else {
+				ctx.navigation.replace(crate::routes::Accounts::for_account(
+					&ctx.route.entity_id,
+					self.account.id.clone(),
+				));
+			}
 		}
 	}
 
@@ -327,12 +375,10 @@ impl Entry {
 	fn category_field(&self, index: Option<usize>) -> Element {
 		let draft = self.draft();
 		let selected = match index {
-			Some(index) => {
-				draft
-					.splits
-					.get(index)
-					.and_then(|line| line.category.as_deref())
-			}
+			Some(index) => draft
+				.splits
+				.get(index)
+				.and_then(|line| line.category.as_deref()),
 			None => draft.category.as_deref(),
 		};
 		let label = selected
@@ -464,6 +510,10 @@ impl Entry {
 		})
 	}
 
+	fn date_button(&self, picker: crate::components::calendar::DatePicker) -> Element {
+		calm_forms::required_date_picker(picker, "Date", table::date(&self.day))
+	}
+
 	fn date_field(&self) -> Element {
 		let entry = self.clone();
 		field("Date", &self.day)
@@ -482,7 +532,7 @@ impl Entry {
 
 	fn warning(&self) -> Option<Element> {
 		let draft = self.draft();
-		let value = input(&draft, &self.account, &self.day).ok()?;
+		let value = input(&draft, &self.account, &self.day, self.has_categories()).ok()?;
 		if value.lines.len() != 1 {
 			return None;
 		}
@@ -567,27 +617,25 @@ impl Entry {
 								Text(key).class(FIGURES).class("text-lg")
 							})
 							.on_press(move || {
-								entry.change(|draft| {
-									match key {
-										"Backspace" => {
-											draft.amount.pop();
-										}
-										"." if !draft.amount.contains('.') && decimals > 0 => {
-											if draft.amount.is_empty() {
-												draft.amount.push('0');
-											}
-											draft.amount.push('.');
-										}
-										"." => {}
-										digit if draft.amount.len() < 20 => {
-											if draft.amount.split_once('.').is_none_or(
-												|(_, fraction)| fraction.len() < decimals as usize,
-											) {
-												draft.amount.push_str(digit);
-											}
-										}
-										_ => {}
+								entry.change(|draft| match key {
+									"Backspace" => {
+										draft.amount.pop();
 									}
+									"." if !draft.amount.contains('.') && decimals > 0 => {
+										if draft.amount.is_empty() {
+											draft.amount.push('0');
+										}
+										draft.amount.push('.');
+									}
+									"." => {}
+									digit if draft.amount.len() < 20 => {
+										if draft.amount.split_once('.').is_none_or(
+											|(_, fraction)| fraction.len() < decimals as usize,
+										) {
+											draft.amount.push_str(digit);
+										}
+									}
+									_ => {}
 								})
 							})
 					}))
@@ -676,7 +724,7 @@ impl Entry {
 
 	fn controls(&self, inline: bool) -> Element {
 		let draft = self.draft();
-		let validation = input(&draft, &self.account, &self.day);
+		let validation = input(&draft, &self.account, &self.day, self.has_categories());
 		let busy = self.ledger.busy();
 		let label = validation
 			.as_ref()
@@ -715,9 +763,19 @@ impl Entry {
 						)
 						.on_press(move || account.set(Some(Picker::Account))),
 					)
-					.child(labeled("Date", self.date_field()))
+					.child(self.date_button(self.calendar))
 			}))
 			.children(inline.then(|| self.payee_choices()))
+			.children((self.restored && draft != Draft::default()).then(|| {
+				let reset = self.clone();
+				View()
+					.class("flex-row flex-wrap items-center gap-2")
+					.child(Text("Draft kept for you.").class("text-sm"))
+					.child(
+						calm::action("Discard it")
+							.on_press(move || reset.change(|draft| *draft = Draft::default())),
+					)
+			}))
 			.children(self.warning())
 			.children(self.conversion())
 			.child(
@@ -741,7 +799,16 @@ impl Entry {
 					))
 					.child(
 						calm::action("Save and add another")
-							.enabled(!busy && input(&draft, &self.account, &self.day).is_ok())
+							.enabled(
+								!busy
+									&& input(
+										&draft,
+										&self.account,
+										&self.day,
+										self.has_categories(),
+									)
+									.is_ok(),
+							)
 							.on_press(move || another.save(true)),
 					),
 			)
@@ -812,10 +879,15 @@ impl Entry {
 		let out = self.clone();
 		let income = self.clone();
 		let save = self.clone();
-		let digits = budget_amount(
-			amount(&draft.amount, &self.account.currency_code).unwrap_or_default(),
-			&self.account.currency_code,
-		);
+		let currency = &self.account.currency_code;
+		let digits = if draft.amount.is_empty() {
+			budget_amount(0, currency)
+		} else {
+			let prefix = openbudget_money::currency_for_code(currency)
+				.map(|code| code.symbol)
+				.unwrap_or(currency);
+			format!("{prefix}{}", draft.amount)
+		};
 		let panel = View()
 			.class("gap-2")
 			.child(
@@ -832,7 +904,8 @@ impl Entry {
 					.class(DISPLAY)
 					.class(FIGURES)
 					.class("text-3xl")
-					.aria_label("Amount"),
+					.aria_label(format!("Amount {currency}"))
+					.test_id("register-draft-amount"),
 			)
 			.child(calm_forms::choice_group(
 				"Type",
@@ -894,15 +967,11 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let account = draft
 		.account
 		.as_ref()
-		.and_then(|id| {
-			match ledger.ctx.accounts.state() {
-				AccountsState::Ready(accounts) => {
-					accounts
-						.into_iter()
-						.find(|account| account.id.as_ref() == Some(id))
-				}
-				_ => None,
-			}
+		.and_then(|id| match ledger.ctx.accounts.state() {
+			AccountsState::Ready(accounts) => accounts
+				.into_iter()
+				.find(|account| account.id.as_ref() == Some(id)),
+			_ => None,
 		})
 		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
 		.unwrap_or_else(|| ledger.account.clone());
@@ -930,6 +999,8 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let picker = remember_keyed(&scope, || None::<Picker>);
 	let advanced = remember_keyed(&scope, || false);
 	let discard = remember_keyed(&scope, || false);
+	let calendar = crate::components::calendar::DatePicker::new(&scope);
+	let restored = remember_keyed(&scope, || draft != Draft::default()).get();
 	remember_keyed(&(&scope, month_key), || {
 		if let Some(key) = month_key {
 			let session = ledger.ctx.session.clone();
@@ -988,8 +1059,33 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		picker,
 		advanced,
 		discard,
+		calendar,
+		restored,
 	};
+	if let Some(date) =
+		calendar.render_optional("Choose transaction date", table::date(&entry.day), {
+			let entry = entry.clone();
+			move |day| entry.change(|draft| draft.date = day.to_string())
+		}) {
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_system_back(move || calendar.dismiss());
+		let cancel = calendar;
+		return ledger_layout::sheet(
+			"Choose transaction date",
+			"register-date-sheet",
+			super::DETAIL_PANEL,
+			ledger_layout::pane(date),
+			move || {
+				cancel.dismiss();
+			},
+		);
+	}
 	if let Some(selection) = picker.get() {
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_system_back(move || {
+			picker.set(None);
+			true
+		});
 		let content = entry.picker(selection);
 		if wide {
 			return ledger_layout::sheet(

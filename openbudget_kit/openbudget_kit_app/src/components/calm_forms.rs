@@ -140,13 +140,6 @@ impl Choice {
 		self
 	}
 
-	/// Shows the option but ignores presses and arrow keys.
-	pub(crate) fn enabled(mut self, enabled: bool) -> Self {
-		self.row = self.row.enabled(enabled);
-		self.enabled = enabled;
-		self
-	}
-
 	/// Names the option for assistive technology when its visible label needs
 	/// its question to make sense.
 	pub(crate) fn aria_label(mut self, label: impl Into<String>) -> Self {
@@ -275,11 +268,9 @@ fn roving_target(
 	let open = |index: &usize| choose[*index].is_some();
 	match key.key.as_str() {
 		"ArrowDown" | "ArrowRight" => (1..=count).map(|step| (current + step) % count).find(open),
-		"ArrowUp" | "ArrowLeft" => {
-			(1..=count)
-				.map(|step| (current + count - step) % count)
-				.find(open)
-		}
+		"ArrowUp" | "ArrowLeft" => (1..=count)
+			.map(|step| (current + count - step) % count)
+			.find(open),
 		"Home" => (0..count).find(open),
 		"End" => (0..count).rev().find(open),
 		_ => None,
@@ -355,6 +346,7 @@ pub(crate) fn account_row(
 	label: &str,
 	value: &str,
 	overdrawn: Option<String>,
+	metadata: Option<String>,
 	selected: bool,
 ) -> Element {
 	let negative = overdrawn.is_some();
@@ -375,12 +367,14 @@ pub(crate) fn account_row(
 			crate::components::calm::Rule::Light,
 		))
 		.child(
-			Text(if selected {
-				format!("{label} ✓")
-			} else {
-				label.to_owned()
-			})
-			.class("min-w-0 text-base"),
+			View()
+				.class("min-w-0 flex-1 gap-0.5")
+				.child(Text(label.to_owned()).class("font-semibold"))
+				.children(metadata.map(|text| {
+					Text(text)
+						.class("text-xs")
+						.class(tone_class("text", crate::theme::INK_3))
+				})),
 		)
 		.child(
 			Text(value.to_owned())
@@ -409,7 +403,7 @@ mod tests {
 	#[test]
 	fn an_overdrawn_account_says_so_in_words() {
 		let description = |minor: i64| {
-			account_row("Card", "x", overdrawn(minor, "GBP"), false)
+			account_row("Card", "x", overdrawn(minor, "GBP"), None, false)
 				.props
 				.aria()
 				.description
