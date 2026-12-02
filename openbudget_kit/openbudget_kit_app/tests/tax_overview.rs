@@ -20,13 +20,13 @@ fn tax_routes_accept_deep_links() {
 fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error::Error>> {
 	let owner = reactive_graph::owner::Owner::new();
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
-	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 844.0)?;
+	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Individual")?;
 	tester.find(&Finder::label("Tax resident: Not answered"))?;
-	tester.tap(&Finder::label("Tax resident: Not answered"))?;
-	tester.find(&Finder::label("Tax resident: Yes"))?;
-	tester.tap(&Finder::label("Student loan: No student loan"))?;
-	tester.find(&Finder::label("Student loan: Plan 1"))?;
+	tester.tap(&Finder::label("Tax resident: Yes"))?;
+	assert_eq!(form.get().resident, Some(true));
+	tester.tap(&Finder::label("Student loan: Plan 1"))?;
+	assert_eq!(form.get().plan.as_deref(), Some("plan1"));
 	assert!(tester.query_by_text("Associated companies")?.is_none());
 	Ok(())
 }
@@ -36,7 +36,7 @@ fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error
 	let form = owner.with(|| {
 		RwSignal::new(Form::from_json(true, 12, 31, Some(r#"{"associatedCompanies":2}"#)).unwrap())
 	});
-	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 844.0)?;
+	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Company")?;
 	tester.get_by_text("Accounting period end: 31/12 (set on the entity)")?;
 	tester.get_by_text("Associated companies")?;
