@@ -24,8 +24,8 @@ pub(crate) fn navigation_row(label: impl Into<String>) -> Element {
 	Pressable(label.clone())
 		.class(HAND)
 		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label).class("text-base"))
-		.child(Text("›").aria_hidden(true).class("text-xl"))
+		.child(Text(label).class("min-w-0 flex-1 text-base"))
+		.child(Text("›").aria_hidden(true).class("shrink-0 text-xl"))
 }
 
 /// Return to a typed parent, preserving the router's return policy.
@@ -116,5 +116,13 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "‹ Home"))
 			.unwrap();
 		assert_eq!(navigation.current(), Home.into());
+	}
+
+	#[test]
+	fn long_navigation_labels_fit_the_available_width() {
+		let label = "A long conversation title that should wrap inside the navigation row";
+		let tester = WidgetTester::new(move || navigation_row(label), 320.0, 844.0).unwrap();
+		let text = tester.find(&Finder::text(label)).unwrap();
+		assert!(text.frame.width <= 320.0, "{:?}", text.frame);
 	}
 }
