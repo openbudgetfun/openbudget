@@ -90,7 +90,7 @@ fn figures(debit: String, credit: String, numeric: bool) -> Element {
 	// When the text is large and the screen narrow, Credit drops under Debit
 	// rather than running off the right edge.
 	View()
-		.class("ml-auto flex-row flex-wrap justify-end gap-x-2")
+		.class("ml-auto min-w-0 shrink flex-row flex-wrap justify-end gap-x-2")
 		.child(column(debit))
 		.child(column(credit))
 }
