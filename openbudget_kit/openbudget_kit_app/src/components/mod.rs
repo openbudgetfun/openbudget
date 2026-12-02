@@ -12,6 +12,7 @@ pub(crate) mod calm_forms;
 pub(crate) mod calm_ledger;
 pub(crate) mod envelope_demo;
 pub(crate) mod ledger_icons;
+pub(crate) mod ledger_layout;
 
 pub mod move_money;
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]

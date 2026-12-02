@@ -17,6 +17,9 @@ use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::chip;
+use crate::components::ledger_layout::column;
+use crate::components::ledger_layout::pencil_mark;
 use crate::components::plan_money::Money;
 use crate::routes::Navigation;
 use crate::routes::Plan;
@@ -199,41 +202,24 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 			Filter::Overspent => MoneyState::Overspent.marker(),
 			Filter::All | Filter::Available => MIST_2,
 		};
-		Pressable(label)
-			.aria_pressed(choice == active)
-			.class("min-h-11 shrink-0 items-center justify-center rounded-full min-[900px]:min-h-8")
-			.child(
-				View()
-					.aria_hidden(true)
-					.class("min-h-7 flex-row items-center gap-1 rounded-full border px-2 py-0.5")
-					.class(tone_class(
-						"border",
-						if selected { BALLPOINT } else { CONTROL },
-					))
-					.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-					.child(Text(choice.label()).class("text-xs font-semibold"))
-					.child(
-						Text(count.to_string())
-							.class("rounded-full px-1 text-xs font-bold")
-							.class(tone_class("bg", badge))
-							.class(tone_class("text", OPENBUDGET.on(badge))),
-					),
-			)
-			.on_press(move || {
-				select.navigation.replace(Plan {
-					f: choice.query(),
-					..select.route.clone()
-				})
+		chip(
+			choice.label(),
+			label,
+			selected,
+			Some(
+				Text(count.to_string())
+					.class("rounded-full px-1 text-xs font-bold")
+					.class(tone_class("bg", badge))
+					.class(tone_class("text", OPENBUDGET.on(badge))),
+			),
+		)
+		.on_press(move || {
+			select.navigation.replace(Plan {
+				f: choice.query(),
+				..select.route.clone()
 			})
+		})
 	})
-}
-
-fn column(label: &str, class: &str, right: bool) -> Element {
-	View()
-		.role(Role::ColumnHeader)
-		.class(class)
-		.class(if right { "items-end pr-1" } else { "" })
-		.child(Text(label.to_owned()).class("text-xs font-bold"))
 }
 
 fn header(has_targets: bool) -> Element {
@@ -721,16 +707,6 @@ pub(crate) fn table(
 					groups
 				}),
 		)
-}
-
-pub(super) fn pencil_mark(path: &str, class: &str) -> Element {
-	let mut drawing = InkDrawing::new(100.0, 26.0, InkScaling::Stretch);
-	drawing.push_stroke(path.to_owned(), CONTROL, 0.8);
-	View()
-		.class("relative")
-		.class(class)
-		.aria_hidden(true)
-		.child(layer(&drawing))
 }
 
 pub(crate) fn pencil() -> Element {
