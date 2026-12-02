@@ -234,7 +234,9 @@ fn envelope_picker(
 	match result.get() {
 		None => calm::status("Loading envelopes…"),
 		Some(None) => {
-			calm::status("Could not load envelopes. You can leave this transfer unassigned.")
+			calm::status(
+				"Could not load envelopes. Your transfer draft is kept. You can leave it unassigned.",
+			)
 		}
 		Some(Some(envelopes)) => {
 			let selected = draft.get().envelope;
@@ -330,6 +332,26 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		})
 	});
 	let value = draft.get();
+	let calendar = crate::components::calendar::DatePicker::new(&scope);
+	let day = table::date(&value.date);
+	if let Some(picker) = calendar.render_optional("Choose transfer date", day, move |chosen| {
+		draft.update(|draft| {
+			draft.date = chosen.to_string();
+			draft.envelope = None;
+		});
+	}) {
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_system_back(move || calendar.dismiss());
+		return ledger_layout::sheet(
+			"Choose transfer date",
+			"register-transfer-date",
+			super::DETAIL_PANEL,
+			ledger_layout::pane(picker),
+			move || {
+				calendar.dismiss();
+			},
+		);
+	}
 	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
 	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
 	let show_envelopes = remember_keyed(&scope, || false);
@@ -347,7 +369,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	let sent = from_code
 		.and_then(|code| amount(&value.sent, code))
 		.filter(|minor| *minor > 0);
-	let day = table::date(&value.date);
 	let quote_key = from_code
 		.zip(to_code)
 		.zip(day)
@@ -427,7 +448,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	} else if matches!(availability, Choices::Failed) {
 		let ledger = ledger.clone();
 		body = body.child(calm::error_retry(
-			"Could not load transfer accounts.",
+			"Could not load transfer accounts. Your transfer draft is kept.",
 			move || load_choices(&ledger, choices),
 		));
 	} else if accounts.len() < 2 {
@@ -491,6 +512,14 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			ledger
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
+		};
+		let submit_label = if existing.is_some() {
+			"Save transfer".into()
+		} else {
+			sent.zip(from_code).map_or_else(
+				|| "Transfer money".into(),
+				|(amount, code)| format!("Transfer {}", budget_amount(amount, code)),
+			)
 		};
 		let rate = if foreign && value.received.is_some() {
 			sent.zip(received)
@@ -597,15 +626,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 			}))
 			.children(rate)
-			.child(labeled(
-				"Date",
-				field("Date", &value.date).on_change(move |text| {
-					draft.update(|draft| {
-						draft.date = text.to_owned();
-						draft.envelope = None;
-					})
-				}),
-			))
+			.child(calm_forms::required_date_picker(calendar, "Date", day))
 			.children(leaves_plan.then(|| {
 				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
 					.on_press(move || show_envelopes.set(!show_envelopes.get()))
@@ -627,16 +648,12 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 			}))
 			.child(calm::primary_with_reason(
-				SketchPrimary(if existing.is_some() {
-					"Save transfer"
-				} else {
-					"Transfer money"
-				})
-				.enabled(reason.is_none())
-				.on_press({
-					let save = save.clone();
-					move || save()
-				}),
+				SketchPrimary(submit_label)
+					.enabled(reason.is_none())
+					.on_press({
+						let save = save.clone();
+						move || save()
+					}),
 				reason,
 			))
 			.on_key(move |key| {

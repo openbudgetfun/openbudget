@@ -73,12 +73,28 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	SYSTEM_BACK.set(None);
 	let route = navigation.current();
 
-	if session::current().is_some_and(|session| !session.is_signed_in())
+	if let Some(session) = session::current().filter(|session| !session.is_signed_in())
 		&& let Some(entity_id) = entity_id(&route)
 	{
-		return layout::Layout(
-			Fragment::new().with(login::for_entity_route(navigation, route, entity_id)),
-		);
+		let expired_register =
+			session.credentials_expired() && matches!(&route, Route::Accounts(_));
+		let sign_in = login::for_entity_route(navigation, route, entity_id);
+		if expired_register {
+			let body = View()
+				.class("gap-2")
+				.child(Text("Your session expired. Your draft is kept."))
+				.child(sign_in);
+			return layout::Layout(
+				Fragment::new().with(crate::components::ledger_layout::sheet(
+					"Sign in to Accounts",
+					"register-expired-session",
+					"min-h-0 h-full w-full max-w-[35rem]",
+					crate::components::ledger_layout::pane(body),
+					|| {},
+				)),
+			);
+		}
+		return layout::Layout(Fragment::new().with(sign_in));
 	}
 
 	route.render(navigation)

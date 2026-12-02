@@ -1084,6 +1084,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			assert!(tester.query(&button("Unrelated · JPY")).unwrap().is_none());
 			tester.tap(&button("Travel card · JPY")).unwrap();
 			wait_for(&mut tester, &Finder::text("Entered in JPY. The conversion will use the rate recorded by the server.")).await;
+			tester.tap(&Finder::test_id("register-draft-amount")).unwrap();
 			assert!(tester.tap(&button("Decimal point")).is_err(), "JPY has no decimal places");
 			for key in ["1", "2", "0", "0"] { tester.tap(&button(key)).unwrap(); }
 			let date_button = |date: NaiveDate| button(&format!("Date: {}", date.format("%-d %b %Y")));
@@ -1094,6 +1095,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			assert!(navigation.current().href().as_str().ends_with("sheet=add"));
 			crate::components::calendar::select_date_for_test(&mut tester, "Date", Some(today), older);
 			tester.get(&date_button(older)).unwrap();
+			tester.tap(&button("Payee: Choose or type")).unwrap();
 			tester.enter_text(&Finder::label("Payee"), "Market").unwrap();
 			tester.tap(&button("Category: Choose category")).unwrap();
 			let groceries = Finder::label("Groceries, £50.00 available");

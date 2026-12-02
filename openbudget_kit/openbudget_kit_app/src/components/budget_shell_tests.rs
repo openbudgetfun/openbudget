@@ -185,10 +185,7 @@ fn links_point_to_the_typed_routes_and_announce_the_current_section() {
 	assert!(
 		matches!(navigation.current(), Route::Accounts(route) if route.sheet.as_deref() == Some("add"))
 	);
-	assert_eq!(
-		tester.get(&link("Add")).unwrap().props.aria().current,
-		Some(Current::Page)
-	);
+	assert!(tester.find_all(&link("Add")).is_empty());
 	tester.resize(1440.0, 900.0).unwrap();
 	for (label, path) in [
 		("Recurring", "more/recurring"),

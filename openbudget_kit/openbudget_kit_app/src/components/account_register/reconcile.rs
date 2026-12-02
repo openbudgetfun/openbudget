@@ -126,7 +126,7 @@ impl Reconcile {
 				flow.ledger
 					.ctx
 					.memory
-					.update(|state| state.notice = "Cleared 1 transaction.".into());
+					.update(|state| state.announce("Cleared 1 transaction.".into()));
 			}
 			let account = id.clone();
 			let statement = date.clone();
@@ -156,7 +156,7 @@ impl Reconcile {
 				flow.ledger
 					.ctx
 					.memory
-					.update(|state| state.notice = message.clone());
+					.update(|state| state.announce(message.clone()));
 			}
 			if let Phase::Mismatch { difference, .. } = next {
 				let mut query = TransactionQuery::new(&flow.ledger.ctx.route.entity_id);
@@ -321,7 +321,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				None => {
 					body = body.child(
 						Text(
-							"Could not load uncleared transactions. Check the balance again first.",
+							"Could not load uncleared transactions. Your statement is kept. Check the balance again.",
 						)
 						.class("text-sm"),
 					);

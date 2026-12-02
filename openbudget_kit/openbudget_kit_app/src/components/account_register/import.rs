@@ -38,6 +38,13 @@ struct Review {
 	excluded: HashSet<usize>,
 	unverified: HashSet<usize>,
 	categories: HashMap<usize, String>,
+	payees: HashMap<usize, ImportPayee>,
+}
+
+#[derive(Clone)]
+struct ImportPayee {
+	name: String,
+	id: Option<String>,
 }
 
 impl Review {
@@ -51,6 +58,12 @@ impl Review {
 			.iter()
 			.filter(|row| self.includes(row.line))
 	}
+
+	fn name<'a>(&'a self, row: &'a PreviewRow) -> &'a str {
+		self.payees
+			.get(&row.line)
+			.map_or(&row.input.description, |payee| &payee.name)
+	}
 }
 
 #[derive(Clone, Default)]
@@ -61,6 +74,24 @@ struct Report {
 	failed: Vec<usize>,
 	unknown: Vec<usize>,
 	remove_failed: usize,
+	duplicates: usize,
+	need_category: usize,
+}
+
+impl Report {
+	fn summary(&self, account: &str) -> String {
+		let mut copy = format!("Imported {} into {account}.", self.imported);
+		if self.duplicates > 0 {
+			copy.push_str(&format!(" {} already here, skipped.", self.duplicates));
+		}
+		if self.skipped > self.duplicates {
+			copy.push_str(&format!(" {} left out.", self.skipped - self.duplicates));
+		}
+		if self.need_category > 0 {
+			copy.push_str(&format!(" {} need a category.", self.need_category));
+		}
+		copy
+	}
 }
 
 #[derive(Clone, Default)]
@@ -77,7 +108,7 @@ enum Phase {
 	Removing,
 }
 
-fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
+fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>, action: FocusRequest) {
 	if preview.rows.len() > import_csv::MAX_ROWS {
 		return;
 	}
@@ -87,10 +118,26 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
 		return;
 	};
 	tasks::spawn(async move {
+		let entity = ledger.ctx.route.entity_id.clone();
+		let known = ledger
+			.ctx
+			.session
+			.request(|client, token| {
+				let entity = entity.clone();
+				async move { client.list_payees(&token, &entity).await }
+			})
+			.await
+			.unwrap_or_default()
+			.into_iter()
+			.filter_map(|payee| Some((payee.id?, payee.name)))
+			.collect::<Vec<_>>();
 		let mut duplicates = HashSet::new();
 		let mut unverified = HashSet::new();
 		let mut seen = HashSet::new();
 		let mut checks = HashMap::new();
+		let mut payees = HashMap::new();
+		let mut category_memory = HashMap::new();
+		let mut categories = HashMap::new();
 		for row in &preview.rows {
 			if phase.try_get_untracked().is_none() {
 				return;
@@ -129,19 +176,50 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
 			if matched.is_none() {
 				unverified.insert(row.line);
 			}
+			let payee = clean_payee(&row.input.description, &known);
+			if ledger.account.on_budget
+				&& row.input.amount_minor < 0
+				&& !duplicates.contains(&row.line)
+				&& !unverified.contains(&row.line)
+				&& let Some(id) = &payee.id
+			{
+				if !category_memory.contains_key(id) {
+					let category = ledger
+						.ctx
+						.session
+						.request(|client, token| {
+							let (entity, id) = (entity.clone(), id.clone());
+							async move { client.last_used_envelope_id(&token, &entity, &id).await }
+						})
+						.await
+						.ok()
+						.flatten();
+					category_memory.insert(id.clone(), category);
+				}
+				if let Some(Some(category)) = category_memory.get(id) {
+					categories.insert(row.line, category.clone());
+				}
+			}
+			payees.insert(row.line, payee);
 		}
 		let excluded = duplicates.union(&unverified).copied().collect();
-		let _ = phase.try_set(Phase::Review(Review {
-			preview,
-			duplicates,
-			excluded,
-			unverified,
-			categories: HashMap::new(),
-		}));
+		if phase
+			.try_set(Phase::Review(Review {
+				preview,
+				duplicates,
+				excluded,
+				unverified,
+				categories,
+				payees,
+			}))
+			.is_none()
+		{
+			action.request();
+		}
 	});
 }
 
-fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
+fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>, done: FocusRequest) {
 	if !matches!(phase.get_untracked(), Phase::Review(_)) {
 		return;
 	}
@@ -155,6 +233,7 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
 	let ledger = ledger.clone();
 	let mut report = Report {
 		skipped: review.preview.rows.len() - count,
+		duplicates: review.duplicates.intersection(&review.excluded).count(),
 		..Report::default()
 	};
 	phase.set(Phase::Importing {
@@ -176,17 +255,30 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
 				})
 				.into_iter()
 				.collect();
+			let name = review.name(row);
 			let mut input = TransactionInput::new(
 				id.clone(),
 				row.input.date.clone(),
 				row.input.amount_minor,
-				row.input.description.clone(),
+				name.to_owned(),
 				lines,
 			);
-			input.payee_name = Some(row.input.description.clone());
+			input.payee_id = review
+				.payees
+				.get(&row.line)
+				.and_then(|payee| payee.id.clone());
+			if input.payee_id.is_none() && !name.is_empty() {
+				input.payee_name = Some(name.to_owned());
+			}
+			if name != row.input.description {
+				input.memo = Some(format!("Bank description: {}", row.input.description));
+			}
+			let needs_category =
+				ledger.account.on_budget && input.amount_minor < 0 && input.lines.is_empty();
 			match crate::services::register::save(session, generation, input.clone()).await {
 				Ok(record) => {
 					report.imported += 1;
+					report.need_category += usize::from(needs_category);
 					if let Some(id) = record.transaction.id.clone() {
 						report.remaining.push(id);
 					} else {
@@ -208,15 +300,15 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
 			});
 		}
 		let name = &ledger.account.name;
-		ledger.ctx.memory.update(|state| {
-			state.notice = format!(
-				"Imported {} into {name}. {} skipped.",
-				report.imported, report.skipped
-			)
-		});
+		ledger
+			.ctx
+			.memory
+			.update(|state| state.announce(report.summary(name)));
 		ledger.refresh_filter();
 		ledger.refresh_balances();
-		let _ = phase.try_set(Phase::Result(report));
+		if phase.try_set(Phase::Result(report)).is_none() {
+			done.request();
+		}
 	});
 }
 
@@ -252,14 +344,14 @@ fn remove(ledger: &Ledger, mut report: Report, phase: RwSignal<Phase>) {
 		report.remove_failed = remaining.len();
 		report.remaining = remaining;
 		ledger.ctx.memory.update(|state| {
-			state.notice = if report.remove_failed == 0 {
+			state.announce(if report.remove_failed == 0 {
 				format!("Removed {removed} imported transactions.")
 			} else {
 				format!(
 					"Removed {removed}. Could not confirm removal of {}.",
 					report.remove_failed
 				)
-			}
+			});
 		});
 		ledger.load(false);
 		ledger.refresh_balances();
@@ -284,7 +376,9 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let selecting_column = remember_keyed(&key, || None::<usize>);
 	let selecting_category = remember_keyed(&key, || None::<usize>);
 	let category_search = remember_keyed(&key, String::new);
-	let category_focus = remember_keyed(&key, FocusRequest::new).get();
+	let category_focus = FocusRequest::new();
+	let review_focus = FocusRequest::new();
+	let done_focus = FocusRequest::new();
 	let choosing_account = remember_keyed(&key, || false);
 	let phase = remember_keyed(&key, Phase::default);
 	let error = remember_keyed(&key, || {
@@ -296,6 +390,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
 	let current = phase.get();
+	let entering_csv = matches!(current, Phase::Source);
 	let working = matches!(
 		current,
 		Phase::Reviewing | Phase::Importing { .. } | Phase::Removing
@@ -369,6 +464,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			let source = csv.get();
 			body = body.child(
 				TextArea()
+					.id("register-csv-source")
 					.aria_label("Paste CSV")
 					.placeholder("Paste a bank CSV")
 					.value(source.clone())
@@ -446,30 +542,46 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			} else {
 				None
 			};
-			body = body.child(calm::primary_with_reason(
-				SketchPrimary("Review import")
-					.enabled(reason.is_none())
-					.on_press(move || {
-						if let Some(currency) = &currency {
-							let selected = columns.get_untracked();
-							let date_order = order.get_untracked();
-							let preview = if selected.is_empty() && date_order == DateOrder::Auto {
-								import_csv::parse(&source, currency)
-							} else {
-								import_csv::parse_with(&source, currency, &selected, date_order)
-							};
-							if preview.rows.len() > import_csv::MAX_ROWS {
-								error.set(format!(
-									"Review up to {} rows at a time.",
-									import_csv::MAX_ROWS
-								));
-							} else {
-								review(&flow, preview, phase);
-							}
-						}
-					}),
-				reason,
-			));
+			let start_review = std::sync::Arc::new(move || {
+				if source.trim().is_empty() {
+					return;
+				}
+				if let Some(currency) = &currency {
+					let selected = columns.get_untracked();
+					let date_order = order.get_untracked();
+					let preview = if selected.is_empty() && date_order == DateOrder::Auto {
+						import_csv::parse(&source, currency)
+					} else {
+						import_csv::parse_with(&source, currency, &selected, date_order)
+					};
+					if preview.rows.len() > import_csv::MAX_ROWS {
+						error.set(format!(
+							"Review up to {} rows at a time.",
+							import_csv::MAX_ROWS
+						));
+					} else {
+						review(&flow, preview, phase, review_focus);
+					}
+				}
+			});
+			body = body
+				.child(calm::primary_with_reason(
+					SketchPrimary("Review import")
+						.enabled(reason.is_none())
+						.on_press({
+							let start = start_review.clone();
+							move || start()
+						}),
+					reason,
+				))
+				.on_key(move |key| {
+					if key.key == "Enter" && (key.ctrl || key.meta) {
+						start_review();
+						EventOutcome::Handled
+					} else {
+						EventOutcome::Unhandled
+					}
+				});
 		}
 		Phase::Reviewing => body = body.child(super::pencil("Checking for duplicates", 4)),
 		Phase::Review(review) => {
@@ -509,10 +621,12 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 						.on_press(move || phase.set(Phase::Source)),
 				);
 			let flow = ledger.clone();
-			let submit = std::sync::Arc::new(move || import(&flow, review.clone(), phase));
+			let submit =
+				std::sync::Arc::new(move || import(&flow, review.clone(), phase, done_focus));
 			body = body
 				.child(calm::primary_with_reason(
 					SketchPrimary(format!("Import {count}"))
+						.focus_on(review_focus)
 						.enabled(count > 0)
 						.on_press({
 							let submit = submit.clone();
@@ -542,13 +656,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			let imported = report.remaining.clone();
 			body = body
 				.child(Heading(2, "Import results").class(DISPLAY).class("text-lg"))
-				.child(
-					Text(format!(
-						"Imported {} into {}. {} skipped.",
-						report.imported, ledger.account.name, report.skipped
-					))
-					.role(Role::Status),
-				)
+				.child(Text(report.summary(&ledger.account.name)).role(Role::Status))
 				.children(
 					(!report.failed.is_empty())
 						.then(|| Text(format!("Could not save rows {}.", lines(&report.failed)))),
@@ -572,25 +680,29 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 					))
 					.on_press(move || remove(&flow, report.clone(), phase))
 				}))
-				.child(SketchPrimary("Done").on_press(move || {
-					finish.replace_checked(imported.clone());
-					crate::navigation::return_to(
-						&done.navigation,
-						crate::routes::Accounts {
-							f: None,
-							q: None,
-							txn: None,
-							sheet: None,
-							..done.route.clone()
-						},
-					);
-				}));
+				.child(
+					SketchPrimary("Done")
+						.focus_on(done_focus)
+						.on_press(move || {
+							finish.replace_checked(imported.clone());
+							crate::navigation::return_to(
+								&done.navigation,
+								crate::routes::Accounts {
+									f: None,
+									q: None,
+									txn: None,
+									sheet: None,
+									..done.route.clone()
+								},
+							);
+						}),
+				);
 		}
 	}
 	if !error.get().is_empty() {
 		body = body.child(Text(error.get()).role(Role::Alert));
 	}
-	ledger_layout::sheet(
+	let sheet = ledger_layout::sheet(
 		"Import transactions",
 		"register-import-sheet",
 		super::FORM_PANEL,
@@ -600,7 +712,12 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				close.close_sheet();
 			}
 		},
-	)
+	);
+	if entering_csv {
+		sheet.initial_focus("register-csv-source")
+	} else {
+		sheet
+	}
 }
 
 fn lines(rows: &[usize]) -> String {
@@ -608,6 +725,39 @@ fn lines(rows: &[usize]) -> String {
 		.map(usize::to_string)
 		.collect::<Vec<_>>()
 		.join(", ")
+}
+
+fn clean_payee(raw: &str, known: &[(String, String)]) -> ImportPayee {
+	let tidy = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+	let base = tidy.rsplit_once(' ').and_then(|(name, suffix)| {
+		(suffix.len() >= 3 && suffix.bytes().all(|byte| byte.is_ascii_digit())).then_some(name)
+	});
+	let prior = |candidate: &str| {
+		let lower = candidate.to_lowercase();
+		known.iter().find(|(_, name)| name.to_lowercase() == lower)
+	};
+	if let Some((id, name)) = prior(&tidy).or_else(|| base.and_then(prior)) {
+		return ImportPayee {
+			name: name.clone(),
+			id: Some(id.clone()),
+		};
+	}
+	let name = if tidy.chars().any(char::is_uppercase) && !tidy.chars().any(char::is_lowercase) {
+		base.unwrap_or(&tidy)
+			.split_whitespace()
+			.map(|word| {
+				let mut letters = word.chars();
+				let first = letters.next().into_iter().flat_map(char::to_uppercase);
+				first
+					.chain(letters.flat_map(char::to_lowercase))
+					.collect::<String>()
+			})
+			.collect::<Vec<_>>()
+			.join(" ")
+	} else {
+		tidy
+	};
+	ImportPayee { name, id: None }
 }
 
 fn preview_table(
@@ -625,7 +775,8 @@ fn preview_table(
 			let line = row.line;
 			let money = budget_amount(row.input.amount_minor, &ledger.account.currency_code);
 			let date = row.date.format("%-d %b").to_string();
-			let name = row.input.description.clone();
+			let name = review.name(row).to_owned();
+			let raw = (name != row.input.description).then(|| row.input.description.clone());
 			let key = name.trim().to_lowercase();
 			let category = review.categories.get(&line);
 			let category_name = category
@@ -636,8 +787,7 @@ fn preview_table(
 				.rows
 				.iter()
 				.filter(|other| {
-					other.input.amount_minor < 0
-						&& other.input.description.trim().to_lowercase() == key
+					other.input.amount_minor < 0 && review.name(other).trim().to_lowercase() == key
 				})
 				.map(|row| row.line)
 				.collect::<Vec<_>>();
@@ -650,38 +800,42 @@ fn preview_table(
 				review
 					.unverified
 					.contains(&line)
-					.then(|| "Could not check for duplicates.".into())
+					.then(|| "Could not check for duplicates. Your CSV is kept.".into())
 			});
-			let cells = View()
-				.role(Role::Row)
-				.class("min-h-11 flex-row items-center gap-2")
-				.child(
-					Checkbox(review.includes(line))
-						.aria_label(format!("Include {name}, {date}, {money}"))
-						.on_toggle(move |included| {
-							phase.update(|state| {
-								if let Phase::Review(review) = state {
-									if included {
-										review.excluded.remove(&line);
-									} else {
-										review.excluded.insert(line);
+			let cells =
+				View()
+					.role(Role::Row)
+					.class("min-h-11 flex-row items-center gap-2")
+					.child(
+						Checkbox(review.includes(line))
+							.aria_label(format!("Include {name}, {date}, {money}"))
+							.on_toggle(move |included| {
+								phase.update(|state| {
+									if let Phase::Review(review) = state {
+										if included {
+											review.excluded.remove(&line);
+										} else {
+											review.excluded.insert(line);
+										}
 									}
-								}
-							})
-						}),
-				)
-				.child(Text(date.clone()).class("text-xs"))
-				.child(
-					View()
-						.class("min-w-0 flex-1 gap-1")
-						.child(Text(name.clone()).class("text-sm"))
-						.children(warning.map(|warning| {
-							Text(warning)
-								.class("text-xs")
-								.class(tone_class("text", INK_3))
-						})),
-				)
-				.child(Text(money).class(FIGURES).class("text-sm"));
+								})
+							}),
+					)
+					.child(Text(date.clone()).class("text-xs"))
+					.child(
+						View()
+							.class("min-w-0 flex-1 gap-1")
+							.child(Text(name.clone()).class("text-sm"))
+							.children(raw.map(|raw| {
+								Text(raw).class("text-xs").class(tone_class("text", INK_3))
+							}))
+							.children(warning.map(|warning| {
+								Text(warning)
+									.class("text-xs")
+									.class(tone_class("text", INK_3))
+							})),
+					)
+					.child(Text(money).class(FIGURES).class("text-sm"));
 			View()
 				.class("relative gap-1 pb-2")
 				.child(calm::row_rule(calm::Rule::Light))
@@ -762,7 +916,7 @@ fn pick_file(csv: RwSignal<String>, columns: RwSignal<Vec<Column>>, error: RwSig
 			Err(leptoskit_bridge::Error::Cancelled) => {}
 			Err(_) => {
 				let _ = error.try_set(
-					"Could not open the CSV file. Choose a file up to 1 MB, or paste its contents."
+					"Could not open the CSV file. Any pasted text is kept. Choose a file up to 1 MB, or paste its contents."
 						.into(),
 				);
 			}
@@ -910,7 +1064,7 @@ mod browser_drop {
 			} else {
 				match read_file(&file, options).await {
 					Ok(file) => file_text(&file.name, &file.bytes),
-					Err(_) => Err("Could not open the CSV file. Choose a file up to 1 MB, or paste its contents.".into()),
+					Err(_) => Err("Could not open the CSV file. Any pasted text is kept. Choose a file up to 1 MB, or paste its contents.".into()),
 				}
 			};
 			if target.ctx.navigation.current() != origin.clone().into() {
@@ -938,6 +1092,15 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn a_statement_reference_does_not_duplicate_a_known_payee() {
+		let known = [("corner".to_owned(), "Corner Fresh".to_owned())];
+		let match_ = clean_payee("CORNER FRESH 0442", &known);
+		assert_eq!(match_.name, "Corner Fresh");
+		assert_eq!(match_.id.as_deref(), Some("corner"));
+		assert_eq!(clean_payee("Station 5", &known).name, "Station 5");
+	}
+
+	#[test]
 	fn included_rows_keep_csv_line_identity_and_order() {
 		let preview = import_csv::parse(
 			"Date,Description,Amount\n2026-12-01,A,-2\nbad,skip,4\n2026-12-02,B,-3\n2026-12-02,C,-4",
@@ -949,6 +1112,7 @@ mod tests {
 			excluded: HashSet::from([4, 5]),
 			unverified: HashSet::new(),
 			categories: HashMap::new(),
+			payees: HashMap::new(),
 		};
 		assert_eq!(
 			review.selected().map(|row| row.line).collect::<Vec<_>>(),

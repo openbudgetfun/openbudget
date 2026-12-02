@@ -8,6 +8,8 @@ mod import;
 mod reconcile;
 mod selection;
 mod table;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod touch;
 mod transfer;
 
 const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
@@ -15,6 +17,8 @@ const FORM_PANEL: &str = "min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420
 
 pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
+use leptoskit::native::shortcut::Shortcut;
+use leptoskit::native::shortcut::use_shortcut;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
@@ -45,7 +49,23 @@ struct Context {
 }
 
 impl Context {
+	fn open_sheet(&self, route: Accounts, focus: leptoskit::native::FocusRequest) {
+		self.memory
+			.update(|state| state.sheet_opener = route.sheet.clone().map(|sheet| (sheet, focus)));
+		self.navigation.navigate(route);
+	}
+
 	fn close_sheet(&self) {
+		let opener = self.memory.with_untracked(|state| {
+			state
+				.sheet_opener
+				.as_ref()
+				.filter(|(sheet, _)| Some(sheet) == self.route.sheet.as_ref())
+				.map(|(_, focus)| *focus)
+		});
+		if let Some(opener) = opener {
+			opener.request();
+		}
 		let mut parent = self.route.clone();
 		parent.sheet = None;
 		if self.route.sheet.as_deref() == Some("transaction")
@@ -148,10 +168,13 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		AccountsState::Initial | AccountsState::Loading => pencil("Loading accounts", 5),
 		AccountsState::Failed => {
 			let ctx = ctx.clone();
-			calm::error_retry("Could not load accounts.", move || {
-				ctx.accounts
-					.load(&ctx.session, &ctx.navigation, &ctx.route.entity_id);
-			})
+			calm::error_retry(
+				"Could not load accounts. Your entries are safe.",
+				move || {
+					ctx.accounts
+						.load(&ctx.session, &ctx.navigation, &ctx.route.entity_id);
+				},
+			)
 		}
 		AccountsState::Ready(items) => {
 			let account = route
@@ -441,7 +464,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	if let Some(id) = account.id.clone() {
 		let ctx = ctx.clone();
 		strip = strip.child(calm::error_retry(
-			"Could not load cleared balances.",
+			"Could not load cleared balances. Your transactions are safe.",
 			move || load_balances(&ctx, &id, balances),
 		));
 	}
@@ -464,23 +487,48 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let picker_nav = ctx.navigation.clone();
 	let settings_nav = ctx.navigation.clone();
 	let settings_route = ctx.route.clone().with_sheet("account");
-	let add = ctx.navigation.clone();
+	let add = ctx.clone();
 	let add_route = ctx.route.clone().with_sheet("add");
-	let transfer = ctx.navigation.clone();
+	let transfer = ctx.clone();
 	let transfer_route = Accounts {
 		txn: None,
 		..ctx.route.clone()
 	}
 	.with_sheet("transfer");
-	let reconcile = ctx.navigation.clone();
+	let reconcile = ctx.clone();
 	let reconcile_route = ctx.route.clone().with_sheet("reconcile");
-	let import = ctx.navigation.clone();
+	let import = ctx.clone();
 	let import_route = ctx.route.clone().with_sheet("import");
 	let writable = register::is_writable(account, &ctx.route.entity_id);
+	let add_focus = leptoskit::native::FocusRequest::new();
+	let reconcile_focus = leptoskit::native::FocusRequest::new();
+	let transfer_focus = leptoskit::native::FocusRequest::new();
+	let import_focus = leptoskit::native::FocusRequest::new();
 	let ledger = table::Ledger::new(ctx, account, id, balances, wide);
 	let selected = ledger.selected_row();
 	let keyboard = ledger.clone();
 	let adding = writable && ctx.route.sheet.as_deref() == Some("add");
+	let help = ctx.clone();
+	use_shortcut(Shortcut::key("?").shift().unless_typing(), move || {
+		if help.route.sheet.is_none() {
+			help.navigation
+				.navigate(help.route.clone().with_sheet("shortcuts"));
+		}
+	});
+	let importer = ctx.clone();
+	use_shortcut(Shortcut::key("i").unless_typing(), move || {
+		if writable && importer.route.sheet.is_none() {
+			importer
+				.navigation
+				.navigate(importer.route.clone().with_sheet("import"));
+		}
+	});
+	let categoriser = ledger.clone();
+	use_shortcut(Shortcut::key("r").unless_typing(), move || {
+		if writable && categoriser.ctx.route.sheet.is_none() {
+			categoriser.choose_categories();
+		}
+	});
 
 	let register = View()
 		.test_id("account-register")
@@ -523,7 +571,8 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.children((writable && !adding).then(|| {
 							SketchPrimary("Add transaction")
 								.class("max-w-[12rem]")
-								.on_press(move || add.navigate(add_route.clone()))
+								.focus_on(add_focus)
+								.on_press(move || add.open_sheet(add_route.clone(), add_focus))
 						})),
 				)
 				.child(balance_strip(ctx, account, balances))
@@ -532,15 +581,24 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.class("flex-row flex-wrap gap-x-2")
 						.child(
 							ledger_layout::quiet_action("Reconcile", Icon::Check)
-								.on_press(move || reconcile.navigate(reconcile_route.clone())),
+								.focus_on(reconcile_focus)
+								.on_press(move || {
+									reconcile.open_sheet(reconcile_route.clone(), reconcile_focus)
+								}),
 						)
 						.child(
 							ledger_layout::quiet_action("Transfer", Icon::Transfer)
-								.on_press(move || transfer.navigate(transfer_route.clone())),
+								.focus_on(transfer_focus)
+								.on_press(move || {
+									transfer.open_sheet(transfer_route.clone(), transfer_focus)
+								}),
 						)
 						.child(
 							ledger_layout::quiet_action("Import", Icon::Import)
-								.on_press(move || import.navigate(import_route.clone())),
+								.focus_on(import_focus)
+								.on_press(move || {
+									import.open_sheet(import_route.clone(), import_focus)
+								}),
 						)
 				})),
 		)
@@ -558,6 +616,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
 		Some("categorise") if writable => Some(categorise::sheet(&ledger)),
+		Some("shortcuts") => Some(register_shortcuts(ctx)),
 		Some("transfer") if writable => {
 			Some(transfer::sheet(
 				&ledger,
@@ -640,6 +699,59 @@ fn pencil(label: &str, rows: usize) -> Element {
 					"h-3 w-full",
 				))
 		}))
+}
+
+fn register_shortcuts(ctx: &Context) -> Element {
+	let close = ctx.clone();
+	let dismiss = ctx.clone();
+	let content = View()
+		.class("gap-2")
+		.child(
+			View()
+				.class("flex-row items-center justify-between")
+				.child(calm::title("Keyboard shortcuts").class("text-2xl!"))
+				.child(
+					ledger_layout::icon_button("Close keyboard shortcuts", Icon::Close)
+						.on_press(move || close.close_sheet()),
+				),
+		)
+		.children(
+			[
+				("Add transaction", "N"),
+				("Start an amount from the Date cell", "0–9"),
+				("Search transactions", "/"),
+				("Find pages, categories and accounts", "⌘K / Ctrl+K"),
+				("Import CSV", "I"),
+				("Move between rows", "↑ / ↓"),
+				("Check a transaction", "Space / X"),
+				("Extend selection", "Shift + ↑ / ↓"),
+				("Select all visible rows", "⌘A / Ctrl+A"),
+				("Edit selected transaction", "Enter"),
+				("Show split categories", "S"),
+				("Change selected categories", "R"),
+				("Change cleared status", "C"),
+				("Delete selected transaction", "Delete"),
+				("Undo a change", "⌘Z / Ctrl+Z"),
+				("Switch money in or out", "+ / −"),
+				("Save and add another", "Enter"),
+				("Save and close", "Shift + Enter"),
+				("Close a sheet or keep a draft", "Esc"),
+			]
+			.map(|(action, keys)| {
+				View()
+					.class("relative min-h-9 flex-row items-center gap-3")
+					.child(calm::row_rule(calm::Rule::Light))
+					.child(Text(action).class("min-w-0 flex-1 text-sm"))
+					.child(Text(keys).class("text-end text-sm font-semibold"))
+			}),
+		);
+	ledger_layout::sheet(
+		"Keyboard shortcuts",
+		"register-shortcuts",
+		FORM_PANEL,
+		ledger_layout::pane(content),
+		move || dismiss.close_sheet(),
+	)
 }
 
 fn drop_target(ledger: &table::Ledger, writable: bool) -> Option<Element> {

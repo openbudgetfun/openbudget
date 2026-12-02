@@ -69,7 +69,7 @@ impl Ledger {
 
 	pub(super) fn row_pressed(&self, id: &str) {
 		let (extend, toggle, repeated) = click_modifiers();
-		if self.wide && (extend || toggle) {
+		if self.wide && (extend || toggle) || !self.wide && self.any_checked() {
 			self.check(id, extend);
 		} else if self.wide && repeated {
 			let row = self
@@ -108,11 +108,12 @@ impl Ledger {
 		});
 	}
 
-	fn choose_categories(&self) {
+	pub(super) fn choose_categories(&self) {
 		if !self.busy() && self.any_checked() {
-			self.ctx
-				.navigation
-				.navigate(self.ctx.route.clone().with_sheet("categorise"));
+			self.ctx.open_sheet(
+				self.ctx.route.clone().with_sheet("categorise"),
+				self.bulk_focus,
+			);
 		}
 	}
 
@@ -364,6 +365,14 @@ impl Ledger {
 				self.toggle_clear(row.expect("selected row"))
 			}
 			"r" | "R" if self.any_checked() && !modified => self.choose_categories(),
+			"s" | "S" if !modified => {
+				if let Some(id) = row
+					.filter(|row| row.lines.len() > 1)
+					.and_then(|row| row.transaction.id.as_deref())
+				{
+					self.toggle_split(id);
+				}
+			}
 			"Delete" | "Backspace" if row.is_some() && !modified => {
 				self.remove(row.expect("selected row"))
 			}
@@ -437,6 +446,7 @@ impl Ledger {
 		let clear_row = row.clone();
 		let delete = self.clone();
 		let delete_row = row.clone();
+		let deleting_available = restore(row).is_some();
 		let mut detail = View()
 			.class("gap-3")
 			.child(
@@ -504,7 +514,6 @@ impl Ledger {
 			detail = detail.child(detail_field("Payee", Text(payee.clone()).class("text-sm")));
 		}
 		if let Some(peer) = &row.transfer_peer {
-			let nav = self.ctx.navigation.clone();
 			let target = Accounts {
 				txn: peer.transaction_id.clone(),
 				..Accounts::for_account(
@@ -514,6 +523,7 @@ impl Ledger {
 					peer.account_id.clone(),
 				)
 			};
+			let label = format!("Open transfer in {}", peer.account_name);
 			detail = detail.child(
 				View()
 					.class("gap-1")
@@ -527,16 +537,24 @@ impl Ledger {
 						},
 					))
 					.child(
-						ledger_layout::quiet_action(
-							&format!("Open transfer in {}", peer.account_name),
-							Icon::Transfer,
-						)
-						.on_press(move || nav.navigate(target.clone())),
+						self.ctx
+							.navigation
+							.link(target, &label)
+							.role(Role::Link)
+							.class("min-h-11 flex-row items-center gap-1 rounded-lg px-1")
+							.class(tone_class("hover:bg", MIST))
+							.child(Icon::Transfer.draw("size-4 shrink-0", BALLPOINT))
+							.child(Text(label).class(HAND).class("text-base")),
 					),
 			);
 		}
 		if locked(row) {
-			return detail.child(Text("This is reconciled and locked.").class("text-sm"));
+			return detail
+				.child(Text("This is reconciled and locked.").class("text-sm"))
+				.child(
+					Text("Record an adjustment if the statement balance needs correcting.")
+						.class("text-sm"),
+				);
 		}
 		if !self.writable() {
 			return detail;
@@ -565,6 +583,20 @@ impl Ledger {
 					),
 			)
 			.child(
+				calm::action("Select transaction")
+					.class("min-[900px]:hidden")
+					.on_press({
+						let select = self.clone();
+						let id = transaction.id.clone().unwrap_or_default();
+						move || {
+							if !id.is_empty() {
+								select.check(&id, false);
+								select.clear_selection();
+							}
+						}
+					}),
+			)
+			.child(
 				View()
 					.class("mt-3")
 					.child(calm::rule(calm::Rule::Light))
@@ -572,9 +604,20 @@ impl Ledger {
 						calm::action("Delete")
 							.class("self-start")
 							.class(tone_class("text", INK_2))
-							.enabled(!self.busy() && restore(row).is_some())
+							.enabled(!self.busy() && deleting_available)
 							.on_press(move || delete.remove(&delete_row)),
-					),
+					)
+					.children(if self.busy() {
+						Some(calm::disabled_reason(
+							"Wait for the current change to finish.",
+						))
+					} else if !deleting_available {
+						Some(calm::disabled_reason(
+							"The original transaction details are needed to offer Undo.",
+						))
+					} else {
+						None
+					}),
 			)
 	}
 }
@@ -815,17 +858,26 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		});
 	let close = ledger.ctx.clone();
 	let escape = close.clone();
+	let reason = if ledger.busy() {
+		Some("Wait for the current change to finish.".to_owned())
+	} else if !valid {
+		Some("Enter an amount and a payee.".to_owned())
+	} else {
+		None
+	};
 	let buttons = View()
 		.class("flex-row flex-wrap items-center gap-x-3")
-		.child(
-			SketchPrimary("Save changes")
-				.enabled(valid && !ledger.busy())
-				.on_press({
-					let save = save.clone();
-					move || save()
-				}),
-		)
-		.child(calm::action("Cancel").on_press(move || close.close_sheet()));
+		.child(calm::primary_with_reason(
+			SketchPrimary("Save changes").on_press({
+				let save = save.clone();
+				move || save()
+			}),
+			reason,
+		))
+		.child(calm::action("Cancel").on_press(move || close.close_sheet()))
+		.children((row.lines.len() > 1).then(|| {
+			calm::disabled_reason("The amount and categories stay fixed on a split transaction.")
+		}));
 	let content = if inline {
 		View()
 			.test_id("register-edit-row")
@@ -833,6 +885,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			.child(
 				View()
 					.role(Role::Row)
+					.test_id("register-edit-cells")
 					.class(table::ROW)
 					.class("min-h-11")
 					.child(View().class(table::CHECK))

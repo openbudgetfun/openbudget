@@ -35,6 +35,23 @@ impl RegisterMemory {
 		self.0.lock().expect("register lock poisoned").clear();
 	}
 
+	pub(crate) fn keep_drafts_after_expiry(&self) {
+		let budgets = self
+			.0
+			.lock()
+			.expect("register lock poisoned")
+			.values()
+			.cloned()
+			.collect::<Vec<_>>();
+		for budget in budgets {
+			budget.update(|state| {
+				state.pending = None;
+				state.category_batch = None;
+				state.waiting_for_network = false;
+			});
+		}
+	}
+
 	pub(super) fn for_budget(&self, id: &str) -> ArcRwSignal<RegisterState> {
 		self.0
 			.lock()
@@ -49,18 +66,22 @@ impl RegisterMemory {
 pub(super) struct RegisterState {
 	pub(super) draft: Draft,
 	pub(super) last_account: Option<String>,
-	pub(super) notice: String,
+	notice: String,
+	notice_has_undo: bool,
 	cover: Option<(String, crate::routes::Plan)>,
 	pub(super) dropped_csv: Option<String>,
 	pub(super) drop_error: Option<String>,
 	pub(super) category_batch: Option<(usize, usize)>,
 	pub(super) category_undo: Option<super::categorise::Undo>,
+	pub(super) sheet_opener: Option<(String, leptoskit::native::FocusRequest)>,
+	waiting_for_network: bool,
 	pending: Option<Pending>,
 	undo: Vec<Change>,
 }
 
 #[derive(Clone)]
 pub(super) enum Mutation {
+	Account(super::account::Restore),
 	Transfer {
 		id: Option<String>,
 		input: openbudget_serverpod_client::TransferInput,
@@ -75,6 +96,33 @@ pub(super) enum Mutation {
 	},
 	Create(TransactionInput),
 	Delete(String),
+}
+
+impl RegisterState {
+	pub(super) fn announce(&mut self, notice: String) {
+		self.notice = notice;
+		self.notice_has_undo = false;
+		self.cover = None;
+	}
+
+	pub(super) fn record_account_undo(
+		&mut self,
+		restore: super::account::Restore,
+		message: String,
+	) {
+		self.undo.push(Change {
+			mutation: Mutation::Account(restore),
+			inverse: None,
+			preview: None,
+			message,
+			submitted: None,
+			cover: None,
+		});
+		if self.undo.len() > 50 {
+			self.undo.remove(0);
+		}
+		self.notice_has_undo = true;
+	}
 }
 
 #[derive(Clone)]
@@ -104,12 +152,12 @@ impl Ledger {
 	pub(super) fn notice(&self) -> Element {
 		let signal = self.ctx.memory.clone();
 		let undo = self.clone();
-		let (message, can_undo, cover, batch) = signal.with(|state| {
+		let (message, can_undo, cover, batch, waiting) = signal.with(|state| {
 			(
 				state.notice.clone(),
 				state.pending.is_none()
 					&& state.category_batch.is_none()
-					&& (!state.undo.is_empty()
+					&& (state.notice_has_undo
 						|| state
 							.category_undo
 							.as_ref()
@@ -120,6 +168,7 @@ impl Ledger {
 					.filter(|(message, _)| message == &state.notice)
 					.map(|(_, cover)| cover.clone()),
 				state.category_batch,
+				state.waiting_for_network,
 			)
 		});
 		let recovery = signal.with(|state| {
@@ -138,11 +187,17 @@ impl Ledger {
 			}));
 		ledger_layout::notice(
 			message,
-			batch
-				.map(|(done, total)| calm::status(format!("Recategorising {done} of {total}…")))
-				.or_else(|| recovery.then(|| self.recovery_buttons())),
+			waiting
+				.then(|| calm::status("Offline · 1 change waiting"))
+				.or_else(|| {
+					batch
+						.map(|(done, total)| {
+							calm::status(format!("Recategorising {done} of {total}…"))
+						})
+						.or_else(|| recovery.then(|| self.recovery_buttons()))
+				}),
 			(!actions.children.is_empty()).then_some(actions),
-			move || signal.update(|state| state.notice.clear()),
+			move || signal.update(|state| state.announce(String::new())),
 		)
 	}
 
@@ -209,7 +264,7 @@ impl Ledger {
 					}
 				}
 			}
-			Mutation::Delete(_) | Mutation::Transfer { .. } => {}
+			Mutation::Delete(_) | Mutation::Transfer { .. } | Mutation::Account(_) => {}
 		}
 		rows
 	}
@@ -260,7 +315,7 @@ impl Ledger {
 			.child(calm::action("Undo").on_press(move || {
 				signal.update(|state| {
 					state.pending = None;
-					state.notice = "Undone. The register is back as it was.".into();
+					state.announce("Undone. The register is back as it was.".into());
 				})
 			}))
 	}
@@ -283,15 +338,42 @@ impl Ledger {
 				failed: false,
 				undoing,
 			});
-			state.notice.clear();
+			state.announce(String::new());
 			state.cover = None;
 		});
 		let ledger = self.clone();
+		let generation = ledger.ctx.session.generation();
 		tasks::spawn(async move {
 			let session = &ledger.ctx.session;
-			let generation = session.generation();
+			let queued = wait_for_network(|| {
+				ledger
+					.ctx
+					.memory
+					.update(|state| state.waiting_for_network = true)
+			})
+			.await;
+			if queued {
+				ledger
+					.ctx
+					.memory
+					.update(|state| state.waiting_for_network = false);
+			}
+			if session.generation() != generation {
+				if session.credentials_expired() {
+					ledger
+						.ctx
+						.navigation
+						.replace(ledger.ctx.navigation.current());
+				}
+				return;
+			}
 			let mutation = change.mutation.clone();
 			let result = match mutation {
+				Mutation::Account(restore) => {
+					super::account::restore(&ledger.ctx, restore)
+						.await
+						.map(|()| Vec::new())
+				}
 				Mutation::Transfer { id, input } => {
 					session
 						.request(move |client, token| {
@@ -344,7 +426,12 @@ impl Ledger {
 				}
 			};
 			if session.generation() != generation {
-				ledger.mark_failure(SessionError::Changed);
+				if session.credentials_expired() {
+					ledger
+						.ctx
+						.navigation
+						.replace(ledger.ctx.navigation.current());
+				}
 				return;
 			}
 			let result = match result {
@@ -378,14 +465,20 @@ impl Ledger {
 			ledger.apply(&change.mutation, result);
 			ledger.ctx.memory.update(|state| {
 				state.pending = None;
-				state.notice = change.message.clone();
-				state.cover = change.cover.map(|cover| (change.message.clone(), cover));
+				let message = if queued {
+					format!("Back online. Sent 1 change. {}", change.message)
+				} else {
+					change.message.clone()
+				};
+				state.announce(message.clone());
+				state.cover = change.cover.map(|cover| (message, cover));
 				if change.submitted.as_ref() == Some(&state.draft) {
 					state.draft = Draft::default();
 				}
 				if undoing {
 					state.undo.pop();
 				} else if let Some(mutation) = inverse {
+					state.notice_has_undo = true;
 					state.undo.push(Change {
 						mutation,
 						inverse: None,
@@ -419,12 +512,45 @@ impl Ledger {
 					state.pending = None;
 				}
 			}
-			state.notice = if uncertain {
+			state.announce(if uncertain {
 				"Save unconfirmed. Check the register before trying again. Your draft is kept."
 					.into()
 			} else {
 				"Not saved. Try again, or undo it.".into()
-			};
+			});
 		});
 	}
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+async fn wait_for_network(waiting: impl FnOnce()) -> bool {
+	use std::cell::RefCell;
+
+	use leptos::leptos_dom::helpers::window_event_listener_untyped;
+
+	let Some(window) = web_sys::window() else {
+		return false;
+	};
+	let online = || window.navigator().on_line();
+	if online() {
+		return false;
+	}
+	waiting();
+	let (send, receive) = futures::channel::oneshot::channel();
+	let send = RefCell::new(Some(send));
+	let listener = window_event_listener_untyped("online", move |_| {
+		if let Some(send) = send.take() {
+			let _ = send.send(());
+		}
+	});
+	if !online() {
+		let _ = receive.await;
+	}
+	listener.remove();
+	true
+}
+
+#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+async fn wait_for_network(_waiting: impl FnOnce()) -> bool {
+	false
 }

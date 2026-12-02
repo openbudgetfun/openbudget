@@ -75,7 +75,7 @@ pub(super) fn picker(
 }
 
 pub(super) fn sheet(ledger: &Ledger) -> Element {
-	let search = remember(|| String::new());
+	let search = remember(String::new);
 	let close = ledger.ctx.clone();
 	let back = close.clone();
 	let flow = ledger.clone();
@@ -172,7 +172,7 @@ fn run(ledger: &Ledger, batch: Batch) {
 	ledger.ctx.memory.update(|state| {
 		state.category_batch = Some((0, total));
 		state.category_undo = None;
-		state.notice.clear();
+		state.announce(String::new());
 	});
 	let ledger = ledger.clone();
 	tasks::spawn(async move {
@@ -300,7 +300,7 @@ fn run(ledger: &Ledger, batch: Batch) {
 					updates: reverse,
 				}
 			});
-			state.notice = message;
+			state.announce(message);
 		});
 		ledger.refresh_filter();
 	});

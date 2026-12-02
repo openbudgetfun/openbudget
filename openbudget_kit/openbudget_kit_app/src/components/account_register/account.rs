@@ -54,11 +54,61 @@ enum Save {
 	},
 }
 
+#[derive(Clone)]
+pub(super) enum Restore {
+	Name { id: String, name: String },
+	Closed { id: String, was_closed: bool },
+}
+
+pub(super) async fn restore(
+	ctx: &Context,
+	restore: Restore,
+) -> Result<(), crate::services::session::SessionError> {
+	let details = ctx
+		.session
+		.request(|client, token| {
+			let restore = restore.clone();
+			async move {
+				match restore {
+					Restore::Name { id, name } => {
+						let mut input = UpdateAccount::new(&id);
+						input.name = Some(&name);
+						client.update_account(&token, &input).await
+					}
+					Restore::Closed {
+						id,
+						was_closed: true,
+					} => client.close_account(&token, &id).await,
+					Restore::Closed {
+						id,
+						was_closed: false,
+					} => client.reopen_account(&token, &id).await,
+				}
+			}
+		})
+		.await?;
+	ctx.accounts.update(details.account);
+	Ok(())
+}
+
 fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String>) {
 	if busy.get_untracked() || ctx.accounts.is_loading() {
 		return;
 	}
 	let ctx = ctx.clone();
+	let previous = match &action {
+		Save::Rename { id, .. } | Save::Close { id, .. } => {
+			match ctx.accounts.state() {
+				crate::services::budget_accounts::AccountsState::Ready(accounts) => {
+					accounts
+						.into_iter()
+						.find(|account| account.id.as_ref() == Some(id))
+				}
+				_ => None,
+			}
+		}
+		Save::Create { .. } => None,
+	};
 	busy.set(true);
 	error.set(String::new());
 	tasks::spawn(async move {
@@ -134,7 +184,39 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 				format!("{} {name}.", if reopen { "Reopened" } else { "Closed" })
 			}
 		};
-		ctx.memory.update(|state| state.notice = message);
+		let undo = previous.and_then(|previous| {
+			let id = previous.id?;
+			match &action {
+				Save::Rename { .. } => {
+					let message = format!("Restored the account name {}.", previous.name);
+					Some((
+						Restore::Name {
+							id,
+							name: previous.name,
+						},
+						message,
+					))
+				}
+				Save::Close { .. } => {
+					let was_closed = previous.closed_at.is_some();
+					Some((
+						Restore::Closed { id, was_closed },
+						format!(
+							"{} {}.",
+							if was_closed { "Closed" } else { "Reopened" },
+							previous.name,
+						),
+					))
+				}
+				Save::Create { .. } => None,
+			}
+		});
+		ctx.memory.update(|state| {
+			state.announce(message);
+			if let Some((restore, message)) = undo {
+				state.record_account_undo(restore, message);
+			}
+		});
 		if ctx.navigation.current() == ctx.route.clone().into() {
 			if matches!(action, Save::Create { .. }) {
 				ctx.navigation.replace(Accounts {

@@ -143,6 +143,7 @@ impl Shell<'_> {
 					.child(main),
 			)
 			.children((!full_height_add).then(|| self.tab_bar()))
+			.children(self.palette())
 	}
 
 	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
@@ -353,6 +354,118 @@ impl Shell<'_> {
 					.class("max-h-[176px]")
 					.child(View().class("gap-0.5").children(results)),
 			)
+	}
+
+	fn palette(&self) -> Option<Element> {
+		let active = remember(|| None::<String>);
+		use_shortcut(Shortcut::primary("k"), move || {
+			active.set(Some(String::new()))
+		});
+		let query = active.get()?;
+		let needle = query.trim().to_lowercase();
+		let entity = (self.session.generation(), self.entity_id);
+		let categories = remember_keyed(&entity, Vec::<(String, String)>::new);
+		remember_keyed(&entity, || {
+			let session = self.session.clone();
+			let entity = self.entity_id.to_owned();
+			crate::services::tasks::spawn(async move {
+				let result = session
+					.request(|client, token| {
+						let entity = entity.clone();
+						async move { client.list_envelopes(&token, &entity).await }
+					})
+					.await;
+				if let Ok(entries) = result {
+					let _ = categories.try_set(
+						entries
+							.into_iter()
+							.filter_map(|item| Some((item.id?, item.name)))
+							.collect(),
+					);
+				}
+			});
+			true
+		});
+		let pages = self
+			.sections()
+			.chain([Section::Add, Section::More])
+			.filter(|section| {
+				section
+					.item(self.entity_id)
+					.1
+					.to_lowercase()
+					.contains(&needle)
+			})
+			.map(|section| self.link(section, NavMode::Sidebar));
+		let accounts = match &self.accounts {
+			AccountsState::Ready(accounts) => accounts.as_slice(),
+			_ => &[],
+		};
+		let account_links = accounts
+			.iter()
+			.filter(|row| row.name.to_lowercase().contains(&needle))
+			.map(|row| {
+				navigation_link(
+					self.navigation,
+					Accounts::for_account(self.entity_id, row.id.clone()),
+					&row.name,
+				)
+				.class("min-h-11 justify-center px-2")
+				.child(Text(row.name.clone()))
+			});
+		let category_links = categories
+			.get()
+			.into_iter()
+			.filter(|(_, name)| name.to_lowercase().contains(&needle))
+			.map(|(id, name)| {
+				navigation_link(
+					self.navigation,
+					Plan {
+						cat: Some(id),
+						..Plan::new(self.entity_id)
+					},
+					&name,
+				)
+				.class("min-h-11 justify-center px-2")
+				.child(Text(name))
+			});
+		let body = View()
+			.class("gap-2")
+			.child(
+				View()
+					.class("flex-row items-center justify-between")
+					.child(crate::components::calm::title("Search budget"))
+					.child(
+						crate::components::ledger_layout::icon_button("Close search", Icon::Close)
+							.on_press(move || active.set(None)),
+					),
+			)
+			.child(
+				TextInput()
+					.id("budget-palette-search")
+					.aria_label("Search pages, categories and accounts")
+					.placeholder("Search pages, categories and accounts")
+					.value(query)
+					.class("min-h-11 rounded-lg border px-3")
+					.class(tone_class("border", CONTROL))
+					.on_change(move |value| active.set(Some(value.to_owned()))),
+			)
+			.children(
+				pages
+					.chain(account_links)
+					.chain(category_links)
+					.map(|link| link.on_press(move || active.set(None))),
+			);
+		Some(
+			crate::components::ledger_layout::sheet(
+				"Search budget",
+				"budget-palette",
+				"min-h-0 h-full w-full max-w-[35rem]",
+				crate::components::ledger_layout::pane(body),
+				move || active.set(None),
+			)
+			.initial_focus("budget-palette-search"),
+		)
 	}
 
 	fn tab_bar(&self) -> Element {

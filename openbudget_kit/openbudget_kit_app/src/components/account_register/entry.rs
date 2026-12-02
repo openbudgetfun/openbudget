@@ -139,7 +139,6 @@ struct Entry {
 	day: String,
 	picker: RwSignal<Option<Picker>>,
 	advanced: RwSignal<bool>,
-	discard: RwSignal<bool>,
 	calendar: crate::components::calendar::DatePicker,
 	restored: bool,
 	first_field: FocusRequest,
@@ -149,6 +148,10 @@ struct Entry {
 	keypad_open: RwSignal<bool>,
 	editing_payee: RwSignal<bool>,
 	payee_focus: FocusRequest,
+	account_focus: FocusRequest,
+	money_focus: [FocusRequest; 2],
+	split_focus: FocusRequest,
+	last_split: RwSignal<Option<usize>>,
 }
 
 struct BalancePreview<'a> {
@@ -190,47 +193,100 @@ impl Entry {
 	}
 
 	fn pick_payee(&self, id: &str, name: &str) {
-		let previous = self.ledger.rows().into_iter().find(|row| {
-			row.transaction.payee_id.as_deref() == Some(id)
-				&& row.account_currency_code == self.account.currency_code
+		let local = self.ledger.rows().into_iter().find(|row| {
+			row.transaction.payee_id.as_deref() == Some(id) && row.transaction.amount_minor < 0
 		});
 		self.change(|draft| {
 			draft.payee = name.to_owned();
 			draft.payee_id = Some(id.to_owned());
-			if let Some(previous) = &previous
-				&& draft.amount.is_empty()
-				&& !draft.inflow
-				&& previous.transaction.amount_minor < 0
-			{
-				draft.amount = openbudget_money::format_minor_units(
-					previous.transaction.amount_minor.saturating_abs(),
-					openbudget_money::currency_decimals_for_code(&previous.account_currency_code),
-				);
-			}
 		});
 		self.keypad_open.set(false);
+		if self.editing_payee.get_untracked() {
+			self.payee_focus.request();
+		}
 		self.editing_payee.set(false);
 		let ledger = self.ledger.clone();
+		let active_currency = self.account.currency_code.clone();
+		let chosen_account = self
+			.draft()
+			.account
+			.or_else(|| self.ledger.ctx.route.initial_account_id.clone());
 		let id = id.to_owned();
+		let generation = ledger.ctx.session.generation();
+		let accounts = match ledger.ctx.accounts.state() {
+			AccountsState::Ready(accounts) => accounts,
+			_ => Vec::new(),
+		};
 		tasks::spawn(async move {
 			let entity = ledger.ctx.route.entity_id.clone();
-			let payee = id.clone();
-			let result = ledger
-				.ctx
-				.session
-				.request(move |client, token| {
-					let (entity, payee) = (entity.clone(), payee.clone());
+			let mut query = openbudget_serverpod_client::TransactionQuery::new(&entity);
+			query.payee_id = Some(id.clone());
+			query.account_id.clone_from(&chosen_account);
+			query.limit = 10;
+			let (category, recent) = futures::join!(
+				ledger.ctx.session.request(|client, token| {
+					let (entity, payee) = (entity.clone(), id.clone());
 					async move { client.last_used_envelope_id(&token, &entity, &payee).await }
-				})
-				.await;
-			if let Ok(Some(category)) = result {
-				ledger.ctx.memory.update(|state| {
-					if state.draft.payee_id.as_ref() == Some(&id) && state.draft.category.is_none()
-					{
-						state.draft.category = Some(category);
-					}
-				});
+				}),
+				ledger.ctx.session.request(|client, token| {
+					let query = query.clone();
+					async move { client.list_transactions(&token, &query).await }
+				}),
+			);
+			if ledger.ctx.session.generation() != generation {
+				return;
 			}
+			let recent = recent
+				.ok()
+				.and_then(|page| {
+					page.items.into_iter().find(|row| {
+						row.transaction.payee_id.as_ref() == Some(&id)
+							&& chosen_account
+								.as_ref()
+								.is_none_or(|account| &row.transaction.account_id == account)
+							&& row.transfer_peer.is_none()
+							&& row.transaction.amount_minor < 0
+					})
+				})
+				.or(local);
+			ledger.ctx.memory.update(|state| {
+				let draft = &mut state.draft;
+				if draft.payee_id.as_ref() != Some(&id) || draft.inflow {
+					return;
+				}
+				if draft.category.is_none()
+					&& let Ok(Some(category)) = category
+				{
+					draft.category = Some(category);
+				}
+				if let Some(recent) = recent {
+					let account_id = &recent.transaction.account_id;
+					let currency = &recent.account_currency_code;
+					let remembered = accounts.iter().any(|account| {
+						account.id.as_ref() == Some(account_id)
+							&& register::is_writable(account, &entity)
+					});
+					if chosen_account.is_none()
+						&& draft.account.is_none()
+						&& remembered
+						&& (draft.amount.is_empty() || *currency == active_currency)
+					{
+						draft.account = Some(account_id.clone());
+					}
+					if draft.amount.is_empty()
+						&& draft
+							.account
+							.as_ref()
+							.is_none_or(|chosen| chosen == account_id)
+						&& (remembered || *currency == active_currency)
+					{
+						draft.amount = openbudget_money::format_minor_units(
+							recent.transaction.amount_minor.saturating_abs(),
+							openbudget_money::currency_decimals_for_code(currency),
+						);
+					}
+				}
+			});
 		});
 	}
 
@@ -410,6 +466,9 @@ impl Entry {
 				{
 					enter.pick_payee(id, name);
 					open.set(false);
+					if inline {
+						enter.money_focus[0].request();
+					}
 					return EventOutcome::Handled;
 				}
 				if inline {
@@ -449,11 +508,11 @@ impl Entry {
 		View()
 			.class("relative")
 			.class(table::PAYEE)
-			.child(self.payee_field(true))
-			.children(
-				(self.payee_open.get() && !options.is_empty())
-					.then(|| dropdown("Payee suggestions", View().children(options))),
-			)
+			.child(self.payee_field(true).focus_on(self.payee_focus))
+			.children((self.payee_open.get() && !options.is_empty()).then(|| {
+				let height = options.len().min(4) as f32 * 2.25;
+				dropdown("Payee suggestions", View().children(options), height)
+			}))
 	}
 
 	fn payee_choices(&self) -> Element {
@@ -482,8 +541,17 @@ impl Entry {
 
 	fn category_field(&self, index: Option<usize>) -> Element {
 		let picker = self.picker;
+		let last_split = self.last_split;
 		self.category_button(index)
-			.on_press(move || picker.set(Some(Picker::Category(index))))
+			.focus_on(if index.is_some() && last_split.get() == index {
+				self.split_focus
+			} else {
+				FocusRequest::new()
+			})
+			.on_press(move || {
+				last_split.set(index);
+				picker.set(Some(Picker::Category(index)));
+			})
 	}
 
 	fn category_button(&self, index: Option<usize>) -> Element {
@@ -564,7 +632,10 @@ impl Entry {
 						picker.set((!open).then_some(Picker::Category(None)));
 					}),
 			)
-			.children(open.then(|| dropdown("Choose category", self.category_options(None, true))))
+			.children(open.then(|| {
+				let height = self.categories().len().clamp(1, 4) as f32 * 2.75;
+				dropdown("Choose category", self.category_options(None, true), height)
+			}))
 	}
 
 	fn categories(&self) -> Vec<(&str, &str, i64, &str)> {
@@ -593,8 +664,16 @@ impl Entry {
 				draft.category = Some(id.to_owned());
 			}
 		});
+		self.dismiss_picker(Picker::Category(index));
+	}
+
+	fn dismiss_picker(&self, picker: Picker) {
 		self.picker.set(None);
-		self.category_focus.request();
+		match picker {
+			Picker::Account => self.account_focus.request(),
+			Picker::Category(Some(_)) => self.split_focus.request(),
+			Picker::Category(None) => self.category_focus.request(),
+		}
 	}
 
 	fn category_options(&self, index: Option<usize>, inline: bool) -> Element {
@@ -619,7 +698,6 @@ impl Entry {
 	}
 
 	fn picker(&self, selection: Picker) -> Element {
-		let picker = self.picker;
 		let (title, choices) = match selection {
 			Picker::Account => {
 				let accounts = match self.ledger.ctx.accounts.state() {
@@ -636,7 +714,7 @@ impl Entry {
 						let name = format!("{} · {}", account.name, account.currency_code);
 						calm::action(name).on_press(move || {
 							entry.change(|draft| draft.account = account.id.clone());
-							picker.set(None);
+							entry.dismiss_picker(Picker::Account);
 						})
 					})
 					.collect();
@@ -653,8 +731,10 @@ impl Entry {
 					.class("flex-row items-center justify-between")
 					.child(Heading(2, title).class(DISPLAY).class("text-lg"))
 					.child(
-						ledger_layout::icon_button("Back to transaction", Icon::Left)
-							.on_press(move || picker.set(None)),
+						ledger_layout::icon_button("Back to transaction", Icon::Left).on_press({
+							let entry = self.clone();
+							move || entry.dismiss_picker(selection)
+						}),
 					),
 			)
 			.children(choices)
@@ -672,6 +752,8 @@ impl Entry {
 			},
 		)
 		.keyboard(calm_forms::amount_keyboard(&self.account.currency_code))
+		.focus_on(self.money_focus[usize::from(inflow)])
+		.on(NativeEventSlot::Focus, amount_caret)
 		.class(FIGURES)
 		.class("text-end")
 		.on_change(move |text| {
@@ -706,11 +788,28 @@ impl Entry {
 		let date = table::date(&self.day);
 		let calendar = self.calendar;
 		let value = date.map_or_else(|| "Date".into(), |day| day.format("%-d %b").to_string());
+		let money = self.clone();
 		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))
 			.class(table::DATE)
 			.class("min-h-9 justify-center")
 			.focus_on(self.first_field)
 			.child(Text(value).class("text-sm"))
+			.on_key(move |key| {
+				if !key.ctrl
+					&& !key.meta
+					&& !key.alt
+					&& key.key.len() == 1
+					&& key.key.as_bytes()[0].is_ascii_digit()
+				{
+					money.change(|draft| {
+						draft.inflow = false;
+						draft.amount.clone_from(&key.key);
+					});
+					money.money_focus[0].request();
+					return EventOutcome::Handled;
+				}
+				EventOutcome::Unhandled
+			})
 			.on_press(move || {
 				if let Some(day) = date {
 					calendar.open(day);
@@ -937,98 +1036,6 @@ impl Entry {
 		)
 	}
 
-	fn controls(&self, inline: bool) -> Element {
-		let draft = self.draft();
-		let validation = input(&draft, &self.account, &self.day, self.has_categories());
-		let busy = self.ledger.busy();
-		let label = validation
-			.as_ref()
-			.map(|input| {
-				format!(
-					"Save {}",
-					budget_amount(
-						input.amount_minor.saturating_abs(),
-						&self.account.currency_code
-					)
-				)
-			})
-			.unwrap_or_else(|_| "Save".into());
-		let reason = validation
-			.err()
-			.or_else(|| busy.then(|| "Resolve the pending transaction first.".into()));
-		let save = self.clone();
-		let another = self.clone();
-		let advanced = self.advanced;
-		let account = self.picker;
-		View()
-			.class("gap-1")
-			.children((!inline).then(|| {
-				View()
-					.class("gap-1")
-					.child(labeled("Payee", self.payee_field(false)))
-					.child(self.payee_choices())
-					.children(
-						(!draft.inflow && self.account.on_budget)
-							.then(|| self.category_field(None)),
-					)
-					.child(
-						calm_forms::picker_row(
-							"Account",
-							&format!("{} · {}", self.account.name, self.account.currency_code),
-						)
-						.on_press(move || account.set(Some(Picker::Account))),
-					)
-					.child(self.date_button(self.calendar))
-			}))
-			.children(inline.then(|| self.payee_choices()))
-			.children((self.restored && draft != Draft::default()).then(|| {
-				let reset = self.clone();
-				View()
-					.class("flex-row flex-wrap items-center gap-2")
-					.child(Text("Draft kept for you.").class("text-sm"))
-					.child(
-						calm::action("Discard it")
-							.on_press(move || reset.change(|draft| *draft = Draft::default())),
-					)
-			}))
-			.children(self.warning(inline))
-			.children(self.conversion())
-			.child(
-				calm_forms::disclosure("Memo, split or more", advanced.get())
-					.on_press(move || advanced.set(!advanced.get())),
-			)
-			.children(advanced.get().then(|| {
-				View()
-					.class("gap-1")
-					.children((!inline).then(|| labeled("Memo", self.memo_field())))
-					.children((!draft.inflow && self.account.on_budget).then(|| self.splits()))
-			}))
-			.child(
-				View()
-					.class("flex-row flex-wrap items-center gap-x-3")
-					.child(calm::primary_with_reason(
-						SketchPrimary(label)
-							.enabled(reason.is_none())
-							.on_press(move || save.save(false)),
-						reason,
-					))
-					.child(
-						calm::action("Save and add another")
-							.enabled(
-								!busy
-									&& input(
-										&draft,
-										&self.account,
-										&self.day,
-										self.has_categories(),
-									)
-									.is_ok(),
-							)
-							.on_press(move || another.save(true)),
-					),
-			)
-	}
-
 	fn phone_fields(&self) -> Element {
 		let draft = self.draft();
 		let advanced = self.advanced;
@@ -1070,6 +1077,11 @@ impl Entry {
 			.class("gap-1")
 			.child(
 				phone_picker("Payee", payee, Text(payee.to_owned()).class("text-sm"))
+					.focus_on(if editing.get() {
+						FocusRequest::new()
+					} else {
+						payee_focus
+					})
 					.aria_expanded(editing.get())
 					.on_press(move || {
 						keypad.set(false);
@@ -1085,12 +1097,12 @@ impl Entry {
 			.child(self.payee_choices())
 			.children((!draft.inflow && self.account.on_budget).then_some(chosen))
 			.child(
-				phone_picker("Account", &account, Text(account.clone()).class("text-sm")).on_press(
-					move || {
+				phone_picker("Account", &account, Text(account.clone()).class("text-sm"))
+					.focus_on(self.account_focus)
+					.on_press(move || {
 						keypad.set(false);
 						picker.set(Some(Picker::Account));
-					},
-				),
+					}),
 			)
 			.child(self.date_button(self.calendar))
 			.children((self.restored && draft != Draft::default()).then(|| {
@@ -1177,23 +1189,7 @@ impl Entry {
 	}
 
 	fn inline(&self) -> Element {
-		let discard = self.discard;
 		let close = self.ledger.ctx.clone();
-		let signal = self.ledger.ctx.memory.clone();
-		if discard.get() {
-			let keep = close.clone();
-			return View()
-				.class("gap-1 px-4")
-				.child(Text("Discard this transaction draft?"))
-				.child(calm::action("Keep draft").on_press(move || {
-					discard.set(false);
-					keep.close_sheet();
-				}))
-				.child(calm::action("Discard draft").on_press(move || {
-					signal.update(|state| state.draft = Draft::default());
-					close.close_sheet();
-				}));
-		}
 		let draft = self.draft();
 		let reason = input(&draft, &self.account, &self.day, self.has_categories())
 			.err()
@@ -1224,6 +1220,7 @@ impl Entry {
 		);
 		let row = View()
 			.role(leptoskit::native::Role::Row)
+			.test_id("register-entry-cells")
 			.class(table::ROW)
 			.class("min-h-11")
 			.child(View().class(table::CHECK))
@@ -1234,19 +1231,19 @@ impl Entry {
 				self.memo_field()
 					.class(table::MEMO)
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys()),
+					.on_key(self.inline_field_keys(false)),
 			)
 			.child(
 				self.amount_field(false, "Outflow")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys()),
+					.on_key(self.inline_field_keys(true)),
 			)
 			.child(
 				self.amount_field(true, "Inflow")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys()),
+					.on_key(self.inline_field_keys(true)),
 			)
 			.child(
 				View()
@@ -1284,6 +1281,16 @@ impl Entry {
 			.class(tone_class("bg", SELECT))
 			.class("shrink-0")
 			.child(row)
+			.children((self.restored && draft != Draft::default()).then(|| {
+				let reset = self.clone();
+				View()
+					.class("flex-row items-center gap-2 px-4")
+					.child(Text("Draft kept for you.").class("text-sm"))
+					.child(
+						calm::action("Discard it")
+							.on_press(move || reset.change(|draft| *draft = Draft::default())),
+					)
+			}))
 			.children(reason.map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
 			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
 			.children(
@@ -1296,6 +1303,7 @@ impl Entry {
 					.class("gap-2 px-4 pb-2")
 					.child(
 						calm_forms::picker_row("Account", &self.account.name)
+							.focus_on(self.account_focus)
 							.on_press(move || account.set(Some(Picker::Account))),
 					)
 					.children((!draft.inflow && self.account.on_budget).then(|| self.splits()))
@@ -1308,22 +1316,35 @@ impl Entry {
 					return EventOutcome::Handled;
 				}
 				if key.key == "Escape" {
-					if entry.draft() != Draft::default() {
-						discard.set(true);
-					} else {
-						entry.ledger.ctx.close_sheet();
-					}
+					entry.ledger.ctx.close_sheet();
 					return EventOutcome::Handled;
 				}
 				EventOutcome::Unhandled
 			})
 	}
 
-	fn inline_field_keys(&self) -> impl Fn(&KeyPress) -> EventOutcome + Send + Sync + 'static {
+	fn inline_field_keys(
+		&self,
+		money: bool,
+	) -> impl Fn(&KeyPress) -> EventOutcome + Send + Sync + 'static {
 		let entry = self.clone();
 		move |key| {
+			if money && let Some(inflow) = sign(key) {
+				entry.change(|draft| draft.inflow = inflow);
+				entry.money_focus[usize::from(inflow)].request();
+				return EventOutcome::Handled;
+			}
 			if key.key != "Enter" {
 				return EventOutcome::Unhandled;
+			}
+			if money
+				&& !key.shift
+				&& !key.meta
+				&& !key.ctrl
+				&& entry.draft().payee.trim().is_empty()
+			{
+				entry.payee_focus.request();
+				return EventOutcome::Handled;
 			}
 			entry.save(!key.shift && !key.meta && !key.ctrl);
 			EventOutcome::Handled
@@ -1339,6 +1360,7 @@ impl Entry {
 		let save = self.clone();
 		let editing = self.editing_payee;
 		let keypad = self.keypad_open;
+		let amount_key = self.clone();
 		let currency = &self.account.currency_code;
 		let digits = if draft.amount.is_empty() {
 			budget_amount(0, currency)
@@ -1367,6 +1389,14 @@ impl Entry {
 					.test_id("register-draft-amount")
 					.child(Text(digits).class(DISPLAY).class(FIGURES).class("text-3xl"))
 					.child(Icon::Down.draw("size-4", INK_3))
+					.on_key(move |key| {
+						if let Some(inflow) = sign(key) {
+							amount_key.change(|draft| draft.inflow = inflow);
+							EventOutcome::Handled
+						} else {
+							EventOutcome::Unhandled
+						}
+					})
 					.on_press(move || {
 						editing.set(false);
 						keypad.update(|open| *open = !*open);
@@ -1421,11 +1451,39 @@ fn phone_picker(label: &str, value: &str, content: Element) -> Element {
 		.child(Icon::Right.draw("size-4 shrink-0", INK_3))
 }
 
-fn dropdown(label: &str, content: Element) -> Element {
+fn sign(key: &KeyPress) -> Option<bool> {
+	if key.meta || key.ctrl || key.alt {
+		return None;
+	}
+	match key.key.as_str() {
+		"+" => Some(true),
+		"-" | "−" => Some(false),
+		_ => None,
+	}
+}
+
+fn amount_caret(_: &leptoskit::native::NativeEvent) -> EventOutcome {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		use wasm_bindgen::JsCast;
+		if let Some(input) = web_sys::window()
+			.and_then(|window| window.document())
+			.and_then(|document| document.active_element())
+			.and_then(|control| control.dyn_into::<web_sys::HtmlInputElement>().ok())
+		{
+			let end = input.value().encode_utf16().count() as u32;
+			let _ = input.set_selection_range(end, end);
+		}
+	}
+	EventOutcome::Unhandled
+}
+
+fn dropdown(label: &str, content: Element, height_rem: f32) -> Element {
 	View()
 		.aria_label(label.to_owned())
 		.test_id("register-inline-options")
-		.class("absolute left-0 top-full h-40 w-[17rem] rounded-md border")
+		.class("absolute left-0 top-full w-[17rem] rounded-md border")
+		.class(format!("h-[{height_rem}rem]"))
 		.class(tone_class("bg", PAPER))
 		.class(tone_class("border", CONTROL))
 		.child(
@@ -1521,16 +1579,19 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let payees = remember_keyed(&scope, Vec::<(String, String)>::new);
 	let picker = remember_keyed(&scope, || None::<Picker>);
 	let advanced = remember_keyed(&scope, || false);
-	let discard = remember_keyed(&scope, || false);
 	let calendar = crate::components::calendar::DatePicker::new(&scope);
 	let restored = remember_keyed(&scope, || draft != Draft::default()).get();
 	let first_field = calendar.focus();
 	let payee_open = remember_keyed(&scope, || false);
 	let choice_cursor = remember_keyed(&scope, || 0usize);
-	let category_focus = remember_keyed(&scope, FocusRequest::new).get();
+	let category_focus = FocusRequest::new();
 	let keypad_open = remember_keyed(&scope, || true);
 	let editing_payee = remember_keyed(&scope, || false);
-	let payee_focus = remember_keyed(&scope, FocusRequest::new).get();
+	let payee_focus = FocusRequest::new();
+	let account_focus = FocusRequest::new();
+	let money_focus = [FocusRequest::new(), FocusRequest::new()];
+	let split_focus = FocusRequest::new();
+	let last_split = remember_keyed(&scope, || None::<usize>);
 	remember_keyed(&(&scope, wide), || {
 		if wide {
 			first_field.request();
@@ -1594,7 +1655,6 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		day,
 		picker,
 		advanced,
-		discard,
 		calendar,
 		restored,
 		first_field,
@@ -1604,6 +1664,10 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		keypad_open,
 		editing_payee,
 		payee_focus,
+		account_focus,
+		money_focus,
+		split_focus,
+		last_split,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {
@@ -1628,26 +1692,20 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		.filter(|selection| !wide || *selection != Picker::Category(None))
 	{
 		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-		crate::navigation::on_system_back(move || {
-			picker.set(None);
-			true
-		});
-		let content = entry.picker(selection);
-		if wide {
-			return ledger_layout::sheet(
-				"Transaction options",
-				"register-picker",
-				"min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]",
-				ledger_layout::pane(content),
-				move || picker.set(None),
-			);
+		{
+			let back = entry.clone();
+			crate::navigation::on_system_back(move || {
+				back.dismiss_picker(selection);
+				true
+			});
 		}
+		let content = entry.picker(selection);
 		return ledger_layout::sheet(
 			"Transaction options",
 			"register-picker",
-			"min-h-0 h-full w-full max-w-[35rem]",
+			super::FORM_PANEL,
 			ledger_layout::pane(content),
-			move || picker.set(None),
+			move || entry.dismiss_picker(selection),
 		);
 	}
 	if wide { entry.inline() } else { entry.phone() }

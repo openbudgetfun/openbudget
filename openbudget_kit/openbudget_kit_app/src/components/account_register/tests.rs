@@ -53,12 +53,15 @@ async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
 		let target = Finder::test_id("register-transfer-To-usd");
 		appeared(&mut tester, &target).await;
 		tester.tap(&target).unwrap();
-		enter(&mut tester, "Date", "2026-12-02");
+		crate::components::calendar::select_date_for_test(
+			&mut tester, "Date", crate::services::entity_today("UTC"),
+			chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+		);
 		enter(&mut tester, "Amount sent · GBP", "12");
 		appeared(&mut tester, &Finder::text("Market rate: 27 Nov 2026")).await;
 		enter(&mut tester, "Amount sent · GBP", "20");
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("25.00"));
-		tap(&mut tester, "Transfer money");
+			tap(&mut tester, "Transfer £20.00");
 		notice(&mut tester, "Transferred £20.00 to Dollars.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
@@ -152,6 +155,14 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						valuation,
 						unauthorised
 					])
+				}
+				"/account/update" => {
+					let mut result = account("bank", body["name"].as_str().unwrap(), "GBP");
+					result["__className__"] = json!("Account");
+					result["sortOrder"] = json!(0);
+					result["createdAt"] = json!(TRANSACTION_DATE);
+					result["updatedAt"] = json!(TRANSACTION_DATE);
+					result
 				}
 				"/fxRate/quote" => {
 					json!({
@@ -489,6 +500,62 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Add transaction");
+			let out = Finder::label("Outflow");
+			let into = Finder::label("Inflow");
+			enter(&mut tester, "Outflow", "12.34");
+			tester.press_key(&out, KeyPress::new("+")).unwrap();
+			assert_eq!(
+				tester.find(&into).unwrap().props.value.as_deref(),
+				Some("12.34")
+			);
+			tester.press_key(&into, KeyPress::new("-")).unwrap();
+			assert_eq!(
+				tester.find(&out).unwrap().props.value.as_deref(),
+				Some("12.34")
+			);
+			tester.press_key(&out, KeyPress::new("Escape")).unwrap();
+			assert!(
+				tester
+					.query(&Finder::test_id("register-add-row"))
+					.unwrap()
+					.is_none()
+			);
+			tap(&mut tester, "Add transaction");
+			tester.get_by_text("Draft kept for you.").unwrap();
+			assert_eq!(
+				tester.find(&out).unwrap().props.value.as_deref(),
+				Some("12.34")
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn shortcuts_open_and_close_on_the_register_address() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &button("Keyboard shortcuts")).await;
+			tap(&mut tester, "Keyboard shortcuts");
+			assert!(
+				matches!(nav.current(), Route::Accounts(route) if route.sheet.as_deref() == Some("shortcuts"))
+			);
+			tester.get_by_text("Change selected categories").unwrap();
+			tap(&mut tester, "Close keyboard shortcuts");
+			assert_eq!(nav.current(), path().into());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -550,7 +617,10 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		}
 		assert!(tester.tap(&Finder::test_id("register-transfer-To-bank")).is_err());
 		tester.tap(&Finder::test_id("register-transfer-To-usd")).unwrap();
-		enter(&mut tester, "Date", "2026-12-02");
+		crate::components::calendar::select_date_for_test(
+			&mut tester, "Date", crate::services::entity_today("UTC"),
+			chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+		);
 		enter(&mut tester, "Amount sent · GBP", "12");
 		appeared(&mut tester, &Finder::text("Market rate: 27 Nov 2026")).await;
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("15.00"));
@@ -570,8 +640,9 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		assert_eq!(requests_for(&requests, "/fxRate/quote"), [json!({
 			"fromCurrencyCode":"GBP","toCurrencyCode":"USD","date":TRANSACTION_DATE,
 		})]);
-		tap(&mut tester, "Transfer money");
+		tap(&mut tester, "Transfer £12.00");
 		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
+		appeared(&mut tester, &button("Undo")).await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
 			"fromAmountMinor":1200,"toAmountMinor":1400,"useMarketRate":false,"status":"uncleared","envelopeId":"food"
@@ -589,6 +660,8 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 			json!({"accountId":"bank","statementDate":TRANSACTION_DATE,"statementBalanceMinor":10000,"createAdjustment":false})]);
 		tap(&mut tester, "Done");
 		assert!(matches!(nav.current(), Route::Accounts(route) if route.sheet.is_none()));
+		notice(&mut tester, "Reconciled. 2 cleared transactions are now locked.").await;
+		assert!(tester.query(&button("Undo")).unwrap().is_none());
 	}).await;
 }
 
@@ -765,6 +838,36 @@ async fn negative_working_balance_names_the_overdraft() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn renaming_an_account_can_be_undone_with_the_previous_name() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Account settings");
+			enter(&mut tester, "Account name", "Pocket");
+			tap(&mut tester, "Rename account");
+			notice(&mut tester, "Renamed the account to Pocket.").await;
+			tap(&mut tester, "Undo");
+			notice(&mut tester, "Restored the account name Everyday.").await;
+			let expected = ["Pocket", "Everyday"].map(|name| {
+				json!({
+					"accountId": "bank",
+					"clearInstitution": null,
+					"institutionId": null,
+					"kind": null,
+					"name": name,
+					"note": null,
+					"onBudget": null,
+					"sortOrder": null
+				})
+			});
+			assert_eq!(requests_for(&requests, "/account/update"), expected);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -856,7 +959,11 @@ async fn failed_account_load_does_not_present_an_empty_register() {
 				.unwrap(),
 			);
 			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
-			appeared(&mut tester, &Finder::text("Could not load accounts.")).await;
+			appeared(
+				&mut tester,
+				&Finder::text("Could not load accounts. Your entries are safe."),
+			)
+			.await;
 			tester.get(&button("Retry")).unwrap();
 			assert!(
 				tester

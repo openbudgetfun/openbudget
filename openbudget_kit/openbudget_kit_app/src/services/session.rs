@@ -67,6 +67,7 @@ pub struct Session {
 struct State {
 	generation: u64,
 	credentials: Option<AuthSuccess>,
+	identity: Option<String>,
 	journal_creates: HashSet<String>,
 }
 
@@ -122,6 +123,11 @@ impl Session {
 			.is_some()
 	}
 
+	pub(crate) fn credentials_expired(&self) -> bool {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.credentials.is_none() && state.identity.is_some()
+	}
+
 	/// Changes whenever the signed-in account is replaced or removed.
 	pub fn generation(&self) -> u64 {
 		self.state.lock().expect("session lock poisoned").generation
@@ -129,11 +135,24 @@ impl Session {
 
 	/// Replaces the session and invalidates all requests made under the old one.
 	pub fn sign_in(&self, credentials: AuthSuccess) {
-		{
+		let (switched, reauthenticated) = {
 			let mut state = self.state.lock().expect("session lock poisoned");
+			let switched = state
+				.identity
+				.as_ref()
+				.is_some_and(|user| user != &credentials.auth_user_id);
+			let reauthenticated =
+				state.credentials.is_none() && state.identity.is_some() && !switched;
 			state.generation = state.generation.wrapping_add(1);
+			state.identity = Some(credentials.auth_user_id.clone());
 			state.credentials = Some(credentials);
 			state.journal_creates.clear();
+			(switched, reauthenticated)
+		};
+		if switched {
+			self.register_memory.clear();
+		} else if reauthenticated {
+			self.register_memory.keep_drafts_after_expiry();
 		}
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
@@ -146,6 +165,7 @@ impl Session {
 			let mut state = self.state.lock().expect("session lock poisoned");
 			state.generation = state.generation.wrapping_add(1);
 			state.journal_creates.clear();
+			state.identity = None;
 			state.credentials.take()
 		};
 		self.entities.set(HashMap::new());

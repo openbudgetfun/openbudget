@@ -193,7 +193,7 @@ impl Ledger {
 			docked: super::docked_register(),
 			selected: remember_keyed(&(&scope, id), Selected::default),
 			focus: FocusRequest::new(),
-			bulk_focus: remember_keyed(&(&scope, id), FocusRequest::new).get(),
+			bulk_focus: FocusRequest::new(),
 			search: search.clone(),
 			filter,
 			page: remember_keyed(&key, Page::default),
@@ -297,6 +297,8 @@ impl Ledger {
 			query.cursor = previous.cursor;
 		}
 		let request = previous.request + 1;
+		#[cfg(all(target_arch = "wasm32", feature = "web"))]
+		let started = js_sys::Date::now();
 		self.page.update(|page| {
 			page.request = request;
 			page.loading = true;
@@ -313,6 +315,8 @@ impl Ledger {
 					async move { client.list_transactions(&token, &query).await }
 				})
 				.await;
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			keep_pencil(started).await;
 			if ledger
 				.page
 				.try_get_untracked()
@@ -354,6 +358,7 @@ impl Ledger {
 		}
 		self.page.update(|page| {
 			match mutation {
+				Mutation::Account(_) => {}
 				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
 					for row in result.into_iter().filter(|row| {
 						Some(&row.transaction.account_id) == self.account.id.as_ref()
@@ -427,7 +432,7 @@ impl Ledger {
 		})
 	}
 
-	fn toggle_split(&self, id: &str) {
+	pub(super) fn toggle_split(&self, id: &str) {
 		self.expanded.update(|expanded| {
 			if let Some(index) = expanded.iter().position(|item| item == id) {
 				expanded.remove(index);
@@ -440,9 +445,53 @@ impl Ledger {
 	pub(super) fn toolbar(&self) -> Element {
 		let route = self.ctx.route.clone();
 		let navigation = self.ctx.navigation.clone();
+		let help_nav = navigation.clone();
+		let help = route.clone().with_sheet("shortcuts");
+		let focus_rows = self.focus;
 		let label = "Search transactions";
+		let need = self
+			.page
+			.with(|page| {
+				if !page.loaded
+					|| page.loading
+					|| page.failed
+					|| page.cursor.is_some()
+					|| !self.search.is_empty()
+					|| !self.account.on_budget
+				{
+					return None;
+				}
+				match self.filter {
+					Filter::Uncategorised => Some(page.rows.len()),
+					Filter::All if page.rows.iter().all(|row| row.transfer_peer.is_none()) => {
+						Some(
+							page.rows
+								.iter()
+								.filter(|row| {
+									row.lines.iter().any(|line| {
+										line.envelope_id.is_none()
+											&& line.amount_minor.is_some_and(|minor| minor < 0)
+									})
+								})
+								.count(),
+						)
+					}
+					_ => None,
+				}
+			})
+			.filter(|count| *count > 0);
 		View()
 			.class("shrink-0 gap-1 px-4 pb-2 min-[600px]:px-6")
+			.children(
+				cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
+					Pressable("Skip to transactions")
+						.role(Role::Link)
+						.test_id("register-skip")
+						.class("absolute size-px overflow-hidden")
+						.child(Text("Skip to transactions"))
+						.on_press(move || focus_rows.request())
+				}),
+			)
 			.child(
 				View()
 					.class("flex-row items-center gap-2")
@@ -460,6 +509,12 @@ impl Ledger {
 								next.txn = None;
 								navigation.replace(next);
 							}),
+					)
+					.children(
+						cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
+							ledger_layout::icon_button("Keyboard shortcuts", Icon::Help)
+								.on_press(move || help_nav.navigate(help.clone()))
+						}),
 					),
 			)
 			.child(
@@ -467,8 +522,15 @@ impl Ledger {
 					.class("flex-row flex-wrap gap-x-2")
 					.children(Filter::ALL.map(|choice| {
 						let ledger = self.clone();
-						let label = choice.label();
-						ledger_layout::chip(label, label.into(), choice == self.filter, None)
+						let label = if choice == Filter::Uncategorised {
+							need.map_or_else(
+								|| choice.label().to_owned(),
+								|count| format!("Needs a category ({count})"),
+							)
+						} else {
+							choice.label().to_owned()
+						};
+						ledger_layout::chip(&label, label.clone(), choice == self.filter, None)
 							.on_press(move || {
 								let mut next = ledger.ctx.route.clone();
 								next.f = choice.address().map(str::to_owned);
@@ -480,6 +542,8 @@ impl Ledger {
 	}
 
 	pub(super) fn table(&self, entry: Option<Element>) -> Element {
+		#[cfg(all(target_arch = "wasm32", feature = "web"))]
+		super::touch::install(self);
 		let page = self.page.get();
 		let clearance_column = if entry.is_some() {
 			ENTRY_ACTIONS
@@ -552,7 +616,15 @@ impl Ledger {
 			};
 			let navigation = self.ctx.navigation.clone();
 			let empty = if self.search.is_empty() && self.filter == Filter::All {
-				calm::empty("No transactions yet.", None)
+				View()
+					.class("gap-2 self-start")
+					.child(
+						View()
+							.class("size-11 items-center justify-center rounded-full")
+							.class(tone_class("bg", SELECT))
+							.child(Icon::Accounts.draw("size-6", BALLPOINT)),
+					)
+					.child(calm::empty("No transactions yet.", None))
 			} else {
 				let message = if self.search.is_empty() {
 					"No transactions match this filter.".into()
@@ -580,6 +652,7 @@ impl Ledger {
 		let ledger = self.clone();
 		View()
 			.role(Role::Table)
+			.test_id("register-grid")
 			.aria_label("Transactions")
 			.class("flex-1 min-h-0 min-w-0")
 			.child(header(clearance_column))
@@ -664,6 +737,7 @@ impl Ledger {
 			let row_id = id.to_owned();
 			Pressable(category.clone())
 				.aria_expanded(expanded)
+				.tab_index(-1)
 				.class("min-w-0 justify-center")
 				.child(cell_text(&category, "w-full text-xs").class(tone_class("text", BALLPOINT)))
 				.on_press(move || ledger.toggle_split(&row_id))
@@ -684,6 +758,7 @@ impl Ledger {
 			TransactionStatus::Reconciled => "Reconciled",
 		})
 		.class("min-h-11 min-w-11 min-[900px]:min-h-[38px] items-center justify-center")
+		.tab_index(-1)
 		.enabled(
 			status != TransactionStatus::Reconciled
 				&& !self.busy()
@@ -702,7 +777,7 @@ impl Ledger {
 			.test_id(format!("register-row-{id}"))
 			.id(format!("register-row-{id}"))
 			.tab_index(if Some(id) == tab_stop { 0 } else { -1 })
-			.focus_on(if selected {
+			.focus_on(if Some(id) == tab_stop {
 				self.focus
 			} else {
 				FocusRequest::new()
@@ -719,6 +794,7 @@ impl Ledger {
 			.child(
 				View().class(CHECK).child(
 					Checkbox(checked)
+						.tab_index(-1)
 						.aria_label("Select transaction")
 						.test_id(if self.any_checked() {
 							"register-checked"
@@ -794,6 +870,31 @@ impl Ledger {
 						)
 					}))
 			}))
+	}
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+async fn keep_pencil(started: f64) {
+	use wasm_bindgen::JsCast;
+	use wasm_bindgen::closure::Closure;
+
+	let elapsed = js_sys::Date::now() - started;
+	if !(150.0..450.0).contains(&elapsed) {
+		return;
+	}
+	let Some(window) = web_sys::window() else {
+		return;
+	};
+	let (send, receive) = futures::channel::oneshot::channel();
+	let timeout = Closure::once_into_js(move || {
+		let _ = send.send(());
+	});
+	let remaining = (450.0 - elapsed).ceil() as i32;
+	if window
+		.set_timeout_with_callback_and_timeout_and_arguments_0(timeout.unchecked_ref(), remaining)
+		.is_ok()
+	{
+		let _ = receive.await;
 	}
 }
 
