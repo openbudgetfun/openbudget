@@ -452,7 +452,7 @@ impl Ledger {
 
 fn restore(row: &TransactionView) -> Option<Mutation> {
 	if row.transfer_peer.is_some() {
-		return None;
+		return super::transfer::original(row).map(|input| Mutation::Transfer { id: None, input });
 	}
 	Some(Mutation::Create(original_input(row)))
 }

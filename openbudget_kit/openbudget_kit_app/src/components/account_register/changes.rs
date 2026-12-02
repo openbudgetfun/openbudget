@@ -46,6 +46,10 @@ pub(super) struct RegisterState {
 
 #[derive(Clone)]
 pub(super) enum Mutation {
+	Transfer {
+		id: Option<String>,
+		input: openbudget_serverpod_client::TransferInput,
+	},
 	Update {
 		id: String,
 		input: TransactionInput,
@@ -145,7 +149,7 @@ impl Ledger {
 					}
 				}
 			}
-			Mutation::Delete(_) => {}
+			Mutation::Delete(_) | Mutation::Transfer { .. } => {}
 		}
 		rows
 	}
@@ -220,8 +224,25 @@ impl Ledger {
 			let generation = session.generation();
 			let mutation = change.mutation.clone();
 			let result = match mutation {
+				Mutation::Transfer { id, input } => {
+					session
+						.request(move |client, token| {
+							let (id, input) = (id.clone(), input.clone());
+							async move {
+								if let Some(id) = id {
+									client.update_transfer(&token, &id, &input).await
+								} else {
+									client.create_transfer(&token, &input).await
+								}
+							}
+						})
+						.await
+						.map(Vec::from)
+				}
 				Mutation::Create(input) => {
-					register::save(session, generation, input).await.map(Some)
+					register::save(session, generation, input)
+						.await
+						.map(|row| vec![row])
 				}
 				Mutation::Update { id, input } => {
 					session
@@ -230,7 +251,7 @@ impl Ledger {
 							async move { client.update_transaction(&token, &id, &input).await }
 						})
 						.await
-						.map(Some)
+						.map(|row| vec![row])
 				}
 				Mutation::Status { ids, status } => {
 					session
@@ -242,7 +263,7 @@ impl Ledger {
 							}
 						})
 						.await
-						.map(|_| None)
+						.map(|_| Vec::new())
 				}
 				Mutation::Delete(id) => {
 					session
@@ -251,7 +272,7 @@ impl Ledger {
 							async move { client.delete_transaction(&token, &id).await }
 						})
 						.await
-						.map(|()| None)
+						.map(|()| Vec::new())
 				}
 			};
 			if session.generation() != generation {
@@ -266,14 +287,22 @@ impl Ledger {
 				}
 			};
 			let mut inverse = change.inverse;
-			if matches!(change.mutation, Mutation::Create(_)) && inverse.is_none() {
+			if matches!(
+				change.mutation,
+				Mutation::Create(_) | Mutation::Transfer { id: None, .. }
+			) && inverse.is_none()
+			{
 				inverse = result
-					.as_ref()
+					.first()
 					.and_then(|row| row.transaction.id.clone())
 					.map(Mutation::Delete);
 			}
 			let undo_message = if matches!(change.mutation, Mutation::Delete(_)) {
-				"Restored as a new transaction.".into()
+				if matches!(inverse, Some(Mutation::Transfer { .. })) {
+					"Restored as a new transfer.".into()
+				} else {
+					"Restored as a new transaction.".into()
+				}
 			} else {
 				format!("Undone: {}", change.message)
 			};

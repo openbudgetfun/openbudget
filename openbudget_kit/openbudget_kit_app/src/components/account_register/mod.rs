@@ -4,6 +4,7 @@ mod changes;
 mod entry;
 mod selection;
 mod table;
+mod transfer;
 
 const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
 
@@ -23,7 +24,6 @@ use crate::routes::Accounts;
 use crate::routes::Import;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::Transfer;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::register;
@@ -128,7 +128,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
 			let account = account.or_else(|| {
-				((wide || route.sheet.as_deref() == Some("add"))
+				((wide || matches!(route.sheet.as_deref(), Some("add" | "transfer")))
 					&& route.initial_account_id.is_none())
 				.then(|| {
 					items
@@ -350,9 +350,11 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let add = ctx.navigation.clone();
 	let add_route = ctx.route.clone().with_sheet("add");
 	let transfer = ctx.navigation.clone();
-	let transfer_route = Transfer {
-		entity_id: ctx.route.entity_id.clone(),
-	};
+	let transfer_route = Accounts {
+		txn: None,
+		..ctx.route.clone()
+	}
+	.with_sheet("transfer");
 	let import = ctx.navigation.clone();
 	let import_route = Import {
 		entity_id: ctx.route.entity_id.clone(),
@@ -424,6 +426,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let details = selected.as_ref().map(|row| ledger.details(row));
 	let close = ctx.clone();
 	let modal = match sheet {
+		Some("transfer") if writable => Some(transfer::sheet(&ledger, selected.as_ref())),
 		Some("edit") if !wide => {
 			selected
 				.as_ref()

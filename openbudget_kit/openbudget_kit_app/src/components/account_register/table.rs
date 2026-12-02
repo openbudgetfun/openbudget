@@ -341,14 +341,14 @@ impl Ledger {
 		});
 	}
 
-	pub(super) fn apply(&self, mutation: &Mutation, result: Option<TransactionView>) {
+	pub(super) fn apply(&self, mutation: &Mutation, result: Vec<TransactionView>) {
 		if self.page.try_get_untracked().is_none() {
 			return;
 		}
 		self.page.update(|page| {
 			match mutation {
-				Mutation::Create(_) | Mutation::Update { .. } => {
-					if let Some(row) = result.filter(|row| {
+				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
+					for row in result.into_iter().filter(|row| {
 						Some(&row.transaction.account_id) == self.account.id.as_ref()
 							&& self.filter == Filter::All
 							&& self.search.is_empty()
@@ -380,8 +380,14 @@ impl Ledger {
 					}
 				}
 				Mutation::Delete(id) => {
-					page.rows
-						.retain(|row| row.transaction.id.as_ref() != Some(id))
+					page.rows.retain(|row| {
+						row.transaction.id.as_ref() != Some(id)
+							&& row
+								.transfer_peer
+								.as_ref()
+								.and_then(|peer| peer.transaction_id.as_ref())
+								!= Some(id)
+					})
 				}
 			}
 		});
