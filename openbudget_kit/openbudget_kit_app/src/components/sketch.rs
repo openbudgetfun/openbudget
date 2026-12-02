@@ -68,15 +68,6 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		.child(sketch_editor(field.aria_label(label), seed))
 }
 
-/// Group related content in the upstream card's drawn frame.
-pub fn sketch_card(content: Element) -> Element {
-	let ink = components::card(1, Default::default(), None, OPENBUDGET);
-	View()
-		.class("gap-3 px-6 py-5")
-		.child(layer(&ink.drawing()))
-		.child(content)
-}
-
 /// The upstream hand-drawn button, with its label sized in `rem` so it grows
 /// with the reader's text size like every other label.
 #[component]

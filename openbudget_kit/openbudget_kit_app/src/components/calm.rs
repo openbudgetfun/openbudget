@@ -1,6 +1,9 @@
 //! Unframed page structure and rows for the paper interface.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::HighlightKind;
+use leptoskit_skribble::WiredDivider;
+use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::skribble_core::components;
 
@@ -60,6 +63,38 @@ pub(crate) fn page(
 /// A section title one step below the page title.
 pub(crate) fn section_heading(label: &str) -> Element {
 	Heading(2, label).class(DISPLAY).class("text-xl")
+}
+
+/// The one headline figure on a screen: unframed, because a drawn box means
+/// "press this", with the yellow marker behind its label as the only
+/// ornament and an ink rule beneath. Long figures step down a size so they
+/// stay on one line on a phone.
+pub(crate) fn headline(label: &str, figure: &str) -> Element {
+	let size = match figure.chars().count() {
+		0..=12 => "text-[2rem]",
+		13..=16 => "text-2xl",
+		17..=22 => "text-lg",
+		_ => "text-sm",
+	};
+	let marked = WiredHighlight::builder()
+		.theme(OPENBUDGET)
+		.kind(HighlightKind::Marker)
+		.seed(23)
+		.class("self-start")
+		.children(Fragment::new().with(Heading(2, label).class("text-base").class(DISPLAY)))
+		.build();
+	View()
+		.class("gap-1")
+		.child(marked)
+		.child(Text(figure.to_owned()).class(FIGURES).class(size))
+		.child(
+			WiredDivider::builder()
+				.theme(OPENBUDGET)
+				.seed(24)
+				.class("h-2")
+				.build()
+				.aria_hidden(true),
+		)
 }
 
 /// A loading line: a short pen stroke drawn beside the message, so a screen
@@ -267,6 +302,26 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
 			.unwrap();
 		assert_eq!(navigation.current(), Budgets.into());
+	}
+
+	#[test]
+	fn a_headline_figure_is_large_unframed_and_not_pressable() {
+		let tester =
+			WidgetTester::new(|| headline("Ready to assign", "£1,234.56"), 390.0, 844.0).unwrap();
+		let label = tester
+			.find(&Finder::aria_role(Role::Heading, "Ready to assign"))
+			.unwrap();
+		let figure = tester.find(&Finder::text("£1,234.56")).unwrap();
+		assert!(figure.frame.y >= label.frame.y + label.frame.height);
+		assert!(
+			figure.frame.height > label.frame.height,
+			"the figure is the largest thing in the summary: {figure:?} {label:?}"
+		);
+		let tree = tester.tree();
+		assert!(
+			!tree.contains("Pressable") && !tree.contains("Button"),
+			"a summary figure has no pressable frame: {tree}"
+		);
 	}
 
 	#[test]

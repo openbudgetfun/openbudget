@@ -6,10 +6,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredBox;
-use leptoskit_skribble::WiredCard;
-use leptoskit_skribble::WiredHighlight;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::BalanceList;
@@ -197,35 +194,7 @@ fn button(
 
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
-	let size = match amount.chars().count() {
-		0..=12 => "text-[2rem]",
-		13..=16 => "text-2xl",
-		17..=22 => "text-lg",
-		_ => "text-sm",
-	};
-	let label = WiredHighlight::builder()
-		.theme(OPENBUDGET)
-		.kind(HighlightKind::Marker)
-		.seed(23)
-		.children(
-			Fragment::new().with(
-				Heading(2, "Ready to assign")
-					.class("text-base")
-					.class(DISPLAY),
-			),
-		)
-		.build();
-
-	WiredCard::builder()
-		.theme(OPENBUDGET)
-		.seed(24)
-		.class("gap-1 px-4 py-4")
-		.children(
-			Fragment::new()
-				.with(label)
-				.with(Text(amount).class(FIGURES).class(size)),
-		)
-		.build()
+	calm::headline("Ready to assign", &amount)
 }
 
 #[component]

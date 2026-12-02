@@ -8,7 +8,6 @@ use openbudget_serverpod_client::tax::Report;
 use crate::components::calm;
 use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
@@ -222,15 +221,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						openbudget_money::format_minor_for_code(amount, &report.currency_code)
 					};
 					body = body
-						.child(sketch_card(
+						.child(
 							View()
 								.class("gap-2")
-								.child(Text("Balance due"))
-								.child(
-									Text(money(report.balance_due_minor))
-										.class(crate::theme::FIGURES)
-										.class("text-3xl"),
-								)
+								.child(calm::headline(
+									"Balance due",
+									&money(report.balance_due_minor),
+								))
 								.child(calm::data_row(
 									"Total liability",
 									None,
@@ -241,7 +238,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 									None,
 									&money(report.already_paid_minor),
 								)),
-						))
+						)
 						.child(Text(format!(
 							"Uncategorised entries: {}",
 							report.uncategorized_count

@@ -22,7 +22,6 @@ use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
-use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
@@ -273,7 +272,7 @@ fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
 		)
 }
 
-fn spending(report: &Report, filters: Element) -> Element {
+fn spending(report: &Report) -> Element {
 	let outflow = |row: &SpendingRow| -i128::from(row.outflow_minor);
 	let spending: i128 = report.spending.iter().map(outflow).sum();
 	let income: i128 = report
@@ -282,21 +281,23 @@ fn spending(report: &Report, filters: Element) -> Element {
 		.map(|month| i128::from(month.income_minor))
 		.sum();
 	let currency = &report.currency;
-	let overview = sketch_card(
-		View()
-			.class("gap-2")
-			.child(filters)
-			.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
-			.child(
-				View()
-					.class("flex-row flex-wrap gap-x-5 gap-y-2")
-					.children([
-						measure("Income", income, currency),
-						measure("Spending", spending, currency),
-						measure("Net income", income - spending, currency),
-					]),
-			),
-	);
+	// A summary cannot be pressed, so it is not boxed: Spending is the one
+	// headline figure, with income and net income set quietly beside it.
+	let overview = View()
+		.class("gap-2")
+		.child(calm::headline(
+			"Spending",
+			&format_minor_total_for_code(spending, currency),
+		))
+		.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
+		.child(
+			View()
+				.class("flex-row flex-wrap gap-x-5 gap-y-2")
+				.children([
+					measure("Income", income, currency),
+					measure("Net income", income - spending, currency),
+				]),
+		);
 
 	let mut section = View().class("gap-2").child(overview).child(
 		Heading(2, "Spending by category")
@@ -546,22 +547,16 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			LoadState::Ready(report) => {
 				View()
 					.class("gap-4")
-					.child(spending(report, filters.clone()))
+					.child(spending(report))
 					.child(monthly_summaries(report))
 			}
 		}
 	});
 
-	let show_filters = state
-		.report
-		.with(|state| !matches!(state, LoadState::Ready(_)));
 	calm::page(
 		Some(budget_navigation(navigation, &route.entity_id)),
 		None,
 		"Reflect",
-		View()
-			.class("gap-4")
-			.children(show_filters.then_some(filters))
-			.child(report),
+		View().class("gap-4").child(filters).child(report),
 	)
 }
