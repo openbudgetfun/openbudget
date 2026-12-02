@@ -15,6 +15,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::envelope_demo::every_unit_has_a_job;
+use crate::components::ledger_icons::Icon;
 use crate::components::move_money;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Money;
@@ -29,9 +30,12 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
+use crate::theme::INK_3;
+use crate::theme::MIST_2;
 use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
 
@@ -536,12 +540,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	};
 
-	// The month title comes first and the arrows follow it, so when large
-	// text leaves no room beside the title the arrows wrap beneath it
-	// instead of squeezing it off the screen.
-	let mut month_title = None;
-	let mut steppers = View().class("shrink-0 flex-row items-center gap-1");
-
 	let is_editing = editing.get();
 	// Focus returns to the month heading when Escape closes the month jump.
 	let jump_opener = FocusRequest::new();
@@ -550,59 +548,50 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	if !busy && current_month.is_some() {
 		calm::on_arrival("Plan", jump_opener);
 	}
-	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
-	{
+	let stepper = |direction, icon: Icon, label| {
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
-
-		steppers = steppers.child(
-			calm::action(label)
-				.class("min-w-11 shrink-0 items-center")
-				.enabled(!busy && key.is_some())
-				.on_press(move || {
-					if let Some(key) = key {
-						editing.set(false);
-						load_month(key);
-					}
-				})
-				.aria_label(accessible_name),
-		);
-		if direction == -1 {
-			let month_label = current_date
-				.map(|date| date.format("%B %Y").to_string())
-				.unwrap_or_else(|| "Plan".into());
-			month_title = Some(
-				Pressable("Jump to month")
-					.enabled(!busy)
-					.class("min-h-11 min-w-0 shrink justify-center")
-					.child(
-						Heading(1, month_label)
-							.class(DISPLAY)
-							.class("text-3xl max-[360px]:text-2xl")
-							.class(crate::theme::LARGE_LEADING),
-					)
-					.on_press(move || {
-						if !is_editing {
-							draft.set(
-								current_date
-									.map(|date| date.format("%Y-%m").to_string())
-									.unwrap_or_default(),
-							);
-							date_error.set(false);
-						}
-
-						editing.set(!is_editing);
-					})
-					.aria_label(if is_editing {
-						"Cancel month selection"
-					} else {
-						"Jump to month"
-					})
-					.aria_expanded(is_editing)
-					.focus_on(jump_opener),
+		Pressable(label)
+			.class("size-11 shrink-0 items-center justify-center rounded-md")
+			.class(tone_class("hover:bg", MIST_2))
+			.child(icon.draw("size-4", INK_3).test_id("plan-button-icon"))
+			.enabled(!busy && key.is_some())
+			.on_press(move || {
+				if let Some(key) = key {
+					editing.set(false);
+					load_month(key);
+				}
+			})
+	};
+	let month_label = current_date
+		.map(|date| date.format("%B %Y").to_string())
+		.unwrap_or_else(|| "Plan".into());
+	let month_title = Pressable(if is_editing {
+		"Cancel month selection"
+	} else {
+		"Jump to month"
+	})
+	.enabled(!busy)
+	.class("min-h-11 min-w-0 shrink justify-center")
+	.child(
+		Heading(1, month_label)
+			.class(DISPLAY)
+			.class("text-2xl min-[430px]:text-3xl")
+			.class(crate::theme::LARGE_LEADING),
+	)
+	.on_press(move || {
+		if !is_editing {
+			draft.set(
+				current_date
+					.map(|date| date.format("%Y-%m").to_string())
+					.unwrap_or_default(),
 			);
+			date_error.set(false);
 		}
-	}
+		editing.set(!is_editing);
+	})
+	.aria_expanded(is_editing)
+	.focus_on(jump_opener);
 
 	let mut month_tools = View();
 	if is_editing {
@@ -674,18 +663,29 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			View()
 				.role(Role::Group)
 				.aria_label("Choose a month")
-				.class("flex-row flex-wrap items-center gap-x-1")
-				.children(month_title)
-				.child(steppers)
-				.children(this_month.map(|key| {
-					if Some(key) == current_month {
-						return Text("This month").class("hidden text-xs min-[600px]:flex");
-					}
-					let load_month = load_month.clone();
-					calm::action("This month")
-						.class("text-xs")
-						.on_press(move || load_month(key))
-				})),
+				.class("flex-row flex-wrap items-center gap-x-2")
+				.child(
+					View()
+						.class("min-w-0 shrink flex-row items-center")
+						.child(stepper(-1, Icon::Left, "Previous month"))
+						.child(month_title)
+						.child(stepper(1, Icon::Right, "Next month")),
+				)
+				.children(
+					this_month
+						.filter(|key| Some(*key) != current_month)
+						.map(|key| {
+							let load_month = load_month.clone();
+							Pressable("This month")
+								.class("min-h-11 items-center justify-center")
+								.child(
+									Text("This month")
+										.class("rounded-full border px-2 py-1 text-xs")
+										.class(tone_class("border", CONTROL)),
+								)
+								.on_press(move || load_month(key))
+						}),
+				),
 		);
 
 	if let Some(month) = state
