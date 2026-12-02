@@ -32,31 +32,36 @@ pub(crate) fn choice(label: &str, selected: bool) -> Element {
 }
 
 pub(crate) fn choice_disabled(label: &str, selected: bool, disabled: bool) -> Element {
-	Pressable(label.to_owned())
-		.enabled(!disabled)
-		.role(Role::Radio)
-		.aria_checked(selected)
-		.class(HAND)
-		.class("min-h-11 flex-row items-center gap-2")
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true))
-		.child(Text(label.to_owned()))
+	choice_control(label, None, selected, disabled)
 }
 
 /// An option with separate context beneath its name.
 pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Element {
-	Pressable(label.to_owned())
+	choice_control(label, Some(detail), selected, false)
+}
+
+fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Element {
+	let control = Pressable(label.to_owned())
+		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
-		.aria_description(detail.to_owned())
 		.class(HAND)
-		.class("min-h-11 flex-row items-start gap-2 py-2")
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true))
-		.child(
-			View()
-				.class("min-w-0 grow gap-1")
-				.child(Text(label.to_owned()).class("text-base"))
-				.child(Text(detail.to_owned()).class("text-sm")),
-		)
+		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true));
+	if let Some(detail) = detail {
+		control
+			.aria_description(detail.to_owned())
+			.class("min-h-11 flex-row items-start gap-2 py-2")
+			.child(
+				View()
+					.class("min-w-0 grow gap-1")
+					.child(Text(label.to_owned()).class("text-base"))
+					.child(Text(detail.to_owned()).class("text-sm")),
+			)
+	} else {
+		control
+			.class("min-h-11 flex-row items-center gap-2")
+			.child(Text(label.to_owned()))
+	}
 }
 
 /// A quiet disclosure control.
