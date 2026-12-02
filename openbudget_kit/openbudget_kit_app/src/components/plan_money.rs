@@ -20,6 +20,7 @@ use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
 use crate::components::plan_inspector;
 use crate::components::plan_table;
+use crate::components::plan_table::Selection;
 use crate::components::sketch;
 use crate::routes::budgets::entity_id::plan::month_date;
 use crate::services::session::Session;
@@ -174,7 +175,6 @@ pub(crate) struct Money {
 	notice: RwSignal<String>,
 	progress: RwSignal<Option<(usize, usize)>>,
 	draft: RwSignal<Option<Draft>>,
-	pub(crate) filling: RwSignal<bool>,
 	pub(crate) read_only: bool,
 	edit_focus: FocusRequest,
 }
@@ -199,7 +199,6 @@ impl Money {
 			notice: remember_keyed(&key, String::new),
 			progress: remember_keyed(&key, || None::<(usize, usize)>),
 			draft: remember_keyed(&key, || None::<Draft>),
-			filling: remember_keyed(&key, || false),
 			read_only,
 			edit_focus: FocusRequest::new(),
 		}
@@ -657,7 +656,7 @@ impl Money {
 		)
 	}
 
-	pub(crate) fn fill_sheet(&self, month: &BudgetMonth) -> Element {
+	pub(crate) fn fill_sheet(&self, month: &BudgetMonth, selection: &Selection) -> Element {
 		let moves = fill_plan(month);
 		let rows = moves.clone();
 		let count = moves.len();
@@ -665,10 +664,12 @@ impl Money {
 		let ready = month.summary.ready_to_assign_minor;
 		let code = &month.currency_code;
 		let amount = budget_amount(total, code);
-		let close = self.filling;
+		let close = selection.clone();
+		let cancel = selection.clone();
+		let dismiss = selection.clone();
 		let money = self.clone();
 		let apply = move || {
-			close.set(false);
+			close.close_sheet();
 			money.apply(Change {
 				label: format!("Filled {count} categories with {amount}"),
 				moves: moves.clone(),
@@ -690,7 +691,7 @@ impl Money {
 		let body = View().class("gap-3")
 			.child(View().class("flex-row items-center justify-between")
 				.child(Heading(2, "Fill what’s needed").class(DISPLAY).class("text-xl"))
-				.child(plan_inspector::close_button("Close Fill", move || close.set(false))))
+				.child(plan_inspector::close_button("Close Fill", move || cancel.close_sheet())))
 			.child(Text("This assigns money to every category that is short of its target this month, the soonest due first. Nothing changes until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
 				let row = find_row(month, entry.to.as_deref()?)?;
@@ -706,7 +707,7 @@ impl Money {
 		plan_inspector::sheet(
 			"Fill what’s needed",
 			plan_inspector::pane(body),
-			move || close.set(false),
+			move || dismiss.close_sheet(),
 		)
 	}
 

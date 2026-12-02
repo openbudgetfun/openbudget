@@ -50,7 +50,7 @@ pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static
 		.on_press(close)
 }
 
-pub(crate) fn glance(month: &BudgetMonth, selection: &Selection) -> Element {
+pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
 	let currency = &month.currency_code;
 	let need = plan_table::rows(month)
 		.map(|row| row.goal_underfunded_minor.max(0))
@@ -91,7 +91,10 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection) -> Element {
 						"size-3.5",
 						33,
 					))
-					.child(calm::action("Cover").on_press(move || selection.open(&id))),
+					.children((!money.blocked()).then(|| {
+						calm::action("Cover")
+							.on_press(move || selection.open_sheet("cover", Some(&id)))
+					})),
 			);
 		}
 	}
@@ -107,7 +110,7 @@ pub(crate) fn inspector(
 	let Some(row) = plan_table::rows(month).find(|row| {
 		row.envelope.id.as_ref() == selection.route.cat.as_ref() && row.envelope.id.is_some()
 	}) else {
-		return glance(month, selection);
+		return glance(month, selection, money);
 	};
 	let currency = &month.currency_code;
 	let close = {
@@ -141,6 +144,18 @@ pub(crate) fn inspector(
 			.child(plan_table::bar(row));
 	}
 	if !money.read_only {
+		let overlay = selection.clone();
+		let row_id = row.envelope.id.clone();
+		if !money.blocked() && (row.available_minor != 0) {
+			let (label, sheet) = if row.available_minor < 0 {
+				("Cover", "cover")
+			} else {
+				("Move money", "move")
+			};
+			details = details.child(
+				calm::action(label).on_press(move || overlay.open_sheet(sheet, row_id.as_deref())),
+			);
+		}
 		let assign = money.clone();
 		let selected = row.clone();
 		details = details

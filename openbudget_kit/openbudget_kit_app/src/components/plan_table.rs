@@ -38,11 +38,36 @@ impl Selection {
 			..self.route.clone()
 		};
 		self.focused.set(Some(id.to_owned()));
-		if self.route.cat.is_some() {
+		if self.docked || self.route.cat.is_some() {
 			self.navigation.replace(next);
 		} else {
 			self.navigation.navigate(next);
 		}
+	}
+
+	pub(crate) fn open_sheet(&self, sheet: &str, id: Option<&str>) {
+		let url = match id {
+			Some(id) => format!("{sheet}:{id}"),
+			None => sheet.to_owned(),
+		};
+		let next = Plan {
+			sheet: Some(url),
+			..self.route.clone()
+		};
+		if self.route.sheet.is_some() {
+			self.navigation.replace(next);
+		} else {
+			self.navigation.navigate(next);
+		}
+	}
+
+	pub(crate) fn close_sheet(&self) {
+		let parent = Plan {
+			sheet: None,
+			..self.route.clone()
+		};
+		crate::navigation::return_to(&self.navigation, parent);
+		self.focus.request();
 	}
 
 	pub(crate) fn close(&self) {
@@ -309,13 +334,30 @@ fn category(
 		calm::spoken_amount(&budget_amount(row.activity_minor, currency))
 	);
 	let category_marker = || {
-		calm::money_marker(
+		let marker = calm::money_marker(
 			state(row),
 			&available,
 			"text-sm",
 			"size-3.5",
 			60 + i64::from(row.envelope.sort_order),
-		)
+		);
+		if let Some(id) = row
+			.envelope
+			.id
+			.clone()
+			.filter(|_| row.available_minor < 0 && !money.blocked())
+		{
+			let select = selection.clone();
+			Pressable(format!("Cover the overspending on {name}"))
+				.class("min-h-11 justify-center items-end min-[900px]:min-h-9")
+				.child(marker)
+				.on_press(move || {
+					select.focused.set(Some(id.clone()));
+					select.open_sheet("cover", Some(&id));
+				})
+		} else {
+			marker
+		}
 	};
 	let id = row.envelope.id.clone();
 	let selected = id.is_some() && selection.route.cat == id;
@@ -383,6 +425,14 @@ fn category(
 				let next = match key.key.as_str() {
 					"Enter" | "F2" => {
 						money.edit(&row, None);
+						return EventOutcome::Handled;
+					}
+					"m" if !money.blocked() && row.available_minor > 0 => {
+						keys.open_sheet("move", Some(&id));
+						return EventOutcome::Handled;
+					}
+					"c" if !money.blocked() && row.available_minor < 0 => {
+						keys.open_sheet("cover", Some(&id));
 						return EventOutcome::Handled;
 					}
 					"=" | "t" => {

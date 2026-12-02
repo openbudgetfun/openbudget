@@ -39,6 +39,7 @@ pub struct Plan {
 	pub entity_id: String,
 	pub m: Option<String>,
 	pub cat: Option<String>,
+	pub sheet: Option<String>,
 }
 
 impl Plan {
@@ -47,6 +48,7 @@ impl Plan {
 			entity_id: entity_id.into(),
 			m: None,
 			cat: None,
+			sheet: None,
 		}
 	}
 
@@ -248,7 +250,12 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	)
 }
 
-fn banner(month: &BudgetMonth, current: Option<i32>, money: &Money) -> Element {
+fn banner(
+	month: &BudgetMonth,
+	current: Option<i32>,
+	money: &Money,
+	selection: &Selection,
+) -> Element {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
 	let needed = plan_table::rows(month)
@@ -276,11 +283,11 @@ fn banner(month: &BudgetMonth, current: Option<i32>, money: &Money) -> Element {
 	let action = if money.blocked() {
 		None
 	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
-		let fill = money.filling;
+		let fill = selection.clone();
 		Some(
 			sketch::SketchPrimary("Fill what’s needed")
 				.class("w-auto")
-				.on_press(move || fill.set(true)),
+				.on_press(move || fill.open_sheet("fill", None)),
 		)
 	} else if ready < 0 && plan_table::rows(month).any(|row| row.available_minor > 0) {
 		let money = money.clone();
@@ -365,7 +372,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let editing = remember_keyed(&scope, || false);
 	let draft = remember_keyed(&scope, String::new);
 	let date_error = remember_keyed(&scope, || false);
-	let moving_money = remember_keyed(&scope, || false);
+	let move_drafts = remember_keyed(
+		&scope,
+		std::collections::BTreeMap::<String, move_money::MoveDraft>::new,
+	);
 	let filter = remember_keyed(&scope, Filter::default);
 	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
 	let adding_group = remember_keyed(&scope, || false);
@@ -380,7 +390,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	};
 	let mut detail = None;
 	let mut money_controls = None;
-	let mut fill_sheet = None;
+	let mut action_sheet = None;
 
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -409,6 +419,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		move |key| {
 			navigation.navigate(Plan {
 				cat: None,
+				sheet: None,
 				..route.for_month(key)
 			})
 		}
@@ -428,7 +439,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	if !busy && current_month.is_some() {
 		calm::on_arrival("Plan", jump_opener);
 	}
-	let move_opener = FocusRequest::new();
 	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
 	{
 		let key = current_month.and_then(|key| adjacent(key, direction));
@@ -570,43 +580,34 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			this_month.is_some_and(|now| month.month < now),
 		);
 		let month = money.display(month);
-		if money.filling.get() {
-			fill_sheet = Some(money.fill_sheet(&month));
-		}
+		action_sheet = match route.sheet.as_deref() {
+			Some("fill") => Some(money.fill_sheet(&month, &selection)),
+			Some(sheet) => {
+				sheet.split_once(':').and_then(|(kind, id)| {
+					let row = plan_money::find_row(&month, id)?;
+					match kind {
+						"cover" => Some(move_money::cover(&month, row, &money, &selection)),
+						"move" => {
+							Some(move_money::move_sheet(
+								&month,
+								row,
+								&money,
+								&selection,
+								move_drafts,
+							))
+						}
+						_ => None,
+					}
+				})
+			}
+			None => None,
+		};
 		let has_categories = plan_table::rows(&month).next().is_some();
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
-			.child(banner(&month, this_month, &money))
+			.child(banner(&month, this_month, &money, &selection))
 			.children(is_editing.then_some(month_tools));
 		if has_categories {
-			let open = moving_money.get();
-			content = content.child(
-				View().class("shrink-0 flex-row flex-wrap gap-2").child(
-					button(
-						if open {
-							"Close move money"
-						} else {
-							"Move money"
-						},
-						35,
-						false,
-						"min-h-11",
-						move || moving_money.set(!open),
-					)
-					.aria_expanded(open)
-					.focus_on(move_opener),
-				),
-			);
-			if open {
-				content = content.child(move_money::panel(
-					session.clone(),
-					navigation.clone(),
-					route.entity_id.clone(),
-					state.month,
-					state.busy,
-					state.snapshot,
-				));
-			}
 			content = content.child(plan_table::filters(&month, filter));
 		}
 		if has_groups || has_categories {
@@ -725,7 +726,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.child(calm::column_rule(calm::Rule::Light))
 				.child(pane),
 		);
-		if route.cat.is_some() && !selection.docked {
+		if route.cat.is_some() && action_sheet.is_none() && !selection.docked {
 			let select = selection.clone();
 			sheet = Some(
 				plan_inspector::sheet(
@@ -741,6 +742,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	{
 		let select = selection.clone();
 		crate::navigation::on_system_back(move || {
+			if select.route.sheet.is_some() {
+				select.close_sheet();
+				return true;
+			}
 			if select.route.cat.is_none() {
 				return false;
 			}
@@ -753,8 +758,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.child(content)
 		.children(docked)
 		.children(sheet)
-		.children(fill_sheet);
+		.children(action_sheet);
 	let keyboard_money = money_controls.clone();
+	let keyboard_selection = selection.clone();
 	View()
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
@@ -767,14 +773,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				}
 				if !editing.get_untracked()
 					&& !adding_group.get_untracked()
-					&& !moving_money.get_untracked()
+					&& keyboard_selection.route.sheet.is_none()
 				{
 					match key.key.as_str() {
 						"f" if *can_fill
 							&& !money.blocked()
 							&& !(key.ctrl || key.meta || key.alt || key.shift) =>
 						{
-							money.filling.set(true);
+							keyboard_selection.open_sheet("fill", None);
 							return EventOutcome::Handled;
 						}
 						"z" | "Z" if (key.ctrl || key.meta) && !key.alt => {
@@ -809,17 +815,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.child(calm::closes_on_escape(content, None, move || {
 			// A browser key event can still reach this listener while the
 			// previous page is being detached. Its form state has expired.
-			if moving_money.try_get_untracked() == Some(true) {
-				moving_money.set(false);
-				move_opener.request();
+			if selection.route.sheet.is_some() {
+				selection.close_sheet();
 				return true;
 			}
 			if let Some((money, _)) = &money_controls {
 				if money.cancel_edit() {
-					return true;
-				}
-				if money.filling.get_untracked() {
-					money.filling.set(false);
 					return true;
 				}
 			}
