@@ -19,7 +19,8 @@ use openbudget_serverpod_client::TransactionLineInput;
 
 use crate::components::budget_navigation::destination;
 use crate::components::calendar::DatePicker;
-use crate::components::calendar::date_label;
+use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::navigation::return_to;
 use crate::routes::Login;
@@ -111,6 +112,7 @@ struct Form {
 	confirmed: RwSignal<bool>,
 	busy: RwSignal<bool>,
 	message: RwSignal<String>,
+	details: RwSignal<bool>,
 }
 
 impl Form {
@@ -290,50 +292,56 @@ fn action(
 		.build()
 }
 
-fn toggle(form: Form, field: Field, label: impl Into<String>) -> Element {
+fn toggle(form: Form, field: Field, label: &str, value: &str) -> Element {
 	let open = form.expanded.get() == Some(field);
-	action(label, false, form.busy.get(), move || {
-		form.expanded.set((!open).then_some(field))
-	})
-	.aria_expanded(open)
-}
-
-fn account_label(account: &Account) -> String {
-	format!("{} · {}", account.name, account.currency_code)
+	calm_forms::picker_row(label, value)
+		.enabled(!form.busy.get())
+		.on_press(move || form.expanded.set((!open).then_some(field)))
+		.aria_expanded(open)
 }
 
 fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) -> Element {
-	let selected = account.map_or_else(|| "Choose an account".into(), account_label);
+	let selected = account.map_or("Choose an account", |account| account.name.as_str());
 	let open = form.expanded.get() == Some(Field::Account) || account.is_none();
-	let mut content = View()
-		.class("gap-1")
-		.child(Text("Account").class("font-semibold"));
+	let mut content = View().class("gap-1");
 
 	if data.accounts.len() == 1 {
-		return content.child(Text(selected));
+		return content
+			.child(Text("Account").class("font-semibold"))
+			.child(Text(selected.to_owned()));
 	}
 
 	if account.is_some() {
-		content = content.child(toggle(form, Field::Account, selected));
+		content = content.child(toggle(form, Field::Account, "Account", selected));
 	}
 
 	if open {
-		content = content.children(data.accounts.iter().filter_map(|account| {
-			let id = account.id.clone()?;
-			Some(action(
-				account_label(account),
-				false,
-				form.busy.get(),
-				move || {
-					if form.account.get_untracked().as_deref() != Some(id.as_str()) {
-						form.amount.set(String::new());
-						form.account.set(Some(id.clone()));
-					}
-					form.expanded.set(None);
-					form.change();
-				},
-			))
-		}));
+		if account.is_none() {
+			content = content.child(Text("Account").class("font-semibold"));
+		}
+		content = content.child(
+			View()
+				.role(Role::RadioGroup)
+				.aria_label("Account")
+				.children(data.accounts.iter().filter_map(|account| {
+					let id = account.id.clone()?;
+					Some(
+						calm_forms::choice(
+							&account.name,
+							form.account.get().as_deref() == Some(&id),
+						)
+						.enabled(!form.busy.get())
+						.on_press(move || {
+							if form.account.get_untracked().as_deref() != Some(id.as_str()) {
+								form.amount.set(String::new());
+								form.account.set(Some(id.clone()));
+							}
+							form.expanded.set(None);
+							form.change();
+						}),
+					)
+				})),
+		);
 	}
 
 	content
@@ -349,25 +357,31 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 				.find(|(category_id, _)| category_id == id)
 		})
 		.map_or_else(|| "Choose a category".into(), |(_, name)| name.clone());
-	let mut content = View()
-		.class("gap-1")
-		.child(Text("Category (optional)").class("font-semibold"))
-		.child(toggle(form, Field::Category, label));
+	let mut content =
+		View()
+			.class("gap-1")
+			.child(toggle(form, Field::Category, "Category (optional)", &label));
 
 	if form.expanded.get() == Some(Field::Category) {
 		content = content
-			.child(action("No category", false, form.busy.get(), move || {
-				form.category.set(None);
-				form.expanded.set(None);
-				form.change();
-			}))
+			.child(
+				calm::action("No category")
+					.enabled(!form.busy.get())
+					.on_press(move || {
+						form.category.set(None);
+						form.expanded.set(None);
+						form.change();
+					}),
+			)
 			.children(data.categories.iter().map(|(id, name)| {
 				let id = id.clone();
-				action(name.clone(), false, form.busy.get(), move || {
-					form.category.set(Some(id.clone()));
-					form.expanded.set(None);
-					form.change();
-				})
+				calm::action(name.clone())
+					.enabled(!form.busy.get())
+					.on_press(move || {
+						form.category.set(Some(id.clone()));
+						form.expanded.set(None);
+						form.change();
+					})
 			}));
 	}
 
@@ -422,21 +436,31 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 					}),
 				2,
 			))
-			.child(labeled_editor(
-				"Description (optional)",
-				TextInput()
-					.value(form.description.get())
+			.child(
+				calm_forms::disclosure("More details", form.details.get())
 					.enabled(!busy)
-					.on_change(move |value| {
-						form.description.set(value.to_owned());
-						form.change();
-					}),
-				3,
-			))
-			.children((!data.categories.is_empty()).then(|| category_picker(form, &data)))
+					.on_press(move || form.details.set(!form.details.get())),
+			)
+			.children(form.details.get().then(|| {
+				labeled_editor(
+					"Description (optional)",
+					TextInput()
+						.value(form.description.get())
+						.enabled(!busy)
+						.on_change(move |value| {
+							form.description.set(value.to_owned());
+							form.change();
+						}),
+					3,
+				)
+			}))
+			.children(
+				(form.details.get() && !data.categories.is_empty())
+					.then(|| category_picker(form, &data)),
+			)
 			.child(
 				form.calendar
-					.button(format!("Date · {}", date_label(date)), date)
+					.button(format!("Date: {}", date.format("%d %b %Y")), date)
 					.enabled(!busy),
 			)
 			.child(action(
@@ -591,6 +615,7 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		confirmed: remember_keyed(&scope, || false),
 		busy: remember_keyed(&scope, || false),
 		message: remember_keyed(&scope, String::new),
+		details: remember_keyed(&scope, || false),
 	};
 	let initial = visit.clone();
 	let _started = remember_keyed(&scope, move || {
@@ -620,21 +645,18 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		Load::Ready(data) => purchase_form(visit, form, data),
 	};
 	let message = form.message.get();
-	let cancel_nav = navigation.clone();
 	let plan = Plan {
 		entity_id: route.entity_id.clone(),
 	};
 
-	ScrollView().class("h-screen w-full shrink-0").child(
+	calm::page(
+		(!form.calendar.is_open())
+			.then(|| calm::back(navigation, "Plan", plan).enabled(!form.busy.get())),
+		None,
+		"Add spending",
 		View()
-			.class("w-full max-w-md self-center gap-3 px-5 py-5")
-			.child(Heading(1, "Add spending").class(DISPLAY).class("text-3xl"))
+			.class("gap-3")
 			.children((!message.is_empty()).then(|| Text(message).role(Role::Alert)))
-			.child(contents)
-			.children((!form.calendar.is_open()).then(|| {
-				action("Cancel", false, form.busy.get(), move || {
-					return_to(&cancel_nav, plan.clone())
-				})
-			})),
+			.child(contents),
 	)
 }
