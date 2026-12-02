@@ -19,6 +19,7 @@ use crate::components::move_money;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Money;
 use crate::components::plan_money::{self};
+use crate::components::plan_structure::Structure;
 use crate::components::plan_table::Filter;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
@@ -390,9 +391,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	);
 	let filter = remember_keyed(&scope, Filter::default);
 	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
-	let adding_group = remember_keyed(&scope, || false);
-	let group_name = remember_keyed(&scope, String::new);
-	let group_error = remember_keyed(&scope, || false);
 	let selection = Selection {
 		navigation: navigation.clone(),
 		route: route.clone(),
@@ -400,6 +398,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		focus: FocusRequest::new(),
 		docked: crate::navigation::full_sidebar_width(),
 	};
+	let structure = Structure::new(&session, &selection, state.snapshot);
 	let mut detail = None;
 	let mut money_controls = None;
 	let mut action_sheet = None;
@@ -597,22 +596,28 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		action_sheet = match route.sheet.as_deref() {
 			Some("fill") => Some(money.fill_sheet(&month, &selection)),
 			Some(sheet) => {
-				sheet.split_once(':').and_then(|(kind, id)| {
-					let row = plan_money::find_row(&month, id)?;
-					match kind {
-						"cover" => Some(move_money::cover(&month, row, &money, &selection)),
-						"move" => {
-							Some(move_money::move_sheet(
-								&month,
-								row,
-								&money,
-								&selection,
-								move_drafts,
-							))
-						}
-						_ => None,
+				let (kind, id) = sheet
+					.split_once(':')
+					.map_or((sheet, None), |(kind, id)| (kind, Some(id)));
+				match kind {
+					"cover" | "move" => {
+						id.and_then(|id| plan_money::find_row(&month, id))
+							.map(|row| {
+								if kind == "cover" {
+									move_money::cover(&month, row, &money, &selection)
+								} else {
+									move_money::move_sheet(
+										&month,
+										row,
+										&money,
+										&selection,
+										move_drafts,
+									)
+								}
+							})
 					}
-				})
+					_ => structure.sheet(&month, kind, id),
+				}
 			}
 			None => None,
 		};
@@ -625,6 +630,26 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			content = content.child(plan_table::filters(&month, filter));
 		}
 		if has_groups || has_categories {
+			let add = selection.clone();
+			let hidden = selection.clone();
+			content = content.child(
+				View()
+					.class("shrink-0 flex-row justify-end gap-3")
+					.child(
+						calm::action("Add group")
+							.on_press(move || add.open_sheet("new-group", None)),
+					)
+					.children(
+						month
+							.envelopes
+							.iter()
+							.any(|row| row.envelope.is_hidden)
+							.then(|| {
+								calm::action("Hidden categories")
+									.on_press(move || hidden.open_sheet("hidden", None))
+							}),
+					),
+			);
 			content = content.child(plan_table::table(
 				&month,
 				filter.get(),
@@ -635,75 +660,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			detail = Some(plan_inspector::inspector(
 				&month, &selection, &session, &money,
 			));
-		} else if !adding_group.get() {
+		} else {
+			let add = selection.clone();
 			content = content.child(calm::empty(
 				"Add your first group to give your categories a place.",
 				Some(
 					sketch::SketchPrimary("Add a group")
 						.class("self-start w-auto")
-						.on_press(move || adding_group.set(true)),
+						.on_press(move || add.open_sheet("new-group", None)),
 				),
 			));
-		} else {
-			let create_session = session.clone();
-			let create_route = route.clone();
-			let create_navigation = navigation.clone();
-			content =
-				content.child(
-					View()
-						.class("max-w-sm gap-2")
-						.child(sketch::labeled_editor(
-							"Group name",
-							TextInput()
-								.value(group_name.get())
-								.on_change(move |name| group_name.set(name.to_owned())),
-							31,
-						))
-						.children(group_error.get().then(|| {
-							Alert("Could not add the group. Your name is kept. Try again.")
-						}))
-						.child(calm::primary_with_reason(
-							sketch::SketchPrimary("Add group").on_press(move || {
-								let session = create_session.clone();
-								let route = create_route.clone();
-								let navigation = create_navigation.clone();
-								let name = group_name.get_untracked().trim().to_owned();
-								if name.is_empty() || state.busy.get_untracked() {
-									return;
-								}
-								state.busy.set(true);
-								tasks::spawn(async move {
-									let entity = route.entity_id.clone();
-									let result = session
-										.request(move |client, token| {
-											let (entity, name) = (entity.clone(), name.clone());
-											async move {
-												client.create_category(&token, &entity, &name).await
-											}
-										})
-										.await;
-									if state.busy.try_get_untracked().is_none() {
-										return;
-									}
-									state.busy.set(false);
-									if result.is_ok() {
-										adding_group.set(false);
-										group_name.set(String::new());
-										state.load(session, navigation, route, month.month);
-									} else {
-										group_error.set(true);
-									}
-								});
-							}),
-							group_name
-								.get()
-								.trim()
-								.is_empty()
-								.then(|| "Enter a group name.".into()),
-						))
-						.child(calm::action("Cancel").on_press(move || adding_group.set(false))),
-				);
 		}
+		content = content.children(structure.notice());
 		content = content.child(money.toast());
 		money_controls = Some((money, !plan_money::fill_plan(&month).is_empty()));
 	} else {
@@ -791,10 +759,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				if money.editing() {
 					return EventOutcome::Unhandled;
 				}
-				if !editing.get_untracked()
-					&& !adding_group.get_untracked()
-					&& keyboard_selection.route.sheet.is_none()
-				{
+				if !editing.get_untracked() && keyboard_selection.route.sheet.is_none() {
 					match key.key.as_str() {
 						"f" if *can_fill
 							&& !money.blocked()

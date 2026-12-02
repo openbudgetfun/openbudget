@@ -318,6 +318,22 @@ fn row_name(name: &str) -> Element {
 		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm font-semibold"))
 }
 
+fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
+	let selection = selection.clone();
+	let id = id.to_owned();
+	Pressable(format!("More actions for {name}"))
+		.class(
+			"min-h-11 min-w-11 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
+		)
+		.child(Icon::More.draw("size-4", INK_3))
+		.on_press(move || {
+			if kind == "manage" {
+				selection.focused.set(Some(id.clone()));
+			}
+			selection.open_sheet(kind, Some(&id));
+		})
+}
+
 fn category(
 	row: &EnvelopeMonth,
 	month: &BudgetMonth,
@@ -492,6 +508,7 @@ fn category(
 	};
 	let assigned = money.edit_cell(row, month, step);
 	let row_error = id.as_deref().and_then(|id| money.failure_on(id));
+	let menu = || id.as_deref().map(|id| more(name, "manage", id, selection));
 	let mut content = View().role(Role::Row).aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
@@ -500,8 +517,8 @@ fn category(
 		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-1 max-[900px]:py-2")
 		.child(View().class("min-[900px]:hidden flex-row items-center gap-2")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden"))
-			.child(category_marker()))
-		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex").child(selector("w-full", "max-[900px]:hidden")))
+			.child(category_marker()).children(menu()))
+		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden")).children(menu()))
 		.child(progress(row, currency, progress_width(has_targets)))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(ASSIGNED, Some(assigned.clone())))
@@ -572,6 +589,7 @@ pub(crate) fn table(
 				.fold(0_i64, i64::saturating_add)
 		};
 		let closed = collapsed_groups.contains(group_id);
+		let menu = (!group_id.is_empty()).then(|| more(name, "group", group_id, selection));
 		let group_id = group_id.to_owned();
 		let toggle = Pressable(name.to_owned())
 			.aria_expanded(!closed)
@@ -591,7 +609,14 @@ pub(crate) fn table(
 					.role(Role::Row)
 					.class(ROW)
 					.class(tone_class("bg", MIST))
-					.child(View().role(Role::Cell).class(NAME).child(toggle))
+					.child(
+						View()
+							.role(Role::Cell)
+							.class(NAME)
+							.class("flex-row items-center")
+							.child(toggle.class("flex-1"))
+							.children(menu),
+					)
 					.child(
 						View()
 							.role(Role::Cell)

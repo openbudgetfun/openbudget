@@ -117,6 +117,10 @@ pub(crate) fn inspector(
 		let selection = selection.clone();
 		move || selection.close()
 	};
+	let tools = selection.clone();
+	let id = row.envelope.id.clone();
+	let target = selection.clone();
+	let target_id = id.clone();
 	let mut details = View()
 		.class("gap-3")
 		.child(
@@ -126,6 +130,12 @@ pub(crate) fn inspector(
 					Heading(2, row.envelope.name.clone())
 						.class(DISPLAY)
 						.class("min-w-0 shrink text-xl"),
+				)
+				.child(
+					Pressable("Category actions")
+						.class("min-h-11 min-w-11 items-center justify-center")
+						.child(Icon::More.draw("size-5", INK_2))
+						.on_press(move || tools.open_sheet("manage", id.as_deref())),
 				)
 				.child(close_button("Close category", close)),
 		)
@@ -143,6 +153,14 @@ pub(crate) fn inspector(
 			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
 			.child(plan_table::bar(row));
 	}
+	details = details.child(
+		calm::action(if row.goal.is_some() {
+			"Change target"
+		} else {
+			"Set a target"
+		})
+		.on_press(move || target.open_sheet("target", target_id.as_deref())),
+	);
 	if !money.read_only {
 		let overlay = selection.clone();
 		let row_id = row.envelope.id.clone();
