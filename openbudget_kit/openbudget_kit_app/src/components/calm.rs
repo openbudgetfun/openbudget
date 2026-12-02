@@ -39,8 +39,8 @@ pub(crate) fn rule(weight: Rule) -> Element {
 		.aria_hidden(true)
 		.class("h-px w-full shrink-0")
 		.class(match weight {
-			Rule::Light => "bg-[#72668138]",
-			Rule::Strong => "bg-[#726681]",
+			Rule::Light => crate::theme::RULE_LIGHT,
+			Rule::Strong => crate::theme::RULE_STRONG,
 		})
 }
 

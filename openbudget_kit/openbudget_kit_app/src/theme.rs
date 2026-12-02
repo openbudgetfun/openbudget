@@ -22,6 +22,12 @@ pub const GUTTER: &str = "px-6 max-[360px]:px-4";
 /// Muted ink for secondary lines and samples: 6.8:1 on the newsprint paper.
 pub const MUTED: &str = "text-[#5b4f7a]";
 
+/// A light rule between rows: the muted ink at 22% alpha.
+pub const RULE_LIGHT: &str = "bg-[#72668138]";
+
+/// A strong rule above totals and under a headline: the muted ink, opaque.
+pub const RULE_STRONG: &str = "bg-[#726681]";
+
 const NEWSPRINT: Palette = Palette {
 	paper: Rgba::hex(0xff_f4_de),
 	ink: Rgba::hex(0x1a_12_33),
@@ -104,6 +110,22 @@ mod tests {
 							|| line.contains(&format!("{start}{edge}-"))
 					})
 				})
+			})
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// Colours are named here, so a new palette changes this file only. A
+	/// transparent fill is not a palette colour.
+	#[test]
+	fn colours_live_in_the_theme() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, _)| !location.contains("theme.rs") && !location.contains("tests"))
+			.filter(|(_, line)| {
+				line.match_indices("-[#")
+					.any(|(at, _)| !line[at..].starts_with("-[#00000000]"))
 			})
 			.map(|(location, _)| location)
 			.collect();
