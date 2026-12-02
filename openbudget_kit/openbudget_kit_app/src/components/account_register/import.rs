@@ -1,0 +1,758 @@
+//! Review one statement, post its selected rows and retain their exact IDs.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+use leptoskit::native::EventOutcome;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::TransactionInput;
+use openbudget_serverpod_client::TransactionView;
+use reactive_graph::traits::UpdateUntracked;
+
+use super::table::Ledger;
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::services::import_csv::Column;
+use crate::services::import_csv::DateOrder;
+use crate::services::import_csv::Preview;
+use crate::services::import_csv::PreviewRow;
+use crate::services::import_csv::{self};
+use crate::services::tasks;
+use crate::theme::*;
+
+#[cfg(target_arch = "wasm32")]
+const MAX_FILE_BYTES: u32 = 1_048_576;
+
+#[derive(Clone)]
+struct Review {
+	preview: Preview,
+	duplicates: HashSet<usize>,
+	excluded: HashSet<usize>,
+	unverified: HashSet<usize>,
+}
+
+impl Review {
+	fn includes(&self, line: usize) -> bool {
+		!self.excluded.contains(&line)
+	}
+
+	fn selected(&self) -> impl Iterator<Item = &PreviewRow> {
+		self.preview
+			.rows
+			.iter()
+			.filter(|row| self.includes(row.line))
+	}
+}
+
+#[derive(Clone, Default)]
+struct Report {
+	imported: usize,
+	remaining: Vec<String>,
+	skipped: usize,
+	failed: Vec<usize>,
+	unknown: Vec<usize>,
+	remove_failed: usize,
+}
+
+#[derive(Clone, Default)]
+enum Phase {
+	#[default]
+	Source,
+	Reviewing,
+	Review(Review),
+	Importing {
+		done: usize,
+		total: usize,
+	},
+	Result(Report),
+	Removing,
+}
+
+fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
+	if preview.rows.len() > import_csv::MAX_ROWS {
+		return;
+	}
+	phase.set(Phase::Reviewing);
+	let ledger = ledger.clone();
+	let Some(account_id) = ledger.account.id.clone() else {
+		return;
+	};
+	tasks::spawn(async move {
+		let mut duplicates = HashSet::new();
+		let mut unverified = HashSet::new();
+		let mut seen = HashSet::new();
+		let mut checks = HashMap::new();
+		for row in &preview.rows {
+			if phase.try_get_untracked().is_none() {
+				return;
+			}
+			let key = (row.input.date.clone(), row.input.amount_minor);
+			let matched = if let Some(previous) = checks.get(&key) {
+				*previous
+			} else {
+				let account_id = account_id.clone();
+				let (day, minor) = key.clone();
+				let found = ledger
+					.ctx
+					.session
+					.request(move |client, token| {
+						let (account_id, day) = (account_id.clone(), day.clone());
+						async move {
+							client
+								.find_duplicates(&token, &account_id, &day, minor)
+								.await
+						}
+					})
+					.await
+					.ok()
+					.map(|rows: Vec<TransactionView>| !rows.is_empty());
+				checks.insert(key, found);
+				found
+			};
+			if matched == Some(true)
+				|| !seen.insert((
+					row.date,
+					row.input.amount_minor,
+					row.input.description.to_lowercase(),
+				)) {
+				duplicates.insert(row.line);
+			}
+			if matched.is_none() {
+				unverified.insert(row.line);
+			}
+		}
+		let excluded = duplicates.union(&unverified).copied().collect();
+		let _ = phase.try_set(Phase::Review(Review {
+			preview,
+			duplicates,
+			excluded,
+			unverified,
+		}));
+	});
+}
+
+fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>) {
+	if !matches!(phase.get_untracked(), Phase::Review(_)) {
+		return;
+	}
+	let count = review.selected().count();
+	let Some(id) = ledger.account.id.clone() else {
+		return;
+	};
+	if count == 0 {
+		return;
+	}
+	let ledger = ledger.clone();
+	let mut report = Report {
+		skipped: review.preview.rows.len() - count,
+		..Report::default()
+	};
+	phase.set(Phase::Importing {
+		done: 0,
+		total: count,
+	});
+	tasks::spawn(async move {
+		let session = &ledger.ctx.session;
+		let generation = session.generation();
+		for (done, row) in review.selected().enumerate() {
+			if session.generation() != generation {
+				break;
+			}
+			let mut input = TransactionInput::new(
+				id.clone(),
+				row.input.date.clone(),
+				row.input.amount_minor,
+				row.input.description.clone(),
+				Vec::new(),
+			);
+			input.payee_name = Some(row.input.description.clone());
+			match crate::services::register::save(session, generation, input).await {
+				Ok(record) => {
+					report.imported += 1;
+					if let Some(id) = record.transaction.id {
+						report.remaining.push(id);
+					} else {
+						report.unknown.push(row.line);
+					}
+				}
+				Err(crate::services::session::SessionError::Request(
+					openbudget_serverpod_client::Error::Server {
+						status: 400 | 403 | 404 | 409 | 422,
+						..
+					},
+				)) => report.failed.push(row.line),
+				Err(_) => report.unknown.push(row.line),
+			}
+			let _ = phase.try_set(Phase::Importing {
+				done: done + 1,
+				total: count,
+			});
+		}
+		let name = &ledger.account.name;
+		ledger.ctx.memory.update(|state| {
+			state.notice = format!(
+				"Imported {} into {name}. {} skipped.",
+				report.imported, report.skipped
+			)
+		});
+		ledger.load(false);
+		ledger.refresh_balances();
+		let _ = phase.try_set(Phase::Result(report));
+	});
+}
+
+fn remove(ledger: &Ledger, mut report: Report, phase: RwSignal<Phase>) {
+	if !matches!(phase.get_untracked(), Phase::Result(_)) {
+		return;
+	}
+	phase.set(Phase::Removing);
+	let ledger = ledger.clone();
+	tasks::spawn(async move {
+		let mut remaining = Vec::new();
+		for id in &report.remaining {
+			let target = id.clone();
+			let result = ledger
+				.ctx
+				.session
+				.request(move |client, token| {
+					let id = target.clone();
+					async move { client.delete_transaction(&token, &id).await }
+				})
+				.await;
+			if !matches!(
+				result,
+				Ok(())
+					| Err(crate::services::session::SessionError::Request(
+						openbudget_serverpod_client::Error::Server { status: 404, .. }
+					))
+			) {
+				remaining.push(id.clone());
+			}
+		}
+		let removed = report.remaining.len() - remaining.len();
+		report.remove_failed = remaining.len();
+		report.remaining = remaining;
+		ledger.ctx.memory.update(|state| {
+			state.notice = if report.remove_failed == 0 {
+				format!("Removed {removed} imported transactions.")
+			} else {
+				format!(
+					"Removed {removed}. Could not confirm removal of {}.",
+					report.remove_failed
+				)
+			}
+		});
+		ledger.load(false);
+		ledger.refresh_balances();
+		let _ = phase.try_set(Phase::Result(report));
+	});
+}
+
+pub(super) fn sheet(ledger: &Ledger) -> Element {
+	let key = (ledger.ctx.session.generation(), &ledger.account.id);
+	let csv = remember_keyed(&key, || {
+		ledger
+			.ctx
+			.memory
+			.with_untracked(|state| state.dropped_csv.clone().unwrap_or_default())
+	});
+	ledger
+		.ctx
+		.memory
+		.update_untracked(|state| state.dropped_csv = None);
+	let columns = remember_keyed(&key, Vec::<Column>::new);
+	let order = remember_keyed(&key, DateOrder::default);
+	let selecting_column = remember_keyed(&key, || None::<usize>);
+	let phase = remember_keyed(&key, Phase::default);
+	let error = remember_keyed(&key, || {
+		ledger
+			.ctx
+			.memory
+			.with_untracked(|state| state.drop_error.clone().unwrap_or_default())
+	});
+	let close = ledger.ctx.clone();
+	let close_button = close.clone();
+	let current = phase.get();
+	let working = matches!(
+		current,
+		Phase::Reviewing | Phase::Importing { .. } | Phase::Removing
+	);
+	let mut body = View()
+		.class("gap-3")
+		.child(
+			View()
+				.class("flex-row items-center justify-between")
+				.child(calm::title(if matches!(current, Phase::Review(_)) {
+					"Review the import"
+				} else {
+					"Import transactions"
+				}))
+				.child(
+					ledger_layout::icon_button("Close import", Icon::Close)
+						.enabled(!working)
+						.on_press(move || close_button.close_sheet()),
+				),
+		)
+		.child(
+			Text(format!(
+				"Into {} · {}",
+				ledger.account.name, ledger.account.currency_code
+			))
+			.class("text-sm"),
+		);
+	match current {
+		Phase::Source => {
+			#[cfg(target_arch = "wasm32")]
+			{
+				body = body.child(calm::action("Choose a CSV file").on_press(move || {
+					pick_file(csv, columns, error);
+				}));
+			}
+			let source = csv.get();
+			body = body.child(
+				TextArea()
+					.aria_label("Paste CSV")
+					.placeholder("Paste a bank CSV")
+					.value(source.clone())
+					.class("min-h-24 rounded-md border p-2 text-sm")
+					.class(tone_class("border", CONTROL))
+					.on_change(move |value| {
+						csv.set(value.to_owned());
+						columns.set(Vec::new());
+						error.set(String::new());
+						selecting_column.set(None);
+					}),
+			);
+			if let Some(detected) = import_csv::detected_columns(&source) {
+				let overrides = columns.get();
+				let active = selecting_column.get();
+				let mut controls = View().class("gap-1");
+				for (index, (name, detected_role)) in detected.iter().enumerate() {
+					let role = overrides.get(index).copied().unwrap_or(*detected_role);
+					let label = format!("{name}: {}", role.label());
+					controls = controls.child(
+						calm_forms::picker_row(name, role.label())
+							.aria_label(label)
+							.on_press(move || {
+								selecting_column.set(if active == Some(index) {
+									None
+								} else {
+									Some(index)
+								});
+							}),
+					);
+					if active == Some(index) {
+						let detected = detected.clone();
+						controls = controls.child(calm_forms::choice_group(
+							"Map column to",
+							Column::ALL.map(|choice| {
+								let defaults = detected.clone();
+								calm_forms::choice(choice.label(), role == choice).on_press(
+									move || {
+										columns.update(|columns| {
+											if columns.is_empty() {
+												columns
+													.extend(defaults.iter().map(|(_, role)| *role));
+											}
+											if !matches!(choice, Column::Ignore | Column::Balance) {
+												for column in columns
+													.iter_mut()
+													.filter(|column| **column == choice)
+												{
+													*column = Column::Ignore;
+												}
+											}
+											columns[index] = choice;
+										});
+										selecting_column.set(None);
+									},
+								)
+							}),
+						));
+					}
+				}
+				body = body.child(controls).child(calm_forms::choice_group(
+					"Date format",
+					DateOrder::ALL.map(|choice| {
+						calm_forms::choice(choice.label(), choice == order.get())
+							.on_press(move || order.set(choice))
+					}),
+				));
+			}
+			let currency = openbudget_money::currency_for_code(&ledger.account.currency_code);
+			let flow = ledger.clone();
+			let reason = if source.trim().is_empty() {
+				Some("Choose a CSV file or paste its contents.".into())
+			} else if currency.is_none() {
+				Some("This account currency is unavailable.".into())
+			} else {
+				None
+			};
+			body = body.child(calm::primary_with_reason(
+				SketchPrimary("Review import")
+					.enabled(reason.is_none())
+					.on_press(move || {
+						if let Some(currency) = &currency {
+							let selected = columns.get_untracked();
+							let date_order = order.get_untracked();
+							let preview = if selected.is_empty() && date_order == DateOrder::Auto {
+								import_csv::parse(&source, currency)
+							} else {
+								import_csv::parse_with(&source, currency, &selected, date_order)
+							};
+							if preview.rows.len() > import_csv::MAX_ROWS {
+								error.set(format!(
+									"Review up to {} rows at a time.",
+									import_csv::MAX_ROWS
+								));
+							} else {
+								review(&flow, preview, phase);
+							}
+						}
+					}),
+				reason,
+			));
+		}
+		Phase::Reviewing => body = body.child(super::pencil("Checking for duplicates", 4)),
+		Phase::Review(review) => {
+			let count = review.selected().count();
+			let duplicates = review.duplicates.len();
+			let need = review
+				.selected()
+				.filter(|row| row.input.amount_minor < 0)
+				.count();
+			body = body
+				.child(
+					Text(format!(
+						"{count} to add · {duplicates} already here · {need} need a category (you can do it later)"
+					))
+					.class("text-sm"),
+				)
+				.child(preview_table(ledger, &review, phase))
+				.children(
+					review
+						.preview
+						.errors
+						.iter()
+						.cloned()
+						.map(|message| Text(message).class("text-sm")),
+				)
+				.child(
+					calm::action("Change file or columns")
+						.on_press(move || phase.set(Phase::Source)),
+				);
+			let flow = ledger.clone();
+			let submit = std::sync::Arc::new(move || import(&flow, review.clone(), phase));
+			body = body
+				.child(calm::primary_with_reason(
+					SketchPrimary(format!("Import {count}"))
+						.enabled(count > 0)
+						.on_press({
+							let submit = submit.clone();
+							move || submit()
+						}),
+					(count == 0).then(|| "Include a transaction first.".into()),
+				))
+				.on_key(move |key| {
+					if key.key == "Enter" && (key.meta || key.ctrl) {
+						submit();
+						EventOutcome::Handled
+					} else {
+						EventOutcome::Unhandled
+					}
+				});
+		}
+		Phase::Importing { done, total } => {
+			body = body.child(Text(format!("Importing {done} of {total}…")).role(Role::Status))
+		}
+		Phase::Removing => {
+			body = body.child(Text("Removing imported transactions…").role(Role::Status))
+		}
+		Phase::Result(report) => {
+			let flow = ledger.clone();
+			let done = close.clone();
+			body = body
+				.child(Heading(2, "Import results").class(DISPLAY).class("text-lg"))
+				.child(
+					Text(format!(
+						"Imported {} into {}. {} skipped.",
+						report.imported, ledger.account.name, report.skipped
+					))
+					.role(Role::Status),
+				)
+				.children(
+					(!report.failed.is_empty())
+						.then(|| Text(format!("Could not save rows {}.", lines(&report.failed)))),
+				)
+				.children((!report.unknown.is_empty()).then(|| {
+					Text(format!(
+						"Could not confirm rows {}. Check the register before importing them again.",
+						lines(&report.unknown)
+					))
+				}))
+				.children((report.remove_failed > 0).then(|| {
+					Text(format!(
+						"Could not confirm removal of {} transactions.",
+						report.remove_failed
+					))
+				}))
+				.children((!report.remaining.is_empty()).then(|| {
+					calm::action(format!(
+						"Remove these {} transactions",
+						report.remaining.len()
+					))
+					.on_press(move || remove(&flow, report.clone(), phase))
+				}))
+				.child(SketchPrimary("Done").on_press(move || done.close_sheet()));
+		}
+	}
+	if !error.get().is_empty() {
+		body = body.child(Text(error.get()).role(Role::Alert));
+	}
+	ledger_layout::sheet(
+		"Import transactions",
+		"register-import-sheet",
+		super::DETAIL_PANEL,
+		ledger_layout::pane(body),
+		move || {
+			if !working {
+				close.close_sheet();
+			}
+		},
+	)
+}
+
+fn lines(rows: &[usize]) -> String {
+	rows.iter()
+		.map(usize::to_string)
+		.collect::<Vec<_>>()
+		.join(", ")
+}
+
+fn preview_table(ledger: &Ledger, review: &Review, phase: RwSignal<Phase>) -> Element {
+	View()
+		.role(Role::Table)
+		.aria_label("CSV preview")
+		.children(review.preview.rows.iter().map(|row| {
+			let line = row.line;
+			let money = budget_amount(row.input.amount_minor, &ledger.account.currency_code);
+			let date = row.date.format("%-d %b").to_string();
+			let name = row.input.description.clone();
+			let duplicate = review
+				.duplicates
+				.contains(&line)
+				.then(|| format!("Already here: {date}, {money}"));
+			let warning = duplicate.or_else(|| {
+				review
+					.unverified
+					.contains(&line)
+					.then(|| "Could not check for duplicates.".into())
+			});
+			View()
+				.role(Role::Row)
+				.class("relative min-h-11 flex-row items-center gap-2")
+				.child(calm::row_rule(calm::Rule::Light))
+				.child(
+					Checkbox(review.includes(line))
+						.aria_label(format!("Include {name}, {date}, {money}"))
+						.on_toggle(move |included| {
+							phase.update(|state| {
+								if let Phase::Review(review) = state {
+									if included {
+										review.excluded.remove(&line);
+									} else {
+										review.excluded.insert(line);
+									}
+								}
+							})
+						}),
+				)
+				.child(Text(date).class("text-xs"))
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-1")
+						.child(Text(name).class("text-sm"))
+						.children(warning.map(|warning| {
+							Text(warning)
+								.class("text-xs")
+								.class(tone_class("text", INK_3))
+						})),
+				)
+				.child(Text(money).class(FIGURES).class("text-sm"))
+		}))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_file(csv: RwSignal<String>, columns: RwSignal<Vec<Column>>, error: RwSignal<String>) {
+	use leptoskit_plugin_document_picker::Options;
+	use leptoskit_plugin_document_picker::{self as picker};
+	let options = Options::new(MAX_FILE_BYTES).expect("valid CSV size limit");
+	tasks::spawn(async move {
+		#[cfg(feature = "web")]
+		let selected = picker::web::pick(options).await;
+		#[cfg(all(feature = "native", not(feature = "web")))]
+		let selected = picker::pick(options).await;
+		match selected {
+			Ok(document) => {
+				match file_text(&document.name, &document.bytes) {
+					Ok(text) => {
+						let _ = csv.try_set(text);
+						let _ = columns.try_set(Vec::new());
+						let _ = error.try_set(String::new());
+					}
+					Err(message) => {
+						let _ = error.try_set(message);
+					}
+				}
+			}
+			Err(leptoskit_bridge::Error::Cancelled) => {}
+			Err(_) => {
+				let _ = error.try_set(
+					"Could not open the CSV file. Choose a file up to 1 MB, or paste its contents."
+						.into(),
+				);
+			}
+		}
+	});
+}
+
+#[cfg(target_arch = "wasm32")]
+fn file_text(name: &str, bytes: &[u8]) -> Result<String, String> {
+	if !name.to_ascii_lowercase().ends_with(".csv") {
+		return Err(format!(
+			"“{name}” isn't a CSV file. Export a CSV from your bank and choose that."
+		));
+	}
+	let text =
+		std::str::from_utf8(bytes).map_err(|_| "Choose a CSV file saved as UTF-8.".to_owned())?;
+	Ok(text.to_owned())
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(super) fn drop_target(ledger: &Ledger) -> Option<Element> {
+	use leptos::leptos_dom::helpers::window_event_listener_untyped;
+	use reactive_graph::owner::on_cleanup;
+	use wasm_bindgen::JsCast;
+
+	let key = (
+		ledger.ctx.session.generation(),
+		&ledger.ctx.route.entity_id,
+		&ledger.account.id,
+	);
+	let active = remember_keyed(&key, || false);
+	let accepts = |event: &web_sys::DragEvent| {
+		event
+			.target()
+			.and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+			.and_then(|target| {
+				target
+					.closest("[data-testid=account-register]")
+					.ok()
+					.flatten()
+			})
+			.is_some()
+	};
+	remember_keyed(&key, || {
+		let ledger = ledger.clone();
+		let nav = ledger.ctx.navigation.clone();
+		let account = ledger.account.id.clone();
+		let over = window_event_listener_untyped("dragover", move |event| {
+			let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+				return;
+			};
+			if !accepts(drag)
+				|| !matches!(nav.current(), crate::routes::Route::Accounts(route) if route.sheet.is_none())
+				|| !drag.data_transfer().is_some_and(|data| {
+					data.types()
+						.iter()
+						.any(|kind| kind.as_string().as_deref() == Some("Files"))
+				}) {
+				return;
+			}
+			event.prevent_default();
+			if active.try_get_untracked() == Some(false) {
+				active.set(true);
+			}
+		});
+		let leave = window_event_listener_untyped("dragleave", move |_| {
+			let _ = active.try_set(false);
+		});
+		let drop = window_event_listener_untyped("drop", move |event| {
+			let _ = active.try_set(false);
+			let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+				return;
+			};
+			if !accepts(drag) {
+				return;
+			}
+			let crate::routes::Route::Accounts(mut target) = ledger.ctx.navigation.current() else {
+				return;
+			};
+			if target.sheet.is_some() {
+				return;
+			}
+			let Some(file) = drag
+				.data_transfer()
+				.and_then(|data| data.files())
+				.and_then(|files| files.get(0))
+			else {
+				return;
+			};
+			event.prevent_default();
+			target.sheet = Some("import".into());
+			target.initial_account_id.clone_from(&account);
+			let ledger = ledger.clone();
+			tasks::spawn(async move {
+				use leptoskit_plugin_document_picker::Options;
+				use leptoskit_plugin_document_picker::web::read_file;
+				let options = Options::new(MAX_FILE_BYTES).expect("valid CSV size limit");
+				let result = if !file.name().to_ascii_lowercase().ends_with(".csv") {
+					Err(format!(
+						"“{}” isn't a CSV file. Export a CSV from your bank and drop that.",
+						file.name()
+					))
+				} else {
+					match read_file(&file, options).await {
+						Ok(file) => file_text(&file.name, &file.bytes),
+						Err(_) => Err("Could not open the CSV file. Choose a file up to 1 MB, or paste its contents.".into()),
+					}
+				};
+				if !matches!(ledger.ctx.navigation.current(), crate::routes::Route::Accounts(route)
+					if route.sheet.is_none() && route.entity_id == target.entity_id)
+				{
+					return;
+				}
+				ledger.ctx.memory.update(|state| {
+					match result {
+						Ok(text) => {
+							state.dropped_csv = Some(text);
+							state.drop_error = None;
+						}
+						Err(error) => {
+							state.dropped_csv = None;
+							state.drop_error = Some(error);
+						}
+					}
+				});
+				ledger.ctx.navigation.navigate(target);
+			});
+		});
+		on_cleanup(move || {
+			over.remove();
+			leave.remove();
+			drop.remove();
+		});
+		true
+	});
+	active.get().then(|| {
+		Text(format!("Drop to import into {}", ledger.account.name))
+			.class("px-4 py-2 text-sm font-bold")
+			.class(tone_class("bg", SELECT))
+	})
+}

@@ -1,4 +1,4 @@
-//! Parse and validate a paste before sending a single ordered import batch.
+//! Parse and validate a bank statement before reviewing its transactions.
 
 use chrono::DateTime;
 use chrono::Datelike;
@@ -12,13 +12,13 @@ use openbudget_serverpod_client::ImportRow;
 pub(crate) const MAX_ROWS: usize = 1_000;
 const MAX_SAFE_MINOR: u64 = 9_007_199_254_740_991;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Preview {
 	pub rows: Vec<PreviewRow>,
 	pub errors: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct PreviewRow {
 	pub line: usize,
 	pub date: NaiveDate,
@@ -111,6 +111,96 @@ fn finish_record(
 	}
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Column {
+	Ignore,
+	Date,
+	Description,
+	Amount,
+	PaidOut,
+	PaidIn,
+	Balance,
+	ExternalId,
+}
+
+impl Column {
+	pub(crate) const ALL: [Self; 8] = [
+		Self::Ignore,
+		Self::Date,
+		Self::Description,
+		Self::Amount,
+		Self::PaidOut,
+		Self::PaidIn,
+		Self::Balance,
+		Self::ExternalId,
+	];
+
+	pub(crate) fn label(self) -> &'static str {
+		match self {
+			Self::Ignore => "Ignore",
+			Self::Date => "Date",
+			Self::Description => "Description",
+			Self::Amount => "Amount",
+			Self::PaidOut => "Paid out",
+			Self::PaidIn => "Paid in",
+			Self::Balance => "Balance",
+			Self::ExternalId => "External ID",
+		}
+	}
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DateOrder {
+	#[default]
+	Auto,
+	DayFirst,
+	MonthFirst,
+}
+
+impl DateOrder {
+	pub(crate) const ALL: [Self; 3] = [Self::Auto, Self::DayFirst, Self::MonthFirst];
+
+	pub(crate) fn label(self) -> &'static str {
+		match self {
+			Self::Auto => "Detect dates",
+			Self::DayFirst => "Day / month / year",
+			Self::MonthFirst => "Month / day / year",
+		}
+	}
+}
+
+pub(crate) fn detected_columns(csv: &str) -> Option<Vec<(String, Column)>> {
+	let (_, header) = records(csv).into_iter().next()?;
+	let header = header.ok()?;
+	let columns = Columns::from_header(header.clone());
+	Some(
+		header
+			.into_iter()
+			.enumerate()
+			.map(|(index, label)| {
+				let kind = if index == columns.date {
+					Column::Date
+				} else if index == columns.description {
+					Column::Description
+				} else if Some(index) == columns.amount {
+					Column::Amount
+				} else if Some(index) == columns.outflow {
+					Column::PaidOut
+				} else if Some(index) == columns.inflow {
+					Column::PaidIn
+				} else if Some(index) == columns.external_id {
+					Column::ExternalId
+				} else if label.to_lowercase().contains("balance") {
+					Column::Balance
+				} else {
+					Column::Ignore
+				};
+				(label, kind)
+			})
+			.collect(),
+	)
+}
+
 struct Columns {
 	width: usize,
 	date: usize,
@@ -129,8 +219,8 @@ impl Columns {
 				.iter()
 				.position(|cell| names.iter().any(|name| cell.contains(name)))
 		};
-		let inflow = find(&["inflow"]);
-		let outflow = find(&["outflow"]);
+		let inflow = find(&["inflow", "paid in"]);
+		let outflow = find(&["outflow", "paid out"]);
 		let amount =
 			(inflow.is_none() && outflow.is_none()).then(|| find(&["amount"]).unwrap_or(2));
 
@@ -147,17 +237,37 @@ impl Columns {
 		}
 	}
 
+	fn overridden(columns: &[Column]) -> Option<Self> {
+		let find = |role| columns.iter().position(|column| *column == role);
+		let amount = find(Column::Amount);
+		let inflow = find(Column::PaidIn);
+		let outflow = find(Column::PaidOut);
+		if amount.is_none() && inflow.is_none() && outflow.is_none() {
+			return None;
+		}
+		Some(Self {
+			width: columns.len(),
+			date: find(Column::Date)?,
+			description: find(Column::Description)?,
+			amount,
+			inflow,
+			outflow,
+			external_id: find(Column::ExternalId),
+		})
+	}
+
 	fn row(
 		&self,
 		line: usize,
 		fields: &[String],
 		currency: &Currency,
+		order: DateOrder,
 	) -> Result<PreviewRow, &'static str> {
 		if fields.len() > self.width {
 			return Err("Too many columns. Quote fields that contain commas.");
 		}
 		let get = |index| fields.get(index).map_or("", String::as_str);
-		let date = parse_date(get(self.date)).ok_or("Enter a valid calendar date.")?;
+		let date = date_in_order(get(self.date), order).ok_or("Enter a valid calendar date.")?;
 
 		let amount = if let Some(index) = self.amount {
 			parse_amount(get(index), currency)
@@ -197,6 +307,15 @@ impl Columns {
 }
 
 pub(crate) fn parse(csv: &str, currency: &Currency) -> Preview {
+	parse_with(csv, currency, &[], DateOrder::Auto)
+}
+
+pub(crate) fn parse_with(
+	csv: &str,
+	currency: &Currency,
+	columns: &[Column],
+	order: DateOrder,
+) -> Preview {
 	let mut preview = Preview {
 		rows: Vec::new(),
 		errors: Vec::new(),
@@ -209,7 +328,14 @@ pub(crate) fn parse(csv: &str, currency: &Currency) -> Preview {
 		return preview;
 	};
 	let header = match header {
-		Ok(cells) => Columns::from_header(cells),
+		Ok(cells) if columns.is_empty() => Columns::from_header(cells),
+		Ok(_) => {
+			let Some(columns) = Columns::overridden(columns) else {
+				preview.errors.push("Choose Date, Description, and either Amount or the paid-in and paid-out columns.".into());
+				return preview;
+			};
+			columns
+		}
 		Err(reason) => {
 			preview.errors.push(format!("Row {line}: {reason}"));
 			return preview;
@@ -221,12 +347,31 @@ pub(crate) fn parse(csv: &str, currency: &Currency) -> Preview {
 			.push("Paste at least one transaction below the header.".into());
 	}
 	for (line, record) in records {
-		match record.and_then(|fields| header.row(line, &fields, currency)) {
+		match record.and_then(|fields| header.row(line, &fields, currency, order)) {
 			Ok(row) => preview.rows.push(row),
 			Err(reason) => preview.errors.push(format!("Row {line}: {reason}")),
 		}
 	}
 	preview
+}
+
+fn date_in_order(value: &str, order: DateOrder) -> Option<NaiveDate> {
+	if order == DateOrder::Auto || !value.contains('/') {
+		return parse_date(value);
+	}
+	let (first, rest) = value.split_once('/')?;
+	let (second, year) = rest.split_once('/')?;
+	let (first, second, year) = (
+		first.parse().ok()?,
+		second.parse().ok()?,
+		year.parse().ok()?,
+	);
+	let (month, day) = if order == DateOrder::DayFirst {
+		(second, first)
+	} else {
+		(first, second)
+	};
+	NaiveDate::from_ymd_opt(year, month, day).filter(|date| (1..=9999).contains(&date.year()))
 }
 
 fn parse_date(value: &str) -> Option<NaiveDate> {

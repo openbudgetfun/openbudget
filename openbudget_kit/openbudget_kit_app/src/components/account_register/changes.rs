@@ -40,6 +40,8 @@ pub(super) struct RegisterState {
 	pub(super) draft: Draft,
 	pub(super) last_account: Option<String>,
 	pub(super) notice: String,
+	pub(super) dropped_csv: Option<String>,
+	pub(super) drop_error: Option<String>,
 	pending: Option<Pending>,
 	undo: Vec<Change>,
 }

@@ -2,6 +2,7 @@
 
 mod changes;
 mod entry;
+mod import;
 mod reconcile;
 mod selection;
 mod table;
@@ -22,7 +23,6 @@ use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Accounts;
-use crate::routes::Import;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::budget_accounts::AccountsState;
@@ -129,7 +129,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
 			let account = account.or_else(|| {
-				((wide || matches!(route.sheet.as_deref(), Some("add" | "transfer")))
+				((wide || matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import")))
 					&& route.initial_account_id.is_none())
 				.then(|| {
 					items
@@ -359,9 +359,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let reconcile = ctx.navigation.clone();
 	let reconcile_route = ctx.route.clone().with_sheet("reconcile");
 	let import = ctx.navigation.clone();
-	let import_route = Import {
-		entity_id: ctx.route.entity_id.clone(),
-	};
+	let import_route = ctx.route.clone().with_sheet("import");
 	let writable = register::is_writable(account, &ctx.route.entity_id);
 	let ledger = table::Ledger::new(ctx, account, id, balances, wide);
 	let selected = ledger.selected_row();
@@ -424,6 +422,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				})),
 		)
 		.child(ledger.toolbar())
+		.children(drop_target(&ledger, writable))
 		.child(ledger.notice())
 		.children(ledger.bulk_bar())
 		.children((adding && wide).then(|| entry::form(&ledger, true)))
@@ -433,6 +432,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let details = selected.as_ref().map(|row| ledger.details(row));
 	let close = ctx.clone();
 	let modal = match sheet {
+		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
 		Some("transfer") if writable => Some(transfer::sheet(&ledger, selected.as_ref())),
 		Some("edit") if !wide => {
@@ -511,4 +511,13 @@ fn pencil(label: &str, rows: usize) -> Element {
 					"h-3 w-full",
 				))
 		}))
+}
+
+fn drop_target(ledger: &table::Ledger, writable: bool) -> Option<Element> {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	if writable {
+		return import::drop_target(ledger);
+	}
+	let _ = (ledger, writable);
+	None
 }

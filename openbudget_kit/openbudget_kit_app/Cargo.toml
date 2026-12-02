@@ -90,6 +90,8 @@ features = [
   "Blob",
   "BlobPropertyBag",
   "Document",
+  "DataTransfer",
+  "DragEvent",
   "HtmlInputElement",
   "HtmlElement",
   "Event",
