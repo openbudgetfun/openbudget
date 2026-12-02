@@ -926,8 +926,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 		.run_until(async {
 			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
-			tester.get_by_role(Role::Heading, "OpenBudget").unwrap();
-			tester.tap(&button("Sign in")).unwrap();
+			tester
+				.get_by_role(Role::Heading, "Give your money a job.")
+				.unwrap();
+			tester.get_by_text("OpenBudget").unwrap();
+			tester.tap(&button("I already have an account")).unwrap();
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Household budget")).await;
 			tester.get(&button("Personal budget")).unwrap();
@@ -1133,7 +1136,7 @@ async fn sole_personal_budget_opens_even_with_a_business_budget() {
 		.run_until(async {
 			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
-			tester.tap(&button("Sign in")).unwrap();
+			tester.tap(&button("I already have an account")).unwrap();
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Add spending")).await;
 			tester.get_by_text("Household budget").unwrap();

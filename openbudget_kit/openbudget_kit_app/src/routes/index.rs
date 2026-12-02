@@ -1,17 +1,27 @@
-//! Sign-in entry point and default personal budget.
+//! The welcome for people who are signed out, and their default personal budget.
 use std::sync::LazyLock;
 
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Role;
 use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
-use crate::components::budget_navigation::destination;
-use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_picker;
+use crate::components::calm;
+use crate::components::envelope_demo::envelope_demo;
+use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::services::session;
+use crate::theme::DISPLAY;
+use crate::theme::ENTRY;
+use crate::theme::HAND;
+use crate::theme::entry_ground;
 
 #[cfg(test)]
 #[path = "../../tests/entry/flows.rs"]
@@ -25,33 +35,147 @@ static MARK: LazyLock<Drawing> = LazyLock::new(|| {
 		.expect("the OpenBudget mark is a supported SVG")
 });
 
+/// The OpenBudget mark, decorative beside the name or title it sits with.
+pub(crate) fn brand_mark(size: &str) -> Element {
+	Vector(MARK.view_box())
+		.drawing(MARK.clone())
+		.class(size)
+		.class("shrink-0")
+		.aria_hidden(true)
+		.test_id("brand-mark")
+}
+
+/// A quiet action that leads to another screen. The chevron is drawn for
+/// sight only, so the accessible name is the label alone.
+pub(crate) fn onward(label: &str) -> Element {
+	Pressable(label.to_owned())
+		.class(HAND)
+		.class("min-h-11 min-w-11 flex-row items-center gap-1.5 self-center md:self-start")
+		.child(Text(label.to_owned()).class("text-base"))
+		.child(Text("›").aria_hidden(true).class("text-xl"))
+}
+
+#[track_caller]
+pub(crate) fn entry_title(text: &str) -> Element {
+	Heading(1, text)
+		.class(DISPLAY)
+		.focus_on(calm::on_arrival(text, FocusRequest::new()))
+}
+
+pub(crate) fn entry_feedback(
+	pending: bool,
+	message: String,
+	blocked: bool,
+	retry: impl Fn() + Send + Sync + 'static,
+) -> Option<Element> {
+	if pending {
+		Some(calm::status("Contacting OpenBudget…"))
+	} else if message.is_empty() {
+		None
+	} else if blocked {
+		Some(calm::disabled_reason(message).role(Role::Alert))
+	} else {
+		Some(calm::error_retry(message, retry))
+	}
+}
+
+/// The composition shared by the welcome, sign-in, and registration screens.
+///
+/// Narrow windows stack the introduction, the main piece, and the actions in
+/// one centred column. From the `md` breakpoint the introduction and actions
+/// share the left column and the main piece takes the right, the pair centred
+/// in the window. The breakpoint resolves against the viewport width on every
+/// host, so the same tree adapts in a browser, a popup, and a native window.
+pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>) -> Element {
+	let main_place = if actions.is_some() {
+		"md:col-start-2 md:row-start-1 md:row-span-2 md:self-center"
+	} else {
+		"md:col-start-2 md:row-start-1"
+	};
+	let intro_place = if actions.is_some() {
+		"md:col-start-1 md:row-start-1 md:self-end"
+	} else {
+		"md:col-start-1 md:row-start-1"
+	};
+
+	ScrollView()
+		.class("h-screen w-full shrink-0")
+		.class(entry_ground())
+		.child(
+			View()
+				.class(HAND)
+				.class(
+					"min-h-screen w-full items-center justify-center px-5 py-5 md:px-12 md:py-12",
+				)
+				.child(
+					View()
+						.class(
+							"w-full max-w-[440px] gap-4 md:grid md:max-w-[1120px] md:grid-cols-[5fr_6fr] \
+						 md:items-center md:gap-x-12 md:gap-y-8 lg:gap-x-20",
+						)
+						.child(intro.class("w-full").class(intro_place))
+						.child(main.class("w-full").class(main_place))
+						.children(actions.map(|actions| {
+							actions
+								.class("w-full")
+								.class("md:col-start-1 md:row-start-2 md:self-start")
+						})),
+				),
+		)
+}
+
+/// The mark and name that open the welcome.
+fn masthead() -> Element {
+	View()
+		.class("flex-row items-center gap-2.5")
+		.child(brand_mark("size-8 md:size-10"))
+		.child(
+			Text(En.app_title())
+				.class(DISPLAY)
+				.class("text-xl md:text-2xl"),
+		)
+}
+
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Alert(session::unavailable_message()).class("p-6");
+		return calm::disabled_reason(session::unavailable_message())
+			.role(Role::Alert)
+			.class("p-6");
 	};
 
 	if session.is_signed_in() {
 		return budget_picker::page(session, navigation, true);
 	}
 
-	ScrollView().class("h-screen w-full shrink-0").child(
-		View()
-			.class("w-full max-w-md self-center gap-5 py-12")
-			.class(crate::theme::GUTTER)
-			.child(
-				View()
-					.class("flex-row items-center gap-3")
-					.child(
-						Vector(MARK.view_box())
-							.drawing(MARK.clone())
-							.class("size-12")
-							.aria_hidden(true)
-							.test_id("brand-mark"),
-					)
-					.child(crate::components::calm::title("OpenBudget")),
+	let to_login = navigation.clone();
+	let to_register = navigation.clone();
+	let intro = View()
+		.class("gap-2 md:gap-4")
+		.child(masthead())
+		.child(entry_title("Give your money a job.").class(
+			"text-[1.875rem] leading-[2.25rem] md:text-[2.5rem] md:leading-[3rem] lg:text-6xl lg:leading-[4.25rem]",
+		))
+		.child(
+			Text(
+				"Split what you earn into envelopes until nothing is left over, so you always \
+				 know what your money is for.",
 			)
-			.child(destination(navigation, "Sign in", Login, true))
-			.child(navigation_row(navigation, "Create an account", Register)),
-	)
+			.class("text-base md:text-lg lg:text-xl"),
+		);
+	let actions = View()
+		.class("gap-1")
+		.child(
+			HandButton::builder()
+				.label("Create account")
+				.theme(ENTRY)
+				.variant(ButtonVariant::Primary)
+				.class("min-h-11 w-full md:w-auto md:self-start md:px-10")
+				.on_press(move || to_register.navigate(Register))
+				.build()
+				.test_id("primary-action"),
+		)
+		.child(onward("I already have an account").on_press(move || to_login.navigate(Login)));
+
+	entry_page(intro, envelope_demo(), Some(actions))
 }
