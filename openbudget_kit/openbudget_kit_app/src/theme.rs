@@ -290,6 +290,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
 		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
+		 [data-testid=register-cell-text]{{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 		 [data-testid^=register-row-]:focus-visible{{
 		   outline-offset:-2px;box-shadow:none;border-radius:0
 		 }}

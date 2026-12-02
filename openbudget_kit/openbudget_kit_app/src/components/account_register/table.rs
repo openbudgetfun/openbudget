@@ -638,9 +638,9 @@ impl Ledger {
 					.children(
 						row.transfer_peer
 							.as_ref()
-							.map(|_| Icon::Transfer.draw("size-4", BALLPOINT)),
+							.map(|_| Icon::Transfer.draw("size-4 shrink-0", BALLPOINT)),
 					)
-					.child(Text(label).class("min-w-0 truncate text-sm font-semibold")),
+					.child(cell_text(&label, "flex-1 text-sm font-semibold")),
 			)
 			.children((!category.is_empty() || !memo.is_empty()).then(|| {
 				let details = [category.as_str(), memo]
@@ -648,9 +648,7 @@ impl Ledger {
 					.filter(|text| !text.is_empty())
 					.collect::<Vec<_>>()
 					.join(" · ");
-				Text(details)
-					.class("truncate text-xs min-[900px]:hidden")
-					.class(tone_class("text", INK_3))
+				cell_text(&details, "text-xs min-[900px]:hidden").class(tone_class("text", INK_3))
 			}));
 		let expanded = self
 			.expanded
@@ -661,16 +659,10 @@ impl Ledger {
 			Pressable(category.clone())
 				.aria_expanded(expanded)
 				.class("min-w-0 justify-center")
-				.child(
-					Text(category)
-						.class("truncate text-xs")
-						.class(tone_class("text", BALLPOINT)),
-				)
+				.child(cell_text(&category, "w-full text-xs").class(tone_class("text", BALLPOINT)))
 				.on_press(move || ledger.toggle_split(&row_id))
 		} else {
-			Text(category)
-				.class("truncate text-xs")
-				.class(tone_class("text", INK_3))
+			cell_text(&category, "w-full text-xs").class(tone_class("text", INK_3))
 		};
 		let outflow = figure(&amount, txn.amount_minor < 0);
 		let inflow = figure(&amount, txn.amount_minor >= 0);
@@ -738,7 +730,7 @@ impl Ledger {
 				View()
 					.role(Role::Cell)
 					.class(CATEGORY)
-					.class("hidden min-[900px]:flex")
+					.class("hidden overflow-hidden min-[900px]:flex")
 					.child(detail.clone()),
 			)
 			.child(text_cell(memo, MEMO).class("hidden min-[900px]:flex"))
@@ -835,23 +827,29 @@ fn header(clearance_column: &str) -> Element {
 }
 
 fn text_cell(value: &str, class: &str) -> Element {
-	View().role(Role::Cell).class(class).child(
-		Text(value.to_owned())
-			.class("truncate text-xs")
-			.class(tone_class("text", INK_3)),
-	)
+	View()
+		.role(Role::Cell)
+		.class(class)
+		.class("overflow-hidden")
+		.child(cell_text(value, "w-full text-xs").class(tone_class("text", INK_3)))
+}
+
+fn cell_text(value: &str, class: &str) -> Element {
+	Text(value.to_owned())
+		.test_id("register-cell-text")
+		.class("min-w-0 max-w-full truncate")
+		.class(class)
 }
 
 fn figure(value: &str, present: bool) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(MONEY)
-		.class("pr-1")
-		.children(present.then(|| {
-			Text(value.to_owned())
-				.class(FIGURES)
-				.class("truncate text-sm tabular-nums")
-		}))
+		.class("overflow-hidden pr-1")
+		.children(
+			present
+				.then(|| cell_text(value, "w-full text-end text-sm tabular-nums").class(FIGURES)),
+		)
 }
 
 pub(super) fn clearance_mark(status: TransactionStatus) -> Element {

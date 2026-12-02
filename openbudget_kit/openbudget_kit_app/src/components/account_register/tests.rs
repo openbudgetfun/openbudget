@@ -164,7 +164,14 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					"balanceMinor":12000,"clearedMinor":10000,"unclearedMinor":2000})
 				}
 				"/transaction/list" => {
-					json!({"items":[row("first","Corner Fresh",-400), row("second","Bookshop",-500)],"nextCursor":null})
+					let mut long = row(
+						"second",
+						"Bookshop and stationers near the railway station",
+						-500,
+					);
+					long["transaction"]["memo"] =
+						json!("This long memo must always end before the outflow column begins.");
+					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
 				"/envelope/list" => json!([{"id":"food","entityId":"budget","name":"Groceries"}]),
@@ -643,6 +650,83 @@ async fn register_restores_address_and_fits_supported_frame_widths() {
 			}
 		}
 	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for width in [1024.0, 1200.0, 1440.0, 1920.0] {
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, 900.0);
+				let transaction = Finder::test_id("register-row-second");
+				appeared(&mut tester, &transaction).await;
+				for selected in [false, true] {
+					if selected {
+						tester.tap(&transaction).unwrap();
+						let detail = if width >= 1200.0 {
+							"register-inspector"
+						} else {
+							"register-detail-sheet"
+						};
+						appeared(&mut tester, &Finder::test_id(detail)).await;
+					}
+					let surface = tester.surface();
+					let mut nodes = vec![surface.root().unwrap()];
+					let row = loop {
+						let id = nodes.pop().expect("register row");
+						if surface.props(id).test_id() == Some("register-row-second") {
+							break id;
+						}
+						nodes.extend(surface.children(id));
+					};
+					let cells = surface
+						.children(row)
+						.iter()
+						.copied()
+						.filter(|&id| {
+							surface.props(id).aria().effective_role(surface.kind(id))
+								== Some(Role::Cell)
+						})
+						.collect::<Vec<_>>();
+					assert_eq!(cells.len(), 7);
+					let mut tested = 0;
+					for cell in cells {
+						let cell_frame = surface.frame(cell).unwrap();
+						let mut contents = surface
+							.children(cell)
+							.iter()
+							.map(|&id| (id, cell_frame.x))
+							.collect::<Vec<_>>();
+						while let Some((id, base)) = contents.pop() {
+							let Some(frame) = surface.frame(id) else {
+								continue;
+							};
+							let start = frame.x + base;
+							contents
+								.extend(surface.children(id).iter().map(|&child| (child, start)));
+							if surface.props(id).test_id() == Some("register-cell-text")
+								&& frame.width > 0.0
+							{
+								tested += 1;
+								assert!(
+									start >= cell_frame.x - 1.0
+										&& start + frame.width
+											<= cell_frame.x + cell_frame.width + 1.0,
+									"at {width}, selection {selected}, text starts {start} with {}, cell {cell_frame:?}",
+									frame.width,
+								);
+							}
+						}
+					}
+					assert!(
+						tested >= 5,
+						"at {width}, selection {selected}, only {tested} text frames checked"
+					);
+				}
+			}
+		})
+		.await;
 }
 
 #[tokio::test(flavor = "current_thread")]
