@@ -14,6 +14,7 @@ pub(crate) mod envelope_demo;
 pub(crate) mod ledger_icons;
 
 pub mod move_money;
+pub(crate) mod plan_inspector;
 pub(crate) mod plan_table;
 
 pub(crate) mod sketch;

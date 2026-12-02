@@ -1,0 +1,255 @@
+//! Category details and the unselected month's summary.
+
+#[cfg(test)]
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::EnvelopeMonth;
+use openbudget_serverpod_client::TransactionQuery;
+use openbudget_serverpod_client::TransactionView;
+
+use crate::components::balances::budget_amount;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
+use crate::components::ledger_icons::Icon;
+use crate::components::plan_table::Selection;
+use crate::components::plan_table::{self};
+use crate::services::session::Session;
+use crate::services::tasks;
+use crate::theme::*;
+
+pub(crate) fn sheet(
+	title: &str,
+	content: Element,
+	close: impl Fn() + Send + Sync + Clone + 'static,
+) -> Element {
+	// WidgetTester measures responsive layout without running the browser's
+	// top layer or a native window manager.
+	#[cfg(test)]
+	let overlay = View().role(Role::Dialog).class("absolute inset-0 z-30");
+	#[cfg(not(test))]
+	let overlay = Modal(true).on_dismiss(close.clone());
+	overlay
+		.aria_label(title.to_owned())
+		.test_id("plan-sheet")
+		.class("p-0 border-0 justify-end items-center min-[900px]:items-end")
+		.class(tone_class("bg", SCRIM))
+		.child(
+			View().class("min-h-0 h-1/2 w-full max-w-[35rem] rounded-t-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none")
+				.class(tone_class("bg", PAPER))
+				.child(content),
+		)
+}
+
+pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static) -> Element {
+	Pressable(label.to_owned())
+		.class("min-h-11 min-w-11 items-center justify-center")
+		.child(Icon::Close.draw("size-5", INK_2))
+		.on_press(close)
+}
+
+pub(crate) fn glance(month: &BudgetMonth, selection: &Selection) -> Element {
+	let currency = &month.currency_code;
+	let need = plan_table::rows(month)
+		.map(|row| row.goal_underfunded_minor.max(0))
+		.fold(0_i64, i64::saturating_add);
+	let mut details = View()
+		.class("gap-3")
+		.child(Heading(2, "At a glance").class(DISPLAY).class("text-xl"))
+		.child(calm::data_row(
+			"Ready to assign",
+			None,
+			&budget_amount(month.summary.ready_to_assign_minor, currency),
+		))
+		.child(calm::data_row(
+			"Still needed",
+			None,
+			&budget_amount(need, currency),
+		));
+	let overspent: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.available_minor < 0)
+		.collect();
+	if !overspent.is_empty() {
+		details = details
+			.child(calm::rule(Rule::Light))
+			.child(Heading(3, "Overspent").class(DISPLAY).class("text-lg"));
+		for row in overspent {
+			let Some(id) = row.envelope.id.clone() else {
+				continue;
+			};
+			let selection = selection.clone();
+			details = details.child(
+				View()
+					.class("flex-row items-center gap-2")
+					.child(Text(row.envelope.name.clone()).class("min-w-0 flex-1 text-sm"))
+					.child(calm::money_marker(
+						MoneyState::Overspent,
+						&budget_amount(row.available_minor, currency),
+						"text-sm",
+						"size-3.5",
+						33,
+					))
+					.child(calm::action("Cover").on_press(move || selection.open(&id))),
+			);
+		}
+	}
+	details
+}
+
+pub(crate) fn inspector(month: &BudgetMonth, selection: &Selection, session: &Session) -> Element {
+	let Some(row) = plan_table::rows(month).find(|row| {
+		row.envelope.id.as_ref() == selection.route.cat.as_ref() && row.envelope.id.is_some()
+	}) else {
+		return glance(month, selection);
+	};
+	let currency = &month.currency_code;
+	let close = {
+		let selection = selection.clone();
+		move || selection.close()
+	};
+	let mut details = View()
+		.class("gap-3")
+		.child(
+			View()
+				.class("flex-row items-center justify-between gap-2")
+				.child(
+					Heading(2, row.envelope.name.clone())
+						.class(DISPLAY)
+						.class("min-w-0 shrink text-xl"),
+				)
+				.child(close_button("Close category", close)),
+		)
+		.child(calm::money_headline(
+			"Available",
+			&budget_amount(row.available_minor, currency),
+			plan_table::state(row),
+			None,
+			plan_table::status(row, currency),
+		))
+		.child(Text(plan_table::status(row, currency)).class("text-sm"));
+	if let Some(goal) = &row.goal {
+		details = details
+			.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
+			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
+			.child(plan_table::bar(row));
+	}
+	details
+		.child(calm::rule(Rule::Light))
+		.child(
+			Heading(3, "This month’s breakdown")
+				.class(DISPLAY)
+				.class("text-lg"),
+		)
+		.children(
+			[
+				("Carried over", row.carryover_minor),
+				("Assigned", row.allocated_minor),
+				("Activity", row.activity_minor),
+				("Available", row.available_minor),
+			]
+			.map(|(label, minor)| calm::data_row(label, None, &budget_amount(minor, currency))),
+		)
+		.child(calm::rule(Rule::Light))
+		.child(
+			Heading(3, "Recent activity")
+				.class(DISPLAY)
+				.class("text-lg"),
+		)
+		.child(activity(session, month, row))
+		.children(
+			row.envelope
+				.note
+				.as_ref()
+				.filter(|note| !note.trim().is_empty())
+				.map(|note| {
+					View()
+						.class("gap-1")
+						.child(Heading(3, "Note").class(DISPLAY).class("text-lg"))
+						.child(Text(note.clone()).class("text-sm"))
+				}),
+		)
+}
+
+fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+	let Some(id) = row.envelope.id.as_ref() else {
+		return View();
+	};
+	let scope = (session.generation(), &month.entity_id, month.month, id);
+	let result = remember_keyed(&scope, || None::<Result<Vec<TransactionView>, ()>>);
+	let mut query = TransactionQuery::new(month.entity_id.clone());
+	query.envelope_id = Some(id.clone());
+	query.limit = 5;
+	if let Some(date) = crate::routes::budgets::entity_id::plan::month_date(month.month) {
+		query.from_date = Some(format!("{}T00:00:00.000Z", date.format("%Y-%m-%d")));
+		query.to_date = date
+			.checked_add_months(chrono::Months::new(1))
+			.and_then(|date| date.pred_opt())
+			.map(|date| format!("{}T00:00:00.000Z", date.format("%Y-%m-%d")));
+	}
+	let fetch = {
+		let session = session.clone();
+		move || {
+			let session = session.clone();
+			let query = query.clone();
+			result.set(None);
+			tasks::spawn(async move {
+				let value = session
+					.request(move |client, token| {
+						let query = query.clone();
+						async move { client.list_transactions(&token, &query).await }
+					})
+					.await
+					.map(|page| page.items)
+					.map_err(|_| ());
+				result.try_update(|state| *state = Some(value));
+			});
+		}
+	};
+	let initial = fetch.clone();
+	let _started = remember_keyed(&scope, move || {
+		initial();
+		true
+	});
+	match result.get() {
+		None => Text("Loading activity…").class("text-sm"),
+		Some(Err(())) => {
+			calm::error_retry("Could not load recent activity. Your plan is safe.", fetch)
+		}
+		Some(Ok(ref transactions)) if transactions.is_empty() => {
+			Text("No recent activity.").class("text-sm")
+		}
+		Some(Ok(transactions)) => {
+			View().children(transactions.into_iter().map(|view| {
+				let label = view
+					.payee_name
+					.or(view.transaction.description)
+					.unwrap_or(view.account_name);
+				let minor = view
+					.lines
+					.iter()
+					.filter(|line| line.envelope_id.as_ref() == Some(id))
+					.filter_map(|line| {
+						line.base_amount_minor.or_else(|| {
+							(view.account_currency_code == month.currency_code)
+								.then_some(line.amount_minor)
+								.flatten()
+						})
+					})
+					.reduce(i64::saturating_add);
+				match minor {
+					Some(minor) => {
+						calm::data_row(&label, None, &budget_amount(minor, &month.currency_code))
+					}
+					None => Text(label).class("text-sm"),
+				}
+			}))
+		}
+	}
+}
+
+pub(crate) fn pane(content: Element) -> Element {
+	ScrollView()
+		.class("min-h-0 flex-1")
+		.child(content.class("px-4 py-3"))
+}

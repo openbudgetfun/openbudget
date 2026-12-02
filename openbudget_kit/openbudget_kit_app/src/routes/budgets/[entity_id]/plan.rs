@@ -17,7 +17,9 @@ use crate::components::budget_navigation::destination;
 use crate::components::calm;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::move_money;
+use crate::components::plan_inspector;
 use crate::components::plan_table::Filter;
+use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::components::sketch;
 use crate::components::sketch::HandButton;
@@ -36,6 +38,7 @@ use crate::theme::OPENBUDGET;
 pub struct Plan {
 	pub entity_id: String,
 	pub m: Option<String>,
+	pub cat: Option<String>,
 }
 
 impl Plan {
@@ -43,6 +46,7 @@ impl Plan {
 		Self {
 			entity_id: entity_id.into(),
 			m: None,
+			cat: None,
 		}
 	}
 
@@ -168,7 +172,7 @@ impl PlanState {
 	}
 }
 
-fn month_date(key: i32) -> Option<NaiveDate> {
+pub(crate) fn month_date(key: i32) -> Option<NaiveDate> {
 	let year = key / 100;
 	if !(1000..=9999).contains(&year) {
 		return None;
@@ -343,6 +347,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let adding_group = remember_keyed(&scope, || false);
 	let group_name = remember_keyed(&scope, String::new);
 	let group_error = remember_keyed(&scope, || false);
+	let selection = Selection {
+		navigation: navigation.clone(),
+		route: route.clone(),
+		focused: remember_keyed(&scope, || None::<String>),
+		focus: FocusRequest::new(),
+		docked: crate::navigation::full_sidebar_width(),
+	};
+	let mut detail = None;
 
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -368,7 +380,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let load_month = {
 		let navigation = navigation.clone();
 		let route = route.clone();
-		move |key| navigation.navigate(route.for_month(key))
+		move |key| {
+			navigation.navigate(Plan {
+				cat: None,
+				..route.for_month(key)
+			})
+		}
 	};
 
 	// The month title comes first and the arrows follow it, so when large
@@ -567,7 +584,13 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			content = content.child(plan_table::filters(&month, filter));
 		}
 		if has_groups || has_categories {
-			content = content.child(plan_table::table(&month, filter.get(), collapsed));
+			content = content.child(plan_table::table(
+				&month,
+				filter.get(),
+				collapsed,
+				&selection,
+			));
+			detail = Some(plan_inspector::inspector(&month, &selection, &session));
 		} else if !adding_group.get() {
 			content = content.child(calm::empty(
 				"Add your first group to give your categories a place.",
@@ -657,6 +680,48 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
+	let mut docked = None;
+	let mut sheet = None;
+	if let Some(detail) = detail {
+		let pane = plan_inspector::pane(detail.clone());
+		docked = Some(
+			View()
+				.role(Role::Complementary)
+				.test_id("plan-inspector")
+				.class(
+					"hidden min-[1200px]:flex flex-row w-[360px] shrink-0 min-[1600px]:w-[400px]",
+				)
+				.child(calm::column_rule(calm::Rule::Light))
+				.child(pane),
+		);
+		if route.cat.is_some() && !selection.docked {
+			let select = selection.clone();
+			sheet = Some(
+				plan_inspector::sheet(
+					"Category details",
+					plan_inspector::pane(detail),
+					move || select.close(),
+				)
+				.class("min-[1200px]:hidden"),
+			);
+		}
+	}
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let select = selection.clone();
+		crate::navigation::on_system_back(move || {
+			if select.route.cat.is_none() {
+				return false;
+			}
+			select.close();
+			true
+		});
+	}
+	let content = View()
+		.class("min-h-0 min-w-0 flex-1 flex-row")
+		.child(content)
+		.children(docked)
+		.children(sheet);
 	View()
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
@@ -682,6 +747,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			if moving_money.try_get_untracked() == Some(true) {
 				moving_money.set(false);
 				move_opener.request();
+				return true;
+			}
+			if selection.route.cat.is_some() {
+				selection.close();
 				return true;
 			}
 			if editing.try_get_untracked() == Some(true) {
