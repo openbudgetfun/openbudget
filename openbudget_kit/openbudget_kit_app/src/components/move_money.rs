@@ -36,7 +36,7 @@ pub fn panel(
 	let message = remember_keyed(&key, String::new);
 	let messages =
 		openbudget_messages::AppTranslations::messages(&leptoskit_l10n::__private::locale("en"));
-	let mut choices = vec![(None, messages.budget_ready_to_assign().to_string())];
+	let mut choices = vec![(None, "Ready to assign".to_owned())];
 	choices.extend(plan.envelopes.iter().filter_map(|e| {
 		e.envelope
 			.id
@@ -72,16 +72,16 @@ pub fn panel(
 	View()
 		.class("gap-4")
 		.class(HAND)
-		.child(calm::section_heading(messages.move_money_title()))
-		.child(Text(messages.move_money_from()))
+		.child(calm::section_heading("Move money"))
+		.child(Text("From envelope"))
 		.child(crate::components::calm_forms::radio_group(
-			messages.move_money_from(),
+			"From envelope",
 			"gap-2",
 			source_buttons,
 		))
-		.child(Text(messages.move_money_to()))
+		.child(Text("To envelope"))
 		.child(crate::components::calm_forms::radio_group(
-			messages.move_money_to(),
+			"To envelope",
 			"gap-2",
 			destination_buttons,
 		))

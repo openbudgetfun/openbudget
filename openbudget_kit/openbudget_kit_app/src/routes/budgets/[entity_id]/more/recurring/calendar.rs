@@ -499,7 +499,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 			selected,
 		} => calendar(&screen, &data, month, selected),
 	};
-	let back = calm::action("‹ Recurring list")
+	let back = calm::action("‹ Recurring")
 		.aria_label("Back to recurring transactions")
 		.on_press(move || {
 			if !screen.active() {

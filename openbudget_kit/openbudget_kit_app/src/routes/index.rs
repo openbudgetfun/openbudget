@@ -4,8 +4,6 @@ use std::sync::LazyLock;
 use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use openbudget_messages::En;
-use openbudget_messages::Messages;
 
 use crate::components::budget_navigation::destination;
 use crate::components::budget_navigation::navigation_row;
@@ -53,11 +51,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 					)
 					.child(crate::components::calm::title("OpenBudget")),
 			)
-			.child(destination(navigation, En.login_button(), Login, true))
-			.child(navigation_row(
-				navigation,
-				En.login_create_account(),
-				Register,
-			)),
+			.child(destination(navigation, "Sign in", Login, true))
+			.child(navigation_row(navigation, "Create an account", Register)),
 	)
 }

@@ -76,7 +76,7 @@ fn wraps_long_envelope_details_at_extension_width() -> Result<(), Box<dyn std::e
 		800.0,
 	)?;
 	tester.find(&Finder::aria_role(Role::Heading, "Everyday"))?;
-	tester.find(&Finder::aria_role(Role::Heading, "Uncategorized"))?;
+	tester.find(&Finder::aria_role(Role::Heading, "Uncategorised"))?;
 	tester.get_by_text("Unsorted envelope")?;
 	assert!(tester.query_all_by_text("Empty group").is_empty());
 	assert!(tester.query_all_by_text("Hidden envelope").is_empty());

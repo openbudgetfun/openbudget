@@ -151,7 +151,7 @@ pub fn BalanceList(state: BalanceState<'_>) -> Element {
 
 	if !grouped.is_empty() {
 		groups.push(category_group(
-			"Uncategorized",
+			"Uncategorised",
 			month
 				.envelopes
 				.iter()

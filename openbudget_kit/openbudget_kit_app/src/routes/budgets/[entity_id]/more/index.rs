@@ -81,7 +81,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		))
 		.child(navigation_row(
 			navigation,
-			"Spending reports",
+			"Reflect",
 			Reflect { entity_id: id() },
 		))
 		.child(navigation_row(
@@ -105,7 +105,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	}
 
 	calm::page(
-		Some(calm::back(navigation, "Budget", parent)),
+		Some(calm::back(navigation, "Plan", parent)),
 		None,
 		"More",
 		content.child(

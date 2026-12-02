@@ -38,7 +38,7 @@ fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error
 	});
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Company")?;
-	tester.get_by_text("Accounting period end: 31/12 (set on the entity)")?;
+	tester.get_by_text("Accounting period end: 31 Dec (set on the entity)")?;
 	tester.get_by_text("Associated companies")?;
 	tester.enter_text(&Finder::label("Associated companies"), "4")?;
 	assert_eq!(form.get().associated, "4");

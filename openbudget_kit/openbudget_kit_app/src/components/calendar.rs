@@ -100,7 +100,7 @@ impl Selection {
 }
 
 pub(crate) fn date_label(date: NaiveDate) -> String {
-	date.format("%-d %B %Y").to_string()
+	date.format("%-d %b %Y").to_string()
 }
 
 fn picker(

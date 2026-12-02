@@ -462,7 +462,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						.iter()
 						.find(|(id, _)| *id == line.envelope)
 						.map(|(_, name)| name.clone())
-						.unwrap_or_else(|| "Uncategorized".into());
+						.unwrap_or_else(|| "Uncategorised".into());
 					split_editor =
 						split_editor.child(Text(format!("Line {}: {category}", index + 1)));
 					for (id, name) in envelopes.get() {
@@ -481,7 +481,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 					split_editor = split_editor
 						.child(
-							calm::action(format!("Uncategorize line {}", index + 1)).on_press(
+							calm::action(format!("Uncategorise line {}", index + 1)).on_press(
 								move || {
 									splits.update(|lines| {
 										if let Some(line) = lines.get_mut(index) {
@@ -811,14 +811,14 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						.iter()
 						.find(|(id, _)| *id == envelope.get())
 						.map(|(_, name)| name.clone())
-						.unwrap_or_else(|| "Uncategorized".into()),
+						.unwrap_or_else(|| "Uncategorised".into()),
 				)
 				.aria_expanded(envelope_open.get())
 				.on_press(move || envelope_open.set(!envelope_open.get())),
 			)
 			.children(
 				(envelope_open.get() && !envelope.get().is_empty()).then(|| {
-					calm::action("Uncategorize").on_press(move || {
+					calm::action("Uncategorise").on_press(move || {
 						envelope.set(String::new());
 						confirmation.set(String::new());
 					})
@@ -829,9 +829,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			.child(calm::action("Cancel").on_press(move || adding_transaction.set(false)))
 			.child(
 				SketchPrimary(if working.get() {
-					messages.transaction_submitting()
+					"Saving…"
 				} else {
-					messages.transaction_save()
+					"Save transaction"
 				})
 				.on_press({
 					let save_transaction = save_transaction.clone();
@@ -903,12 +903,12 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	});
 	let mut account_form = View()
 		.class("gap-3")
-		.child(calm::section_heading(messages.account_add_title()))
+		.child(calm::section_heading("Add account"))
 		.child(labeled_editor(
-			messages.account_name_label(),
+			"Account name",
 			calm_forms::submits(
 				TextInput()
-					.aria_label(messages.account_name_label())
+					.aria_label("Account name")
 					.value(name.get())
 					.on_change(move |v| name.set(v.to_owned())),
 				{
@@ -976,7 +976,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		content = content.child(calm::status("Loading accounts…"));
 	}
 	if accounts.get().is_empty() && !account_loading.get() && account_status.get().is_empty() {
-		content = content.child(calm::empty(messages.account_empty_title(), None));
+		content = content.child(calm::empty("No accounts yet", None));
 	}
 	let mut actions = View();
 	actions = actions
@@ -1129,7 +1129,7 @@ mod tests {
             assert!(tester.query_by_text("Retry").unwrap().is_none());
             assert!(tester.query_by_text("Currency code").unwrap().is_none());
             tester.tap(&Finder::text("Add account")).unwrap();
-            tester.enter_text(&Finder::label("Account Name"), "New").unwrap();
+            tester.enter_text(&Finder::label("Account name"), "New").unwrap();
             tester.enter_text(&Finder::label("Currency code"), "GBP").unwrap();
             tester.tap(&Finder::aria_role(Role::Button, "Save")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("New").unwrap().is_some() { break; } }
@@ -1149,7 +1149,7 @@ mod tests {
             assert!(tester.query_by_text("Description").unwrap().is_none());
             tester.tap(&Finder::text("Add transaction")).unwrap();
             assert!(tester.query_by_text("Add transaction").unwrap().is_none());
-            tester.get_by_text("Save Transaction").unwrap();
+            tester.get_by_text("Save transaction").unwrap();
             tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
             tester.enter_text(&Finder::label("Amount"), "123").unwrap();
             tester.tap(&Finder::label("Date: Choose date")).unwrap();
@@ -1160,29 +1160,29 @@ mod tests {
             tester.find(&Finder::label(format!("Date: {}", calm_forms::display_date(&today.to_string())))).unwrap();
             crate::components::calendar::select_date_for_test(&mut tester, "Date", Some(today), chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
             tester.tap(&Finder::text("Load envelopes for date")).unwrap();
-            tester.tap(&Finder::aria_role(Role::Button, "Envelope: Uncategorized")).unwrap();
+            tester.tap(&Finder::aria_role(Role::Button, "Envelope: Uncategorised")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Food").unwrap().is_some() { break; } }
             tester.tap(&Finder::text("Split into lines")).unwrap();
             tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
             tester.tap(&Finder::text("Line 1: Food")).unwrap();
             tester.tap(&Finder::text("Add a line")).unwrap();
             tester.enter_text(&Finder::label("Line 1 amount"), "123").unwrap();
-            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.tap(&Finder::text("Save transaction")).unwrap();
             tester.get_by_text("Enter valid split amounts.").unwrap();
             assert_eq!(writes.load(Ordering::SeqCst), 0);
             tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
             tester.enter_text(&Finder::label("Line 2 amount"), "22").unwrap();
             tester.tap(&Finder::text("Line 2: Travel")).unwrap();
-            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.tap(&Finder::text("Save transaction")).unwrap();
             tester.get_by_text("Split amounts must equal the total").unwrap();
             assert_eq!(writes.load(Ordering::SeqCst), 0);
             tester.enter_text(&Finder::label("Line 2 amount"), "23.1").unwrap();
-            tester.tap(&Finder::text("Save Transaction")).unwrap();
+            tester.tap(&Finder::text("Save transaction")).unwrap();
             tester.get_by_text("Enter valid split amounts.").unwrap();
             assert_eq!(writes.load(Ordering::SeqCst), 0);
             tester.enter_text(&Finder::label("Line 2 amount"), "23").unwrap();
-            tester.tap(&Finder::text("Save Transaction")).unwrap();
-            tester.tap(&Finder::text("Saving...")).unwrap();
+            tester.tap(&Finder::text("Save transaction")).unwrap();
+            tester.tap(&Finder::text("Saving…")).unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             tester.pump();
             assert_eq!(writes.load(Ordering::SeqCst), 1);

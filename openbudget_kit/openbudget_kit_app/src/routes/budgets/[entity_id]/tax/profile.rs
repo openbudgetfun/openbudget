@@ -247,8 +247,8 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 			if f.company {
 				view = view
 					.child(Text(format!(
-						"Accounting period end: {:02}/{:02} (set on the entity)",
-						f.day, f.month
+						"Accounting period end: {} (set on the entity)",
+						day_month(f.day, f.month)
 					)))
 					.child(Text("Associated companies"))
 					.child(Text("Other companies under common control."))
@@ -484,6 +484,20 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		"Tax profile",
 		content,
 	)
+}
+
+/// A day and month as "31 Mar", the app's date style.
+fn day_month(day: i32, month: i32) -> String {
+	const MONTHS: [&str; 12] = [
+		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+	];
+	let name = usize::try_from(month - 1)
+		.ok()
+		.and_then(|index| MONTHS.get(index));
+	match name {
+		Some(name) => format!("{day} {name}"),
+		None => format!("{day}/{month}"),
+	}
 }
 
 #[cfg(test)]

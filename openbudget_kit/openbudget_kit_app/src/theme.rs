@@ -110,6 +110,19 @@ mod tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
+	/// One spelling: the app writes UK English ("Uncategorised"). API fields
+	/// such as `uncategorizedMinor` keep the server's spelling.
+	#[test]
+	fn copy_uses_uk_spelling() {
+		let us = concat!("Uncategori", "z");
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(_, line)| line.contains(us))
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// WCAG relative luminance of a `#rrggbb` colour.
 	fn luminance(hex: &str) -> f64 {
 		let channel = |at: usize| {

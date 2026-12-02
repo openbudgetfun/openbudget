@@ -815,7 +815,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			press(&mut tester, "Previous month");
 			press(&mut tester, "Cancel");
 			press(&mut tester, &current);
-			press(&mut tester, &format!("Use {}", today.format("%-d %B %Y")));
+			press(&mut tester, &format!("Use {}", today.format("%-d %b %Y")));
 			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
 			fixture.quiet().await;
 
@@ -825,7 +825,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 				press(&mut tester, "Previous month");
 			}
 			press(&mut tester, &previous.format("%A, %-d %B %Y").to_string());
-			press(&mut tester, &format!("Use {}", previous.format("%-d %B %Y")));
+			press(&mut tester, &format!("Use {}", previous.format("%-d %b %Y")));
 			shown(&mut tester, "Loading trial balance…").await;
 			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
@@ -883,7 +883,7 @@ fn select_date(tester: &mut WidgetTester, from: NaiveDate, to: NaiveDate) {
 		);
 	}
 	press(tester, &to.format("%A, %-d %B %Y").to_string());
-	press(tester, &format!("Use {}", to.format("%-d %B %Y")));
+	press(tester, &format!("Use {}", to.format("%-d %b %Y")));
 }
 
 #[test]
@@ -948,7 +948,7 @@ async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fi
 				"{sunday:?}"
 			);
 			press(&mut tester, "Tuesday, 29 February 2028");
-			press(&mut tester, "Use 29 February 2028");
+			press(&mut tester, "Use 29 Feb 2028");
 			shown(&mut tester, "29 Feb 2028 ›").await;
 			fill_accounts(&mut tester).await;
 			press(&mut tester, "Save draft");
