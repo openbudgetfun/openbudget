@@ -516,22 +516,32 @@ mod tests {
 		let surface = tester.surface();
 		let page = surface.root().unwrap();
 		assert_eq!(surface.frame(page).unwrap().height, height);
-		let [viewport] = surface.children(page) else {
+		let shell = surface.children(page)[0];
+		let [header, row, tabs] = surface.children(shell) else {
+			panic!("expected header, main row and tab bar");
+		};
+		let main = surface
+			.children(*row)
+			.iter()
+			.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+			.unwrap();
+		let [viewport] = surface.children(*main) else {
 			panic!("expected one monthly plan viewport");
 		};
 		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-		assert_eq!(surface.frame(*viewport).unwrap().height, height);
+		let viewport_height =
+			height - surface.frame(*header).unwrap().height - surface.frame(*tabs).unwrap().height;
+		assert_eq!(surface.frame(*viewport).unwrap().height, viewport_height);
 
 		let [content] = surface.children(*viewport) else {
 			panic!("expected one monthly plan content column");
 		};
 		assert_eq!(surface.props(*content).test_id(), Some("plan-content"));
 		let content_frame = surface.frame(*content).unwrap();
-		assert!(content_frame.height > height);
+		assert!(content_frame.height > viewport_height);
 
 		let mut pending = vec![(*content, 0.0)];
 		let mut submit_bottom = None;
-		let mut more_bottom = None;
 		while let Some((id, parent_y)) = pending.pop() {
 			assert_ne!(surface.kind(id), NativeKind::ScrollView);
 			let frame = surface.frame(id).unwrap();
@@ -539,10 +549,6 @@ mod tests {
 			let props = surface.props(id);
 			let bottom = if props.test_id() == Some("submit-move") {
 				Some(&mut submit_bottom)
-			} else if props.accessible_name() == Some("More")
-				&& props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
-			{
-				Some(&mut more_bottom)
 			} else {
 				None
 			};
@@ -554,8 +560,13 @@ mod tests {
 		}
 
 		let submit_bottom = submit_bottom.expect("Move button");
-		let more_bottom = more_bottom.expect("More button");
-		assert!(more_bottom < submit_bottom && submit_bottom > height);
+		let more = tester
+			.get(&Finder::aria_role(Role::Link, "More"))
+			.unwrap()
+			.frame;
+		let tabs = tester.get(&Finder::test_id("budget-tabs")).unwrap().frame;
+		assert!(more.y >= tabs.y && more.y + more.height <= height);
+		assert!(submit_bottom > viewport_height);
 		assert!(submit_bottom <= content_frame.y + content_frame.height + 0.5);
 	}
 
@@ -682,14 +693,13 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
 					.unwrap();
-				for label in ["Add spending", "More"] {
-					tester
-						.find(&Finder::aria_role(Role::Button, label))
-						.unwrap();
-				}
+				tester
+					.find(&Finder::aria_role(Role::Button, "Add spending"))
+					.unwrap();
+				tester.find(&Finder::aria_role(Role::Link, "More")).unwrap();
 				assert!(
 					tester
-						.find_all(&Finder::aria_role(Role::Button, "Books"))
+						.find_all(&Finder::aria_role(Role::Link, "Books"))
 						.is_empty()
 				);
 				assert_eq!(tester.query_all_by_text("Daily spending").len(), 1);
@@ -813,9 +823,7 @@ mod tests {
 					.find(&Finder::aria_role(Role::Button, "Move"))
 					.unwrap();
 
-				tester
-					.tap(&Finder::aria_role(Role::Button, "More"))
-					.unwrap();
+				tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 				assert_eq!(
 					navigation.current(),
 					crate::routes::Route::More(More {

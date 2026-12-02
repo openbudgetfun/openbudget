@@ -1,0 +1,277 @@
+use leptoskit::native::tailwind::StyleContext;
+use leptoskit::yoga::Size;
+use leptoskit_skribble::ink::color;
+use leptoskit_testing::Finder;
+use leptoskit_testing::Queries;
+use leptoskit_testing::WidgetTester;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Environment;
+
+use super::*;
+
+fn fixture() -> (Session, Navigation, Entity, Vec<Account>) {
+	let session = Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap());
+	let navigation = Navigation::new(Plan {
+		entity_id: "studio".into(),
+	});
+	let entity = serde_json::from_value(serde_json::json!({
+		"id": "studio", "name": "Test studio", "ownerId": "owner", "kind": "company",
+		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
+		"accountingMode": "ledger", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+		"includeInNetWorth": true, "sortOrder": 0, "createdAt": "now", "updatedAt": "now"
+	}))
+	.unwrap();
+	let account = |id: &str, name: &str, code: &str, balance_minor| {
+		Account {
+			id: Some(id.to_owned()),
+			entity_id: "studio".into(),
+			name: name.to_owned(),
+			kind: "checking".into(),
+			currency_code: code.to_owned(),
+			balance_source: "transactions".into(),
+			balance_minor,
+			on_budget: true,
+			closed_at: None,
+		}
+	};
+	let accounts = vec![
+		account("current", "Current account", "GBP", 12345),
+		account("savings", "Savings account", "GBP", 6789),
+		account("travel", "Travel account", "JPY", 1200),
+	];
+	(session, navigation, entity, accounts)
+}
+
+fn screen(
+	session: &Session,
+	navigation: &Navigation,
+	entity: &Entity,
+	accounts: Vec<Account>,
+) -> Element {
+	Shell {
+		navigation,
+		route: &navigation.current(),
+		entity_id: "studio",
+		entity: Some(entity),
+		accounts: AccountsState::Ready(accounts),
+		session,
+	}
+	.render(
+		Fragment::new().with(
+			ScrollView().class("h-screen w-full shrink-0").child(
+				View()
+					.test_id("sample-page")
+					.class("w-full max-w-md self-center")
+					.child(Text("Budget content")),
+			),
+		),
+	)
+}
+
+fn mount(width: f32) -> (WidgetTester, Navigation) {
+	let (session, navigation, entity, accounts) = fixture();
+	let nav = navigation.clone();
+	let owner = reactive_graph::owner::Owner::new();
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let tester = WidgetTester::new(
+		move || {
+			owner.with(|| {
+				state.provide();
+				state.build(|| screen(&session, &nav, &entity, accounts.clone()))
+			})
+		},
+		width,
+		844.0,
+	)
+	.unwrap();
+	(tester, navigation)
+}
+
+#[test]
+fn chrome_adapts_and_gives_the_page_the_remaining_width() {
+	let (mut tester, _) = mount(390.0);
+	for (width, height, tabs, rail, sidebar, reserved) in [
+		(390.0, 844.0, true, false, false, 0.0),
+		(599.0, 844.0, true, false, false, 0.0),
+		(600.0, 844.0, false, true, false, 84.0),
+		(700.0, 1000.0, false, true, false, 84.0),
+		(1024.0, 768.0, false, true, false, 84.0),
+		(1199.0, 768.0, false, true, false, 84.0),
+		(1200.0, 900.0, false, false, true, 256.0),
+		(1440.0, 900.0, false, false, true, 256.0),
+		(1920.0, 1080.0, false, false, true, 272.0),
+	] {
+		tester.resize(width, height).unwrap();
+		let present = |id| tester.query(&Finder::test_id(id)).unwrap().is_some();
+		assert_eq!(present("budget-tabs"), tabs, "{width}");
+		assert_eq!(present("budget-header"), tabs, "{width}");
+		assert_eq!(present("budget-rail"), rail, "{width}");
+		assert_eq!(present("budget-sidebar"), sidebar, "{width}");
+		let main = tester.get(&Finder::test_id("budget-main")).unwrap().frame;
+		let page = tester.get(&Finder::test_id("sample-page")).unwrap().frame;
+		assert_eq!(main.x, reserved, "{width}: {main:?}");
+		assert_eq!(main.width + main.x, width, "{width}: {main:?}");
+		assert_eq!(page.width + page.x, width, "{width}: {page:?}");
+		if tabs {
+			let tab_bar = tester.get(&Finder::test_id("budget-tabs")).unwrap().frame;
+			assert!((main.y + main.height - tab_bar.y).abs() < 0.5);
+			assert!((tab_bar.y + tab_bar.height - height).abs() < 0.5);
+		} else {
+			assert_eq!(main.height, height, "{width}: {main:?}");
+		}
+	}
+}
+
+#[test]
+fn sidebar_retains_its_collapsed_state_through_navigation_and_resize() {
+	let (mut tester, navigation) = mount(1440.0);
+	tester
+		.tap(&Finder::aria_role(Role::Button, "Collapse sidebar"))
+		.unwrap();
+	assert!(
+		tester
+			.query(&Finder::test_id("budget-sidebar"))
+			.unwrap()
+			.is_none()
+	);
+	let reflect = Finder::aria_role(Role::Link, "Reflect");
+	tester.tap(&reflect).unwrap();
+	assert_eq!(
+		navigation.current(),
+		Reflect {
+			entity_id: "studio".into()
+		}
+		.into()
+	);
+	assert_eq!(
+		tester.get(&reflect).unwrap().props.aria().current,
+		Some(Current::Page)
+	);
+	tester.resize(390.0, 844.0).unwrap();
+	assert!(
+		tester
+			.query(&Finder::test_id("budget-rail"))
+			.unwrap()
+			.is_none()
+	);
+	tester.resize(1440.0, 900.0).unwrap();
+	tester.get(&Finder::test_id("budget-rail")).unwrap();
+	tester
+		.tap(&Finder::aria_role(Role::Button, "Expand sidebar"))
+		.unwrap();
+	tester.get(&Finder::test_id("budget-sidebar")).unwrap();
+}
+
+#[test]
+fn links_point_to_the_typed_routes_and_announce_the_current_section() {
+	let (mut tester, navigation) = mount(390.0);
+	let link = |label| Finder::aria_role(Role::Link, label);
+	for (label, path) in [
+		("Plan", "plan"),
+		("Accounts", "accounts"),
+		("Add", "spending"),
+		("Reflect", "reflect"),
+		("More", "more"),
+	] {
+		let props = tester.get(&link(label)).unwrap().props;
+		assert_eq!(
+			props.href(),
+			Some(format!("/budgets/studio/{path}").as_str())
+		);
+		assert_eq!(
+			props.aria().current,
+			(label == "Plan").then_some(Current::Page)
+		);
+	}
+	tester.tap(&link("Add")).unwrap();
+	assert!(matches!(navigation.current(), Route::Spending(_)));
+	assert_eq!(
+		tester.get(&link("Add")).unwrap().props.aria().current,
+		Some(Current::Page)
+	);
+	tester.resize(1440.0, 900.0).unwrap();
+	for (label, path) in [
+		("Recurring", "more/recurring"),
+		("Money Guide", "assistant"),
+		("Books", "books"),
+		("Taxes", "tax"),
+	] {
+		assert_eq!(
+			tester.get(&link(label)).unwrap().props.href(),
+			Some(format!("/budgets/studio/{path}").as_str())
+		);
+	}
+	assert_eq!(
+		tester
+			.get(&link("Switch budget: Test studio"))
+			.unwrap()
+			.props
+			.href(),
+		Some("/budgets")
+	);
+}
+
+#[test]
+fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
+	let (tester, _) = mount(1440.0);
+	for (name, amount) in [
+		("Current account", "£123.45"),
+		("Savings account", "£67.89"),
+		("Travel account", "¥1,200"),
+	] {
+		let link = tester.get_by_role(Role::Link, name).unwrap();
+		let matching = tester.query_all_by_text(amount);
+		assert!(
+			matching.iter().any(|text| {
+				text.frame.y >= link.frame.y
+					&& text.frame.y + text.frame.height <= link.frame.y + link.frame.height
+			}),
+			"{amount} on the row for {name}"
+		);
+	}
+	assert_eq!(
+		tester
+			.find_all(&Finder::test_id("budget-currency-subtotal"))
+			.len(),
+		2
+	);
+	tester.get_by_text("GBP subtotal").unwrap();
+	tester.get_by_text("JPY subtotal").unwrap();
+	tester.get_by_text("£191.34").unwrap();
+	assert!(tester.query_by_text("Total in GBP").unwrap().is_none());
+	assert!(tester.query_by_text("£1,391.34").unwrap().is_none());
+}
+
+#[test]
+fn the_system_appearance_changes_the_sidebar_and_primary_ink() {
+	let (session, navigation, entity, accounts) = fixture();
+	let owner = reactive_graph::owner::Owner::new();
+	for dark in [false, true] {
+		let tree = owner.with(|| screen(&session, &navigation, &entity, accounts.clone()));
+		let resolved = tree.resolved(&StyleContext {
+			viewport: Size {
+				width: 1440.0,
+				height: 900.0,
+			},
+			dark,
+			..StyleContext::default()
+		});
+		let sidebar = resolved.children[1]
+			.children
+			.iter()
+			.find(|child| child.props.test_id() == Some("budget-sidebar"))
+			.unwrap();
+		assert_eq!(
+			sidebar.props.background,
+			Some(color(if dark { MIST.dark } else { MIST.light }))
+		);
+		let primary = frame(true, 3).resolved(&StyleContext {
+			dark,
+			..StyleContext::default()
+		});
+		assert_eq!(
+			primary.props.color,
+			Some(color(if dark { INK.dark } else { INK.light }))
+		);
+	}
+}

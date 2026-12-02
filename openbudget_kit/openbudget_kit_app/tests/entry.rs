@@ -1,5 +1,6 @@
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
+use leptoskit::native::VectorScaling;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -64,21 +65,22 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	Ok(())
 }
 
-/// Whether the subtree at `id` draws a filled shape in the accent colour:
-/// the coral that marks a screen's one primary action.
+/// Whether the button paints a stretched frame in the primary ink.
 fn draws_accent_fill(tester: &WidgetTester, id: leptoskit::yoga::NodeId) -> bool {
 	let surface = tester.surface();
-	let accent = leptoskit_skribble::ink::color(openbudget_kit_app::theme::ACCENT);
+	let accent =
+		leptoskit_skribble::ink::color(openbudget_kit_app::theme::OPENBUDGET.accent().light);
 	let mut pending = vec![id];
 	while let Some(node) = pending.pop() {
 		let props = surface.props(node);
 		if surface.kind(node) == NativeKind::Vector
 			&& props.color == Some(accent)
 			&& props.drawing.as_ref().is_some_and(|drawing| {
-				drawing
-					.paths()
-					.iter()
-					.any(|path| path.fill_color().is_some())
+				drawing.vector_scaling() == VectorScaling::Stretch
+					&& drawing
+						.paths()
+						.iter()
+						.any(|path| path.fill_paint().is_some())
 			}) {
 			return true;
 		}
@@ -114,17 +116,17 @@ fn welcome_fits_every_surface_with_one_primary_action() -> Result<(), Box<dyn st
 
 		let surface = tester.surface();
 		let mut pending = vec![surface.root().ok_or("a mounted screen")?];
-		let mut coral = Vec::new();
+		let mut filled_actions = Vec::new();
 		while let Some(id) = pending.pop() {
 			let props = surface.props(id);
 			if props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
 				&& draws_accent_fill(&tester, id)
 			{
-				coral.push(props.accessible_name().unwrap_or_default().to_owned());
+				filled_actions.push(props.accessible_name().unwrap_or_default().to_owned());
 			}
 			pending.extend_from_slice(surface.children(id));
 		}
-		assert_eq!(coral, ["Create account"], "{size}");
+		assert_eq!(filled_actions, ["Create account"], "{size}");
 
 		for envelope in &envelopes {
 			let frame = tester.get(envelope)?.frame;

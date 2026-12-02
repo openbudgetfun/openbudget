@@ -657,3 +657,7 @@ fn with_page_gutters(page: Element) -> Element {
 		page
 	}
 }
+
+#[cfg(test)]
+#[path = "budget_shell_tests.rs"]
+mod tests;

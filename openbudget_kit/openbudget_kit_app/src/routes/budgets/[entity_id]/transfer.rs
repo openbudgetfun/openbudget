@@ -1253,15 +1253,27 @@ mod tests {
 				tester.tap(&Finder::test_id("to-target")).unwrap();
 
 				let surface = tester.surface();
-				let [viewport] = surface.children(surface.root().unwrap()) else {
+				let shell = surface.children(surface.root().unwrap())[0];
+				let [header, row, tabs] = surface.children(shell) else {
+					panic!("expected the phone budget shell")
+				};
+				let main = surface
+					.children(*row)
+					.iter()
+					.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+					.unwrap();
+				let [viewport] = surface.children(*main) else {
 					panic!("transfer viewport")
 				};
 				assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-				assert_eq!(surface.frame(*viewport).unwrap().height, 650.0);
+				let visible_height = 650.0
+					- surface.frame(*header).unwrap().height
+					- surface.frame(*tabs).unwrap().height;
+				assert_eq!(surface.frame(*viewport).unwrap().height, visible_height);
 				let [content] = surface.children(*viewport) else {
 					panic!("transfer content")
 				};
-				assert!(surface.frame(*content).unwrap().height > 650.0);
+				assert!(surface.frame(*content).unwrap().height > visible_height);
 				tester.resize(390.0, 1400.0).unwrap();
 				let today = crate::services::entity_today("UTC").unwrap();
 				let previous = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
