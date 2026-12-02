@@ -256,12 +256,12 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	calm::spoken(
 		View()
 			.role(Role::Group)
-			.class("flex-row flex-wrap items-center gap-2")
+			.class("flex-wrap items-start gap-2 min-[600px]:flex-row min-[600px]:items-center")
 			.child(calm::money_marker(
 				MoneyState::of(minor),
 				&amount,
 				match amount.chars().count() {
-					0..=12 => "text-[2rem] max-[600px]:text-xl",
+					0..=12 => "text-[2rem]",
 					13..=16 => "text-2xl",
 					17..=22 => "text-lg",
 					_ => "text-sm",
@@ -291,7 +291,7 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		OPENBUDGET,
 	);
 	Pressable(label.clone())
-		.class("relative min-h-11 justify-center items-center px-2 py-1")
+		.class("relative min-h-11 max-w-full justify-center items-center px-2 py-1")
 		.class(tone_class("text", ink.content_tone()))
 		.child(leptoskit_skribble::ink::layer(&ink.drawing()))
 		.child(
@@ -363,6 +363,22 @@ fn banner(
 		("Activity", month.summary.activity_minor),
 		("Still needed", needed),
 	];
+	banner_panel(
+		month,
+		explanation,
+		current.is_some_and(|now| month.month < now),
+		[drag_token, action].into_iter().flatten(),
+		stats,
+	)
+}
+
+fn banner_panel(
+	month: &BudgetMonth,
+	explanation: String,
+	closed: bool,
+	actions: impl IntoIterator<Item = Element>,
+	stats: [(&str, i64); 3],
+) -> Element {
 	WiredBox::builder()
 		.theme(OPENBUDGET)
 		.seed(51)
@@ -370,10 +386,12 @@ fn banner(
 		.children(
 			Fragment::new().with(
 				View()
-					.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2")
+					.class(
+						"gap-x-4 gap-y-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center",
+					)
 					.child(
 						View()
-							.class("min-w-0 flex-1 gap-1 max-[600px]:min-w-[42%]")
+							.class("min-w-0 gap-1 min-[600px]:flex-1")
 							.child(ready_to_assign(month).test_id("plan-ready"))
 							.child(
 								Text("")
@@ -381,8 +399,8 @@ fn banner(
 									.class("text-sm")
 									.aria_hidden(true),
 							)
-							.child(Text(explanation).class("text-sm max-[600px]:text-xs"))
-							.children(current.filter(|now| month.month < *now).map(|_| {
+							.child(Text(explanation).class("text-sm"))
+							.children(closed.then(|| {
 								Text(
 									"This month is closed. Change where money sits in the current month.",
 								)
@@ -391,11 +409,9 @@ fn banner(
 					)
 					.child(
 						View()
-							.class(
-								"shrink-0 gap-1 max-[600px]:w-[48%] min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3",
-							)
-							.children(drag_token)
-							.children(action),
+							.test_id("plan-banner-actions")
+							.class("max-w-full shrink-0 flex-row flex-wrap items-center gap-2")
+							.children(actions),
 					)
 					.child(
 						View()
@@ -404,7 +420,10 @@ fn banner(
 								View()
 									.class("gap-1")
 									.child(Text(label).class("text-xs"))
-									.child(Text(budget_amount(value, currency)).class(FIGURES))
+									.child(
+										Text(budget_amount(value, &month.currency_code))
+											.class(FIGURES),
+									)
 							})),
 					),
 			),
@@ -1412,18 +1431,65 @@ mod tests {
 			.await;
 	}
 
-	#[test]
-	fn ready_to_assign_sits_on_the_marker_of_its_state() {
-		let month = |ready: i64| -> BudgetMonth {
-			serde_json::from_value(serde_json::json!({
+	fn month_with_ready(ready: i64) -> BudgetMonth {
+		serde_json::from_value(serde_json::json!({
 				"entityId": "entity", "month": 202612, "currencyCode": "GBP", "categories": [],
 				"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,
 					"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,
 					"assignedInFutureMinor":0,"readyToAssignMinor":ready,"availableMinor":0},
 				"envelopes": []
-			}))
-			.unwrap()
-		};
+		}))
+		.unwrap()
+	}
+
+	#[test]
+	fn phone_banner_actions_always_follow_the_full_width_headline() {
+		let plan = month_with_ready(125_700);
+		let mut tester = WidgetTester::new(
+			move || {
+				banner_panel(
+					&plan,
+					"Ready to assign. Give every pound a job.".into(),
+					false,
+					[
+						banner_action("Drag onto a category", || {}),
+						banner_action("Fill what's needed", || {}),
+					],
+					[("Assigned", 0), ("Activity", 0), ("Still needed", 0)],
+				)
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		for width in [320.0, 360.0, 390.0, 430.0] {
+			tester.resize(width, 844.0).unwrap();
+			let amount = tester.get_by_text("£1,257.00").unwrap().frame;
+			let sentence = tester
+				.get_by_text("Ready to assign. Give every pound a job.")
+				.unwrap()
+				.frame;
+			assert!(amount.y + amount.height <= sentence.y + 0.5, "{width}");
+			for label in ["Drag onto a category", "Fill what's needed"] {
+				let action = tester
+					.get(&Finder::aria_role(Role::Button, label))
+					.unwrap()
+					.frame;
+				assert!(
+					action.y >= sentence.y + sentence.height - 0.5,
+					"{width} {label}"
+				);
+				assert!(
+					action.y >= amount.y + amount.height - 0.5,
+					"{width} {label}"
+				);
+				assert!(action.x >= 0.0 && action.x + action.width <= width + 0.5);
+			}
+		}
+	}
+
+	#[test]
+	fn ready_to_assign_sits_on_the_marker_of_its_state() {
 		for (ready, figure, state, finished, phrase) in [
 			(
 				209_877,
@@ -1447,7 +1513,7 @@ mod tests {
 				"£0.00. Every pound has a job.",
 			),
 		] {
-			let plan = month(ready);
+			let plan = month_with_ready(ready);
 			let tester = WidgetTester::new(move || ready_to_assign(&plan), 390.0, 844.0).unwrap();
 			let marker = tester.find(&Finder::test_id(state)).unwrap().frame;
 			let amount = tester.get_by_text(figure).unwrap().frame;
