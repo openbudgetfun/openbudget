@@ -256,7 +256,12 @@ pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> 
 		.child(
 			View()
 				.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
-				.child(Text(label.to_owned()).class("min-w-[6.5rem] grow text-base font-semibold"))
+				// Browsers keep a flex item at its max-content width unless it
+				// may shrink, so a long name wraps only with `min-w-0 shrink`.
+				.child(
+					Text(label.to_owned())
+						.class("min-w-0 shrink grow basis-[6.5rem] text-base font-semibold"),
+				)
 				.child(
 					Text(value.to_owned())
 						.class(FIGURES)
