@@ -12,8 +12,8 @@ import LeptosKitBridge
 final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var controller: LeptosKitMacViewController?
-    private static let initialWindowSize = NSSize(width: 560, height: 760)
-    private static let minimumWindowSize = NSSize(width: 240, height: 160)
+    private static let initialWindowSize = NSSize(width: 1280, height: 800)
+    private static let minimumWindowSize = NSSize(width: 380, height: 560)
 
     static func main() {
         let app = NSApplication.shared
@@ -46,7 +46,10 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         installController(in: window)
         self.window = window
-        window.center()
+        if !window.setFrameUsingName("OpenBudgetMainWindow") {
+            window.center()
+        }
+        window.setFrameAutosaveName("OpenBudgetMainWindow")
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -76,28 +79,50 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func installMenu() {
         let menu = NSMenu()
-        let item = NSMenuItem()
-        menu.addItem(item)
-        let application = NSMenu()
-        application.addItem(
-            withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
-        )
-        item.submenu = application
-        let editItem = NSMenuItem()
-        menu.addItem(editItem)
+        func addMenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            let submenu = NSMenu(title: title)
+            item.submenu = submenu
+            menu.addItem(item)
+            return submenu
+        }
 
-        let edit = NSMenu(title: "Edit")
+        let application = addMenu("OpenBudget")
+        application.addItem(withTitle: "About OpenBudget", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        application.addItem(.separator())
+        let settings = application.addItem(withTitle: "Settings…", action: nil, keyEquivalent: ",")
+        settings.isEnabled = false
+        application.addItem(.separator())
+        application.addItem(withTitle: "Hide OpenBudget", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        application.addItem(.separator())
+        application.addItem(withTitle: "Quit OpenBudget", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let file = addMenu("File")
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        let edit = addMenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(
-            withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"
-        )
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
-        editItem.submenu = edit
+        let view = addMenu("View")
+        view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
+
+        let go = addMenu("Go")
+        let back = go.addItem(withTitle: "Back", action: nil, keyEquivalent: "[")
+        back.isEnabled = false
+
+        let windows = addMenu("Window")
+        windows.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(.separator())
+        windows.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = windows
+        NSApp.helpMenu = addMenu("Help")
         NSApp.mainMenu = menu
     }
 
