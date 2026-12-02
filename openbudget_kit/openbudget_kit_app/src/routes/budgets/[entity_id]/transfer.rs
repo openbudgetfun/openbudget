@@ -261,8 +261,9 @@ fn field(
 	placeholder: &str,
 	value: String,
 	enabled: bool,
-	style: &str,
-	keyboard: Keyboard,
+	// The currency of an amount field, which takes figures and the number
+	// pad; `None` for words.
+	currency: Option<&str>,
 	on_change: impl Fn(&str) + Send + Sync + 'static,
 	submit: impl Fn() + Send + Sync + 'static,
 ) -> Element {
@@ -270,8 +271,8 @@ fn field(
 		&label,
 		calm_forms::submits(
 			TextInput()
-				.class(style)
-				.keyboard(keyboard)
+				.class(if currency.is_some() { FIGURES } else { HAND })
+				.keyboard(currency.map_or(Keyboard::Text, calm_forms::amount_keyboard))
 				.placeholder(placeholder)
 				.value(value)
 				.enabled(enabled)
@@ -732,8 +733,7 @@ fn transfer_form(
 			"",
 			current.sent.clone(),
 			enabled,
-			FIGURES,
-			calm_forms::amount_keyboard(currency),
+			Some(currency),
 			move |value| {
 				draft.update(|draft| {
 					if draft.sent != value {
@@ -758,8 +758,7 @@ fn transfer_form(
 				"",
 				current.received.clone(),
 				enabled,
-				FIGURES,
-				calm_forms::amount_keyboard(&to.account.currency_code),
+				Some(&to.account.currency_code),
 				move |value| {
 					draft.update(|draft| {
 						draft.received = value.to_owned();
@@ -801,8 +800,7 @@ fn transfer_form(
 			"",
 			current.memo.clone(),
 			enabled,
-			HAND,
-			Keyboard::Text,
+			None,
 			move |value| {
 				draft.update(|draft| draft.memo = value.to_owned());
 			},
