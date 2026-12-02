@@ -131,10 +131,7 @@ impl TransferScope {
 	}
 
 	fn accounts(&self) -> Accounts {
-		Accounts {
-			entity_id: self.route.entity_id.clone(),
-			initial_account_id: None,
-		}
+		Accounts::for_account(self.route.entity_id.clone(), None)
 	}
 
 	fn load_accounts(&self, choices: RwSignal<Choices>) {
@@ -1210,10 +1207,7 @@ mod tests {
 					screen.provide();
 					screen
 				});
-				let navigation = Navigation::new(Accounts {
-					entity_id: "home".into(),
-					initial_account_id: None,
-				});
+				let navigation = Navigation::new(Accounts::for_account("home".into(), None));
 				let mut tester = WidgetTester::new(
 					move || {
 						owner.with(|| {

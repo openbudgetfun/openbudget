@@ -80,17 +80,7 @@ impl Section {
 		let entity_id = entity_id.to_owned();
 		match self {
 			Self::Plan => (Plan::new(entity_id).into(), "Plan", Icon::Plan),
-			Self::Accounts => {
-				(
-					Accounts {
-						entity_id,
-						initial_account_id: None,
-					}
-					.into(),
-					"Accounts",
-					Icon::Accounts,
-				)
-			}
+			Self::Accounts => (Accounts::new(entity_id).into(), "Accounts", Icon::Accounts),
 			Self::Add => (Spending { entity_id }.into(), "Add", Icon::Add),
 			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
 			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
@@ -504,11 +494,8 @@ impl Shell<'_> {
 
 	fn account_link(&self, account: &Account) -> Element {
 		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
-		let route = Accounts {
-			entity_id: self.entity_id.to_owned(),
-			initial_account_id: account.id.clone(),
-		};
-		let current = self.route == &Route::Accounts(route.clone());
+		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
+		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
 			navigation_link(self.navigation, route, &account.name)
 				.class(tone_class("hover:bg", MIST_2))

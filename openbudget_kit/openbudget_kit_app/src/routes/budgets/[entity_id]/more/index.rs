@@ -74,10 +74,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.child(navigation_row(
 			navigation,
 			"Accounts",
-			Accounts {
-				entity_id: id(),
-				initial_account_id: None,
-			},
+			Accounts::for_account(id(), None),
 		))
 		.child(navigation_row(
 			navigation,

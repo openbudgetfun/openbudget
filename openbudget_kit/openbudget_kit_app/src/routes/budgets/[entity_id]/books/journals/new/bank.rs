@@ -518,10 +518,7 @@ fn accounts_view(screen: &Screen, busy: bool) -> Element {
 
 	if accounts.is_empty() {
 		let navigation = screen.navigation.clone();
-		let route = Accounts {
-			entity_id: screen.route.entity_id.clone(),
-			initial_account_id: None,
-		};
+		let route = Accounts::for_account(screen.route.entity_id.clone(), None);
 		return body
 			.child(Text(
 				"Add a checking, savings or credit card account before importing bank transactions.",

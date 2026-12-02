@@ -1,5 +1,6 @@
 //! Reusable application components shared by all platforms.
 
+pub(crate) mod account_register;
 mod assistant_document;
 pub mod assistant_view;
 pub mod balances;

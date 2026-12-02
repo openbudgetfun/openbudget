@@ -118,10 +118,7 @@ impl Scope {
 	}
 
 	fn accounts(&self, initial_account_id: Option<String>) -> Accounts {
-		Accounts {
-			entity_id: self.route.entity_id.clone(),
-			initial_account_id,
-		}
+		Accounts::for_account(self.route.entity_id.clone(), initial_account_id)
 	}
 
 	fn load_accounts(&self, choices: RwSignal<Choices>) {
@@ -602,11 +599,7 @@ mod tests {
 		for (route, path) in [
 			(import_route().into(), "/budgets/home/import"),
 			(
-				Accounts {
-					entity_id: "home".into(),
-					initial_account_id: Some("bank".into()),
-				}
-				.into(),
+				Accounts::for_account("home".into(), Some("bank".into())).into(),
 				"/budgets/home/accounts?initial_account_id=bank",
 			),
 		] {
@@ -676,10 +669,7 @@ mod tests {
 
 		tokio::task::LocalSet::new()
 			.run_until(async {
-				let navigation = Navigation::new(Accounts {
-					entity_id: "home".into(),
-					initial_account_id: None,
-				});
+				let navigation = Navigation::new(Accounts::for_account("home".into(), None));
 				let mut tester = mount(navigation.clone(), session);
 				wait_for(&mut tester, "Bank").await;
 				assert!(tester.query_by_text("Savings").unwrap().is_none());
