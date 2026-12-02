@@ -308,7 +308,9 @@ async fn reflect_bootstraps_from_the_entity_month_and_filters_with_exact_base_fi
 			assert_eq!(field.props.value.as_deref(), Some("2027-01"));
 			assert!(field.frame.height >= 44.0);
 
-			tester.tap(&button("3 months")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "3 months"))
+				.unwrap();
 			tester.enter_text(&month_field(), "1900-01").unwrap();
 			tester.tap(&button("Apply period")).unwrap();
 			tester

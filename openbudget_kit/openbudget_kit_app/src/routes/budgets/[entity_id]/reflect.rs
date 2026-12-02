@@ -20,6 +20,7 @@ use openbudget_serverpod_client::SpendingRow;
 
 use crate::components::budget_navigation::budget_navigation;
 use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::routes::Login;
@@ -421,22 +422,13 @@ fn period_controls(
 	}
 
 	let selected = count.get();
-	let presets = PRESETS
-		.into_iter()
-		.enumerate()
-		.map(|(index, (months, label))| {
-			let active = selected == months;
-			let variant = if active {
-				ButtonVariant::Primary
-			} else {
-				ButtonVariant::Secondary
-			};
-			button(label, 56 + index as i64, variant, move || {
-				count.set(months);
-				invalid.set(false);
-			})
-			.aria_pressed(active)
-		});
+	let presets = PRESETS.into_iter().map(|(months, label)| {
+		let active = selected == months;
+		calm_forms::choice(label, active).on_press(move || {
+			count.set(months);
+			invalid.set(false);
+		})
+	});
 	let input = TextInput()
 		.placeholder("YYYY-MM")
 		.value(ending_month.get())
@@ -455,7 +447,13 @@ fn period_controls(
 		.class("gap-2")
 		.child(header)
 		.child(labeled_editor("Ending month (YYYY-MM)", input, 60))
-		.child(View().class("flex-row flex-wrap gap-2").children(presets));
+		.child(
+			View()
+				.role(Role::RadioGroup)
+				.aria_label("Period length")
+				.class("gap-1")
+				.children(presets),
+		);
 
 	if invalid.get() {
 		filters = filters.child(
@@ -463,7 +461,7 @@ fn period_controls(
 		);
 	}
 
-	sketch_card(filters.child(button(
+	filters.child(button(
 		"Apply period",
 		61,
 		ButtonVariant::Primary,
@@ -479,7 +477,7 @@ fn period_controls(
 			expanded.set(false);
 			apply(Some(period));
 		},
-	)))
+	))
 }
 
 #[component]
