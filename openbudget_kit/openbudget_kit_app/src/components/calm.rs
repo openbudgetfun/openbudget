@@ -143,14 +143,23 @@ pub(crate) fn page(
 	content: Element,
 ) -> Element {
 	ScrollView().class("h-screen w-full shrink-0").child(
-		View()
-			.class("w-full max-w-md self-center gap-4 py-8")
-			.class(crate::theme::GUTTER)
+		column("max-w-md")
+			.class("gap-4")
 			.children(back)
 			.children(eyebrow.map(|label| Text(label.to_owned()).class("text-base")))
 			.child(self::title(title))
 			.child(content),
 	)
+}
+
+/// A page's column inside its scroll view, no wider than `max_width`. The
+/// column centres itself rather than asking the scroll view to centre its
+/// children, so every host puts it in the middle of a wide window.
+pub(crate) fn column(max_width: &str) -> Element {
+	View()
+		.class("w-full self-center py-8")
+		.class(max_width)
+		.class(crate::theme::GUTTER)
 }
 
 /// A section title one step below the page title.

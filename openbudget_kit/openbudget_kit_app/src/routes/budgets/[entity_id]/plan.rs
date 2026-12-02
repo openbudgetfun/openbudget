@@ -386,8 +386,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
-	let mut content = View()
-		.class("w-full max-w-[40rem] shrink-0 gap-4")
+	let mut content = calm::column("max-w-[40rem]")
+		.class("shrink-0 gap-4")
 		.test_id("plan-content")
 		.child(header);
 
@@ -483,8 +483,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	ScrollView()
 		.class(HAND)
-		.class("h-screen w-full shrink-0 items-center py-8")
-		.class(crate::theme::GUTTER)
+		.class("h-screen w-full shrink-0")
 		.child(calm::closes_on_escape(content, None, move || {
 			if moving_money.get_untracked() {
 				moving_money.set(false);
@@ -782,6 +781,13 @@ mod tests {
 					tester.resize(390.0, height).unwrap();
 					assert_move_scroll_geometry(&tester, height);
 				}
+
+				// On a wide window the column sits in the middle on its own,
+				// as every other page's does.
+				tester.resize(1024.0, 10000.0).unwrap();
+				let column = tester.find(&Finder::test_id("plan-content")).unwrap();
+				assert_eq!(column.frame.width, 640.0);
+				assert_eq!(column.frame.x, (1024.0 - 640.0) / 2.0);
 
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
