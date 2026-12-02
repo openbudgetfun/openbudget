@@ -720,9 +720,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							Pressable("This month")
 								.class("min-h-11 items-center justify-center")
 								.child(
-									Text("This month")
-										.class("rounded-full border px-2 py-1 text-xs")
-										.class(tone_class("border", CONTROL)),
+									View()
+										.class("rounded-full border px-3 py-1")
+										.class(tone_class("border", CONTROL))
+										.child(Text("This month").class("text-xs font-semibold")),
 								)
 								.on_press(move || load_month(key))
 						}),

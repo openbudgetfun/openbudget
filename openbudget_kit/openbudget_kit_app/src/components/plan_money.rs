@@ -757,7 +757,7 @@ impl Money {
 					.id("plan-fill-close"),
 			);
 		let body = View().class("gap-3")
-			.child(Text("This assigns money to every category that is short of its target this month, the soonest due first. Nothing changes until you press Fill.").class("text-sm"))
+			.child(Text("Tops up each category short of its target, soonest due first. Nothing moves until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
 				let row = find_row(month, entry.to.as_deref()?)?;
 				Some(calm::data_row(&row.envelope.name, Some(Text(plan_table::status(row, code)).class("text-sm")), &budget_amount(entry.minor, code)))

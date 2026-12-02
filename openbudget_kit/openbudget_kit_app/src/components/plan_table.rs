@@ -212,10 +212,14 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 			label,
 			selected,
 			Some(
-				Text(count.to_string())
-					.class("rounded-full px-1 text-xs font-bold")
+				View()
+					.class("min-w-5 items-center rounded-full px-1.5")
 					.class(tone_class("bg", badge))
-					.class(tone_class("text", OPENBUDGET.on(badge))),
+					.child(
+						Text(count.to_string())
+							.class("text-xs font-bold")
+							.class(tone_class("text", OPENBUDGET.on(badge))),
+					),
 			),
 		)
 		.on_press(move || {
@@ -470,7 +474,8 @@ fn category(
 			.on_press(move || selection.open(&pressed))
 			.on_key(move |key| {
 				if !key.ctrl
-					&& !key.meta && !(key.alt && key.shift)
+					&& !key.meta
+					&& !(key.alt && key.shift)
 					&& (key.alt || key.shift)
 					&& matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight")
 				{

@@ -545,9 +545,13 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 								.class("min-w-0 flex-row items-center gap-2")
 								.child(calm::title(&account.name))
 								.child(
-									Text(account.currency_code.clone())
-										.class("shrink-0 rounded-md px-2 py-1 text-xs font-bold")
-										.class(tone_class("bg", MIST_2)),
+									View()
+										.class("shrink-0 rounded-md px-2 py-1")
+										.class(tone_class("bg", MIST_2))
+										.child(
+											Text(account.currency_code.clone())
+												.class("text-xs font-bold"),
+										),
 								)
 								.child(
 									ledger_layout::icon_button("Choose account", Icon::Down)

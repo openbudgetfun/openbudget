@@ -24,6 +24,13 @@ pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 /// taller line, on every host.
 pub const LARGE_LEADING: &str = "leading-snug";
 
+/// Every line's height, set once at the root and inherited, relative to each
+/// text's own size. Native labels drawn with a font's own line height do not
+/// match what layout measured for faces that reach past their ascent, and
+/// cut glyphs off; an explicit line height is measured and drawn the same
+/// way on every host.
+pub const LEADING: &str = "leading-tight";
+
 /// Page titles, a step smaller on phones narrower than 360 points.
 pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 

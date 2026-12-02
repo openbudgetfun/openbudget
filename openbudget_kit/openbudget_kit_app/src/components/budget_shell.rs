@@ -263,15 +263,26 @@ impl Shell<'_> {
 					.child(Icon::Down.draw("size-4", INK_2))
 			}
 			NavMode::Rail => {
+				// The rail is too narrow for a name: the budget's initials
+				// stand for it, and the accessible name says which it is.
 				link.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
-					.child(index::brand_mark("size-8"))
-					.child(Text("OpenBudget").class("text-xs font-semibold"))
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("relative size-10 items-center justify-center")
+							.child(frame(OPENBUDGET.ink(), Some(SELECT), 15))
+							.child(Text(monogram(name)).class("text-sm leading-5 font-bold")),
+					)
 					.child(Icon::Down.draw("size-3", INK_2))
 			}
 			NavMode::Tab => {
 				link.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
-					.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
-					.child(Icon::Down.draw("size-4", INK_2))
+					.child(calm::one_line(
+						name.to_owned(),
+						calm::Line::Body,
+						&format!("font-bold {}", tone_class("text", INK)),
+					))
+					.child(Icon::Down.draw("size-4 shrink-0", INK_2))
 			}
 		}
 	}
@@ -800,6 +811,21 @@ impl NavMode {
 			}
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
 		}
+	}
+}
+
+/// Up to two initials for a budget's name: "Plan QA household" is "PQ".
+fn monogram(name: &str) -> String {
+	let initials: String = name
+		.split_whitespace()
+		.filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+		.take(2)
+		.flat_map(char::to_uppercase)
+		.collect();
+	if initials.is_empty() {
+		"B".into()
+	} else {
+		initials
 	}
 }
 

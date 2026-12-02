@@ -994,9 +994,13 @@ mod browser_drop {
 			});
 		});
 		active.get().then(|| {
-			Text(format!("Drop to import into {}", ledger.account.name))
-				.class("px-4 py-2 text-sm font-bold")
+			View()
+				.class("px-4 py-2")
 				.class(tone_class("bg", SELECT))
+				.child(
+					Text(format!("Drop to import into {}", ledger.account.name))
+						.class("text-sm font-bold"),
+				)
 		})
 	}
 

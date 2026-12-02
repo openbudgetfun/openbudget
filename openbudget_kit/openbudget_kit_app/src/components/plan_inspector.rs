@@ -159,12 +159,14 @@ pub(crate) fn inspector(
 	} else {
 		"Set a target"
 	};
+	// The pill is a view around the label: native labels draw no padding.
 	let target_control = Pressable(target_label)
 		.class("min-h-11 shrink-0 justify-center")
 		.child(
-			Text(target_label)
-				.class("rounded-full border px-2 py-1 text-xs")
-				.class(tone_class("border", CONTROL)),
+			View()
+				.class("rounded-full border px-3 py-1")
+				.class(tone_class("border", CONTROL))
+				.child(Text(target_label).class("text-xs font-semibold")),
 		)
 		.on_press(move || target.open_sheet("target", target_id.as_deref()));
 	if let Some(goal) = &row.goal {

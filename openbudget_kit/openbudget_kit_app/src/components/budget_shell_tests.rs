@@ -325,3 +325,26 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 		);
 	}
 }
+
+/// The phone header names the budget on one line inside the screen, and the
+/// rail, too narrow for a name, shows its initials instead of a clipped
+/// brand.
+#[test]
+fn the_switcher_names_the_budget_in_the_room_it_has() {
+	let (mut tester, _) = mount(390.0);
+	let header = tester.get(&Finder::test_id("budget-header")).unwrap().frame;
+	let name = tester.get_by_text("Test studio").unwrap().frame;
+	assert!(name.width > 0.0 && name.x >= header.x, "{name:?}");
+	assert!(name.x + name.width <= header.x + header.width, "{name:?}");
+	assert!(name.height < 30.0, "one line: {name:?}");
+
+	tester.resize(700.0, 1000.0).unwrap();
+	let rail = tester.get(&Finder::test_id("budget-rail")).unwrap().frame;
+	let initials = tester.get_by_text("TS").unwrap().frame;
+	assert!(initials.x >= rail.x && initials.x + initials.width <= rail.x + rail.width);
+	assert!(tester.query_by_text("OpenBudget").unwrap().is_none());
+
+	assert_eq!(monogram("Plan QA household"), "PQ");
+	assert_eq!(monogram("  (my) budget"), "MB");
+	assert_eq!(monogram(""), "B");
+}
