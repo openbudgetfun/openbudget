@@ -6,7 +6,6 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
 use openbudget_money::parse_minor_units;
@@ -21,6 +20,7 @@ use crate::components::budget_navigation::destination;
 use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation::return_to;
 use crate::routes::Login;
@@ -278,7 +278,7 @@ fn action(
 	busy: bool,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredButton::builder()
+	HandButton::builder()
 		.label(label.into())
 		.theme(OPENBUDGET)
 		.variant(if primary {

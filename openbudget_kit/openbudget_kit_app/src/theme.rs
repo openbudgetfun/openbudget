@@ -31,3 +31,43 @@ pub const OPENBUDGET: Theme = Theme {
 	dark: NEWSPRINT,
 	..Theme::SKRIBBLE
 };
+
+#[cfg(test)]
+mod tests {
+	use std::path::Path;
+
+	/// Text grows with the reader's text size only when it is sized in `rem`.
+	fn visit(directory: &Path, offenders: &mut Vec<String>) {
+		for entry in std::fs::read_dir(directory).unwrap() {
+			let path = entry.unwrap().path();
+			if path.is_dir() {
+				visit(&path, offenders);
+				continue;
+			}
+			if path.extension().is_none_or(|extension| extension != "rs") {
+				continue;
+			}
+			let source = std::fs::read_to_string(&path).unwrap();
+			for (number, line) in source.lines().enumerate() {
+				let mut rest = line;
+				while let Some(start) = rest.find("text-[") {
+					rest = &rest[start + "text-[".len()..];
+					let value = rest.split(']').next().unwrap_or_default();
+					if value.ends_with("px") {
+						offenders.push(format!("{}:{}: {value}", path.display(), number + 1));
+					}
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn no_text_is_sized_in_fixed_pixels() {
+		let mut offenders = Vec::new();
+		visit(
+			&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+			&mut offenders,
+		);
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+}

@@ -5,13 +5,19 @@ use leptoskit::prelude::*;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
 
+/// A ruled row whose value wraps under its label instead of colliding with it.
+const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 \
+                            border-b border-[#72668138] py-2";
+
 /// A ruled picker row showing its current value.
 pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class(HAND)
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class("text-base"))
-		.child(Text(format!("{value} ›")).class("text-base"))
+		.class(WRAPPING_ROW)
+		.child(Text(label.to_owned()).class("min-w-0 text-base"))
+		// The value drops under its label rather than clipping when the text is
+		// large or the screen is narrow.
+		.child(Text(format!("{value} ›")).class("min-w-0 grow text-end text-base"))
 }
 
 /// A date picker using the same ruled row as other pickers.
@@ -130,18 +136,47 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 	Pressable(label.to_owned())
 		.aria_pressed(selected)
 		.class(HAND)
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(if selected {
-			format!("{label} ✓")
-		} else {
-			label.to_owned()
-		}))
-		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"))
+		.class(WRAPPING_ROW)
+		.child(
+			Text(if selected {
+				format!("{label} ✓")
+			} else {
+				label.to_owned()
+			})
+			.class("min-w-0 text-base"),
+		)
+		.child(
+			Text(value.to_owned())
+				.class(FIGURES)
+				.class("min-w-0 grow text-end text-lg"),
+		)
 }
 
 #[cfg(test)]
 mod tests {
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+
 	use super::display_date;
+	use super::picker_row;
+
+	#[test]
+	fn picker_values_wrap_under_their_labels_instead_of_clipping() {
+		// 160 points at 100% text is the room a 320-point phone gives at 200%.
+		let tester = WidgetTester::new(
+			|| picker_row("Account", "Everyday spending (GBP)"),
+			160.0,
+			400.0,
+		)
+		.unwrap();
+		let label = tester.find(&Finder::text("Account")).unwrap().frame;
+		let value = tester
+			.find(&Finder::text("Everyday spending (GBP) ›"))
+			.unwrap()
+			.frame;
+		assert!(value.x + value.width <= 160.5, "{value:?}");
+		assert!(value.y >= label.y + label.height, "{label:?} {value:?}");
+	}
 
 	#[test]
 	fn formats_wire_dates_for_display() {

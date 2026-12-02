@@ -1,9 +1,9 @@
 //! Email verification and account registration.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::WiredButton;
 
 use crate::components::calm;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Login;
@@ -48,7 +48,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.on_change(move |v| value.set(v.to_owned()));
 	let pending = busy.get();
 	let message = error.get();
-	let submit = WiredButton::builder()
+	let submit = HandButton::builder()
 		.label(if pending {
 			"Please wait…"
 		} else {

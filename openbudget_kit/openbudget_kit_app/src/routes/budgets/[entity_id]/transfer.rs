@@ -6,7 +6,6 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::FxQuoteView;
@@ -17,6 +16,7 @@ use openbudget_serverpod_client::TransferReceipt;
 use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Accounts;
 use crate::routes::Login;
@@ -308,7 +308,7 @@ fn button(
 	if variant == ButtonVariant::Secondary {
 		return calm::action(label).enabled(enabled).on_press(on_press);
 	}
-	WiredButton(
+	HandButton(
 		label.into(),
 		on_press,
 		variant,

@@ -2,9 +2,9 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
-use leptoskit_skribble::WiredButton;
 
 use crate::components::calm;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Navigation;
@@ -44,7 +44,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 	let to_register = navigation.clone();
 	let pending = busy.get();
 	let message = error.get();
-	let submit = WiredButton::builder()
+	let submit = HandButton::builder()
 		.label(if pending { "Signing in…" } else { "Sign in" })
 		.theme(OPENBUDGET)
 		.disabled(pending)

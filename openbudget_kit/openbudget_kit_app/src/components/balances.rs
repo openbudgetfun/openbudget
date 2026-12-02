@@ -29,7 +29,7 @@ pub enum BalanceState<'a> {
 
 fn measure(label: &str, minor: i64, currency_code: &str) -> Element {
 	View()
-		.class("min-w-[76px] max-w-full grow")
+		.class("min-w-[4.75rem] max-w-full grow")
 		.child(Text(label).class("text-xs leading-4"))
 		.child(
 			Text(budget_amount(minor, currency_code))

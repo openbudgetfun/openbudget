@@ -8,7 +8,6 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredBox;
-use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::WiredCard;
 use leptoskit_skribble::WiredHighlight;
 use openbudget_serverpod_client::BudgetMonth;
@@ -19,6 +18,7 @@ use crate::components::balances::budget_amount;
 use crate::components::budget_navigation::destination;
 use crate::components::calm;
 use crate::components::move_money;
+use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
@@ -184,7 +184,7 @@ fn button(
 	class: &str,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredButton::builder()
+	HandButton::builder()
 		.theme(OPENBUDGET)
 		.label(label)
 		.seed(seed)
@@ -198,7 +198,7 @@ fn button(
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
 	let size = match amount.chars().count() {
-		0..=12 => "text-[32px]",
+		0..=12 => "text-[2rem]",
 		13..=16 => "text-2xl",
 		17..=22 => "text-lg",
 		_ => "text-sm",
@@ -339,8 +339,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class("gap-2")
 		.child(
 			View()
-				.class("flex-row items-center justify-between")
-				.children((!name.is_empty()).then(|| Text(name).class("text-base")))
+				.class("flex-row flex-wrap items-center justify-between gap-x-3")
+				.children((!name.is_empty()).then(|| Text(name).class("min-w-0 shrink text-base")))
 				.child(
 					calm::action("More ›")
 						.aria_label("More")
@@ -377,7 +377,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					WiredBox::builder()
 						.theme(OPENBUDGET)
 						.seed(28)
-						.class("w-[152px] px-3 py-1")
+						.class("w-[9.5rem] px-3 py-1")
 						.children(Fragment::new().with(input))
 						.build(),
 				)
@@ -404,7 +404,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 
 	let mut content = View()
-		.class("w-full max-w-[640px] shrink-0 gap-4")
+		.class("w-full max-w-[40rem] shrink-0 gap-4")
 		.test_id("plan-content")
 		.child(header);
 

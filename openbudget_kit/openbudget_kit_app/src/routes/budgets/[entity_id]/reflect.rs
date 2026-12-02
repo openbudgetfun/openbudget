@@ -9,7 +9,6 @@ use leptoskit::prelude::*;
 use leptoskit::yoga::Dimension;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::WiredProgress;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::BudgetSummary;
@@ -21,6 +20,7 @@ use openbudget_serverpod_client::SpendingRow;
 use crate::components::budget_navigation::budget_navigation;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::routes::Login;
@@ -252,7 +252,7 @@ fn button(
 	variant: ButtonVariant,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredButton::builder()
+	HandButton::builder()
 		.theme(OPENBUDGET)
 		.label(label)
 		.seed(seed)
@@ -264,7 +264,7 @@ fn button(
 
 fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
 	View()
-		.class("min-w-[104px] max-w-full gap-0.5")
+		.class("min-w-[6.5rem] max-w-full gap-0.5")
 		.child(Text(label).class("text-sm"))
 		.child(
 			Text(format_minor_total_for_code(amount.into(), currency))

@@ -2,11 +2,11 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::CreateEntity;
 use openbudget_serverpod_client::EntityKind;
 
 use crate::components::calm;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Budgets;
 use crate::routes::Login;
@@ -32,7 +32,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 			.class("w-full max-w-md self-center gap-5 px-6 py-8")
 			.child(Text("Sign in to create a budget."))
 			.child(
-				WiredButton::builder()
+				HandButton::builder()
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.on_press(move || navigation.replace(Login))
@@ -62,7 +62,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				seed,
 			)
 		});
-	let submit = WiredButton::builder()
+	let submit = HandButton::builder()
 		.label(if pending {
 			"Creating…"
 		} else {
@@ -161,7 +161,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				4,
 			))
 			.child(
-				WiredButton::builder()
+				HandButton::builder()
 					.label("Country and time zone")
 					.theme(OPENBUDGET)
 					.variant(ButtonVariant::Secondary)

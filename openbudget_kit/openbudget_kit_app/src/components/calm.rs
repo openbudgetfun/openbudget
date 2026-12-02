@@ -121,7 +121,7 @@ pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> 
 		.child(
 			View()
 				.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
-				.child(Text(label.to_owned()).class("min-w-[104px] grow text-base font-semibold"))
+				.child(Text(label.to_owned()).class("min-w-[6.5rem] grow text-base font-semibold"))
 				.child(
 					Text(value.to_owned())
 						.class(FIGURES)

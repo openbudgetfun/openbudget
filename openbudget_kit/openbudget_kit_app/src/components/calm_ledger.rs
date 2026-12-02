@@ -23,7 +23,7 @@ pub(crate) fn navigation_description(label: &str, description: &str) -> Element 
 		)
 		.child(
 			View()
-				.class("flex-1 gap-1")
+				.class("min-w-0 flex-1 gap-1")
 				.child(Text(label.to_owned()))
 				.child(Text(description.to_owned()).class("text-sm")),
 		)
@@ -42,20 +42,30 @@ pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> E
 		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"))
 }
 
+/// The account column keeps at least this much room before the figures wrap
+/// under it, so every row of one table wraps at the same width.
+const ACCOUNT: &str = "min-w-0 grow basis-[9rem]";
+
+/// The debit and credit columns, sized in `rem` so they grow with the text
+/// and keep right edges that line up from row to row.
+const FIGURE: &str = "min-w-[5.5rem] text-end";
+
 pub(crate) fn table_header() -> Element {
 	View()
-		.class("flex-row gap-2 border-b border-[#72668138] py-2")
-		.child(Text("Account").class("flex-1"))
-		.child(column("Debit".into(), false))
-		.child(column("Credit".into(), false))
+		.class("flex-row flex-wrap items-center gap-x-2 border-b border-[#72668138] py-2")
+		.child(Text("Account").class(ACCOUNT))
+		.child(figures("Debit".into(), "Credit".into(), false))
 }
 
-fn column(value: String, figures: bool) -> Element {
-	let text = Text(value);
+fn figures(debit: String, credit: String, numeric: bool) -> Element {
+	let column = |value: String| {
+		let text = Text(value).class(FIGURE);
+		if numeric { text.class(FIGURES) } else { text }
+	};
 	View()
-		.class("w-20 flex-row justify-between")
-		.child(View().class("grow"))
-		.child(if figures { text.class(FIGURES) } else { text })
+		.class("ml-auto flex-row gap-x-2")
+		.child(column(debit))
+		.child(column(credit))
 }
 
 pub(crate) fn table_row(label: String, debit: String, credit: String, total: bool) -> Element {
@@ -65,11 +75,10 @@ pub(crate) fn table_row(label: String, debit: String, credit: String, total: boo
 		"border-b border-[#72668138]"
 	};
 	let row = View()
-		.class("flex-row items-center gap-2 py-2")
+		.class("flex-row flex-wrap items-center gap-x-2 py-2")
 		.class(rule)
-		.child(Text(label).class("flex-1"))
-		.child(column(debit, true))
-		.child(column(credit, true));
+		.child(Text(label).class(ACCOUNT))
+		.child(figures(debit, credit, true));
 	if total {
 		View()
 			.child(View().class("border-b border-[#726681]"))
