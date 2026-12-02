@@ -248,7 +248,14 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 		.role(Role::Cell)
 		.class(class)
 		.class("gap-0.5 min-[900px]:pr-3")
-		.child(bar(row))
+		.child(
+			bar(row)
+				.test_id(format!(
+					"plan-bar-{}",
+					row.envelope.id.as_deref().unwrap_or_default()
+				))
+				.class("cursor-grab"),
+		)
 		.child(
 			Text(status(row, currency))
 				.class("text-xs")

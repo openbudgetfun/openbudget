@@ -303,6 +303,11 @@ fn banner(
 	} else {
 		None
 	};
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	let drag_token = (ready > 0 && !money.blocked() && plan_table::rows(month).next().is_some())
+		.then(crate::components::plan_drag::token);
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	let drag_token: Option<Element> = None;
 	let stats = [
 		("Assigned", month.summary.allocated_minor),
 		("Activity", month.summary.activity_minor),
@@ -319,7 +324,13 @@ fn banner(
 					.child(
 						View()
 							.class("min-w-0 gap-1")
-							.child(ready_to_assign(month))
+							.child(ready_to_assign(month).test_id("plan-ready"))
+							.child(
+								Text("")
+									.test_id("plan-drag-countdown")
+									.class("text-sm")
+									.aria_hidden(true),
+							)
 							.child(Text(explanation).class("text-sm"))
 							.children(current.filter(|now| month.month < *now).map(|_| {
 								Text(
@@ -329,6 +340,7 @@ fn banner(
 							})),
 					)
 					.children(action)
+					.children(drag_token)
 					.child(
 						View()
 							.class("hidden flex-row gap-4 min-[1600px]:flex")
@@ -580,6 +592,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			this_month.is_some_and(|now| month.month < now),
 		);
 		let month = money.display(month);
+		#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+		crate::components::plan_drag::configure(&month, &money);
 		action_sheet = match route.sheet.as_deref() {
 			Some("fill") => Some(money.fill_sheet(&month, &selection)),
 			Some(sheet) => {
@@ -758,7 +772,13 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.child(content)
 		.children(docked)
 		.children(sheet)
-		.children(action_sheet);
+		.children(action_sheet)
+		.child(
+			Text("")
+				.test_id("plan-drag-live")
+				.class("sr-only")
+				.aria_live(leptoskit::native::Live::Polite),
+		);
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()

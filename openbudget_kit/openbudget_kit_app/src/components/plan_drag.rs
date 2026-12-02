@@ -1,0 +1,328 @@
+//! DOM pointer capture for the browser renderer. The guest wire does not
+//! currently transmit native gesture attachments or expose row hit geometry.
+
+use std::cell::RefCell;
+
+use js_sys::Array;
+use leptoskit::prelude::*;
+use leptoskit_skribble::WiredBox;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_money::currency_decimals_for_code;
+use openbudget_serverpod_client::BudgetMonth;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::prelude::*;
+
+use crate::components::balances::budget_amount;
+use crate::components::ledger_icons::Icon;
+use crate::components::plan_money::Change;
+use crate::components::plan_money::Money;
+use crate::components::plan_money::Transfer;
+use crate::components::plan_money::find_row;
+use crate::components::plan_table;
+use crate::theme::*;
+
+type DropMoney = Closure<dyn FnMut(String, String, f64)>;
+
+thread_local! {
+	static DROP: RefCell<Option<DropMoney>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn token() -> Element {
+	WiredBox::builder()
+		.theme(OPENBUDGET)
+		.seed(65)
+		.class(format!("min-h-11 px-3 py-2 {}", tone_class("bg", BALLPOINT_MIST)))
+		.children(Fragment::new().with(
+			View().test_id("plan-drag-token").role(leptoskit::native::Role::Group)
+				.aria_label("Drag money onto a category. Select a category and press equals to fill it, or Enter to type an amount.")
+				.class("min-h-11 flex-row items-center gap-2 cursor-grab touch-none select-none")
+				.class(tone_class("text", OPENBUDGET.on(BALLPOINT_MIST)))
+				.child(Icon::Move.draw("size-5", OPENBUDGET.on(BALLPOINT_MIST)))
+				.child(Text("Drag onto a category").class(HAND).class("text-sm")),
+		))
+		.build()
+}
+
+pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
+	let rows = Array::new();
+	for row in plan_table::rows(month) {
+		if let Some(id) = &row.envelope.id {
+			rows.push(&Array::of4(
+				&JsValue::from_str(id),
+				&JsValue::from_str(&row.envelope.name),
+				&JsValue::from_f64(row.available_minor as f64),
+				&JsValue::from_f64(row.goal_underfunded_minor as f64),
+			));
+		}
+	}
+	let month = month.clone();
+	let enabled = !money.blocked();
+	let money = money.clone();
+	let scope = format!("{}/{}", month.entity_id, month.month);
+	let ready = month.summary.ready_to_assign_minor;
+	let currency = month.currency_code.clone();
+	let code = currency.clone();
+	let callback = Closure::new(move |from: String, to: String, minor: f64| {
+		let origin = if from.is_empty() {
+			None
+		} else {
+			find_row(&month, &from)
+		};
+		let Some(destination) = find_row(&month, &to) else {
+			return;
+		};
+		let maximum = origin.map_or(ready, |row| row.available_minor);
+		let minor = minor as i64;
+		if from == to || minor <= 0 || minor > maximum || (!from.is_empty() && origin.is_none()) {
+			return;
+		}
+		let transfer = Transfer {
+			from: origin.and_then(|row| row.envelope.id.clone()),
+			to: Some(to),
+			minor,
+		};
+		if let Some(origin) = origin {
+			money.apply(Change {
+				label: format!(
+					"Moved {} from {} to {}",
+					budget_amount(minor, &code),
+					origin.envelope.name,
+					destination.envelope.name
+				),
+				moves: vec![transfer],
+			});
+		} else {
+			money.assign(&destination.envelope.name, transfer);
+		}
+	});
+	configure_plan_drag(
+		&scope,
+		enabled,
+		ready as f64,
+		f64::from(currency_decimals_for_code(&currency)),
+		&currency,
+		&rows,
+		callback.as_ref().unchecked_ref(),
+	);
+	DROP.set(Some(callback));
+}
+
+// The JS owns viewport coordinates only. A release goes through Money like
+// every other write, and the portable ledger continues to own its layout.
+#[wasm_bindgen(inline_js = r#"
+let options, held, drag, frame;
+const token = '[data-testid="plan-drag-token"]';
+const list = '[data-testid="plan-list"]';
+const live = '[data-testid="plan-drag-live"]';
+const rowSelector = '[data-testid^="plan-row-"]';
+const barSelector = '[data-testid^="plan-bar-"]';
+const marker = '[data-testid="plan-ready"] [data-testid^="money-"]';
+const selectorId = (element, prefix) => element?.getAttribute('data-testid')?.slice(prefix.length);
+const say = text => { const liveRegion = document.querySelector(live); if (liveRegion) liveRegion.textContent = text; };
+const amount = minor => options.format.format(minor / options.unit);
+const tick = ms => { if (drag?.touch) navigator.vibrate?.(ms); };
+const shape = document.createElementNS.bind(document, 'http://www.w3.org/2000/svg');
+
+export function configure_plan_drag(scope, enabled, ready, decimals, currency, rows, release) {
+	const signature = JSON.stringify([scope, enabled, ready, rows]);
+	if (drag && options.signature !== signature) finish(false);
+	options = {
+		signature, enabled, ready, release, unit: 10 ** decimals,
+		format: new Intl.NumberFormat('en-GB', { style: 'currency', currency }),
+		rows: new Map(rows.map(([id, name, available, short]) => [id, {name, available, short}])),
+	};
+}
+
+function start(source, event) {
+	const sourceRow = options.rows.get(source);
+	const max = source ? sourceRow?.available : options.ready;
+	if (!max || max <= 0) return;
+	const ghost = document.createElement('div');
+	ghost.setAttribute('aria-hidden', 'true');
+	Object.assign(ghost.style, {
+		position:'fixed', top:'0', left:'0', pointerEvents:'none', zIndex:'3002',
+		color:'var(--budget-focus)', background:'var(--budget-focus-gap)',
+		padding:'.5rem .7rem', border:'1px solid currentColor', borderRadius:'.5rem',
+		font:'inherit', whiteSpace:'nowrap',
+	});
+	const ink = shape('svg');
+	ink.setAttribute('aria-hidden', 'true');
+	ink.setAttribute('viewBox','0 0 100 10');
+	ink.setAttribute('preserveAspectRatio','none');
+	Object.assign(ink.style, {position:'fixed',pointerEvents:'none',zIndex:'3001',overflow:'visible'});
+	const hint = document.createElement('div');
+	hint.setAttribute('aria-hidden','true');
+	Object.assign(hint.style, {
+		position:'fixed', pointerEvents:'none', zIndex:'3001',
+		color:'var(--budget-focus)', background:'var(--budget-focus-gap)',
+		fontSize:'.8rem', padding:'.12rem .3rem',
+	});
+	document.body.append(ink, hint, ghost);
+	drag = {
+		id:event.pointerId, source, max, touch:event.pointerType==='touch', ghost, ink, hint,
+		x:event.clientX, y:event.clientY, precision:event.shiftKey, sum:0, edgeSince:0,
+	};
+	const toast = document.querySelector('[data-testid="plan-toast"]');
+	if (toast) toast.style.visibility = 'hidden';
+	tick(10);
+	say(source ? 'Pour from '+sourceRow.name+'. Drop it on a category.' : 'Picked up '+amount(max)+'. Drop it on a category.');
+	frame = requestAnimationFrame(paint);
+}
+
+function hit() {
+	const hit = document.elementFromPoint(drag.x, drag.y);
+	const row = hit?.closest(rowSelector);
+	const id = selectorId(row, 'plan-row-');
+	const bar = row?.querySelector(barSelector);
+	if (!bar || !id || drag.source === id || !options.rows.has(id)) return;
+	const box = bar.getBoundingClientRect();
+	if (!box.width) return;
+	return {id, bar:box, row:options.rows.get(id)};
+}
+
+function paint(now) {
+	if (!drag) return;
+	const pane = document.querySelector(list);
+	if (!pane) return finish(false);
+	const bounds = pane.getBoundingClientRect();
+	const edge = drag.touch ? 44 : 56;
+	let dir = 0;
+	if (drag.x >= bounds.left && drag.x <= bounds.right) {
+		if (drag.y >= bounds.top && drag.y < bounds.top+edge) dir = -1;
+		else if (drag.y <= bounds.bottom && drag.y > bounds.bottom-edge) dir = 1;
+	}
+	if (dir !== drag.edgeDir) { drag.edgeSince = now; drag.edgeDir = dir; }
+	if (dir && now-drag.edgeSince >= 350) pane.scrollTop += dir*5;
+	draw();
+	frame = requestAnimationFrame(paint);
+}
+
+function draw() {
+	const {x,y,ghost,ink,hint,max,touch} = drag;
+	ghost.style.transform = 'translate('+Math.max(0,Math.min(x+(touch?-40:16),innerWidth-ghost.offsetWidth))+'px,'+
+		Math.max(0,Math.min(y+(touch?-84:18),innerHeight-ghost.offsetHeight))+'px)';
+	const target = hit();
+	drag.target = target?.id;
+	drag.sum = 0;
+	ink.style.display = hint.style.display = target ? '' : 'none';
+	let snap = '';
+	if (target) {
+		const {row,bar} = target;
+		const scale = row.short>0 ? row.short : max;
+		const fraction = Math.max(0, Math.min(1.3, (x-bar.left)/bar.width));
+		const raw = scale*fraction;
+		const overspend = Math.max(0,-row.available);
+		const tolerance = Math.max(scale*8/bar.width,1);
+		const snaps = [[row.short,'At target'],[overspend,'Covers the overspending'],[max,'All of it']];
+		const nearest = snaps.filter(([value]) => value>0 && value<=max && Math.abs(value-raw)<=tolerance)
+			.sort((a,b) => Math.abs(a[0]-raw)-Math.abs(b[0]-raw))[0];
+		const step = drag.precision ? 1 : options.unit;
+		drag.sum = Math.max(0,Math.min(max,nearest?.[0] ?? Math.round(raw/step)*step));
+		snap = nearest?.[1] || '';
+		const end = Math.min(130,100*drag.sum/scale);
+		const previous = drag.end;
+		drag.end = end;
+		if (previous !== end) {
+			ink.replaceChildren();
+			const fill = shape('path');
+			let path = '';
+			for (let t=0;t<end;t+=2.4) path += 'M'+t+' 8 l'+Math.min(1.7,end-t)+' -6 ';
+			path += 'M'+end+' 0 V10';
+			fill.setAttribute('d',path);
+			fill.setAttribute('stroke','var(--budget-focus)');
+			fill.setAttribute('vector-effect','non-scaling-stroke');
+			fill.setAttribute('stroke-width','1.25');
+			ink.append(fill);
+		}
+		Object.assign(ink.style,{left:bar.left+'px',top:(bar.top-1)+'px',width:bar.width+'px',height:(bar.height+2)+'px'});
+		hint.textContent = '+'+amount(drag.sum)+' → '+amount(row.available+drag.sum);
+		Object.assign(hint.style,{left:Math.max(0,Math.min(bar.left,innerWidth-hint.offsetWidth))+'px',top:(bar.bottom+2)+'px'});
+	}
+	if (snap && snap !== drag.snap) { say(snap); tick(6); }
+	drag.snap = snap;
+	ghost.textContent = drag.source ? 'Pour from '+options.rows.get(drag.source).name : amount(max-drag.sum);
+	const figure = document.querySelector(marker);
+	const label = document.querySelector('[data-testid="plan-drag-countdown"]');
+	if (!drag.source && figure) {
+		const text = figure.lastElementChild;
+		if (text && !drag.original) drag.original = {text, value:text.textContent};
+		if (text) text.textContent = amount(max-drag.sum);
+	}
+	if (label) label.textContent = !drag.source && target ? amount(drag.sum)+' leaving Ready to assign' : '';
+}
+
+function finish(commit) {
+	if (held) { clearTimeout(held.timer); held = null; }
+	if (!drag) return;
+	cancelAnimationFrame(frame);
+	tick(8);
+	const {source,target,sum,ghost,ink,hint,original} = drag;
+	ghost.remove(); ink.remove(); hint.remove();
+	if (original) original.text.textContent = original.value;
+	const label = document.querySelector('[data-testid="plan-drag-countdown"]');
+	if (label) label.textContent='';
+	const toast = document.querySelector('[data-testid="plan-toast"]');
+	if (toast) toast.style.visibility='';
+	drag = null;
+	if (commit && target && sum > 0) options.release(source,target,sum);
+	else say('Put back. Nothing changed.');
+}
+
+document.addEventListener('pointerdown', event => {
+	if (!options?.enabled || drag || !event.isPrimary || event.button!==0) return;
+	if (event.target.closest(token)) {
+		event.preventDefault();
+		start('', event);
+		return;
+	}
+	const source = selectorId(event.target.closest(barSelector), 'plan-bar-');
+	if (!source || !(options.rows.get(source)?.available > 0)) return;
+	held = {source,event};
+	if (event.pointerType==='touch') held.timer=setTimeout(() => {
+		if (held) { start(source,event); held=null; }
+	},380);
+},true);
+document.addEventListener('pointermove', event => {
+	if (held?.event.pointerId === event.pointerId) {
+		const distance = Math.hypot(event.clientX-held.event.clientX,event.clientY-held.event.clientY);
+		if (event.pointerType!=='touch' && distance>6) { start(held.source,event); held=null; }
+		else if (distance>8) { clearTimeout(held.timer); held=null; }
+	}
+	if (drag?.id!==event.pointerId) return;
+	drag.x=event.clientX; drag.y=event.clientY; drag.precision=event.shiftKey;
+	if (event.cancelable) event.preventDefault();
+},true);
+document.addEventListener('touchmove', event => {
+	if (drag?.touch && event.cancelable) event.preventDefault();
+},{capture:true, passive:false});
+document.addEventListener('pointerup', event => {
+	if (drag?.id===event.pointerId) {
+		drag.x=event.clientX; drag.y=event.clientY; draw();
+		event.preventDefault(); event.stopImmediatePropagation();
+		const block = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+		document.addEventListener('click',block,{once:true,capture:true});
+		setTimeout(() => document.removeEventListener('click',block,true),0);
+		finish(true);
+	} else if (held?.event.pointerId===event.pointerId) finish(false);
+},true);
+document.addEventListener('pointercancel', event => {
+	if (held?.event.pointerId===event.pointerId || drag?.id===event.pointerId) finish(false);
+},true);
+document.addEventListener('keydown', event => {
+	if (event.key==='Escape' && drag) { event.preventDefault(); event.stopImmediatePropagation(); finish(false); }
+},true);
+document.addEventListener('contextmenu', event => {
+	if (drag?.touch) event.preventDefault();
+},true);
+"#)]
+extern "C" {
+	fn configure_plan_drag(
+		scope: &str,
+		enabled: bool,
+		ready: f64,
+		decimals: f64,
+		currency: &str,
+		rows: &Array,
+		release: &js_sys::Function,
+	);
+}
