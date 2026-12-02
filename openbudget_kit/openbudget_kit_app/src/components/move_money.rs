@@ -8,7 +8,6 @@ use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::sketch_editor;
 use crate::routes::Navigation;
-use crate::routes::Plan;
 use crate::routes::Route;
 use crate::services::session;
 use crate::services::tasks;
@@ -151,10 +150,7 @@ pub fn panel(
 						})
 						.await;
 					busy.set(false);
-					if navigation.current()
-						!= Route::Plan(Plan {
-							entity_id: entity.clone(),
-						})
+					if !matches!(navigation.current(), Route::Plan(active) if active.entity_id == entity)
 						|| month.get().parse::<i32>() != Ok(key_month)
 					{
 						return;

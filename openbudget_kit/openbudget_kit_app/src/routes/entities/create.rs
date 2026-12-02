@@ -116,7 +116,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 			busy.set(false);
 			match result.ok().and_then(|budget| budget.id) {
-				Some(entity_id) => navigation.replace(Plan { entity_id }),
+				Some(entity_id) => navigation.replace(Plan::new(entity_id)),
 				None => error.set("Could not create your budget. Try again.".into()),
 			}
 		});

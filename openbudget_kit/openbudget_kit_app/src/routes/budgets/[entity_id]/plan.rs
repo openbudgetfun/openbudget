@@ -35,10 +35,28 @@ use crate::theme::OPENBUDGET;
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Plan {
 	pub entity_id: String,
+	pub m: Option<String>,
+}
+
+impl Plan {
+	pub fn new(entity_id: impl Into<String>) -> Self {
+		Self {
+			entity_id: entity_id.into(),
+			m: None,
+		}
+	}
+
+	fn for_month(&self, key: i32) -> Self {
+		Self {
+			m: month_date(key).map(|date| date.format("%Y-%m").to_string()),
+			..self.clone()
+		}
+	}
 }
 
 #[derive(Clone, Copy)]
 struct PlanState {
+	current: RwSignal<Option<i32>>,
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
@@ -47,10 +65,6 @@ struct PlanState {
 
 impl PlanState {
 	fn load(self, session: session::Session, navigation: Navigation, route: Plan, key: i32) {
-		if self.busy.get_untracked() {
-			return;
-		}
-
 		self.busy.set(true);
 		self.snapshot.set(None);
 		self.month.set(key.to_string());
@@ -66,7 +80,7 @@ impl PlanState {
 				})
 				.await;
 
-			if navigation.current() != crate::routes::Route::Plan(route.clone())
+			if !matches!(navigation.current(), crate::routes::Route::Plan(active) if active.entity_id == route.entity_id && active.m == route.m)
 				|| self
 					.month
 					.try_get_untracked()
@@ -136,7 +150,17 @@ impl PlanState {
 
 			if month_date(summary.month).is_some() {
 				session.remember_entities([summary.entity]);
-				self.load(session, navigation, route, summary.month);
+				self.current.set(Some(summary.month));
+				let key = route
+					.m
+					.as_deref()
+					.and_then(parse_month)
+					.unwrap_or(summary.month);
+				let canonical = route.for_month(key);
+				if route != canonical {
+					navigation.replace(canonical.clone());
+				}
+				self.load(session, navigation, canonical, key);
 			} else {
 				self.output.set("Could not load the current month.".into());
 			}
@@ -220,6 +244,71 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	)
 }
 
+fn banner(month: &BudgetMonth, current: Option<i32>) -> Element {
+	let ready = month.summary.ready_to_assign_minor;
+	let currency = &month.currency_code;
+	let needed = plan_table::rows(month)
+		.map(|row| row.goal_underfunded_minor.max(0))
+		.fold(0_i64, i64::saturating_add);
+	let explanation = match ready.cmp(&0) {
+		std::cmp::Ordering::Less => {
+			format!(
+				"You assigned {} more than you have. Take it back from categories that can spare it.",
+				budget_amount(ready.saturating_neg(), currency)
+			)
+		}
+		std::cmp::Ordering::Equal if needed > 0 => {
+			format!(
+				"{} of targets still unfunded. Move money to cover them, or wait for payday.",
+				budget_amount(needed, currency)
+			)
+		}
+		std::cmp::Ordering::Equal => "Every target this month is funded too.".into(),
+		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
+			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
+		}
+		std::cmp::Ordering::Greater => "Give every pound a job.".into(),
+	};
+	let stats = [
+		("Assigned", month.summary.allocated_minor),
+		("Activity", month.summary.activity_minor),
+		("Still needed", needed),
+	];
+	WiredBox::builder()
+		.theme(OPENBUDGET)
+		.seed(51)
+		.class("shrink-0 px-4 py-3")
+		.children(
+			Fragment::new().with(
+				View()
+					.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2")
+					.child(
+						View()
+							.class("min-w-0 gap-1")
+							.child(ready_to_assign(month))
+							.child(Text(explanation).class("text-sm"))
+							.children(current.filter(|now| month.month < *now).map(|_| {
+								Text(
+									"This month is closed. Change where money sits in the current month.",
+								)
+								.class("text-sm")
+							})),
+					)
+					.child(
+						View()
+							.class("hidden flex-row gap-4 min-[1600px]:flex")
+							.children(stats.map(|(label, value)| {
+								View()
+									.class("gap-1")
+									.child(Text(label).class("text-xs"))
+									.child(Text(budget_amount(value, currency)).class(FIGURES))
+							})),
+					),
+			),
+		)
+		.build()
+}
+
 #[component]
 pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
@@ -239,6 +328,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let scope = (session.generation(), &route.entity_id);
 	let state = PlanState {
+		current: remember_keyed(&scope, || None::<i32>),
 		month: remember_keyed(&scope, String::new),
 		output: remember_keyed(&scope, String::new),
 		busy: remember_keyed(&scope, || false),
@@ -262,14 +352,23 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		true
 	});
 
-	let current_month = state.month.get().parse::<i32>().ok();
+	let this_month = state.current.get();
+	let current_month = route.m.as_deref().and_then(parse_month).or(this_month);
+	if let (Some(_), Some(key)) = (this_month, current_month)
+		&& state.month.get_untracked().parse::<i32>() != Ok(key)
+	{
+		let canonical = route.for_month(key);
+		if route != &canonical {
+			navigation.replace(canonical.clone());
+		}
+		state.load(session.clone(), navigation.clone(), canonical, key);
+	}
 	let current_date = current_month.and_then(month_date);
 	let busy = state.busy.get();
 	let load_month = {
-		let session = session.clone();
 		let navigation = navigation.clone();
 		let route = route.clone();
-		move |key| state.load(session.clone(), navigation.clone(), route.clone(), key)
+		move |key| navigation.navigate(route.for_month(key))
 	};
 
 	// The month title comes first and the arrows follow it, so when large
@@ -404,14 +503,27 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.aria_label("Choose a month")
 				.class("flex-row flex-wrap items-center gap-x-1")
 				.children(month_title)
-				.child(steppers),
+				.child(steppers)
+				.children(this_month.map(|key| {
+					if Some(key) == current_month {
+						return Text("This month").class("text-xs");
+					}
+					let load_month = load_month.clone();
+					calm::action("This month")
+						.class("text-xs")
+						.on_press(move || load_month(key))
+				})),
 		);
 
-	if let Some(month) = state.snapshot.get() {
+	if let Some(month) = state
+		.snapshot
+		.get()
+		.filter(|month| Some(month.month) == current_month)
+	{
 		let has_categories = plan_table::rows(&month).next().is_some();
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
-			.child(ready_to_assign(&month))
+			.child(banner(&month, this_month))
 			.children(is_editing.then_some(month_tools));
 		if has_categories {
 			let open = moving_money.get();
@@ -536,7 +648,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				format!("{status} Your plan is safe."),
 				move || {
 					if let Some(key) = current_month {
-						load_month(key);
+						state.load(session.clone(), navigation.clone(), route.clone(), key);
 					} else {
 						state.load_current(session.clone(), navigation.clone(), route.clone());
 					}
@@ -549,6 +661,21 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
 		.class(tone_class("bg", crate::theme::PAPER))
+		.on_key(move |key| {
+			use leptoskit::native::EventOutcome;
+			if editing.get_untracked() || key.alt || key.ctrl || key.meta || key.shift {
+				return EventOutcome::Unhandled;
+			}
+			let direction = match key.key.as_str() {
+				"[" => -1,
+				"]" => 1,
+				_ => return EventOutcome::Unhandled,
+			};
+			if let Some(next) = current_month.and_then(|month| adjacent(month, direction)) {
+				load_month(next);
+			}
+			EventOutcome::Handled
+		})
 		.child(calm::closes_on_escape(content, None, move || {
 			// A browser key event can still reach this listener while the
 			// previous page is being detached. Its form state has expired.
@@ -755,9 +882,7 @@ mod tests {
 				);
 				let owner = Owner::new();
 				let state = owner.with(ScreenState::new);
-				let route = crate::routes::Route::Plan(Plan {
-					entity_id: "id".into(),
-				});
+				let route = crate::routes::Route::Plan(Plan::new("id"));
 				let navigation = Navigation::new(route.clone());
 				let screen_navigation = navigation.clone();
 				let mut tester = WidgetTester::new(
@@ -1012,9 +1137,7 @@ mod tests {
 				);
 				let owner = Owner::new();
 				let state = owner.with(ScreenState::new);
-				let route = crate::routes::Route::Plan(Plan {
-					entity_id: "id".into(),
-				});
+				let route = crate::routes::Route::Plan(Plan::new("id"));
 				let navigation = Navigation::new(route.clone());
 				let mut tester = WidgetTester::new(
 					move || {

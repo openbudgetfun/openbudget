@@ -652,16 +652,14 @@ async fn resting_routes_keep_actions_quiet() {
 						buttons
 							.iter()
 							.filter(|(_, framed, filled)| *framed && *filled)
-							.count()
-							<= 1,
+							.count() <= 1,
 						"{path}: {buttons:?}"
 					);
 					assert!(
 						buttons
 							.iter()
 							.filter(|(_, framed, filled)| *framed && !*filled)
-							.count()
-							<= 2,
+							.count() <= 2,
 						"{path}: {buttons:?}"
 					);
 				}
@@ -1095,13 +1093,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			);
 			tester.tap(&button("Save spending")).unwrap();
 			wait_for(&mut tester, &Finder::text("£43.80")).await;
-			assert_eq!(
-				navigation.current(),
-				Plan {
-					entity_id: "home".into()
-				}
-				.into()
-			);
+			assert_eq!(navigation.current(), Plan::new("home").into());
 			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			assert!(
 				tester

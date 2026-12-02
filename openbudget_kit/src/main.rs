@@ -107,11 +107,6 @@ mod tests {
 	fn parameterized_plan_keeps_the_requested_entity() {
 		let id = "00000000-0000-0000-0000-000000000001";
 		let route = routes::Route::parse(&format!("/budgets/{id}/plan")).unwrap();
-		assert_eq!(
-			route,
-			routes::Route::Plan(routes::Plan {
-				entity_id: id.into()
-			})
-		);
+		assert_eq!(route, routes::Route::Plan(routes::Plan::new(id)));
 	}
 }

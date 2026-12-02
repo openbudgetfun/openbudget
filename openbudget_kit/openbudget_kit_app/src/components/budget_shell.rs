@@ -79,7 +79,7 @@ impl Section {
 	fn item(self, entity_id: &str) -> (Route, &'static str, Icon) {
 		let entity_id = entity_id.to_owned();
 		match self {
-			Self::Plan => (Plan { entity_id }.into(), "Plan", Icon::Plan),
+			Self::Plan => (Plan::new(entity_id).into(), "Plan", Icon::Plan),
 			Self::Accounts => {
 				(
 					Accounts {

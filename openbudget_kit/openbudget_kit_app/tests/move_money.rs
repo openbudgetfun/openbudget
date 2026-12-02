@@ -23,9 +23,7 @@ fn move_form_rejects_invalid_precision_and_prevents_busy_submit() {
 		let plan: BudgetMonth = serde_json::from_str(PLAN).unwrap();
 		let session =
 			Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:9")).unwrap());
-		let navigation = Navigation::new(Route::Plan(Plan {
-			entity_id: "entity".into(),
-		}));
+		let navigation = Navigation::new(Route::Plan(Plan::new("entity")));
 		let month = RwSignal::new("202611".to_string());
 		let busy = RwSignal::new(false);
 		let snapshot = RwSignal::new(Some(plan));
@@ -126,9 +124,7 @@ async fn form_applies_successful_snapshot_and_reports_rejection() {
 						)
 						.unwrap(),
 					);
-					let navigation = Navigation::new(Route::Plan(Plan {
-						entity_id: "entity".into(),
-					}));
+					let navigation = Navigation::new(Route::Plan(Plan::new("entity")));
 					let month = RwSignal::new("202611".to_string());
 					let busy = RwSignal::new(false);
 					let snapshot = RwSignal::new(Some(serde_json::from_str(PLAN).unwrap()));
