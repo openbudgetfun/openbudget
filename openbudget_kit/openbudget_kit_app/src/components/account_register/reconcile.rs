@@ -1,0 +1,342 @@
+//! Compare a dated statement, clear its outstanding entries and lock the match.
+
+use leptoskit::native::EventOutcome;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use openbudget_serverpod_client::ClearanceStatus;
+use openbudget_serverpod_client::ReconcileResult;
+use openbudget_serverpod_client::TransactionQuery;
+use openbudget_serverpod_client::TransactionStatus;
+use openbudget_serverpod_client::TransactionView;
+
+use super::entry::amount;
+use super::entry::field;
+use super::entry::labeled;
+use super::table::Ledger;
+use super::table::{self};
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[derive(Clone, Default)]
+enum Phase {
+	#[default]
+	Entry,
+	Checking,
+	Mismatch {
+		difference: i64,
+		uncleared: Option<Vec<TransactionView>>,
+	},
+	Matched(String),
+	Failed(String),
+}
+
+impl Phase {
+	fn comparison(result: &ReconcileResult, adjustment_requested: bool, currency: &str) -> Self {
+		if result.difference_minor != 0 && result.adjustment_transaction_id.is_none() {
+			return if adjustment_requested {
+				Self::Failed(
+					"Could not add the adjustment. The statement is kept. Try again.".into(),
+				)
+			} else {
+				Self::Mismatch {
+					difference: result.difference_minor,
+					uncleared: None,
+				}
+			};
+		}
+		let count = result.reconciled_count;
+		let locked = if count == 1 {
+			"1 cleared transaction is now locked.".into()
+		} else {
+			format!("{count} cleared transactions are now locked.")
+		};
+		let message = if result.adjustment_transaction_id.is_some() {
+			format!(
+				"Reconciled. Added an adjustment of {}. {locked}",
+				budget_amount(result.difference_minor, currency)
+			)
+		} else {
+			format!("Reconciled. {locked}")
+		};
+		Self::Matched(message)
+	}
+}
+
+#[derive(Clone)]
+struct Reconcile {
+	ledger: Ledger,
+	phase: RwSignal<Phase>,
+	day: String,
+	balance: Option<i64>,
+}
+
+impl Reconcile {
+	fn run(&self, clear: Option<String>, adjustment: bool) {
+		if self.ledger.busy() || matches!(self.phase.get_untracked(), Phase::Checking) {
+			return;
+		}
+		let (Some(date), Some(balance), Some(id)) = (
+			table::date(&self.day).map(table::wire_day),
+			self.balance,
+			self.ledger.account.id.clone(),
+		) else {
+			return;
+		};
+		let flow = self.clone();
+		self.phase.set(Phase::Checking);
+		tasks::spawn(async move {
+			let session = &flow.ledger.ctx.session;
+			if let Some(clear) = clear {
+				let result = session
+					.request(move |client, token| {
+						let clear = clear.clone();
+						async move {
+							client
+								.set_transaction_status(
+									&token,
+									&[clear.as_str()],
+									ClearanceStatus::Cleared,
+								)
+								.await
+						}
+					})
+					.await;
+				if result.is_err() {
+					let _ = flow.phase.try_set(Phase::Failed(
+						"Could not clear that transaction. The statement is kept. Try again."
+							.into(),
+					));
+					return;
+				}
+				flow.ledger.load(false);
+				flow.ledger.refresh_balances();
+				flow.ledger
+					.ctx
+					.memory
+					.update(|state| state.notice = "Cleared 1 transaction.".into());
+			}
+			let account = id.clone();
+			let statement = date.clone();
+			let result = session
+				.request(move |client, token| {
+					let (account, statement) = (account.clone(), statement.clone());
+					async move {
+						client
+							.reconcile(&token, &account, &statement, balance, adjustment)
+							.await
+					}
+				})
+				.await;
+			let next = match result {
+				Ok(result) => {
+					Phase::comparison(&result, adjustment, &flow.ledger.account.currency_code)
+				}
+				Err(_) => {
+					Phase::Failed(
+						"Could not check the statement. Your entries are kept. Try again.".into(),
+					)
+				}
+			};
+			if let Phase::Matched(message) = &next {
+				flow.ledger.load(false);
+				flow.ledger.refresh_balances();
+				flow.ledger
+					.ctx
+					.memory
+					.update(|state| state.notice = message.clone());
+			}
+			if let Phase::Mismatch { difference, .. } = next {
+				let mut query = TransactionQuery::new(&flow.ledger.ctx.route.entity_id);
+				query.account_id = Some(id);
+				query.to_date = Some(date);
+				query.status = Some(TransactionStatus::Uncleared);
+				let mut rows = Vec::new();
+				loop {
+					let found = session
+						.request(|client, token| {
+							let query = query.clone();
+							async move { client.list_transactions(&token, &query).await }
+						})
+						.await;
+					let Ok(page) = found else {
+						let _ = flow.phase.try_set(Phase::Mismatch {
+							difference,
+							uncleared: None,
+						});
+						return;
+					};
+					rows.extend(page.items);
+					if page.next_cursor.is_none() || query.cursor == page.next_cursor {
+						break;
+					}
+					query.cursor = page.next_cursor;
+				}
+				let _ = flow.phase.try_set(Phase::Mismatch {
+					difference,
+					uncleared: Some(rows),
+				});
+			} else {
+				let _ = flow.phase.try_set(next);
+			}
+		});
+	}
+}
+
+pub(super) fn sheet(ledger: &Ledger) -> Element {
+	let scope = (ledger.ctx.session.generation(), &ledger.account.id);
+	let day = remember_keyed(&scope, crate::services::initial_date);
+	let statement = remember_keyed(&scope, String::new);
+	let phase = remember_keyed(&scope, Phase::default);
+	let value = phase.get();
+	let code = &ledger.account.currency_code;
+	let flow = Reconcile {
+		ledger: ledger.clone(),
+		phase,
+		day: day.get(),
+		balance: amount(&statement.get(), code),
+	};
+	let close = ledger.ctx.clone();
+	let close_button = close.clone();
+	let checking = matches!(value, Phase::Checking);
+	let already_done = matches!(value, Phase::Matched(_));
+	let mut body = View().class("gap-3").child(
+		View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(calm::title("Reconcile"))
+			.child(
+				ledger_layout::icon_button("Close reconcile", Icon::Close)
+					.on_press(move || close_button.close_sheet()),
+			),
+	);
+	if let Phase::Matched(message) = value {
+		let finish = close.clone();
+		body = body
+			.child(Text(message).role(Role::Status))
+			.child(SketchPrimary("Done").on_press(move || finish.close_sheet()));
+	} else {
+		let statement_label = format!("Statement balance · {code}");
+		let check = flow.clone();
+		let submit = flow.clone();
+		let reason = if checking {
+			Some("Checking the statement…".into())
+		} else if flow.balance.is_none() {
+			Some("Enter the balance shown on your statement.".into())
+		} else if table::date(&flow.day).is_none() {
+			Some("Enter a statement date in YYYY-MM-DD format.".into())
+		} else {
+			ledger
+				.busy()
+				.then(|| "Resolve the pending transaction first.".into())
+		};
+		body = body
+			.child(
+				Heading(2, "What does your bank say the balance is?")
+					.class(DISPLAY)
+					.class("text-lg"),
+			)
+			.child(labeled(
+				&statement_label,
+				field(&statement_label, &statement.get())
+					.enabled(!checking)
+					.keyboard(calm_forms::amount_keyboard(code))
+					.on_change(move |value| {
+						statement.set(value.to_owned());
+						phase.set(Phase::Entry);
+					}),
+			))
+			.child(labeled(
+				"Statement date",
+				field("Statement date", &flow.day)
+					.enabled(!checking)
+					.on_change(move |value| {
+						day.set(value.to_owned());
+						phase.set(Phase::Entry);
+					}),
+			))
+			.child(calm::primary_with_reason(
+				SketchPrimary("Check balance")
+					.enabled(reason.is_none())
+					.on_press(move || check.run(None, false)),
+				reason,
+			))
+			.on_key(move |key| {
+				if key.key == "Enter" && (key.meta || key.ctrl) {
+					submit.run(None, false);
+					EventOutcome::Handled
+				} else {
+					EventOutcome::Unhandled
+				}
+			});
+		if let Phase::Mismatch {
+			difference,
+			uncleared,
+		} = value
+		{
+			let adjustment = flow.clone();
+			let figure = budget_amount(difference, code);
+			body = body.child(calm::headline("Difference", &figure)).child(
+				Text("Tick off any transactions you can see on your statement.").class("text-sm"),
+			);
+			match uncleared {
+				Some(rows) if rows.is_empty() => {
+					body = body.child(
+						Text("There are no uncleared transactions through this date.")
+							.class("text-sm"),
+					);
+				}
+				Some(rows) => {
+					body = body.children(rows.into_iter().filter_map(|row| {
+						let id = row.transaction.id.clone()?;
+						let check = flow.clone();
+						let name = table::title(&row);
+						let amount =
+							budget_amount(row.transaction.amount_minor, &row.account_currency_code);
+						Some(
+							View()
+								.class("relative min-h-11 flex-row items-center gap-3 px-2")
+								.child(calm::row_rule(calm::Rule::Light))
+								.child(
+									Checkbox(false)
+										.aria_label(format!("Clear {name}, {amount}"))
+										.on_toggle(move |_| check.run(Some(id.clone()), false)),
+								)
+								.child(Text(name).class("min-w-0 flex-1 text-sm"))
+								.child(Text(amount).class(FIGURES)),
+						)
+					}));
+				}
+				None => {
+					body = body.child(
+						Text(
+							"Could not load uncleared transactions. Check the balance again first.",
+						)
+						.class("text-sm"),
+					);
+				}
+			}
+			body = body.child(
+				calm::action(format!("Add an adjustment of {figure}"))
+					.on_press(move || adjustment.run(None, true)),
+			);
+		} else if let Phase::Failed(error) = value {
+			body = body.child(Text(error).role(Role::Alert).class("text-sm"));
+		}
+	}
+	ledger_layout::sheet(
+		"Reconcile",
+		"register-reconcile-sheet",
+		super::DETAIL_PANEL,
+		ledger_layout::pane(body),
+		move || {
+			if !checking || already_done {
+				close.close_sheet();
+			}
+		},
+	)
+}

@@ -2,6 +2,7 @@
 
 mod changes;
 mod entry;
+mod reconcile;
 mod selection;
 mod table;
 mod transfer;
@@ -355,6 +356,8 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		..ctx.route.clone()
 	}
 	.with_sheet("transfer");
+	let reconcile = ctx.navigation.clone();
+	let reconcile_route = ctx.route.clone().with_sheet("reconcile");
 	let import = ctx.navigation.clone();
 	let import_route = Import {
 		entity_id: ctx.route.entity_id.clone(),
@@ -407,6 +410,10 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 					View()
 						.class("flex-row flex-wrap gap-x-4")
 						.child(
+							calm::action("Reconcile")
+								.on_press(move || reconcile.navigate(reconcile_route.clone())),
+						)
+						.child(
 							calm::action("Transfer")
 								.on_press(move || transfer.navigate(transfer_route.clone())),
 						)
@@ -426,6 +433,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let details = selected.as_ref().map(|row| ledger.details(row));
 	let close = ctx.clone();
 	let modal = match sheet {
+		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
 		Some("transfer") if writable => Some(transfer::sheet(&ledger, selected.as_ref())),
 		Some("edit") if !wide => {
 			selected
