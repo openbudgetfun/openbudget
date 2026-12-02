@@ -252,7 +252,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let is_editing = editing.get();
 	// Focus returns to the month heading when Escape closes the month jump.
-	let jump_opener = calm::on_arrival("Plan", FocusRequest::new());
+	let jump_opener = FocusRequest::new();
+	// The month button is the page title; a disabled control cannot take
+	// focus, so arrival waits until the month has loaded.
+	if !busy && current_month.is_some() {
+		calm::on_arrival("Plan", jump_opener);
+	}
 	let move_opener = FocusRequest::new();
 	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
 	{
@@ -935,8 +940,7 @@ mod tests {
 				for frame in &header {
 					assert!(
 						(frame.y + frame.height / 2.0 - (header[1].y + header[1].height / 2.0))
-							.abs()
-							< 1.0,
+							.abs() < 1.0,
 						"the month and its steppers share one line: {header:?}"
 					);
 				}

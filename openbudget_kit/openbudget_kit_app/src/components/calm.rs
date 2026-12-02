@@ -3,7 +3,6 @@ use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit::remember::remember_keyed;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredDivider;
 use leptoskit_skribble::WiredHighlight;
@@ -100,12 +99,28 @@ pub(crate) fn back(navigation: &Navigation, label: &str, parent: impl Into<Route
 	action(format!("‹ {label}")).on_press(move || return_to(&navigation, parent.clone()))
 }
 
+thread_local! {
+	/// The page most recently reached. It outlives builds, so a page that
+	/// briefly renders without its title (while loading, or while a chooser
+	/// replaces its content) does not count as reached again.
+	static REACHED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
 /// Requests `focus` once when the page named `key` is reached, so keyboard
 /// and screen-reader users start at the top of the new page rather than on
 /// the control that led there. Rebuilds of the same page leave focus where
 /// the person put it.
 pub(crate) fn on_arrival(key: &str, focus: FocusRequest) -> FocusRequest {
-	remember_keyed(&("arrival", key), || focus.request());
+	let arrived = REACHED.with_borrow_mut(|reached| {
+		if reached == key {
+			return false;
+		}
+		key.clone_into(reached);
+		true
+	});
+	if arrived {
+		focus.request();
+	}
 	focus
 }
 
@@ -527,10 +542,11 @@ mod tests {
 		let owner = reactive_graph::owner::Owner::new();
 		let page = owner.with(|| RwSignal::new("Accounts"));
 		let redraws = owner.with(|| RwSignal::new(0));
+		let loading = owner.with(|| RwSignal::new(false));
 		let (mut tester, _owner) = remembering(move || {
 			let _ = redraws.get();
 			View()
-				.child(title(page.get()))
+				.children((!loading.get()).then(|| title(page.get())))
 				.child(action("Redraw").on_press(move || redraws.set(1)))
 		});
 		let request = |tester: &WidgetTester, name: &str| {
@@ -548,6 +564,18 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "Redraw"))
 			.unwrap();
 		assert_eq!(request(&tester, "Accounts"), arrived);
+
+		// A build without the title, such as a loading state, does not make
+		// the page new again.
+		loading.set(true);
+		tester.pump();
+		loading.set(false);
+		tester.pump();
+		let after_loading = request(&tester, "Accounts");
+		assert!(
+			after_loading.is_none() || after_loading == arrived,
+			"{after_loading:?}"
+		);
 
 		// Reaching another page asks again.
 		page.set("Transfer");
