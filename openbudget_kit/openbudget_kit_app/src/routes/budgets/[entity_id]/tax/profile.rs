@@ -1,4 +1,5 @@
 //! UK tax profile editor; the entity owns its identity and accounting period.
+use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::Entity;
@@ -255,6 +256,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					.child(sketch_input(
 						TextInput()
 							.aria_label("Associated companies")
+							.keyboard(Keyboard::Number)
 							.value(f.associated)
 							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
 					));

@@ -1,4 +1,5 @@
 //! On-budget accounts and their transaction register.
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_l10n::Translations;
@@ -446,6 +447,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						&label,
 						TextInput()
 							.aria_label(label.clone())
+							.keyboard(calm_forms::amount_keyboard(&account.currency_code))
 							.value(line.amount.clone())
 							.on_change(move |v| {
 								splits.update(|lines| {
@@ -516,6 +518,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				);
 			}
 		}
+		let amount_keyboard = calm_forms::amount_keyboard(&account.currency_code);
 		let save_transaction = std::sync::Arc::new(move || {
 			if working.get() {
 				return;
@@ -717,6 +720,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				calm_forms::submits(
 					TextInput()
 						.aria_label(messages.transaction_amount_label())
+						.keyboard(amount_keyboard)
 						.value(amount.get())
 						.on_change(move |v| {
 							amount.set(v.to_owned());
@@ -739,6 +743,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					calm_forms::submits(
 						TextInput()
 							.aria_label("Exchange rate")
+							.keyboard(Keyboard::Decimal)
 							.value(fx_rate.get())
 							.on_change(move |v| {
 								fx_rate.set(v.to_owned());
@@ -1152,6 +1157,7 @@ mod tests {
             tester.get_by_text("Save transaction").unwrap();
             tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
             tester.enter_text(&Finder::label("Amount"), "123").unwrap();
+            assert_eq!(tester.find(&Finder::label("Amount")).unwrap().props.keyboard, Some(leptoskit::native::Keyboard::Number), "a yen amount has no decimal places");
             tester.tap(&Finder::label("Date: Choose date")).unwrap();
             tester.tap(&Finder::label("Cancel")).unwrap();
             tester.find(&Finder::label("Date: Choose date")).unwrap();
@@ -1164,6 +1170,7 @@ mod tests {
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Food").unwrap().is_some() { break; } }
             tester.tap(&Finder::text("Split into lines")).unwrap();
             tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
+            assert_eq!(tester.find(&Finder::label("Line 1 amount")).unwrap().props.keyboard, Some(leptoskit::native::Keyboard::Number), "a yen amount has no decimal places");
             tester.tap(&Finder::text("Line 1: Food")).unwrap();
             tester.tap(&Finder::text("Add a line")).unwrap();
             tester.enter_text(&Finder::label("Line 1 amount"), "123").unwrap();

@@ -2,6 +2,7 @@
 
 use chrono::Datelike;
 use chrono::NaiveDate;
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -261,6 +262,7 @@ fn field(
 	value: String,
 	enabled: bool,
 	style: &str,
+	keyboard: Keyboard,
 	on_change: impl Fn(&str) + Send + Sync + 'static,
 	submit: impl Fn() + Send + Sync + 'static,
 ) -> Element {
@@ -269,6 +271,7 @@ fn field(
 		calm_forms::submits(
 			TextInput()
 				.class(style)
+				.keyboard(keyboard)
 				.placeholder(placeholder)
 				.value(value)
 				.enabled(enabled)
@@ -730,6 +733,7 @@ fn transfer_form(
 			current.sent.clone(),
 			enabled,
 			FIGURES,
+			calm_forms::amount_keyboard(currency),
 			move |value| {
 				draft.update(|draft| {
 					if draft.sent != value {
@@ -755,6 +759,7 @@ fn transfer_form(
 				current.received.clone(),
 				enabled,
 				FIGURES,
+				calm_forms::amount_keyboard(&to.account.currency_code),
 				move |value| {
 					draft.update(|draft| {
 						draft.received = value.to_owned();
@@ -797,6 +802,7 @@ fn transfer_form(
 			current.memo.clone(),
 			enabled,
 			HAND,
+			Keyboard::Text,
 			move |value| {
 				draft.update(|draft| draft.memo = value.to_owned());
 			},

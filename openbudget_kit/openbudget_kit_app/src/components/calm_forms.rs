@@ -4,6 +4,7 @@ use std::sync::Arc;
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::KeyPress;
+use leptoskit::native::Keyboard;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -61,6 +62,16 @@ pub(crate) fn required_date_picker(
 				picker.open(day);
 			}
 		})
+}
+
+/// The keyboard for an amount in `currency_code`: digits alone when the
+/// currency has no minor unit, otherwise digits with a decimal separator.
+pub(crate) fn amount_keyboard(currency_code: &str) -> Keyboard {
+	if openbudget_money::currency_decimals_for_code(currency_code) == 0 {
+		Keyboard::Number
+	} else {
+		Keyboard::Decimal
+	}
 }
 
 /// The last field of a form: Enter in it does what the form's primary
@@ -554,6 +565,16 @@ mod tests {
 		);
 		tester.tap(&option("Income")).unwrap();
 		assert_eq!(chosen.get_untracked(), 1);
+	}
+
+	/// Amounts open the number pad: with a decimal separator where the
+	/// currency has minor units, digits alone where it has none.
+	#[test]
+	fn amounts_ask_for_the_number_pad() {
+		use leptoskit::native::Keyboard;
+		assert_eq!(super::amount_keyboard("GBP"), Keyboard::Decimal);
+		assert_eq!(super::amount_keyboard("JPY"), Keyboard::Number);
+		assert_eq!(super::amount_keyboard("XXX"), Keyboard::Decimal);
 	}
 
 	#[test]

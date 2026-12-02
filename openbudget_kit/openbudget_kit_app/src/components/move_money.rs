@@ -90,6 +90,7 @@ pub fn panel(
 			TextInput()
 				.class(FIGURES)
 				.aria_label("Move amount")
+				.keyboard(super::calm_forms::amount_keyboard(&currency))
 				.value(amount.get())
 				.on_change(move |value| amount.set(value.to_owned())),
 			3,

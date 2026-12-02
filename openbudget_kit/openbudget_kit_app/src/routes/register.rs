@@ -1,4 +1,5 @@
 //! Email verification and account registration.
+use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 
@@ -40,7 +41,13 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let stage = step.get();
 	let (label, field, value) = match stage {
 		0 => ("Email", TextInput(), email),
-		1 => ("Verification code", TextInput().class(FIGURES), code),
+		1 => {
+			(
+				"Verification code",
+				TextInput().class(FIGURES).keyboard(Keyboard::Number),
+				code,
+			)
+		}
 		_ => ("Password", PasswordInput(), password),
 	};
 	let continue_now = std::sync::Arc::new(move || {

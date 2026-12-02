@@ -2,7 +2,6 @@
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -444,12 +443,7 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 
 	if let Some(account) = account.cloned() {
 		let busy = form.busy.get();
-		let keyboard =
-			if currency_for_code(&account.currency_code).is_some_and(|code| code.decimals == 0) {
-				Keyboard::Number
-			} else {
-				Keyboard::Decimal
-			};
+		let keyboard = calm_forms::amount_keyboard(&account.currency_code);
 
 		content = content
 			.child(labeled_editor(

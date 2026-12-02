@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -691,6 +692,7 @@ fn editor_field(
 	label: &str,
 	value: &str,
 	placeholder: &str,
+	keyboard: Keyboard,
 	field: fn(&mut Draft) -> &mut String,
 ) -> Element {
 	let submit = screen.clone();
@@ -702,6 +704,7 @@ fn editor_field(
 		calm_forms::submits(
 			TextInput()
 				.placeholder(placeholder)
+				.keyboard(keyboard)
 				.value(value)
 				.on_change(move |value| {
 					screen.change(&mode, |draft| *field(draft) = value.to_owned());
@@ -896,6 +899,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 		"Description",
 		&draft.description,
 		"",
+		Keyboard::Text,
 		|draft| &mut draft.description,
 	));
 	if let Some(currency) = account.and_then(schedule_currency) {
@@ -905,6 +909,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 			&format!("Amount ({})", currency.code),
 			&draft.amount,
 			"",
+			calm_forms::amount_keyboard(currency.code),
 			|draft| &mut draft.amount,
 		));
 	}
@@ -961,6 +966,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				"End date (optional)",
 				&draft.end_date,
 				"YYYY-MM-DD",
+				Keyboard::Text,
 				|draft| &mut draft.end_date,
 			))
 			.child(editor_field(
@@ -969,6 +975,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				"Memo (optional)",
 				&draft.memo,
 				"",
+				Keyboard::Text,
 				|draft| &mut draft.memo,
 			));
 	}
