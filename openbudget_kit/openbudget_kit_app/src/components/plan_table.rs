@@ -89,12 +89,13 @@ impl Selection {
 	}
 }
 
-const NAME: &str = "min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[25%]";
-const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-[25%] min-[1600px]:w-[22%]";
-const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[11%]";
-const ASSIGNED: &str = "hidden min-[900px]:flex w-[15%] min-[1600px]:w-[12%]";
-const ACTIVITY: &str = "hidden min-[900px]:flex w-[15%] min-[1600px]:w-[12%]";
-const AVAILABLE: &str = "ml-auto min-[900px]:ml-0 min-[900px]:w-[20%] min-[1600px]:w-[18%]";
+const NAME: &str =
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[25%] min-[900px]:max-w-[14rem]";
+const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1";
+const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
+const DESKTOP: &str = "hidden min-[900px]:flex";
+const MONEY_COLUMN: &str =
+	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1600px]:w-[7.5rem]";
 const ROW: &str = "min-h-10 flex-row items-center px-3 min-[900px]:flex-nowrap";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -218,7 +219,7 @@ fn column(label: &str, class: &str, right: bool) -> Element {
 	View()
 		.role(Role::ColumnHeader)
 		.class(class)
-		.class(if right { "items-end" } else { "" })
+		.class(if right { "items-end pr-1" } else { "" })
 		.child(Text(label.to_owned()).class("text-xs font-bold"))
 }
 
@@ -231,15 +232,11 @@ fn header(has_targets: bool) -> Element {
 				.role(Role::Row)
 				.class(ROW)
 				.child(column("Category", NAME, false))
-				.child(column(
-					"This month's target",
-					progress_width(has_targets),
-					false,
-				))
+				.child(column("This month's target", PROGRESS, false))
 				.children(has_targets.then(|| column("Target", TARGET, true)))
-				.child(column("Assigned", ASSIGNED, true))
-				.child(column("Activity", ACTIVITY, true))
-				.child(column("Available", AVAILABLE, true)),
+				.child(column("Assigned", MONEY_COLUMN, true))
+				.child(column("Activity", MONEY_COLUMN, true))
+				.child(column("Available", MONEY_COLUMN, true)),
 		)
 		.child(calm::rule(Rule::Light))
 }
@@ -247,7 +244,7 @@ fn header(has_targets: bool) -> Element {
 fn figure(minor: i64, currency: &str) -> Element {
 	Text(budget_amount(minor, currency))
 		.class(FIGURES)
-		.class("text-sm")
+		.class("text-end pr-1 text-sm")
 }
 
 fn cell(class: &str, value: Option<Element>) -> Element {
@@ -256,14 +253,6 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 		.class(class)
 		.class("items-end")
 		.children(value)
-}
-
-fn progress_width(has_targets: bool) -> &'static str {
-	if has_targets {
-		PROGRESS
-	} else {
-		"min-w-0 w-full min-[900px]:w-[25%] min-[1600px]:w-[33%]"
-	}
 }
 
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
@@ -557,11 +546,11 @@ fn category(
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu()))
 		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden")).children(menu()))
-		.child(progress(row, currency, progress_width(has_targets)))
+		.child(progress(row, currency, PROGRESS))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
-		.child(cell(ASSIGNED, Some(assigned.clone())))
-		.child(cell(ACTIVITY, Some(figure(row.activity_minor, currency))))
-		.child(cell(AVAILABLE, Some(category_marker())).class("hidden min-[900px]:flex"));
+		.child(cell(MONEY_COLUMN, Some(assigned.clone())).class(DESKTOP))
+		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))
+		.child(cell(MONEY_COLUMN, Some(category_marker())).class(DESKTOP));
 	if let Some(id) = id.clone() {
 		let select = selection.clone();
 		content = content.on_press(move || select.open(&id));
@@ -659,23 +648,24 @@ pub(crate) fn table(
 							.child(toggle.class("flex-1"))
 							.children(menu),
 					)
-					.child(
-						View()
-							.role(Role::Cell)
-							.class(progress_width(has_targets))
-							.class("hidden min-[900px]:flex"),
-					)
+					.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
 					.children(has_targets.then(|| cell(TARGET, None)))
+					.child(
+						cell(
+							MONEY_COLUMN,
+							Some(figure(sum(|row| row.allocated_minor), currency)),
+						)
+						.class(DESKTOP),
+					)
+					.child(
+						cell(
+							MONEY_COLUMN,
+							Some(figure(sum(|row| row.activity_minor), currency)),
+						)
+						.class(DESKTOP),
+					)
 					.child(cell(
-						ASSIGNED,
-						Some(figure(sum(|row| row.allocated_minor), currency)),
-					))
-					.child(cell(
-						ACTIVITY,
-						Some(figure(sum(|row| row.activity_minor), currency)),
-					))
-					.child(cell(
-						AVAILABLE,
+						MONEY_COLUMN,
 						Some(figure(sum(|row| row.available_minor), currency)),
 					)),
 			)

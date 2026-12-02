@@ -624,7 +624,7 @@ impl Money {
 		let value = budget_amount(row.allocated_minor, &self.currency);
 		let Some(draft) = self.draft.get().filter(|draft| draft.id == *id) else {
 			if self.read_only {
-				return Text(value).class(FIGURES).class("text-sm");
+				return Text(value).class(FIGURES).class("text-end pr-1 text-sm");
 			}
 			let this = self.clone();
 			let row = row.clone();
@@ -634,7 +634,7 @@ impl Money {
 			);
 			return Pressable(label)
 				.class("min-h-11 justify-center min-[900px]:min-h-9")
-				.child(Text(value).class(FIGURES).class("text-sm"))
+				.child(Text(value).class(FIGURES).class("text-end pr-1 text-sm"))
 				.on_press(move || this.edit(&row, None));
 		};
 		let mut region = View().class("min-w-0 w-full gap-1");
