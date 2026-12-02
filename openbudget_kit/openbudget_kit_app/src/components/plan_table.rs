@@ -277,11 +277,11 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 					"plan-bar-{}",
 					row.envelope.id.as_deref().unwrap_or_default()
 				))
-				.class("cursor-grab shrink min-w-0 w-[66%] min-[900px]:w-[40%]"),
+				.class("shrink min-w-0 w-[66%] min-[900px]:w-[40%]"),
 		)
 		.child(
 			Text(status(row, currency))
-				.class("text-xs shrink text-right")
+				.class("text-xs shrink text-end")
 				.class(tone_class(
 					"text",
 					match state(row) {
@@ -319,7 +319,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 			drawing.push_stroke(
 				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
 				state(row).pen(),
-				3.4,
+				5.4,
 			);
 		}
 		if row.goal.is_some() {
@@ -351,7 +351,7 @@ fn row_name(name: &str) -> Element {
 				.class(tone_class("bg", MIST_2))
 				.child(Text(mark).class("text-xs font-bold")),
 		)
-		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm font-semibold"))
+		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm"))
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
@@ -361,7 +361,7 @@ fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Elem
 		.class(
 			"min-h-11 min-w-11 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
 		)
-		.child(Icon::More.draw("size-4", INK_3))
+		.child(Icon::More.draw("size-4", INK_3).test_id("plan-button-icon"))
 		.on_press(move || {
 			if kind == "manage" {
 				selection.focused.set(Some(id.clone()));
@@ -399,7 +399,8 @@ fn category(
 			"text-sm",
 			"size-3.5",
 			60 + i64::from(row.envelope.sort_order),
-		);
+		)
+		.class("self-end");
 		if let Some(id) = row
 			.envelope
 			.id
@@ -409,7 +410,7 @@ fn category(
 			let select = selection.clone();
 			Pressable(format!("Cover the overspending on {name}"))
 				.class("min-h-11 justify-center items-end min-[900px]:min-h-9")
-				.child(marker)
+				.child(marker.test_id("plan-button-marker"))
 				.on_press(move || {
 					select.focused.set(Some(id.clone()));
 					select.open_sheet("cover", Some(&id));
@@ -630,7 +631,11 @@ pub(crate) fn table(
 		let toggle = Pressable(name.to_owned())
 			.aria_expanded(!closed)
 			.class("min-h-11 min-w-0 flex-row items-center gap-1.5")
-			.child(if closed { Icon::Right } else { Icon::Down }.draw("size-4", INK_3))
+			.child(
+				if closed { Icon::Right } else { Icon::Down }
+					.draw("size-4", INK_3)
+					.test_id("plan-button-icon"),
+			)
 			.child(Text(name.to_owned()).class("min-w-0 shrink text-sm font-bold"))
 			.on_press(move || {
 				collapsed.update(|groups| {

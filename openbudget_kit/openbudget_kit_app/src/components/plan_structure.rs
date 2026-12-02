@@ -370,9 +370,11 @@ impl Structure {
 				64,
 			))
 			.child(calm::primary_with_reason(
-				sketch::SketchPrimary(button).on_press(move || {
-					action.submit(command(name.clone()), status.clone());
-				}),
+				sketch::SketchPrimary(button)
+					.test_id("plan-structure-save")
+					.on_press(move || {
+						action.submit(command(name.clone()), status.clone());
+					}),
 				reason,
 			))
 	}

@@ -428,7 +428,7 @@ impl Money {
 				Text(message.clone())
 					.test_id("plan-live")
 					.aria_live(Live::Polite)
-					.class("sr-only"),
+					.class("absolute size-px overflow-hidden"),
 			)
 			.child(
 				View()
@@ -755,7 +755,7 @@ impl Money {
 					.iter()
 					.find(|entry| entry.to.as_deref() == Some(id))
 					.map_or(0, |entry| entry.minor);
-				(gives < row.goal_underfunded_minor).then(|| row.envelope.name.as_str())
+				(gives < row.goal_underfunded_minor).then_some(row.envelope.name.as_str())
 			})
 			.collect();
 		let body = View().class("gap-3")
@@ -950,5 +950,138 @@ fn preview(month: &mut BudgetMonth, transfer: &Transfer) {
 			};
 			row.goal_underfunded_minor = needed.clamp(0, i128::from(i64::MAX)) as i64;
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::json;
+
+	use super::*;
+
+	fn month() -> BudgetMonth {
+		let envelope = |id: &str, day: Option<&str>, short: i64, available: i64, hidden: bool| {
+			json!({
+				"envelope":{"id":id,"entityId":"home","categoryId":"group","name":id,"sortOrder":0,"isHidden":hidden,"createdAt":"now","updatedAt":"now"},
+				"goal":{"id":id,"entityId":"home","envelopeId":id,"kind":"targetByDate","amountMinor":100,"targetDate":day,"createdAt":"now","updatedAt":"now"},
+				"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":available,"goalUnderfundedMinor":short
+			})
+		};
+		serde_json::from_value(json!({
+			"entityId":"home","month":202612,"currencyCode":"GBP","categories":[],
+			"summary":{"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":125,"availableMinor":0},
+			"envelopes":[
+				envelope("later",None,100,300,false),
+				envelope("first",Some("2026-12-02T00:00:00.000Z"),80,200,false),
+				envelope("second",Some("2026-12-02T00:00:00.000Z"),80,200,false),
+				envelope("hidden",Some("2026-12-01T00:00:00.000Z"),80,600,true),
+				envelope("over",Some("2026-12-02T00:00:00.000Z"),0,-20,false),
+			]
+		})).unwrap()
+	}
+
+	#[test]
+	fn arithmetic_supports_plain_minor_units_relative_values_and_targets() {
+		for (input, expected) in [
+			("120", Some(12_000)),
+			(" +50 ", Some(25_000)),
+			("-20", Some(18_000)),
+			("−20", Some(18_000)),
+			("=target", Some(30_000)),
+			("=", Some(30_000)),
+			("t", Some(30_000)),
+			("r", Some(22_000)),
+			("12x", None),
+			("1.200", None),
+			("l", None),
+			("", None),
+			("999999999999999999999", None),
+		] {
+			assert_eq!(
+				parse_cell(input, 2, 20_000, Some(30_000), 2000),
+				expected,
+				"{input}"
+			);
+		}
+		assert_eq!(parse_cell("2.5", 0, 0, None, 0), None);
+		assert_eq!(parse_cell("=", 2, 0, None, 0), None);
+	}
+
+	#[test]
+	fn absolute_assignment_produces_a_reversible_delta() {
+		let transfer = Transfer::for_assignment("food", 20_000, 25_000).unwrap();
+		assert_eq!(
+			transfer,
+			Transfer {
+				from: None,
+				to: Some("food".into()),
+				minor: 5000
+			}
+		);
+		assert_eq!(
+			Transfer::for_assignment("food", 25_000, 20_000),
+			Some(transfer.reverse())
+		);
+		assert_eq!(Transfer::for_assignment("food", 20_000, 20_000), None);
+		assert_eq!(Transfer::for_assignment("food", i64::MIN, i64::MAX), None);
+	}
+
+	#[test]
+	fn fill_uses_due_dates_server_order_and_exact_remainder() {
+		let mut month = month();
+		let transfers = fill_plan(&month);
+		assert_eq!(
+			transfers
+				.iter()
+				.map(|move_| (move_.to.as_deref().unwrap(), move_.minor))
+				.collect::<Vec<_>>(),
+			vec![("first", 80), ("second", 45)]
+		);
+		assert_eq!(
+			transfers.iter().map(|move_| move_.minor).sum::<i64>(),
+			month.summary.ready_to_assign_minor
+		);
+		assert!(transfers.iter().all(|move_| move_.from.is_none()));
+		month.summary.ready_to_assign_minor = -1;
+		assert!(fill_plan(&month).is_empty());
+	}
+
+	#[test]
+	fn cover_prefers_unassigned_money_then_ranks_by_available_balance_stably() {
+		assert_eq!(
+			crate::components::move_money::cover_sources(&month(), "over"),
+			vec![
+				(None, 125),
+				(Some("later".into()), 300),
+				(Some("first".into()), 200),
+				(Some("second".into()), 200)
+			]
+		);
+	}
+
+	#[test]
+	fn marks_express_balance_and_target_shortfall_independently() {
+		let month = month();
+		let mut row = month.envelopes[0].clone();
+		for (available, short, state) in [
+			(-1, 1, MoneyState::Overspent),
+			(-1, 0, MoneyState::Overspent),
+			(0, 1, MoneyState::NeedsMoney),
+			(1, 1, MoneyState::NeedsMoney),
+			(0, 0, MoneyState::NothingLeft),
+			(1, 0, MoneyState::Funded),
+		] {
+			row.available_minor = available;
+			row.goal_underfunded_minor = short;
+			assert_eq!(plan_table::state(&row), state);
+		}
+		row.activity_minor = -5;
+		row.available_minor = 0;
+		assert_eq!(plan_table::status(&row, "GBP"), "Paid");
+		row.goal = None;
+		row.activity_minor = 0;
+		assert_eq!(plan_table::status(&row, "GBP"), "Nothing left");
+		row.available_minor = 10;
+		assert_eq!(plan_table::status(&row, "GBP"), "Money available");
 	}
 }

@@ -1,7 +1,5 @@
 //! Category details and the unselected month's summary.
 
-#[cfg(test)]
-use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::BudgetMonth;
@@ -25,19 +23,13 @@ pub(crate) fn sheet(
 	content: Element,
 	close: impl Fn() + Send + Sync + Clone + 'static,
 ) -> Element {
-	// WidgetTester measures responsive layout without running the browser's
-	// top layer or a native window manager.
-	#[cfg(test)]
-	let overlay = View().role(Role::Dialog).class("absolute inset-0 z-30");
-	#[cfg(not(test))]
-	let overlay = Modal(true).on_dismiss(close.clone());
-	overlay
+	Modal(true).on_dismiss(close.clone())
 		.aria_label(title.to_owned())
 		.test_id("plan-sheet")
 		.class("p-0 border-0 justify-end items-center min-[900px]:items-end")
 		.class(tone_class("bg", SCRIM))
 		.child(
-			View().class("min-h-0 h-1/2 w-full max-w-[35rem] rounded-t-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none")
+			View().class("min-h-0 h-1/2 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none")
 				.class(tone_class("bg", PAPER))
 				.child(content),
 		)

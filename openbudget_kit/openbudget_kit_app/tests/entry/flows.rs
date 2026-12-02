@@ -21,7 +21,6 @@ use serde_json::json;
 
 use crate::routes::Budgets;
 use crate::routes::Navigation;
-use crate::routes::Plan;
 use crate::routes::Route;
 use crate::services::session;
 
@@ -334,7 +333,7 @@ async fn resting_routes_keep_actions_quiet() {
 			None,
 			vec![
 				ok("entity/listSummaries", json!({}), summary(&company)),
-				month_request("company", month("company", Some(5000), 0)),
+				month_request("company", plan_month("company")),
 			],
 		),
 		(
@@ -603,6 +602,13 @@ async fn resting_routes_keep_actions_quiet() {
 							let mut framed = false;
 							let mut filled = false;
 							while let Some(child) = descendants.pop() {
+								// Plan glyphs and monetary highlighters are not button boxes.
+								if matches!(
+									surface.props(child).test_id(),
+									Some("plan-button-icon" | "plan-button-marker")
+								) {
+									continue;
+								}
 								if surface.kind(child) == NativeKind::Vector {
 									framed = true;
 									filled |= surface.props(child).drawing.as_ref().is_some_and(
@@ -637,14 +643,12 @@ async fn resting_routes_keep_actions_quiet() {
 					if path.ends_with("/plan") {
 						assert!(
 							buttons.iter().any(|(name, framed, filled)| {
-								name == "Add spending" && *framed && *filled
+								name == "Fill what's needed" && *framed && *filled
 							}),
 							"{path}: {buttons:?}"
 						);
 						assert!(
-							buttons.iter().any(|(name, framed, filled)| {
-								name == "Move money" && *framed && !*filled
-							}),
+							!buttons.iter().any(|(name, ..)| name == "Move money"),
 							"{path}: {buttons:?}"
 						);
 					}
@@ -652,14 +656,16 @@ async fn resting_routes_keep_actions_quiet() {
 						buttons
 							.iter()
 							.filter(|(_, framed, filled)| *framed && *filled)
-							.count() <= 1,
+							.count()
+							<= 1,
 						"{path}: {buttons:?}"
 					);
 					assert!(
 						buttons
 							.iter()
 							.filter(|(_, framed, filled)| *framed && !*filled)
-							.count() <= 2,
+							.count()
+							<= 2,
 						"{path}: {buttons:?}"
 					);
 				}
@@ -800,6 +806,8 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 async fn first_budget_can_record_spending_without_bookkeeping() {
 	let home = entity("home", "My personal budget");
 	let bank = account("bank", "home", "Everyday card", "GBP");
+	let mut empty_plan = month("home", None, 0);
+	empty_plan["categories"] = json!([]);
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
@@ -809,7 +817,7 @@ async fn first_budget_can_record_spending_without_bookkeeping() {
 			home.clone(),
 		),
 		ok("entity/listSummaries", json!({}), summary(&home)),
-		month_request("home", month("home", None, 0)),
+		month_request("home", empty_plan),
 		ok("entity/get", json!({"entityId":"home"}), home.clone()),
 		month_request("home", month("home", None, 0)),
 		ok("account/list", json!({"entityId":"home"}), json!([])),
@@ -847,8 +855,12 @@ async fn first_budget_can_record_spending_without_bookkeeping() {
 				.unwrap();
 			tester.tap(&button("Create budget")).unwrap();
 			assert_pending(&mut tester, "Creating…");
-			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
-			tester.tap(&button("Add spending")).unwrap();
+			wait_for(
+				&mut tester,
+				&Finder::text("Add your first group to give your categories a place."),
+			)
+			.await;
+			tester.tap(&Finder::aria_role(Role::Link, "Add")).unwrap();
 			wait_for(&mut tester, &Finder::label("Account name")).await;
 			tester
 				.enter_text(&Finder::label("Account name"), "Everyday card")
@@ -968,19 +980,20 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Household budget"))
 				.unwrap();
-			wait_for(&mut tester, &Finder::text("£50.00")).await;
+			wait_for(&mut tester, &Finder::test_id("plan-row-groceries")).await;
+			assert_eq!(tester.query_all_by_text("£50.00").len(), 2);
 			tester
 				.get_by_role(Role::Heading, &today.format("%B %Y").to_string())
 				.unwrap();
 			tester
-				.get_by_role(Role::Heading, "Available by category")
+				.get_by_role(Role::Table, "Categories")
 				.unwrap();
 			assert!(
 				tester
 					.find_all(&Finder::aria_role(Role::Link, "Books"))
 					.is_empty()
 			);
-			tester.tap(&button("Add spending")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "Add")).unwrap();
 			let travel = Finder::aria_role(Role::Radio, "Travel card");
 			wait_for(&mut tester, &travel).await;
 			assert!(
@@ -1092,8 +1105,8 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				Some("Market")
 			);
 			tester.tap(&button("Save spending")).unwrap();
-			wait_for(&mut tester, &Finder::text("£43.80")).await;
-			assert_eq!(navigation.current(), Plan::new("home").into());
+			wait_for_text_count(&mut tester, "£43.80", 2).await;
+			assert!(matches!(navigation.current(), Route::Plan(route) if route.entity_id == "home" && route.m.is_some()));
 			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			assert!(
 				tester
@@ -1136,7 +1149,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			);
 			assert_eq!(
 				navigation.previous().unwrap().href().as_str(),
-				"/budgets/company/plan"
+				format!("/budgets/company/plan?m={}", month_day(1).get(..7).unwrap())
 			);
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
 			tester.tap(&button("Sign out")).unwrap();
@@ -1179,10 +1192,13 @@ async fn sole_personal_budget_opens_even_with_a_business_budget() {
 			let mut tester = mount(navigation.clone(), session);
 			tester.tap(&button("I already have an account")).unwrap();
 			log_in(&mut tester);
-			wait_for(&mut tester, &button("Add spending")).await;
+			wait_for(&mut tester, &Finder::aria_role(Role::Table, "Categories")).await;
 			tester.get_by_text("Household budget").unwrap();
-			tester.get_by_text("£50.00").unwrap();
-			assert_eq!(navigation.current().href().as_str(), "/budgets/home/plan");
+			assert_eq!(tester.query_all_by_text("£50.00").len(), 2);
+			assert_eq!(
+				navigation.current().href().as_str(),
+				format!("/budgets/home/plan?m={}", month_day(1).get(..7).unwrap())
+			);
 		})
 		.await;
 	server.join().unwrap();
@@ -1257,4 +1273,538 @@ async fn registration_opens_the_personal_budget_entry() {
 		.await;
 
 	server.join().unwrap();
+}
+
+fn plan_month(id: &str) -> Value {
+	let mut out = month(id, Some(15_000), 0);
+	out["summary"]["readyToAssignMinor"] = json!(100_000);
+	out["summary"]["allocatedMinor"] = json!(27_000);
+	let row = &mut out["envelopes"][0];
+	row["allocatedMinor"] = json!(20_000);
+	row["activityMinor"] = json!(-5000);
+	row["goalUnderfundedMinor"] = json!(10_000);
+	row["goal"] = json!({
+		"id":"groceries-target", "entityId":id, "envelopeId":"groceries",
+		"kind":"monthlyFunding", "amountMinor":30_000, "createdAt":"now", "updatedAt":"now"
+	});
+	let mut gifts = row.clone();
+	gifts["envelope"]["id"] = json!("gifts");
+	gifts["envelope"]["name"] = json!("Gifts");
+	gifts["envelope"]["sortOrder"] = json!(1);
+	gifts["goal"]["id"] = json!("gifts-target");
+	gifts["goal"]["envelopeId"] = json!("gifts");
+	gifts["allocatedMinor"] = json!(2000);
+	gifts["activityMinor"] = json!(0);
+	gifts["availableMinor"] = json!(2000);
+	gifts["goalUnderfundedMinor"] = json!(28_000);
+	let mut eating = gifts.clone();
+	eating["envelope"]["id"] = json!("eating");
+	eating["envelope"]["name"] = json!("Eating out");
+	eating["envelope"]["sortOrder"] = json!(2);
+	eating["goal"] = Value::Null;
+	eating["allocatedMinor"] = json!(5000);
+	eating["activityMinor"] = json!(-7650);
+	eating["availableMinor"] = json!(-2650);
+	eating["goalUnderfundedMinor"] = json!(0);
+	out["envelopes"]
+		.as_array_mut()
+		.unwrap()
+		.extend([gifts, eating]);
+	out
+}
+
+fn move_request(from: Option<&str>, to: Option<&str>, minor: i64) -> Value {
+	json!({"entityId":"home","month":month_key(),"fromEnvelopeId":from,"toEnvelopeId":to,"amountMinor":minor})
+}
+
+fn assign_snapshot(mut snapshot: Value, index: usize, delta: i64) -> Value {
+	for key in ["allocatedMinor", "availableMinor"] {
+		let previous = snapshot["envelopes"][index][key].as_i64().unwrap();
+		snapshot["envelopes"][index][key] = json!(previous + delta);
+	}
+	if !snapshot["envelopes"][index]["goal"].is_null() {
+		let short = snapshot["envelopes"][index]["goalUnderfundedMinor"]
+			.as_i64()
+			.unwrap();
+		snapshot["envelopes"][index]["goalUnderfundedMinor"] = json!((short - delta).max(0));
+	}
+	let before = snapshot["summary"]["readyToAssignMinor"].as_i64().unwrap();
+	snapshot["summary"]["readyToAssignMinor"] = json!(before - delta);
+	snapshot
+}
+
+fn plan_fixture(
+	initial: &Value,
+	more: impl IntoIterator<Item = (&'static str, Value, &'static str, Value)>,
+) -> (session::Session, std::thread::JoinHandle<()>) {
+	let exchanges = [
+		ok(
+			"entity/listSummaries",
+			json!({}),
+			summary(&entity("home", "Home")),
+		),
+		month_request("home", initial.clone()),
+	]
+	.into_iter()
+	.chain(more)
+	.collect();
+	let (session, server) = fixture(exchanges);
+	session.sign_in(serde_json::from_value(credentials()).unwrap());
+	(session, server)
+}
+
+async fn plan_save_settles(tester: &mut WidgetTester) {
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while tester.tree().contains("Saving…") {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap();
+}
+
+fn plan_navigation() -> Navigation {
+	Navigation::new(Route::parse("/budgets/home/plan").unwrap())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
+	let initial = plan_month("home");
+	let assigned = assign_snapshot(initial.clone(), 0, 5000);
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"budget/moveMoney",
+				move_request(None, Some("groceries"), 5000),
+				assigned,
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(Some("groceries"), None, 5000),
+				initial.clone(),
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(plan_navigation(), session);
+			tester.resize(1440.0, 900.0).unwrap();
+			let before = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &before).await;
+			tester.tap(&before).unwrap();
+			tester
+				.enter_text(&Finder::test_id("plan-assigned-editor"), "250")
+				.unwrap();
+			tester.tap(&button("Save")).unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			tester
+				.get(&button("Assigned £250.00 to Groceries. Press to change."))
+				.unwrap();
+			tester.tap(&button("Undo")).unwrap();
+			plan_save_settles(&mut tester).await;
+			wait_for(&mut tester, &before).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_assignment_refusal_keeps_the_entered_amount_and_retries_the_same_delta() {
+	let initial = plan_month("home");
+	let request = move_request(Some("groceries"), None, 2000);
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			(
+				"budget/moveMoney",
+				request.clone(),
+				"400 Bad Request",
+				json!({}),
+			),
+			ok(
+				"budget/moveMoney",
+				request,
+				assign_snapshot(initial.clone(), 0, -2000),
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(plan_navigation(), session);
+			tester.resize(1440.0, 900.0).unwrap();
+			let assign = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &assign).await;
+			tester.tap(&assign).unwrap();
+			tester
+				.enter_text(&Finder::test_id("plan-assigned-editor"), "-20")
+				.unwrap();
+			tester.tap(&button("Save")).unwrap();
+			wait_for(&mut tester, &button("Try again")).await;
+			tester
+				.get(&button("Assigned £180.00 to Groceries. Press to change."))
+				.unwrap();
+			tester.get_by_text("Not saved.").unwrap();
+			tester.tap(&button("Try again")).unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			assert!(tester.query(&button("Try again")).unwrap().is_none());
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_fill_previews_then_reports_the_exact_partial_result_and_reverses_it() {
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"budget/moveMoney",
+				move_request(None, Some("groceries"), 10_000),
+				assign_snapshot(initial.clone(), 0, 10_000),
+			),
+			(
+				"budget/moveMoney",
+				move_request(None, Some("gifts"), 28_000),
+				"400 Bad Request",
+				json!({}),
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(Some("groceries"), None, 10_000),
+				initial.clone(),
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			let open = button("Fill what's needed");
+			tester.resize(390.0, 1100.0).unwrap();
+			wait_for(&mut tester, &open).await;
+			tester.tap(&open).unwrap();
+			tester.get_by_text("£1,000.00 → £620.00").unwrap();
+			assert!(navigation.current().href().as_str().contains("sheet=fill"));
+			tester.tap(&button("Fill 2 · £380.00")).unwrap();
+			wait_for_text_count(
+				&mut tester,
+				"Saved £100.00 to Groceries. Not saved: £280.00 to Gifts. £900.00 ready to assign.",
+				2,
+			)
+			.await;
+			tester.tap(&button("Undo")).unwrap();
+			plan_save_settles(&mut tester).await;
+			wait_for(&mut tester, &Finder::text("£1,000.00")).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_covers_in_one_step_and_can_undo() {
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"budget/moveMoney",
+				move_request(None, Some("eating"), 2650),
+				assign_snapshot(initial.clone(), 2, 2650),
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(Some("eating"), None, 2650),
+				initial.clone(),
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(plan_navigation(), session);
+			let over = button("Cover the overspending on Eating out");
+			wait_for(&mut tester, &over).await;
+			tester.tap(&over).unwrap();
+			tester.get_by_text("£1,000.00 → £973.50").unwrap();
+			assert_eq!(tester.query_all_by_text("-£26.50 → £0.00").len(), 2);
+			tester
+				.tap(&button("Cover £26.50 from Ready to assign"))
+				.unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			tester.tap(&button("Undo")).unwrap();
+			plan_save_settles(&mut tester).await;
+			wait_for(&mut tester, &over).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_filters_collapse_and_keep_the_month_in_the_address() {
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(&initial, []);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			wait_for(&mut tester, &button("All (3)")).await;
+			assert!(navigation.current().href().as_str().contains("m="));
+			tester.get(&button("Needs money (2)")).unwrap();
+			tester.get(&button("Overspent (1)")).unwrap();
+			tester.get(&button("Money available (2)")).unwrap();
+			tester.tap(&button("Overspent (1)")).unwrap();
+			assert!(navigation.current().href().as_str().contains("f=over"));
+			assert!(
+				tester
+					.query(&Finder::test_id("plan-row-groceries"))
+					.unwrap()
+					.is_none()
+			);
+			tester.get(&Finder::test_id("plan-row-eating")).unwrap();
+			tester.tap(&button("Everyday")).unwrap();
+			assert!(
+				tester
+					.query(&Finder::test_id("plan-row-eating"))
+					.unwrap()
+					.is_none()
+			);
+			tester.tap(&button("Everyday")).unwrap();
+			tester.get(&Finder::test_id("plan-row-eating")).unwrap();
+			tester.tap(&button("All (3)")).unwrap();
+			tester.get(&Finder::test_id("plan-row-groceries")).unwrap();
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_adds_groups_and_categories_through_the_catalogue() {
+	let initial = plan_month("home");
+	let group = json!({"id":"holidays","entityId":"home","name":"Holidays","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"});
+	let mut grouped = initial.clone();
+	grouped["categories"]
+		.as_array_mut()
+		.unwrap()
+		.push(group.clone());
+	let mut extended = grouped.clone();
+	let envelope = json!({"id":"tickets","entityId":"home","categoryId":"holidays","name":"Tickets","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"});
+	extended["envelopes"].as_array_mut().unwrap().push(json!({
+		"envelope":envelope, "carryoverMinor":0, "allocatedMinor":0, "activityMinor":0, "availableMinor":0, "goalUnderfundedMinor":0
+	}));
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"category/create",
+				json!({"entityId":"home","name":"Holidays"}),
+				group,
+			),
+			month_request("home", grouped),
+			ok(
+				"envelope/create",
+				json!({"categoryId":"holidays","name":"Tickets","note":null,"taxCategoryCode":null}),
+				envelope,
+			),
+			month_request("home", extended),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(plan_navigation(), session);
+			wait_for(&mut tester, &button("Add group")).await;
+			tester.tap(&button("Add group")).unwrap();
+			tester
+				.enter_text(&Finder::label("Group name"), "Holidays")
+				.unwrap();
+			tester.tap(&Finder::test_id("plan-structure-save")).unwrap();
+			tester.resize(390.0, 1400.0).unwrap();
+			let more = button("More actions for Holidays");
+			wait_for(&mut tester, &more).await;
+			tester.tap(&more).unwrap();
+			tester.tap(&button("Add a category")).unwrap();
+			tester
+				.enter_text(&Finder::label("Category name"), "Tickets")
+				.unwrap();
+			tester.tap(&button("Add category")).unwrap();
+			wait_for(&mut tester, &Finder::test_id("plan-row-tickets")).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
+	let initial = plan_month("home");
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let activity = || {
+		ok(
+			"transaction/list",
+			json!({"query":{
+				"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+				"uncategorizedOnly":false,"limit":5
+			}}),
+			json!({"items":[],"nextCursor":null}),
+		)
+	};
+	let (session, server) = plan_fixture(&initial, [activity(), activity()]);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			let category = Finder::test_id("plan-category-groceries");
+			wait_for(&mut tester, &category).await;
+			let banner = tester.get(&Finder::test_id("plan-banner")).unwrap().frame;
+			let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
+			assert!(banner.y + banner.height < list.y + 0.5);
+			tester.tap(&category).unwrap();
+			wait_for_tree_text(&mut tester, "No recent activity.").await;
+			assert!(
+				navigation
+					.current()
+					.href()
+					.as_str()
+					.contains("cat=groceries")
+			);
+			let sheet = tester.get(&Finder::test_id("plan-sheet")).unwrap().frame;
+			assert!(sheet.width >= 390.0 - 0.5);
+			tester.resize(1024.0, 768.0).unwrap();
+			tester.get(&Finder::test_id("plan-sheet")).unwrap();
+			tester.resize(1440.0, 900.0).unwrap();
+			let dock = tester
+				.get(&Finder::test_id("plan-inspector"))
+				.unwrap()
+				.frame;
+			assert_eq!(dock.width, 360.0);
+			tester.resize(390.0, 844.0).unwrap();
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			assert!(matches!(navigation.current(), Route::Plan(plan) if plan.cat.is_none()));
+			tester.tap(&category).unwrap();
+			wait_for_tree_text(&mut tester, "No recent activity.").await;
+			tester
+				.press_key(
+					&button("Close category"),
+					leptoskit::native::KeyPress {
+						key: "Escape".into(),
+						ctrl: false,
+						alt: false,
+						shift: false,
+						meta: false,
+					},
+				)
+				.unwrap();
+			assert!(matches!(navigation.current(), Route::Plan(plan) if plan.cat.is_none()));
+		})
+		.await;
+	server.join().unwrap();
+}
+
+fn month_day(day: u32) -> String {
+	let month = month_key();
+	let date = NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, day).unwrap();
+	date.format("%Y-%m-%d").to_string()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plan_move_checks_precision_keeps_its_draft_and_reverses_a_transfer() {
+	let initial = plan_month("home");
+	let moved = assign_snapshot(assign_snapshot(initial.clone(), 0, -2000), 1, 2000);
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"budget/moveMoney",
+				move_request(Some("groceries"), Some("gifts"), 2000),
+				moved,
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(Some("gifts"), Some("groceries"), 2000),
+				initial.clone(),
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			let category = Finder::test_id("plan-category-groceries");
+			wait_for(&mut tester, &category).await;
+			let plan = match navigation.current() {
+				Route::Plan(plan) => plan,
+				_ => unreachable!(),
+			};
+			navigation.navigate(crate::routes::Plan {
+				sheet: Some("move:groceries".into()),
+				..plan.clone()
+			});
+			tester.pump();
+			tester.resize(390.0, 1600.0).unwrap();
+			let amount = Finder::label("Move amount");
+			tester.enter_text(&amount, "20.001").unwrap();
+			tester.tap(&Finder::test_id("destination-gifts")).unwrap();
+			assert!(tester.tap(&button("Move money")).is_err());
+			tester.enter_text(&amount, "20").unwrap();
+			tester.get_by_text("£150.00 → £130.00").unwrap();
+			tester.get_by_text("£20.00 → £40.00").unwrap();
+			tester.tap(&button("Close")).unwrap();
+			assert!(matches!(navigation.current(), Route::Plan(plan) if plan.sheet.is_none()));
+			navigation.navigate(crate::routes::Plan {
+				sheet: Some("move:groceries".into()),
+				..plan
+			});
+			tester.pump();
+			assert_eq!(
+				tester.get(&amount).unwrap().props.value.as_deref(),
+				Some("20")
+			);
+			tester.tap(&button("Move £20.00")).unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			tester.tap(&button("Undo")).unwrap();
+			plan_save_settles(&mut tester).await;
+			wait_for_text_count(
+				&mut tester,
+				"Undone: Moved £20.00 from Groceries to Gifts. £1,000.00 ready to assign.",
+				2,
+			)
+			.await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+async fn wait_for_text_count(tester: &mut WidgetTester, text: &str, count: usize) {
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while tester.query_all_by_text(text).len() != count {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| {
+		panic!(
+			"Expected {count} occurrences of {text}\n{}",
+			tester.describe()
+		)
+	});
+}
+
+async fn wait_for_tree_text(tester: &mut WidgetTester, text: &str) {
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while !tester.tree().contains(text) {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("Expected {text} in the tree\n{}", tester.describe()));
 }

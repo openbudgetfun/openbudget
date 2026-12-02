@@ -31,14 +31,14 @@ pub(crate) fn token() -> Element {
 	WiredBox::builder()
 		.theme(OPENBUDGET)
 		.seed(65)
-		.class(format!("min-h-11 px-3 py-2 {}", tone_class("bg", BALLPOINT_MIST)))
+		.class(format!("min-h-11 px-3 py-2 max-[600px]:px-2 max-[600px]:py-0 {}", tone_class("bg", BALLPOINT_MIST)))
 		.children(Fragment::new().with(
 			View().test_id("plan-drag-token").role(leptoskit::native::Role::Group)
 				.aria_label("Drag money onto a category. Select a category and press equals to fill it, or Enter to type an amount.")
-				.class("min-h-11 flex-row items-center gap-2 cursor-grab touch-none select-none")
+				.class("min-h-11 min-w-0 flex-row items-center justify-center gap-2 max-[600px]:gap-1")
 				.class(tone_class("text", OPENBUDGET.on(BALLPOINT_MIST)))
-				.child(Icon::Move.draw("size-5", OPENBUDGET.on(BALLPOINT_MIST)))
-				.child(Text("Drag onto a category").class(HAND).class("text-sm")),
+				.child(Icon::Move.draw("size-5 max-[600px]:size-4 shrink-0", OPENBUDGET.on(BALLPOINT_MIST)))
+				.child(Text("Drag to a category").class(HAND).class("min-w-0 shrink text-sm max-[600px]:text-xs")),
 		))
 		.build()
 }

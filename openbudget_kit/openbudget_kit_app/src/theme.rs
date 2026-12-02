@@ -262,7 +262,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
+		 @keyframes plan-tick{{from{{stroke-dashoffset:22}}to{{stroke-dashoffset:0}}}}
 		 @keyframes plan-ink{{from{{filter:grayscale(1);opacity:.65}}to{{filter:none;opacity:1}}}}
+		 [data-testid=plan-skip]:focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
+		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
+		 [data-testid^=plan-bar-]{{cursor:grab}}
 		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}
 		 [data-testid=plan-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
@@ -270,6 +274,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 @media(prefers-reduced-motion:no-preference){{
 		   [data-testid=plan-banner], [data-testid=plan-list]{{animation:plan-ink 320ms ease-out both}}
+		   [data-testid=every-unit-has-a-job] svg path{{stroke-dasharray:22;animation:plan-tick 450ms 100ms both}}
 		 }}"
 	)
 }
