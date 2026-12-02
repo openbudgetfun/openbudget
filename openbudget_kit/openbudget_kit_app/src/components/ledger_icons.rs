@@ -27,6 +27,8 @@ pub(crate) enum Icon {
 	Check,
 	Up,
 	Alert,
+	/// A hand-drawn arrow that curls down, for a note pointing at something.
+	Nudge,
 }
 
 impl Icon {
@@ -67,6 +69,7 @@ impl Icon {
 			Self::Check => "M4.5 12.5 Q7.5 15 9.8 18 Q13.5 10.5 19.5 5.5",
 			Self::Up => "M12 19.5 Q11.8 12 12 4.5 M6 10.5 L12 4.5 L18 10.5",
 			Self::Alert => "M12 3.5 L21.5 20 Q12 20.3 2.5 20 Z M12 9.5 L12 14.5 M12 17.4 l0.1 0.1",
+			Self::Nudge => "M5 3 Q18 8 10 20 M9.9 15 L10 20 L14.6 18.2",
 		}
 	}
 

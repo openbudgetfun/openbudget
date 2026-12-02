@@ -95,6 +95,24 @@ pub const NOTHING_LEFT_MARKER: Tone = tone(0xe7_e9_ee, 0x3a_3e_4a);
 /// The pen for an amount with nothing left.
 pub const NOTHING_LEFT_PEN: Tone = INK_3;
 
+/// The body of an open envelope on the welcome that is still waiting for
+/// money: paper in light, and clearly lighter than the ground in dark, so
+/// an empty envelope reads as open and inviting rather than disabled.
+pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x3a_43_60);
+
+/// The one decorative exception: the lining and stamp of the welcome's three
+/// envelopes (Rent, Food, Fun), so they read as three different things. They
+/// stay off the status hues (green, apricot, red-pink), the brand blue and
+/// grey, and never cover an envelope's body, which is green only when funded.
+pub const CATEGORY_ACCENTS: [Tone; 3] = [
+	// Lilac.
+	tone(0xb4_9c_f7, 0xb3_9d_ff),
+	// Aqua.
+	tone(0x7f_d6_df, 0x56_d4_e0),
+	// Orchid.
+	tone(0xe5_8b_d9, 0xf0_8b_e6),
+];
+
 /// The state of an amount of money, each with one colour in both
 /// appearances: green for money with a job, apricot for money a target still
 /// needs, red-pink for overspent, grey for nothing left.
@@ -351,12 +369,41 @@ mod tests {
 				FUNDED_PEN,
 				3.0,
 			);
+			// An open envelope: lighter than the ground in dark, outlined and
+			// labelled at full strength, with its accent showing on it.
 			check(
-				"empty envelope outline on its grey",
-				INK_3,
-				NOTHING_LEFT_MARKER,
-				3.0,
+				"open envelope outline and label",
+				OPENBUDGET.on(ENVELOPE_OPEN),
+				ENVELOPE_OPEN,
+				4.5,
 			);
+			if appearance == Appearance::Dark {
+				check("open envelope body on paper", ENVELOPE_OPEN, PAPER, 1.8);
+			}
+			for accent in CATEGORY_ACCENTS {
+				check(
+					"accent lining on an open envelope",
+					accent,
+					ENVELOPE_OPEN,
+					1.5,
+				);
+				check(
+					"stamp frame on its accent",
+					OPENBUDGET.on(accent),
+					accent,
+					4.5,
+				);
+				for state in [
+					MoneyState::Funded,
+					MoneyState::NeedsMoney,
+					MoneyState::Overspent,
+				] {
+					assert!(
+						accent != state.marker() && accent != state.pen(),
+						"an accent must not borrow a status colour"
+					);
+				}
+			}
 			// The colour markers must stay saturated in the dark: each
 			// marker keeps at least the contrast against the paper that it
 			// has in the light appearance, so nothing dims at night.

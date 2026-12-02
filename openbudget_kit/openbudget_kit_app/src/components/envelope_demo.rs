@@ -27,13 +27,17 @@ use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 
 use crate::components::calm;
+use crate::components::ledger_icons::Icon;
+use crate::theme::BALLPOINT;
+use crate::theme::CATEGORY_ACCENTS;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
+use crate::theme::ENVELOPE_OPEN;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
 use crate::theme::FUNDED_PEN;
 use crate::theme::HAND;
-use crate::theme::INK_3;
+use crate::theme::MIST_2;
 use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
 
@@ -41,8 +45,8 @@ use crate::theme::OPENBUDGET;
 pub(crate) const ENVELOPES: [&str; 3] = ["Rent", "Food", "Fun"];
 
 /// The stamp on each envelope, as a person would pick for a category, so the
-/// three read as three different things. Their colours are the emoji's own;
-/// green stays the only colour that means "has money".
+/// three read as three different things. Each sits on a frame in its
+/// envelope's accent; green stays the only colour that means "has money".
 const STAMPS: [&str; ENVELOPES.len()] = ["🏠", "🛒", "🎉"];
 
 /// How many equal slices the arriving money is cut into.
@@ -348,9 +352,26 @@ fn note(
 				.class("flex-row gap-1.5")
 				.children(slips),
 		)
+		.children((waiting == SLICES).then(|| nudge(money)))
+}
+
+/// The handwritten note pointing at the first envelope until it is pressed.
+/// It hangs its arrow into the gap above the envelopes, so the layout does
+/// not move when it goes.
+fn nudge(money: Money) -> Element {
+	View()
+		.class("relative self-start")
+		.test_id("demo-nudge")
 		.child(
 			Text(format!("Pick an envelope to give it {}.", money.slices(1)))
+				.class(tone_class("text", BALLPOINT))
 				.class("text-base lg:text-lg"),
+		)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute -bottom-6 left-10 size-7 lg:left-16")
+				.child(Icon::Nudge.draw("size-7", BALLPOINT)),
 		)
 }
 
@@ -401,30 +422,38 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 	});
 	let front = envelope_front(held);
 	let front_ink = OPENBUDGET.on(front);
+	let accent = CATEGORY_ACCENTS[index];
 
 	Pressable(name.to_owned())
 		.aria_label(label)
 		.enabled(!jobs.is_done())
+		// Native hover may only change colour, so a pointer resting on an
+		// envelope lays a soft tile behind it; a press still shrinks it. The
+		// tile stays square: rounding clips on the web, and would clip the
+		// focus ring with it.
 		.class("relative min-w-0 flex-1 aspect-square active:scale-95")
+		.class(tone_class("hover:bg", MIST_2))
 		.test_id(format!("envelope-{}", name.to_lowercase()))
 		.child(sketch(envelope_back(front), front, seed + 1))
+		.child(sketch(envelope_lining(accent), accent, seed + 3))
 		.children(notes)
 		.child(sketch(envelope_pocket(front), front, seed + 2))
 		.child(
 			View()
 				.aria_hidden(true)
 				.class(
-					"absolute left-[6%] right-[6%] top-[42%] bottom-[5%] items-center justify-center",
+					"absolute left-[6%] right-[6%] top-[42%] bottom-[5%] items-center justify-center gap-0.5",
 				)
 				.child(
-					Text(STAMPS[index])
-						.class("text-base leading-6 md:text-lg lg:text-2xl lg:leading-8"),
-				)
-				.child(
-					Text(name.to_owned())
-						.class(tone_class("text", front_ink))
-						.class(
-							"text-sm font-semibold leading-5 md:text-base lg:text-lg lg:leading-6",
+					View()
+						.class("flex-row items-center gap-1.5 lg:gap-2")
+						.child(stamp(STAMPS[index], accent))
+						.child(
+							Text(name.to_owned())
+								.class(tone_class("text", front_ink))
+								.class(
+									"text-sm font-semibold leading-5 md:text-base lg:text-lg lg:leading-6",
+								),
 						),
 				)
 				.child(
@@ -444,13 +473,42 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 /// The nominal envelope the shapes are drawn on; the square box keeps it.
 const ENVELOPE: f32 = 120.0;
 
-/// An envelope's paper: the funded highlighter once it holds money, and the
-/// grey of nothing left while it is empty, so it is never a hollow outline.
+/// An envelope's paper: the funded highlighter once it holds money, and an
+/// open, waiting paper while it is empty (lighter than the ground in dark),
+/// so an empty envelope invites a press rather than looking switched off.
 pub(crate) fn envelope_front(held: u8) -> Tone {
 	if held > 0 {
 		FUNDED_MARKER
 	} else {
-		NOTHING_LEFT_MARKER
+		ENVELOPE_OPEN
+	}
+}
+
+/// The emoji stamp on its frame in the envelope's accent.
+fn stamp(emoji: &str, accent: Tone) -> Element {
+	View()
+		.class(
+			"size-7 shrink-0 items-center justify-center rounded-md border-2 md:size-8 lg:size-11",
+		)
+		.class(tone_class("bg", accent))
+		.class(tone_class("border", OPENBUDGET.on(accent)))
+		.test_id("envelope-stamp")
+		.child(
+			Text(emoji.to_owned()).class("text-base leading-5 md:text-lg lg:text-2xl lg:leading-8"),
+		)
+}
+
+/// The lining inside the open flap, in the envelope's accent: the one place
+/// on the envelope that colour shows, so the body stays green or open paper.
+fn envelope_lining(accent: Tone) -> Scribble {
+	Scribble {
+		fill_style: FillStyle::Solid,
+		fill: accent,
+		..Scribble::new(
+			ENVELOPE,
+			ENVELOPE,
+			vec![Shape::polygon([(22.0, 41.0), (60.0, 21.0), (98.0, 41.0)])],
+		)
 	}
 }
 
@@ -481,18 +539,13 @@ fn envelope_pocket(front: Tone) -> Scribble {
 	}
 }
 
-/// `scribble` drawn over its whole parent. A funded envelope is outlined in
-/// the ink that reads on its green; an empty one in the quieter meta ink, so
-/// it reads as a grey envelope rather than a white wireframe in the dark.
+/// `scribble` drawn over its whole parent, outlined at full strength in the
+/// ink that reads on `paper`: dark ink on green or white, light ink on the
+/// open slate of a dark-mode envelope.
 fn sketch(scribble: Scribble, paper: Tone, seed: i64) -> Element {
-	let stroke = if paper == NOTHING_LEFT_MARKER {
-		INK_3
-	} else {
-		OPENBUDGET.on(paper)
-	};
 	let scribble = Scribble {
 		seed,
-		stroke,
+		stroke: OPENBUDGET.on(paper),
 		theme: OPENBUDGET,
 		..scribble
 	};
@@ -628,6 +681,8 @@ mod tests {
 			accessible_name(&tester, "Rent"),
 			"Put £20.00 in Rent. Rent holds £0.00."
 		);
+		let nudge = Finder::test_id("demo-nudge");
+		tester.get(&nudge).unwrap();
 
 		for (name, left) in [
 			("Rent", "£80.00"),
@@ -642,6 +697,10 @@ mod tests {
 					format!("{left} to give a job"),
 				))
 				.unwrap();
+			assert!(
+				tester.query(&nudge).unwrap().is_none(),
+				"the note pointing at an envelope goes after the first press"
+			);
 		}
 		assert_eq!(
 			accessible_name(&tester, "Rent"),
@@ -672,6 +731,7 @@ mod tests {
 			.tap(&Finder::aria_role(Role::Button, "Start again"))
 			.unwrap();
 		tester.get(&status).unwrap();
+		tester.get(&nudge).unwrap();
 		for name in ENVELOPES {
 			assert_eq!(
 				accessible_name(&tester, name),
@@ -755,13 +815,25 @@ mod tests {
 
 			let food = colours(&envelope(1, "Food", jobs, money), dark);
 			assert!(
-				food.contains(&paint(NOTHING_LEFT_MARKER)),
-				"{appearance:?} Food is tinted"
+				food.contains(&paint(ENVELOPE_OPEN)),
+				"{appearance:?} Food is open paper"
 			);
 			assert!(
-				!food.contains(&paint(FUNDED_MARKER)),
-				"{appearance:?} Food holds nothing"
+				food.contains(&paint(OPENBUDGET.on(ENVELOPE_OPEN))),
+				"{appearance:?} Food is outlined and labelled at full strength"
 			);
+			assert!(
+				!food.contains(&paint(FUNDED_MARKER))
+					&& !food.contains(&paint(NOTHING_LEFT_MARKER)),
+				"{appearance:?} Food is neither funded nor greyed out"
+			);
+			for (index, name) in ENVELOPES.iter().enumerate() {
+				assert!(
+					colours(&envelope(index, name, Jobs::default(), money), dark)
+						.contains(&paint(CATEGORY_ACCENTS[index])),
+					"{appearance:?} {name} carries its accent on the lining and stamp"
+				);
+			}
 
 			assert!(colours(&slip(true, 0), dark).contains(&paint(FUNDED_PEN)));
 			assert!(colours(&slip(false, 0), dark).contains(&paint(NOTHING_LEFT_MARKER)));
