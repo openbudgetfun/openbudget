@@ -227,7 +227,7 @@ impl Screen {
 			.class("gap-4")
 			.child(calm::section_heading("Trial balance"))
 			.child(
-				calm_ledger::date_picker(self.calendar, "As of", snapshot.date)
+				crate::components::calm_forms::date_picker(self.calendar, "As of", snapshot.date)
 					.enabled(!matches!(request, ReportRequest::Loading)),
 			);
 		match request {

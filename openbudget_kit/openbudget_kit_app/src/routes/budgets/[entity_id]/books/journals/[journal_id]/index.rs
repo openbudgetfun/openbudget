@@ -47,7 +47,11 @@ pub fn Detail(data: DetailData) -> Element {
 	let note = data.journal.narration.as_deref().map(str::trim);
 	let mut view = View()
 		.class("gap-4")
-		.child(calm::data_row("Date", None, &calm_ledger::date(date)))
+		.child(calm::data_row(
+			"Date",
+			None,
+			&crate::components::calm_forms::display_date(date),
+		))
 		.child(calm::data_row("Status", None, &data.journal.status))
 		.child(calm::data_row(
 			"Note",
@@ -62,7 +66,7 @@ pub fn Detail(data: DetailData) -> Element {
 				.map(|lock| {
 					Text(format!(
 						"Period locked through {} · This entry date is locked",
-						calm_ledger::date(&lock.lock_date)
+						crate::components::calm_forms::display_date(&lock.lock_date)
 					))
 				}),
 		)

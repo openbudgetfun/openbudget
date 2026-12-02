@@ -10,8 +10,19 @@ pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class(HAND)
 		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class("text-base font-semibold"))
+		.child(Text(label.to_owned()).class("text-base"))
 		.child(Text(format!("{value} ›")).class("text-base"))
+}
+
+/// A date picker using the same ruled row as other pickers.
+pub(crate) fn date_picker(
+	picker: super::calendar::DatePicker,
+	label: &str,
+	value: chrono::NaiveDate,
+) -> Element {
+	picker_row(label, &display_date(&value.to_string()))
+		.focus_on(picker.focus())
+		.on_press(move || picker.open(value))
 }
 
 /// An unboxed option which announces its selection.

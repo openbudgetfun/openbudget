@@ -210,7 +210,11 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		.child(Text(
 			"Use a book entry (journal) to record changes such as transfers between accounts.",
 		))
-		.child(calm_ledger::date_picker(screen.date_picker, "Date", date))
+		.child(crate::components::calm_forms::date_picker(
+			screen.date_picker,
+			"Date",
+			date,
+		))
 		.child(
 			calm::action("Optional details")
 				.aria_expanded(show_details)
@@ -513,7 +517,7 @@ fn preserved_line(line: &JournalLine, chart: &Chart) -> Element {
 		.child(calm::data_row(
 			"Rate date",
 			None,
-			&calm_ledger::date(&line.fx_rate_date),
+			&crate::components::calm_forms::display_date(&line.fx_rate_date),
 		))
 		.child(line_details(
 			line.description.as_deref(),

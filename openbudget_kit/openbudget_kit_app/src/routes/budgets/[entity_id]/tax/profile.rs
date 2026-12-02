@@ -8,7 +8,6 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::components::calm;
-use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
@@ -183,26 +182,29 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					"Entity kind: Individual"
 				}))
 				.child(
-					calm_ledger::picker_row("VAT", if f.sales { "Yes" } else { "No" })
-						.on_press(move || form.update(|f| f.sales = !f.sales)),
+					crate::components::calm_forms::picker_row(
+						"VAT",
+						if f.sales { "Yes" } else { "No" },
+					)
+					.on_press(move || form.update(|f| f.sales = !f.sales)),
 				)
 				.child(
-					calm_ledger::picker_row("Tax resident", answer(f.resident))
+					crate::components::calm_forms::picker_row("Tax resident", answer(f.resident))
 						.on_press(move || form.update(|f| f.resident = next_answer(f.resident))),
 				)
 				.child(
-					calm_ledger::picker_row("US person", answer(f.us))
+					crate::components::calm_forms::picker_row("US person", answer(f.us))
 						.on_press(move || form.update(|f| f.us = next_answer(f.us))),
 				)
 				.child(
-					calm_ledger::picker_row(
+					crate::components::calm_forms::picker_row(
 						"Scottish taxpayer",
 						if f.scottish { "Yes" } else { "No" },
 					)
 					.on_press(move || form.update(|f| f.scottish = !f.scottish)),
 				)
 				.child(
-					calm_ledger::picker_row(
+					crate::components::calm_forms::picker_row(
 						"Student loan",
 						match f.plan.as_deref() {
 							Some("plan1") => "Plan 1",
@@ -226,7 +228,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					}),
 				)
 				.child(
-					calm_ledger::picker_row(
+					crate::components::calm_forms::picker_row(
 						"Postgraduate loan",
 						if f.postgraduate { "Yes" } else { "No" },
 					)
