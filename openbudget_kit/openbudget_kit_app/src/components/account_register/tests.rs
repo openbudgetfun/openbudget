@@ -373,6 +373,41 @@ async fn keypad_remembers_payee_category_and_posts_exact_minor_units() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, height);
+				appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+				tap(&mut tester, "Add transaction");
+				let keypad = Finder::test_id("register-keypad");
+				appeared(&mut tester, &keypad).await;
+				tap(&mut tester, "1");
+				let save = button("Save £1.00");
+				let assert_save = |tester: &WidgetTester| {
+					let frame = tester.find(&save).unwrap().frame;
+					assert!(
+						frame.y >= 0.0 && frame.y + frame.height <= height + 1.0,
+						"{frame:?}"
+					);
+					assert!(
+						frame.x >= 0.0 && frame.x + frame.width <= width + 1.0,
+						"{frame:?}"
+					);
+					assert!(frame.height >= 44.0);
+				};
+				assert_save(&tester);
+				tap(&mut tester, "Payee: Choose or type");
+				tester.find(&Finder::label("Payee")).unwrap();
+				assert!(tester.query(&keypad).unwrap().is_none());
+				assert_save(&tester);
+			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 	tokio::task::LocalSet::new()
 		.run_until(async {

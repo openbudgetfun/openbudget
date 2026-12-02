@@ -146,6 +146,9 @@ struct Entry {
 	payee_open: RwSignal<bool>,
 	choice_cursor: RwSignal<usize>,
 	category_focus: FocusRequest,
+	keypad_open: RwSignal<bool>,
+	editing_payee: RwSignal<bool>,
+	payee_focus: FocusRequest,
 }
 
 struct BalancePreview<'a> {
@@ -205,6 +208,8 @@ impl Entry {
 				);
 			}
 		});
+		self.keypad_open.set(false);
+		self.editing_payee.set(false);
 		let ledger = self.ledger.clone();
 		let id = id.to_owned();
 		tasks::spawn(async move {
@@ -469,7 +474,8 @@ impl Entry {
 		let new = (!draft.payee.trim().is_empty() && choices.is_empty())
 			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-xs"));
 		View()
-			.class("flex-row flex-wrap items-center gap-x-2")
+			.test_id("register-phone-recents")
+			.class("min-w-0 flex-row items-center gap-x-2")
 			.children(choices)
 			.children(new)
 	}
@@ -677,15 +683,23 @@ impl Entry {
 	}
 
 	fn date_button(&self, picker: crate::components::calendar::DatePicker) -> Element {
-		if let Some(day) = table::date(&self.day)
-			&& self.day == crate::services::initial_date()
-		{
-			return calm_forms::picker_row("Date", "Today")
-				.aria_label(format!("Date: {}", calm_forms::display_date(&self.day)))
-				.focus_on(picker.focus())
-				.on_press(move || picker.open(day));
-		}
-		calm_forms::required_date_picker(picker, "Date", table::date(&self.day))
+		let day = table::date(&self.day).or_else(|| crate::services::entity_today("UTC"));
+		let name = calm_forms::display_date(&self.day);
+		let value = if self.day == crate::services::initial_date() {
+			"Today"
+		} else {
+			&name
+		};
+		let keypad = self.keypad_open;
+		phone_picker("Date", value, Text(value.to_owned()).class("text-sm"))
+			.aria_label(format!("Date: {name}"))
+			.focus_on(picker.focus())
+			.on_press(move || {
+				if let Some(day) = day {
+					keypad.set(false);
+					picker.open(day);
+				}
+			})
 	}
 
 	fn inline_date(&self) -> Element {
@@ -1015,6 +1029,153 @@ impl Entry {
 			)
 	}
 
+	fn phone_fields(&self) -> Element {
+		let draft = self.draft();
+		let advanced = self.advanced;
+		let picker = self.picker;
+		let keypad = self.keypad_open;
+		let editing = self.editing_payee;
+		let payee_focus = self.payee_focus;
+		let payee = if draft.payee.is_empty() {
+			"Choose or type"
+		} else {
+			draft.payee.as_str()
+		};
+		let category = self
+			.categories()
+			.into_iter()
+			.find(|(id, ..)| draft.category.as_deref() == Some(id));
+		let category_name = category.map_or("Choose category", |(_, name, ..)| name);
+		let category_marker = category.map(|(_, _, available, code)| {
+			calm::money_marker(
+				MoneyState::of(available),
+				&budget_amount(available, code),
+				"text-xs",
+				"size-4",
+				33,
+			)
+		});
+		let category_value = View()
+			.class("min-w-0 flex-row flex-wrap items-center justify-end gap-2")
+			.child(Text(category_name.to_owned()).class("min-w-0 text-sm"))
+			.children(category_marker);
+		let chosen = phone_picker("Category", category_name, category_value)
+			.focus_on(self.category_focus)
+			.on_press(move || {
+				keypad.set(false);
+				picker.set(Some(Picker::Category(None)));
+			});
+		let account = format!("{} · {}", self.account.name, self.account.currency_code);
+		View()
+			.class("gap-1")
+			.child(
+				phone_picker("Payee", payee, Text(payee.to_owned()).class("text-sm"))
+					.aria_expanded(editing.get())
+					.on_press(move || {
+						keypad.set(false);
+						editing.update(|open| *open = !*open);
+						payee_focus.request();
+					}),
+			)
+			.children(
+				editing
+					.get()
+					.then(|| self.payee_field(false).focus_on(payee_focus)),
+			)
+			.child(self.payee_choices())
+			.children((!draft.inflow && self.account.on_budget).then_some(chosen))
+			.child(
+				phone_picker("Account", &account, Text(account.clone()).class("text-sm")).on_press(
+					move || {
+						keypad.set(false);
+						picker.set(Some(Picker::Account));
+					},
+				),
+			)
+			.child(self.date_button(self.calendar))
+			.children((self.restored && draft != Draft::default()).then(|| {
+				let reset = self.clone();
+				View()
+					.class("flex-row flex-wrap items-center gap-2")
+					.child(Text("Draft kept for you.").class("text-sm"))
+					.child(
+						calm::action("Discard it")
+							.on_press(move || reset.change(|draft| *draft = Draft::default())),
+					)
+			}))
+			.children(self.warning(false))
+			.children(self.conversion())
+			.child(
+				calm_forms::disclosure("Memo, split or more", advanced.get()).on_press(move || {
+					keypad.set(false);
+					advanced.update(|open| *open = !*open);
+				}),
+			)
+			.children(advanced.get().then(|| {
+				View()
+					.class("gap-2")
+					.child(labeled("Memo", self.memo_field()))
+					.children((!draft.inflow && self.account.on_budget).then(|| self.splits()))
+			}))
+	}
+
+	fn phone_footer(&self) -> Element {
+		let validation = input(
+			&self.draft(),
+			&self.account,
+			&self.day,
+			self.has_categories(),
+		);
+		let label = validation.as_ref().map_or_else(
+			|_| "Save".into(),
+			|input| {
+				format!(
+					"Save {}",
+					budget_amount(
+						input.amount_minor.saturating_abs(),
+						&self.account.currency_code
+					)
+				)
+			},
+		);
+		let reason = validation.err().or_else(|| {
+			self.ledger
+				.busy()
+				.then(|| "Resolve the pending transaction first.".into())
+		});
+		let enabled = reason.is_none();
+		let save = self.clone();
+		let another = self.clone();
+		let keypad = self.keypad_open;
+
+		View()
+			.test_id("register-add-footer")
+			.class("shrink-0 gap-1 px-4 pb-2")
+			.class(tone_class("bg", PAPER))
+			.child(calm::rule(calm::Rule::Light))
+			.child(
+				View()
+					.class("flex-row items-center justify-end gap-2")
+					.children(
+						reason.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
+					)
+					.child(
+						calm::action("Save and add another")
+							.enabled(enabled)
+							.on_press(move || {
+								another.save(true);
+								keypad.set(true);
+							}),
+					),
+			)
+			.child(
+				SketchPrimary(label)
+					.enabled(enabled)
+					.on_press(move || save.save(false)),
+			)
+			.children(keypad.get().then(|| self.keypad()))
+	}
+
 	fn inline(&self) -> Element {
 		let discard = self.discard;
 		let close = self.ledger.ctx.clone();
@@ -1176,6 +1337,8 @@ impl Entry {
 		let out = self.clone();
 		let income = self.clone();
 		let save = self.clone();
+		let editing = self.editing_payee;
+		let keypad = self.keypad_open;
 		let currency = &self.account.currency_code;
 		let digits = if draft.amount.is_empty() {
 			budget_amount(0, currency)
@@ -1197,14 +1360,17 @@ impl Entry {
 					),
 			)
 			.child(
-				Text(digits)
+				Pressable(format!("Amount {digits}"))
 					.id("register-amount-display")
-					.tab_index(0)
-					.class(DISPLAY)
-					.class(FIGURES)
-					.class("text-3xl")
-					.aria_label(format!("Amount {currency}"))
-					.test_id("register-draft-amount"),
+					.class("min-h-11 flex-row items-center justify-between")
+					.aria_expanded(keypad.get())
+					.test_id("register-draft-amount")
+					.child(Text(digits).class(DISPLAY).class(FIGURES).class("text-3xl"))
+					.child(Icon::Down.draw("size-4", INK_3))
+					.on_press(move || {
+						editing.set(false);
+						keypad.update(|open| *open = !*open);
+					}),
 			)
 			.child(calm_forms::choice_group(
 				"Type",
@@ -1215,15 +1381,17 @@ impl Entry {
 						.on_press(move || income.change(|draft| draft.inflow = true)),
 				],
 			))
-			.child(self.controls(false))
-			.child(self.keypad());
+			.child(self.phone_fields());
 		let picker = self.picker;
 		let close_pane = close.clone();
 		ledger_layout::sheet(
 			"Add transaction",
 			"register-add-sheet",
 			"min-h-0 h-full w-full max-w-[35rem]",
-			ledger_layout::pane(panel),
+			View()
+				.class("min-h-0 flex-1")
+				.child(ledger_layout::pane(panel))
+				.child(self.phone_footer()),
 			move || {
 				if picker.get_untracked().is_some() {
 					picker.set(None);
@@ -1242,6 +1410,15 @@ impl Entry {
 			}
 		})
 	}
+}
+
+fn phone_picker(label: &str, value: &str, content: Element) -> Element {
+	Pressable(format!("{label}: {value}"))
+		.class("relative min-h-11 flex-row items-center justify-between gap-2")
+		.child(calm::row_rule(calm::Rule::Light))
+		.child(Text(label.to_owned()).class("shrink-0 text-sm"))
+		.child(View().class("min-w-0 flex-1 items-end").child(content))
+		.child(Icon::Right.draw("size-4 shrink-0", INK_3))
 }
 
 fn dropdown(label: &str, content: Element) -> Element {
@@ -1351,6 +1528,9 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let payee_open = remember_keyed(&scope, || false);
 	let choice_cursor = remember_keyed(&scope, || 0usize);
 	let category_focus = remember_keyed(&scope, FocusRequest::new).get();
+	let keypad_open = remember_keyed(&scope, || true);
+	let editing_payee = remember_keyed(&scope, || false);
+	let payee_focus = remember_keyed(&scope, FocusRequest::new).get();
 	remember_keyed(&(&scope, wide), || {
 		if wide {
 			first_field.request();
@@ -1421,6 +1601,9 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		payee_open,
 		choice_cursor,
 		category_focus,
+		keypad_open,
+		editing_payee,
+		payee_focus,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {

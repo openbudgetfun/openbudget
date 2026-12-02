@@ -287,6 +287,9 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
 		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=register-inline-options]{{z-index:3}}
+		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
+		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
+		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
 		 [data-testid^=register-row-]:focus-visible{{
 		   outline-offset:-2px;box-shadow:none;border-radius:0
 		 }}

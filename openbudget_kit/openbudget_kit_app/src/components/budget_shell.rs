@@ -128,6 +128,8 @@ impl Shell<'_> {
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
 			.children(children.into_iter().map(fit_page));
+		let full_height_add =
+			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
 		View()
 			.test_id("budget-shell")
@@ -140,7 +142,7 @@ impl Shell<'_> {
 					.children((!collapsed).then(|| self.sidebar()))
 					.child(main),
 			)
-			.child(self.tab_bar())
+			.children((!full_height_add).then(|| self.tab_bar()))
 	}
 
 	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
