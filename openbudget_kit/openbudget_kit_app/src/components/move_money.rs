@@ -72,7 +72,7 @@ pub fn panel(
 	View()
 		.class("gap-4")
 		.class(HAND)
-		.child(calm::section_heading(&messages.move_money_title()))
+		.child(calm::section_heading(messages.move_money_title()))
 		.child(Text(messages.move_money_from()))
 		.child(
 			View()

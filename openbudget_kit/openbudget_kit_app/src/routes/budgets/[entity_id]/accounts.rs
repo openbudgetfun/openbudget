@@ -477,14 +477,14 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					.role(Role::RadioGroup)
 					.aria_label("Type")
 					.child(
-						calm_forms::choice(&messages.transaction_filter_expense(), expense.get())
+						calm_forms::choice(messages.transaction_filter_expense(), expense.get())
 							.on_press(move || {
 								expense.set(true);
 								confirmation.set(String::new());
 							}),
 					)
 					.child(
-						calm_forms::choice(&messages.transaction_filter_income(), !expense.get())
+						calm_forms::choice(messages.transaction_filter_income(), !expense.get())
 							.on_press(move || {
 								expense.set(false);
 								confirmation.set(String::new());
@@ -492,7 +492,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					),
 			)
 			.child(labeled_editor(
-				&messages.transaction_description_label(),
+				messages.transaction_description_label(),
 				TextInput()
 					.placeholder(messages.transaction_description_label())
 					.aria_label(messages.transaction_description_label())
@@ -504,7 +504,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				1,
 			))
 			.child(labeled_editor(
-				&messages.transaction_amount_label(),
+				messages.transaction_amount_label(),
 				TextInput()
 					.placeholder(messages.transaction_amount_label())
 					.aria_label(messages.transaction_amount_label())
@@ -534,7 +534,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				)
 			}))
 			.child(labeled_editor(
-				&messages.transaction_date_label(),
+				messages.transaction_date_label(),
 				TextInput()
 					.placeholder("YYYY-MM-DD")
 					.aria_label(messages.transaction_date_label())
@@ -819,9 +819,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let retry_entity = entity;
 	let mut account_form = View()
 		.class("gap-3")
-		.child(calm::section_heading(&messages.account_add_title()))
+		.child(calm::section_heading(messages.account_add_title()))
 		.child(labeled_editor(
-			&messages.account_name_label(),
+			messages.account_name_label(),
 			TextInput()
 				.placeholder(messages.account_name_label())
 				.aria_label(messages.account_name_label())
@@ -969,7 +969,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			},
 		)),
 		None,
-		&messages.account_list_title(),
+		messages.account_list_title(),
 		content,
 	)
 }
