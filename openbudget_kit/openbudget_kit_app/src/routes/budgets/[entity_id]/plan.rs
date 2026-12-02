@@ -195,11 +195,24 @@ fn button(
 fn ready_to_assign(plan: &BudgetMonth) -> Element {
 	let amount = budget_amount(plan.summary.ready_to_assign_minor, &plan.currency_code);
 	let minor = plan.summary.ready_to_assign_minor;
+	let finished = (minor == 0).then(|| every_unit_has_a_job(&plan.currency_code));
+	let phrase = match (minor.signum(), &finished) {
+		(0, Some(line)) => format!("{amount}. {line}"),
+		(-1, _) => {
+			format!(
+				"{}: you have assigned {} more than you have",
+				calm::spoken_amount(&amount),
+				budget_amount(minor.saturating_neg(), &plan.currency_code)
+			)
+		}
+		_ => format!("{amount} ready to assign"),
+	};
 	calm::money_headline(
 		"Ready to assign",
 		&amount,
 		MoneyState::of(minor),
-		(minor == 0).then(|| every_unit_has_a_job(&plan.currency_code)),
+		finished,
+		phrase,
 	)
 }
 
@@ -1010,10 +1023,28 @@ mod tests {
 			}))
 			.unwrap()
 		};
-		for (ready, figure, state, finished) in [
-			(209_877, "£2,098.77", "money-funded", false),
-			(-4_000, "-£40.00", "money-overspent", false),
-			(0, "£0.00", "money-nothing-left", true),
+		for (ready, figure, state, finished, phrase) in [
+			(
+				209_877,
+				"£2,098.77",
+				"money-funded",
+				false,
+				"£2,098.77 ready to assign",
+			),
+			(
+				-4_000,
+				"-£40.00",
+				"money-overspent",
+				false,
+				"minus £40.00: you have assigned £40.00 more than you have",
+			),
+			(
+				0,
+				"£0.00",
+				"money-nothing-left",
+				true,
+				"£0.00. Every pound has a job.",
+			),
 		] {
 			let plan = month(ready);
 			let tester = WidgetTester::new(move || ready_to_assign(&plan), 390.0, 844.0).unwrap();
@@ -1023,6 +1054,7 @@ mod tests {
 				amount.y >= marker.y && amount.y + amount.height <= marker.y + marker.height + 0.5,
 				"{figure} on {state}"
 			);
+			tester.get(&Finder::aria_role(Role::Group, phrase)).unwrap();
 			assert_eq!(
 				tester
 					.query_by_text("Every pound has a job.")

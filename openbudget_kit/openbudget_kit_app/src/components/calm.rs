@@ -209,11 +209,15 @@ pub(crate) fn headline(label: &str, figure: &str) -> Element {
 /// A headline money figure set on the highlighter of its state, with the
 /// state's mark beside it: Ready to assign on Plan. At zero, `finished`
 /// says in the funded pen that every unit has a job.
+/// A headline amount on the marker of its state. Its figure is read as one
+/// `phrase` that says the state in words, so the colour and icon are never
+/// the only way to tell it.
 pub(crate) fn money_headline(
 	label: &str,
 	figure: &str,
 	state: MoneyState,
 	finished: Option<String>,
+	phrase: String,
 ) -> Element {
 	let figure = money_marker(state, figure, headline_size(figure), "size-6", 23);
 	let figure = match finished {
@@ -235,6 +239,7 @@ pub(crate) fn money_headline(
 		}
 		None => figure.class("self-start"),
 	};
+	let figure = spoken(View().role(Role::Group).child(figure), phrase);
 	headline_parts(Heading(2, label).class("text-base").class(DISPLAY), figure)
 }
 
@@ -371,6 +376,18 @@ pub(crate) fn spoken(mut row: Element, phrase: impl Into<String>) -> Element {
 /// An amount as it is said: a leading minus is read as "minus".
 pub(crate) fn spoken_amount(amount: &str) -> String {
 	amount.replacen('-', "minus ", 1)
+}
+
+/// What a balance below zero means, said in words rather than left to the
+/// minus sign: "overdrawn by £1.23". Nothing for zero or more.
+pub(crate) fn overdrawn(minor: i64, currency_code: &str) -> Option<String> {
+	(minor < 0).then(|| {
+		let owed = i64::try_from(minor.unsigned_abs()).unwrap_or(i64::MAX);
+		format!(
+			"overdrawn by {}",
+			openbudget_money::format_minor_for_code(owed, currency_code)
+		)
+	})
 }
 
 pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> Element {

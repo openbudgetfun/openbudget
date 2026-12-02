@@ -161,7 +161,7 @@ fn an_envelope_row_is_read_as_one_phrase() -> Result<(), Box<dyn std::error::Err
 	)?;
 	tester.get_by_role(
 		Role::ListItem,
-		"Groceries, available £394.00, assigned £0.00, activity minus £6.00",
+		"Groceries, £394.00 available, funded, assigned £0.00, activity minus £6.00",
 	)?;
 	Ok(())
 }
@@ -191,12 +191,37 @@ fn available_figures_carry_the_state_of_their_money() -> Result<(), Box<dyn std:
 		390.0,
 		844.0,
 	)?;
-	for (name, figure, state) in [
-		("Groceries", "£394.00", "money-funded"),
-		("Rent", "£0.00", "money-nothing-left"),
-		("Eating out", "-£26.50", "money-overspent"),
-		("Gifts", "£136.00", "money-needs-money"),
+	for (name, figure, state, said) in [
+		(
+			"Groceries",
+			"£394.00",
+			"money-funded",
+			"£394.00 available, funded",
+		),
+		(
+			"Rent",
+			"£0.00",
+			"money-nothing-left",
+			"£0.00 available, nothing left",
+		),
+		(
+			"Eating out",
+			"-£26.50",
+			"money-overspent",
+			"minus £26.50 available, overspent by £26.50",
+		),
+		(
+			"Gifts",
+			"£136.00",
+			"money-needs-money",
+			"£136.00 available, needs £100.00 more",
+		),
 	] {
+		// The state is said in words too, never left to colour or a sign.
+		tester.get_by_role(
+			Role::ListItem,
+			&format!("{name}, {said}, assigned £0.07, activity minus £0.03"),
+		)?;
 		let markers = tester.find_all(&Finder::test_id(state));
 		assert_eq!(markers.len(), 1, "{name}: one {state} marker");
 		let marker = markers[0].frame;

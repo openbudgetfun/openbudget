@@ -210,7 +210,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			calm_forms::account_row(
 				&account.name,
 				&balance,
-				account.balance_minor < 0,
+				calm::overdrawn(account.balance_minor, &account.currency_code),
 				is_selected,
 			)
 			.on_press(move || {

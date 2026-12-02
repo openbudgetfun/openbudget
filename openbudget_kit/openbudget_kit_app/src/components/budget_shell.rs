@@ -522,6 +522,11 @@ impl Shell<'_> {
 				.class(tone_class("bg", SELECT))
 				.child(frame(BALLPOINT, None, 28));
 		}
+		if let Some(description) =
+			crate::components::calm::overdrawn(account.balance_minor, &account.currency_code)
+		{
+			item = item.aria_description(description);
+		}
 		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
 			.child(
 				Text(balance)
