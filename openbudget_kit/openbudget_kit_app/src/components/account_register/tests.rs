@@ -21,6 +21,7 @@ use tokio::io::BufReader;
 use tokio::net::TcpListener;
 
 use super::TEST_WIDTH;
+use crate::components::intake;
 use crate::routes::Accounts;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -99,6 +100,9 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 	let capture = requests.clone();
 	tokio::spawn(async move {
 		let mut creates = 0;
+		// Rows a batch import added, which later lists return, as the
+		// server's would.
+		let mut imported: Vec<Value> = Vec::new();
 		loop {
 			let (mut socket, _) = listener.accept().await.unwrap();
 			let mut reader = BufReader::new(&mut socket);
@@ -187,7 +191,30 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					);
 					long["transaction"]["memo"] =
 						json!("This long memo must always end before the spent column begins.");
-					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
+					let mut items = vec![row("first", "Corner Fresh", -400), long];
+					items.extend(imported.iter().cloned());
+					json!({"items":items,"nextCursor":null})
+				}
+				"/transaction/importRows" => {
+					let rows = body["rows"].as_array().unwrap();
+					for input in rows {
+						creates += 1;
+						let mut saved = row(
+							&format!("created-{creates}"),
+							input["description"].as_str().unwrap(),
+							input["amountMinor"].as_i64().unwrap(),
+						);
+						saved["transaction"]["date"] = input["date"].clone();
+						saved["transaction"]["accountId"] = body["accountId"].clone();
+						saved["transaction"]["externalId"] = input
+							.get("externalId")
+							.cloned()
+							.unwrap_or(json!("csv:derived"));
+						saved["lines"] = json!([]);
+						imported.push(saved);
+					}
+					json!({"__className__":"ImportResult","insertedCount":rows.len(),
+						"skippedDuplicateCount":0,"errors":[]})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
 				"/envelope/list" => {
@@ -229,6 +256,12 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							body["input"]["amountMinor"].as_i64().unwrap(),
 						);
 						updated["lines"] = body["input"]["lines"].clone();
+						for saved in imported
+							.iter_mut()
+							.filter(|saved| saved["transaction"]["id"] == body["transactionId"])
+						{
+							saved["lines"] = body["input"]["lines"].clone();
+						}
 						updated
 					}
 				}
@@ -788,11 +821,22 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				.unwrap();
 			tap(&mut tester, "Import 2");
 			appeared(&mut tester, &button("Remove these 2 transactions")).await;
-			let creates = requests_for(&requests, "/transaction/create");
-			assert_eq!(creates.len(), 2);
-			for (create, minor) in creates.iter().zip([-700, -800]) {
+			// One batch keeps each row's import marker; the chosen category
+			// then lands on each new movement by its exact ID.
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+			let batches = requests_for(&requests, "/transaction/importRows");
+			assert_eq!(batches.len(), 1);
+			assert_eq!(batches[0]["accountId"], "bank");
+			assert_eq!(batches[0]["rows"].as_array().unwrap().len(), 2);
+			let categorised = requests_for(&requests, "/transaction/update");
+			assert_eq!(categorised.len(), 2);
+			for (update, (id, minor)) in categorised
+				.iter()
+				.zip([("created-1", -700), ("created-2", -800)])
+			{
+				assert_eq!(update["transactionId"], id);
 				assert_eq!(
-					create["input"]["lines"],
+					update["input"]["lines"],
 					json!([
 						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"food"}
 					])
@@ -810,7 +854,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				"Recategorised 1 of 2 transactions, £7.00, to Transport. Could not change 1.",
 			)
 			.await;
-			let updates = requests_for(&requests, "/transaction/update");
+			let updates = requests_for(&requests, "/transaction/update")[2..].to_vec();
 			assert_eq!(updates.len(), 2);
 			for (update, (id, minor)) in updates
 				.iter()
@@ -827,9 +871,9 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 			tap(&mut tester, "Undo");
 			notice(&mut tester, "Restored categories for 1 of 1 transactions.").await;
 			let writes = requests_for(&requests, "/transaction/update");
-			assert_eq!(writes.len(), 3);
-			assert_eq!(writes[2]["transactionId"], "created-1");
-			assert_eq!(writes[2]["input"]["lines"][0]["envelopeId"], "food");
+			assert_eq!(writes.len(), 5);
+			assert_eq!(writes[4]["transactionId"], "created-1");
+			assert_eq!(writes[4]["input"]["lines"][0]["envelopeId"], "food");
 		})
 		.await;
 }
@@ -847,10 +891,11 @@ async fn import_skips_duplicate_and_deselected_rows_then_removes_only_its_create
 		tester.tap(&Finder::label("Include Books, 2 Dec, -£8.10")).unwrap();
 		tap(&mut tester, "Import 1");
 		appeared(&mut tester, &button("Remove these 1 transactions")).await;
-		assert_eq!(requests_for(&requests, "/transaction/create"), [json!({"input":{
-			"__className__":"TransactionInput","accountId":"bank","date":TRANSACTION_DATE,"amountMinor":-750,
-			"description":"Café","payeeName":"Café","status":"uncleared","lines":[]
-		}})]);
+		assert!(requests_for(&requests, "/transaction/create").is_empty());
+		assert_eq!(requests_for(&requests, "/transaction/importRows"), [json!({"accountId":"bank","rows":[{
+			"__className__":"ImportRow","date":TRANSACTION_DATE,"amountMinor":-750,
+			"description":"Café","payeeName":"Café"
+		}]})]);
 		tap(&mut tester, "Remove these 1 transactions");
 		appeared(&mut tester, &button("Done")).await;
 		assert_eq!(requests_for(&requests, "/transaction/delete"), [json!({"transactionId":"created-1"})]);
@@ -1098,6 +1143,294 @@ async fn failed_account_load_does_not_present_an_empty_register() {
 					.unwrap()
 					.is_none()
 			);
+		})
+		.await;
+}
+
+fn dropped_csv(name: &str, csv: &str) -> crate::services::intake::Incoming {
+	crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+		name: name.into(),
+		mime: Some("text/csv".into()),
+		size: csv.len() as u64,
+		bytes: Some(Arc::new(csv.as_bytes().to_vec())),
+	})
+}
+
+const DROPPED: &str = "Date,Description,Amount,External ID\n2026-12-02,Station,-7.00,FX-9\n";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_csv_dropped_on_the_register_is_reviewed_and_imported_with_its_external_id() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, requests) = fixture(false).await;
+		let (nav, mut tester) = mount(path(), session.clone(), 1440.0, 900.0);
+		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		intake::arrive(&session, &nav, dropped_csv("Everyday December.csv", DROPPED), 2, None);
+		appeared(&mut tester, &Finder::text("This looks like a bank statement with 1 row, on 2 December.")).await;
+		assert!(tester.query(&Finder::text("2 other files left out. Add them one at a time.")).unwrap().is_some());
+		// The register's account is the default, and nothing is sent yet.
+		assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+		tap(&mut tester, "Review and add to Everyday");
+		// The import opens on its review, not on the CSV.
+		appeared(&mut tester, &button("Import 1")).await;
+		assert!(matches!(nav.current(), Route::Accounts(route) if route.initial_account_id.as_deref() == Some("bank") && route.sheet.as_deref() == Some("import")));
+		tap(&mut tester, "Import 1");
+		appeared(&mut tester, &button("Done")).await;
+		assert_eq!(requests_for(&requests, "/transaction/importRows"), [json!({"accountId":"bank","rows":[{
+			"__className__":"ImportRow","date":TRANSACTION_DATE,"amountMinor":-700,
+			"description":"Station","payeeName":"Station","externalId":"FX-9"
+		}]})]);
+		// Done lands on the register, where the row is.
+		tap(&mut tester, "Done");
+		assert_eq!(nav.current(), Route::Accounts(path()));
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn closing_the_door_leaves_no_trace_of_the_file() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session.clone(), 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			intake::arrive(
+				&session,
+				&nav,
+				dropped_csv("Everyday.csv", DROPPED),
+				0,
+				None,
+			);
+			appeared(&mut tester, &button("Review and add to Everyday")).await;
+			tap(&mut tester, "Close");
+			tester.pump();
+			assert!(tester.query(&Finder::test_id("intake")).unwrap().is_none());
+			assert!(session.door.offer().is_none());
+			assert_eq!(nav.current(), Route::Accounts(path()));
+			tap(&mut tester, "Import");
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			assert_eq!(
+				tester
+					.find(&Finder::label("Paste CSV"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("")
+			);
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_open_import_takes_a_dropped_csv_straight_to_its_review() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session.clone(), 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Import");
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			// While files are held over the window, the overlay says where they go.
+			session.door.set_drag(intake::Drag::Over);
+			appeared(&mut tester, &Finder::text("Drop to import into Everyday")).await;
+			intake::arrive(
+				&session,
+				&nav,
+				dropped_csv("Everyday.csv", DROPPED),
+				0,
+				None,
+			);
+			appeared(&mut tester, &button("Import 1")).await;
+			assert!(
+				tester
+					.query(&Finder::test_id(intake::OVERLAY))
+					.unwrap()
+					.is_none()
+			);
+			assert!(session.door.offer().is_none(), "no door over the import");
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn with_no_register_open_the_door_asks_which_account_or_a_new_one() {
+	tokio::task::LocalSet::new().run_until(async {
+		let (session, _) = fixture(false).await;
+		session.remember_entities([serde_json::from_value(entity("budget", "Household")).unwrap()]);
+		let (nav, mut tester) = mount(Accounts::new("budget"), session.clone(), 390.0, 844.0);
+		appeared(&mut tester, &Finder::text("Everyday")).await;
+		session.door.set_drag(intake::Drag::Over);
+		appeared(&mut tester, &Finder::test_id(intake::OVERLAY)).await;
+		assert!(tester.query(&Finder::text("Drop to add it to Household")).unwrap().is_some(), "{}", tester.describe());
+		intake::arrive(&session, &nav, dropped_csv("Everyday.csv", DROPPED), 0, None);
+		appeared(&mut tester, &Finder::aria_role(Role::Radio, "A new account")).await;
+		// The primary waits for a choice, and says why.
+		crate::components::calm::assert_disabled_controls_say_why(&tester);
+		tester.tap(&Finder::aria_role(Role::Radio, "A new account")).unwrap();
+		appeared(&mut tester, &button("Review and add to a new account")).await;
+		tap(&mut tester, "Choose another account");
+		tester.tap(&Finder::aria_role(Role::Radio, "Dollars")).unwrap();
+		tap(&mut tester, "Review and add to Dollars");
+		appeared(&mut tester, &button("Import 1")).await;
+		assert!(matches!(nav.current(), Route::Accounts(route) if route.initial_account_id.as_deref() == Some("usd") && route.sheet.as_deref() == Some("import")));
+	}).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_account_for_a_dropped_csv_is_cancelled_without_a_trace() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (nav, mut tester) = mount(Accounts::new("budget"), session.clone(), 390.0, 844.0);
+			appeared(&mut tester, &Finder::text("Everyday")).await;
+			intake::arrive(
+				&session,
+				&nav,
+				dropped_csv("Everyday.csv", DROPPED),
+				0,
+				None,
+			);
+			appeared(
+				&mut tester,
+				&Finder::aria_role(Role::Radio, "A new account"),
+			)
+			.await;
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "A new account"))
+				.unwrap();
+			tap(&mut tester, "Review and add to a new account");
+			assert_eq!(
+				nav.current(),
+				Route::Accounts(Accounts::new("budget").with_sheet("new-account"))
+			);
+			nav.back();
+			tester.pump();
+			// Closing the account sheet from its own control drops the CSV too.
+			intake::arrive(
+				&session,
+				&nav,
+				dropped_csv("Everyday.csv", DROPPED),
+				0,
+				None,
+			);
+			appeared(
+				&mut tester,
+				&Finder::aria_role(Role::Radio, "A new account"),
+			)
+			.await;
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "A new account"))
+				.unwrap();
+			tap(&mut tester, "Review and add to a new account");
+			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
+			tap(&mut tester, "Close account settings");
+			tester.pump();
+			assert!(
+				!matches!(nav.current(), Route::Accounts(route) if route.sheet.is_some()),
+				"{:?}",
+				nav.current()
+			);
+			nav.navigate(Accounts::for_account("budget", Some("bank".into())).with_sheet("import"));
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			assert_eq!(
+				tester
+					.find(&Finder::label("Paste CSV"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("")
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session.clone(), 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
+			intake::arrive(
+				&session,
+				&nav,
+				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+					name: "lunch.jpg".into(),
+					mime: Some("image/jpeg".into()),
+					size: jpeg.len() as u64,
+					bytes: Some(Arc::new(jpeg)),
+				}),
+				0,
+				None,
+			);
+			appeared(
+				&mut tester,
+				&Finder::text(
+					"This looks like a receipt, but only business budgets with Books keep receipts so far.",
+				),
+			)
+			.await;
+			tap(&mut tester, "Add the spending by hand");
+			assert_eq!(nav.current(), Route::Accounts(path().with_sheet("add")));
+			assert!(session.door.offer().is_none());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn files_that_cannot_be_read_stay_out_of_the_budget() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (nav, mut tester) = mount(path(), session.clone(), 390.0, 844.0);
+			appeared(&mut tester, &Finder::text("Everyday")).await;
+			intake::arrive(
+				&session,
+				&nav,
+				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+					name: "Statement March.pdf".into(),
+					mime: Some("application/pdf".into()),
+					size: 18,
+					bytes: Some(Arc::new(b"%PDF-1.7\nsynthetic".to_vec())),
+				}),
+				0,
+				None,
+			);
+			appeared(
+				&mut tester,
+				&Finder::text(
+					"OpenBudget can't read bank statements in PDF yet. Export a CSV from your bank instead.",
+				),
+			)
+			.await;
+			assert!(
+				tester
+					.query(&button("Choose another file"))
+					.unwrap()
+					.is_some()
+			);
+			intake::arrive(
+				&session,
+				&nav,
+				crate::services::intake::Incoming::Text("Lunch with Sam, about £12".into()),
+				0,
+				None,
+			);
+			appeared(
+				&mut tester,
+				&Finder::text("That text isn't a bank CSV, so there's nothing to add."),
+			)
+			.await;
+			for write in [
+				"/transaction/importRows",
+				"/transaction/create",
+				"/transaction/update",
+			] {
+				assert!(requests_for(&requests, write).is_empty(), "{write}");
+			}
+			assert_eq!(nav.current(), Route::Accounts(path()));
 		})
 		.await;
 }

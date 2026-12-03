@@ -209,6 +209,11 @@ pub struct ImportRow {
 	pub date: String,
 	pub amount_minor: i64,
 	pub description: String,
+	/// Creates or reuses a payee by exact name.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub payee_name: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub memo: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub external_id: Option<String>,
 }
@@ -225,6 +230,8 @@ impl ImportRow {
 			date,
 			amount_minor,
 			description,
+			payee_name: None,
+			memo: None,
 			external_id,
 		}
 	}

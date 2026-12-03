@@ -10,6 +10,8 @@ use openbudget_money::parse_money_input;
 use openbudget_serverpod_client::ImportRow;
 
 pub(crate) const MAX_ROWS: usize = 1_000;
+/// The largest CSV file the import reads.
+pub(crate) const MAX_CSV_BYTES: u32 = 1_048_576;
 const MAX_SAFE_MINOR: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug)]
@@ -304,6 +306,67 @@ impl Columns {
 		);
 		Ok(PreviewRow { line, date, input })
 	}
+}
+
+/// What a CSV holds before anyone has chosen an account for it: how many
+/// rows, the days they span, and whether its header names the columns a
+/// bank statement needs. Amounts are not read here, because how they parse
+/// depends on the account's currency.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Sniff {
+	/// The header's cells, as written.
+	pub(crate) header: Vec<String>,
+	/// Records below the header that split into fields.
+	pub(crate) rows: usize,
+	/// The earliest and latest dates the date column holds, when any parse.
+	pub(crate) span: Option<(NaiveDate, NaiveDate)>,
+	/// Whether the header names a date column and an amount, or paid-in and
+	/// paid-out, columns, so the rows can be reviewed without matching
+	/// columns first.
+	pub(crate) named: bool,
+	/// The first few records, for a preview.
+	pub(crate) sample: Vec<Vec<String>>,
+}
+
+/// Reads a CSV's shape: `None` unless it has a header of at least two
+/// columns and at least one record under it.
+pub(crate) fn sniff(csv: &str) -> Option<Sniff> {
+	let mut records = records(csv).into_iter();
+	let (_, header) = records.next()?;
+	let header = header.ok()?;
+	if header.len() < 2 {
+		return None;
+	}
+	let lower: Vec<_> = header.iter().map(|cell| cell.to_lowercase()).collect();
+	let has = |names: &[&str]| {
+		lower
+			.iter()
+			.any(|cell| names.iter().any(|name| cell.contains(name)))
+	};
+	let named = has(&["date"]) && has(&["amount", "inflow", "outflow", "paid in", "paid out"]);
+	let date = lower.iter().position(|cell| cell.contains("date"));
+	let mut rows = 0;
+	let mut span: Option<(NaiveDate, NaiveDate)> = None;
+	let mut sample = Vec::new();
+	for fields in records.filter_map(|(_, record)| record.ok()) {
+		rows += 1;
+		if let Some(day) = date
+			.and_then(|column| fields.get(column))
+			.and_then(|value| parse_date(value))
+		{
+			span = Some(span.map_or((day, day), |(first, last)| (first.min(day), last.max(day))));
+		}
+		if sample.len() < 3 {
+			sample.push(fields);
+		}
+	}
+	(rows > 0).then_some(Sniff {
+		header,
+		rows,
+		span,
+		named,
+		sample,
+	})
 }
 
 pub(crate) fn parse(csv: &str, currency: &Currency) -> Preview {
@@ -605,6 +668,36 @@ mod tests {
 				"Row 4: Unclosed quoted field.",
 			]
 		);
+	}
+
+	#[test]
+	fn sniffing_reads_rows_and_the_days_they_span_without_a_currency() {
+		let sniff = sniff(concat!(
+			"Date,Description,Amount\n",
+			"2026-03-28,Pay,1200\n",
+			"2026-03-03,\"Corner, Fresh\",-46.18\n",
+			"not a date,Odd,-1\n",
+		))
+		.unwrap();
+		assert_eq!(sniff.rows, 3);
+		assert!(sniff.named);
+		assert_eq!(
+			sniff.span,
+			Some((
+				NaiveDate::from_ymd_opt(2026, 3, 3).unwrap(),
+				NaiveDate::from_ymd_opt(2026, 3, 28).unwrap()
+			))
+		);
+		assert_eq!(sniff.sample[1][1], "Corner, Fresh");
+
+		let paid = super::sniff("Posted date,Memo,Paid out,Paid in\n03/03/2026,Fee,4,").unwrap();
+		assert!(paid.named);
+		let unnamed = super::sniff("When,What,How much\n2026-03-03,Tea,-2").unwrap();
+		assert!(!unnamed.named);
+		assert_eq!(unnamed.span, None);
+		assert_eq!(super::sniff("Date,Description,Amount\n"), None);
+		assert_eq!(super::sniff("just one column\nand another line"), None);
+		assert_eq!(super::sniff(""), None);
 	}
 
 	#[test]

@@ -101,6 +101,8 @@ pub struct Session {
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
 	/// The answers to an unfinished budget setup, and the welcome sketch.
 	pub(crate) setup: crate::services::setup::SetupMemory,
+	/// The file door: a file held over the window, and what it offers.
+	pub(crate) door: crate::components::intake::Door,
 }
 
 #[derive(Default)]
@@ -147,6 +149,7 @@ impl Session {
 			register_memory: crate::components::account_register::RegisterMemory::default(),
 			books_memory: crate::services::books::BooksMemory::default(),
 			setup: crate::services::setup::SetupMemory::default(),
+			door: crate::components::intake::Door::default(),
 		}
 	}
 
@@ -266,6 +269,7 @@ impl Session {
 			self.register_memory.keep_drafts_after_expiry();
 		}
 		self.entities.set(HashMap::new());
+		self.door.clear();
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.expired.set(false);

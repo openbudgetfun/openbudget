@@ -307,6 +307,26 @@ async fn transaction_import_leaves_missing_ids_for_server_deduplication() {
 	);
 }
 
+#[test]
+fn an_import_row_carries_the_reviewed_payee_and_bank_text() {
+	let mut row = ImportRow::new(
+		"2026-03-03T00:00:00.000Z".into(),
+		-4_618,
+		"Corner Fresh".into(),
+		Some("ref-1".into()),
+	);
+	row.payee_name = Some("Corner Fresh".into());
+	row.memo = Some("Bank description: CORNER FRESH 0442".into());
+	assert_eq!(
+		serde_json::to_value(&row).unwrap(),
+		json!({
+			"__className__":"ImportRow","date":"2026-03-03T00:00:00.000Z","amountMinor":-4618,
+			"description":"Corner Fresh","payeeName":"Corner Fresh",
+			"memo":"Bank description: CORNER FRESH 0442","externalId":"ref-1"
+		})
+	);
+}
+
 #[tokio::test]
 async fn ledger_reads_send_entity_scope_and_decode_line_ownership() {
 	let (url, capture) = server(200, "[]").await;

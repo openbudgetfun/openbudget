@@ -1,0 +1,985 @@
+//! The file door: one way in for a file, from anywhere in a budget.
+//!
+//! A file dropped on the window, pasted while no field has focus, or chosen
+//! from the Add control arrives through [`arrive`]. The recogniser says what
+//! it is, the door says so in one sentence, and its one action opens the
+//! review that already exists for that kind of file: the import review for a
+//! bank CSV, the receipt review for a receipt. Nothing is saved before that
+//! review, and closing the door leaves no trace.
+//!
+//! A screen already asking for a kind of file, the import sheet waiting for
+//! a CSV or the receipt page waiting for a receipt, takes that kind straight
+//! from a drop or a paste; see [`wait_for_statement`] and
+//! [`wait_for_receipt`]. Everything else goes through the door.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Canvas;
+use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkShape;
+use openbudget_serverpod_client::Entity;
+use reactive_graph::signal::ArcRwSignal;
+use reactive_graph::traits::UpdateUntracked;
+
+use crate::components::budget_navigation::books_available;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::receipt_entry;
+use crate::receipt_entry::SelectedFile;
+use crate::routes::Accounts;
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::budget_accounts::BudgetAccounts;
+use crate::services::intake::Incoming;
+use crate::services::intake::Reading;
+use crate::services::intake::Receipt;
+use crate::services::intake::Recognition;
+use crate::services::intake::Statement;
+use crate::services::intake::recognise;
+use crate::services::intake::sentence;
+use crate::services::register;
+use crate::services::session::Session;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod browser;
+#[cfg(test)]
+mod tests;
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(crate) use browser::install;
+
+/// The test id of the drop overlay.
+pub(crate) const OVERLAY: &str = "intake-overlay";
+
+/// The door's state for the session: what is held over the window, and
+/// what the door is offering to do with a file that arrived.
+#[derive(Clone)]
+pub(crate) struct Door {
+	drag: ArcRwSignal<Drag>,
+	offer: ArcRwSignal<Option<Offer>>,
+}
+
+impl Default for Door {
+	fn default() -> Self {
+		Self {
+			drag: ArcRwSignal::new(Drag::Away),
+			offer: ArcRwSignal::new(None),
+		}
+	}
+}
+
+/// What the window shows while a file is dragged over it. Only a browser
+/// drags files onto the app so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(all(target_arch = "wasm32", feature = "web")), allow(dead_code))]
+pub(crate) enum Drag {
+	Away,
+	/// Files are over the window.
+	Over,
+	/// A dropped file is being read, which is usually too quick to see.
+	Reading(String),
+}
+
+impl Door {
+	/// Forgets everything, as when someone else signs in.
+	pub(crate) fn clear(&self) {
+		self.set_drag(Drag::Away);
+		self.offer.set(None);
+	}
+
+	pub(crate) fn set_drag(&self, drag: Drag) {
+		if self.drag.with_untracked(|current| *current != drag) {
+			self.drag.set(drag);
+		}
+	}
+
+	/// Closes the door and gives back the focus it was opened from.
+	fn close(&self) {
+		let opener = self
+			.offer
+			.with_untracked(|offer| offer.as_ref().and_then(|offer| offer.opener));
+		self.offer.set(None);
+		if let Some(opener) = opener {
+			opener.request();
+		}
+	}
+
+	fn change(&self, change: impl FnOnce(&mut Offer)) {
+		self.offer.update(|offer| {
+			if let Some(offer) = offer {
+				change(offer);
+			}
+		});
+	}
+
+	#[cfg(test)]
+	pub(crate) fn offer(&self) -> Option<Offer> {
+		self.offer.get_untracked()
+	}
+}
+
+/// What the door is showing: one file, what it is, and what can be done
+/// with it in the budget it arrived in.
+#[derive(Clone)]
+pub(crate) struct Offer {
+	generation: u64,
+	entity_id: String,
+	/// The file's name, or what arrived when it has none.
+	pub(crate) title: String,
+	pub(crate) found: Found,
+	/// Further files dropped at the same time, which the door leaves out.
+	pub(crate) left_out: usize,
+	/// Whether the person chose the second of two readings.
+	pub(crate) other: bool,
+	/// The account a CSV goes into, once the person chose one.
+	pub(crate) target: Option<Target>,
+	pub(crate) choosing_account: bool,
+	opener: Option<FocusRequest>,
+	preview: Option<SelectedFile>,
+}
+
+impl Offer {
+	pub(crate) fn new(title: impl Into<String>, found: Found) -> Self {
+		Self {
+			generation: 0,
+			entity_id: String::new(),
+			title: title.into(),
+			found,
+			left_out: 0,
+			other: false,
+			target: None,
+			choosing_account: false,
+			opener: None,
+			preview: None,
+		}
+	}
+
+	/// The reading the door is acting on.
+	pub(crate) fn reading(&self) -> Option<&Reading> {
+		match &self.found {
+			Found::Ready(Recognition::One(reading)) => Some(reading),
+			Found::Ready(Recognition::Either(first, second)) => {
+				Some(if self.other { second } else { first })
+			}
+			_ => None,
+		}
+	}
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Found {
+	/// Opened from the Add control on a phone: the camera or a file.
+	Choosing,
+	Ready(Recognition),
+	/// The picker or camera could not give a file.
+	Failed(&'static str),
+}
+
+/// Where a bank CSV goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+	Account(String),
+	New,
+}
+
+/// An account a CSV can be imported into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Destination {
+	pub(crate) id: String,
+	pub(crate) name: String,
+	pub(crate) currency: String,
+}
+
+/// What the budget a file arrived in can do with it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Place {
+	/// Whether the budget keeps books, which is where receipts go.
+	pub(crate) books: bool,
+	/// The accounts a CSV can go into, or `None` while they load.
+	pub(crate) accounts: Option<Vec<Destination>>,
+	/// The account whose register is open.
+	pub(crate) open_account: Option<String>,
+	/// Whether this host can take a photo.
+	pub(crate) camera: bool,
+}
+
+impl Place {
+	pub(crate) fn new(
+		entity: Option<&Entity>,
+		accounts: &AccountsState,
+		route: &Route,
+		entity_id: &str,
+	) -> Self {
+		let accounts = match accounts {
+			AccountsState::Ready(accounts) => {
+				Some(
+					accounts
+						.iter()
+						.filter(|account| register::is_writable(account, entity_id))
+						.filter_map(|account| {
+							Some(Destination {
+								id: account.id.clone()?,
+								name: account.name.clone(),
+								currency: account.currency_code.clone(),
+							})
+						})
+						.collect(),
+				)
+			}
+			_ => None,
+		};
+		Self {
+			books: entity.is_some_and(books_available),
+			accounts,
+			open_account: match route {
+				Route::Accounts(route) => route.initial_account_id.clone(),
+				_ => None,
+			},
+			camera: receipt_entry::can_take_photo(),
+		}
+	}
+}
+
+/// Where a CSV goes when the person has not chosen: the open register's
+/// account, else the only account, else a new one when there are none.
+/// With several and none open, the person is asked.
+pub(crate) fn default_target(place: &Place) -> Option<Target> {
+	let accounts = place.accounts.as_ref()?;
+	if let Some(open) = &place.open_account
+		&& accounts.iter().any(|account| &account.id == open)
+	{
+		return Some(Target::Account(open.clone()));
+	}
+	match accounts.as_slice() {
+		[] => Some(Target::New),
+		[only] => Some(Target::Account(only.id.clone())),
+		_ => None,
+	}
+}
+
+/// What the door says and offers for one file.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Plan {
+	pub(crate) sentence: String,
+	pub(crate) primary: Option<Step>,
+	pub(crate) secondary: Option<Step>,
+	/// Whether the account choice shows.
+	pub(crate) accounts: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Step {
+	pub(crate) label: String,
+	pub(crate) act: Act,
+}
+
+impl Step {
+	fn new(label: impl Into<String>, act: Act) -> Self {
+		Self {
+			label: label.into(),
+			act,
+		}
+	}
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Act {
+	/// Opens the import review of the CSV, or with `review` false the
+	/// import's column matching first.
+	Csv {
+		target: Target,
+		review: bool,
+	},
+	/// Opens the receipt review with the file chosen.
+	Receipt,
+	/// Opens Add transaction.
+	ByHand,
+	/// Takes the other of two readings.
+	Switch,
+	/// Shows or hides the account choice.
+	ChooseAccount,
+	PickFile,
+	TakePhoto,
+	/// Waits for the person to choose an account.
+	NeedsAccount,
+}
+
+const BY_HAND_RECEIPT: &str =
+	"This looks like a receipt, but only business budgets with Books keep receipts so far.";
+
+/// What the door says and offers for `offer` in `place`.
+pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
+	let pick = || Step::new("Choose another file", Act::PickFile);
+	let says = |sentence: String, primary: Option<Step>| {
+		Plan {
+			sentence,
+			primary,
+			secondary: None,
+			accounts: false,
+		}
+	};
+	let recognition = match &offer.found {
+		Found::Choosing => {
+			let file = Step::new("Choose a file", Act::PickFile);
+			return Plan {
+				sentence: "Add a bank CSV, or a receipt as a photo or PDF.".into(),
+				primary: Some(if place.camera {
+					Step::new("Take a photo", Act::TakePhoto)
+				} else {
+					file.clone()
+				}),
+				secondary: place.camera.then_some(file),
+				accounts: false,
+			};
+		}
+		Found::Failed(message) => return says((*message).into(), Some(pick())),
+		Found::Ready(recognition) => recognition,
+	};
+	let Some(reading) = offer.reading() else {
+		return says(sentence(recognition), Some(pick()));
+	};
+	let switch = match recognition {
+		Recognition::Either(first, second) => {
+			let to = if offer.other { first } else { second };
+			Some(Step::new(switch_label(to), Act::Switch))
+		}
+		_ => None,
+	};
+	// Until the person picks one of two readings, the door names both.
+	let unsure = matches!(recognition, Recognition::Either(..)) && !offer.other;
+	let said = if unsure {
+		sentence(recognition)
+	} else {
+		sentence(&Recognition::One(reading.clone()))
+	};
+	match reading {
+		Reading::Statement(statement) => {
+			let target = offer.target.clone().or_else(|| default_target(place));
+			let primary = match &target {
+				Some(target) => {
+					Step::new(
+						format!("Review and add to {}", target_name(target, place)),
+						Act::Csv {
+							target: target.clone(),
+							review: statement.shape.named,
+						},
+					)
+				}
+				None => Step::new("Review and add", Act::NeedsAccount),
+			};
+			let choosing = offer.choosing_account || target.is_none();
+			let others = place
+				.accounts
+				.as_ref()
+				.is_some_and(|accounts| !accounts.is_empty());
+			Plan {
+				sentence: said,
+				primary: Some(primary),
+				secondary: (!choosing && others)
+					.then(|| Step::new("Choose another account", Act::ChooseAccount)),
+				accounts: choosing,
+			}
+		}
+		Reading::Receipt(_) if place.books => {
+			Plan {
+				sentence: said,
+				primary: Some(Step::new("Review and add to Books", Act::Receipt)),
+				secondary: switch,
+				accounts: false,
+			}
+		}
+		Reading::Receipt(_) => {
+			Plan {
+				sentence: if unsure { said } else { BY_HAND_RECEIPT.into() },
+				primary: Some(Step::new("Add the spending by hand", Act::ByHand)),
+				secondary: switch,
+				accounts: false,
+			}
+		}
+		Reading::NotYet(_) => {
+			Plan {
+				sentence: said,
+				primary: Some(pick()),
+				secondary: switch,
+				accounts: false,
+			}
+		}
+	}
+}
+
+fn switch_label(reading: &Reading) -> &'static str {
+	use crate::services::intake::NotYet;
+	match reading {
+		Reading::Receipt(_) => "It's a receipt",
+		Reading::NotYet(NotYet::StatementPdf) => "It's a bank statement",
+		Reading::NotYet(NotYet::Screenshot) => "It's a list of transactions",
+		Reading::Statement(_) | Reading::NotYet(_) => "It's something else",
+	}
+}
+
+fn target_name(target: &Target, place: &Place) -> String {
+	match target {
+		Target::New => "a new account".into(),
+		Target::Account(id) => {
+			place
+				.accounts
+				.iter()
+				.flatten()
+				.find(|account| &account.id == id)
+				.map_or_else(|| "this account".into(), |account| account.name.clone())
+		}
+	}
+}
+
+/// The budget the person is in, if they are signed in and in one.
+fn budget_here(session: &Session, navigation: &Navigation) -> Option<String> {
+	if !session.is_signed_in() {
+		return None;
+	}
+	crate::navigation::entity_id(&navigation.current())
+}
+
+/// Takes what arrived: hands it to a screen waiting for that kind of file,
+/// or opens the door with what it is. Outside a budget nothing happens; the
+/// overlay already said why.
+pub(crate) fn arrive(
+	session: &Session,
+	navigation: &Navigation,
+	incoming: Incoming,
+	left_out: usize,
+	opener: Option<FocusRequest>,
+) {
+	let door = &session.door;
+	door.set_drag(Drag::Away);
+	let Some(entity_id) = budget_here(session, navigation) else {
+		return;
+	};
+	let recognition = recognise(&incoming);
+	if left_out == 0 && hand_to_waiting(&recognition) {
+		door.offer.set(None);
+		return;
+	}
+	let title = match &incoming {
+		Incoming::File(file) if !file.name.trim().is_empty() => file.name.trim().to_owned(),
+		Incoming::File(_) => "A file".into(),
+		Incoming::Text(_) => "Pasted text".into(),
+	};
+	let preview = match recognition.likely() {
+		Some(Reading::Receipt(receipt)) => {
+			SelectedFile::new(receipt.name.clone(), receipt.bytes.to_vec()).ok()
+		}
+		_ => None,
+	};
+	// A file that replaces another in the open door keeps where the door
+	// was opened from.
+	let opener = opener.or_else(|| {
+		door.offer
+			.with_untracked(|offer| offer.as_ref().and_then(|offer| offer.opener))
+	});
+	door.offer.set(Some(Offer {
+		generation: session.generation(),
+		entity_id,
+		left_out,
+		opener,
+		preview,
+		..Offer::new(title, Found::Ready(recognition))
+	}));
+}
+
+/// Shows that a dropped file is being read, which ends when it arrives.
+#[cfg_attr(not(all(target_arch = "wasm32", feature = "web")), allow(dead_code))]
+pub(crate) fn reading(session: &Session, name: &str) {
+	session.door.set_drag(Drag::Reading(name.to_owned()));
+}
+
+/// Opens the door from the Add control. On a phone it offers the camera
+/// and the file picker; elsewhere it goes straight to the picker.
+pub(crate) fn add_from_file(session: &Session, navigation: &Navigation, opener: FocusRequest) {
+	if crate::navigation::table_width() {
+		pick(session, navigation, Source::File, Some(opener));
+		return;
+	}
+	let Some(entity_id) = budget_here(session, navigation) else {
+		return;
+	};
+	session.door.offer.set(Some(Offer {
+		generation: session.generation(),
+		entity_id,
+		opener: Some(opener),
+		..Offer::new("Add from a file or photo", Found::Choosing)
+	}));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Source {
+	File,
+	Camera,
+}
+
+#[cfg(test)]
+thread_local! {
+	/// What the next pick gives, in tests.
+	pub(crate) static TEST_PICKED: RefCell<Option<Result<Option<Incoming>, &'static str>>> =
+		const { RefCell::new(None) };
+}
+
+/// Asks the host for a file or a photo, then takes it as a drop. The
+/// picker opens before this returns, as a browser requires.
+pub(crate) fn pick(
+	session: &Session,
+	navigation: &Navigation,
+	source: Source,
+	opener: Option<FocusRequest>,
+) {
+	if budget_here(session, navigation).is_none() {
+		return;
+	}
+	let picked = sources::pick(source);
+	let session = session.clone();
+	let navigation = navigation.clone();
+	tasks::spawn(async move {
+		let door = &session.door;
+		match picked.await {
+			Ok(Some(incoming)) => arrive(&session, &navigation, incoming, 0, opener),
+			// Cancelling leaves the door as it was.
+			Ok(None) => {}
+			Err(message) => {
+				let Some(entity_id) = budget_here(&session, &navigation) else {
+					return;
+				};
+				door.offer.set(Some(Offer {
+					generation: session.generation(),
+					entity_id,
+					opener,
+					..Offer::new("Add from a file or photo", Found::Failed(message))
+				}));
+			}
+		}
+	});
+}
+
+mod sources {
+	use super::*;
+
+	pub(super) fn pick(
+		source: Source,
+	) -> impl Future<Output = Result<Option<Incoming>, &'static str>> {
+		#[cfg(all(target_arch = "wasm32", feature = "web"))]
+		let started = match source {
+			Source::File => Some(super::browser::pick_file()),
+			Source::Camera => None,
+		};
+		let photo = matches!(source, Source::Camera).then(receipt_entry::take_photo);
+		async move {
+			#[cfg(test)]
+			if let Some(picked) = TEST_PICKED.with(|picked| picked.borrow_mut().take()) {
+				return picked;
+			}
+			if let Some(photo) = photo {
+				return photo
+					.await
+					.map(|selected| selected.map(SelectedFile::into_incoming));
+			}
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			if let Some(started) = started {
+				return started.await;
+			}
+			#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+			{
+				use leptoskit_bridge::Error;
+				use leptoskit_plugin_document_picker::Options;
+				let options = Options::new(crate::services::intake::READ_LIMIT as u32)
+					.expect("the read limit fits the document picker");
+				return match leptoskit_plugin_document_picker::pick(options).await {
+					Ok(document) => {
+						Ok(Some(Incoming::File(
+							crate::services::intake::IncomingFile {
+								name: document.name,
+								mime: document.mime_type,
+								size: document.bytes.len() as u64,
+								bytes: Some(std::sync::Arc::new(document.bytes.to_vec())),
+							},
+						)))
+					}
+					Err(Error::Cancelled) => Ok(None),
+					Err(Error::TooLarge) => {
+						Err("This file is over 4 MB, the most OpenBudget can read.")
+					}
+					Err(Error::PermissionDenied) => {
+						Err("Access was blocked. Check permissions or choose a file.")
+					}
+					Err(_) => Err("Could not open the file. Try again or choose a different one."),
+				};
+			}
+			#[allow(unreachable_code)]
+			Err("Choosing a file is unavailable here.")
+		}
+	}
+}
+
+/// A screen asking for one kind of file.
+enum Taker {
+	Statement(Rc<dyn Fn(Statement)>),
+	Receipt(Rc<dyn Fn(Receipt)>),
+}
+
+struct Waiting {
+	line: String,
+	here: Rc<dyn Fn() -> bool>,
+	take: Taker,
+}
+
+thread_local! {
+	static WAITING: RefCell<Option<Waiting>> = const { RefCell::new(None) };
+}
+
+fn wait(line: String, here: impl Fn() -> bool + 'static, take: Taker) {
+	WAITING.set(Some(Waiting {
+		line,
+		here: Rc::new(here),
+		take,
+	}));
+}
+
+/// Marks the screen being built as asking for a bank CSV while `here`
+/// holds: one dropped or pasted then goes to `take`, and the overlay says
+/// `line`.
+pub(crate) fn wait_for_statement(
+	line: String,
+	here: impl Fn() -> bool + 'static,
+	take: impl Fn(Statement) + 'static,
+) {
+	wait(line, here, Taker::Statement(Rc::new(take)));
+}
+
+/// As [`wait_for_statement`], for a receipt.
+pub(crate) fn wait_for_receipt(
+	line: String,
+	here: impl Fn() -> bool + 'static,
+	take: impl Fn(Receipt) + 'static,
+) {
+	wait(line, here, Taker::Receipt(Rc::new(take)));
+}
+
+/// What the screen in front is asking for, if it is.
+fn waiting_line() -> Option<String> {
+	WAITING.with_borrow(|waiting| {
+		waiting
+			.as_ref()
+			.filter(|waiting| (waiting.here)())
+			.map(|waiting| waiting.line.clone())
+	})
+}
+
+/// Gives `recognition` to the screen in front when it is asking for that
+/// kind of file.
+fn hand_to_waiting(recognition: &Recognition) -> bool {
+	let taker = WAITING.with_borrow(|waiting| {
+		let waiting = waiting.as_ref().filter(|waiting| (waiting.here)())?;
+		Some(match &waiting.take {
+			Taker::Statement(take) => Taker::Statement(take.clone()),
+			Taker::Receipt(take) => Taker::Receipt(take.clone()),
+		})
+	});
+	match (taker, recognition) {
+		(Some(Taker::Statement(take)), Recognition::One(Reading::Statement(statement))) => {
+			take(statement.clone());
+			true
+		}
+		(Some(Taker::Receipt(take)), recognition) => {
+			let Some(Reading::Receipt(receipt)) = recognition.likely() else {
+				return false;
+			};
+			take(receipt.clone());
+			true
+		}
+		_ => false,
+	}
+}
+
+/// The line the overlay shows while files are held over the window.
+fn drop_line(session: &Session, navigation: &Navigation) -> String {
+	if !session.is_signed_in() {
+		return "Sign in to add files".into();
+	}
+	let Some(entity_id) = crate::navigation::entity_id(&navigation.current()) else {
+		return "Open a budget to add files".into();
+	};
+	if let Some(line) = waiting_line() {
+		return line;
+	}
+	match session.budget_entity(&entity_id) {
+		Some(entity) => format!("Drop to add it to {}", entity.name),
+		None => "Drop to add it to this budget".into(),
+	}
+}
+
+/// The calm, drawn drop state over the whole window, shown while files are
+/// held over it. It appears and goes once per drag, however many elements
+/// the files cross.
+pub(crate) fn overlay(session: &Session, navigation: &Navigation) -> Option<Element> {
+	let line = match session.door.drag.get() {
+		Drag::Away => return None,
+		Drag::Reading(name) => format!("Reading {name}…"),
+		Drag::Over => drop_line(session, navigation),
+	};
+	Some(overlay_view(&line))
+}
+
+fn overlay_view(line: &str) -> Element {
+	// The frame is drawn near the window's proportions, so the hand-drawn
+	// wobble stretches evenly when it covers it.
+	let canvas = if crate::navigation::table_width() {
+		Canvas::new(480.0, 300.0)
+	} else {
+		Canvas::new(220.0, 400.0)
+	};
+	let frame = Ink::outline(InkShape::Rectangle, canvas, 23, OPENBUDGET).outlined(BALLPOINT);
+	View()
+		.test_id(OVERLAY)
+		.class("absolute inset-0 p-3")
+		.class(tone_class("bg", DROP_WASH))
+		.child(
+			View()
+				.class("relative h-full w-full items-center justify-center gap-3 p-6")
+				.child(layer(&frame.drawing()))
+				.child(Icon::Import.draw("size-10", BALLPOINT).aria_hidden(true))
+				.child(
+					Text(line.to_owned())
+						.role(Role::Status)
+						.class(DISPLAY)
+						.class("text-center text-2xl")
+						.class(tone_class("text", INK)),
+				),
+		)
+}
+
+/// The door's panel, when it has something to show in this budget.
+pub(crate) fn panel(
+	session: &Session,
+	navigation: &Navigation,
+	entity_id: &str,
+	place: Place,
+) -> Option<Element> {
+	let door = session.door.clone();
+	let offer = door.offer.get()?;
+	if offer.generation != session.generation() || offer.entity_id != entity_id {
+		// A door left open in another budget or session closes quietly.
+		door.offer.update_untracked(|offer| *offer = None);
+		return None;
+	}
+	if matches!(offer.reading(), Some(Reading::Statement(_))) && place.accounts.is_none() {
+		BudgetAccounts::for_budget(session, entity_id).ensure(session, navigation, entity_id);
+	}
+	let plan = plan(&offer, &place);
+	let closing = door.clone();
+	let header = View()
+		.class("flex-row items-center gap-3")
+		.child(
+			Icon::Import
+				.draw("size-6 shrink-0", BALLPOINT)
+				.aria_hidden(true),
+		)
+		.child(
+			Heading(2, offer.title.clone())
+				.test_id("intake-title")
+				.class(DISPLAY)
+				.class("min-w-0 flex-1 text-xl")
+				.class("truncate"),
+		)
+		.child(ledger_layout::icon_button("Close", Icon::Close).on_press(move || closing.close()));
+	let mut body = View()
+		.class("gap-3")
+		.child(header)
+		.children(preview(&offer))
+		.child(
+			Status(plan.sentence.clone())
+				.test_id("intake-sentence")
+				.class("text-base"),
+		);
+	if offer.left_out > 0 {
+		let files = if offer.left_out == 1 { "file" } else { "files" };
+		body = body.child(
+			Text(format!(
+				"{} other {files} left out. Add them one at a time.",
+				offer.left_out
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_3)),
+		);
+	}
+	if plan.accounts {
+		body = body.child(account_choice(&door, &offer, &place));
+	}
+	let run = |act: Act| {
+		let door = door.clone();
+		let session = session.clone();
+		let navigation = navigation.clone();
+		let offer = offer.clone();
+		let open_account = place.open_account.clone();
+		move || {
+			run(
+				&door,
+				&session,
+				&navigation,
+				&offer,
+				open_account.clone(),
+				act.clone(),
+			)
+		}
+	};
+	let primary = plan.primary.clone().map(|step| {
+		match step.act {
+			Act::NeedsAccount => {
+				calm::primary_with_reason(
+					SketchPrimary(step.label).enabled(false),
+					Some("Choose an account first.".into()),
+				)
+			}
+			act => SketchPrimary(step.label).on_press(run(act)),
+		}
+	});
+	let secondary = plan
+		.secondary
+		.clone()
+		.map(|step| calm::action(step.label).on_press(run(step.act)));
+	let footer = (primary.is_some() || secondary.is_some())
+		.then(|| View().class("gap-1").children(primary).children(secondary));
+	let mut parts = ledger_layout::Parts::titled(body);
+	if let Some(footer) = footer {
+		parts = parts.footer(footer);
+	}
+	let closing = door.clone();
+	Some(ledger_layout::sheet(
+		&format!("{}: {}", offer.title, plan.sentence),
+		"intake",
+		ledger_layout::Form::Dialog,
+		parts,
+		move || closing.close(),
+	))
+}
+
+/// A small look at what arrived, where that is cheap: a CSV's first rows,
+/// or a receipt photo.
+fn preview(offer: &Offer) -> Option<Element> {
+	match offer.reading()? {
+		Reading::Statement(statement) => {
+			let rows = statement.shape.sample.iter().map(|row| {
+				Text(row.join("  ·  "))
+					.class("text-sm")
+					.class("truncate")
+					.class(tone_class("text", INK_2))
+			});
+			Some(
+				View()
+					.test_id("intake-preview")
+					.aria_hidden(true)
+					.class("gap-1 rounded-lg px-3 py-2")
+					.class(tone_class("bg", MIST))
+					.children(rows),
+			)
+		}
+		Reading::Receipt(_) => {
+			let source = offer.preview.as_ref()?.preview()?;
+			Some(
+				Image(source.to_owned())
+					.test_id("intake-preview")
+					.aria_label("The receipt")
+					.class("h-40 w-full rounded-lg"),
+			)
+		}
+		Reading::NotYet(_) => None,
+	}
+}
+
+fn account_choice(door: &Door, offer: &Offer, place: &Place) -> Element {
+	let Some(accounts) = &place.accounts else {
+		return calm::status("Loading accounts…");
+	};
+	let chosen = offer.target.clone().or_else(|| {
+		offer
+			.choosing_account
+			.then(|| default_target(place))
+			.flatten()
+	});
+	let choose = |target: Target| {
+		let door = door.clone();
+		move || {
+			door.change(|offer| {
+				offer.target = Some(target.clone());
+				offer.choosing_account = false;
+			});
+		}
+	};
+	let accounts = accounts.iter().map(|account| {
+		let target = Target::Account(account.id.clone());
+		calm_forms::choice_detail(
+			&account.name,
+			&account.currency,
+			chosen.as_ref() == Some(&target),
+		)
+		.on_press(choose(target))
+	});
+	let new = calm_forms::choice("A new account", chosen == Some(Target::New))
+		.on_press(choose(Target::New));
+	calm_forms::choice_group("Add to", accounts.chain([new]))
+}
+
+/// Does what the person chose.
+fn run(
+	door: &Door,
+	session: &Session,
+	navigation: &Navigation,
+	offer: &Offer,
+	open_account: Option<String>,
+	act: Act,
+) {
+	let entity_id = &offer.entity_id;
+	match act {
+		Act::Csv { target, review } => {
+			let Some(Reading::Statement(statement)) = offer.reading() else {
+				return;
+			};
+			session
+				.register_memory
+				.hand_over_csv(entity_id, statement.csv.to_string(), review);
+			door.offer.set(None);
+			navigation.navigate(match target {
+				Target::Account(id) => {
+					Accounts::for_account(entity_id, Some(id)).with_sheet("import")
+				}
+				Target::New => Accounts::new(entity_id).with_sheet("new-account"),
+			});
+		}
+		Act::Receipt => {
+			let Some(Reading::Receipt(receipt)) = offer.reading() else {
+				return;
+			};
+			door.offer.set(None);
+			receipt_entry::hand_over(navigation, entity_id, offer.generation, receipt.clone());
+		}
+		Act::ByHand => {
+			door.offer.set(None);
+			navigation.navigate(Accounts::for_account(entity_id, open_account).with_sheet("add"));
+		}
+		Act::Switch => door.change(|offer| offer.other = !offer.other),
+		Act::ChooseAccount => {
+			door.change(|offer| offer.choosing_account = !offer.choosing_account);
+		}
+		Act::PickFile => pick(session, navigation, Source::File, None),
+		Act::TakePhoto => pick(session, navigation, Source::Camera, None),
+		Act::NeedsAccount => {}
+	}
+}
