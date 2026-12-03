@@ -651,6 +651,14 @@ async fn resting_routes_keep_actions_quiet() {
 				wait_for(&mut tester, &Finder::text(loaded)).await;
 				for width in crate::test_api::WIDTHS {
 					tester.resize(width, 844.0).unwrap();
+					// The business screens name every control and say why one
+					// is disabled, at every width.
+					if ["/books", "/tax", "/assistant"]
+						.iter()
+						.any(|part| path.contains(part))
+					{
+						crate::test_api::assert_accessible(&tester, &format!("{path} at {width}"));
+					}
 					let surface = tester.surface();
 					let root = surface.root().unwrap();
 					let mut pending = vec![root];

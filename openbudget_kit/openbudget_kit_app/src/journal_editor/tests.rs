@@ -897,6 +897,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			// The guard widens the window, where the shell's sidebar loads its
 			// own accounts; nothing after it checks for quiet.
 			crate::test_api::guard(&mut tester, "Books");
+			crate::test_api::assert_accessible(&tester, "Books");
 			crate::test_api::resize(&mut tester, 390.0, TALL_VIEWPORT);
 			tester.resize(390.0, 400.0).unwrap();
 			press(&mut tester, "Back to More");
@@ -1584,6 +1585,7 @@ async fn typing_on_one_side_clears_the_other_and_the_statement_follows() {
 				);
 			}
 			tester.get_by_text("Line 1 · Choose an account.").unwrap();
+			crate::test_api::assert_accessible(&tester, "the entry editor on a phone");
 			fixture.quiet().await;
 		})
 		.await;
@@ -1652,6 +1654,7 @@ async fn a_wide_editor_types_columns_finds_accounts_and_saves_lines_in_their_new
 				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 				.unwrap();
 			enter(&mut tester, "Memo for line 1", "Paper");
+			crate::test_api::assert_accessible(&tester, "the wide entry editor");
 
 			press(&mut tester, "Move line 2 up");
 			assert!(tester.find(&button("Move line 1 up")).is_err());

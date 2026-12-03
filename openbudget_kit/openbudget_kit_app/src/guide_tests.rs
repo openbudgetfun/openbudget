@@ -370,6 +370,9 @@ async fn the_composer_and_its_guidance_stay_pinned_at_every_width() {
 				);
 			}
 			guard(&mut tester, "Money Guide");
+			assert_accessible(&tester, "Money Guide");
+			resize(&mut tester, 390.0, 844.0);
+			assert_accessible(&tester, "Money Guide on a phone");
 		})
 		.await;
 }

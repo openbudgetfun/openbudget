@@ -251,6 +251,7 @@ async fn the_three_notes_are_laid_out_in_full_at_every_width() {
 				}
 			}
 			guard(&mut tester, "Taxes");
+			assert_accessible(&tester, "Taxes");
 		})
 		.await;
 }

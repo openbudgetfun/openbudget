@@ -537,3 +537,41 @@ mod guard_tests {
 		assert!(problems(small, 1440.0).is_empty(), "pointers are precise");
 	}
 }
+
+/// Fails when a control a reader can reach has no name, or is disabled
+/// without saying why.
+pub(crate) fn assert_accessible(tester: &WidgetTester, screen: &str) {
+	use leptoskit::native::NativeKind;
+
+	crate::components::calm::assert_disabled_controls_say_why(tester);
+	let surface = tester.surface();
+	let mut pending: Vec<_> = surface.root().into_iter().collect();
+	while let Some(id) = pending.pop() {
+		let props = surface.props(id);
+		if props.aria().hidden == Some(true) {
+			continue;
+		}
+		let control = matches!(
+			surface.kind(id),
+			NativeKind::Pressable
+				| NativeKind::TextInput
+				| NativeKind::TextArea
+				| NativeKind::PasswordInput
+		);
+		if control
+			&& surface
+				.frame(id)
+				.is_some_and(|frame| frame.width > 0.0 && frame.height > 0.0)
+		{
+			assert!(
+				props
+					.accessible_name()
+					.is_some_and(|name| !name.trim().is_empty()),
+				"{screen}: an unnamed {:?}\n{}",
+				surface.kind(id),
+				tester.describe()
+			);
+		}
+		pending.extend(surface.children(id).iter().copied());
+	}
+}

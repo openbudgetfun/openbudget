@@ -469,7 +469,9 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						),
 				)
 				.child(
+					// Said when it changes, so stepping years is heard.
 					Text(period)
+						.aria_live(leptoskit::native::Live::Polite)
 						.class("text-sm")
 						.class(if wide {
 							"text-end"
