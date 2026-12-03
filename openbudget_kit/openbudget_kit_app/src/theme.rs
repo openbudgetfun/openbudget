@@ -542,6 +542,29 @@ mod source_tests {
 		lines
 	}
 
+	/// The native hosts run the app without a browser, so a clock read through
+	/// chrono's JavaScript glue stops the app there. Screens ask
+	/// `services::entity_today`, which reads the host's time on native.
+	#[test]
+	fn no_screen_reads_the_clock_through_the_browser() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, _)| {
+				let file = location.rsplit_once(':').unwrap().0;
+				!(file.ends_with("/src/services/mod.rs")
+					|| file.ends_with("_tests.rs")
+					|| file.ends_with("/tests.rs"))
+			})
+			.filter(|(_, line)| {
+				[concat!("Utc", "::now()"), concat!("Local", "::now()")]
+					.iter()
+					.any(|call| line.contains(call))
+			})
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// Text grows with the reader's text size only when it is sized in `rem`.
 	#[test]
 	fn no_text_is_sized_in_fixed_pixels() {

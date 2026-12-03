@@ -640,7 +640,9 @@ async fn reflect_counts_other_currencies_at_their_rate_and_names_what_it_cannot(
 					account("dollars", "USD", 50_000, false)
 				]),
 			);
-			let today = format!("{}T00:00:00.000Z", chrono::Utc::now().date_naive());
+			// Today in the budget's own zone, as the native hosts read it too.
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			let today = format!("{today}T00:00:00.000Z");
 			let naira = api.next_request("current").await;
 			assert_eq!(naira.path, "fxRate/quote");
 			assert_eq!(

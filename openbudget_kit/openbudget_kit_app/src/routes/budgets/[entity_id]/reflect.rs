@@ -260,6 +260,8 @@ struct Budget {
 	currency: String,
 	/// The budget's own month, from the server, so every platform agrees.
 	current: NaiveDate,
+	/// The budget's time zone, which says what day it is for its rates.
+	time_zone: String,
 }
 
 #[derive(Clone, Debug)]
@@ -338,6 +340,7 @@ async fn read_budget(client: Client, token: String, entity_id: String) -> Result
 	Ok(Budget {
 		currency: summary.entity.base_currency_code,
 		current: month_of(summary.month).ok_or(Error::InvalidPayload)?,
+		time_zone: summary.entity.time_zone,
 	})
 }
 
@@ -413,7 +416,10 @@ async fn read(
 		.collect();
 	categories.sort_by(|a, b| b.spent.cmp(&a.spent).then_with(|| a.name.cmp(&b.name)));
 
-	let worth = worth(&client, &token, &budget.currency, accounts).await;
+	// The native hosts have no browser clock, so the day comes from the host's
+	// time in the budget's zone, or the budget's own month before it has one.
+	let today = crate::services::entity_today(&budget.time_zone).unwrap_or(budget.current);
+	let worth = worth(&client, &token, &budget.currency, today, accounts).await;
 	Ok(Report {
 		period,
 		months,
@@ -425,7 +431,13 @@ async fn read(
 /// Every open account's balance, in the budget's currency. Accounts in other
 /// currencies are converted at the stored rate for today; a balance with no
 /// rate is left out and named, never guessed.
-async fn worth(client: &Client, token: &str, base: &str, accounts: Vec<Account>) -> Worth {
+async fn worth(
+	client: &Client,
+	token: &str,
+	base: &str,
+	today: NaiveDate,
+	accounts: Vec<Account>,
+) -> Worth {
 	let open: Vec<_> = accounts
 		.into_iter()
 		.filter(|account| account.closed_at.is_none())
@@ -440,7 +452,7 @@ async fn worth(client: &Client, token: &str, base: &str, accounts: Vec<Account>)
 		accounts: open.len(),
 		..Worth::default()
 	};
-	let today = wire_day(chrono::Utc::now().date_naive());
+	let today = wire_day(today);
 	for (code, minor) in totals {
 		if code == base {
 			worth.total += i128::from(minor);
