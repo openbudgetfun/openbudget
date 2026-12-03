@@ -680,18 +680,20 @@ mod tests {
 		}
 	}
 
-	fn pdf(pages: usize, contents: Vec<u8>) -> Vec<u8> {
+	fn pdf_document(contents: Vec<Vec<u8>>) -> Document {
 		let mut pdf = Document::with_version("1.4");
 		let pages_id = pdf.new_object_id();
+		let pages = contents.len();
 		let font = pdf.add_object(
 			dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
 		);
 		let resources = pdf.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
-		let mut stream = Stream::new(dictionary! {}, contents);
-		stream.compress().unwrap();
-		let stream = pdf.add_object(stream);
-		let page_ids: Vec<_> = (0..pages)
-			.map(|_| {
+		let page_ids: Vec<_> = contents
+			.into_iter()
+			.map(|contents| {
+				let mut stream = Stream::new(dictionary! {}, contents);
+				stream.compress().unwrap();
+				let stream = pdf.add_object(stream);
 				Object::Reference(pdf.add_object(dictionary! {
 					"Type" => "Page", "Parent" => pages_id, "Resources" => resources, "Contents" => stream,
 					"MediaBox" => vec![0.into(), 0.into(), 300.into(), 300.into()],
@@ -704,9 +706,17 @@ mod tests {
 		);
 		let catalog = pdf.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
 		pdf.trailer.set("Root", catalog);
+		pdf
+	}
+
+	fn save_pdf(mut pdf: Document) -> Vec<u8> {
 		let mut bytes = Vec::new();
 		pdf.save_to(&mut bytes).unwrap();
 		bytes
+	}
+
+	fn pdf(pages: usize, contents: Vec<u8>) -> Vec<u8> {
+		save_pdf(pdf_document(vec![contents; pages]))
 	}
 
 	#[test]
@@ -733,5 +743,150 @@ mod tests {
 		let bomb = pdf(1, vec![b' '; 4 * MAX_PDF_STREAM_BYTES]);
 		assert!(bomb.len() < 10_000);
 		assert_eq!(extract_pdf(&bomb), Err(InputTooLarge));
+	}
+	#[test]
+	fn pdf_rejects_encryption_mixed_scans_and_excess_cumulative_text() {
+		use lopdf::EncryptionState;
+		use lopdf::EncryptionVersion;
+		use lopdf::Permissions;
+		let content = b"BT /F1 12 Tf (Receipt) Tj ET".to_vec();
+		for password in ["", "synthetic-user-password"] {
+			let mut document = pdf_document(vec![content.clone()]);
+			document.trailer.set(
+				"ID",
+				vec![
+					Object::string_literal("sample-id"),
+					Object::string_literal("sample-id"),
+				],
+			);
+			let state = EncryptionState::try_from(EncryptionVersion::V2 {
+				document: &document,
+				key_length: 128,
+				owner_password: "synthetic-owner-password",
+				user_password: password,
+				permissions: Permissions::all(),
+			})
+			.unwrap();
+			document.encrypt(&state).unwrap();
+			assert_eq!(extract_pdf(&save_pdf(document)), Err(UnreadableDocument));
+		}
+		let mixed = save_pdf(pdf_document(vec![content.clone(), b"q Q".to_vec()]));
+		assert_eq!(extract_pdf(&mixed), Err(UnreadableDocument));
+		let page = format!("BT /F1 12 Tf ({}) Tj ET", "Receipt ".repeat(3_000));
+		assert_eq!(extract_pdf(&pdf(3, page.into_bytes())), Err(InputTooLarge));
+
+		let mut modern = Vec::new();
+		pdf_document(vec![content])
+			.save_with_options(
+				&mut modern,
+				lopdf::SaveOptions::builder()
+					.use_object_streams(true)
+					.use_xref_streams(true)
+					.max_objects_per_stream(1)
+					.build(),
+			)
+			.unwrap();
+		assert_eq!(extract_pdf(&modern).unwrap(), "Receipt\n");
+		let document = Document::load_mem(&modern).unwrap();
+		let sizes: Vec<_> = document
+			.objects
+			.values()
+			.filter_map(|object| {
+				let stream = object.as_stream().ok()?;
+				stream
+					.dict
+					.has_type(b"ObjStm")
+					.then(|| stream.get_plain_content().unwrap().len())
+			})
+			.collect();
+		assert!(sizes.len() > 1);
+		let largest_stream = *sizes.iter().max().unwrap();
+		assert_eq!(
+			super::super::pdf::extract_pdf_with_budget(&modern, largest_stream),
+			Err(InputTooLarge)
+		);
+	}
+
+	#[test]
+	fn image_output_is_oriented_flattened_resized_and_stripped() {
+		use image::ImageEncoder;
+		// Little-endian TIFF orientation 6 (rotate clockwise).
+		let exif = b"II\x2A\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+		let pixels = [0, 0, 0, 255, 255, 0, 255, 0];
+		let mut source = Vec::new();
+		let mut encoder = image::codecs::png::PngEncoder::new(&mut source);
+		encoder.set_exif_metadata(exif.to_vec()).unwrap();
+		encoder
+			.write_image(&pixels, 2, 1, image::ExtendedColorType::Rgba8)
+			.unwrap();
+		let png = read_binary(&source).unwrap();
+		assert!(source.windows(4).any(|chunk| chunk == b"eXIf"));
+		assert!(!png.windows(4).any(|chunk| chunk == b"eXIf"));
+		let normalized = image::load_from_memory(&png).unwrap().into_rgb8();
+		assert_eq!(normalized.dimensions(), (1, 2));
+		assert_eq!(normalized.get_pixel(0, 0).0, [0, 0, 0]);
+		assert_eq!(normalized.get_pixel(0, 1).0, [255, 255, 255]);
+
+		let mut large = RgbImage::new(1601, 3);
+		large.put_pixel(500, 1, Rgb([255, 255, 255]));
+		let mut png = Cursor::new(Vec::new());
+		large.write_to(&mut png, ImageFormat::Png).unwrap();
+		assert_eq!(
+			image::load_from_memory(&read_binary(png.get_ref()).unwrap())
+				.unwrap()
+				.width(),
+			1600
+		);
+
+		let mut jpeg = Cursor::new(Vec::new());
+		normalized.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+		let mut jpeg = jpeg.into_inner();
+		jpeg.extend_from_slice(b"synthetic trailer");
+		assert_eq!(read_binary(&jpeg), Err(UnreadableDocument));
+	}
+
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn worker_timeout_reaps_the_child_and_nonzero_exit_fails() {
+		let mut worker = Command::new("/bin/sh");
+		worker.args(["-c", "exit 2"]);
+		assert_eq!(
+			run_worker(worker, b"", 32, Duration::from_secs(2)).await,
+			Err(UnreadableDocument)
+		);
+		let dir = tempfile::tempdir().unwrap();
+		let pid_path = dir.path().join("pid");
+		let mut worker = Command::new("/bin/sh");
+		worker
+			.args([
+				"-c",
+				r#"printf '%s' "$$" > "$1"; exec /bin/sleep 30"#,
+				"test-worker",
+			])
+			.arg(&pid_path);
+		assert_eq!(
+			run_worker(worker, b"", 32, Duration::from_millis(600)).await,
+			Err(TimedOut)
+		);
+		let pid = std::fs::read_to_string(&pid_path).unwrap();
+		timeout(Duration::from_secs(3), async {
+			loop {
+				let exists = Command::new("/bin/kill")
+					.arg("-0")
+					.arg(&pid)
+					.stdout(Stdio::null())
+					.stderr(Stdio::null())
+					.status()
+					.await
+					.unwrap()
+					.success();
+				if !exists {
+					break;
+				}
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.unwrap();
 	}
 }

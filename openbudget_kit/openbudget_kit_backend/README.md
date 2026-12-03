@@ -6,7 +6,7 @@ The reader gives a signed-in budget owner structured candidates to review. It us
 
 Send the Serverpod access token as `Authorization: Bearer <token>` on both routes. Responses carry `Cache-Control: no-store`.
 
-- `POST /api/reader/v1/budgets/{entity}/jobs` accepts JSON and returns HTTP 202 with `job_id`, `expires_in_seconds`, and `progress`. An exact local parse is complete on submission, with a null job ID and zero retention.
+- `POST /api/reader/v1/budgets/{entity}/jobs` accepts JSON and returns HTTP 202 with `job_id`, `expires_in_seconds`, and `progress`. For queued jobs, expiry describes retention after completion. An exact local parse is complete on submission, with a null job ID and zero retention.
 - `GET /api/reader/v1/budgets/{entity}/jobs/{job}` returns HTTP 200 with the current progress. Poll about every two seconds while preparing or reading. HTTP 404 with `job_unavailable` covers expired, unknown and mismatched job IDs within an authorized budget.
 
 A submission is one input and one context object.
@@ -34,7 +34,7 @@ Progress has a `status` of `preparing`, `reading`, `complete`, or `failed`. Comp
 
 Polling keeps the submit request short and lets a resumed app retrieve the result using a refreshed access token. One Kit process retains at most 128 jobs and 16 per owner for up to ten minutes from completion. It evicts the oldest eligible finished job at a retention cap. It admits one active async job per owner and 16 globally, with independent capacity for four concurrent preparations and eight inference jobs. Admission returns HTTP 429 with `busy` at a cap. Job state is in memory and disappears on process restart. Multi-replica deployments need routing affinity or a shared job store and shared admission limits.
 
-Uploads and polls have independent global admission limits (16 and 32). Each checks rate and concurrency against the connected peer before sending a syntactically valid JWT to Serverpod, then checks the authenticated owner before reading an upload body. Forwarded IP headers carry no authority. Apply equivalent per-client admission at a reverse proxy when it shares one peer address across users.
+Uploads and polls have independent global admission limits (16 and 32). Each checks rate and concurrency against the connected IPv4 address or IPv6 /64 before sending a syntactically valid JWT to Serverpod, then checks the authenticated owner before reading an upload body. Forwarded IP headers carry no authority. Apply equivalent per-client admission at a reverse proxy when it shares one peer address across users.
 
 The shorthand recognizer handles one outflow with an amount and optional “today” or “yesterday.” It uses the base currency, checks its symbol and decimal precision, and defaults to the supplied date. It sends neither document bytes nor text to an external service. Ambiguous grouping, currency, date, direction and multi-entry phrases fall through. Blank text and uniform images are rejected locally.
 
@@ -55,7 +55,7 @@ The Rust `lopdf` parser extracts text layers with strict parsing, a 20-page limi
 
 The web binary requires the Monosecret declaration `opencodeZenApiKey` at startup. Set `OPENBUDGET_API_URL` to the Serverpod origin for the same environment, with production as the default. The provider uses OpenCode Zen's OpenAI-compatible completions endpoint and its `deepseek-v4.1-flash` model. Each attempt has a 210-second deadline within an eight-minute job execution limit. A metering call has at most five seconds, including settlement after a timed-out attempt. The request asks for JSON mode and includes the generated Intake JSON Schema. Local validation enforces the schema even if JSON mode fails. [OpenCode model endpoint](https://opencode.ai/docs/console/models/#endpoints) · [DeepSeek JSON output](https://api-docs.deepseek.com/guides/json_mode/)
 
-Dart owns the entitlement and micro-USD allowance. Production uses a meter that denies inference until the integration below is available. The in-memory meter exercises the same lifecycle with fake model usage. Every attempt reserves separately. A returned completion with usage counts even if the JSON is rejected. A failed HTTP call before acceptance releases its reservation. An accepted response with missing, invalid, oversized, or unreadable usage records a metering anomaly for reconciliation. Valid usage is charged even if the response has no content. One operation on a successful attempt records its usage.
+Dart owns the entitlement and micro-USD allowance. Production uses a meter that denies inference until the integration below is available. The in-memory meter exercises the same lifecycle with fake model usage. Every attempt reserves separately. A returned completion with usage counts even if the JSON is rejected. A connection failure or non-success HTTP status releases its reservation. A lost response after dispatch records a metering anomaly unless the transport can establish that no connection was made. An accepted response with missing, invalid, oversized, or unreadable usage records a metering anomaly for reconciliation. Valid usage is charged even if the response has no content. One operation on a successful attempt records its usage.
 
 ### Dart follow-up
 

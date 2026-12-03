@@ -31,6 +31,14 @@ thread_local! {
 }
 
 pub(super) fn extract_pdf(bytes: &[u8]) -> Result<String, ProblemCode> {
+	// The library decodes the single xref section before calling the filter.
+	extract_pdf_with_budget(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES)
+}
+
+pub(super) fn extract_pdf_with_budget(
+	bytes: &[u8],
+	bytes_left: usize,
+) -> Result<String, ProblemCode> {
 	if bytes.len() > MAX_FILE_BYTES {
 		return Err(InputTooLarge);
 	}
@@ -42,8 +50,7 @@ pub(super) fn extract_pdf(bytes: &[u8]) -> Result<String, ProblemCode> {
 	LOAD_BUDGET.with_borrow_mut(|slot| {
 		*slot = Some(Budget {
 			objects_left: MAX_PDF_OBJECTS,
-			// The library decodes the single xref section before calling the filter.
-			bytes_left: MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES,
+			bytes_left,
 			error: None,
 		});
 	});

@@ -67,3 +67,75 @@ fn serving_rejects_a_malformed_key_without_echoing_it() {
 	assert!(!error.contains("key-material"));
 	assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn the_running_web_binary_mounts_both_reader_routes() {
+	use std::io::Read;
+	use std::net::TcpListener;
+	use std::net::TcpStream;
+	use std::time::Duration;
+	use std::time::Instant;
+
+	struct Server(std::process::Child);
+	impl Drop for Server {
+		fn drop(&mut self) {
+			let _ = self.0.kill();
+			let _ = self.0.wait();
+		}
+	}
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let address = listener.local_addr().unwrap();
+	drop(listener);
+	let mut server = Server(
+		Command::new(EXE)
+			.env_clear()
+			.env("LEPTOS_SITE_ADDR", address.to_string())
+			.env("OPENBUDGET_API_URL", "http://127.0.0.1:1")
+			.env("opencodeZenApiKey", "synthetic-startup-key")
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.stderr(Stdio::null())
+			.spawn()
+			.unwrap(),
+	);
+	let start = Instant::now();
+	for (method, path) in [
+		(
+			"POST",
+			"/api/reader/v1/budgets/00000000-0000-0000-0000-000000000001/jobs",
+		),
+		(
+			"GET",
+			"/api/reader/v1/budgets/00000000-0000-0000-0000-000000000001/jobs/00000000-0000-0000-0000-000000000002",
+		),
+	] {
+		let mut stream = loop {
+			if let Ok(stream) = TcpStream::connect(address) {
+				break stream;
+			}
+			assert!(
+				server.0.try_wait().unwrap().is_none(),
+				"web binary exited before mounting reader routes"
+			);
+			assert!(
+				start.elapsed() < Duration::from_secs(10),
+				"web binary did not bind"
+			);
+			std::thread::sleep(Duration::from_millis(20));
+		};
+		stream
+			.set_read_timeout(Some(Duration::from_secs(2)))
+			.unwrap();
+		write!(
+			stream,
+			"{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+		)
+		.unwrap();
+		let mut reply = String::new();
+		stream.read_to_string(&mut reply).unwrap();
+		assert!(reply.starts_with("HTTP/1.1 401"));
+		assert!(reply.contains("cache-control: no-store"));
+		assert!(reply.contains("x-content-type-options: nosniff"));
+		assert!(reply.contains("authentication_required"));
+	}
+}

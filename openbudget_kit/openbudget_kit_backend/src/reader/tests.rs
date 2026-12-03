@@ -192,9 +192,18 @@ impl Harness {
 		meter: Arc<dyn Meter>,
 		limits: JobLimits,
 	) -> Self {
+		Self::with_worker(fake, meter, limits, PathBuf::new()).await
+	}
+
+	async fn with_worker<P: Provider + 'static>(
+		fake: Arc<P>,
+		meter: Arc<dyn Meter>,
+		limits: JobLimits,
+		executable: PathBuf,
+	) -> Self {
 		let (origin, dart) = bind(Router::new().route("/entity/get", post(serverpod_entity))).await;
 		let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
-		let reader = Reader::new(auth, fake, meter, PathBuf::new(), limits);
+		let reader = Reader::new(auth, fake, meter, executable, limits);
 		Self {
 			router: reader.clone().router(),
 			reader,
@@ -1401,4 +1410,93 @@ fn provider_prompt_filters_ineligible_names() {
 	)
 	.unwrap();
 	assert_eq!(supplied_context["accounts"], json!(["Current"]));
+}
+
+#[tokio::test]
+#[ignore = "requires the Kit binary built by the preceding SSR test job"]
+async fn binary_upload_traverses_the_real_kit_worker_before_provider_dispatch() {
+	let executable = std::env::var_os("OPENBUDGET_TEST_READER_WORKER")
+		.map(PathBuf::from)
+		.expect("point OPENBUDGET_TEST_READER_WORKER at the compiled Kit web binary");
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+		executable,
+	)
+	.await;
+
+	let mut image = image::RgbImage::new(2, 1);
+	image.put_pixel(1, 0, image::Rgb([255, 255, 255]));
+	let mut png = std::io::Cursor::new(Vec::new());
+	image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+	let submission = Submission {
+		context: context(),
+		input: Input::file(MediaType::Png, png.get_ref()).unwrap(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+	let calls = fake.requests.lock().unwrap();
+	assert_eq!(calls.len(), 1);
+	assert!(
+		calls[0]["messages"][1]["content"][1]["image_url"]["url"]
+			.as_str()
+			.unwrap()
+			.starts_with("data:image/png;base64,")
+	);
+}
+
+#[tokio::test]
+async fn provider_panic_cannot_leave_a_job_active() {
+	struct PanickingProvider;
+	#[async_trait]
+	impl Provider for PanickingProvider {
+		async fn complete(
+			&self,
+			_: Arc<Prompt>,
+			_: Option<&str>,
+		) -> Result<Completion, CallFailure> {
+			panic!("synthetic isolated provider panic");
+		}
+	}
+
+	let harness = Harness::new(
+		Arc::new(PanickingProvider),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+	)
+	.await;
+	let service = &harness.reader.0;
+	let id = Uuid::new_v4();
+	let deadline = Instant::now() + JOB_DEADLINE;
+	service
+		.admit(
+			id,
+			Job {
+				owner: USER,
+				entity: BUDGET,
+				expires: deadline,
+				progress: Progress::Preparing,
+			},
+		)
+		.unwrap();
+	let lease = JobLease {
+		service: Arc::clone(service),
+		id,
+	};
+	assert!(
+		tokio::spawn(run_job(lease, USER, document(DOCUMENT), deadline))
+			.await
+			.unwrap_err()
+			.is_panic()
+	);
+	assert!(service.jobs.lock().unwrap().is_empty());
 }

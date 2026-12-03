@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::net::IpAddr;
+use std::net::Ipv6Addr;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -45,7 +46,12 @@ impl Lane {
 		peer: IpAddr,
 	) -> Result<(OwnedSemaphorePermit, SemaphorePermit<'_>), ProblemCode> {
 		let peer = match peer {
-			IpAddr::V6(ip) => ip.to_ipv4_mapped().map_or(IpAddr::V6(ip), IpAddr::V4),
+			IpAddr::V6(ip) => {
+				ip.to_ipv4_mapped().map_or_else(
+					|| IpAddr::V6(Ipv6Addr::from(u128::from(ip) & (u128::MAX << 64))),
+					IpAddr::V4,
+				)
+			}
 			ip => ip,
 		};
 		let peer_slot = self.by_peer.enter(peer)?;
@@ -131,5 +137,31 @@ mod tests {
 		assert!(matches!(quota.enter(1), Err(ProblemCode::Busy)));
 		tokio::time::advance(WINDOW).await;
 		assert!(quota.enter(1).is_ok());
+	}
+	#[test]
+	fn the_global_upload_limit_does_not_consume_poll_capacity() {
+		let uploads = Lane::upload();
+		let polls = Lane::poll();
+		let running = (1..=16)
+			.map(|ip| uploads.peer(IpAddr::from([127, 0, 0, ip])).unwrap())
+			.collect::<Vec<_>>();
+		assert!(matches!(
+			uploads.peer(IpAddr::from([127, 0, 0, 17])),
+			Err(ProblemCode::Busy)
+		));
+		assert!(polls.peer(IpAddr::from([127, 0, 0, 17])).is_ok());
+		drop(running);
+		assert!(uploads.peer(IpAddr::from([127, 0, 0, 17])).is_ok());
+	}
+	#[test]
+	fn rotating_ipv6_addresses_share_admission_within_the_same_prefix() {
+		let lane = Lane::upload();
+		let _first = lane.peer("2001:db8:1::1".parse().unwrap()).unwrap();
+		let _second = lane.peer("2001:db8:1::2".parse().unwrap()).unwrap();
+		assert!(matches!(
+			lane.peer("2001:db8:1::3".parse().unwrap()),
+			Err(ProblemCode::Busy)
+		));
+		assert!(lane.peer("2001:db8:2::1".parse().unwrap()).is_ok());
 	}
 }

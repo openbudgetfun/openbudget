@@ -26,10 +26,11 @@ uuid = { version = "1", features = ["serde", "v4"] }
 rlimit = "0.11"
 
 [dev-dependencies]
-openbudget-reader-client = { path = "../crates/reader-client" }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
+openbudget-reader-client = { path = "../crates/reader-client" }
 sha2 = "0.10"
+tempfile = "3"
 tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"

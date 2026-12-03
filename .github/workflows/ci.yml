@@ -191,7 +191,9 @@ jobs:
 
       - name: test reader and intake
         working-directory: openbudget_kit
-        run: cargo test --locked -p openbudget_kit_backend -p openbudget-reader-client -p openbudget-intake
+        run: |
+          OPENBUDGET_TEST_READER_WORKER="$PWD/target/debug/openbudget_kit" cargo test --locked -p openbudget_kit_backend -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake --features openbudget-intake/live-eval -- --include-ignored
+          ./target/debug/intake-eval --validate
 
       - name: test agent views
         run: cargo test --locked --manifest-path "${{ steps.agent-views.outputs.manifest }}"
