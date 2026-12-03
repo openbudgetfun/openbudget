@@ -2050,7 +2050,13 @@ async fn back_puts_the_keypad_away_before_the_sheet() {
 					.is_none(),
 				"the keypad is put away"
 			);
-			assert!(navigation.current().href().as_str().contains("cat=groceries"));
+			assert!(
+				navigation
+					.current()
+					.href()
+					.as_str()
+					.contains("cat=groceries")
+			);
 			tester.get(&button("Close category")).unwrap();
 			tester.get(&assigned).unwrap();
 
@@ -2138,6 +2144,38 @@ async fn menu_commands_open_screens_and_offer_only_what_applies() {
 			assert_eq!(Command::parse("show:elsewhere"), None);
 			assert_eq!(Command::parse("key:q:k"), None);
 			assert_eq!(Command::parse("key:m:"), None);
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// The Mac's Go > Search… (⌘K) opens the budget search.
+#[tokio::test(flavor = "current_thread")]
+async fn menu_search_opens_the_budget_search() {
+	use crate::commands::Command;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(
+		&initial,
+		[ok("envelope/list", json!({"entityId":"home"}), json!([]))],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			assert_eq!(Command::parse("search"), Some(Command::Search));
+			assert!(run(Command::Search, &navigation, Some(&session)));
+			wait_for(&mut tester, &Finder::test_id("budget-palette")).await;
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the search asked for the categories");
 		})
 		.await;
 	server.join().unwrap();

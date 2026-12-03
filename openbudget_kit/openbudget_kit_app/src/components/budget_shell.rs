@@ -411,6 +411,10 @@ impl Shell<'_> {
 		use_shortcut(Shortcut::primary("k"), move || {
 			active.set(Some(String::new()))
 		});
+		// The Mac's Go > Search… opens it directly, not as a key: the
+		// native guest cannot tell which modifier the Mac pressed.
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_search(move || active.set(Some(String::new())));
 		let query = active.get()?;
 		let needle = query.trim().to_lowercase();
 		let entity = (self.session.generation(), self.entity_id);

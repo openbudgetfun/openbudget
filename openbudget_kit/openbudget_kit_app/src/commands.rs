@@ -36,8 +36,10 @@ pub(crate) enum Command {
 	ToggleSidebar,
 	Undo,
 	Redo,
+	/// Go > Search…: opens the budget search.
+	Search,
 	/// A key the menu bar does not own, typed where no text field has
-	/// focus, for the app's own shortcuts (N, ?, I, R and ⌘K).
+	/// focus, for the app's own shortcuts (N, ?, I and R).
 	Key(KeyPress),
 }
 
@@ -81,7 +83,7 @@ impl Section {
 impl Command {
 	/// Reads the runner's words for a command: `back`, `close`,
 	/// `show:<section>`, `new-transaction`, `new-entry`, `settings`,
-	/// `toggle-sidebar`, `undo`, `redo`, or `key:<modifiers>:<key>`, where the
+	/// `toggle-sidebar`, `undo`, `redo`, `search`, or `key:<modifiers>:<key>`, where the
 	/// modifiers are any of `p` (the modifier the app's shortcuts treat as
 	/// primary), `m` (⌘), `c` (⌃), `a` (⌥) and `s` (⇧).
 	pub(crate) fn parse(text: &str) -> Option<Self> {
@@ -94,6 +96,7 @@ impl Command {
 			"toggle-sidebar" => Self::ToggleSidebar,
 			"undo" => Self::Undo,
 			"redo" => Self::Redo,
+			"search" => Self::Search,
 			_ => {
 				if let Some(section) = text.strip_prefix("show:") {
 					let (_, section) = Section::ALL.iter().find(|(name, _)| *name == section)?;
@@ -171,6 +174,7 @@ pub(crate) fn run(command: Command, navigation: &Navigation, session: Option<&Se
 		Command::Close => navigation::handle_system_back(),
 		Command::Undo => navigation::undo(),
 		Command::Redo => navigation::redo(),
+		Command::Search => entity_id.is_some() && navigation::search(),
 		Command::Key(press) => leptoskit::native::shortcut::dispatch(&press, false),
 		Command::Show(section) => {
 			let Some(entity_id) = entity_id else {

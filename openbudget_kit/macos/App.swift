@@ -152,7 +152,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
 
         let go = addMenu("Go")
         command(go, "Back", "back", "[")
-        command(go, "Search…", "key:p:k", "k")
+        command(go, "Search…", "search", "k")
 
         let windows = addMenu("Window")
         windows.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

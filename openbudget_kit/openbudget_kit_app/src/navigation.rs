@@ -164,6 +164,7 @@ fn render_route(navigation: &Navigation) -> Element {
 		SYSTEM_BACK.set(None);
 		SHEET_BACK.set(None);
 		EDIT_BACK.set(None);
+		SEARCH.set(None);
 		UNDO.set(None);
 	}
 	let route = navigation.current();
@@ -217,6 +218,24 @@ thread_local! {
 	static SHEET_BACK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 	/// Cancels a figure being typed, which may sit in the open sheet.
 	static EDIT_BACK: RefCell<Option<Rc<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+	/// Opens the budget search.
+	static SEARCH: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Lets the budget shell offer its search to a host's menu.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_search(open: impl Fn() + 'static) {
+	SEARCH.set(Some(Rc::new(open)));
+}
+
+/// Opens the budget search, and says whether there is one to open.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn search() -> bool {
+	let open = SEARCH.with_borrow(Clone::clone);
+	open.is_some_and(|open| {
+		open();
+		true
+	})
 }
 
 /// Lets the active route consume Back before the generated router pops it.
