@@ -4,8 +4,10 @@ use leptoskit::prelude::*;
 use leptoskit_l10n::Translations;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
-use leptoskit_skribble::WiredInput;
 use leptoskit_skribble::WiredRadio;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::components;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::routes::Navigation;
@@ -85,6 +87,8 @@ pub fn panel(
 	let currency = plan.currency_code.clone();
 	let key_month = plan.month;
 	let feedback = message.get();
+	let amount_ink = components::input(3, OPENBUDGET);
+
 	View()
 		.class("gap-4")
 		.class(HAND)
@@ -106,16 +110,21 @@ pub fn panel(
 				.children(destination_buttons),
 		)
 		.child(Text(format!("Amount ({currency})")))
-		.child(WiredInput(
-			"Move amount".into(),
-			amount.get(),
-			move |v| amount.set(v.to_owned()),
-			None,
-			false,
-			3,
-			OPENBUDGET,
-			Some(format!("w-full {FIGURES}")),
-		))
+		.child(
+			View()
+				.class("w-full px-4")
+				.child(layer(&amount_ink.drawing()))
+				.child(
+					// Android's EditText retains its insets after the background is removed.
+					TextInput()
+						.class("min-h-11 w-full border-0 bg-[#00000000] py-3 text-base")
+						.class(FIGURES)
+						.class(tone_class("text", OPENBUDGET.ink()))
+						.aria_label("Move amount")
+						.value(amount.get())
+						.on_change(move |value| amount.set(value.to_owned())),
+				),
+		)
 		.children((!feedback.is_empty()).then(|| Text(feedback).role(Role::Status)))
 		.child(
 			WiredButton(
