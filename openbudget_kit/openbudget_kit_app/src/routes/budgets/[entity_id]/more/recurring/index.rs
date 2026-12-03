@@ -2594,7 +2594,10 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			if busy.is_none() {
 				let screen = screen.clone();
 				let undo = undo.clone();
-				crate::navigation::on_undo(move || screen.undo(undo.clone()), None);
+				crate::navigation::on_undo(
+					Some(std::rc::Rc::new(move || screen.undo(undo.clone()))),
+					None,
+				);
 			}
 			calm::action("Undo")
 				.unavailable(busy)

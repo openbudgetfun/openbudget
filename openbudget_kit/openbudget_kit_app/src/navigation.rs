@@ -165,7 +165,7 @@ fn render_route(navigation: &Navigation) -> Element {
 		SHEET_BACK.set(None);
 		EDIT_BACK.set(None);
 		SEARCH.set(None);
-		UNDO.set(None);
+		UNDO.set(Undo::default());
 	}
 	let route = navigation.current();
 
@@ -259,21 +259,27 @@ pub(crate) fn on_edit_back(cancel: impl Fn() -> bool + 'static) {
 	EDIT_BACK.set(Some(Rc::new(cancel)));
 }
 
-/// The screen's own Undo and, where it has one, Redo, for a host's Edit
-/// menu: what the Undo in its notice does.
+/// The screen's Undo and Redo for a host's Edit menu: what the Undo in its
+/// notice does, and its Redo where it has one. Each is present only while
+/// there is something for it to do, so the menu item is disabled otherwise.
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-type Undo = (Rc<dyn Fn()>, Option<Rc<dyn Fn()>>);
+#[derive(Default)]
+struct Undo {
+	undo: Option<Rc<dyn Fn()>>,
+	redo: Option<Rc<dyn Fn()>>,
+}
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 thread_local! {
-	static UNDO: RefCell<Option<Undo>> = const { RefCell::new(None) };
+	static UNDO: RefCell<Undo> = RefCell::new(Undo::default());
 }
 
-/// Lets the screen being built offer its Undo, and its Redo where it has
-/// one, to a host's Edit menu.
+/// Lets the screen being built offer an Undo and a Redo to a host's Edit
+/// menu. Pass `None` for whichever has nothing to do right now; the screen
+/// offers again as its history changes.
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-pub(crate) fn on_undo(undo: impl Fn() + 'static, redo: Option<Rc<dyn Fn()>>) {
-	UNDO.set(Some((Rc::new(undo), redo)));
+pub(crate) fn on_undo(undo: Option<Rc<dyn Fn()>>, redo: Option<Rc<dyn Fn()>>) {
+	UNDO.set(Undo { undo, redo });
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	crate::commands::refresh();
 }
@@ -281,21 +287,18 @@ pub(crate) fn on_undo(undo: impl Fn() + 'static, redo: Option<Rc<dyn Fn()>>) {
 /// Whether the screen offers an Undo, and a Redo.
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn undo_offered() -> (bool, bool) {
-	UNDO.with_borrow(|undo| {
-		undo.as_ref()
-			.map_or((false, false), |(_, redo)| (true, redo.is_some()))
-	})
+	UNDO.with_borrow(|undo| (undo.undo.is_some(), undo.redo.is_some()))
 }
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn undo() -> bool {
-	let undo = UNDO.with_borrow(|undo| undo.as_ref().map(|(undo, _)| undo.clone()));
+	let undo = UNDO.with_borrow(|undo| undo.undo.clone());
 	undo.map(|undo| undo()).is_some()
 }
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn redo() -> bool {
-	let redo = UNDO.with_borrow(|undo| undo.as_ref().and_then(|(_, redo)| redo.clone()));
+	let redo = UNDO.with_borrow(|undo| undo.redo.clone());
 	redo.map(|redo| redo()).is_some()
 }
 

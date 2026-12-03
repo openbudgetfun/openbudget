@@ -412,6 +412,21 @@ impl Money {
 		}
 	}
 
+	/// Whether [`Self::undo`] and [`Self::redo`] have something to do now,
+	/// for the Edit menu: Undo also puts back a change that failed to save.
+	pub(crate) fn offers(&self) -> (bool, bool) {
+		if self.read_only || self.pending.with(Option::is_some) {
+			return (false, false);
+		}
+		let failed = self.failed.with(Option::is_some);
+		self.history.with(|history| {
+			(
+				failed || !history.undo.is_empty(),
+				!failed && !history.redo.is_empty(),
+			)
+		})
+	}
+
 	pub(crate) fn redo(&self) {
 		if self.blocked() {
 			return;

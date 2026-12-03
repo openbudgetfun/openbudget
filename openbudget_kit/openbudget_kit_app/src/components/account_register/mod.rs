@@ -486,7 +486,12 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	if writable {
 		let undo = ledger.clone();
-		crate::navigation::on_undo(move || undo.undo(), None);
+		crate::navigation::on_undo(
+			ledger
+				.can_undo()
+				.then(|| std::rc::Rc::new(move || undo.undo()) as std::rc::Rc<dyn Fn()>),
+			None,
+		);
 	}
 	let categoriser = ledger.clone();
 	use_shortcut(Shortcut::key("r").unless_typing(), move || {

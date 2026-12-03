@@ -1759,13 +1759,23 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 	);
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let mut tester = mount(plan_navigation(), session);
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			// What the Edit menu offers, other than the budget's own items.
+			let edit_menu = || {
+				crate::commands::available(&navigation, Some(&session))
+					.split(',')
+					.filter(|word| matches!(*word, "undo" | "redo"))
+					.map(str::to_owned)
+					.collect::<Vec<_>>()
+			};
 			// A window wide enough for the table types into a field, not the
 			// phone keypad.
 			crate::navigation::TEST_WIDTH.set(1024.0);
 			tester.resize(1024.0, 768.0).unwrap();
 			let before = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &before).await;
+			assert!(edit_menu().is_empty(), "nothing to undo or redo yet");
 			tester.tap(&before).unwrap();
 			tester
 				.enter_text(&Finder::test_id("plan-assigned-editor"), "250")
@@ -1775,9 +1785,11 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			tester
 				.get(&button("Assigned £250.00 to Groceries. Press to change."))
 				.unwrap();
+			assert_eq!(edit_menu(), ["undo"]);
 			tester.tap(&button("Undo")).unwrap();
 			plan_save_settles(&mut tester).await;
 			wait_for(&mut tester, &before).await;
+			assert_eq!(edit_menu(), ["redo"]);
 		})
 		.await;
 	server.join().unwrap();
@@ -2107,9 +2119,10 @@ async fn menu_commands_open_screens_and_offer_only_what_applies() {
 			wait_for(&mut tester, &button("More actions for Groceries")).await;
 			let words = available(&navigation, Some(&session));
 			let words: Vec<_> = words.split(',').collect();
-			// A household keeps no books; the Plan offers its Undo and Redo;
-			// a 390-point window has no full sidebar to toggle.
-			assert_eq!(words, ["budget", "undo", "redo"]);
+			// A household keeps no books; a plan with nothing changed yet has
+			// nothing to undo or redo; a 390-point window has no full sidebar
+			// to toggle.
+			assert_eq!(words, ["budget"]);
 
 			assert!(!run(
 				Command::Show(Section::Books),
