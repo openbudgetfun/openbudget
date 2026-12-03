@@ -1,9 +1,11 @@
 //! Monthly plan for one entity.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::BalanceList;
 use crate::components::balances::BalanceState;
+use crate::components::move_money;
 use crate::routes::Accounts;
 use crate::routes::Assistant;
 use crate::routes::Home;
@@ -25,7 +27,7 @@ fn load(
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
-	balances: RwSignal<Option<openbudget_serverpod_client::BudgetMonth>>,
+	snapshot: RwSignal<Option<BudgetMonth>>,
 ) {
 	if busy.get() {
 		return;
@@ -34,9 +36,9 @@ fn load(
 		output.set("Enter a valid month as YYYYMM.".into());
 		return;
 	}
+	snapshot.set(None);
 	month.set(key.to_string());
 	busy.set(true);
-	balances.set(None);
 	output.set(String::new());
 	tasks::spawn(async move {
 		let expected_entity = entity_id.clone();
@@ -46,53 +48,54 @@ fn load(
 				async move { client.budget_month(&token, &entity_id, key).await }
 			})
 			.await;
+		busy.set(false);
 		if navigation.current()
 			!= crate::routes::Route::Plan(Plan {
-				entity_id: expected_entity,
+				entity_id: expected_entity.clone(),
 			}) {
 			return;
 		}
-		busy.set(false);
 		if month.get().parse::<i32>() != Ok(key) {
 			return;
 		}
 		match result {
-			Ok(plan) => {
-				let mut lines = Vec::new();
-				for category in &plan.categories {
-					lines.push(category.name.clone());
-					for item in plan
-						.envelopes
-						.iter()
-						.filter(|item| Some(&item.envelope.category_id) == category.id.as_ref())
-					{
-						lines.push(format!(
-							"{} — Assigned {} · Activity {} · Available {}",
-							item.envelope.name,
-							openbudget_money::format_minor_for_code(
-								item.allocated_minor,
-								&plan.currency_code
-							),
-							openbudget_money::format_minor_for_code(
-								item.activity_minor,
-								&plan.currency_code
-							),
-							openbudget_money::format_minor_for_code(
-								item.available_minor,
-								&plan.currency_code
-							)
-						));
-					}
-				}
-				if lines.is_empty() {
-					lines.push("No categories yet.".into());
-				}
-				output.set(lines.join("\n"));
-				balances.set(Some(plan));
+			Ok(plan) if plan.entity_id == expected_entity && plan.month == key => {
+				snapshot.set(Some(plan.clone()));
+				output.set(format_plan(&plan));
 			}
-			Err(_) => output.set("Could not load this month. Try again.".into()),
+			_ => output.set("Could not load this month. Try again.".into()),
 		}
 	});
+}
+
+pub(crate) fn format_plan(plan: &BudgetMonth) -> String {
+	let mut lines = vec![format!(
+		"Ready to Assign {}",
+		openbudget_money::format_minor_for_code(
+			plan.summary.ready_to_assign_minor,
+			&plan.currency_code
+		)
+	)];
+	for category in &plan.categories {
+		lines.push(category.name.clone());
+		for item in plan
+			.envelopes
+			.iter()
+			.filter(|item| Some(&item.envelope.category_id) == category.id.as_ref())
+		{
+			lines.push(format!(
+				"{} — Assigned {} · Activity {} · Available {}",
+				item.envelope.name,
+				openbudget_money::format_minor_for_code(item.allocated_minor, &plan.currency_code),
+				openbudget_money::format_minor_for_code(item.activity_minor, &plan.currency_code),
+				openbudget_money::format_minor_for_code(item.available_minor, &plan.currency_code)
+			));
+		}
+	}
+	if plan.categories.is_empty() {
+		lines.push("No categories yet.".into());
+	}
+	lines.join("\n")
 }
 
 fn adjacent(key: i32, direction: i32) -> Option<i32> {
@@ -121,7 +124,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let month = remember_keyed(&route.entity_id, String::new);
 	let output = remember_keyed(&route.entity_id, String::new);
 	let busy = remember_keyed(&route.entity_id, || false);
-	let balances = remember_keyed(&route.entity_id, || None);
+	let snapshot = remember_keyed(&route.entity_id, || None::<BudgetMonth>);
 	let entity_id = route.entity_id.clone();
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -154,7 +157,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 								month,
 								output,
 								busy,
-								balances,
+								snapshot,
 							)
 						}
 						None => output.set("This entity is unavailable.".into()),
@@ -179,7 +182,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let previous_session = session.clone();
 	let previous_entity = entity_id.clone();
 	let next_nav = navigation.clone();
-	View()
+	let move_session = session.clone();
+	let move_nav = navigation.clone();
+	let move_entity = entity_id.clone();
+	ScrollView()
 		.class("gap-4 p-6")
 		.child(Heading(1, "Monthly plan"))
 		.child(Text("Enter a month as YYYYMM."))
@@ -190,7 +196,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.value(month.get())
 				.on_change(move |value| {
 					month.set(value.to_owned());
-					balances.set(None);
+					snapshot.set(None);
 				}),
 		)
 		.child(
@@ -212,7 +218,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
-					balances,
+					snapshot,
 				);
 			}),
 		)
@@ -231,7 +237,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
-					balances,
+					snapshot,
 				);
 			}
 		}))
@@ -250,12 +256,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
-					balances,
+					snapshot,
 				);
 			}
 		}))
 		.child(Text(output.get()))
-		.child(balances.with(|month| {
+		.child(snapshot.with(|month| {
 			match month {
 				Some(month) => {
 					BalanceList(BalanceState::Ready {
@@ -277,6 +283,15 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				entity_id: account_entity.clone(),
 			})
 		}))
+		.child(move_money::panel(
+			move_session,
+			move_nav,
+			move_entity,
+			month,
+			busy,
+			snapshot,
+			output,
+		))
 		.child(Button("Entities").on_press(move || home.navigate(Home)))
 }
 
@@ -380,22 +395,25 @@ mod tests {
 				for _ in 0..200 {
 					tokio::time::sleep(Duration::from_millis(10)).await;
 					tester.pump();
-					if tester.query_by_text("Current food").unwrap().is_some() {
+					if tester.query_by_text("£12.34").unwrap().is_some() {
 						break;
 					}
 				}
-				tester.get_by_text("Current food").unwrap();
+				assert_eq!(tester.query_all_by_text("Current food").len(), 3);
 				tester.get_by_text("£12.34").unwrap();
+				assert!(tester.query_all_by_text("Previous food").is_empty());
 				tester.tap(&Finder::text("Previous month")).unwrap();
 				for _ in 0..200 {
 					tokio::time::sleep(Duration::from_millis(10)).await;
 					tester.pump();
-					if tester.query_by_text("Previous food").unwrap().is_some() {
+					if tester.query_by_text("£56.78").unwrap().is_some() {
 						break;
 					}
 				}
-				tester.get_by_text("Previous food").unwrap();
+				assert_eq!(tester.query_all_by_text("Previous food").len(), 3);
 				tester.get_by_text("£56.78").unwrap();
+				assert!(tester.query_all_by_text("Current food").is_empty());
+				assert!(tester.query_by_text("£12.34").unwrap().is_none());
 			})
 			.await;
 		let requests = server.join().unwrap();

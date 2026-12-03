@@ -70,6 +70,40 @@ async fn entity_summary_supplies_the_entity_local_month() {
 }
 
 #[tokio::test]
+async fn move_money_sends_generated_arguments_and_propagates_rejection() {
+	let (url, capture) = server(400, "{}").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let result = client
+		.move_money("token", "entity", 202611, None, Some("food"), 1234)
+		.await;
+	assert!(matches!(result, Err(Error::Server { status: 400, .. })));
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/budget/moveMoney HTTP/1.1"));
+	assert_eq!(
+		body,
+		json!({"entityId":"entity", "month":202611,
+		"fromEnvelopeId":null, "toEnvelopeId":"food", "amountMinor":1234})
+	);
+}
+
+#[tokio::test]
+async fn successful_move_returns_server_snapshot() {
+	let response = r#"{"entityId":"entity","month":202611,"currencyCode":"JPY","summary":{"month":202611,"incomeMinor":100,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":50,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":50,"availableMinor":50},"categories":[],"envelopes":[]}"#;
+	let (url, capture) = server(200, response).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let plan = client
+		.move_money("token", "entity", 202611, Some("a"), Some("b"), 50)
+		.await
+		.unwrap();
+	assert_eq!(plan.currency_code, "JPY");
+	assert_eq!(plan.summary.ready_to_assign_minor, 50);
+	let (_, body) = capture.await.unwrap();
+	assert_eq!(body["amountMinor"], 50);
+	assert_eq!(body["fromEnvelopeId"], "a");
+	assert_eq!(body["toEnvelopeId"], "b");
+}
+
+#[tokio::test]
 async fn login_and_refresh_use_uncredentialed_json_posts() {
 	let (url, capture) = server(200, AUTH).await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
