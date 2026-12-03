@@ -1,8 +1,13 @@
+mod remote;
+
 use async_trait::async_trait;
+use chrono::DateTime;
+use chrono::Utc;
 use openbudget_reader_types::ProblemCode;
+pub(super) use remote::HttpMeter;
 use uuid::Uuid;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Attempt {
 	pub(super) owner: Uuid,
 	pub(super) id: Uuid,
@@ -17,20 +22,31 @@ pub(super) struct Usage {
 
 impl Usage {
 	pub(super) fn checked(self) -> Option<Self> {
-		(self.cached_tokens <= self.prompt_tokens
-			&& self.prompt_tokens > 0
-			&& self.prompt_tokens <= 1_000_000
-			&& self.completion_tokens <= 1_000_000)
+		(self.prompt_tokens <= 2_000_000
+			&& self.cached_tokens <= 2_000_000
+			&& self.completion_tokens <= 131_072)
 			.then_some(self)
 	}
 
 	/// Mirrors Dart AgentPricing for the in-memory test implementation.
 	#[cfg(test)]
 	fn cost(self) -> u64 {
-		let cached = u64::from(self.cached_tokens);
+		let cached = u64::from(self.cached_tokens.min(self.prompt_tokens));
 		let uncached = u64::from(self.prompt_tokens) - cached;
 		let output = u64::from(self.completion_tokens);
 		(300_000 * uncached + 6_000 * cached + 1_200_000 * output).div_ceil(1_000_000)
+	}
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Reservation {
+	pub(super) attempt: Attempt,
+	pub(super) expires_at: DateTime<Utc>,
+}
+
+impl Reservation {
+	pub(super) fn expired(self) -> bool {
+		self.expires_at <= Utc::now()
 	}
 }
 
@@ -44,9 +60,7 @@ pub(super) enum Settlement {
 
 #[async_trait]
 pub(super) trait Meter: Send + Sync {
-	async fn check_allowance(&self, owner: Uuid) -> Result<(), ProblemCode>;
-
-	async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode>;
+	async fn reserve(&self, attempt: Attempt) -> Result<Reservation, ProblemCode>;
 
 	/// Idempotently record trusted usage, a release, or an unresolved metering anomaly.
 	async fn settle(&self, attempt: Attempt, settlement: Settlement) -> Result<(), ProblemCode>;
@@ -56,11 +70,7 @@ pub(super) struct NoAllowanceSource;
 
 #[async_trait]
 impl Meter for NoAllowanceSource {
-	async fn check_allowance(&self, _: Uuid) -> Result<(), ProblemCode> {
-		Err(ProblemCode::MeteringUnavailable)
-	}
-
-	async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode> {
+	async fn reserve(&self, attempt: Attempt) -> Result<Reservation, ProblemCode> {
 		let _ = (attempt.owner, attempt.id);
 		Err(ProblemCode::MeteringUnavailable)
 	}
@@ -117,18 +127,7 @@ pub(super) mod memory {
 
 	#[async_trait]
 	impl Meter for MemoryMeter {
-		async fn check_allowance(&self, owner: Uuid) -> Result<(), ProblemCode> {
-			let accounts = self
-				.accounts
-				.lock()
-				.map_err(|_| ProblemCode::MeteringUnavailable)?;
-			if accounts.get(&owner).map_or(0, |account| account.spend) >= self.allowance {
-				return Err(ProblemCode::AllowanceExhausted);
-			}
-			Ok(())
-		}
-
-		async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode> {
+		async fn reserve(&self, attempt: Attempt) -> Result<Reservation, ProblemCode> {
 			let mut accounts = self
 				.accounts
 				.lock()
@@ -142,7 +141,10 @@ pub(super) mod memory {
 				Some(id) if id == attempt.id => {}
 				Some(_) => return Err(ProblemCode::Busy),
 			}
-			Ok(())
+			Ok(Reservation {
+				attempt,
+				expires_at: Utc::now() + chrono::TimeDelta::minutes(5),
+			})
 		}
 
 		async fn settle(
