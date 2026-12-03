@@ -244,7 +244,7 @@ fn message_view(
 			.and_then(|json| serde_json::from_str::<Vec<Value>>(&json).ok())
 		{
 			if !citations.is_empty() {
-				card = card.child(Text("Sources").class("font-semibold"));
+				card = card.child(Text("Sources").class(crate::theme::DISPLAY));
 			}
 			for citation in citations.iter().take(50) {
 				if let (Some(key), Some(title), Some(url)) = (
@@ -362,7 +362,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					entity_id: entity.clone(),
 				})
 			}))
-			.child(Heading(2, "Conversations"))
+			.child(Heading(2, "Conversations").class(crate::theme::DISPLAY))
 			.child(history)
 			.child(
 				SketchButton("New conversation")

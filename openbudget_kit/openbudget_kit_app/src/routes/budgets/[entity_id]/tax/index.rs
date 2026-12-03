@@ -140,7 +140,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					let nav = navigation.clone();
 					let id = route.entity_id.clone();
 					body = body.child(Text(format!("{} · {}", entity.name, entity.country_code)))
-                .child(Heading(2, "Set up taxes"))
+                .child(Heading(2, "Set up taxes").class(crate::theme::DISPLAY))
                 .child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
                 .child(SketchButton("Set up taxes").on_press(move || nav.navigate(TaxProfile { entity_id: id.clone() })));
 				}
@@ -211,7 +211,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							"Uncategorised entries: {}",
 							report.uncategorized_count
 						)))
-						.child(Heading(2, "Liabilities"));
+						.child(Heading(2, "Liabilities").class(crate::theme::DISPLAY));
 					for liability in &report.liabilities {
 						body = body.child(
 							Text(format!(
@@ -222,7 +222,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							.class(crate::theme::FIGURES),
 						);
 					}
-					body = body.child(Heading(2, "Report lines"));
+					body = body.child(Heading(2, "Report lines").class(crate::theme::DISPLAY));
 					for line in &report.lines {
 						body = body.child(
 							Text(format!(
@@ -238,7 +238,9 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						);
 					}
 					if !report.caveats.is_empty() {
-						body = body.child(Heading(2, "What we could not verify"));
+						body = body.child(
+							Heading(2, "What we could not verify").class(crate::theme::DISPLAY),
+						);
 					}
 					for caveat in &report.caveats {
 						body = body.child(Text(format!(

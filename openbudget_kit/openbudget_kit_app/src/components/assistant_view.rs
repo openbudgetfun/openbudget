@@ -7,6 +7,7 @@ use openbudget_agent_views::Widgets;
 use serde_json::Value;
 
 use super::assistant_document;
+use crate::theme::DISPLAY;
 
 /// Context in which a reply was requested.
 #[derive(Clone, Debug)]
@@ -107,7 +108,7 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 pub fn render(view: ValidatedView, key: &str) -> Element {
 	let mut card = View()
 		.class("gap-2 rounded-xl bg-white p-4")
-		.child(Heading(3, "Budget data").class("font-semibold"))
+		.child(Heading(3, "Budget data").class(DISPLAY))
 		.child(Text(format!("{} · {}", view.month, view.currency)));
 	if view.rows.is_empty() {
 		card = card.child(Text("No envelopes match."));
@@ -146,11 +147,11 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 	}
 	if let Some(document) = rendered_document {
 		card = card
-			.child(Heading(3, "Assistant view").class("font-semibold"))
+			.child(Heading(3, "Assistant view").class(DISPLAY))
 			.child(document);
 	} else {
 		card = card
-			.child(Heading(3, "Budget summary").class("font-semibold"))
+			.child(Heading(3, "Budget summary").class(DISPLAY))
 			.child(Text(view.fallback));
 	}
 	card

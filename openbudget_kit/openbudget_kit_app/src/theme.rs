@@ -7,8 +7,8 @@ use leptoskit_skribble::colorway::Rgba;
 /// Linear Playful for body copy, labels, and input text.
 pub const HAND: &str = "font-[var(--hand)]";
 
-/// Chunky Skribble for page titles and headlines.
-pub const DISPLAY: &str = "font-[var(--display)] font-black";
+/// Skribble Noto for page titles and headlines.
+pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
 /// Linear Playful with tabular digits where the renderer supports them.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";

@@ -55,7 +55,7 @@ pub fn Detail(data: DetailData) -> Element {
 			}
 			None => "No period lock".into(),
 		}))
-		.child(Heading(2, "Journal lines"));
+		.child(Heading(2, "Journal lines").class(crate::theme::DISPLAY));
 	if data.lines.is_empty() {
 		view = view.child(Text("No lines in this journal."));
 	}
