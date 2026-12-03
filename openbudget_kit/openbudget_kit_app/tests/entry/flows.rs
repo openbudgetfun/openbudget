@@ -2005,6 +2005,74 @@ async fn back_closes_the_sheet_then_the_selection_then_the_screen() {
 	server.join().unwrap();
 }
 
+/// Back with the phone's keypad open in the category sheet puts the keypad
+/// away and keeps the sheet; the next Back closes the sheet. The figure
+/// typed is dropped, as Escape drops it.
+#[tokio::test(flavor = "current_thread")]
+async fn back_puts_the_keypad_away_before_the_sheet() {
+	let initial = plan_month("home");
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let (session, server) = plan_fixture(
+		&initial,
+		[ok(
+			"transaction/list",
+			json!({"query":{
+				"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+				"uncategorizedOnly":false,"limit":5
+			}}),
+			json!({"items":[],"nextCursor":null}),
+		)],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let selected = "/budgets/home/plan?cat=groceries";
+			let navigation = Navigation::new(Route::parse(selected).unwrap());
+			let mut tester = mount(navigation.clone(), session);
+			let assigned = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &assigned).await;
+			tester.tap(&assigned).unwrap();
+			tester.tap(&button("9")).unwrap();
+			tester.get(&Finder::test_id("amount-keypad")).unwrap();
+
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			assert!(
+				tester
+					.query(&Finder::test_id("amount-keypad"))
+					.unwrap()
+					.is_none(),
+				"the keypad is put away"
+			);
+			assert!(navigation.current().href().as_str().contains("cat=groceries"));
+			tester.get(&button("Close category")).unwrap();
+			tester.get(&assigned).unwrap();
+
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			assert!(!navigation.current().href().as_str().contains("cat="));
+
+			// The sheet asked for the category's recent activity as it
+			// opened; let that answer arrive before the screen goes.
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the sheet asked for its activity");
+		})
+		.await;
+	server.join().unwrap();
+}
+
 /// The Mac menu's commands go where the sidebar and shortcuts go, and say
 /// when they do nothing, so the menu can be honest about them.
 #[tokio::test(flavor = "current_thread")]

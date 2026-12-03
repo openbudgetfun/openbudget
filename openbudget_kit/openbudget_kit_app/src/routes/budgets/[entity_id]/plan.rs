@@ -965,6 +965,13 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			Some(std::rc::Rc::new(move || redo.redo())),
 		);
 	}
+	// Back puts a figure being typed away before it closes the sheet the
+	// figure sits in, as Escape does.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	if let Some((money, _)) = &money_controls {
+		let money = money.clone();
+		crate::navigation::on_edit_back(move || money.cancel_edit());
+	}
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()

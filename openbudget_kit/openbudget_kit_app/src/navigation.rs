@@ -163,6 +163,7 @@ fn render_route(navigation: &Navigation) -> Element {
 	{
 		SYSTEM_BACK.set(None);
 		SHEET_BACK.set(None);
+		EDIT_BACK.set(None);
 		UNDO.set(None);
 	}
 	let route = navigation.current();
@@ -214,6 +215,8 @@ thread_local! {
 	static SYSTEM_BACK: RefCell<Option<SystemBack>> = const { RefCell::new(None) };
 	/// Closes the topmost open sheet.
 	static SHEET_BACK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+	/// Cancels a figure being typed, which may sit in the open sheet.
+	static EDIT_BACK: RefCell<Option<Rc<dyn Fn() -> bool>>> = const { RefCell::new(None) };
 }
 
 /// Lets the active route consume Back before the generated router pops it.
@@ -227,6 +230,14 @@ pub(crate) fn on_system_back(handle: impl Fn() -> bool + 'static) {
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn on_sheet_back(close: impl Fn() + 'static) {
 	SHEET_BACK.set(Some(Rc::new(close)));
+}
+
+/// Lets a figure being typed (a keypad or a field, in a sheet or not) be
+/// put away on Back before its sheet closes: `cancel` says whether there
+/// was one to put away.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_edit_back(cancel: impl Fn() -> bool + 'static) {
+	EDIT_BACK.set(Some(Rc::new(cancel)));
 }
 
 /// The screen's own Undo and, where it has one, Redo, for a host's Edit
@@ -277,6 +288,10 @@ pub(crate) fn sheet_open() -> bool {
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn handle_system_back() -> bool {
+	let cancel = EDIT_BACK.with_borrow(Clone::clone);
+	if cancel.is_some_and(|cancel| cancel()) {
+		return true;
+	}
 	if let Some(close) = SHEET_BACK.take() {
 		close();
 		return true;
