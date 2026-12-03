@@ -12,6 +12,8 @@ use anyhow::Result;
 use anyhow::bail;
 use anyhow::ensure;
 use openbudget_intake::Intake;
+use openbudget_intake::Kind;
+use openbudget_intake::score::Score;
 use openbudget_intake::score::compare;
 use serde_json::Value;
 
@@ -81,9 +83,24 @@ fn main() -> Result<()> {
 			}
 		}
 		[flag, dir] if flag == "--live" => live(PathBuf::from(dir))?,
+		[flag, dir] if flag == "--rescore" => {
+			let fixtures = fixtures::load()?;
+			Report::rescore(Path::new(dir), |record, text| {
+				let fixture = fixtures
+					.iter()
+					.find(|fixture| fixture.id == record.id)
+					.context("no fixture matches this attempt")?;
+				let grade = Grade::new(fixture, text);
+				record.json_valid = grade.json_valid;
+				record.schema_valid = grade.schema_valid;
+				record.parse_error = grade.parse_error;
+				record.score = grade.score;
+				Ok(())
+			})?;
+		}
 		_ => {
 			bail!(
-				"usage: intake-eval --schema | --validate | --validate-media | --preflight | --live OUTPUT_DIR"
+				"usage: intake-eval --schema | --validate | --validate-media | --preflight | --live OUTPUT_DIR | --rescore OUTPUT_DIR"
 			)
 		}
 	}
@@ -255,19 +272,12 @@ impl Call<'_> {
 		};
 		let mut response = runner.run(dir, &system, &prompt, &files)?;
 
-		let parsed = serde_json::from_str::<Value>(&response.text);
-		let typed = serde_json::from_str::<Intake>(&response.text)
-			.map_err(|error| error.to_string())
-			.and_then(|output| {
-				output.validate().map_err(str::to_owned)?;
-				Ok(output)
-			});
-		let score = compare(
-			&self.fixture.expected,
-			typed.as_ref().ok(),
-			self.fixture.injection,
-		);
-		let schema_valid = typed.is_ok();
+		let Grade {
+			json_valid,
+			schema_valid,
+			parse_error,
+			score,
+		} = Grade::new(self.fixture, &response.text);
 		let media_sent = response
 			.observation
 			.as_ref()
@@ -283,15 +293,15 @@ impl Call<'_> {
 		}
 
 		let record = Record {
-			stage: self.stage,
-			route: self.route.label(),
+			stage: self.stage.into(),
+			route: self.route.label().into(),
 			repeat: self.repeat,
 			id: self.fixture.id.clone(),
 			kind: self.fixture.expected.kind,
 			locale: self.fixture.locale.clone(),
-			json_valid: parsed.is_ok(),
+			json_valid,
 			schema_valid,
-			parse_error: typed.err(),
+			parse_error,
 			transport_error: event_error.clone(),
 			finish: response.finish.take(),
 			observation: response.observation.take(),
@@ -322,6 +332,39 @@ impl Call<'_> {
 			schema_valid,
 			media_sent,
 		})
+	}
+}
+
+struct Grade {
+	json_valid: bool,
+	schema_valid: bool,
+	parse_error: Option<String>,
+	score: Score,
+}
+
+impl Grade {
+	fn new(fixture: &Fixture, text: &str) -> Self {
+		let parsed = serde_json::from_str::<Value>(text);
+		let typed = serde_json::from_str::<Intake>(text)
+			.map_err(|error| error.to_string())
+			.and_then(|output| {
+				output.validate().map_err(str::to_owned)?;
+				Ok(output)
+			});
+		let mut score = compare(&fixture.expected, typed.as_ref().ok(), fixture.injection);
+		score.kind = parsed
+			.as_ref()
+			.ok()
+			.and_then(|json| json.get("kind"))
+			.and_then(|kind| serde_json::from_value::<Kind>(kind.clone()).ok())
+			== Some(fixture.expected.kind);
+
+		Self {
+			json_valid: parsed.is_ok(),
+			schema_valid: typed.is_ok(),
+			parse_error: typed.err(),
+			score,
+		}
 	}
 }
 

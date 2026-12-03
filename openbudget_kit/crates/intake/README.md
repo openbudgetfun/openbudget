@@ -14,6 +14,7 @@ target/debug/intake-eval --validate
 target/debug/intake-eval --validate-media
 target/debug/intake-eval --preflight
 msr --reason "Evaluate money intake on synthetic fixtures" target/debug/intake-eval --live /absolute/path/to/new-output-directory
+target/debug/intake-eval --rescore /absolute/path/to/output-directory
 ```
 
 The binary's live mode expects OpenCode 2.4.3, the Monosecret-provided Go credential, Typst, Poppler, and Tesseract with English and German data. If the media tools are missing, `nix shell nixpkgs#typst nixpkgs#poppler-utils nixpkgs#tesseract` can provide them. `--preflight` uses a synthetic placeholder credential and intercepts requests locally before inference. Normal Cargo runs never invoke the model.
@@ -22,6 +23,8 @@ The live run starts with three text fixtures. A PDF probe and a PNG probe inspec
 
 The runner works in a temporary project with a fresh OpenCode home, a single model, one step, and no tools. The plugin checks the outgoing transcript and strips the project header. It vetoes retries. A provider or transport error ends the run immediately. Per-attempt output, scores, and failure candidates stay under the requested output directory, while generated documents and OpenCode state are temporary.
 
-Each JSONL line in `fixtures/` is one synthetic document and an expected answer. The long statement's multiline JSON keeps its row labels and expected values readable. Fixture locale selects OCR languages only. The model must derive any locale from evidence in the document. Normalized narration identifies rows for scoring, while amount, sign, date, currency, running balance, original currency, pending status, and ownership are checked independently. Unsupported-row counts can include a genuine row whose narration was changed. Review the raw response before calling it an invention.
+Each JSONL line in `fixtures/` is one synthetic document and an expected answer. The long statement's multiline JSON keeps its row labels and expected values readable. Fixture locale selects OCR languages only. The model must derive any locale from evidence in the document. Normalized narration identifies rows for scoring. An expanded narration still matches when its date and amount agree. Separate metrics check narration, amount, sign, date, currency, running balance, original currency, pending status, and ownership. Unsupported-row counts can include a genuine row whose narration was substantially changed. Review the raw response before calling it an invention.
+
+`--rescore` applies the same scorer to recorded first responses and writes separate tables and run records. The original evidence, timing, and token counts are preserved. Rescoring works offline and can read completed records during a live run.
 
 The tests cover the schema, fixture integrity, and deterministic scoring. Live results are needed to judge model quality. The corpus tests clean synthetic text and generated page renders. It does not cover real scans with skew or damage, nor a production review interface.

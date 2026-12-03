@@ -7,9 +7,11 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::Result;
+use anyhow::ensure;
 use openbudget_intake::Kind;
 use openbudget_intake::score::Count;
 use openbudget_intake::score::Score;
+use serde::Deserialize;
 use serde::Serialize;
 
 use crate::opencode::CLI_VERSION;
@@ -18,10 +20,10 @@ use crate::opencode::Observation;
 use crate::opencode::Response;
 use crate::opencode::Tokens;
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Record {
-	pub stage: &'static str,
-	pub route: &'static str,
+	pub stage: String,
+	pub route: String,
 	pub id: String,
 	pub kind: Kind,
 	pub locale: String,
@@ -58,11 +60,56 @@ impl Report {
 		})
 	}
 
+	pub fn rescore(
+		dir: &Path,
+		mut score_answer: impl FnMut(&mut Record, &str) -> Result<()>,
+	) -> Result<()> {
+		let log = fs::read_to_string(dir.join("runs.jsonl"))?;
+		let mut output = File::create(dir.join("rescored-runs.jsonl"))?;
+		let mut records: Vec<Record> = Vec::new();
+
+		// The live writer may be appending a record. Only read complete lines.
+		for line in log
+			.split_inclusive('\n')
+			.filter(|line| line.ends_with('\n'))
+		{
+			let mut record: Record = serde_json::from_str(line)?;
+			ensure!(
+				[&record.stage, &record.route, &record.id]
+					.into_iter()
+					.all(|name| {
+						!name.is_empty()
+							&& name.bytes().all(|byte| {
+								byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+							})
+					}),
+				"invalid attempt identifier"
+			);
+			let path = dir.join(&record.stage).join(&record.route).join(&record.id);
+			let text = fs::read_to_string(path.join(format!("{}.response.txt", record.repeat)))?;
+			score_answer(&mut record, &text)?;
+			serde_json::to_writer(&mut output, &record)?;
+			writeln!(output)?;
+			records.push(record);
+		}
+
+		let report = Self {
+			dir: dir.to_owned(),
+			records,
+		};
+		let blocker = report
+			.records
+			.last()
+			.and_then(|record| record.transport_error.as_deref());
+
+		report.summary_to(blocker, "rescored-scores.md")
+	}
+
 	pub fn write(&mut self, record: Record, response: &Response) -> Result<()> {
 		let output = self
 			.dir
-			.join(record.stage)
-			.join(record.route)
+			.join(&record.stage)
+			.join(&record.route)
 			.join(&record.id);
 		fs::create_dir_all(&output)?;
 		let attempt = record.repeat;
@@ -90,6 +137,10 @@ impl Report {
 	}
 
 	pub fn summary(&self, blocker: Option<&str>) -> Result<()> {
+		self.summary_to(blocker, "scores.md")
+	}
+
+	fn summary_to(&self, blocker: Option<&str>, filename: &str) -> Result<()> {
 		let mut report =
 			format!("# Money intake eval\n\nModel `{MODEL}` through `{CLI_VERSION}`.\n");
 		if let Some(blocker) = blocker {
@@ -106,7 +157,7 @@ impl Report {
 		)?;
 		writeln!(
 			report,
-			"\nAccuracy is micro-averaged within each stage, route and kind. Row matches use one-to-one normalized narration. Unmatched extracted rows are flagged for audit and may include changed narrations. First response only. JSON syntax and schema validity are independent gates. Dashes indicate that no observation contributed a denominator."
+			"\nAccuracy is micro-averaged within each stage, route and kind. Row matches use one-to-one normalized narration and corroborate expanded narrations with the same printed date and amount. Narration fidelity is tracked separately in the run records. Unmatched extracted rows are flagged for audit and may include changed narrations. First response only. Kind comes from syntactically valid JSON. Actions and extraction require schema and semantic validation. Dashes indicate that no observation contributed a denominator."
 		)?;
 		writeln!(
 			report,
@@ -171,7 +222,7 @@ impl Report {
 		let mut repeat_groups = BTreeMap::<_, Vec<_>>::new();
 		for row in &self.records {
 			repeat_groups
-				.entry((row.stage, row.route, row.id.as_str()))
+				.entry((row.stage.as_str(), row.route.as_str(), row.id.as_str()))
 				.or_default()
 				.push(row);
 		}
@@ -248,7 +299,7 @@ impl Report {
 			)?;
 		}
 
-		fs::write(self.dir.join("scores.md"), report)?;
+		fs::write(self.dir.join(filename), report)?;
 
 		Ok(())
 	}
@@ -257,11 +308,15 @@ impl Report {
 		let mut groups = BTreeMap::<_, Vec<_>>::new();
 		for row in &self.records {
 			groups
-				.entry((row.stage, row.route, format!("{:?}", row.kind)))
+				.entry((
+					row.stage.as_str(),
+					row.route.as_str(),
+					format!("{:?}", row.kind),
+				))
 				.or_default()
 				.push(row);
 			groups
-				.entry((row.stage, row.route, "All".into()))
+				.entry((row.stage.as_str(), row.route.as_str(), "All".into()))
 				.or_default()
 				.push(row);
 		}
