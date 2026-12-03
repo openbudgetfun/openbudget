@@ -1759,13 +1759,23 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 	);
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let mut tester = mount(plan_navigation(), session);
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			// What the Edit menu offers, other than the budget's own items.
+			let edit_menu = || {
+				crate::commands::available(&navigation, Some(&session))
+					.split(',')
+					.filter(|word| matches!(*word, "undo" | "redo"))
+					.map(str::to_owned)
+					.collect::<Vec<_>>()
+			};
 			// A window wide enough for the table types into a field, not the
 			// phone keypad.
 			crate::navigation::TEST_WIDTH.set(1024.0);
 			tester.resize(1024.0, 768.0).unwrap();
 			let before = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &before).await;
+			assert!(edit_menu().is_empty(), "nothing to undo or redo yet");
 			tester.tap(&before).unwrap();
 			tester
 				.enter_text(&Finder::test_id("plan-assigned-editor"), "250")
@@ -1775,9 +1785,11 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			tester
 				.get(&button("Assigned £250.00 to Groceries. Press to change."))
 				.unwrap();
+			assert_eq!(edit_menu(), ["undo"]);
 			tester.tap(&button("Undo")).unwrap();
 			plan_save_settles(&mut tester).await;
 			wait_for(&mut tester, &before).await;
+			assert_eq!(edit_menu(), ["redo"]);
 		})
 		.await;
 	server.join().unwrap();
@@ -1895,7 +1907,12 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 				.unwrap();
 			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
 			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");
-			tester.tap(&button("Save")).unwrap();
+			// The keypad's own Done key saves the figure, beside the digits.
+			assert!(
+				tester.query(&button("Save")).unwrap().is_none(),
+				"a phone saves with the keypad's Done"
+			);
+			tester.tap(&button("Done")).unwrap();
 			wait_for(&mut tester, &button("Undo")).await;
 			tester
 				.get(&button("Assigned £250.00 to Groceries. Press to change."))
@@ -1903,6 +1920,398 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 		})
 		.await;
 	server.join().unwrap();
+}
+
+/// Back, from the system on Android and from Go > Back on the Mac, closes
+/// the open sheet, then the selection, then leaves the screen; Escape closes
+/// the same things in the same order and never leaves. The Mac menu offers
+/// Back only while there is something for it to do.
+#[tokio::test(flavor = "current_thread")]
+async fn back_closes_the_sheet_then_the_selection_then_the_screen() {
+	use crate::commands::Command;
+	use crate::commands::available;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let list = ok(
+		"transaction/list",
+		json!({"query":{
+			"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+			"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+			"uncategorizedOnly":false,"limit":5
+		}}),
+		json!({"items":[],"nextCursor":null}),
+	);
+	// The sheet remembers the category's activity for the month, so
+	// opening it again asks for nothing more.
+	let (session, server) = plan_fixture(&initial, [list]);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let plan = "/budgets/home/plan";
+			let selected = "/budgets/home/plan?cat=groceries";
+			let filling = "/budgets/home/plan?cat=groceries&sheet=fill";
+			let navigation = Navigation::new(Route::parse(plan).unwrap());
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			assert!(
+				!available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "back")
+			);
+			assert!(
+				available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "budget")
+			);
+			navigation.navigate(Route::parse(selected).unwrap());
+			navigation.navigate(Route::parse(filling).unwrap());
+			wait_for(&mut tester, &Finder::test_id("plan-sheet-panel")).await;
+			// The sheet's read of the month is answered before Back closes
+			// it, so no request is left half sent when the test ends.
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the sheet read the category's month");
+			assert!(
+				available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "back")
+			);
+
+			// Escape closes the sheet, then the selection, then nothing.
+			assert!(run(Command::Close, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), selected);
+			wait_for(&mut tester, &button("Close category")).await;
+			assert!(run(Command::Close, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), plan);
+			assert!(!run(Command::Close, &navigation, Some(&session)));
+			assert_eq!(navigation.current().href().as_str(), plan);
+
+			// Back does the same, then leaves the screen; with nowhere left
+			// to go, it says so, and Android leaves the app.
+			navigation.navigate(Route::parse(selected).unwrap());
+			navigation.navigate(Route::parse(filling).unwrap());
+			wait_for(&mut tester, &Finder::test_id("plan-sheet-panel")).await;
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), selected);
+			wait_for(&mut tester, &button("Close category")).await;
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), plan);
+			// Then the screen the app opened on, which has since written its
+			// month into the address.
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			let opened = navigation.current().href();
+			assert!(
+				opened.as_str().starts_with(plan) && !opened.as_str().contains("cat="),
+				"{opened:?}"
+			);
+			assert!(!run(Command::Back, &navigation, Some(&session)));
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// Back with the phone's keypad open in the category sheet puts the keypad
+/// away and keeps the sheet; the next Back closes the sheet. The figure
+/// typed is dropped, as Escape drops it.
+#[tokio::test(flavor = "current_thread")]
+async fn back_puts_the_keypad_away_before_the_sheet() {
+	let initial = plan_month("home");
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let (session, server) = plan_fixture(
+		&initial,
+		[ok(
+			"transaction/list",
+			json!({"query":{
+				"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+				"uncategorizedOnly":false,"limit":5
+			}}),
+			json!({"items":[],"nextCursor":null}),
+		)],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let selected = "/budgets/home/plan?cat=groceries";
+			let navigation = Navigation::new(Route::parse(selected).unwrap());
+			let mut tester = mount(navigation.clone(), session);
+			let assigned = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &assigned).await;
+			tester.tap(&assigned).unwrap();
+			tester.tap(&button("9")).unwrap();
+			tester.get(&Finder::test_id("amount-keypad")).unwrap();
+
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			assert!(
+				tester
+					.query(&Finder::test_id("amount-keypad"))
+					.unwrap()
+					.is_none(),
+				"the keypad is put away"
+			);
+			assert!(
+				navigation
+					.current()
+					.href()
+					.as_str()
+					.contains("cat=groceries")
+			);
+			tester.get(&button("Close category")).unwrap();
+			tester.get(&assigned).unwrap();
+
+			assert!(crate::navigation::handle_system_back());
+			tester.pump();
+			assert!(!navigation.current().href().as_str().contains("cat="));
+
+			// The sheet asked for the category's recent activity as it
+			// opened; let that answer arrive before the screen goes.
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the sheet asked for its activity");
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// The Mac menu's commands go where the sidebar and shortcuts go, and say
+/// when they do nothing, so the menu can be honest about them.
+#[tokio::test(flavor = "current_thread")]
+async fn menu_commands_open_screens_and_offer_only_what_applies() {
+	use crate::commands::Command;
+	use crate::commands::Section;
+	use crate::commands::available;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(&initial, []);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			let words = available(&navigation, Some(&session));
+			let words: Vec<_> = words.split(',').collect();
+			// A household keeps no books; a plan with nothing changed yet has
+			// nothing to undo or redo; a 390-point window has no full sidebar
+			// to toggle.
+			assert_eq!(words, ["budget"]);
+
+			assert!(!run(
+				Command::Show(Section::Books),
+				&navigation,
+				Some(&session)
+			));
+			assert!(!run(Command::NewEntry, &navigation, Some(&session)));
+			assert!(!run(Command::ToggleSidebar, &navigation, Some(&session)));
+			assert!(
+				!run(Command::Show(Section::Plan), &navigation, Some(&session)),
+				"already there"
+			);
+			assert!(run(Command::Settings, &navigation, Some(&session)));
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/more");
+			assert!(run(
+				Command::Show(Section::Taxes),
+				&navigation,
+				Some(&session)
+			));
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/tax");
+			assert!(run(Command::NewTransaction, &navigation, Some(&session)));
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets/home/accounts?sheet=add"
+			);
+			assert!(run(Command::Back, &navigation, Some(&session)));
+
+			assert_eq!(
+				Command::parse("key:m:k"),
+				Some(Command::Key(leptoskit::native::KeyPress::new("k").meta()))
+			);
+			// The Mac's ⌘K reaches the app's primary-key search shortcut,
+			// whichever modifier the app reads as primary.
+			let Some(Command::Key(search)) = Command::parse("key:p:k") else {
+				panic!("key:p:k is a key");
+			};
+			assert!(search.is_primary());
+			assert_eq!(
+				Command::parse("show:guide"),
+				Some(Command::Show(Section::Guide))
+			);
+			assert_eq!(Command::parse("show:elsewhere"), None);
+			assert_eq!(Command::parse("key:q:k"), None);
+			assert_eq!(Command::parse("key:m:"), None);
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// The Mac's Go > Search… (⌘K) opens the budget search, drawn open as a
+/// native host draws it.
+#[tokio::test(flavor = "current_thread")]
+async fn menu_search_opens_the_budget_search() {
+	use crate::commands::Command;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(
+		&initial,
+		[ok("envelope/list", json!({"entityId":"home"}), json!([]))],
+	);
+	crate::components::ledger_layout::IN_APP_SHEETS.set(true);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			assert_eq!(Command::parse("search"), Some(Command::Search));
+			assert!(run(Command::Search, &navigation, Some(&session)));
+			wait_for(&mut tester, &Finder::test_id("budget-palette")).await;
+			// Drawn in the app, the palette is a view: the initial focus it
+			// asks for must not leave it a closed overlay, which shows nothing.
+			let palette = tester.get(&Finder::test_id("budget-palette")).unwrap();
+			assert_eq!(palette.kind, leptoskit::native::NativeKind::View);
+			assert!(palette.props.overlay.is_none(), "the search is drawn open");
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the search asked for the categories");
+		})
+		.await;
+	crate::components::ledger_layout::IN_APP_SHEETS.set(false);
+	server.join().unwrap();
+}
+
+/// A change made in an open sheet reports itself in that sheet: the page's
+/// notice would sit behind the sheet, its Undo out of sight and reach. This
+/// holds where the host presents the sheet and where the app draws it.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_undo_stays_above_the_open_category_sheet() {
+	for in_app in [false, true] {
+		let initial = plan_month("home");
+		let assigned = assign_snapshot(initial.clone(), 0, 5000);
+		let first = format!("{}T00:00:00.000Z", month_day(1));
+		let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+			.unwrap()
+			.checked_add_months(chrono::Months::new(1))
+			.unwrap()
+			.pred_opt()
+			.unwrap();
+		let (session, server) = plan_fixture(
+			&initial,
+			[
+				ok(
+					"transaction/list",
+					json!({"query":{
+						"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+						"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+						"uncategorizedOnly":false,"limit":5
+					}}),
+					json!({"items":[],"nextCursor":null}),
+				),
+				ok(
+					"budget/moveMoney",
+					move_request(None, Some("groceries"), 5000),
+					assigned,
+				),
+				ok(
+					"budget/moveMoney",
+					move_request(Some("groceries"), None, 5000),
+					initial.clone(),
+				),
+			],
+		);
+		crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let navigation =
+					Navigation::new(Route::parse("/budgets/home/plan?cat=groceries").unwrap());
+				let mut tester = mount(navigation.clone(), session);
+				let before = button("Assigned £200.00 to Groceries. Press to change.");
+				wait_for(&mut tester, &before).await;
+				tester.tap(&before).unwrap();
+				for key in ["2", "5", "0"] {
+					tester.tap(&button(key)).unwrap();
+				}
+				tester.tap(&button("Done")).unwrap();
+				wait_for(&mut tester, &button("Undo")).await;
+
+				// The notice is inside the sheet, under its header, and the
+				// page beneath keeps none of its own.
+				let panel = tester
+					.get(&Finder::test_id("plan-sheet-panel"))
+					.unwrap()
+					.frame;
+				let toast = tester.get(&Finder::test_id("plan-toast")).unwrap().frame;
+				let undo = tester.get(&button("Undo")).unwrap().frame;
+				for frame in [toast, undo] {
+					assert!(
+						frame.y >= panel.y
+							&& frame.y + frame.height <= panel.y + panel.height
+							&& frame.x >= panel.x
+							&& frame.x + frame.width <= panel.x + panel.width,
+						"in_app {in_app}: {frame:?} is outside the sheet {panel:?}"
+					);
+				}
+				let header = tester.get(&button("Close category")).unwrap().frame;
+				assert!(toast.y >= header.y + header.height, "in_app {in_app}");
+				assert_eq!(
+					tester.find_all(&Finder::test_id("plan-toast")).len(),
+					1,
+					"in_app {in_app}: one notice"
+				);
+
+				// Undo there puts the figure back, with the sheet still open.
+				tester.tap(&button("Undo")).unwrap();
+				plan_save_settles(&mut tester).await;
+				wait_for(
+					&mut tester,
+					&button("Assigned £200.00 to Groceries. Press to change."),
+				)
+				.await;
+				assert!(
+					navigation
+						.current()
+						.href()
+						.as_str()
+						.contains("cat=groceries")
+				);
+				tester.get(&Finder::test_id("plan-sheet-panel")).unwrap();
+			})
+			.await;
+		crate::components::ledger_layout::IN_APP_SHEETS.set(false);
+		server.join().unwrap();
+	}
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's ground, PAPER in openbudget_kit_app/src/theme.rs: what
+         shows behind the system bars and before the first frame. -->
+    <color name="openbudget_ground">#FFFFFF</color>
+</resources>

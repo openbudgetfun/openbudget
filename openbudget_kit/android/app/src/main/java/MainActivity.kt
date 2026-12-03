@@ -2,8 +2,12 @@ package com.openbudget.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.window.OnBackInvokedDispatcher
 import dev.leptoskit.bridge.NativeActivityResult
 import dev.leptoskit.bridge.NativeActivityResultBroker
@@ -46,8 +50,17 @@ class MainActivity :
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         requests.restoreState(state)
-        content = applicationView(this)
-        setContentView(content)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // The view paints the page's own ground behind the bars and picks
+            // contrasting bar icons for it; the system's three-button scrim
+            // would lay a light strip over a dark page.
+            window.isNavigationBarContrastEnforced = false
+        }
+        paintWindowGround()
+        content = applicationView(this).also { view ->
+            setContentView(view)
+            startInSystemAppearance(view)
+        }
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
 
@@ -55,9 +68,68 @@ class MainActivity :
             // Android 13 and later deliver Back only here: the manifest opts in
             // with enableOnBackInvokedCallback, and Android 16 requires it.
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-                offerSystemBack()
+                if (!putKeyboardAway()) offerSystemBack()
             }
         }
+    }
+
+    /**
+     * Back puts a showing keyboard away before it closes anything. Android 16
+     * gives that Back to the keyboard itself, but Android 14 hands it to this
+     * callback with the keyboard still up, so without this one Back closed the
+     * sheet under the field and left the keyboard over the next screen. True
+     * when the keyboard was showing and this Back was spent putting it away.
+     */
+    private fun putKeyboardAway(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val insets = window.decorView.rootWindowInsets ?: return false
+        if (!insets.isVisible(WindowInsets.Type.ime())) return false
+
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        return true
+    }
+
+    /**
+     * The guest starts light: the generated host's start call carries no
+     * appearance, and only a later resize does. When the system is dark at
+     * launch, hand the view its configuration again once it has laid out and
+     * started the guest, which resizes it with the dark flag, so the first
+     * screen is drawn in the system's appearance. A later switch reaches the
+     * view as a configuration change, which the manifest keeps in this
+     * activity (`uiMode` in `configChanges`) rather than recreating it.
+     */
+    private fun startInSystemAppearance(view: LeptosKitApplicationView) {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (night != Configuration.UI_MODE_NIGHT_YES) return
+
+        view.viewTreeObserver.addOnGlobalLayoutListener(
+            object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (view.width <= 0 || view.height <= 0) return
+                    view.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    // Posted behind the start the guest view queued while laying out.
+                    view.post { view.dispatchConfigurationChanged(resources.configuration) }
+                }
+            },
+        )
+    }
+
+    override fun onConfigurationChanged(configuration: Configuration) {
+        super.onConfigurationChanged(configuration)
+        paintWindowGround()
+    }
+
+    /**
+     * Paints the window and the navigation bar in the app's ground for the
+     * current appearance. The bar is drawn in the window's bar colour, which
+     * the theme sets at launch; the activity outlives a light or dark
+     * switch, so without this the bar would keep the launch appearance.
+     */
+    private fun paintWindowGround() {
+        val ground = getColor(R.color.openbudget_ground)
+        window.setBackgroundDrawable(ColorDrawable(ground))
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = ground
     }
 
     @Deprecated("Android 12 and earlier deliver Back here; later versions use the callback registered in onCreate")

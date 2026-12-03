@@ -201,6 +201,18 @@ impl Ledger {
 		)
 	}
 
+	/// Whether [`Self::undo`] has something to undo now, for the Edit menu.
+	pub(super) fn can_undo(&self) -> bool {
+		!self.busy()
+			&& self.ctx.memory.with(|state| {
+				let bulk = state
+					.category_undo
+					.as_ref()
+					.is_some_and(|undo| undo.message == state.notice);
+				bulk || (state.pending.is_none() && !state.undo.is_empty())
+			})
+	}
+
 	pub(super) fn undo(&self) {
 		if self.busy() {
 			return;

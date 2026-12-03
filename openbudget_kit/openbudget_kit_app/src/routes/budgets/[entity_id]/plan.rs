@@ -756,7 +756,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 								.class("min-h-11 items-center justify-center")
 								.child(
 									View()
-										.class("rounded-full border px-3 py-1")
+										.class("rounded-[0.6875rem] border px-3 py-1")
 										.class(tone_class("border", CONTROL))
 										.child(Text("This month").class("text-xs font-semibold")),
 								)
@@ -953,6 +953,24 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.children(docked)
 		.children(sheet)
 		.children(action_sheet);
+	// The Edit menu's Undo and Redo are the notice's, as ⌘Z and ⇧⌘Z are.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	if let Some((money, _)) = &money_controls {
+		let (undoable, redoable) = money.offers();
+		let undo = money.clone();
+		let redo = money.clone();
+		crate::navigation::on_undo(
+			undoable.then(|| std::rc::Rc::new(move || undo.undo()) as std::rc::Rc<dyn Fn()>),
+			redoable.then(|| std::rc::Rc::new(move || redo.redo()) as std::rc::Rc<dyn Fn()>),
+		);
+	}
+	// Back puts a figure being typed away before it closes the sheet the
+	// figure sits in, as Escape does.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	if let Some((money, _)) = &money_controls {
+		let money = money.clone();
+		crate::navigation::on_edit_back(move || money.cancel_edit());
+	}
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()

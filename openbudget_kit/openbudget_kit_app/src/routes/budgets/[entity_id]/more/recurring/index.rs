@@ -1668,7 +1668,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 						.class(tone_class("hover:bg", MIST))
 						.child(
 							View()
-								.class("size-7 items-center justify-center rounded-full")
+								.class("size-7 items-center justify-center rounded-[0.875rem]")
 								.class(if today { "border-2" } else { "" })
 								.class(tone_class("border", BALLPOINT))
 								.child(
@@ -2590,6 +2590,15 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let toast = screen.toast.get().map(|toast| {
 		let undo = toast.undo.clone().map(|undo| {
 			let screen = screen.clone();
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			if busy.is_none() {
+				let screen = screen.clone();
+				let undo = undo.clone();
+				crate::navigation::on_undo(
+					Some(std::rc::Rc::new(move || screen.undo(undo.clone()))),
+					None,
+				);
+			}
 			calm::action("Undo")
 				.unavailable(busy)
 				.on_press(move || screen.undo(undo.clone()))

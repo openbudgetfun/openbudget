@@ -1,5 +1,7 @@
 //! One application shared by the browser, server, and native runners.
 
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+mod commands;
 pub mod components;
 mod journal_editor;
 mod navigation;
@@ -166,6 +168,8 @@ pub extern "C" fn leptoskit_main() {
 		let navigation = navigation.clone();
 		services::tasks::spawn(navigation::restore_session(session, navigation));
 	}
+	#[cfg(not(feature = "web"))]
+	services::tasks::spawn(commands::listen(navigation.clone(), session.clone().ok()));
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
 		crate::navigation::render(&navigation)

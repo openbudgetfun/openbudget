@@ -294,7 +294,7 @@ fn steps(current: Step, started: bool) -> Element {
 				.class(tone_class("text", if here { BALLPOINT } else { INK_3 }))
 		};
 		View()
-			.class("flex-row items-center gap-1.5 rounded-full px-2 py-0.5")
+			.class("flex-row items-center gap-1.5 rounded-[0.75rem] px-2 py-0.5")
 			.class(if here {
 				tone_class("bg", SELECT)
 			} else {

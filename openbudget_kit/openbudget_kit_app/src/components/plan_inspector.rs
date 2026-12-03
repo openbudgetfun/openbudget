@@ -170,7 +170,7 @@ pub(crate) fn inspector(
 		.class("min-h-11 shrink-0 justify-center")
 		.child(
 			View()
-				.class("rounded-full border px-3 py-1")
+				.class("rounded-[0.6875rem] border px-3 py-1")
 				.class(tone_class("border", CONTROL))
 				.child(Text(target_label).class("text-xs font-semibold")),
 		)

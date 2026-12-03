@@ -143,15 +143,23 @@ impl Shell<'_> {
 		// draws a hairline along its bottom edge.
 		let scrolled = remember_keyed(&format!("{}#scrolled", self.route.href()), || false);
 		let mut own_header = false;
+		let mut pages: Vec<Element> = children
+			.into_iter()
+			.map(|page| {
+				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
+				lift_sheets(&mut page, &mut sheets);
+				page
+			})
+			.collect();
+		lift_notices(&mut pages, &mut sheets);
+		// The search palette sits above every other sheet, and is drawn the
+		// same way they are.
+		sheets.extend(self.palette().map(drawn_in_app));
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
-			.children(children.into_iter().map(|page| {
-				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
-				lift_sheets(&mut page, &mut sheets);
-				page
-			}));
+			.children(pages);
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
@@ -167,7 +175,6 @@ impl Shell<'_> {
 					.child(main),
 			)
 			.children((!full_height_add).then(|| self.tab_bar()))
-			.children(self.palette())
 			.children(sheets)
 	}
 
@@ -231,7 +238,7 @@ impl Shell<'_> {
 				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
 				.children(has_draft.then(|| {
 					View()
-						.class("absolute right-0 top-0 size-2 rounded-full")
+						.class("absolute right-0 top-0 size-2 rounded-[0.25rem]")
 						.aria_hidden(true)
 						.class(tone_class("bg", BALLPOINT))
 				}))
@@ -406,6 +413,10 @@ impl Shell<'_> {
 		use_shortcut(Shortcut::primary("k"), move || {
 			active.set(Some(String::new()))
 		});
+		// The Mac's Go > Search… opens it directly, not as a key: the
+		// native guest cannot tell which modifier the Mac pressed.
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_search(move || active.set(Some(String::new())));
 		let query = active.get()?;
 		let needle = query.trim().to_lowercase();
 		let entity = (self.session.generation(), self.entity_id);
@@ -940,16 +951,68 @@ fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
 	let children = std::mem::take(&mut element.children);
 	for mut child in children {
 		if ledger_layout::is_sheet(&child) {
-			// A sheet drawn in the app is a view: the initial focus a page
-			// asks of a modal would make it a closed overlay, which shows
-			// nothing.
-			if child.kind == NativeKind::View {
-				child.props.overlay = None;
-			}
-			sheets.push(child);
+			sheets.push(drawn_in_app(child));
 			continue;
 		}
 		lift_sheets(&mut child, sheets);
+		element.children.push(child);
+	}
+}
+
+/// Readies a sheet for the shell to draw. A sheet drawn in the app is a
+/// view: the initial focus asked of a modal would make it a closed overlay,
+/// which shows nothing.
+fn drawn_in_app(mut sheet: Element) -> Element {
+	if sheet.kind == NativeKind::View {
+		sheet.props.overlay = None;
+	}
+	sheet
+}
+
+/// Moves the pages' notices into the topmost open sheet, under its header.
+/// A sheet covers the page, so a notice left there would sit behind it,
+/// with its Undo out of sight and out of reach.
+fn lift_notices(pages: &mut [Element], sheets: &mut [Element]) {
+	let Some(slot) = sheets
+		.last_mut()
+		.and_then(|sheet| find_test_id(sheet, ledger_layout::SHEET_NOTICE))
+	else {
+		return;
+	};
+	let mut notices = Vec::new();
+	for page in pages {
+		take_test_id(page, ledger_layout::NOTICE, &mut notices);
+	}
+	// Only a notice with something to say takes room in the sheet; an empty
+	// one still carries the live region that announces the next change.
+	let showing = notices
+		.iter_mut()
+		.any(|notice| find_test_id(notice, "plan-toast").is_some());
+	let mut moved = std::mem::replace(slot, View());
+	if showing {
+		moved = moved.class("px-4 pt-3");
+	}
+	*slot = moved.children(notices);
+}
+
+fn find_test_id<'a>(element: &'a mut Element, id: &str) -> Option<&'a mut Element> {
+	if element.props.test_id() == Some(id) {
+		return Some(element);
+	}
+	element
+		.children
+		.iter_mut()
+		.find_map(|child| find_test_id(child, id))
+}
+
+fn take_test_id(element: &mut Element, id: &str, taken: &mut Vec<Element>) {
+	let children = std::mem::take(&mut element.children);
+	for mut child in children {
+		if child.props.test_id() == Some(id) {
+			taken.push(child);
+			continue;
+		}
+		take_test_id(&mut child, id, taken);
 		element.children.push(child);
 	}
 }

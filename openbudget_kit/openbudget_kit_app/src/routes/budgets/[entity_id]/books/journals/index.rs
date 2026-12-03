@@ -69,11 +69,13 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 	} else {
 		display_kind(&journal.status).to_owned()
 	};
-	let tag = View().class("self-start rounded-full px-2 py-0.5").child(
-		Text(label)
-			.class("text-xs font-semibold")
-			.class(tone_class("text", if draft { INK } else { INK_3 })),
-	);
+	let tag = View()
+		.class("self-start rounded-[0.5625rem] px-2 py-0.5")
+		.child(
+			Text(label)
+				.class("text-xs font-semibold")
+				.class(tone_class("text", if draft { INK } else { INK_3 })),
+		);
 	if draft {
 		tag.class("border").class(tone_class("border", BALLPOINT))
 	} else {
@@ -228,17 +230,29 @@ pub(crate) fn register_table(
 pub(crate) fn tools(state: &ArcRwSignal<BooksState>, wide: bool) -> Element {
 	let current = state.get();
 	let query = state.clone();
-	let search = TextInput()
-		.aria_label("Search book entries")
-		.placeholder("Search note, reference or date")
-		.value(current.query.clone())
-		.class("min-h-11 rounded-lg border px-3 min-[900px]:w-64 min-[900px]:min-h-9")
+	// The frame carries the border and the inset: Android's text field
+	// places its text by its own padding, not the field's, so a padded
+	// field alone left the text against its border.
+	let search = View()
+		.test_id("books-search")
+		.class(
+			"min-h-11 justify-center rounded-lg border px-3 min-[900px]:w-64 min-[900px]:min-h-9",
+		)
 		.class(tone_class("border", CONTROL))
 		.class(paper_ground())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			query.update(|state| state.query = text);
-		});
+		.child(
+			TextInput()
+				.aria_label("Search book entries")
+				.placeholder("Search note, reference or date")
+				.value(current.query.clone())
+				.class("min-h-11 w-full border-0 min-[900px]:min-h-9")
+				.class(tone_class("bg", TRANSPARENT))
+				.class(tone_class("text", INK))
+				.on_change(move |text| {
+					let text = text.to_owned();
+					query.update(|state| state.query = text);
+				}),
+		);
 	let filters = View()
 		.role(Role::Group)
 		.aria_label("Show")
@@ -509,4 +523,39 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		body,
 		None,
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit::native::Role;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries;
+	use leptoskit_testing::WidgetTester;
+	use reactive_graph::signal::ArcRwSignal;
+
+	use super::tools;
+	use crate::services::books::BooksState;
+
+	/// The search's text starts inside its border on every host: Android's
+	/// text field ignores a field's own padding, so the frame around it
+	/// carries the inset.
+	#[test]
+	fn the_entry_search_keeps_its_text_inside_the_border() {
+		let state = ArcRwSignal::new(BooksState::default());
+		let tester = WidgetTester::new(move || tools(&state, false), 390.0, 200.0).unwrap();
+		let field = tester
+			.get(&Finder::aria_role(Role::TextBox, "Search book entries"))
+			.unwrap()
+			.frame;
+		let frame = tester
+			.find_all(&Finder::test_id("books-search"))
+			.first()
+			.map(|node| node.frame)
+			.expect("the search frame");
+		assert!(field.x >= frame.x + 12.0, "{field:?} in {frame:?}");
+		assert!(
+			field.x + field.width <= frame.x + frame.width - 12.0,
+			"{field:?} in {frame:?}"
+		);
+	}
 }

@@ -145,6 +145,14 @@ pub(crate) async fn restore_session(session: session::Session, navigation: Navig
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
+	let screen = render_route(navigation);
+	// The Mac runner's menu follows what applies on the screen just built.
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	crate::commands::report(navigation);
+	screen
+}
+
+fn render_route(navigation: &Navigation) -> Element {
 	if session::current().is_some_and(|session| session.restoring()) {
 		return View()
 			.class("h-screen w-screen items-center justify-center")
@@ -155,6 +163,9 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	{
 		SYSTEM_BACK.set(None);
 		SHEET_BACK.set(None);
+		EDIT_BACK.set(None);
+		SEARCH.set(None);
+		UNDO.set(Undo::default());
 	}
 	let route = navigation.current();
 
@@ -205,6 +216,26 @@ thread_local! {
 	static SYSTEM_BACK: RefCell<Option<SystemBack>> = const { RefCell::new(None) };
 	/// Closes the topmost open sheet.
 	static SHEET_BACK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+	/// Cancels a figure being typed, which may sit in the open sheet.
+	static EDIT_BACK: RefCell<Option<Rc<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+	/// Opens the budget search.
+	static SEARCH: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Lets the budget shell offer its search to a host's menu.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_search(open: impl Fn() + 'static) {
+	SEARCH.set(Some(Rc::new(open)));
+}
+
+/// Opens the budget search, and says whether there is one to open.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn search() -> bool {
+	let open = SEARCH.with_borrow(Clone::clone);
+	open.is_some_and(|open| {
+		open();
+		true
+	})
 }
 
 /// Lets the active route consume Back before the generated router pops it.
@@ -220,8 +251,69 @@ pub(crate) fn on_sheet_back(close: impl Fn() + 'static) {
 	SHEET_BACK.set(Some(Rc::new(close)));
 }
 
+/// Lets a figure being typed (a keypad or a field, in a sheet or not) be
+/// put away on Back before its sheet closes: `cancel` says whether there
+/// was one to put away.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_edit_back(cancel: impl Fn() -> bool + 'static) {
+	EDIT_BACK.set(Some(Rc::new(cancel)));
+}
+
+/// The screen's Undo and Redo for a host's Edit menu: what the Undo in its
+/// notice does, and its Redo where it has one. Each is present only while
+/// there is something for it to do, so the menu item is disabled otherwise.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+#[derive(Default)]
+struct Undo {
+	undo: Option<Rc<dyn Fn()>>,
+	redo: Option<Rc<dyn Fn()>>,
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+thread_local! {
+	static UNDO: RefCell<Undo> = RefCell::new(Undo::default());
+}
+
+/// Lets the screen being built offer an Undo and a Redo to a host's Edit
+/// menu. Pass `None` for whichever has nothing to do right now; the screen
+/// offers again as its history changes.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_undo(undo: Option<Rc<dyn Fn()>>, redo: Option<Rc<dyn Fn()>>) {
+	UNDO.set(Undo { undo, redo });
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	crate::commands::refresh();
+}
+
+/// Whether the screen offers an Undo, and a Redo.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn undo_offered() -> (bool, bool) {
+	UNDO.with_borrow(|undo| (undo.undo.is_some(), undo.redo.is_some()))
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn undo() -> bool {
+	let undo = UNDO.with_borrow(|undo| undo.undo.clone());
+	undo.map(|undo| undo()).is_some()
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn redo() -> bool {
+	let redo = UNDO.with_borrow(|undo| undo.redo.clone());
+	redo.map(|redo| redo()).is_some()
+}
+
+/// Whether a sheet is open for Back to close.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn sheet_open() -> bool {
+	SHEET_BACK.with_borrow(Option::is_some)
+}
+
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn handle_system_back() -> bool {
+	let cancel = EDIT_BACK.with_borrow(Clone::clone);
+	if cancel.is_some_and(|cancel| cancel()) {
+		return true;
+	}
 	if let Some(close) = SHEET_BACK.take() {
 		close();
 		return true;
