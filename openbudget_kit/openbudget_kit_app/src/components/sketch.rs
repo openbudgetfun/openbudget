@@ -7,7 +7,6 @@ use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BODY;
 use crate::theme::CONTROL;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 use crate::theme::TRANSPARENT;
 
@@ -30,7 +29,7 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 	let ink = components::button(variant, 1, OPENBUDGET);
 	Pressable(label.clone())
 		.class("w-full items-center justify-center min-h-11 px-5 py-3")
-		.class(HAND)
+		.class(BODY)
 		.class(tone_class("text", ink.content_tone()))
 		.child(layer(&ink.drawing()))
 		.child(Text(label).class(LABEL))
@@ -116,7 +115,7 @@ pub fn HandButton(
 	let ink = components::button(variant, seed, theme);
 	let button = Pressable(label.clone())
 		.class("self-start items-center justify-center min-h-11 px-5 py-3")
-		.class(HAND)
+		.class(BODY)
 		.class(tone_class("text", ink.content_tone()))
 		.enabled(!disabled)
 		.child(layer(&ink.drawing()))

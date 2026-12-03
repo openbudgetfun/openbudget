@@ -339,7 +339,7 @@ async fn a_wide_window_lists_the_keyboard_shortcuts_and_a_phone_does_not() {
 				("Everywhere", "Add a transaction: N"),
 				(
 					"Everywhere",
-					"Find pages, categories and accounts: ⌘K / Ctrl+K",
+					"Find pages, categories and accounts: Command+K or Ctrl+K",
 				),
 				("Plan", "Previous or next month: [ or ]"),
 				("Accounts", "Add transaction: N"),

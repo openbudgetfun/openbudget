@@ -15,6 +15,7 @@ use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::components::ledger_icons::Icon;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::theme;
@@ -148,14 +149,14 @@ fn picker(
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
-				.child(month_button(picker, previous, "‹", "Previous month"))
+				.child(month_button(picker, previous, Icon::Left, "Previous month"))
 				.child(
 					Heading(2, month.format("%B %Y").to_string())
 						.class("text-xl text-center")
 						.aria_live(Live::Polite)
 						.class(theme::DISPLAY),
 				)
-				.child(month_button(picker, next, "›", "Next month")),
+				.child(month_button(picker, next, Icon::Right, "Next month")),
 		)
 		.child(
 			View()
@@ -193,11 +194,9 @@ fn picker(
 	crate::components::calm::closes_on_escape(calendar, None, move || picker.dismiss())
 }
 
-fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
+fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: Icon, name: &str) -> Element {
 	let target = target.filter(|date| (0..=9999).contains(&date.year()));
-	crate::components::calm::action(icon)
-		.class("shrink-0 items-center")
-		.aria_label(name)
+	crate::components::ledger_layout::icon_button(name, icon)
 		.enabled(target.is_some())
 		.on_press(move || {
 			if let Some(target) = target {

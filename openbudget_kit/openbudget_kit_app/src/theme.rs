@@ -6,16 +6,22 @@ use leptoskit_skribble::Tone;
 use leptoskit_skribble::colorway::Rgba;
 use leptoskit_skribble::ink::tone_class;
 
-/// Linear Playful for buttons and handwritten notes.
-pub const HAND: &str = "font-[var(--hand)]";
-
-/// Atkinson Hyperlegible Next for body copy, tables and forms.
+/// The text voice: Skribble Noto for body copy, tables, forms, navigation
+/// and buttons, everywhere a person reads.
+///
+/// Noto ships one weight, and the native hosts never synthesise bold, so the
+/// family takes Skribble Linear Playful Bold as its bold (see
+/// `leptoskit.toml`). `font-semibold` and `font-bold` therefore draw strong
+/// labels, row titles and button labels in Playful Bold on every host: the
+/// regular weight reads, the bold one marks.
 pub const BODY: &str = "font-[var(--body)]";
 
-/// Skribble Noto for page titles and headlines.
+/// Page titles and headlines: the text family at its regular weight, so a
+/// title is set apart by size, never by a heavier pen.
 pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
-/// Linear Playful with fixed-width digits.
+/// Amounts of money: Skribble Linear Playful Bold, whose figures all share
+/// one width, so a column of amounts lines up digit for digit.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
 /// Room above and below large text: the hand-drawn faces reach past their
@@ -266,7 +272,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		INK_3.dark,
 	);
 	format!(
-		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
+		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible,
 		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
 		     outline:3px solid var(--budget-focus);outline-offset:2px;

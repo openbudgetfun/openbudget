@@ -17,11 +17,12 @@ use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::theme::BALLPOINT_MIST;
+use crate::theme::BODY;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_PEN;
-use crate::theme::HAND;
+use crate::theme::INK;
 use crate::theme::INK_3;
 use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
@@ -136,32 +137,58 @@ pub(crate) fn closes_on_escape(
 pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
-		.class(HAND)
+		.class(BODY)
 		.class("min-h-11 min-w-11 justify-center")
 		.child(Text(label).class("text-base"))
+}
+
+/// A quiet action that ends in a drawn chevron, for one that opens more:
+/// "Open model page" and the chevron after it.
+pub(crate) fn forward_action(label: impl Into<String>) -> Element {
+	let label = label.into();
+	Pressable(label.clone())
+		.class(BODY)
+		.class("min-h-11 min-w-11 flex-row items-center gap-0.5")
+		.child(Text(label).class("min-w-0 shrink text-base"))
+		.child(Icon::Right.draw("size-4", INK).test_id("plan-button-icon"))
+}
+
+/// A quiet action that leads with a drawn chevron back to `label`, named
+/// "Back to `label`" so a screen reader says where it goes.
+pub(crate) fn back_action(label: &str) -> Element {
+	Pressable(format!("Back to {label}"))
+		.class(BODY)
+		.class("min-h-11 min-w-11 flex-row items-center gap-0.5")
+		.child(Icon::Left.draw("size-5", INK).test_id("plan-button-icon"))
+		.child(Text(label.to_owned()).class("min-w-0 shrink text-base"))
+}
+
+/// The drawn chevron at the end of a row that leads on. It is decoration:
+/// the row carries the name.
+pub(crate) fn chevron() -> Element {
+	Icon::Right
+		.draw("size-5 shrink-0", INK_3)
+		.test_id("plan-button-icon")
 }
 
 /// A ruled navigation row with an accessible name independent of its chevron.
 pub(crate) fn navigation_row(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
-		.class(HAND)
+		.class(BODY)
 		.class("min-h-11 flex-row items-center justify-between py-2")
 		.child(crate::components::calm::row_rule(
 			crate::components::calm::Rule::Light,
 		))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
-		.child(Text("›").aria_hidden(true).class("shrink-0 text-xl"))
+		.child(chevron())
 }
 
 /// Return to a typed parent, preserving the router's return policy.
 pub(crate) fn back(navigation: &Navigation, label: &str, parent: impl Into<Route>) -> Element {
 	let navigation = navigation.clone();
 	let parent = parent.into();
-	// The chevron is drawn, not read: the name says where the button goes.
-	action(format!("‹ {label}"))
-		.aria_label(format!("Back to {label}"))
-		.on_press(move || return_to(&navigation, parent.clone()))
+	back_action(label).on_press(move || return_to(&navigation, parent.clone()))
 }
 
 thread_local! {
@@ -932,10 +959,10 @@ mod tests {
 			|| {
 				View()
 					.class("flex-row items-center")
+					.child(back_action("Home").class("shrink-0"))
 					.child(
-						action("‹")
-							.class("shrink-0 items-center")
-							.aria_label("Previous year"),
+						crate::components::ledger_layout::icon_button("Previous year", Icon::Left)
+							.class("shrink-0 items-center"),
 					)
 					.child(Text("2026–27"))
 					.child(action("Load"))
@@ -944,7 +971,7 @@ mod tests {
 			568.0,
 		)
 		.unwrap();
-		for name in ["Previous year", "Load"] {
+		for name in ["Back to Home", "Previous year", "Load"] {
 			let frame = tester
 				.find(&Finder::aria_role(Role::Button, name))
 				.unwrap()

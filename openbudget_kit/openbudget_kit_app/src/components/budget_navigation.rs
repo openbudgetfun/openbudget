@@ -38,7 +38,7 @@ pub(crate) fn destination(
 		} else {
 			ButtonVariant::Secondary
 		})
-		.class(format!("{} min-h-11", crate::theme::HAND))
+		.class(format!("{} min-h-11", crate::theme::BODY))
 		.on_press(move || nav.navigate(route.clone()))
 		.build();
 	if primary {

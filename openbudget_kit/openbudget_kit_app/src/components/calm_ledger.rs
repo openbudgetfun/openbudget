@@ -34,7 +34,7 @@ pub(crate) fn navigation_description(label: &str, description: &str) -> Element 
 				.child(Text(label.to_owned()))
 				.child(Text(description.to_owned()).class("text-sm")),
 		)
-		.child(Text("›").aria_hidden(true))
+		.child(crate::components::calm::chevron())
 }
 
 pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> Element {

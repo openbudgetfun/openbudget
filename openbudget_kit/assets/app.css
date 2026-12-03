@@ -1,5 +1,21 @@
 /* LeptosKit 0.3.0 links this sheet from extension pages in place of its
-   generated font sheet. Keep the faces and aliases in leptoskit.toml in sync. */
+   generated font sheet. Keep the faces and aliases in leptoskit.toml in sync.
+   Every face is a Skribble font: Noto reads, and Linear Playful Bold is the
+   text family's bold, because Noto ships one weight. */
+@font-face {
+	font-family: "OpenBudget Text";
+	src: url("fonts/SkribbleNoto-Regular.ttf") format("truetype");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "OpenBudget Text";
+	src: url("fonts/SkribbleLinearPlayful-Bold.ttf") format("truetype");
+	font-weight: 700;
+	font-display: swap;
+}
+
 @font-face {
 	font-family: "Skribble Linear Playful";
 	src: url("fonts/SkribbleLinearPlayful-Regular.ttf") format("truetype");
@@ -14,37 +30,8 @@
 	font-display: swap;
 }
 
-@font-face {
-	font-family: "Skribble Noto";
-	src: url("fonts/SkribbleNoto-Regular.ttf") format("truetype");
-	font-weight: 400;
-	font-display: swap;
-}
-
-@font-face {
-	font-family: "Atkinson Hyperlegible Next";
-	src: url("fonts/AtkinsonHyperlegibleNext-Regular.ttf") format("truetype");
-	font-weight: 400;
-	font-display: swap;
-}
-
-@font-face {
-	font-family: "Atkinson Hyperlegible Next";
-	src: url("fonts/AtkinsonHyperlegibleNext-SemiBold.ttf") format("truetype");
-	font-weight: 600;
-	font-display: swap;
-}
-
-@font-face {
-	font-family: "Atkinson Hyperlegible Next";
-	src: url("fonts/AtkinsonHyperlegibleNext-Bold.ttf") format("truetype");
-	font-weight: 700;
-	font-display: swap;
-}
-
 :root {
-	--body: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
-	--hand: "Skribble Linear Playful", ui-sans-serif, system-ui, sans-serif;
-	--display: "Skribble Noto", ui-sans-serif, system-ui, sans-serif;
+	--body: "OpenBudget Text", ui-sans-serif, system-ui, sans-serif;
+	--display: "OpenBudget Text", ui-sans-serif, system-ui, sans-serif;
 	--figures: "Skribble Linear Playful", ui-sans-serif, system-ui, sans-serif;
 }

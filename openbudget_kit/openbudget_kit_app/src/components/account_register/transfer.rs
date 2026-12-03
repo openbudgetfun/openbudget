@@ -555,7 +555,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.class("gap-1")
 					.role(leptoskit::native::Role::Status)
 					.child(Text(format!(
-						"≈ {}",
+						"About {}",
 						openbudget_money::format_minor_for_code(minor, &quote.to_currency_code)
 					)))
 					.child(Text(format!(

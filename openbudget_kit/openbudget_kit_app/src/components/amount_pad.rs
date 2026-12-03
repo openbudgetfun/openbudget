@@ -232,7 +232,11 @@ impl AmountPad<'_> {
 			.aria_pressed(negative)
 			.class("min-h-11 min-w-11 items-center justify-center rounded-lg")
 			.class(tone_class("bg", if negative { SELECT } else { MIST_2 }))
-			.child(Text("±").class(FIGURES).class("text-lg leading-6"))
+			.child(
+				Icon::PlusMinus
+					.draw("size-6", INK)
+					.test_id("plan-button-icon"),
+			)
 			.on_press(move || on_key("Minus"))
 		});
 		View()

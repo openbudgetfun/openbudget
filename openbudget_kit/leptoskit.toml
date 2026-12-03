@@ -36,32 +36,34 @@ wasm_opt = true
 precompress = true
 
 # Mirror the web declarations in assets/app.css for generated extension pages.
-# The Linear Playful faces and OFL come from openbudget_ui/assets/fonts.
-[theme.fonts.hand]
-family = "Skribble Linear Playful"
+# Every face is a Skribble font. Skribble Noto ships one weight and the native
+# hosts never synthesise bold, so the text family takes Skribble Linear
+# Playful Bold as its bold: a semibold or bold label draws in Playful Bold on
+# every host rather than falling back to regular on native and smearing on
+# the web. Noto's OFL is fonts/OFL-SkribbleNoto.txt; the Linear Playful faces
+# and fonts/OFL.txt come from openbudget_ui/assets/fonts.
+[theme.fonts.body]
+family = "OpenBudget Text"
 faces = [
-  { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
+  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
   { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
 ]
 
+# Page titles: the text family, declared on its own so titles can change face
+# without touching body copy.
 [theme.fonts.display]
-# Soft face from Skribble's packages/skribble_font_noto, with its own OFL.
-family = "Skribble Noto"
-faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]
+family = "OpenBudget Text"
+faces = [
+  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
 
+# Money: Linear Playful's figures all share one width, so amounts line up.
 [theme.fonts.figures]
 family = "Skribble Linear Playful"
 faces = [
   { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
   { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
-]
-
-[theme.fonts.body]
-family = "Atkinson Hyperlegible Next"
-faces = [
-  { file = "fonts/AtkinsonHyperlegibleNext-Regular.ttf", weight = 400 },
-  { file = "fonts/AtkinsonHyperlegibleNext-SemiBold.ttf", weight = 600 },
-  { file = "fonts/AtkinsonHyperlegibleNext-Bold.ttf", weight = 700 },
 ]
 
 [native]

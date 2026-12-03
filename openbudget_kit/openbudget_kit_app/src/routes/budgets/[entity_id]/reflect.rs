@@ -1616,7 +1616,7 @@ fn custom_sheet(
 			.label(format!("Show {}", period.label()))
 			.theme(OPENBUDGET)
 			.variant(leptoskit_skribble::ButtonVariant::Primary)
-			.class(format!("{HAND} min-h-11 w-full"))
+			.class(format!("{BODY} min-h-11 w-full"))
 			.on_press(move || {
 				draft.set(None);
 				navigation.replace(Reflect {
@@ -1916,7 +1916,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.variant(leptoskit_skribble::ButtonVariant::Primary)
-					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.class(format!("{BODY} min-h-11 px-3 py-2"))
 					.on_press(move || navigation.replace(Login))
 					.build(),
 			);

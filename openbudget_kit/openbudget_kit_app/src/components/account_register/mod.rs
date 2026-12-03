@@ -500,7 +500,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 					Pressable("Back to accounts")
 						.class("min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden")
 						.child(Icon::Left.draw("size-4", BALLPOINT))
-						.child(Text("Accounts").class(HAND))
+						.child(Text("Accounts").class(BODY))
 						.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
 				)
 				.child(
@@ -668,18 +668,18 @@ pub(crate) const REGISTER_SHORTCUTS: [(&str, &str); 19] = [
 	("Add transaction", "N"),
 	("Start an amount from the Date cell", "0–9"),
 	("Search transactions", "/"),
-	("Find pages, categories and accounts", "⌘K / Ctrl+K"),
+	("Find pages, categories and accounts", "Command+K or Ctrl+K"),
 	("Import CSV", "I"),
-	("Move between rows", "↑ / ↓"),
+	("Move between rows", "Up or Down arrow"),
 	("Check a transaction", "Space / X"),
-	("Extend selection", "Shift + ↑ / ↓"),
-	("Select all visible rows", "⌘A / Ctrl+A"),
+	("Extend selection", "Shift+Up or Shift+Down"),
+	("Select all visible rows", "Command+A or Ctrl+A"),
 	("Edit selected transaction", "Enter"),
 	("Show split categories", "S"),
 	("Change selected categories", "R"),
 	("Change cleared status", "C"),
 	("Delete selected transaction", "Delete"),
-	("Undo a change", "⌘Z / Ctrl+Z"),
+	("Undo a change", "Command+Z or Ctrl+Z"),
 	("Switch money in or out", "+ / −"),
 	("Save and add another", "Enter"),
 	("Save and close", "Shift + Enter"),

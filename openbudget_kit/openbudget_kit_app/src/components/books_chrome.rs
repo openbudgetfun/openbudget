@@ -24,8 +24,8 @@ use crate::routes::Journals;
 use crate::routes::Navigation;
 use crate::routes::Receipts;
 use crate::routes::Route;
+use crate::theme::BODY;
 use crate::theme::DISPLAY;
-use crate::theme::HAND;
 use crate::theme::LARGE_LEADING;
 use crate::theme::OPENBUDGET;
 
@@ -133,7 +133,7 @@ pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str, filled: bool) 
 		.class(tone_class("text", ink.content_tone()))
 		.child(layer(&ink.drawing()))
 		.child(Icon::Add.draw("size-4", ink.content_tone()))
-		.child(Text("New entry").class(HAND).class("text-sm font-bold"))
+		.child(Text("New entry").class(BODY).class("text-sm font-bold"))
 		.on_press(move || navigation.navigate(target.clone()))
 }
 

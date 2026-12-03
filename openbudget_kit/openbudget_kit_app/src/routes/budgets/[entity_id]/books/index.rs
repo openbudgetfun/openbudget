@@ -143,7 +143,7 @@ fn statement(report: &TrialBalance) -> Element {
 				.child(Icon::Check.draw("size-5", FUNDED_PEN))
 				.child(
 					Text("Balanced")
-						.class(HAND)
+						.class(BODY)
 						.class("text-base font-bold")
 						.class(tone_class("text", FUNDED_PEN)),
 				)
@@ -890,7 +890,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.variant(leptoskit_skribble::ButtonVariant::Primary)
-					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.class(format!("{BODY} min-h-11 px-3 py-2"))
 					.on_press(move || navigation.replace(Login))
 					.build(),
 			);

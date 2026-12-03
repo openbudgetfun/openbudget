@@ -36,10 +36,10 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BODY;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::INK_3;
 use crate::theme::MIST_2;
 use crate::theme::MoneyState;
@@ -243,7 +243,7 @@ fn button(
 		.seed(seed)
 		.variant(ButtonVariant::Secondary)
 		.disabled(disabled)
-		.class(format!("{HAND} {class}"))
+		.class(format!("{BODY} {class}"))
 		.on_press(on_press)
 		.build()
 }
@@ -293,7 +293,7 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 						crate::components::ledger_icons::Icon::Check
 							.draw("size-5", crate::theme::BALLPOINT),
 					)
-					.child(Text(line).class(HAND).class("text-sm font-bold"))
+					.child(Text(line).class(BODY).class("text-sm font-bold"))
 			})),
 		phrase,
 	)
@@ -312,7 +312,7 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		.child(leptoskit_skribble::ink::layer(&ink.drawing()))
 		.child(
 			Text(label)
-				.class(HAND)
+				.class(BODY)
 				.class("text-sm text-center font-bold max-[600px]:text-xs"),
 		)
 		.on_press(on_press)
