@@ -3069,6 +3069,7 @@ dependencies = [
  "leptoskit_log",
  "log",
  "thiserror 2.0.21",
+ "tokio-util",
 ]
 
 [[package]]
@@ -3076,6 +3077,7 @@ name = "leptoskit_bridge_ffi"
 version = "0.3.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=02aac0660a0644bbd69cfbc1713d0c055a1d9b37#02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
 dependencies = [
+ "futures",
  "leptoskit_appkit",
  "leptoskit_bridge",
  "leptoskit_codepush",
@@ -3087,6 +3089,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3471,6 +3474,8 @@ dependencies = [
  "js-sys",
  "leptoskit_bridge",
  "reqwest",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "url",
@@ -4479,6 +4484,10 @@ version = "0.1.0"
 dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
+ "leptoskit_config",
+ "leptoskit_plugin_http",
+ "serde_json",
+ "windows 0.61.3",
 ]
 
 [[package]]
@@ -6305,6 +6314,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

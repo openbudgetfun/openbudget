@@ -1,6 +1,10 @@
 //! Win32 startup and event delivery. Application screens live in openbudget_kit_app.
 
 #[cfg(target_os = "windows")]
+mod http;
+#[cfg(target_os = "windows")]
+mod plugin_wake;
+#[cfg(target_os = "windows")]
 mod runtime;
 
 #[cfg(target_os = "windows")]
@@ -24,7 +28,10 @@ mod application {
 	use leptoskit::windows::WindowsBackend;
 	use leptoskit::windows::WindowsWindow;
 	use leptoskit::yoga::NodeId;
+	use leptoskit_bridge_ffi::app::PluginHost;
 
+	use super::http;
+	use super::plugin_wake::PluginWake;
 	use super::runtime;
 
 	type Host = Rc<RefCell<WasmHost<WindowsBackend>>>;
@@ -51,8 +58,12 @@ mod application {
 		}
 
 		super::generated::configure(&mut app);
+		let wake = PluginWake::new()?;
+		let mut plugins = PluginHost::new(wake.notify());
+		http::install(&mut plugins, &mut app)?;
 		let (width, height) = window.client_size()?;
 		app.start(width, height)?;
+		plugins.pump(&mut app)?;
 
 		let root = app
 			.surface()
@@ -67,7 +78,14 @@ mod application {
 		install_viewport(&host, &window, &mounted, &failure);
 		let guests = leptoskit::codepush::dev::follow_environment(&wasm);
 		window.show();
-		run_frames(&host, &window, &mounted, guests.as_ref())?;
+		run_frames(
+			&host,
+			&window,
+			&mounted,
+			&mut plugins,
+			&wake,
+			guests.as_ref(),
+		)?;
 
 		if let Some(error) = failure.take() {
 			return Err(error);
@@ -78,14 +96,18 @@ mod application {
 
 	fn reload(
 		host: &mut WasmHost<WindowsBackend>,
+		plugins: &mut PluginHost,
 		window: &WindowsWindow,
 		wasm: &[u8],
 	) -> runtime::AppResult<()> {
 		host.replace_guest(wasm)?;
+		plugins.reset();
 		super::generated::configure(host);
+		http::install(plugins, host)?;
 		let (width, height) = window.client_size()?;
 		host.start(width, height)?;
 		host.pump_timers()?;
+		plugins.pump(host)?;
 		eprintln!("leptoskit dev: reloaded");
 		Ok(())
 	}
@@ -97,6 +119,8 @@ mod application {
 		host: &Host,
 		window: &WindowsWindow,
 		mounted: &Mounted,
+		plugins: &mut PluginHost,
+		wake: &PluginWake,
 		guests: Option<&std::sync::mpsc::Receiver<Vec<u8>>>,
 	) -> runtime::AppResult<()> {
 		let interval = Duration::from_nanos(1_000_000_000 / 60);
@@ -111,8 +135,13 @@ mod application {
 				break;
 			}
 
-			if let Err(error) = host.borrow_mut().pump_timers() {
-				eprintln!("application timer: {error}");
+			let result = {
+				let mut guest = host.borrow_mut();
+				guest.pump_timers().and_then(|_| plugins.pump(&mut guest))
+			};
+
+			if let Err(error) = result {
+				eprintln!("application plugins or timers: {error}");
 				close_failed(window);
 
 				return Err(error.into());
@@ -126,7 +155,7 @@ mod application {
 			}
 
 			if let Some(wasm) = guests.and_then(|guests| guests.try_iter().last()) {
-				let result = reload(&mut host.borrow_mut(), window, &wasm);
+				let result = reload(&mut host.borrow_mut(), plugins, window, &wasm);
 				let result = result.and_then(|()| remount(window, &host.borrow(), mounted));
 
 				if let Err(error) = result {
@@ -168,7 +197,7 @@ mod application {
 				wait
 			};
 
-			window.wait_for_messages(wait)?;
+			wake.wait(wait)?;
 		}
 
 		Ok(())
