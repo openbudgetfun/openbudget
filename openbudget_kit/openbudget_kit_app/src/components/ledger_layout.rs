@@ -30,6 +30,9 @@ pub(crate) enum Form {
 	/// As tall as the screen leaves: forms with text fields, which keep them
 	/// near the top, clear of a keyboard, and long lists.
 	Full,
+	/// As [`Form::Full`] below the table width, and from it a 720-point
+	/// panel on the right: editors whose rows are laid out as a table.
+	Wide,
 }
 
 impl Form {
@@ -40,6 +43,9 @@ impl Form {
 			}
 			Self::Full => {
 				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[420px] min-[900px]:rounded-none"
+			}
+			Self::Wide => {
+				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[720px] min-[900px]:max-w-full min-[900px]:rounded-none"
 			}
 		}
 	}
@@ -122,7 +128,7 @@ pub(crate) fn sheet(
 	// maximum height on native hosts.
 	let body = match form {
 		Form::Fit => body.class("min-[900px]:grow"),
-		Form::Full => body.class("grow"),
+		Form::Full | Form::Wide => body.class("grow"),
 	};
 	let close = std::sync::Arc::new(close);
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -291,7 +297,11 @@ pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 				.test_id("plan-button-icon"),
 		)
 		// A long label wraps on a narrow screen rather than running off it.
-		.child(Text(label.to_owned()).class(HAND).class("min-w-0 shrink text-base"))
+		.child(
+			Text(label.to_owned())
+				.class(HAND)
+				.class("min-w-0 shrink text-base"),
+		)
 }
 
 pub(crate) fn column(label: &str, class: &str, right: bool) -> Element {

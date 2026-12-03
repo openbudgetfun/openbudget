@@ -73,6 +73,8 @@ pub(crate) struct BooksState {
 	pub(crate) more: bool,
 	pub(crate) query: String,
 	pub(crate) filter: StatusFilter,
+	/// A new entry started and not yet saved.
+	pub(crate) kept: Option<crate::journal_editor::KeptDraft>,
 }
 
 impl BooksState {

@@ -1,11 +1,23 @@
-//! Portable Skribble controls for journal entry.
+//! The book entry editor, drawn as a sheet over the register.
+//!
+//! From the table width the sheet is a 720-point panel on the right, and
+//! each line is a row: the account and its memo, then debit and credit
+//! columns typed on the keyboard. Below it the sheet takes the screen's
+//! height, each line is a card, and amounts are typed on the app keypad,
+//! which opens in the sheet's footer. Either way the footer keeps the
+//! balance statement and the actions in view while the lines scroll.
 
-use leptoskit::native::Keyboard;
+use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::ledger::JournalLine;
+use openbudget_serverpod_client::ledger::LedgerAccount;
 
 use super::Screen;
 use super::Stage;
@@ -14,13 +26,28 @@ use super::model::Draft;
 use super::model::Line;
 use super::model::LineContent;
 use super::model::usable;
+use crate::components::amount_pad;
+use crate::components::books_chrome;
+use crate::components::books_chrome::Segment;
 use crate::components::calm;
+use crate::components::calm::Rule;
+use crate::components::calm::Unavailable;
+use crate::components::calm_forms;
 use crate::components::calm_ledger;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::ledger_layout::Form;
+use crate::components::ledger_layout::Parts;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
-use crate::theme;
+use crate::components::sketch::sketch_editor;
+use crate::navigation;
+use crate::routes::budgets::entity_id::books::journals::index as journals;
+use crate::theme::*;
 
+/// A full page with a back action above its title, for entry flows that
+/// are not drawn as a sheet.
 pub(crate) fn frame(
 	title: &str,
 	body: Element,
@@ -39,13 +66,7 @@ pub(crate) fn frame(
 	)
 }
 
-pub(crate) fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
-	let gutters = if body.props.test_id() == Some("journal-date-picker-body") {
-		// The calendar uses 20 points of the page gutter for its day grid.
-		"px-6!"
-	} else {
-		"px-6"
-	};
+fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
 	View()
 		.class("h-screen w-full shrink-0")
 		.child(
@@ -57,35 +78,88 @@ pub(crate) fn frame_with_back(title: &str, body: Element, back: Element) -> Elem
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
 				View()
-					.class("w-full max-w-md self-center shrink-0 pb-8")
-					.class(gutters)
+					.class("w-full max-w-md self-center shrink-0 px-6 pb-8")
 					.child(body),
 			),
 		)
 }
 
 pub(super) fn render(screen: &Screen, title: &str) -> Element {
-	let body = if screen.discard_open.get() {
-		discard_confirmation(screen)
-	} else if screen.date_picker.is_open() {
-		content(screen).test_id("journal-date-picker-body")
+	let enabled = screen.exit_enabled();
+	let label = if screen.journal_id.is_some() {
+		"‹ Book entry"
+	} else {
+		"‹ Add entry"
+	};
+	let leave = screen.clone();
+	let header = View()
+		.class("gap-1")
+		.child(
+			calm::action(label)
+				.unavailable((!enabled).then_some("Wait until the entry is saved."))
+				.on_press(move || leave.request_exit()),
+		)
+		.child(
+			Heading(1, title)
+				.class(DISPLAY)
+				.class("text-3xl")
+				.class(LARGE_LEADING)
+				.focus_on(calm::on_arrival(title, FocusRequest::new())),
+		);
+	let (body, footer) = if screen.discard_open.get() {
+		(discard_confirmation(screen), None)
 	} else {
 		content(screen)
 	};
-	let enabled = screen.exit_enabled();
-	let screen = screen.clone();
-	frame(title, body, enabled, move || screen.request_exit())
+	let mut parts = Parts::new(ledger_layout::pane(body)).header(header);
+	if let Some(footer) = footer {
+		parts = parts.footer(footer);
+	}
+	let close = screen.clone();
+	let sheet = ledger_layout::sheet(title, "journal-editor", Form::Wide, parts, move || {
+		close.step_back();
+	});
+	backdrop(screen).child(sheet)
 }
 
-fn content(screen: &Screen) -> Element {
+/// The register the entry belongs to, as it was last read, under the
+/// sheet. Nothing is fetched for it: the sheet is what the reader is using.
+fn backdrop(screen: &Screen) -> Element {
+	let navigation = &screen.navigation;
+	let entity_id = &screen.entity_id;
+	let state = screen.session.books_memory.for_budget(entity_id).get();
+	let body = if state.loaded {
+		journals::register(
+			&state,
+			navigation,
+			entity_id,
+			screen.journal_id.as_deref(),
+			None,
+		)
+	} else {
+		View()
+	};
+	journals::page(
+		navigation,
+		entity_id,
+		Segment::Entries,
+		books_chrome::header_under_sheet(navigation, entity_id, Some(Segment::Entries)),
+		body,
+		None,
+	)
+}
+
+/// The sheet's body and, where the stage has actions, its pinned footer.
+fn content(screen: &Screen) -> (Element, Option<Element>) {
 	let draft = screen.draft.get();
 	let mut can_open = false;
+	let mut footer = None;
 
 	let body = match &screen.stage.get() {
-		Stage::Loading => crate::components::calm::status("Loading journal editor…"),
+		Stage::Loading => calm::status("Loading journal editor…"),
 		Stage::LoadFailed => {
 			let retry = screen.clone();
-			crate::components::calm::error_retry("Could not load the journal editor.", move || {
+			calm::error_retry("Could not load the journal editor.", move || {
 				if retry.active() && matches!(retry.stage.get_untracked(), Stage::LoadFailed) {
 					retry.load();
 				}
@@ -97,8 +171,12 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Editing(chart) => {
 			let Some(draft) = &draft else {
-				return crate::components::calm::status("Loading journal editor…");
+				return (calm::status("Loading journal editor…"), None);
 			};
+			if let Some(calendar) = calendar(screen, draft) {
+				return (calendar.test_id("journal-date-picker-body"), None);
+			}
+			footer = Some(editing_footer(screen, chart, draft));
 			let form = form(screen, chart, draft);
 			if let Some(message) = screen.message.get() {
 				can_open = true;
@@ -109,12 +187,13 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Confirming(chart) => {
 			let Some(draft) = &draft else {
-				return crate::components::calm::status("Loading journal editor…");
+				return (calm::status("Loading journal editor…"), None);
 			};
-			confirmation(screen, chart, draft)
+			footer = Some(confirmation_footer(screen));
+			confirmation(chart, draft)
 		}
-		Stage::Saving => crate::components::calm::status("Saving draft…"),
-		Stage::Posting => crate::components::calm::status("Posting book entry…"),
+		Stage::Saving => calm::status("Saving draft…"),
+		Stage::Posting => calm::status("Posting book entry…"),
 		Stage::Recovery(message) => {
 			can_open = true;
 			status(*message)
@@ -127,30 +206,46 @@ fn content(screen: &Screen) -> Element {
 			.or_else(|| screen.journal_id.clone())
 	{
 		let screen = screen.clone();
-		return View().class("gap-4").child(body).child(
-			calm::navigation_row("View journal").on_press(move || {
-				if screen.active() {
-					screen.open_journal(id.clone());
-				}
-			}),
-		);
+		let body =
+			View()
+				.class("gap-4")
+				.child(body)
+				.child(calm::navigation_row("View journal").on_press(move || {
+					if screen.active() {
+						screen.open_journal(id.clone());
+					}
+				}));
+		return (body, footer);
 	}
 
-	body
+	(body, footer)
 }
 
 fn discard_confirmation(screen: &Screen) -> Element {
 	let keep = screen.clone();
+	let later = screen.clone();
 	let discard = screen.clone();
+	let new_entry = screen.journal_id.is_none();
 	View()
 		.class("gap-3")
 		.child(
 			Heading(2, "Discard unsaved changes?")
 				.class("text-2xl")
-				.class(theme::DISPLAY),
+				.class(DISPLAY),
 		)
+		.children(new_entry.then(|| {
+			Text("Keep the entry for later to finish it before you sign out, or discard it.")
+		}))
 		.child(SketchPrimary("Keep editing").on_press(move || keep.keep_editing()))
-		.child(SketchButton("Discard changes").on_press(move || discard.discard_and_leave()))
+		.children(
+			new_entry
+				.then(|| SketchButton("Keep for later").on_press(move || later.keep_and_leave())),
+		)
+		.child(
+			calm::action("Discard changes")
+				.class("self-start")
+				.on_press(move || discard.discard_and_leave()),
+		)
 }
 
 fn status(message: impl Into<String>) -> Element {
@@ -177,56 +272,39 @@ fn field(
 	)
 }
 
-fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
-	let date = draft.date;
+/// The calendar, while the date is being chosen: it takes the sheet's body.
+fn calendar(screen: &Screen, draft: &Draft) -> Option<Element> {
 	let choose_date = screen.clone();
-	if let Some(calendar) = screen
+	screen
 		.date_picker
-		.render_calm("Choose entry date", date, move |date| {
+		.render_calm("Choose entry date", draft.date, move |date| {
 			choose_date.change(|draft| {
 				draft.date = date;
 				draft.saved = false;
 			});
-		}) {
-		return calendar;
-	}
+		})
+}
 
-	let totals = draft.totals(chart);
-	let checked = draft.prepare(chart);
-	let enabled = checked.is_ok();
-	let toggle_details = screen.clone();
+fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
+	let wide = navigation::table_width();
 	let add = screen.clone();
-	let save = screen.clone();
-	let post = screen.clone();
-	let show_details = screen.show_details.get();
-	let mut view = View()
-		.class("gap-4")
-		.child(Text(
-			"Use a book entry (journal) to record changes such as transfers between accounts.",
-		))
-		.child(crate::components::calm_forms::date_picker(
-			screen.date_picker,
-			"Date",
-			date,
-		))
-		.child(
-			calm::action("Optional details")
-				.aria_expanded(show_details)
-				.on_press(move || {
-					if toggle_details.editing() {
-						toggle_details.show_details.update(|open| *open = !*open);
-					}
-				}),
-		);
-	if show_details {
-		view = view
-			.child(field(
-				"Reference",
-				&draft.reference,
-				TextInput(),
-				screen,
-				|draft| &mut draft.reference,
-			))
+	let details =
+		View()
+			.class("gap-4")
+			.child(
+				View()
+					.class("gap-4 min-[600px]:flex-row")
+					.child(View().class("min-w-0 min-[600px]:flex-1").child(
+						calm_forms::date_picker(screen.date_picker, "Date", draft.date),
+					))
+					.child(View().class("min-w-0 min-[600px]:flex-1").child(field(
+						"Reference",
+						&draft.reference,
+						TextInput(),
+						screen,
+						|draft| &mut draft.reference,
+					))),
+			)
 			.child(field(
 				"Note",
 				&draft.narration,
@@ -234,70 +312,699 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				screen,
 				|draft| &mut draft.narration,
 			));
+
+	let mut lines = View().class("gap-0");
+	if wide {
+		lines = lines.child(columns(chart));
 	}
-	view = view.child(calm::section_heading("Accounts"));
+	let find = FocusRequest::new();
+	// Brings the figure being typed above the keypad that opens under it.
+	let reveal = Reveal::new();
+	let count = draft.lines.len();
+	for (index, line) in draft.lines.iter().enumerate() {
+		let place = Place {
+			number: index + 1,
+			count,
+		};
+		lines = lines.child(if wide {
+			line_row(screen, chart, draft, line, place, find)
+		} else {
+			line_card(screen, chart, draft, line, place, find, reveal)
+		});
+	}
+
+	let mut view = View()
+		.class("gap-5")
+		.child(
+			Text(
+				"Use a book entry (journal) to record changes such as transfers between accounts.",
+			)
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		)
+		.child(details)
+		.child(calm::section_heading("Accounts"));
 	if !chart.accounts.iter().any(usable) {
 		view = view.child(status(
 			"There are no active accounts that accept manual entries.",
 		));
 	}
-
-	for (index, line) in draft.lines.iter().enumerate() {
-		view = view.child(line_card(screen, chart, draft, line, index + 1));
-	}
-
-	view.child(calm::action("Add line").on_press(move || {
-		add.change(|draft| {
-			draft.add_line(true);
-			draft.saved = false;
-		});
-	}))
-	.child(
-		View()
-			.class("gap-2")
-			.child(calm::section_heading("Balance"))
-			.child(total("Debits", totals.debit, chart))
-			.child(total("Credits", totals.credit, chart))
-			.child(total(
-				"Difference",
-				(totals.debit - totals.credit).abs(),
-				chart,
-			))
-			.child(status(checked.err().unwrap_or_else(|| "Balanced".into()))),
+	view.child(lines).child(
+		ledger_layout::quiet_action("Add line", Icon::Add)
+			.class("self-start")
+			.on_press(move || {
+				add.change(|draft| {
+					draft.add_line(true);
+					draft.saved = false;
+				});
+			}),
 	)
-	.child(
+}
+
+/// Where a line sits in the entry.
+#[derive(Clone, Copy)]
+struct Place {
+	number: usize,
+	count: usize,
+}
+
+/// The column labels over the lines on a wide sheet. Each field carries its
+/// own name, so the labels are for the eye only.
+fn columns(chart: &Chart) -> Element {
+	let label = |text: &str, class: &str| {
+		Text(text.to_owned())
+			.class(class)
+			.class("text-sm font-semibold")
+			.class(tone_class("text", INK_3))
+	};
+	View()
+		.aria_hidden(true)
+		.class("relative flex-row items-end gap-3 pb-2")
+		.child(calm::row_rule(Rule::Light))
+		.child(label("", "w-6 shrink-0"))
+		.child(label("Account and memo", "min-w-0 flex-1"))
+		.child(label(
+			&format!("Debit ({})", chart.currency.code),
+			"w-32 shrink-0 text-end",
+		))
+		.child(label(
+			&format!("Credit ({})", chart.currency.code),
+			"w-32 shrink-0 text-end",
+		))
+		.child(label("", "w-[8.25rem] shrink-0"))
+}
+
+/// One line on a wide sheet: a row with debit and credit columns.
+fn line_row(
+	screen: &Screen,
+	chart: &Chart,
+	draft: &Draft,
+	line: &Line,
+	place: Place,
+	find: FocusRequest,
+) -> Element {
+	let number = place.number;
+	let row = View()
+		.role(Role::Group)
+		.aria_label(format!("Line {number}"))
+		.class("relative flex-row items-start gap-3 py-3")
+		.child(calm::row_rule(Rule::Light))
+		.child(
+			Text(number.to_string())
+				.aria_hidden(true)
+				.class("w-6 shrink-0 pt-3 text-end")
+				.class(FIGURES)
+				.class(tone_class("text", INK_3)),
+		);
+	let details = match &line.content {
+		LineContent::Functional { details, .. } => details,
+		LineContent::Preserved(stored) => {
+			return row
+				.child(
+					View()
+						.class("min-w-0 flex-1")
+						.child(preserved_line(stored, chart)),
+				)
+				.child(line_actions(screen, line.key, place, false));
+		}
+	};
+	let key = line.key;
+	row.child(
 		View()
-			.class("flex-row flex-wrap gap-3")
-			.child(
-				View().class("flex-1 min-w-36").child(
-					SketchButton("Save draft")
-						.enabled(enabled)
-						.on_press(move || save.submit(false)),
+			.class("min-w-0 flex-1 gap-2")
+			.child(account_field(screen, chart, draft, line, number, find))
+			.child(memo(screen, key, number, details.description.as_deref()))
+			.children(tax_code(details.tax_code.as_deref())),
+	)
+	.child(amount_input(screen, chart, line, number, true))
+	.child(amount_input(screen, chart, line, number, false))
+	.child(line_actions(screen, key, place, true))
+}
+
+/// One line below the table width: a card, its amounts typed on the keypad.
+fn line_card(
+	screen: &Screen,
+	chart: &Chart,
+	draft: &Draft,
+	line: &Line,
+	place: Place,
+	find: FocusRequest,
+	reveal: Reveal,
+) -> Element {
+	let number = place.number;
+	let key = line.key;
+	let functional = matches!(line.content, LineContent::Functional { .. });
+	let card = View()
+		.class("relative gap-3 py-4")
+		.child(calm::row_rule(Rule::Light))
+		.child(
+			View()
+				.class("flex-row items-center gap-2")
+				.child(
+					Heading(3, format!("Line {number}"))
+						.class(DISPLAY)
+						.class("min-w-0 flex-1 text-xl"),
+				)
+				.child(line_actions(screen, key, place, functional)),
+		);
+	let details = match &line.content {
+		LineContent::Functional { details, .. } => details,
+		LineContent::Preserved(stored) => return card.child(preserved_line(stored, chart)),
+	};
+	let keypad = screen.keypad.get();
+	card.child(account_field(screen, chart, draft, line, number, find))
+		.child(
+			View()
+				.class("flex-row gap-3")
+				.child(amount_figure(
+					screen, chart, line, number, true, keypad, reveal,
+				))
+				.child(amount_figure(
+					screen, chart, line, number, false, keypad, reveal,
+				)),
+		)
+		.child(memo(screen, key, number, details.description.as_deref()))
+		.children(tax_code(details.tax_code.as_deref()))
+}
+
+/// Move up, move down and remove. A place with nothing to do keeps its
+/// space, so the controls of every line stay in the same columns.
+fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> Element {
+	let number = place.number;
+	let spacer = || View().aria_hidden(true).class("size-11 shrink-0");
+	let up = (number > 1).then(|| {
+		let screen = screen.clone();
+		ledger_layout::icon_button(&format!("Move line {number} up"), Icon::Up).on_press(
+			move || {
+				screen.change(|draft| {
+					if draft.move_line(key, true) {
+						draft.saved = false;
+					}
+				});
+			},
+		)
+	});
+	let down = (number < place.count).then(|| {
+		let screen = screen.clone();
+		ledger_layout::icon_button(&format!("Move line {number} down"), Icon::DownArrow).on_press(
+			move || {
+				screen.change(|draft| {
+					if draft.move_line(key, false) {
+						draft.saved = false;
+					}
+				});
+			},
+		)
+	});
+	let remove = (removable && place.count > 2).then(|| {
+		let screen = screen.clone();
+		ledger_layout::icon_button(&format!("Remove line {number}"), Icon::Close).on_press(
+			move || {
+				screen.change(|draft| {
+					if draft.remove_line(key) {
+						draft.saved = false;
+					}
+				});
+				if screen
+					.keypad
+					.get_untracked()
+					.is_some_and(|(line, ..)| line == key)
+				{
+					screen.keypad.set(None);
+				}
+			},
+		)
+	});
+	View()
+		.class("shrink-0 flex-row")
+		.child(up.unwrap_or_else(spacer))
+		.child(down.unwrap_or_else(spacer))
+		.child(remove.unwrap_or_else(spacer))
+}
+
+/// The line's account, and while it is open, a search by code or name over
+/// the accounts that accept manual lines.
+fn account_field(
+	screen: &Screen,
+	chart: &Chart,
+	draft: &Draft,
+	line: &Line,
+	number: usize,
+	find: FocusRequest,
+) -> Element {
+	let key = line.key;
+	let account = match &line.content {
+		LineContent::Functional { account, .. } => account.as_str(),
+		LineContent::Preserved(_) => return View(),
+	};
+	let picking = draft.picking == Some(key);
+	let chosen = (!account.is_empty()).then(|| account_label(chart, account));
+	let picker = screen.clone();
+	// Focus returns to the account control when Escape closes its choices.
+	let opener = FocusRequest::new();
+	let mut button = Pressable(format!("Account for line {number}"))
+		.aria_expanded(picking)
+		.focus_on(opener)
+		.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3 py-2")
+		.class(tone_class("bg", MIST))
+		.class(tone_class("hover:bg", MIST_2))
+		.child(
+			Text(chosen.clone().unwrap_or_else(|| "Choose account".into()))
+				.class("min-w-0 flex-1 text-base")
+				.class(tone_class(
+					"text",
+					if chosen.is_some() { INK } else { INK_3 },
+				)),
+		)
+		.child(
+			if picking { Icon::Close } else { Icon::Down }
+				.draw("size-4 shrink-0", INK_2)
+				.aria_hidden(true)
+				.test_id("plan-button-icon"),
+		)
+		.on_press(move || {
+			if picking {
+				picker.pick_account(None);
+			} else {
+				picker.find.set(String::new());
+				picker.pick_account(Some(key));
+				find.request();
+			}
+		});
+	if let Some(chosen) = &chosen {
+		button = button.aria_description(chosen.clone());
+	}
+	let mut choosing = View().class("gap-2").child(button);
+	if picking {
+		choosing = choosing.child(account_search(screen, chart, account, key, find));
+	}
+	let close = screen.clone();
+	calm::closes_on_escape(choosing, Some(opener), move || {
+		if !picking {
+			return false;
+		}
+		close.pick_account(None);
+		true
+	})
+}
+
+fn account_search(
+	screen: &Screen,
+	chart: &Chart,
+	selected: &str,
+	key: usize,
+	find: FocusRequest,
+) -> Element {
+	let query = screen.find.get();
+	let mut matches: Vec<&LedgerAccount> = chart
+		.accounts
+		.iter()
+		.filter(|account| usable(account) && matches_search(account, &query))
+		.collect();
+	matches.sort_by(|left, right| left.code.cmp(&right.code));
+	let first = matches.first().and_then(|account| account.id.clone());
+	let typing = screen.clone();
+	let submit = screen.clone();
+	let field = calm_forms::submits(
+		TextInput()
+			.aria_label("Find an account")
+			.placeholder("Code or name")
+			.focus_on(find)
+			.value(&query)
+			.on_change(move |value| typing.find.set(value.to_owned())),
+		move || {
+			if let Some(first) = &first {
+				choose_account(&submit, key, first);
+			}
+		},
+	);
+	let choices = matches.into_iter().filter_map(|option| {
+		let option_id = option.id.clone()?;
+		let select = screen.clone();
+		Some(
+			calm_forms::choice(
+				&format!("{} {}", option.code, option.name),
+				selected == option_id,
+			)
+			.on_press(move || choose_account(&select, key, &option_id)),
+		)
+	});
+	let choices: Vec<_> = choices.collect();
+	let found = if choices.is_empty() {
+		Text(format!("No account matches “{}”.", query.trim())).class(tone_class("text", INK_2))
+	} else {
+		calm_forms::radio_group("Ledger accounts", "gap-1", choices)
+	};
+	View()
+		.class("gap-2 rounded-lg p-2")
+		.class(tone_class("bg", MIST))
+		.child(sketch_editor(field, 4))
+		.child(found)
+}
+
+/// Whether `account` matches what was typed: the start of its code, or any
+/// part of its name or of "code name".
+fn matches_search(account: &LedgerAccount, query: &str) -> bool {
+	let query = query.trim().to_lowercase();
+	query.is_empty()
+		|| account.code.to_lowercase().starts_with(&query)
+		|| format!("{} {}", account.code, account.name)
+			.to_lowercase()
+			.contains(&query)
+}
+
+fn choose_account(screen: &Screen, key: usize, id: &str) {
+	change_content(screen, key, |content| {
+		if let LineContent::Functional { account, .. } = content {
+			id.clone_into(account);
+		}
+	});
+	screen.pick_account(None);
+}
+
+fn memo(screen: &Screen, key: usize, number: usize, description: Option<&str>) -> Element {
+	let screen = screen.clone();
+	sketch_editor(
+		TextInput()
+			.aria_label(format!("Memo for line {number}"))
+			.placeholder("Memo (optional)")
+			.value(description.unwrap_or_default())
+			.on_change(move |value| {
+				change_content(&screen, key, |content| {
+					if let LineContent::Functional { details, .. } = content {
+						details.description = (!value.is_empty()).then(|| value.to_owned());
+					}
+				});
+			}),
+		5,
+	)
+}
+
+fn tax_code(tax_code: Option<&str>) -> Option<Element> {
+	tax_code.map(|code| {
+		Text(format!("Tax code · {code}"))
+			.class("text-sm")
+			.class(tone_class("text", INK_2))
+	})
+}
+
+/// Zero as the currency writes it, such as "0.00", for an empty amount.
+fn zero(chart: &Chart) -> String {
+	match chart.currency.decimals {
+		0 => "0".into(),
+		decimals => format!("0.{}", "0".repeat(usize::from(decimals))),
+	}
+}
+
+fn side_label(debit: bool, number: usize, code: &str) -> String {
+	let side = if debit { "Debit" } else { "Credit" };
+	format!("{side} for line {number} ({code})")
+}
+
+/// A debit or credit field typed on the keyboard, on a wide sheet.
+fn amount_input(
+	screen: &Screen,
+	chart: &Chart,
+	line: &Line,
+	number: usize,
+	debit: bool,
+) -> Element {
+	let key = line.key;
+	let code = chart.currency.code;
+	let edit = screen.clone();
+	let field = sketch_editor(
+		TextInput()
+			.id(format!(
+				"journal-{}-{key}",
+				if debit { "debit" } else { "credit" }
+			))
+			.aria_label(side_label(debit, number, code))
+			.keyboard(calm_forms::amount_keyboard(code))
+			.placeholder(zero(chart))
+			.value(line.content.side_text(debit))
+			.on_change(move |value| {
+				change_content(&edit, key, |content| content.set_side(debit, value));
+			})
+			.class("text-end"),
+		if debit { 6 } else { 7 },
+	);
+	View().class("w-32 shrink-0").child(field)
+}
+
+/// A debit or credit figure below the table width. Pressing it opens the
+/// app keypad in the sheet's footer; the first key replaces the figure.
+fn amount_figure(
+	screen: &Screen,
+	chart: &Chart,
+	line: &Line,
+	number: usize,
+	debit: bool,
+	keypad: Option<(usize, bool, bool)>,
+	reveal: Reveal,
+) -> Element {
+	let key = line.key;
+	let code = chart.currency.code;
+	let text = line.content.side_text(debit);
+	let symbol = openbudget_money::currency_symbol_for_code(code);
+	let empty = text.is_empty();
+	let shown = if empty {
+		format!("{symbol}0")
+	} else {
+		format!("{symbol}{text}")
+	};
+	let active = keypad.is_some_and(|(line, side, _)| line == key && side == debit);
+	let open = screen.clone();
+	let typing = screen.clone();
+	let decimals = chart.currency.decimals;
+	let figure = Pressable(side_label(debit, number, code))
+		.role(Role::TextBox)
+		.id(format!(
+			"journal-{}-{key}",
+			if debit { "debit" } else { "credit" }
+		))
+		.aria_description(if empty {
+			"Empty".to_owned()
+		} else {
+			shown.clone()
+		})
+		.class("relative min-h-14 min-w-0 flex-1 justify-center gap-0.5 rounded-lg px-3 py-1")
+		.class(tone_class("bg", if active { SELECT } else { MIST }))
+		.child(
+			Text(if debit { "Debit" } else { "Credit" })
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		)
+		.child(
+			Text(shown)
+				.aria_hidden(true)
+				.class(FIGURES)
+				.class("text-xl leading-7")
+				.class(tone_class("text", if empty { INK_3 } else { INK })),
+		)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute bottom-0 left-3 right-3 h-0.5")
+				.class(tone_class("bg", if active { BALLPOINT } else { RULE })),
+		)
+		.on_press(move || {
+			if open.editing() {
+				open.keypad.set(Some((key, debit, true)));
+				reveal.request();
+			}
+		})
+		.on_key(move |press| {
+			if press.meta || press.ctrl || press.alt {
+				return EventOutcome::Unhandled;
+			}
+			if press.key == "Enter" {
+				typing.keypad.set(None);
+				return EventOutcome::Handled;
+			}
+			match amount_pad::typed(&press.key, false) {
+				Some(pressed) => {
+					if typing
+						.keypad
+						.get_untracked()
+						.is_none_or(|(line, side, _)| line != key || side != debit)
+					{
+						typing.keypad.set(Some((key, debit, true)));
+					}
+					type_key(&typing, decimals, pressed);
+					EventOutcome::Handled
+				}
+				None => EventOutcome::Unhandled,
+			}
+		});
+	if active {
+		figure.reveal_on(reveal, ScrollAlign::Center)
+	} else {
+		figure
+	}
+}
+
+/// Applies a keypad key to the figure the keypad is typing into.
+fn type_key(screen: &Screen, decimals: u8, key: &str) {
+	let Some((line, debit, fresh)) = screen.keypad.get_untracked() else {
+		return;
+	};
+	change_content(screen, line, |content| {
+		let current = if fresh && key != "Backspace" {
+			String::new()
+		} else {
+			content.side_text(debit).to_owned()
+		};
+		content.set_side(debit, &amount_pad::press(&current, key, decimals));
+	});
+	screen.keypad.set(Some((line, debit, false)));
+}
+
+/// The pinned footer while editing: the balance statement, then the
+/// keypad while a figure is being typed, or else the actions.
+fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
+	let totals = draft.totals(chart);
+	let code = chart.currency.code;
+	let reason = draft.prepare(chart).err();
+	let difference = totals.debit - totals.credit;
+	let (sentence, icon, tone) = if totals.debit == 0 && totals.credit == 0 {
+		("No amounts yet".to_owned(), Icon::Circle, INK_3)
+	} else if difference == 0 {
+		("Balanced".to_owned(), Icon::Check, FUNDED_PEN)
+	} else if difference > 0 {
+		(
+			format!(
+				"Debits are {} more than credits",
+				format_minor_total_for_code(difference, code)
+			),
+			Icon::Alert,
+			NEEDS_MONEY_PEN,
+		)
+	} else {
+		(
+			format!(
+				"Credits are {} more than debits",
+				format_minor_total_for_code(-difference, code)
+			),
+			Icon::Alert,
+			NEEDS_MONEY_PEN,
+		)
+	};
+	let statement = View()
+		.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
+		.child(
+			View()
+				.role(Role::Status)
+				.test_id("journal-balance")
+				.class("min-w-0 flex-row items-center gap-2")
+				.child(icon.draw("size-5 shrink-0", tone).aria_hidden(true))
+				.child(
+					Text(sentence)
+						.class("min-w-0 shrink text-base font-semibold")
+						.class(tone_class("text", tone)),
 				),
+		)
+		.child(
+			Text(format!(
+				"Debits {} · Credits {}",
+				format_minor_total_for_code(totals.debit, code),
+				format_minor_total_for_code(totals.credit, code)
+			))
+			.class("text-sm")
+			.class(FIGURES)
+			.class(tone_class("text", INK_2)),
+		);
+
+	if let Some((key, debit, _)) = screen.keypad.get().filter(|_| !navigation::table_width())
+		&& let Some((index, line)) = draft
+			.lines
+			.iter()
+			.enumerate()
+			.find(|(_, line)| line.key == key)
+	{
+		let typing = screen.clone();
+		let done = screen.clone();
+		let decimals = chart.currency.decimals;
+		let text = line.content.side_text(debit);
+		let symbol = openbudget_money::currency_symbol_for_code(code);
+		// The keypad can cover the figure it types into, so the figure is
+		// repeated above it. The figure itself is what assistive technology
+		// reads; this copy is for the eye.
+		let echo = View()
+			.aria_hidden(true)
+			.class("flex-row items-end justify-between gap-3")
+			.child(
+				Text(format!(
+					"Line {} · {}",
+					index + 1,
+					if debit { "Debit" } else { "Credit" }
+				))
+				.class("min-w-0 shrink text-sm")
+				.class(tone_class("text", INK_2)),
 			)
 			.child(
-				View().class("flex-1 min-w-36").child(
-					SketchPrimary("Post entry")
-						.enabled(enabled)
-						.on_press(move || post.confirm()),
+				Text(format!(
+					"{symbol}{}",
+					if text.is_empty() { "0" } else { text }
+				))
+				.class(FIGURES)
+				.class("text-2xl leading-8")
+				.class(tone_class(
+					"text",
+					if text.is_empty() { INK_3 } else { INK },
+				)),
+			);
+		return View()
+			.class("gap-2")
+			.child(echo)
+			.child(statement)
+			.child(amount_pad::keypad(
+				"journal-keypad",
+				decimals,
+				move |key| type_key(&typing, decimals, key),
+				Some(Box::new(move || done.keypad.set(None))),
+			));
+	}
+
+	let save = screen.clone();
+	let post = screen.clone();
+	// Disabled hand-drawn buttons are dimmed, as `HandButton` dims its own.
+	let dimmed = if reason.is_some() { "opacity-50" } else { "" };
+	View()
+		.class("gap-2")
+		.child(statement)
+		.child(
+			View()
+				.class("flex-row flex-wrap gap-3 min-[900px]:justify-end")
+				.child(
+					View().class("min-w-36 flex-1 min-[900px]:flex-none").child(
+						SketchButton("Save draft")
+							.class(dimmed)
+							.unavailable(reason.clone())
+							.on_press(move || save.submit(false)),
+					),
+				)
+				.child(
+					View().class("min-w-36 flex-1 min-[900px]:flex-none").child(
+						SketchPrimary("Post entry")
+							.class(dimmed)
+							.unavailable(reason.clone())
+							.on_press(move || post.confirm()),
+					),
 				),
-			),
-	)
+		)
+		.children(reason.map(|reason| calm::disabled_reason(reason).class("min-[900px]:self-end")))
 }
 
 fn total(label: &str, amount: i128, chart: &Chart) -> Element {
 	View()
-		.class("flex-row flex-wrap justify-between gap-x-4 py-2")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
+		.class("relative flex-row flex-wrap justify-between gap-x-4 py-2")
+		.child(calm::row_rule(Rule::Light))
 		.child(Text(label))
-		.child(Text(format_minor_total_for_code(amount, chart.currency.code)).class(theme::FIGURES))
+		.child(Text(format_minor_total_for_code(amount, chart.currency.code)).class(FIGURES))
 }
 
-fn confirmation(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
-	let post = screen.clone();
-	let cancel = screen.clone();
+fn confirmation(chart: &Chart, draft: &Draft) -> Element {
 	let totals = draft.totals(chart);
 	View()
 		.class("gap-3")
@@ -306,7 +1013,7 @@ fn confirmation(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		.child(
 			Heading(2, "Post this journal?")
 				.class("text-2xl")
-				.class(theme::DISPLAY),
+				.class(DISPLAY),
 		)
 		.child(Text(
 			"Posting adds this entry to the ledger. A posted journal is immutable.",
@@ -315,159 +1022,29 @@ fn confirmation(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		.child(Text(format!("{} lines", draft.lines.len())))
 		.child(total("Debits", totals.debit, chart))
 		.child(total("Credits", totals.credit, chart))
-		.child(SketchPrimary("Confirm post").on_press(move || post.submit(true)))
-		.child(SketchButton("Cancel").on_press(move || cancel.cancel_confirmation()))
 }
 
-fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: usize) -> Element {
-	let heading = Heading(3, format!("Line {index}")).class(theme::DISPLAY);
-	let key = line.key;
-	let (account, amount, debit, details) = match &line.content {
-		LineContent::Functional {
-			account,
-			amount,
-			debit,
-			details,
-		} => (account, amount, debit, details),
-		LineContent::Preserved(stored) => {
-			return View()
-				.class("gap-2")
-				.child(heading)
-				.child(preserved_line(stored, chart));
-		}
-	};
-
-	let picking = draft.picking == Some(key);
-	let label = if picking {
-		"Close account choices".into()
-	} else if account.is_empty() {
-		"Choose account".into()
-	} else {
-		account_label(chart, account)
-	};
-	let picker = screen.clone();
-	// Focus returns to the account row when Escape closes its choices.
-	let opener = FocusRequest::new();
-	let mut choosing = View().class("gap-3").child(
-		calm::navigation_row(label)
-			.aria_label(format!("Account for line {index}"))
-			.focus_on(opener)
-			.on_press(move || picker.pick_account((!picking).then_some(key))),
-	);
-
-	if picking {
-		let choices = chart
-			.accounts
-			.iter()
-			.filter(|account| usable(account))
-			.filter_map(|option| {
-				let option_id = option.id.clone()?;
-				let select = screen.clone();
-				Some(
-					crate::components::calm_forms::choice(
-						&format!("{} {}", option.code, option.name),
-						account == &option_id,
-					)
-					.on_press(move || {
-						change_line(&select, key, |account, _, _| *account = option_id.clone());
-						select.pick_account(None);
-					}),
-				)
-			});
-		choosing = choosing.child(crate::components::calm_forms::radio_group(
-			"Ledger accounts",
-			"gap-2",
-			choices,
-		));
-	}
-	let close = screen.clone();
-	let mut fields = View()
-		.class("gap-3")
-		.child(heading)
-		.child(calm::closes_on_escape(choosing, Some(opener), move || {
-			if !picking {
-				return false;
-			}
-			close.pick_account(None);
-			true
-		}));
-
-	let edit = screen.clone();
-	fields = fields
-		.child(crate::components::calm_forms::radio_group(
-			format!("Side for line {index}"),
-			"flex-row gap-4",
-			[
-				side("Debit", *debit, true, key, screen),
-				side("Credit", !debit, false, key, screen),
-			],
-		))
-		.child(labeled_editor(
-			&format!("Amount for line {index} ({})", chart.currency.code),
-			TextInput()
-				.id(format!("journal-amount-{key}"))
-				.keyboard(Keyboard::Decimal)
-				.value(amount)
-				.on_change(move |value| {
-					change_line(&edit, key, |_, _, amount| *amount = value.to_owned());
-				}),
-			3,
-		))
-		.child(line_details(
-			details.description.as_deref(),
-			details.tax_code.as_deref(),
-		));
-
-	if draft.lines.len() > 2 {
-		let remove = screen.clone();
-		fields = fields.child(
-			calm::action(format!("Remove line {index}")).on_press(move || {
-				remove.change(|draft| {
-					if draft.lines.len() > 2 {
-						draft.lines.retain(|line| line.key != key);
-						draft.saved = false;
-						if draft.picking == Some(key) {
-							draft.picking = None;
-						}
-					}
-				});
-			}),
-		);
-	}
-	fields
-		.class("pb-4")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
+fn confirmation_footer(screen: &Screen) -> Element {
+	let post = screen.clone();
+	let cancel = screen.clone();
+	View()
+		.class("flex-row flex-wrap gap-3 min-[900px]:justify-end")
+		.child(
+			View()
+				.class("min-w-36 flex-1 min-[900px]:flex-none")
+				.child(SketchButton("Cancel").on_press(move || cancel.cancel_confirmation())),
+		)
+		.child(
+			View()
+				.class("min-w-36 flex-1 min-[900px]:flex-none")
+				.child(SketchPrimary("Confirm post").on_press(move || post.submit(true))),
+		)
 }
 
-fn side(
-	label: &str,
-	selected: bool,
-	debit: bool,
-	key: usize,
-	screen: &Screen,
-) -> crate::components::calm_forms::Choice {
-	let screen = screen.clone();
-	crate::components::calm_forms::choice(label, selected)
-		.on_press(move || change_line(&screen, key, |_, side, _| *side = debit))
-}
-
-fn change_line(
-	screen: &Screen,
-	key: usize,
-	change: impl FnOnce(&mut String, &mut bool, &mut String),
-) {
+fn change_content(screen: &Screen, key: usize, change: impl FnOnce(&mut LineContent)) {
 	screen.change(|draft| {
-		if let Some(line) = draft.lines.iter_mut().find(|line| line.key == key)
-			&& let LineContent::Functional {
-				account,
-				debit,
-				amount,
-				..
-			} = &mut line.content
-		{
-			change(account, debit, amount);
+		if let Some(line) = draft.lines.iter_mut().find(|line| line.key == key) {
+			change(&mut line.content);
 			draft.saved = false;
 		}
 	});
@@ -482,17 +1059,6 @@ fn account_label(chart: &Chart, id: &str) -> String {
 			|| "Unavailable account".into(),
 			|account| format!("{} {}", account.code, account.name),
 		)
-}
-
-fn line_details(description: Option<&str>, tax_code: Option<&str>) -> Element {
-	let mut details = View().class("gap-1");
-	if let Some(description) = description {
-		details = details.child(Text(description));
-	}
-	if let Some(tax_code) = tax_code {
-		details = details.child(Text(format!("Tax code · {tax_code}")));
-	}
-	details
 }
 
 fn preserved_line(line: &JournalLine, chart: &Chart) -> Element {
@@ -527,10 +1093,8 @@ fn preserved_line(line: &JournalLine, chart: &Chart) -> Element {
 		.child(calm::data_row(
 			"Rate date",
 			None,
-			&crate::components::calm_forms::display_date(&line.fx_rate_date),
+			&calm_forms::display_date(&line.fx_rate_date),
 		))
-		.child(line_details(
-			line.description.as_deref(),
-			line.tax_code.as_deref(),
-		))
+		.children(line.description.as_deref().map(Text))
+		.children(tax_code(line.tax_code.as_deref()))
 }

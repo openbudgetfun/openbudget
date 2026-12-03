@@ -65,10 +65,26 @@ struct Screen {
 	stage: RwSignal<Stage>,
 	draft: RwSignal<Option<Draft>>,
 	date_picker: DatePicker,
-	show_details: RwSignal<bool>,
 	message: RwSignal<Option<&'static str>>,
 	dirty: RwSignal<bool>,
 	discard_open: RwSignal<bool>,
+	/// The amount the phone keypad is typing into: the line's key, whether
+	/// it is the debit, and whether the next key replaces what is there.
+	keypad: RwSignal<Option<(usize, bool, bool)>>,
+	/// What the open account choices are narrowed to.
+	find: RwSignal<String>,
+}
+
+/// An unsaved new entry kept for the session, so closing the editor, by
+/// "Keep for later" or by leaving for another page, does not lose it. It
+/// comes back the next time a new entry is started in the same budget.
+#[derive(Clone)]
+pub(crate) struct KeptDraft(Draft);
+
+impl std::fmt::Debug for KeptDraft {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter.write_str("KeptDraft")
+	}
 }
 
 impl Screen {
@@ -103,10 +119,9 @@ impl Screen {
 
 			match result {
 				Ok(Loaded::Editable(chart, draft)) => {
-					screen.show_details.set(
-						!draft.reference.trim().is_empty() || !draft.narration.trim().is_empty(),
-					);
-					screen.draft.set(Some(draft));
+					let kept = screen.kept();
+					screen.dirty.set(kept.is_some());
+					screen.draft.set(Some(kept.unwrap_or(draft)));
 					if screen.journal_id.is_none()
 						&& screen
 							.session
@@ -221,7 +236,78 @@ impl Screen {
 					self.dirty.set(true);
 				}
 			});
+			self.keep();
 		}
+	}
+
+	/// The unsaved new entry kept from earlier in the session, if any.
+	fn kept(&self) -> Option<Draft> {
+		if self.journal_id.is_some() {
+			return None;
+		}
+		self.session
+			.books_memory
+			.for_budget(&self.entity_id)
+			.with_untracked(|state| state.kept.clone())
+			.map(|KeptDraft(mut draft)| {
+				draft.picking = None;
+				draft
+			})
+	}
+
+	/// Keep the new entry as it stands, until it is saved or discarded.
+	fn keep(&self) {
+		if self.journal_id.is_some() {
+			return;
+		}
+		if let Some(draft) = self
+			.draft
+			.get_untracked()
+			.filter(|draft| draft.id.is_none())
+		{
+			self.session
+				.books_memory
+				.for_budget(&self.entity_id)
+				.update(|state| state.kept = Some(KeptDraft(draft)));
+		}
+	}
+
+	fn forget_kept(&self) {
+		if self.journal_id.is_none() {
+			self.session
+				.books_memory
+				.for_budget(&self.entity_id)
+				.update(|state| state.kept = None);
+		}
+	}
+
+	/// Close what is open inside the editor, one thing at a time, and leave
+	/// when nothing is: the sheet's close, Escape and system Back all go
+	/// through here.
+	fn step_back(&self) -> bool {
+		if !self.is_current() {
+			return false;
+		}
+		if self.dismiss_date_picker() {
+			return true;
+		}
+		if self.discard_open.get_untracked() {
+			self.discard_open.set(false);
+		} else if self.keypad.get_untracked().is_some() {
+			self.keypad.set(None);
+		} else if self.active() && matches!(self.stage.get_untracked(), Stage::Confirming(_)) {
+			self.cancel_confirmation();
+		} else if self.active()
+			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
+			&& self
+				.draft
+				.with_untracked(|draft| draft.as_ref().is_some_and(|draft| draft.picking.is_some()))
+		{
+			self.pick_account(None);
+		} else {
+			self.request_exit();
+		}
+		true
 	}
 
 	fn pick_account(&self, key: Option<usize>) {
@@ -270,14 +356,10 @@ impl Screen {
 		}
 	}
 
-	fn keep_editing(&self) {
-		if self.is_current() {
-			self.discard_open.set(false);
-		}
-	}
-
-	fn discard_and_leave(&self) {
+	/// Leave with the unsaved new entry kept for later in the session.
+	fn keep_and_leave(&self) {
 		if self.is_current() && self.discard_open.get_untracked() {
+			self.keep();
 			leave_editor(
 				&self.navigation,
 				&self.entity_id,
@@ -286,31 +368,21 @@ impl Screen {
 		}
 	}
 
-	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-	fn handle_system_back(&self) -> bool {
-		if !self.is_current() {
-			return false;
-		}
-		if self.dismiss_date_picker() {
-			return true;
-		}
-
-		if self.discard_open.get_untracked() {
+	fn keep_editing(&self) {
+		if self.is_current() {
 			self.discard_open.set(false);
-		} else if self.active() && matches!(self.stage.get_untracked(), Stage::Confirming(_)) {
-			self.cancel_confirmation();
-		} else if self.active()
-			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
-			&& self
-				.draft
-				.with_untracked(|draft| draft.as_ref().is_some_and(|draft| draft.picking.is_some()))
-		{
-			self.pick_account(None);
-		} else {
-			self.request_exit();
 		}
+	}
 
-		true
+	fn discard_and_leave(&self) {
+		if self.is_current() && self.discard_open.get_untracked() {
+			self.forget_kept();
+			leave_editor(
+				&self.navigation,
+				&self.entity_id,
+				self.journal_id.as_deref(),
+			);
+		}
 	}
 
 	fn confirm(&self) {
@@ -442,6 +514,7 @@ impl Screen {
 
 				match result {
 					Ok(saved) => {
+						screen.forget_kept();
 						screen.draft.update(|value| {
 							if let Some(draft) = value {
 								draft.record_save(saved.clone(), prepared.date);
@@ -633,7 +706,8 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		stage: remember_keyed(&key, || Stage::Loading),
 		draft: remember_keyed(&key, || None),
 		date_picker: DatePicker::new(&key),
-		show_details: remember_keyed(&key, || false),
+		keypad: remember_keyed(&key, || None),
+		find: remember_keyed(&key, String::new),
 		message: remember_keyed(&key, || None),
 		dirty: remember_keyed(&key, || false),
 		discard_open: remember_keyed(&key, || false),
@@ -643,12 +717,6 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		init.load();
 		true
 	});
-
-	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-	{
-		let screen = screen.clone();
-		crate::navigation::on_system_back(move || screen.handle_system_back());
-	}
 
 	view::render(&screen, title)
 }

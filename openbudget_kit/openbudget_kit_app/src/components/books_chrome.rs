@@ -157,6 +157,20 @@ pub(crate) fn header_beside_entry(
 	header_with(navigation, entity_id, current, tools, false)
 }
 
+/// The header of a Books page under a sheet that holds the reader's focus:
+/// as [`header_beside_entry`], without taking focus on arrival.
+pub(crate) fn header_under_sheet(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+) -> Element {
+	let heading = Heading(1, "Books")
+		.class(DISPLAY)
+		.class("text-3xl")
+		.class(LARGE_LEADING);
+	layout(navigation, entity_id, current, None, false, heading)
+}
+
 fn header_with(
 	navigation: &Navigation,
 	entity_id: &str,
@@ -169,6 +183,17 @@ fn header_with(
 		.class("text-3xl")
 		.class(LARGE_LEADING)
 		.focus_on(calm::on_arrival("Books", FocusRequest::new()));
+	layout(navigation, entity_id, current, tools, filled, heading)
+}
+
+fn layout(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+	tools: Option<Element>,
+	filled: bool,
+	heading: Element,
+) -> Element {
 	if navigation::table_width() {
 		return View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")

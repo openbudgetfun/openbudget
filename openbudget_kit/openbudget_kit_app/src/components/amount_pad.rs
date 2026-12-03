@@ -79,7 +79,7 @@ pub(crate) fn press(amount: &str, key: &str, decimals: u8) -> String {
 }
 
 /// Maps a hardware key to the keypad key it stands for.
-fn typed(key: &str, signed: bool) -> Option<&'static str> {
+pub(crate) fn typed(key: &str, signed: bool) -> Option<&'static str> {
 	KEYS.iter()
 		.copied()
 		.find(|candidate| *candidate == key)

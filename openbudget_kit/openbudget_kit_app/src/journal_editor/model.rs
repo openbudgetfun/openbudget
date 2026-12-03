@@ -162,6 +162,38 @@ impl Draft {
 		self.next_key += 1;
 	}
 
+	/// Moves the line with `key` one place up or down, keeping it in the
+	/// list when it is already first or last. Returns whether it moved.
+	pub fn move_line(&mut self, key: usize, up: bool) -> bool {
+		let Some(index) = self.lines.iter().position(|line| line.key == key) else {
+			return false;
+		};
+		let Some(target) = (if up {
+			index.checked_sub(1)
+		} else {
+			Some(index + 1)
+		})
+		.filter(|&target| target < self.lines.len()) else {
+			return false;
+		};
+		self.lines.swap(index, target);
+		true
+	}
+
+	/// Removes the line with `key` while more than two lines remain, as a
+	/// journal needs at least two. Returns whether it was removed.
+	pub fn remove_line(&mut self, key: usize) -> bool {
+		if self.lines.len() <= 2 {
+			return false;
+		}
+		let before = self.lines.len();
+		self.lines.retain(|line| line.key != key);
+		if self.picking == Some(key) {
+			self.picking = None;
+		}
+		self.lines.len() < before
+	}
+
 	pub fn record_save(&mut self, id: String, date: NaiveDate) {
 		self.id = Some(id);
 		self.saved = true;
@@ -250,6 +282,26 @@ impl Draft {
 }
 
 impl LineContent {
+	/// The amount typed on the debit side, or on the credit side.
+	pub fn side_text(&self, debit_side: bool) -> &str {
+		match self {
+			Self::Functional { debit, amount, .. } if *debit == debit_side => amount,
+			_ => "",
+		}
+	}
+
+	/// Types `text` on one side. A line has one side: typing an amount on
+	/// the other clears the side it was on. Clearing the side the line is
+	/// not on changes nothing.
+	pub fn set_side(&mut self, debit_side: bool, text: &str) {
+		if let Self::Functional { debit, amount, .. } = self
+			&& (*debit == debit_side || !text.is_empty())
+		{
+			*debit = debit_side;
+			text.clone_into(amount);
+		}
+	}
+
 	fn from_stored(line: JournalLine, currency: &Currency) -> Self {
 		let debit = line.debit_minor > 0;
 		let amount = if debit {
