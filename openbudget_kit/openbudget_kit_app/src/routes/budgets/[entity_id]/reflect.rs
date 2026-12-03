@@ -1,0 +1,564 @@
+//! Category spending and monthly budget figures for one entity.
+
+use chrono::Datelike;
+use chrono::Months;
+use chrono::NaiveDate;
+use leptoskit::native::Invalid;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit::yoga::Dimension;
+use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::WiredButton;
+use leptoskit_skribble::WiredProgress;
+use openbudget_money::format_minor_total_for_code;
+use openbudget_serverpod_client::BudgetSummary;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ReportGrouping;
+use openbudget_serverpod_client::SpendingRow;
+
+use crate::components::budget_navigation::budget_navigation;
+use crate::components::sketch::labeled_editor;
+use crate::components::sketch::sketch_card;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session;
+use crate::services::tasks;
+use crate::theme::DISPLAY;
+use crate::theme::FIGURES;
+use crate::theme::HAND;
+use crate::theme::OPENBUDGET;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct Reflect {
+	pub entity_id: String,
+}
+
+const PRESETS: [(u32, &str); 4] = [
+	(1, "1 month"),
+	(3, "3 months"),
+	(6, "6 months"),
+	(12, "12 months"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Period {
+	first: NaiveDate,
+	last: NaiveDate,
+}
+
+impl Period {
+	fn ending(last: NaiveDate, count: u32) -> Option<Self> {
+		let first = last.checked_sub_months(Months::new(count.checked_sub(1)?))?;
+		// Match Serverpod's MonthKey, including the start of a multi-month range.
+		(first.year() >= 1900 && last.year() <= 9999).then_some(Self { first, last })
+	}
+
+	fn from_input(input: &str, count: u32) -> Option<Self> {
+		let (year, month) = input.trim().split_once('-')?;
+
+		if year.len() != 4
+			|| month.len() != 2
+			|| !year
+				.bytes()
+				.chain(month.bytes())
+				.all(|byte| byte.is_ascii_digit())
+		{
+			return None;
+		}
+
+		let last = NaiveDate::from_ymd_opt(year.parse().ok()?, month.parse().ok()?, 1)?;
+		Self::ending(last, count)
+	}
+
+	fn label(self) -> String {
+		if self.first == self.last {
+			return self.last.format("%B %Y").to_string();
+		}
+
+		format!(
+			"{} – {}",
+			self.first.format("%b %Y"),
+			self.last.format("%b %Y")
+		)
+	}
+
+	fn months(self) -> impl Iterator<Item = NaiveDate> {
+		std::iter::successors(Some(self.first), |date| {
+			date.checked_add_months(Months::new(1))
+		})
+		.take_while(move |date| *date <= self.last)
+	}
+}
+
+fn month_key(date: NaiveDate) -> i32 {
+	date.year() * 100 + date.month() as i32
+}
+
+struct Report {
+	entity_name: String,
+	currency: String,
+	period: Period,
+	spending: Vec<SpendingRow>,
+	months: Vec<BudgetSummary>,
+}
+
+impl Report {
+	async fn read(
+		client: Client,
+		token: String,
+		entity_id: String,
+		period: Option<Period>,
+	) -> Result<Self, Error> {
+		let (entity, period) = if let Some(period) = period {
+			(client.entity(&token, &entity_id).await?, period)
+		} else {
+			// The server supplies the entity's current civil month on every platform.
+			let summary = client
+				.list_entity_summaries(&token)
+				.await?
+				.into_iter()
+				.find(|summary| summary.entity.id.as_deref() == Some(entity_id.as_str()))
+				.ok_or(Error::InvalidPayload)?;
+			let last =
+				NaiveDate::from_ymd_opt(summary.month / 100, (summary.month % 100) as u32, 1)
+					.ok_or(Error::InvalidPayload)?;
+			let period = Period::ending(last, 1).ok_or(Error::InvalidPayload)?;
+			(summary.entity, period)
+		};
+		let first = month_key(period.first);
+		let last = month_key(period.last);
+		let (mut spending, mut months) = futures::try_join!(
+			client.report_spending(
+				&token,
+				&entity_id,
+				first,
+				last,
+				ReportGrouping::Category,
+				false
+			),
+			client.report_month_summaries(&token, &entity_id, first, last),
+		)?;
+
+		// A missing month cannot contribute a reliable income total.
+		months.sort_unstable_by_key(|month| month.month);
+		if !months
+			.iter()
+			.map(|month| month.month)
+			.eq(period.months().map(month_key))
+		{
+			return Err(Error::InvalidPayload);
+		}
+
+		spending.retain(|row| row.outflow_minor < 0);
+		spending.sort_by_key(|row| row.outflow_minor);
+
+		Ok(Self {
+			entity_name: entity.name,
+			currency: entity.base_currency_code,
+			period,
+			spending,
+			months,
+		})
+	}
+}
+
+enum LoadState {
+	Loading(Option<Period>),
+	Failed(Option<Period>),
+	Ready(Report),
+}
+
+#[derive(Clone, Copy)]
+struct ScreenState {
+	report: RwSignal<LoadState>,
+	request_id: RwSignal<u64>,
+	ending_month: RwSignal<String>,
+	session_generation: u64,
+}
+
+impl ScreenState {
+	fn load(
+		self,
+		session: session::Session,
+		navigation: Navigation,
+		route: Reflect,
+		period: Option<Period>,
+	) {
+		let expected_route = crate::routes::Route::Reflect(route.clone());
+
+		if session.generation() != self.session_generation
+			|| navigation.current() != expected_route
+			|| self.report.with_untracked(
+				|state| matches!(state, LoadState::Loading(active) if *active == period),
+			) {
+			return;
+		}
+
+		let request_id = self.request_id.get_untracked().wrapping_add(1);
+		self.request_id.set(request_id);
+		self.report.set(LoadState::Loading(period));
+
+		tasks::spawn(async move {
+			if session.generation() != self.session_generation
+				|| navigation.current() != expected_route
+				|| self.request_id.try_get_untracked() != Some(request_id)
+			{
+				return;
+			}
+
+			let result = session
+				.request(|client, token| {
+					Report::read(client, token, route.entity_id.clone(), period)
+				})
+				.await;
+
+			if navigation.current() != expected_route
+				|| self.request_id.try_get_untracked() != Some(request_id)
+			{
+				return;
+			}
+
+			if session.generation() != self.session_generation {
+				if matches!(result, Err(session::SessionError::SignedOut))
+					&& !session.is_signed_in()
+				{
+					navigation.replace(Login);
+				}
+
+				return;
+			}
+
+			match result {
+				Ok(report) => {
+					if self.ending_month.get_untracked().is_empty() {
+						self.ending_month
+							.set(report.period.last.format("%Y-%m").to_string());
+					}
+
+					self.report.set(LoadState::Ready(report));
+				}
+				Err(_) => self.report.set(LoadState::Failed(period)),
+			}
+		});
+	}
+}
+
+fn button(
+	label: &str,
+	seed: i64,
+	variant: ButtonVariant,
+	on_press: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	WiredButton::builder()
+		.theme(OPENBUDGET)
+		.label(label)
+		.seed(seed)
+		.variant(variant)
+		.class("min-h-11 px-3 py-2")
+		.on_press(on_press)
+		.build()
+}
+
+fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
+	View()
+		.class("min-w-[104px] max-w-full gap-0.5")
+		.child(Text(label).class("text-sm"))
+		.child(
+			Text(format_minor_total_for_code(amount.into(), currency))
+				.class(FIGURES)
+				.class("text-base"),
+		)
+}
+
+fn spending(report: &Report) -> Element {
+	let outflow = |row: &SpendingRow| -i128::from(row.outflow_minor);
+	let spending: i128 = report.spending.iter().map(outflow).sum();
+	let income: i128 = report
+		.months
+		.iter()
+		.map(|month| i128::from(month.income_minor))
+		.sum();
+	let currency = &report.currency;
+	let overview = sketch_card(
+		View()
+			.class("gap-2")
+			.child(
+				Heading(2, report.period.label())
+					.class(DISPLAY)
+					.class("text-xl"),
+			)
+			.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-x-5 gap-y-2")
+					.children([
+						measure("Income", income, currency),
+						measure("Spending", spending, currency),
+						measure("Net income", income - spending, currency),
+					]),
+			),
+	);
+
+	let mut section = View().class("gap-2").child(overview).child(
+		Heading(2, "Spending by category")
+			.class(DISPLAY)
+			.class("text-xl"),
+	);
+
+	if report.spending.is_empty() {
+		return section.child(Text("No spending in this period."));
+	}
+
+	let show_bars = report.spending.len() > 1;
+	let rows = report.spending.iter().enumerate().map(|(index, row)| {
+		let name = if row.group_id.is_none() {
+			"Uncategorised"
+		} else {
+			&row.name
+		};
+		let amount = outflow(row);
+		let mut item = View()
+			.role(Role::ListItem)
+			.class("gap-1 border-b border-[#72668138] py-2")
+			.child(Text(name).class("text-base font-semibold"))
+			.child(Text(format_minor_total_for_code(amount, currency)).class(FIGURES));
+
+		if show_bars {
+			item = item.child(
+				WiredProgress::builder()
+					.label(name)
+					.value(amount as f64 / spending as f64)
+					.theme(OPENBUDGET)
+					.seed(70 + index as i64)
+					.build()
+					.with_style(|style| style.height = Dimension::Points(12.0))
+					.aria_hidden(true),
+			);
+		}
+
+		item
+	});
+
+	section = section.child(View().role(Role::List).children(rows));
+	section
+}
+
+fn monthly_summaries(report: &Report) -> Element {
+	let rows = report
+		.period
+		.months()
+		.zip(&report.months)
+		.map(|(date, month)| {
+			let mut figures = vec![
+				("Income", month.income_minor),
+				("Assigned", month.allocated_minor),
+				("Envelope activity", month.activity_minor),
+				("Available", month.available_minor),
+				("Ready to assign", month.ready_to_assign_minor),
+			];
+			figures.extend(
+				[
+					("Uncategorised outflows", month.uncategorized_minor),
+					("FX difference", month.fx_difference_minor),
+					("Overspent last month", month.overspent_last_month_minor),
+					("Assigned in future months", month.assigned_in_future_minor),
+				]
+				.into_iter()
+				.filter(|(_, amount)| *amount != 0),
+			);
+
+			View()
+				.role(Role::ListItem)
+				.class("gap-2 border-b border-[#72668138] py-3")
+				.child(
+					Heading(3, date.format("%B %Y").to_string())
+						.class(DISPLAY)
+						.class("text-lg"),
+				)
+				.child(
+					View().class("flex-row flex-wrap gap-x-5 gap-y-2").children(
+						figures
+							.into_iter()
+							.map(|(label, amount)| measure(label, amount, &report.currency)),
+					),
+				)
+		});
+
+	View()
+		.class("gap-1")
+		.child(
+			Heading(2, "Monthly summaries")
+				.class(DISPLAY)
+				.class("text-xl"),
+		)
+		.child(View().role(Role::List).children(rows))
+}
+
+fn period_controls(
+	key: &(&str, u64),
+	ending_month: RwSignal<String>,
+	apply: impl Fn(Option<Period>) + Send + Sync + 'static,
+) -> Element {
+	let expanded = remember_keyed(key, || false);
+	let count = remember_keyed(key, || 1);
+	let invalid = remember_keyed(key, || false);
+	let editing = expanded.get();
+	let toggle = button(
+		if editing {
+			"Hide period filters"
+		} else {
+			"Change period"
+		},
+		63,
+		ButtonVariant::Secondary,
+		move || expanded.set(!editing),
+	)
+	.aria_expanded(editing)
+	.class("self-start");
+
+	if !editing {
+		return toggle;
+	}
+
+	let selected = count.get();
+	let presets = PRESETS
+		.into_iter()
+		.enumerate()
+		.map(|(index, (months, label))| {
+			let active = selected == months;
+			let variant = if active {
+				ButtonVariant::Primary
+			} else {
+				ButtonVariant::Secondary
+			};
+			button(label, 56 + index as i64, variant, move || {
+				count.set(months);
+				invalid.set(false);
+			})
+			.aria_pressed(active)
+		});
+	let input = TextInput()
+		.placeholder("YYYY-MM")
+		.value(ending_month.get())
+		.aria_invalid(if invalid.get() {
+			Invalid::True
+		} else {
+			Invalid::False
+		})
+		.on_change(move |value| {
+			ending_month.set(value.to_owned());
+			invalid.set(false);
+		});
+	let mut filters = View()
+		.role(Role::Group)
+		.aria_label("Report period")
+		.class("gap-2")
+		.child(toggle)
+		.child(labeled_editor("Ending month (YYYY-MM)", input, 60))
+		.child(View().class("flex-row flex-wrap gap-2").children(presets));
+
+	if invalid.get() {
+		filters = filters.child(
+			Text("Enter a month as YYYY-MM and keep the range within 1900–9999.").role(Role::Alert),
+		);
+	}
+
+	sketch_card(filters.child(button(
+		"Apply period",
+		61,
+		ButtonVariant::Primary,
+		move || {
+			let Some(period) =
+				Period::from_input(&ending_month.get_untracked(), count.get_untracked())
+			else {
+				invalid.set(true);
+				return;
+			};
+
+			invalid.set(false);
+			expanded.set(false);
+			apply(Some(period));
+		},
+	)))
+}
+
+#[component]
+pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text(session::unavailable_message());
+	};
+
+	if !session.is_signed_in() {
+		let navigation = navigation.clone();
+		return View()
+			.class("gap-3 p-4")
+			.child(Heading(1, "Reflect").class(DISPLAY).class("text-3xl"))
+			.child(Text("Sign in to see your reports."))
+			.child(button("Sign in", 55, ButtonVariant::Primary, move || {
+				navigation.replace(Login)
+			}));
+	}
+
+	let session_generation = session.generation();
+	let key = (route.entity_id.as_str(), session_generation);
+	let state = ScreenState {
+		report: remember_keyed(&key, || LoadState::Failed(None)),
+		request_id: remember_keyed(&key, || 0),
+		ending_month: remember_keyed(&key, String::new),
+		session_generation,
+	};
+	let reload = {
+		let navigation = navigation.clone();
+		let route = route.clone();
+		move |period| state.load(session.clone(), navigation.clone(), route.clone(), period)
+	};
+	let initial_load = reload.clone();
+	remember_keyed(&key, move || initial_load(None));
+
+	let filters = period_controls(&key, state.ending_month, reload.clone());
+	let report = state.report.with(|current| {
+		match current {
+			LoadState::Loading(period) => {
+				let message = period.map_or_else(
+					|| "Loading current report…".into(),
+					|period| format!("Loading {}…", period.label()),
+				);
+				Text(message).role(Role::Status)
+			}
+			LoadState::Failed(period) => {
+				let period = *period;
+				let message = period.map_or_else(
+					|| "Could not load the current report.".into(),
+					|period| format!("Could not load {}.", period.label()),
+				);
+
+				View()
+					.class("gap-2")
+					.child(Text(message).role(Role::Alert))
+					.child(button("Retry", 62, ButtonVariant::Secondary, move || {
+						reload(period)
+					}))
+			}
+			LoadState::Ready(report) => {
+				View()
+					.class("gap-4")
+					.child(spending(report))
+					.child(monthly_summaries(report))
+			}
+		}
+	});
+
+	ScrollView()
+		.class(HAND)
+		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
+		.child(
+			View()
+				.class("w-full max-w-[640px] shrink-0 gap-4")
+				.child(Heading(1, "Reflect").class(DISPLAY).class("text-3xl"))
+				.child(budget_navigation(navigation, &route.entity_id))
+				.child(filters)
+				.child(report),
+		)
+}

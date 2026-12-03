@@ -93,6 +93,7 @@ mod tests {
 			.map(axum_route_pattern)
 			.collect();
 		assert!(paths.contains(&"/budgets/{entity_id}/plan".to_owned()));
+		assert!(paths.contains(&"/budgets/{entity_id}/reflect".to_owned()));
 		assert!(paths.contains(&"/".to_owned()));
 		assert!(paths.contains(&"/login".to_owned()));
 		assert!(paths.contains(&"/{*path}".to_owned()));

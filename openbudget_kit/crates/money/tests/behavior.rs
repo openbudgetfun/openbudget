@@ -122,3 +122,18 @@ fn converts_exact_rates_at_currency_precision_with_half_up_rounding() {
 	assert_eq!(convert_minor_units(MAX_SAFE_MINOR, "2", 0, 0), None);
 	assert_eq!(convert_minor_units(MAX_SAFE_MINOR + 1, "0.5", 0, 0), None);
 }
+
+#[test]
+fn report_totals_keep_exact_digits_beyond_i64() {
+	use openbudget_money::format_minor_total_for_code;
+
+	let beyond_i64 = i128::from(i64::MAX) + 2;
+	assert_eq!(
+		format_minor_total_for_code(-beyond_i64, "GBP"),
+		"-£92,233,720,368,547,758.09"
+	);
+	assert_eq!(
+		format_minor_total_for_code(beyond_i64, "JPY"),
+		"¥9,223,372,036,854,775,809"
+	);
+}

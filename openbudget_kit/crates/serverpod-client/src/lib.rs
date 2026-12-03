@@ -191,6 +191,7 @@ pub enum EnvelopeGoalKind {
 	TargetByDate,
 }
 
+/// One month's budget figures in the entity's base currency, also used by Reflect.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetSummary {
@@ -204,6 +205,27 @@ pub struct BudgetSummary {
 	pub assigned_in_future_minor: i64,
 	pub ready_to_assign_minor: i64,
 	pub available_minor: i64,
+}
+
+/// The grouping names accepted by the Serverpod spending report.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReportGrouping {
+	Envelope,
+	Category,
+	Payee,
+}
+
+/// One group of spending and inflows in the entity's base minor units.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpendingRow {
+	pub group_id: Option<String>,
+	pub name: String,
+	pub month: Option<i32>,
+	pub outflow_minor: i64,
+	pub inflow_minor: i64,
+	pub transaction_count: i64,
 }
 
 /// Conversation metadata returned by the agent endpoint.
@@ -593,6 +615,47 @@ impl Client {
 			"budget",
 			"getMonth",
 			&serde_json::json!({"entityId": entity_id, "month": month}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Reads spending for the inclusive yyyymm range, optionally split by month.
+	pub async fn report_spending(
+		&self,
+		token: &str,
+		entity_id: &str,
+		from_month: i32,
+		to_month: i32,
+		grouping: ReportGrouping,
+		by_month: bool,
+	) -> Result<Vec<SpendingRow>, Error> {
+		self.call(
+			"report",
+			"spending",
+			&serde_json::json!({
+				"entityId": entity_id, "fromMonth": from_month, "toMonth": to_month,
+				"grouping": grouping, "byMonth": by_month
+			}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Reads the budget summary for each month in the inclusive yyyymm range.
+	pub async fn report_month_summaries(
+		&self,
+		token: &str,
+		entity_id: &str,
+		from_month: i32,
+		to_month: i32,
+	) -> Result<Vec<BudgetSummary>, Error> {
+		self.call(
+			"report",
+			"monthSummaries",
+			&serde_json::json!({
+				"entityId": entity_id, "fromMonth": from_month, "toMonth": to_month
+			}),
 			Some(token),
 		)
 		.await

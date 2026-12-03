@@ -5,6 +5,9 @@ pub mod routes;
 pub mod services;
 pub mod theme;
 
+#[cfg(test)]
+mod reflect_tests;
+
 #[cfg(feature = "extension")]
 mod extension;
 
