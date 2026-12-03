@@ -15,6 +15,7 @@ use reactive_graph::signal::ArcRwSignal;
 use reactive_graph::traits::Set;
 use reactive_graph::traits::Update;
 use reactive_graph::traits::With;
+use reactive_graph::traits::WithUntracked;
 
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
@@ -61,6 +62,8 @@ pub struct Session {
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
 	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
+	/// The answers to an unfinished budget setup, and the welcome sketch.
+	pub(crate) setup: crate::services::setup::SetupMemory,
 }
 
 #[derive(Default)]
@@ -91,6 +94,7 @@ impl Session {
 			sidebar_collapsed: ArcRwSignal::new(false),
 			plan_history: crate::components::plan_money::SessionHistory::default(),
 			register_memory: crate::components::account_register::RegisterMemory::default(),
+			setup: crate::services::setup::SetupMemory::default(),
 		}
 	}
 
@@ -103,6 +107,12 @@ impl Session {
 	pub(crate) fn budget_entity(&self, entity_id: &str) -> Option<Entity> {
 		self.entities
 			.with(|entities| entities.get(entity_id).cloned())
+	}
+
+	/// The IDs of the budgets read so far in this session.
+	pub(crate) fn remembered_entity_ids(&self) -> Vec<String> {
+		self.entities
+			.with_untracked(|entities| entities.keys().cloned().collect())
 	}
 
 	pub(crate) fn remember_entities(&self, entities: impl IntoIterator<Item = Entity>) {
@@ -151,6 +161,7 @@ impl Session {
 		};
 		if switched {
 			self.register_memory.clear();
+			self.setup.clear();
 		} else if reauthenticated {
 			self.register_memory.keep_drafts_after_expiry();
 		}
@@ -172,6 +183,7 @@ impl Session {
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.register_memory.clear();
+		self.setup.clear();
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}

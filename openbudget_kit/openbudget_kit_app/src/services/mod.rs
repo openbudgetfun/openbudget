@@ -9,6 +9,7 @@ pub(crate) mod register;
 
 pub(crate) mod budget_accounts;
 pub mod session;
+pub(crate) mod setup;
 pub mod tasks;
 
 /// Gets the current civil date in the entity's time zone.

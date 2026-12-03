@@ -204,9 +204,10 @@ async fn login_reports_failure_and_accepts_retry() {
 			)
 			.await;
 			tester.tap(&button("Sign in")).unwrap();
+			// Someone with no budget is set up rather than shown an empty list.
 			wait_for(
 				&mut tester,
-				&Finder::text("You don’t have a personal budget yet."),
+				&Finder::aria_role(Role::Heading, "Set up your budget"),
 			)
 			.await;
 		})
@@ -239,9 +240,10 @@ async fn enter_in_the_password_field_signs_in() {
 				leptoskit::native::EventOutcome::Handled
 			);
 			assert_pending(&mut tester, "Signing in…");
+			// Someone with no budget is set up rather than shown an empty list.
 			wait_for(
 				&mut tester,
-				&Finder::text("You don’t have a personal budget yet."),
+				&Finder::aria_role(Role::Heading, "Set up your budget"),
 			)
 			.await;
 		})
@@ -803,15 +805,15 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 			DETAIL,
 			entity("household", "Household"),
 			("entity/list", json!({"includeArchived":null})),
-			"/",
-			"You don’t have a personal budget yet.",
+			"/entities/create",
+			"Set up your budget",
 		),
 		(
 			MANUAL,
 			entity("household", "Household"),
 			("entity/list", json!({"includeArchived":null})),
-			"/",
-			"You don’t have a personal budget yet.",
+			"/entities/create",
+			"Set up your budget",
 		),
 	] {
 		let (session, server) = fixture(vec![
@@ -850,94 +852,277 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 	}
 }
 
+fn group(id: &str, name: &str) -> Value {
+	json!({
+		"id": id, "entityId": "home", "name": name, "sortOrder": 0, "isHidden": false,
+		"createdAt": "now", "updatedAt": "now"
+	})
+}
+
+fn category(id: &str, group: &str, name: &str) -> Value {
+	json!({
+		"id": id, "entityId": "home", "categoryId": group, "name": name, "sortOrder": 0,
+		"isHidden": false, "createdAt": "now", "updatedAt": "now"
+	})
+}
+
+fn create_group(name: &str, id: &str) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"category/create",
+		json!({"entityId":"home","name":name}),
+		group(id, name),
+	)
+}
+
+fn create_category(
+	group: &str,
+	name: &str,
+	id: &str,
+) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"envelope/create",
+		json!({"categoryId":group,"name":name,"note":null,"taxCategoryCode":null}),
+		category(id, group, name),
+	)
+}
+
+fn create_budget(name: &str) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"entity/create",
+		json!({
+			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP",
+			"timeZone":"Europe/London", "fiscalYearEndMonth":null, "fiscalYearEndDay":null,
+			"linkedPersonalEntityId":null
+		}),
+		entity("home", name),
+	)
+}
+
+/// Waits until the address is `href`.
+async fn wait_for_address(tester: &mut WidgetTester, navigation: &Navigation, href: &str) {
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while navigation.current().href().as_str() != href {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| {
+		panic!(
+			"the address stayed {} instead of {href}",
+			navigation.current().href()
+		)
+	});
+}
+
+/// Waits until the new budget's Plan is open.
+async fn wait_for_plan(tester: &mut WidgetTester, navigation: &Navigation) {
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while !navigation
+			.current()
+			.href()
+			.as_str()
+			.starts_with("/budgets/home/plan")
+		{
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("Plan did not open from {}", navigation.current().href()));
+}
+
 #[tokio::test(flavor = "current_thread")]
-async fn first_budget_can_record_spending_without_bookkeeping() {
-	let home = entity("home", "My personal budget");
-	let mut bank = account("bank", "home", "Everyday card", "GBP");
+async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
+	let mut bank = account("bank", "home", "Current account", "GBP");
 	bank["sortOrder"] = json!(0);
 	bank["createdAt"] = json!("now");
 	bank["updatedAt"] = json!("now");
-	let mut empty_plan = month("home", None, 0);
-	empty_plan["categories"] = json!([]);
-	let (session, server) = fixture_requests(
-		vec![
-			login_request(),
-			ok("entity/list", json!({"includeArchived":null}), json!([])),
-			ok(
-				"entity/create",
-				json!({"name":"My personal budget", "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London", "fiscalYearEndMonth":null, "fiscalYearEndDay":null, "linkedPersonalEntityId":null}),
-				home.clone(),
-			),
-			ok("entity/listSummaries", json!({}), summary(&home)),
-			month_request("home", empty_plan),
-			month_request("home", month("home", None, 0)),
-			ok("account/list", json!({"entityId":"home"}), json!([])),
-			ok(
-				"account/create",
-				json!({
-					"entityId":"home", "name":"Everyday card", "kind":"checking", "currencyCode":"GBP",
-					"balanceSource":"transactions", "onBudget":true, "openingBalanceMinor":0,
-					"openingDate":wire_date(), "institutionId":null, "note":null
-				}),
-				bank,
-			),
-			register_balance("bank", "GBP"),
-			register_list("home", "bank"),
-			ok("envelope/list", json!({"entityId":"home"}), json!([])),
-			ok("payee/list", json!({"entityId":"home"}), json!([])),
-			register_balance("bank", "GBP"),
-			ok(
-				"transaction/create",
-				transaction_request("bank", -120, "Spending", json!([])),
-				posted("bank", "Everyday card", "GBP", -120, "Spending"),
-			),
-			ok("entity/listSummaries", json!({}), summary(&home)),
-			month_request("home", month("home", None, -120)),
-		],
-		false,
-	);
+	// Only the creates are listed: the test ends as Plan opens, so Plan's own
+	// reads find the fixture closed.
+	let (session, server) = fixture(vec![
+		login_request(),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		create_budget("Kit household"),
+		ok(
+			"account/create",
+			json!({
+				"entityId":"home", "name":"Current account", "kind":"checking",
+				"currencyCode":"GBP", "balanceSource":"transactions", "onBudget":true,
+				"openingBalanceMinor":240_000, "openingDate":null, "institutionId":null, "note":null
+			}),
+			bank,
+		),
+		create_group("Bills", "bills"),
+		create_category("bills", "Rent", "rent"),
+		ok(
+			"envelopeGoal/upsert",
+			json!({"envelopeId":"rent","kind":"monthlyFunding","amountMinor":90_000,"targetDate":null}),
+			json!({
+				"id":"goal", "entityId":"home", "envelopeId":"rent", "kind":"monthlyFunding",
+				"amountMinor":90_000, "targetDate":null, "createdAt":"now", "updatedAt":"now"
+			}),
+		),
+		create_group("Everyday", "everyday"),
+		create_category("everyday", "Food", "food"),
+		create_category("everyday", "Transport", "transport"),
+		create_category("everyday", "Fun", "fun"),
+		create_group("Saving", "saving"),
+		create_category("saving", "Rainy day fund", "rainy"),
+	]);
 
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let mut tester = mount(Navigation::new(Route::Login), session);
+			let navigation = Navigation::new(Route::Login);
+			let mut tester = mount(navigation.clone(), session);
 			log_in(&mut tester);
-			wait_for(&mut tester, &button("Create a personal budget")).await;
-			tester.tap(&button("Create a personal budget")).unwrap();
-			assert!(tester.find_all(&Finder::label("Country code")).is_empty());
-			assert!(tester.find_all(&Finder::label("Time zone")).is_empty());
-			tester.tap(&button("Create budget")).unwrap();
-			tester.get_by_text("Enter a name for your budget.").unwrap();
+			let heading = Finder::aria_role(Role::Heading, "Set up your budget");
+			wait_for(&mut tester, &heading).await;
+			assert_eq!(navigation.current().href().as_str(), "/entities/create");
+			tester.get(&Finder::label("Step 1 of 3: Budget")).unwrap();
 			tester
-				.enter_text(&Finder::label("Budget name"), "My personal budget")
+				.enter_text(&Finder::label("Budget name"), "Kit household")
 				.unwrap();
-			tester.tap(&button("Create budget")).unwrap();
-			assert_pending(&mut tester, "Creating…");
-			wait_for(
-				&mut tester,
-				&Finder::text("Add your first group to give your categories a place."),
-			)
-			.await;
-			tester.tap(&Finder::aria_role(Role::Link, "Add")).unwrap();
-			wait_for(&mut tester, &Finder::label("Account name")).await;
 			tester
-				.enter_text(&Finder::label("Account name"), "Everyday card")
+				.get(&Finder::aria_role(
+					Role::Radio,
+					"British Pound (GBP), selected",
+				))
 				.unwrap();
-			tester.tap(&button("Save")).unwrap();
-			wait_for(&mut tester, &Finder::test_id("register-keypad")).await;
-			wait_for(&mut tester, &button("1")).await;
-			for key in ["1", "Decimal point", "2", "0"] {
+			tester.tap(&button("Continue")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
+			tester
+				.get(&Finder::aria_role(Role::Heading, "Your money today"))
+				.unwrap();
+
+			// The balance is typed on the app keypad on a phone, and a missing
+			// one is named beside it.
+			tester.tap(&button("Continue")).unwrap();
+			tester
+				.get_by_text("Type the balance, for example 2400.")
+				.unwrap();
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/entities/create?step=money"
+			);
+			for key in ["2", "4", "0", "0"] {
 				tester.tap(&button(key)).unwrap();
 			}
-			let save = button("Save £1.20");
-			wait_for(&mut tester, &save).await;
-			tester.tap(&save).unwrap();
-			wait_for_text_count(&mut tester, "Saved £1.20. Everyday card has £98.80.", 2).await;
-			tester.tap(&Finder::aria_role(Role::Link, "Plan")).unwrap();
+			tester
+				.get(&Finder::label("Balance right now £2400"))
+				.unwrap();
+			tester.tap(&button("Continue")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
+
+			// Going back keeps what was typed.
+			tester.tap(&button("Back to money")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
+			tester
+				.get(&Finder::label("Balance right now £2400"))
+				.unwrap();
+			tester.tap(&button("Continue")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
+
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Just the basics"))
+				.unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Checkbox, "Keep Bills"))
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Monthly target for Rent"), "900")
+				.unwrap();
+			tester
+				.tap(&button("Create budget with 5 categories"))
+				.unwrap();
+			wait_for_plan(&mut tester, &navigation).await;
+			assert!(!navigation.back(), "setup is not a step back from Plan");
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
+	let (session, server) = fixture(vec![
+		login_request(),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		create_budget("Household"),
+		create_group("Bills", "bills"),
+		create_category("bills", "Rent", "rent"),
+		create_category("bills", "Bills", "bill"),
+		create_group("Everyday", "everyday"),
+		create_category("everyday", "Food", "food"),
+		(
+			"envelope/create",
+			json!({"categoryId":"everyday","name":"Transport","note":null,"taxCategoryCode":null}),
+			"400 Bad Request",
+			Value::Null,
+		),
+		// Carrying on starts at what failed.
+		create_category("everyday", "Transport", "transport"),
+		create_category("everyday", "Fun", "fun"),
+		// A lost reply may still have made the group: it is read back and
+		// kept, not made twice.
+		(
+			"category/create",
+			json!({"entityId":"home","name":"Saving"}),
+			"503 Service Unavailable",
+			Value::Null,
+		),
+		ok(
+			"category/list",
+			json!({"entityId":"home"}),
+			json!([
+				group("bills", "Bills"),
+				group("everyday", "Everyday"),
+				group("saving", "Saving")
+			]),
+		),
+		create_category("saving", "Rainy day fund", "rainy"),
+	]);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = Navigation::new(Route::Login);
+			let mut tester = mount(navigation.clone(), session);
+			log_in(&mut tester);
+			wait_for(&mut tester, &button("Continue")).await;
+			tester.tap(&button("Continue")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
+			tester.tap(&button("Skip, add accounts later")).unwrap();
+			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Just the basics"))
+				.unwrap();
+			tester
+				.tap(&button("Create budget with 6 categories"))
+				.unwrap();
+
+			let stopped = "Could not make the category Transport. Everything ticked is saved, and nothing \
+				 you typed is lost.";
+			wait_for(&mut tester, &Finder::text(stopped)).await;
+			tester.get_by_text("3 of 6 categories made").unwrap();
+			tester.get(&Finder::label("Category Food, made")).unwrap();
+			tester
+				.get(&Finder::label("Category Transport, not made"))
+				.unwrap();
+			tester.get(&button("Open the budget as it is")).unwrap();
+			assert!(tester.find_all(&button("Retry")).is_empty());
+
+			tester.tap(&button("Create the rest")).unwrap();
 			wait_for(
 				&mut tester,
-				&Finder::text("Spending without a category: -£1.20"),
+				&Finder::text(
+					"Could not make the group Saving. Everything ticked is saved, and nothing you \
+					 typed is lost. If it was made after all, it is found and kept, not made twice.",
+				),
 			)
 			.await;
+			tester.get_by_text("5 of 6 categories made").unwrap();
+			tester.tap(&button("Create the rest")).unwrap();
+			wait_for_plan(&mut tester, &navigation).await;
 		})
 		.await;
 
@@ -1174,9 +1359,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			.expect("sign-out should reach the standalone sign-in route");
 			wait_for(&mut tester, &button("Sign in")).await;
 			log_in(&mut tester);
+			// Someone with no budget is set up rather than shown an empty list.
 			wait_for(
 				&mut tester,
-				&Finder::text("You don’t have a personal budget yet."),
+				&Finder::aria_role(Role::Heading, "Set up your budget"),
 			)
 			.await;
 			assert!(
@@ -1287,7 +1473,11 @@ async fn registration_opens_the_personal_budget_entry() {
 				tester.tap(&button("Continue")).unwrap();
 				assert_pending(&mut tester, "Please wait…");
 			}
-			wait_for(&mut tester, &button("Create a personal budget")).await;
+			wait_for(
+				&mut tester,
+				&Finder::aria_role(Role::Heading, "Set up your budget"),
+			)
+			.await;
 		})
 		.await;
 

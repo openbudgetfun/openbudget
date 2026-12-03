@@ -13,6 +13,7 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
 use crate::services::session;
+use crate::services::setup::Step;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
 
@@ -60,6 +61,20 @@ fn load(
 		session.remember_entities(budgets.iter().cloned());
 
 		if open_single {
+			// An unfinished setup carries on, and someone with no budget at
+			// all is set up rather than shown an empty list.
+			let unfinished = session
+				.setup
+				.draft_untracked()
+				.is_some_and(|draft| draft.progress.started);
+			if unfinished {
+				navigation.replace(Create::at(Step::Categories));
+				return;
+			}
+			if budgets.is_empty() {
+				navigation.replace(Create::new());
+				return;
+			}
 			let mut personal = budgets
 				.iter()
 				.filter(|budget| budget.kind == EntityKind::Individual);
@@ -147,7 +162,7 @@ pub(crate) fn page(
 				content = content.child(destination(
 					navigation,
 					"Create a personal budget",
-					Create,
+					Create::new(),
 					false,
 				));
 			}

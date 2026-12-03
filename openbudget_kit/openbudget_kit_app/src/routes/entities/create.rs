@@ -1,201 +1,1107 @@
-//! Create a personal budget with the existing entity service.
+//! Setting up a budget in three steps: the budget, the money in its first
+//! account, and the categories it starts with. The first run after signing
+//! up and "New budget" both come here.
+//!
+//! Every answer lives in the session's setup memory, so going back, leaving
+//! and coming back, or signing in again after the session expires keeps what
+//! was typed. The address names the step.
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use openbudget_serverpod_client::CreateEntity;
-use openbudget_serverpod_client::EntityKind;
+use leptoskit_skribble::ink::tone_class;
 
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
+use crate::navigation;
 use crate::routes::Budgets;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
+use crate::routes::index::brand_mark;
+use crate::routes::index::entry_page;
+use crate::routes::index::entry_title;
 use crate::services::session;
+use crate::services::session::Session;
+use crate::services::setup;
+use crate::services::setup::CategoryDraft;
+use crate::services::setup::Field;
+use crate::services::setup::GroupDraft;
+use crate::services::setup::SetupDraft;
+use crate::services::setup::SetupMemory;
+use crate::services::setup::Starter;
+use crate::services::setup::Step;
 use crate::services::tasks;
-use crate::theme::OPENBUDGET;
+use crate::theme::*;
 
+/// Setup's address. Steps replace one another in history, so Back in the
+/// browser leaves setup rather than stepping through it, and a finished
+/// setup is never a step back from its new Plan.
 #[derive(Route, Clone, Debug, PartialEq)]
-pub struct Create;
+pub struct Create {
+	/// The step: `money` or `categories`; the first step when absent.
+	pub step: Option<String>,
+}
+
+impl Create {
+	/// Setup at its first step, or wherever an unfinished setup stopped.
+	pub fn new() -> Self {
+		Self { step: None }
+	}
+
+	pub(crate) fn at(step: Step) -> Self {
+		Self { step: step.query() }
+	}
+}
+
+impl Default for Create {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+/// Focus for each answer a problem can be about.
+#[derive(Clone, Copy)]
+struct Focus {
+	name: FocusRequest,
+	currency: FocusRequest,
+	country: FocusRequest,
+	zone: FocusRequest,
+	account_name: FocusRequest,
+	balance: FocusRequest,
+	categories: FocusRequest,
+}
+
+impl Focus {
+	fn new() -> Self {
+		Self {
+			name: FocusRequest::new(),
+			currency: FocusRequest::new(),
+			country: FocusRequest::new(),
+			zone: FocusRequest::new(),
+			account_name: FocusRequest::new(),
+			balance: FocusRequest::new(),
+			categories: FocusRequest::new(),
+		}
+	}
+
+	fn of(self, field: Field) -> FocusRequest {
+		match field {
+			Field::Name => self.name,
+			Field::Currency => self.currency,
+			Field::Country => self.country,
+			Field::Zone => self.zone,
+			Field::AccountName => self.account_name,
+			Field::Balance => self.balance,
+		}
+	}
+}
 
 #[component]
-pub fn Page(navigation: &Navigation) -> Element {
+pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
 	};
+	let memory = session.setup.clone();
 
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();
+		let sentence = if memory.draft_untracked().is_some() {
+			"Sign in to carry on setting up your budget. Everything you typed is kept."
+		} else {
+			"Sign in to set up a budget."
+		};
 		return View()
 			.class("w-full max-w-md self-center gap-5 py-8")
-			.class(crate::theme::GUTTER)
-			.child(Text("Sign in to create a budget."))
+			.class(GUTTER)
+			.child(Text(sentence))
 			.child(
 				HandButton::builder()
 					.label("Sign in")
 					.theme(OPENBUDGET)
-					.class(crate::theme::HAND)
-					.on_press(move || navigation.replace(Login))
+					.variant(ButtonVariant::Primary)
+					.class(HAND)
+					.on_press(move || navigation.navigate(Login))
 					.build(),
 			);
 	}
 
-	let name = remember(String::new);
-	let regional = remember(|| false);
-	let country = remember(|| "GB".to_owned());
-	let currency = remember(|| "GBP".to_owned());
-	let zone = remember(|| "Europe/London".to_owned());
-	let busy = remember(|| false);
-	let error = remember(String::new);
-	let nav = navigation.clone();
-	let pending = busy.get();
-	let message = error.get();
-	let regional_open = regional.get();
-	let create_now = std::sync::Arc::new(move || {
-		if busy.get() {
-			return;
-		}
-		let (name, country, currency, zone) =
-			(name.get(), country.get(), currency.get(), zone.get());
-		if name.trim().is_empty() {
-			error.set("Enter a name for your budget.".into());
-			return;
-		}
-		let Some(currency) = openbudget_money::currency_for_code(&currency) else {
-			error.set("Enter a supported currency code, such as GBP, USD or JPY.".into());
-			return;
-		};
-		let currency = currency.code.to_owned();
-		let name = name.trim().to_owned();
+	let generation = session.generation();
+	{
+		let memory = memory.clone();
 		let session = session.clone();
-		let navigation = nav.clone();
-		let generation = session.generation();
-		let expected = navigation.current();
-		busy.set(true);
-		error.set(String::new());
-		tasks::spawn(async move {
-			let result = session
-				.request(move |client, token| {
-					let (name, country, currency, zone) = (
-						name.clone(),
-						country.clone(),
-						currency.clone(),
-						zone.clone(),
-					);
-					async move {
-						client
-							.create_entity(
-								&token,
-								&CreateEntity {
-									name: &name,
-									kind: EntityKind::Individual,
-									country_code: &country,
-									base_currency_code: &currency,
-									time_zone: &zone,
-									fiscal_year_end_month: None,
-									fiscal_year_end_day: None,
-									linked_personal_entity_id: None,
-								},
-							)
-							.await
-					}
-				})
-				.await;
-			if navigation.current() != expected || busy.try_get_untracked().is_none() {
-				return;
-			}
-			if !session.is_signed_in() {
-				navigation.replace(Login);
-				return;
-			}
-			if session.generation() != generation {
-				return;
-			}
-
-			busy.set(false);
-			match result.ok().and_then(|budget| budget.id) {
-				Some(entity_id) => navigation.replace(Plan::new(entity_id)),
-				None => error.set("Could not create your budget. Try again.".into()),
+		remember_keyed(&generation, move || {
+			if memory.draft_untracked().is_none() {
+				let sketch = memory.sketch.get_untracked();
+				let mut draft = setup::suggested(sketch.as_ref());
+				let known = session.remembered_entity_ids();
+				draft.first_run = known.is_empty();
+				draft.progress.known_entities = known;
+				memory.start(draft);
 			}
 		});
-	});
-	let fields = [("Country code", country, 3), ("Time zone", zone, 5)]
-		.into_iter()
-		.map(|(label, value, seed)| {
-			let create_now = create_now.clone();
-			labeled_editor(
-				label,
-				calm_forms::submits(
-					TextInput()
-						.value(value.get())
-						.on_change(move |v| value.set(v.to_owned())),
-					move || create_now(),
-				),
-				seed,
-			)
-		})
-		.collect::<Vec<_>>();
-	let submit = HandButton::builder()
-		.label(if pending {
-			"Creating…"
-		} else {
-			"Create budget"
-		})
-		.theme(OPENBUDGET)
-		.disabled(pending)
-		.class("w-full")
-		.on_press({
-			let create_now = create_now.clone();
-			move || create_now()
-		})
-		.build();
+	}
+	let Some(draft) = memory.draft() else {
+		return calm::status("Getting setup ready…");
+	};
+	let running = memory.running.get();
+	let step = if draft.progress.started {
+		Step::Categories
+	} else {
+		Step::from_query(route.step.as_deref())
+	};
+	let focus = Focus::new();
+	// A problem shows once Continue has been pressed on its step, so
+	// nothing is marked wrong before the person has finished typing.
+	let tried = remember_keyed(&(generation, step.number()), || false);
+	let more = remember_keyed(&generation, || false);
+	let sketch = memory.sketch.get();
 
-	ScrollView().class("h-screen w-full shrink-0").child(
-		View()
-			.class("w-full max-w-md self-center gap-4 py-8")
-			.class(crate::theme::GUTTER)
-			.children((!pending).then(|| calm::back(navigation, "Budgets", Budgets)))
-			.child(calm::title("Create a personal budget"))
-			.child(labeled_editor(
-				"Budget name",
-				calm_forms::submits(
-					TextInput()
-						.value(name.get())
-						.on_change(move |v| name.set(v.to_owned())),
-					{
-						let create_now = create_now.clone();
-						move || create_now()
-					},
-				),
-				2,
-			))
-			.child(labeled_editor(
-				"Budget currency",
-				calm_forms::submits(
-					TextInput()
-						.value(currency.get())
-						.on_change(move |v| currency.set(v.to_owned())),
-					{
-						let create_now = create_now.clone();
-						move || create_now()
-					},
-				),
-				4,
-			))
-			.child(
-				HandButton::builder()
-					.label("Country and time zone")
-					.theme(OPENBUDGET)
-					.variant(ButtonVariant::Secondary)
-					.class(crate::theme::HAND)
-					.on_press(move || regional.set(!regional_open))
-					.build()
-					.aria_expanded(regional_open),
+	let intro = intro(step, &draft);
+	let (main, footer) = if draft.progress.started {
+		(making(&session, &memory, navigation, &draft, running), None)
+	} else {
+		let context = Context {
+			session: session.clone(),
+			memory: memory.clone(),
+			navigation: navigation.clone(),
+			focus,
+			tried,
+		};
+		let (body, actions) = match step {
+			Step::Budget => budget_step(&context, &draft, more, sketch.as_ref()),
+			Step::Money => money_step(&context, &draft),
+			Step::Categories => categories_step(&context, &draft, sketch.as_ref()),
+		};
+		if navigation::table_width() {
+			(body.child(actions.in_flow()), None)
+		} else {
+			(body, Some(actions.pinned()))
+		}
+	};
+	// A long step scrolls under its title rather than centring it.
+	let page = entry_page(
+		intro.class("md:self-start md:pt-10"),
+		main.test_id("setup-step"),
+		None,
+	);
+	match footer {
+		// The step's action stays under the thumb on a phone, however long
+		// the step is.
+		Some(footer) => {
+			View()
+				.class("h-screen w-full")
+				.class(paper_ground())
+				.child(page.class("min-h-0 flex-1"))
+				.child(footer)
+		}
+		None => page,
+	}
+}
+
+/// What a step's controls need.
+struct Context {
+	session: Session,
+	memory: SetupMemory,
+	navigation: Navigation,
+	focus: Focus,
+	tried: RwSignal<bool>,
+}
+
+/// The step list, the step's title and what it is for.
+fn intro(step: Step, draft: &SetupDraft) -> Element {
+	let (title, lead) = match step {
+		Step::Budget if draft.first_run => {
+			(
+				"Set up your budget",
+				"Three short steps, and every pound you have gets a job.",
 			)
-			.children(regional_open.then(|| View().class("gap-3").children(fields)))
-			.children((!message.is_empty()).then(|| Alert(message)))
-			.child(submit),
+		}
+		Step::Budget => {
+			(
+				"New budget",
+				"Name it, say who it is for, and choose the currency it counts in.",
+			)
+		}
+		Step::Money => {
+			(
+				"Your money today",
+				"The account you spend from most, as your bank shows it now.",
+			)
+		}
+		Step::Categories => {
+			(
+				"What is your money for?",
+				"Start from a ready-made set, then rename or untick any that don’t fit.",
+			)
+		}
+	};
+	let lead = if step == Step::Budget && draft.first_run {
+		lead.replace(
+			"pound",
+			openbudget_money::currency_for_code(&draft.currency)
+				.map_or("pound", |currency| unit_word(currency.code)),
+		)
+	} else {
+		lead.to_owned()
+	};
+	View()
+		.class("gap-2 md:gap-5")
+		.child(
+			View()
+				.class("flex-row items-center gap-2.5")
+				.child(brand_mark("hidden size-9 md:flex"))
+				.child(steps(step, draft.progress.started)),
+		)
+		.child(
+			entry_title(title)
+				.class("text-[1.75rem] md:text-4xl lg:text-5xl")
+				.class(LARGE_LEADING),
+		)
+		.child(Text(lead).class("text-base md:text-lg"))
+}
+
+/// The word for one unit of a currency, for the first-run sentence.
+fn unit_word(code: &str) -> &'static str {
+	match code {
+		"USD" | "CAD" | "AUD" | "NZD" | "HKD" | "SGD" => "dollar",
+		"EUR" => "euro",
+		"JPY" => "yen",
+		"NGN" => "naira",
+		"INR" => "rupee",
+		_ => "pound",
+	}
+}
+
+/// Where the person is in setup: three named steps, the current one marked.
+fn steps(current: Step, started: bool) -> Element {
+	let items = Step::ALL.into_iter().map(|step| {
+		let done = step.number() < current.number() || started;
+		let here = step == current && !started;
+		let marker = if done {
+			Icon::Check.draw("size-4", BALLPOINT)
+		} else {
+			Text(step.number().to_string())
+				.class(FIGURES)
+				.class("text-sm leading-5")
+				.class(tone_class("text", if here { BALLPOINT } else { INK_3 }))
+		};
+		View()
+			.class("flex-row items-center gap-1.5 rounded-full px-2 py-0.5")
+			.class(if here {
+				tone_class("bg", SELECT)
+			} else {
+				String::new()
+			})
+			.child(
+				View()
+					.class("size-5 items-center justify-center")
+					.child(marker),
+			)
+			.child(
+				Text(step.label())
+					.class("text-sm leading-5")
+					.class(if here { "font-semibold" } else { "" })
+					.class(tone_class("text", if here { BALLPOINT } else { INK_2 })),
+			)
+	});
+	View()
+		.role(Role::Group)
+		.aria_label(if started {
+			"Making your budget".to_owned()
+		} else {
+			format!("Step {} of 3: {}", current.number(), current.label())
+		})
+		.test_id("setup-steps")
+		.class("min-w-0 flex-row flex-wrap items-center gap-x-1 gap-y-1")
+		.children(items.map(|item| item.aria_hidden(true)))
+}
+
+/// A problem with an answer, set under it.
+fn problem(text: impl Into<String>) -> Element {
+	Text(text.into())
+		.role(Role::Alert)
+		.class("text-sm")
+		.class(tone_class("text", OVERSPENT_PEN))
+}
+
+/// A heading over a group of choices.
+fn label(text: &str) -> Element {
+	Text(text.to_owned()).class("text-base font-semibold")
+}
+
+/// A step's primary action and the way back.
+struct Actions {
+	primary: Element,
+	back: Option<Element>,
+}
+
+impl Actions {
+	/// Under the step's answers, as the table width shows them.
+	fn in_flow(self) -> Element {
+		View()
+			.class("w-full flex-row flex-wrap items-center gap-x-6 gap-y-1 pt-2")
+			.child(self.primary)
+			.children(self.back)
+	}
+
+	/// Pinned to the foot of a phone screen: Back, then the primary across
+	/// the rest of the width.
+	fn pinned(self) -> Element {
+		View()
+			.class("w-full shrink-0 gap-2 px-5 pt-0 pb-safe-offset-3")
+			.class(paper_ground())
+			.test_id("setup-footer")
+			.child(calm::rule(calm::Rule::Light))
+			.child(
+				View()
+					.class("flex-row items-center gap-3")
+					.children(self.back.map(|back| back.class("shrink-0")))
+					.child(self.primary.class("min-w-0 flex-1")),
+			)
+	}
+}
+
+/// Actions where there is no step to return to, as when making stops.
+fn actions(primary: Element, back: Option<Element>, extra: Option<Element>) -> Element {
+	View()
+		.class("w-full flex-row flex-wrap items-center gap-x-6 gap-y-1 pt-2")
+		.child(primary)
+		.children(extra)
+		.children(back)
+}
+
+fn primary(label: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element {
+	HandButton::builder()
+		.label(label)
+		.theme(OPENBUDGET)
+		.variant(ButtonVariant::Primary)
+		.class(format!("{HAND} min-h-11 md:px-10"))
+		.on_press(on_press)
+		.build()
+		.test_id("primary-action")
+}
+
+fn budget_step(
+	context: &Context,
+	draft: &SetupDraft,
+	more: RwSignal<bool>,
+	sketch: Option<&setup::SketchPlay>,
+) -> (Element, Actions) {
+	let memory = context.memory.clone();
+	let shown = context
+		.tried
+		.get()
+		.then(|| draft.budget_problem())
+		.flatten();
+	let problem_for = |field: Field| {
+		shown
+			.filter(|(about, _)| *about == field)
+			.map(|(_, text)| problem(text))
+	};
+	let next = {
+		let memory = memory.clone();
+		let navigation = context.navigation.clone();
+		let focus = context.focus;
+		let tried = context.tried;
+		move || {
+			let Some(draft) = memory.draft_untracked() else {
+				return;
+			};
+			match draft.budget_problem() {
+				Some((field, _)) => {
+					tried.set(true);
+					if matches!(field, Field::Country | Field::Zone) {
+						more.set(true);
+					}
+					focus.of(field).request();
+				}
+				None => navigation.replace(Create::at(Step::Money)),
+			}
+		}
+	};
+	let next = std::sync::Arc::new(next);
+
+	let name = {
+		let memory = memory.clone();
+		let next = next.clone();
+		labeled_editor(
+			"Budget name",
+			calm_forms::submits(
+				TextInput()
+					.value(draft.name.clone())
+					.focus_on(context.focus.name)
+					.on_change(move |value| memory.edit(|draft| draft.name = value.to_owned())),
+				move || next(),
+			),
+			2,
+		)
+	};
+
+	let kinds = setup::BUDGET_KINDS
+		.into_iter()
+		.map(|(kind, title, detail)| {
+			let memory = memory.clone();
+			let sketch = sketch.cloned();
+			// A phone shows the kinds alone so Continue stays in reach; the
+			// table width has room for what each is for.
+			let option = if navigation::table_width() {
+				calm_forms::choice_detail(title, detail, draft.kind == kind)
+			} else {
+				calm_forms::choice(title, draft.kind == kind)
+			};
+			option.on_press(move || {
+				memory.edit(|draft| draft.set_kind(kind, sketch.as_ref()));
+			})
+		});
+
+	let mut codes: Vec<&str> = setup::COMMON_CURRENCIES.to_vec();
+	let chosen = openbudget_money::currency_for_code(&draft.currency);
+	if let Some(currency) = chosen
+		&& !codes.contains(&currency.code)
+	{
+		codes.push(currency.code);
+	}
+	let currencies = codes.into_iter().filter_map(|code| {
+		let currency = openbudget_money::currency_for_code(code)?;
+		let memory = memory.clone();
+		Some(
+			calm_forms::choice(code, draft.currency == code)
+				.aria_label(format!("{} ({code})", currency.display_name))
+				.on_press(move || memory.edit(|draft| draft.currency = code.to_owned())),
+		)
+	});
+	let counted = chosen.map_or_else(
+		|| "Choose the currency this budget counts in.".to_owned(),
+		|currency| {
+			format!(
+				"Counted in {}. Accounts in other currencies can join later.",
+				currency.display_name
+			)
+		},
+	);
+
+	let open = more.get();
+	let detail_field = |label: &str,
+	                    value: String,
+	                    seed: i64,
+	                    focus: FocusRequest,
+	                    apply: fn(&mut SetupDraft, String)| {
+		let memory = memory.clone();
+		let next = next.clone();
+		labeled_editor(
+			label,
+			calm_forms::submits(
+				TextInput()
+					.value(value)
+					.focus_on(focus)
+					.on_change(move |value| {
+						let value = value.to_owned();
+						memory.edit(|draft| apply(draft, value));
+					}),
+				move || next(),
+			),
+			seed,
+		)
+	};
+	let details = open.then(|| {
+		View()
+			.class("gap-3")
+			.child(detail_field(
+				"Currency code",
+				draft.currency.clone(),
+				4,
+				context.focus.currency,
+				|draft, value| draft.currency = value.trim().to_ascii_uppercase(),
+			))
+			.children(problem_for(Field::Currency))
+			.child(detail_field(
+				"Country code",
+				draft.country.clone(),
+				5,
+				context.focus.country,
+				|draft, value| draft.country = value,
+			))
+			.children(problem_for(Field::Country))
+			.child(detail_field(
+				"Time zone",
+				draft.zone.clone(),
+				6,
+				context.focus.zone,
+				|draft, value| draft.zone = value,
+			))
+			.children(problem_for(Field::Zone))
+	});
+
+	let back = (!draft.first_run).then(|| calm::back(&context.navigation, "Budgets", Budgets));
+	let body = View()
+		.class("gap-4 md:gap-5")
+		.child(name)
+		.children(problem_for(Field::Name))
+		.child(
+			View()
+				.class("gap-1")
+				.child(label("Who is it for?"))
+				.child(calm_forms::radio_group("Who is it for?", "gap-0", kinds)),
+		)
+		.child(
+			View()
+				.class("gap-1")
+				.child(label("Currency"))
+				.child(
+					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-5", currencies)
+						.test_id("setup-currencies"),
+				)
+				.children((!open).then(|| problem_for(Field::Currency)).flatten())
+				.child(
+					Text(counted)
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				),
+		)
+		.child(
+			ledger_layout::quiet_action(
+				"Another currency, country or time zone",
+				if open { Icon::Up } else { Icon::Down },
+			)
+			.aria_expanded(open)
+			.on_press(move || more.set(!open))
+			.class("self-start"),
+		)
+		.children(details);
+	(
+		body,
+		Actions {
+			primary: primary("Continue", move || next()),
+			back,
+		},
 	)
+}
+
+fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
+	let memory = context.memory.clone();
+	let shown = context.tried.get().then(|| draft.money_problem()).flatten();
+	let problem_for = |field: Field| {
+		shown
+			.filter(|(about, _)| *about == field)
+			.map(|(_, text)| problem(text))
+	};
+	let next = std::sync::Arc::new({
+		let memory = memory.clone();
+		let navigation = context.navigation.clone();
+		let focus = context.focus;
+		let tried = context.tried;
+		move || {
+			memory.edit(|draft| draft.skip_account = false);
+			let Some(draft) = memory.draft_untracked() else {
+				return;
+			};
+			match draft.money_problem() {
+				Some((field, _)) => {
+					tried.set(true);
+					focus.of(field).request();
+				}
+				None => navigation.replace(Create::at(Step::Categories)),
+			}
+		}
+	});
+	let skip = {
+		let memory = memory.clone();
+		let navigation = context.navigation.clone();
+		move || {
+			memory.edit(|draft| draft.skip_account = true);
+			navigation.replace(Create::at(Step::Categories));
+		}
+	};
+
+	let name = {
+		let memory = memory.clone();
+		let next = next.clone();
+		labeled_editor(
+			"Account name",
+			calm_forms::submits(
+				TextInput()
+					.value(draft.account_name.clone())
+					.focus_on(context.focus.account_name)
+					.on_change(move |value| {
+						memory.edit(|draft| draft.account_name = value.to_owned());
+					}),
+				move || next(),
+			),
+			2,
+		)
+	};
+	let kinds = setup::ACCOUNT_KINDS.into_iter().map(|(kind, title)| {
+		let memory = memory.clone();
+		calm_forms::choice(title, draft.account_kind == kind)
+			.on_press(move || memory.edit(|draft| draft.account_kind = kind))
+	});
+
+	let currency = draft.currency.clone();
+	let balance = if navigation::table_width() {
+		let memory = memory.clone();
+		let next = next.clone();
+		labeled_editor(
+			"Balance right now",
+			calm_forms::submits(
+				TextInput()
+					.value(draft.balance.clone())
+					.keyboard(calm_forms::amount_keyboard(&currency))
+					.placeholder(format!(
+						"{}0",
+						openbudget_money::currency_symbol_for_code(&currency)
+					))
+					.class(FIGURES)
+					.focus_on(context.focus.balance)
+					.on_change(move |value| memory.edit(|draft| draft.balance = value.to_owned())),
+				move || next(),
+			),
+			3,
+		)
+	} else {
+		let decimals = openbudget_money::currency_decimals_for_code(&currency);
+		let typing = memory.clone();
+		let next = next.clone();
+		View()
+			.class("gap-1")
+			.child(label("Balance right now").aria_hidden(true))
+			.child(
+				AmountPad {
+					label: "Balance right now",
+					currency_code: &currency,
+					text: &draft.balance,
+					signed: true,
+					id: None,
+					focus: Some(context.focus.balance),
+				}
+				.render(
+					move |key| {
+						typing.edit(|draft| {
+							draft.balance = amount_pad::press(&draft.balance, key, decimals);
+						});
+					},
+					move || next(),
+				)
+				.test_id("setup-balance-pad"),
+			)
+	};
+	let symbol = openbudget_money::currency_symbol_for_code(&currency);
+
+	let body = View()
+		.class("gap-4 md:gap-5")
+		.child(name)
+		.children(problem_for(Field::AccountName))
+		.child(View().class("gap-1").child(label("Kind of account")).child(
+			calm_forms::radio_group("Kind of account", "flex-row flex-wrap gap-x-5", kinds),
+		))
+		.child(balance)
+		.children(problem_for(Field::Balance))
+		.child(
+			Text(format!(
+				"What your bank shows today, in {symbol}. Owe money on a card? Make it a minus."
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		)
+		.child(
+			calm::action("Skip, add accounts later")
+				.on_press(skip)
+				.class("self-start"),
+		);
+	(
+		body,
+		Actions {
+			primary: primary("Continue", move || next()),
+			back: Some(back_to(&context.navigation, Step::Budget)),
+		},
+	)
+}
+
+/// Back to an earlier step, keeping everything typed.
+fn back_to(navigation: &Navigation, step: Step) -> Element {
+	let navigation = navigation.clone();
+	calm::action("‹ Back")
+		.aria_label(format!("Back to {}", step.label().to_lowercase()))
+		.test_id("setup-back")
+		.on_press(move || navigation.replace(Create::at(step)))
+		.class("self-start")
+}
+
+fn categories_step(
+	context: &Context,
+	draft: &SetupDraft,
+	sketch: Option<&setup::SketchPlay>,
+) -> (Element, Actions) {
+	let memory = context.memory.clone();
+	let shown = context
+		.tried
+		.get()
+		.then(|| draft.categories_problem())
+		.flatten();
+	let create = {
+		let memory = memory.clone();
+		let session = context.session.clone();
+		let navigation = context.navigation.clone();
+		let focus = context.focus;
+		let tried = context.tried;
+		move || {
+			let Some(draft) = memory.draft_untracked() else {
+				return;
+			};
+			if draft.categories_problem().is_some() {
+				tried.set(true);
+				focus.categories.request();
+				return;
+			}
+			start(&session, &memory, &navigation);
+		}
+	};
+
+	let starters = Starter::offered(draft.kind, sketch)
+		.into_iter()
+		.map(|starter| {
+			let memory = memory.clone();
+			let sketch = sketch.cloned();
+			calm_forms::choice_detail(
+				starter.label(),
+				&starter.detail(sketch.as_ref()),
+				draft.starter == starter,
+			)
+			.on_press(move || {
+				memory.edit(|draft| {
+					draft.starter = starter;
+					draft.groups = starter.groups(sketch.as_ref());
+				});
+			})
+		});
+
+	let groups = draft
+		.groups
+		.iter()
+		.enumerate()
+		.map(|(group, draft_group)| group_editor(&memory, &draft.currency, group, draft_group));
+	let add_group = {
+		let memory = memory.clone();
+		ledger_layout::quiet_action("Add a group", Icon::Add)
+			.on_press(move || {
+				memory.edit(|draft| {
+					draft.groups.push(GroupDraft {
+						name: "New group".into(),
+						categories: vec![CategoryDraft::new("")],
+					});
+				});
+			})
+			.class("self-start")
+	};
+	let count = draft.kept_count();
+	let groups_kept = draft.kept().count();
+	let summary = format!(
+		"{count} {} in {groups_kept} {}. You can rename, move and add more on Plan whenever you \
+		 like.",
+		if count == 1 { "category" } else { "categories" },
+		if groups_kept == 1 { "group" } else { "groups" },
+	);
+	let label_text = if count == 0 {
+		"Create budget".to_owned()
+	} else {
+		format!(
+			"Create budget with {count} {}",
+			if count == 1 { "category" } else { "categories" }
+		)
+	};
+
+	let body = View()
+		.class("gap-4 md:gap-5")
+		.child(
+			View()
+				.class("gap-1")
+				.child(label("Start from"))
+				.child(calm_forms::radio_group("Start from", "gap-0", starters)),
+		)
+		.child(
+			View()
+				.class("gap-4")
+				.focus_on(context.focus.categories)
+				.aria_label("Your categories")
+				.role(Role::Group)
+				.test_id("setup-categories")
+				.children(groups)
+				.child(add_group),
+		)
+		.child(
+			Text(summary)
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		)
+		.children(shown.map(problem));
+	(
+		body,
+		Actions {
+			primary: primary(&label_text, create),
+			back: Some(back_to(&context.navigation, Step::Money)),
+		},
+	)
+}
+
+/// One group: its name, then each category with whether it is kept, its
+/// name, and an optional monthly target.
+fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &GroupDraft) -> Element {
+	let rename = {
+		let memory = memory.clone();
+		TextInput()
+			.value(draft.name.clone())
+			.aria_label("Group name")
+			.class(HAND)
+			.class("min-h-11 w-full min-w-0 rounded-lg border-0 px-2 text-lg font-semibold")
+			.class(tone_class("bg", TRANSPARENT))
+			.class(tone_class("text", INK))
+			.on_change(move |value| {
+				memory.edit(|draft| draft.groups[group].name = value.to_owned());
+			})
+	};
+	let group_name = draft.name.trim().to_owned();
+	let rows = draft.categories.iter().enumerate().map(|(category, item)| {
+		let keep = {
+			let memory = memory.clone();
+			let spoken = if item.name.trim().is_empty() {
+				format!("Keep new category in {group_name}")
+			} else {
+				format!("Keep {}", item.name.trim())
+			};
+			Checkbox(item.keep)
+				.aria_label(spoken)
+				.on_toggle(move |keep| {
+					memory.edit(|draft| draft.groups[group].categories[category].keep = keep);
+				})
+		};
+		let name = {
+			let memory = memory.clone();
+			TextInput()
+				.value(item.name.clone())
+				.aria_label(format!("Category name, in {group_name}"))
+				.placeholder("Category name")
+				.class(BODY)
+				.class("min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-base")
+				.class(tone_class("border", RULE))
+				.class(tone_class("bg", PAPER))
+				.class(tone_class("text", if item.keep { INK } else { INK_3 }))
+				.on_change(move |value| {
+					memory.edit(|draft| {
+						draft.groups[group].categories[category].name = value.to_owned();
+					});
+				})
+		};
+		let target = {
+			let memory = memory.clone();
+			let spoken = if item.name.trim().is_empty() {
+				"Monthly target".to_owned()
+			} else {
+				format!("Monthly target for {}", item.name.trim())
+			};
+			TextInput()
+				.value(item.target.clone())
+				.aria_label(spoken)
+				.placeholder(format!(
+					"{}/month",
+					openbudget_money::currency_symbol_for_code(currency)
+				))
+				.keyboard(calm_forms::amount_keyboard(currency))
+				.class(FIGURES)
+				.class("min-h-11 w-24 shrink-0 rounded-lg border px-2 text-base text-end md:w-32")
+				.class(tone_class("border", RULE))
+				.class(tone_class("bg", PAPER))
+				.class(tone_class("text", INK))
+				.on_change(move |value| {
+					memory.edit(|draft| {
+						draft.groups[group].categories[category].target = value.to_owned();
+					});
+				})
+		};
+		View()
+			.role(Role::ListItem)
+			.class("min-h-11 flex-row items-center gap-2")
+			.child(keep)
+			.child(name)
+			.child(target)
+	});
+	let add = {
+		let memory = memory.clone();
+		ledger_layout::quiet_action(&format!("Add a category to {group_name}"), Icon::Add)
+			.on_press(move || {
+				memory.edit(|draft| draft.groups[group].categories.push(CategoryDraft::new("")));
+			})
+			.class("self-start")
+	};
+	View()
+		.class("gap-1")
+		.child(rename)
+		.child(
+			View()
+				.role(Role::List)
+				.aria_label(format!("Categories in {group_name}"))
+				.class("gap-1")
+				.children(rows),
+		)
+		.child(add)
+}
+
+/// Starts making the budget, or carries on after a stop.
+fn start(session: &Session, memory: &SetupMemory, navigation: &Navigation) {
+	if memory.running.get_untracked() {
+		return;
+	}
+	let (session, memory, navigation) = (session.clone(), memory.clone(), navigation.clone());
+	tasks::spawn(async move {
+		let outcome = setup::run(&session, &memory).await;
+		if let setup::Outcome::Done(entity_id) = outcome {
+			memory.finish();
+			if matches!(navigation.current(), crate::routes::Route::Create(_)) {
+				navigation.replace(Plan::new(entity_id));
+			}
+		}
+	});
+}
+
+/// The budget being made: each thing in order, ticked as it is made, and
+/// what to do when something could not be.
+fn making(
+	session: &Session,
+	memory: &SetupMemory,
+	navigation: &Navigation,
+	draft: &SetupDraft,
+	running: bool,
+) -> Element {
+	let mut fresh = draft.clone();
+	fresh.progress = setup::Progress::default();
+	let all = fresh.pending();
+	let pending = draft.pending();
+	let failed = draft.progress.failed;
+	let current = running.then(|| pending.first().copied()).flatten();
+	let rows = all.iter().map(|made| {
+		let (icon, tone, state) = if !pending.contains(made) {
+			(Some(Icon::Check), BALLPOINT, "made")
+		} else if failed.is_some_and(|(stopped, _)| stopped == *made) {
+			(Some(Icon::Alert), OVERSPENT_PEN, "not made")
+		} else if current == Some(*made) {
+			(None, BALLPOINT, "making now")
+		} else {
+			(None, INK_3, "waiting")
+		};
+		let what = made.describe(draft);
+		let what = what
+			.strip_prefix("the ")
+			.map_or(what.clone(), capitalise);
+		View()
+			.role(Role::ListItem)
+			.aria_label(format!("{what}, {state}"))
+			.class("min-h-9 flex-row items-center gap-2")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("size-5 items-center justify-center")
+					.children(match icon {
+						Some(icon) => Some(icon.draw("size-4", tone)),
+						None if current == Some(*made) => {
+							Some(ledger_layout::pencil_mark(
+								"M4 14 C30 6 60 20 96 10",
+								"h-3 w-5 animate-pulse",
+							))
+						}
+						None => None,
+					}),
+			)
+			.child(
+				Text(what)
+					.aria_hidden(true)
+					.class("min-w-0 flex-1 text-base")
+					.class(tone_class(
+						"text",
+						if state == "waiting" { INK_3 } else { INK },
+					)),
+			)
+	});
+	let list = ScrollView().class("max-h-[24rem] w-full").child(
+		View()
+			.role(Role::List)
+			.aria_label("What is being made")
+			.class("gap-0.5")
+			.children(rows),
+	);
+
+	let mut body = View().class("gap-4");
+	if running {
+		body = body.child(calm::status(format!(
+			"Making your budget… {}",
+			draft.progress_sentence()
+		)));
+	} else if let Some((stopped, lost)) = failed {
+		let what = stopped.describe(draft);
+		let mut sentence = format!(
+			"Could not make {what}. Everything ticked is saved, and nothing you typed is lost."
+		);
+		if lost {
+			sentence.push_str(" If it was made after all, it is found and kept, not made twice.");
+		}
+		let carry_on = {
+			let (session, memory, navigation) =
+				(session.clone(), memory.clone(), navigation.clone());
+			move || start(&session, &memory, &navigation)
+		};
+		let open_as_is = draft.progress.entity_id.clone().map(|entity_id| {
+			let memory = memory.clone();
+			let navigation = navigation.clone();
+			calm::action("Open the budget as it is")
+				.on_press(move || {
+					memory.finish();
+					navigation.replace(Plan::new(entity_id.clone()));
+				})
+				.class("self-start")
+		});
+		body = body
+			.child(
+				Text(sentence)
+					.role(Role::Alert)
+					.class("text-base")
+					.class(tone_class("text", OVERSPENT_PEN)),
+			)
+			.child(
+				Text(draft.progress_sentence())
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+			)
+			.child(actions(
+				primary("Create the rest", carry_on),
+				None,
+				open_as_is,
+			));
+	} else {
+		// Started, not running, nothing failed: the session ended mid-way
+		// or the page was left; carrying on picks up where it stopped.
+		let carry_on = {
+			let (session, memory, navigation) =
+				(session.clone(), memory.clone(), navigation.clone());
+			move || start(&session, &memory, &navigation)
+		};
+		body = body
+			.child(Text(format!(
+				"Setup stopped part way. {}.",
+				draft.progress_sentence()
+			)))
+			.child(actions(primary("Create the rest", carry_on), None, None));
+	}
+	body.child(list)
+}
+
+fn capitalise(text: &str) -> String {
+	let mut chars = text.chars();
+	chars.next().map_or_else(String::new, |first| {
+		first.to_uppercase().chain(chars).collect()
+	})
 }
