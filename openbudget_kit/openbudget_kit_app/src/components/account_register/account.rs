@@ -225,9 +225,21 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 		});
 		if ctx.navigation.current() == ctx.route.clone().into() {
 			if matches!(action, Save::Create { .. }) {
+				// A new account made for a CSV the file door recognised goes
+				// on to that CSV's import review.
+				let importing = ctx
+					.memory
+					.with_untracked(|state| state.dropped_csv.is_some());
+				let sheet = if ctx.route.sheet.as_deref() == Some("add") {
+					Some("add".into())
+				} else if importing {
+					Some("import".into())
+				} else {
+					None
+				};
 				ctx.navigation.replace(Accounts {
 					initial_account_id: id,
-					sheet: (ctx.route.sheet.as_deref() == Some("add")).then(|| "add".into()),
+					sheet,
 					..Accounts::new(&ctx.route.entity_id)
 				});
 			} else {

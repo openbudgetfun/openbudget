@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use chrono::Datelike;
 use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
@@ -1350,6 +1351,17 @@ impl Entry {
 				.unwrap_or(currency);
 			format!("{prefix}{}", draft.amount)
 		};
+		let from_file = {
+			let opener = FocusRequest::new();
+			let ctx = self.ledger.ctx.clone();
+			ledger_layout::quiet_action("Add from a file or photo", Icon::Import)
+				.test_id("register-add-file")
+				.class("self-start")
+				.focus_on(opener)
+				.on_press(move || {
+					crate::components::intake::add_from_file(&ctx.session, &ctx.navigation, opener);
+				})
+		};
 		let header = View()
 			.class("flex-row items-center justify-between")
 			.child(calm::title("Add transaction"))
@@ -1393,7 +1405,10 @@ impl Entry {
 					],
 				)
 			}))
-			.child(self.phone_fields());
+			.child(self.phone_fields())
+			// Beside adding by hand, the file door: a receipt photo or a
+			// bank CSV.
+			.child(from_file);
 		let picker = self.picker;
 		let close_pane = close.clone();
 		ledger_layout::sheet(

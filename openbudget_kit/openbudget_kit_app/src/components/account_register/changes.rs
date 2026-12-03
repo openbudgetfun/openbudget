@@ -52,6 +52,17 @@ impl RegisterMemory {
 		}
 	}
 
+	/// Leaves a bank CSV for the budget's import sheet to open with, as a
+	/// drop onto the window or the file door hands it over. With `review`,
+	/// the sheet goes straight on to its review; without, it opens on the
+	/// CSV so its columns can be matched first.
+	pub(crate) fn hand_over_csv(&self, entity_id: &str, csv: String, review: bool) {
+		self.for_budget(entity_id).update(|state| {
+			state.dropped_csv = Some(csv);
+			state.review_dropped = review;
+		});
+	}
+
 	pub(super) fn for_budget(&self, id: &str) -> ArcRwSignal<RegisterState> {
 		self.0
 			.lock()
@@ -70,7 +81,8 @@ pub(super) struct RegisterState {
 	notice_has_undo: bool,
 	cover: Option<(String, crate::routes::Plan)>,
 	pub(super) dropped_csv: Option<String>,
-	pub(super) drop_error: Option<String>,
+	/// Whether the import sheet starts its review of `dropped_csv` at once.
+	pub(super) review_dropped: bool,
 	pub(super) category_batch: Option<(usize, usize)>,
 	pub(super) category_undo: Option<super::categorise::Undo>,
 	pub(super) sheet_opener: Option<(String, leptoskit::native::FocusRequest)>,

@@ -341,6 +341,11 @@ async fn mount() -> (WidgetTester, Navigation, TcpListener) {
 }
 
 async fn mount_at(path: &str) -> (WidgetTester, Navigation, TcpListener) {
+	let (ui, nav, api, _) = mount_signed_in(path).await;
+	(ui, nav, api)
+}
+
+async fn mount_signed_in(path: &str) -> (WidgetTester, Navigation, TcpListener, session::Session) {
 	let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let origin = format!("http://{}", api.local_addr().unwrap());
 	let session = session::Session::new(Client::new(Environment::Dev, Some(&origin)).unwrap());
@@ -356,11 +361,12 @@ async fn mount_at(path: &str) -> (WidgetTester, Navigation, TcpListener) {
 	let render = nav.clone();
 	let owner = Owner::new();
 	let state = owner.with(ScreenState::new);
+	let installed = session.clone();
 	let ui = WidgetTester::new(
 		move || {
 			owner.with(|| {
 				state.provide();
-				session::install(Ok(session.clone()));
+				session::install(Ok(installed.clone()));
 				state.build(|| render.render())
 			})
 		},
@@ -368,7 +374,7 @@ async fn mount_at(path: &str) -> (WidgetTester, Navigation, TcpListener) {
 		1700.0,
 	)
 	.unwrap();
-	(ui, nav, api)
+	(ui, nav, api, session)
 }
 
 async fn load_books(api: &TcpListener) {
@@ -538,4 +544,44 @@ async fn respond_before_reply(
 	})
 	.await
 	.unwrap_or_else(|_| panic!("request to {path} did not arrive"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_receipt_from_the_file_door_opens_already_chosen_and_uploads_nothing() {
+	LocalSet::new()
+		.run_until(async {
+			let (mut ui, nav, api, session) = mount_signed_in(CHOOSER).await;
+			let generation = session.generation();
+			let receipt = |name: &str| {
+				crate::services::intake::Receipt {
+					name: name.into(),
+					mime: "application/pdf",
+					bytes: std::sync::Arc::new(
+						b"%PDF-1.4\n% Synthetic taxi receipt\n%%EOF\n".to_vec(),
+					),
+				}
+			};
+			// A hand-over from another session is not taken.
+			hand_over(&nav, "book", generation + 1, receipt("Stale.pdf"));
+			ui.pump();
+			assert_eq!(nav.current().href().as_str(), PATH);
+			load_books(&api).await;
+			shown(&mut ui, "Choose a file").await;
+			assert!(ui.query_by_text("Stale.pdf").unwrap().is_none());
+
+			press(&mut ui, "Back to Add entry");
+			hand_over(&nav, "book", generation, receipt("Taxi receipt.pdf"));
+			ui.pump();
+			assert_eq!(nav.current().href().as_str(), PATH);
+			load_books(&api).await;
+			shown(&mut ui, "Taxi receipt.pdf").await;
+			// The person still chooses how to read it, and nothing is sent.
+			shown(&mut ui, "Enter details").await;
+			assert!(
+				timeout(Duration::from_millis(35), api.accept())
+					.await
+					.is_err()
+			);
+		})
+		.await;
 }

@@ -24,21 +24,7 @@ use crate::theme;
 use crate::theme::*;
 
 pub(super) fn render(screen: &Screen) -> Element {
-	// A receipt dropped from the computer is taken as the picker would take
-	// it, while the page is choosing a file.
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	let dropping = {
-		let key = (
-			&screen.route.entity_id,
-			&screen.route.journal_id,
-			screen.generation,
-		);
-		let active = remember_keyed(&key, || false);
-		screen.accept_drops(active);
-		active.get()
-	};
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	let dropping = false;
+	screen.accept_drops();
 	let wide = crate::navigation::table_width();
 	screen.state.with(|state| {
 		let attach = screen.route.journal_id.is_some();
@@ -95,7 +81,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 			}
 		} else {
 			match state.step {
-				Step::Choose => choices(screen, state, attach, dropping),
+				Step::Choose => choices(screen, state, attach),
 				Step::Review => review(screen, state),
 				Step::Existing => existing(screen, state),
 			}
@@ -194,7 +180,7 @@ fn working(busy: Busy) -> Option<&'static str> {
 	}
 }
 
-fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Element {
+fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 	let mut body = View().class("gap-3");
 	if let Some(file) = &state.selected {
 		let action = screen.clone();
@@ -234,17 +220,13 @@ fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Elem
 		let mut zone = View()
 			.test_id("receipt-drop")
 			.class("items-center gap-3 rounded-xl px-4 py-8")
-			.class(tone_class("bg", if dropping { SELECT } else { MIST }))
+			.class(tone_class("bg", MIST))
 			.child(Icon::Import.draw("size-8", BALLPOINT).aria_hidden(true))
 			.child(
-				Text(if dropping {
-					"Drop to use this receipt"
-				} else {
-					hint
-				})
-				.role(Role::Status)
-				.class("text-center")
-				.class(tone_class("text", INK_2)),
+				Text(hint)
+					.role(Role::Status)
+					.class("text-center")
+					.class(tone_class("text", INK_2)),
 			)
 			.child(View().class("w-full max-w-[20rem]").child(
 				SketchPrimary("Choose a file").on_press(move || choose.select(Source::File)),

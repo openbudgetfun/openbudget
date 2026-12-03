@@ -27,6 +27,7 @@ use openbudget_serverpod_client::EntityKind;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
 use crate::components::calm;
+use crate::components::intake;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::widths;
@@ -155,6 +156,20 @@ impl Shell<'_> {
 		// The search palette sits above every other sheet, and is drawn the
 		// same way they are.
 		sheets.extend(self.palette().map(drawn_in_app));
+		// The file door opens above whatever was open, which keeps its
+		// draft beneath.
+		let place = intake::Place::new(self.entity, &self.accounts, self.route, self.entity_id);
+		sheets.extend(
+			intake::panel(self.session, self.navigation, self.entity_id, place).map(drawn_in_app),
+		);
+		// A browser draws an open sheet in its top layer, above the page's
+		// drop overlay, so the topmost sheet carries one of its own.
+		if cfg!(feature = "web")
+			&& let Some(top) = sheets.last_mut()
+		{
+			top.children
+				.extend(intake::overlay(self.session, self.navigation));
+		}
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
@@ -599,22 +614,43 @@ impl Shell<'_> {
 	}
 
 	fn desktop_add(&self, mode: NavMode) -> Option<Element> {
-		if matches!(self.route, Route::Accounts(_)) {
-			return None;
-		}
-		let target = Accounts::new(self.entity_id).with_sheet("add");
-		let label = if mode == NavMode::Rail {
-			"Add"
-		} else {
-			"Add transaction"
-		};
-		Some(
+		// The register has its own Add, so there only the file door's way
+		// in stays.
+		let link = (!matches!(self.route, Route::Accounts(_))).then(|| {
+			let target = Accounts::new(self.entity_id).with_sheet("add");
+			let label = if mode == NavMode::Rail {
+				"Add"
+			} else {
+				"Add transaction"
+			};
 			navigation_link(self.navigation, target, "Add transaction")
 				.class(mode.classes())
+				.class(if mode == NavMode::Rail {
+					""
+				} else {
+					"min-w-0 flex-1"
+				})
 				.class(tone_class("text", BALLPOINT))
 				.class(tone_class("hover:bg", MIST_2))
 				.child(Icon::Add.draw("size-5", BALLPOINT))
-				.child(Text(label).class("text-sm font-semibold")),
+				.child(Text(label).class("text-sm font-semibold"))
+		});
+		let opener = FocusRequest::new();
+		let session = self.session.clone();
+		let navigation = self.navigation.clone();
+		let file = ledger_layout::icon_button("Add from a file or photo", Icon::Import)
+			.test_id("budget-add-file")
+			.focus_on(opener)
+			.on_press(move || intake::add_from_file(&session, &navigation, opener));
+		Some(
+			View()
+				.class(if mode == NavMode::Rail {
+					"items-center"
+				} else {
+					"flex-row items-center gap-1"
+				})
+				.children(link)
+				.child(file),
 		)
 	}
 

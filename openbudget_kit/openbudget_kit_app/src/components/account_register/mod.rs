@@ -20,6 +20,7 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::AccountBalancesView;
+use reactive_graph::traits::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -62,6 +63,14 @@ impl Context {
 		});
 		if let Some(opener) = opener {
 			opener.request();
+		}
+		// A CSV handed over for an account that was never made, or an import
+		// that was never started, leaves nothing behind.
+		if matches!(self.route.sheet.as_deref(), Some("import" | "new-account")) {
+			self.memory.update_untracked(|state| {
+				state.dropped_csv = None;
+				state.review_dropped = false;
+			});
 		}
 		let mut parent = self.route.clone();
 		parent.sheet = None;
@@ -577,7 +586,6 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				})),
 		)
 		.child(ledger.toolbar())
-		.children(drop_target(&ledger, writable))
 		.child(ledger.notice())
 		.children(ledger.bulk_bar())
 		.child(ledger.table((adding && wide).then(|| entry::form(&ledger, true))))
@@ -725,15 +733,6 @@ fn register_shortcuts(ctx: &Context) -> Element {
 		ledger_layout::Parts::titled(content),
 		move || dismiss.close_sheet(),
 	)
-}
-
-fn drop_target(ledger: &table::Ledger, writable: bool) -> Option<Element> {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	if writable {
-		return import::drop_target(ledger);
-	}
-	let _ = (ledger, writable);
-	None
 }
 
 #[cfg(test)]

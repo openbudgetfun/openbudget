@@ -19,9 +19,11 @@ use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
+use crate::components::intake;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::routes::Route;
 use crate::services::import_csv::Column;
 use crate::services::import_csv::DateOrder;
 use crate::services::import_csv::Preview;
@@ -31,7 +33,7 @@ use crate::services::tasks;
 use crate::theme::*;
 
 #[cfg(target_arch = "wasm32")]
-const MAX_FILE_BYTES: u32 = 1_048_576;
+const MAX_FILE_BYTES: u32 = import_csv::MAX_CSV_BYTES;
 
 #[derive(Clone)]
 struct Review {
@@ -517,16 +519,19 @@ fn remove(ledger: &Ledger, mut report: Report, phase: RwSignal<Phase>) {
 
 pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let key = (ledger.ctx.session.generation(), &ledger.account.id);
-	let csv = remember_keyed(&key, || {
-		ledger
-			.ctx
-			.memory
-			.with_untracked(|state| state.dropped_csv.clone().unwrap_or_default())
-	});
-	ledger
+	// A CSV handed over by the file door, or kept while the target account
+	// changes, replaces whatever the sheet held for this account.
+	let (handed, review_now) = ledger
 		.ctx
 		.memory
-		.update_untracked(|state| state.dropped_csv = None);
+		.with_untracked(|state| (state.dropped_csv.clone(), state.review_dropped));
+	if handed.is_some() {
+		ledger.ctx.memory.update_untracked(|state| {
+			state.dropped_csv = None;
+			state.review_dropped = false;
+		});
+	}
+	let csv = remember_keyed(&key, String::new);
 	let columns = remember_keyed(&key, Vec::<Column>::new);
 	let order = remember_keyed(&key, DateOrder::default);
 	let selecting_column = remember_keyed(&key, || None::<usize>);
@@ -537,12 +542,13 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let done_focus = FocusRequest::new();
 	let choosing_account = remember_keyed(&key, || false);
 	let phase = remember_keyed(&key, Phase::default);
-	let error = remember_keyed(&key, || {
-		ledger
-			.ctx
-			.memory
-			.with_untracked(|state| state.drop_error.clone().unwrap_or_default())
-	});
+	let error = remember_keyed(&key, String::new);
+	if let Some(text) = handed {
+		csv.update_untracked(|csv| *csv = text);
+		columns.update_untracked(Vec::clear);
+		phase.update_untracked(|phase| *phase = Phase::Source);
+		error.update_untracked(String::clear);
+	}
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
 	let current = phase.get();
@@ -611,6 +617,25 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	}
 	match current {
 		Phase::Source => {
+			// While the sheet is asking for a CSV, one dropped or pasted on
+			// the window comes straight here instead of through the door.
+			let waiting = ledger.ctx.clone();
+			let taking = ledger.ctx.clone();
+			intake::wait_for_statement(
+				format!("Drop to import into {}", ledger.account.name),
+				move || {
+					waiting.navigation.current() == Route::Accounts(waiting.route.clone())
+						&& phase.try_with_untracked(|phase| matches!(phase, Phase::Source))
+							== Some(true)
+				},
+				move |statement| {
+					taking.memory.update_untracked(|state| {
+						state.dropped_csv = Some(statement.csv.to_string());
+						state.review_dropped = true;
+					});
+					let _ = csv.try_set(statement.csv.to_string());
+				},
+			);
 			#[cfg(target_arch = "wasm32")]
 			{
 				body = body.child(calm::action("Choose a CSV file").on_press(move || {
@@ -720,6 +745,12 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 					}
 				}
 			});
+			// A CSV the file door recognised goes straight to its review, as
+			// pressing Review import would.
+			if review_now && reason.is_none() {
+				let start = start_review.clone();
+				tasks::spawn(async move { start() });
+			}
 			body = body
 				.child(calm::primary_with_reason(
 					SketchPrimary("Review import")
@@ -1090,161 +1121,6 @@ fn file_text(name: &str, bytes: &[u8]) -> Result<String, String> {
 	let text =
 		std::str::from_utf8(bytes).map_err(|_| "Choose a CSV file saved as UTF-8.".to_owned())?;
 	Ok(text.to_owned())
-}
-
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-pub(super) fn drop_target(ledger: &Ledger) -> Option<Element> {
-	browser_drop::target(ledger)
-}
-
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-mod browser_drop {
-	use std::cell::OnceCell;
-	use std::cell::RefCell;
-
-	use leptos::leptos_dom::helpers::WindowListenerHandle;
-	use leptos::leptos_dom::helpers::window_event_listener_untyped;
-	use wasm_bindgen::JsCast;
-
-	use super::*;
-	use crate::routes::Accounts;
-	use crate::routes::Route;
-
-	#[derive(Clone)]
-	struct Target {
-		ctx: super::super::Context,
-		account: Option<String>,
-		active: RwSignal<bool>,
-	}
-
-	thread_local! {
-		static CURRENT: RefCell<Option<Target>> = const { RefCell::new(None) };
-		static LISTENERS: OnceCell<[WindowListenerHandle; 3]> = const { OnceCell::new() };
-	}
-
-	pub(super) fn target(ledger: &Ledger) -> Option<Element> {
-		let key = (
-			ledger.ctx.session.generation(),
-			&ledger.ctx.route.entity_id,
-			&ledger.account.id,
-		);
-		let active = remember_keyed(&key, || false);
-		CURRENT.replace(Some(Target {
-			ctx: ledger.ctx.clone(),
-			account: ledger.account.id.clone(),
-			active,
-		}));
-		// These listeners belong to the browser, whose register view can
-		// rebuild while a file is over it.
-		LISTENERS.with(|listeners| {
-			listeners.get_or_init(|| {
-				[
-					window_event_listener_untyped("dragover", drag_over),
-					window_event_listener_untyped("dragleave", |_| {
-						if let Some(target) = CURRENT.with_borrow(Clone::clone) {
-							let _ = target.active.try_set(false);
-						}
-					}),
-					window_event_listener_untyped("drop", drop_file),
-				]
-			});
-		});
-		active.get().then(|| {
-			View()
-				.class("px-4 py-2")
-				.class(tone_class("bg", SELECT))
-				.child(
-					Text(format!("Drop to import into {}", ledger.account.name))
-						.class("text-sm font-bold"),
-				)
-		})
-	}
-
-	fn active_register(event: &web_sys::DragEvent) -> Option<(Target, Accounts)> {
-		let element = event.target()?.dyn_into::<web_sys::Element>().ok()?;
-		element
-			.closest("[data-testid=account-register]")
-			.ok()
-			.flatten()?;
-		let target = CURRENT.with_borrow(Clone::clone)?;
-		let Route::Accounts(route) = target.ctx.navigation.current() else {
-			return None;
-		};
-		(route.sheet.is_none()
-			&& route.entity_id == target.ctx.route.entity_id
-			&& route.initial_account_id == target.account)
-			.then_some((target, route))
-	}
-
-	fn drag_over(event: web_sys::Event) {
-		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
-			return;
-		};
-		let Some((target, _)) = active_register(drag) else {
-			return;
-		};
-		let has_files = drag.data_transfer().is_some_and(|data| {
-			data.types()
-				.iter()
-				.any(|kind| kind.as_string().as_deref() == Some("Files"))
-		});
-		if has_files {
-			event.prevent_default();
-			if target.active.try_get_untracked() == Some(false) {
-				target.active.set(true);
-			}
-		}
-	}
-
-	fn drop_file(event: web_sys::Event) {
-		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
-			return;
-		};
-		let Some((target, origin)) = active_register(drag) else {
-			return;
-		};
-		let Some(file) = drag
-			.data_transfer()
-			.and_then(|data| data.files())
-			.and_then(|files| files.get(0))
-		else {
-			return;
-		};
-		event.prevent_default();
-		let _ = target.active.try_set(false);
-		tasks::spawn(async move {
-			use leptoskit_plugin_document_picker::Options;
-			use leptoskit_plugin_document_picker::web::read_file;
-			let options = Options::new(MAX_FILE_BYTES).expect("valid CSV size limit");
-			let result = if !file.name().to_ascii_lowercase().ends_with(".csv") {
-				Err(format!(
-					"“{}” isn't a CSV file. Export a CSV from your bank and drop that.",
-					file.name()
-				))
-			} else {
-				match read_file(&file, options).await {
-					Ok(file) => file_text(&file.name, &file.bytes),
-					Err(_) => Err("Could not open the CSV file. Any pasted text is kept. Choose a file up to 1 MB, or paste its contents.".into()),
-				}
-			};
-			if target.ctx.navigation.current() != origin.clone().into() {
-				return;
-			}
-			target.ctx.memory.update(|state| {
-				match result {
-					Ok(text) => {
-						state.dropped_csv = Some(text);
-						state.drop_error = None;
-					}
-					Err(error) => {
-						state.dropped_csv = None;
-						state.drop_error = Some(error);
-					}
-				}
-			});
-			target.ctx.navigation.navigate(origin.with_sheet("import"));
-		});
-	}
 }
 
 #[cfg(test)]

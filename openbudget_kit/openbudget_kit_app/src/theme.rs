@@ -90,6 +90,13 @@ pub const SCRIM: Tone = Tone {
 	dark: Rgba::new(0, 0, 0, 140),
 };
 
+/// The wash over the window while a file is held over it: the page stays
+/// faintly visible beneath the drop frame.
+pub const DROP_WASH: Tone = Tone {
+	light: Rgba::new(PAPER.light.red, PAPER.light.green, PAPER.light.blue, 230),
+	dark: Rgba::new(PAPER.dark.red, PAPER.dark.green, PAPER.dark.blue, 230),
+};
+
 /// The highlighter behind funded and available amounts.
 pub const FUNDED_MARKER: Tone = tone(0xb6_ed_b0, 0x86_db_8f);
 /// The pen for funded and available amounts, and the colour of money notes.
@@ -312,6 +319,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-testid$=-pencil]{{animation:plan-show 0s 150ms both}}
 		 [data-testid$=-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid=intake-overlay]{{position:fixed!important;inset:0;z-index:2147483000;pointer-events:none}}
 		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
@@ -565,6 +573,34 @@ mod source_tests {
 				[concat!("Utc", "::now()"), concat!("Local", "::now()")]
 					.iter()
 					.any(|call| line.contains(call))
+			})
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// Files reach the app through one door. Only its browser module listens
+	/// for files dragged or pasted onto the window, so no screen grows a drop
+	/// target of its own that the door would contradict.
+	#[test]
+	fn only_the_file_door_listens_for_dropped_and_pasted_files() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, _)| {
+				let file = location.rsplit_once(':').unwrap().0;
+				!file.ends_with("/src/components/intake/browser.rs")
+			})
+			.filter(|(_, line)| {
+				[
+					concat!("Drag", "Event"),
+					concat!("Data", "Transfer"),
+					concat!("Clipboard", "Event"),
+					concat!("\"drag", "over\""),
+					concat!("\"dr", "op\""),
+					concat!("\"pa", "ste\""),
+				]
+				.iter()
+				.any(|api| line.contains(api))
 			})
 			.map(|(location, _)| location)
 			.collect();

@@ -6,6 +6,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use files::SelectedFile;
 pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
 use futures::future::AbortHandle;
@@ -20,7 +21,6 @@ use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::receipt::ReceiptSuggestions;
 
-use self::files::SelectedFile;
 use self::files::Source;
 use self::review::Chart;
 use self::review::INVALID_AMOUNTS;
@@ -94,6 +94,34 @@ struct Screen {
 	next: FocusRequest,
 }
 
+thread_local! {
+	/// A receipt on its way from the file door to a new book entry: the
+	/// budget, the session generation and the file.
+	static HANDED: std::cell::RefCell<Option<(String, u64, crate::services::intake::Receipt)>> =
+		const { std::cell::RefCell::new(None) };
+}
+
+/// Opens the receipt review for a new book entry in `entity_id` with
+/// `receipt` already chosen. Nothing is uploaded until the person chooses
+/// how to read it.
+pub(crate) fn hand_over(
+	nav: &Navigation,
+	entity_id: &str,
+	generation: u64,
+	receipt: crate::services::intake::Receipt,
+) {
+	HANDED.set(Some((entity_id.to_owned(), generation, receipt)));
+	nav.navigate(JournalReceipt {
+		entity_id: entity_id.to_owned(),
+		journal_id: None,
+	});
+}
+
+/// Takes a photo with the camera, for the file door.
+pub(crate) fn take_photo() -> impl Future<Output = Result<Option<SelectedFile>, &'static str>> {
+	files::pick(Source::Camera)
+}
+
 pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text(session::unavailable_message());
@@ -121,6 +149,19 @@ pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
 		initial.check_local();
 		true
 	});
+	// A receipt the file door handed over opens here as if just chosen.
+	if let Some(receipt) = HANDED.with_borrow_mut(|handed| {
+		handed
+			.take_if(|(entity_id, generation, _)| {
+				*entity_id == route.entity_id
+					&& *generation == screen.generation
+					&& route.journal_id.is_none()
+			})
+			.map(|(.., receipt)| receipt)
+	}) {
+		let taking = screen.clone();
+		tasks::spawn(async move { taking.take(receipt) });
+	}
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	{
 		let back = screen.clone();
@@ -238,26 +279,29 @@ impl Screen {
 		}
 	}
 
-	/// Accepts a receipt dropped onto the window while the page is choosing
-	/// a file, on the web.
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	fn accept_drops(&self, active: RwSignal<bool>) {
+	/// While the page is choosing a file, a receipt dropped or pasted on
+	/// the window comes straight here instead of through the file door.
+	fn accept_drops(&self) {
 		let here = self.clone();
 		let deliver = self.clone();
-		files::drop_target(
-			active,
-			std::sync::Arc::new(move || {
+		crate::components::intake::wait_for_receipt(
+			"Drop to use this receipt".into(),
+			move || {
 				here.active()
 					&& here.state.with_untracked(|state| {
 						state.step == Step::Choose && state.busy == Busy::Idle
 					})
-			}),
-			std::sync::Arc::new(move |result| {
-				if deliver.start(Busy::Picking) {
-					deliver.receive(result);
-				}
-			}),
+			},
+			move |receipt| deliver.take(receipt),
 		);
+	}
+
+	/// Takes a receipt the file door recognised, as the picker would.
+	fn take(&self, receipt: crate::services::intake::Receipt) {
+		let selected = SelectedFile::new(receipt.name, receipt.bytes.to_vec()).map(Some);
+		if self.start(Busy::Picking) {
+			self.receive(selected);
+		}
 	}
 
 	fn start(&self, busy: Busy) -> bool {

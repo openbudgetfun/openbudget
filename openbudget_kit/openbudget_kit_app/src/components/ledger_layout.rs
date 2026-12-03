@@ -42,6 +42,10 @@ pub(crate) enum Form {
 	/// As [`Form::Full`] below the table width, and from it a 720-point
 	/// panel on the right: editors whose rows are laid out as a table.
 	Wide,
+	/// As [`Form::Fit`] below 900 points, and from there a small panel in
+	/// the middle of the screen: one question about something that arrived
+	/// from outside the page, such as a dropped file.
+	Dialog,
 }
 
 impl Form {
@@ -55,6 +59,20 @@ impl Form {
 			}
 			Self::Wide => {
 				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[720px] min-[900px]:max-w-full min-[900px]:rounded-none"
+			}
+			Self::Dialog => "max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[440px]",
+		}
+	}
+
+	/// Where the panel sits: at the bottom below 900 points, and from there
+	/// on the right edge, or in the middle for a dialog.
+	fn placement(self) -> &'static str {
+		match self {
+			Self::Dialog => {
+				"justify-end items-center pt-safe-offset-10 min-[900px]:justify-center min-[900px]:p-6"
+			}
+			Self::Fit | Self::Full | Self::Wide => {
+				"justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0"
 			}
 		}
 	}
@@ -138,6 +156,7 @@ pub(crate) fn sheet(
 	let body = match form {
 		Form::Fit => body.class("min-[900px]:grow"),
 		Form::Full | Form::Wide => body.class("grow"),
+		Form::Dialog => body,
 	};
 	let close = std::sync::Arc::new(close);
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -210,9 +229,8 @@ pub(crate) fn sheet(
 			.aria_modal(true)
 			.aria_label(title.to_owned())
 			.test_id(test_id.to_owned())
-			.class(
-				"absolute inset-0 justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0",
-			)
+			.class("absolute inset-0")
+			.class(form.placement())
 			.child(
 				Pressable("Dismiss")
 					.aria_hidden(true)
@@ -226,9 +244,8 @@ pub(crate) fn sheet(
 		.on_dismiss(move || close())
 		.aria_label(title.to_owned())
 		.test_id(test_id.to_owned())
-		.class(
-			"p-0 border-0 justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0",
-		)
+		.class("p-0 border-0")
+		.class(form.placement())
 		.class(tone_class("bg", SCRIM))
 		.child(panel.on_key(escape))
 }

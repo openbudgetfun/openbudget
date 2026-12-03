@@ -179,7 +179,18 @@ fn render_route(navigation: &Navigation) -> Element {
 		);
 	}
 
-	let screen = route.render(navigation);
+	// The file door's drop state covers every screen, so a file held over
+	// one that cannot take it says why.
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	crate::components::intake::install(navigation);
+	let screen = match session::current() {
+		Some(session) => {
+			route
+				.render(navigation)
+				.children(crate::components::intake::overlay(&session, navigation))
+		}
+		None => route.render(navigation),
+	};
 	let entry = matches!(
 		route,
 		Route::Home | Route::Login | Route::Register | Route::ResetPassword | Route::NotFound(_)
