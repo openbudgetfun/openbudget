@@ -4381,6 +4381,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-intake"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "openbudget-money",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "openbudget-money"
 version = "0.1.0"
 dependencies = [
