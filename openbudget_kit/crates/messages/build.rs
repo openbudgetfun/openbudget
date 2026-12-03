@@ -4,11 +4,11 @@ use std::path::PathBuf;
 
 fn main() {
 	let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
-	let canonical = manifest.join("../../../openbudget_app/lib/l10n/app_en.arb");
+	let canonical = manifest.join("catalog/app_en.arb");
 	println!("cargo:rerun-if-changed={}", canonical.display());
 	let mut arb: serde_json::Value =
-		serde_json::from_slice(&fs::read(canonical).expect("read Flutter catalog"))
-			.expect("parse Flutter catalog");
+		serde_json::from_slice(&fs::read(canonical).expect("read English message catalog"))
+			.expect("parse English message catalog");
 	for (key, metadata) in arb.as_object().expect("catalog object") {
 		if let Some(placeholders) = metadata.get("placeholders").and_then(|v| v.as_object()) {
 			for (name, spec) in placeholders {
