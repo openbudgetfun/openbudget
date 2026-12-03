@@ -2,7 +2,9 @@
 
 OpenBudget is growing from an envelope budget into the owner's whole financial back
 office: personal budgeting, the bookkeeping Xero does today, and the return preparation an
-accountant does. This document fixes the scope decisions and the build order. The rules
+accountant does. The UK target is an owner who can leave Xero and personally handle business
+VAT, limited-company year-end accounts and personal Self Assessment. This document fixes the
+scope decisions and the build order. The rules
 themselves live in the domain skills under `.claude/skills/`; load the matching skill before
 touching any of this work.
 
@@ -13,38 +15,78 @@ touching any of this work.
 | Jurisdictions | UK, US (federal), Nigeria and Germany; growing to 20 countries plus a universal layer (`docs/tax-jurisdictions.md`) |
 | Entities      | Individuals, sole traders and limited companies in each                                                             |
 | Xero jobs     | Bookkeeping, invoices and bills, VAT and sales tax returns, payroll                                                 |
-| Filing        | **Prepare only.** The app produces the figures and a box-by-box checklist; the user submits.                        |
+| Filing        | UK owner filing is the target below; other jurisdictions and UK payroll remain **prepare only**.                    |
 | Migration     | Import Xero CSV and report exports; no Xero API connection                                                          |
 
-## What "prepare only" leaves to the user
+## UK owner filing target
+
+LeptosKit client launch is a distribution milestone, not evidence that accounting or filing
+is ready. Release each UK filing journey only after its readiness gates below pass. Until
+then, show the user what remains and use an appropriate existing filing route; a checklist
+alone does not complete a return. The choice to retain an accountant or filing agent remains
+the user's, based on their circumstances.
+
+Today the ledger has charts, journal posting and reversal, period locks and a trial balance;
+the tax packs calculate figures from transaction lines. Xero import, full financial
+statements, document and bank reconciliation, and these end-to-end filing journeys remain
+to be built and verified. Existing tax pack findings below still need correction.
+
+Build and verify in this order:
+
+1. **VAT first.** Rehearse Xero export and import using a UK Demo Company; verify native
+   headers before finalising parsers. Produce evidence tying the trial balance, profit and
+   loss, balance sheet, aged receivables and payables, bank balances and VAT control to the
+   source. Compare all nine VAT boxes against a prior closed return offline. Support the
+   applicable VAT scheme and period based on the business's facts. Deliver a digitally
+   linked journey from records to submission, either directly or through compatible
+   bridging software. See HMRC's [VAT end-to-end guide](https://developer.service.hmrc.gov.uk/guides/vat-mtd-end-to-end-service-guide/),
+   [digital record rules](https://www.gov.uk/charge-reclaim-record-vat/keeping-vat-records)
+   and [compatible and bridging software guidance](https://www.gov.uk/guidance/find-software-thats-compatible-with-making-tax-digital-for-vat).
+2. **Companies House statutory accounts.** Prepare the applicable accounts and disclosures,
+   obtain director approval, and support filing separately from the tax return. Compare a
+   prior closed annual filing offline. [Companies House guidance](https://www.gov.uk/government/publications/filing-your-companies-house-accounts/life-of-a-company-part-1-accounts)
+   describes the filing routes and the move to software filing in April 2028.
+3. **HMRC Company Tax Return.** Prepare the CT600, supplementary pages, computations and
+   accounts for the actual accounting period, with iXBRL where applicable; support the HMRC
+   submission separately. Compare a prior closed filing offline. See [HMRC's company filing guidance](https://www.gov.uk/government/publications/corporation-tax-commercial-software-suppliers)
+   and [accounts format rules](https://www.gov.uk/government/publications/company-tax-returns-format-for-accounts-forming-part-of-an-online-return).
+4. **Personal Self Assessment.** Prepare and support submission of SA100 and the schedules
+   required by the person's facts, including director salary and dividends where relevant;
+   compare a prior closed return offline. Use MTD for Income Tax only when mandated for the
+   person. See [Self Assessment guidance](https://www.gov.uk/self-assessment-tax-returns)
+   and [MTD applicability](https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax/using-making-tax-digital-for-income-tax-for-the-first-time).
+
+For every journey, retain source records, mappings, reconciliations, adjustments and prior
+filing evidence for accountant handover. Require human review before submission and retain
+each authority's receipt and status. A rejection is actionable; an unknown outcome must be
+checked with the authority before retrying. Never re-file an accepted period; follow the
+authority's amendment process instead. Offline rehearsals use demo or synthetic data and do
+not transmit books externally. Never use personal books for training. Production credentials,
+access and live filings are future steps, outside this roadmap update.
+
+## What prepare-only scope leaves to the user
 
 Some returns cannot be typed into a government portal by hand, so a prepare-only app cannot
 complete them alone. The app must say so where it applies:
 
-- **UK VAT**: HMRC closed its online VAT form in 2022. Submission needs MTD-compatible or
-  bridging software.
-- **UK MTD for Income Tax**: quarterly updates for those mandated from April 2026 need
-  MTD-compatible software.
-- **UK Corporation Tax and company accounts**: the CT600 needs iXBRL accounts and
-  computations, and HMRC's free filing service closed on 31 March 2026. Companies House
-  moves to software-only accounts filing from 1 April 2028.
 - **UK RTI payroll**: FPS and EPS must be sent by HMRC-recognised payroll software.
 - **Germany**: Mein ELSTER entry by hand works for the income tax, EÜR and UStVA checklists;
   GmbH returns are prepared as amounts only.
 
-Direct filing (HMRC MTD APIs, ERiC for ELSTER) is a later, separate decision: it needs
-government developer registration, fraud-prevention headers and credential handling.
+Filing outside the UK owner target (for example ERiC for ELSTER) remains a separate decision.
 
 Every figure is guidance for the user to check. A qualified professional should review the
 first year of returns produced for each entity before the app replaces one.
 
 ## Build order
 
-Each phase ships as its own stack of pull requests, with unit, widget and Patrol tests.
+Deliver the UK target in the order above, with its ledger, import and tax dependencies as
+needed. The following workstreams also cover the broader prepare-only scope. Each ships in
+reviewable pull requests, with appropriate unit, widget and Patrol tests.
 
 1. **Correct the existing tax packs.** Fix the audit findings below, with the skills' test
    vectors as regression tests.
-2. **Ledger foundation** (`double-entry-ledger`). Business entities get an accounting mode:
+2. **Complete the ledger foundation** (`double-entry-ledger`). Business entities get an accounting mode:
    chart-of-accounts templates per country and entity, immutable balanced journals, period
    locks, statement-line bank reconciliation, transaction and functional currency with
    realised and unrealised FX, and ledger-derived trial balance, profit and loss, balance
