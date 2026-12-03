@@ -60,7 +60,7 @@ pub struct More {
 /// The keys that work on every budget screen.
 const EVERYWHERE: [(&str, &str); 3] = [
 	("Add a transaction", "N"),
-	("Find pages, categories and accounts", "Command+K or Ctrl+K"),
+	("Jot: add, go or ask", "Command+K, Ctrl+K or /"),
 	("Close a sheet", "Esc"),
 ];
 

@@ -136,6 +136,37 @@ impl PlanState {
 		});
 	}
 
+	/// Reads the month again and puts it in place of the one on screen,
+	/// which stays until it arrives.
+	fn refresh(self, session: session::Session, entity_id: String, key: i32) {
+		let generation = session.generation();
+		tasks::spawn(async move {
+			let entity = entity_id.clone();
+			let result = session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move { client.budget_month(&token, &entity, key).await }
+				})
+				.await;
+			if session.generation() != generation {
+				return;
+			}
+			if let Ok(plan) = result
+				&& plan.entity_id == entity_id
+				&& plan.month == key
+			{
+				self.snapshot.try_update(|snapshot| {
+					if snapshot
+						.as_ref()
+						.is_some_and(|month| month.month == key && month.entity_id == entity_id)
+					{
+						*snapshot = Some(plan);
+					}
+				});
+			}
+		});
+	}
+
 	fn load_current(self, session: session::Session, navigation: Navigation, route: Plan) {
 		if self.busy.get_untracked() {
 			return;
@@ -594,6 +625,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 		state.load(session.clone(), navigation.clone(), canonical, key);
 	}
+	// Jot added or took back a transaction: the month is read again in
+	// place, without the pencil.
+	let revision = session.jot.revision();
+	let seen = remember_keyed(&scope, || revision);
+	if seen.get_untracked() != revision {
+		seen.set(revision);
+		if let Some(key) = current_month
+			&& !state.busy.get_untracked()
+		{
+			state.refresh(session.clone(), route.entity_id.clone(), key);
+		}
+	}
 	let current_date = current_month.and_then(month_date);
 	let busy = state.busy.get();
 	let load_month = {
@@ -981,10 +1024,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			use leptoskit::native::EventOutcome;
 			if web_text_input_focused() {
 				return EventOutcome::Unhandled;
-			}
-			if key.key.eq_ignore_ascii_case("k") && (key.ctrl || key.meta) && !key.alt {
-				keyboard_selection.open_sheet("jump", None);
-				return EventOutcome::Handled;
 			}
 			if key.key == "?" && !key.ctrl && !key.meta && !key.alt {
 				keyboard_selection.open_sheet("shortcuts", None);

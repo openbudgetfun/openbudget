@@ -132,6 +132,55 @@ fn input(
 	Ok(input)
 }
 
+/// One entry read from a sentence, which Jot adds on its own or hands to
+/// the form: the same fields the form would have filled in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HandOver {
+	pub(crate) account: String,
+	/// The amount in the account's minor units, above zero.
+	pub(crate) minor: i64,
+	pub(crate) currency: String,
+	pub(crate) inflow: bool,
+	pub(crate) payee: String,
+	pub(crate) payee_id: Option<String>,
+	pub(crate) category: Option<String>,
+	pub(crate) date: chrono::NaiveDate,
+}
+
+impl Draft {
+	pub(super) fn from_hand_over(entry: &HandOver) -> Self {
+		Self {
+			account: Some(entry.account.clone()),
+			amount: openbudget_money::format_minor_units(
+				entry.minor,
+				openbudget_money::currency_decimals_for_code(&entry.currency),
+			),
+			inflow: entry.inflow,
+			payee: entry.payee.clone(),
+			payee_id: entry.payee_id.clone(),
+			category: if entry.inflow {
+				None
+			} else {
+				entry.category.clone()
+			},
+			memo: String::new(),
+			date: entry.date.to_string(),
+			splits: Vec::new(),
+		}
+	}
+}
+
+/// The transaction `entry` records in `account`, built exactly as the form
+/// builds one, or why it cannot be.
+pub(crate) fn hand_over_input(
+	entry: &HandOver,
+	account: &Account,
+	has_categories: bool,
+) -> Result<TransactionInput, String> {
+	let draft = Draft::from_hand_over(entry);
+	input(&draft, account, &draft.date, has_categories)
+}
+
 #[derive(Clone)]
 struct Entry {
 	ledger: Ledger,

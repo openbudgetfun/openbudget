@@ -14,6 +14,8 @@ mod transfer;
 mod wallet;
 
 pub(crate) use changes::RegisterMemory;
+pub(crate) use entry::HandOver;
+pub(crate) use entry::hand_over_input;
 use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;
@@ -765,7 +767,7 @@ pub(crate) const REGISTER_SHORTCUTS: [(&str, &str); 19] = [
 	("Add transaction", "N"),
 	("Start an amount from the Date cell", "0–9"),
 	("Search transactions", "/"),
-	("Find pages, categories and accounts", "Command+K or Ctrl+K"),
+	("Jot: add, go or ask", "Command+K, Ctrl+K or /"),
 	("Import CSV", "I"),
 	("Move between rows", "Up or Down arrow"),
 	("Check a transaction", "Space / X"),

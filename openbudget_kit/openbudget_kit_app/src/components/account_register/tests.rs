@@ -629,7 +629,7 @@ async fn a_phone_sheet_over_a_page_takes_focus_once_and_lets_it_go() {
 					.into_iter()
 					.max_by_key(|(_, serial)| *serial)
 					.map(|(name, _)| name);
-				assert_eq!(latest.as_deref(), Some("Add"), "in app: {in_app}");
+				assert_eq!(latest.as_deref(), Some("Jot"), "in app: {in_app}");
 			}
 			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 		})

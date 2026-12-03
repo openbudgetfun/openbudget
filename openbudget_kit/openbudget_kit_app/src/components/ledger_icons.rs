@@ -68,6 +68,10 @@ pub(crate) enum Icon {
 	Copy,
 	/// Reads something again.
 	Refresh,
+	/// Jot: write something down.
+	Pen,
+	/// Attaches a file.
+	Paperclip,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
@@ -75,7 +79,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 32] = [
+	pub(crate) const ALL: [Self; 34] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -108,6 +112,8 @@ impl Icon {
 		Self::PlusMinus,
 		Self::Wallet,
 		Self::Refresh,
+		Self::Pen,
+		Self::Paperclip,
 	];
 
 	fn glyph(self) -> &'static lucide::Glyph {
@@ -146,6 +152,8 @@ impl Icon {
 			#[cfg(all(target_arch = "wasm32", feature = "web"))]
 			Self::Copy => &lucide::COPY,
 			Self::Refresh => &lucide::REFRESH_CW,
+			Self::Pen => &lucide::PEN_LINE,
+			Self::Paperclip => &lucide::PAPERCLIP,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}

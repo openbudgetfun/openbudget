@@ -352,6 +352,7 @@ impl Session {
 		self.books_memory.clear();
 		self.setup.clear();
 		self.door.clear();
+		self.jot.clear();
 		self.expired.set(false);
 		self.entry_email.set(String::new());
 		previous

@@ -63,6 +63,21 @@ impl RegisterMemory {
 		});
 	}
 
+	/// Leaves an entry read from a sentence as the budget's draft, which
+	/// the add sheet opens with: Jot's "Open the form".
+	pub(crate) fn hand_over_entry(&self, entity_id: &str, entry: &super::entry::HandOver) {
+		self.for_budget(entity_id).update(|state| {
+			state.draft = Draft::from_hand_over(entry);
+			state.last_account = Some(entry.account.clone());
+		});
+	}
+
+	/// The account the budget's last transaction was added to.
+	pub(crate) fn last_account(&self, entity_id: &str) -> Option<String> {
+		self.for_budget(entity_id)
+			.with_untracked(|state| state.last_account.clone())
+	}
+
 	pub(super) fn for_budget(&self, id: &str) -> ArcRwSignal<RegisterState> {
 		self.0
 			.lock()

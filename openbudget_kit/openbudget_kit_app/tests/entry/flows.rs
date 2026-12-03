@@ -1302,7 +1302,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			ok("entity/list", list.clone(), mixed.clone()),
 			ok("entity/listSummaries", json!({}), summary(&home)),
 			month_request("home", before.clone()),
+			month_request("home", before.clone()),
+			// Jot reads the month and the payees as it opens.
 			month_request("home", before),
+			ok("payee/list", json!({"entityId":"home"}), json!([])),
 			ok("account/list", json!({"entityId":"home"}), accounts),
 			register_balance("bank", "GBP"),
 			register_balance("travel", "JPY"),
@@ -1408,7 +1411,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 					.find_all(&Finder::aria_role(Role::Link, "Books"))
 					.is_empty()
 			);
-			tester.tap(&Finder::aria_role(Role::Link, "Add")).unwrap();
+			// The centre tab is Jot; writing nothing offers the form.
+			tester.tap(&button("Jot")).unwrap();
+			let by_hand = button("Add a transaction by hand");
+			wait_for(&mut tester, &by_hand).await;
+			tester.tap(&by_hand).unwrap();
 			wait_for(&mut tester, &button("Account: Everyday card · GBP")).await;
 			tester.tap(&button("Account: Everyday card · GBP")).unwrap();
 			assert!(tester.query(&button("Unrelated · JPY")).unwrap().is_none());
@@ -2172,18 +2179,29 @@ async fn menu_commands_open_screens_and_offer_only_what_applies() {
 	server.join().unwrap();
 }
 
-/// The Mac's Go > Search… (⌘K) opens the budget search, drawn open as a
-/// native host draws it.
+/// The Mac's Go > Search… (⌘K) opens Jot, drawn open as a native host draws
+/// it, which reads the budget's accounts, month and payees.
 #[tokio::test(flavor = "current_thread")]
-async fn menu_search_opens_the_budget_search() {
+async fn menu_search_opens_jot() {
 	use crate::commands::Command;
 	use crate::commands::run;
 
 	let initial = plan_month("home");
-	let (session, server) = plan_fixture(
-		&initial,
-		[ok("envelope/list", json!({"entityId":"home"}), json!([]))],
+	let (session, server) = fixture_requests(
+		vec![
+			ok(
+				"entity/listSummaries",
+				json!({}),
+				summary(&entity("home", "Home")),
+			),
+			month_request("home", initial.clone()),
+			ok("account/list", json!({"entityId":"home"}), json!([])),
+			month_request("home", initial),
+			ok("payee/list", json!({"entityId":"home"}), json!([])),
+		],
+		false,
 	);
+	session.sign_in(serde_json::from_value(credentials()).unwrap());
 	crate::components::ledger_layout::IN_APP_SHEETS.set(true);
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -2192,12 +2210,12 @@ async fn menu_search_opens_the_budget_search() {
 			wait_for(&mut tester, &button("More actions for Groceries")).await;
 			assert_eq!(Command::parse("search"), Some(Command::Search));
 			assert!(run(Command::Search, &navigation, Some(&session)));
-			wait_for(&mut tester, &Finder::test_id("budget-palette")).await;
-			// Drawn in the app, the palette is a view: the initial focus it
+			wait_for(&mut tester, &Finder::test_id("jot-pad")).await;
+			// Drawn in the app, Jot's sheet is a view: the initial focus it
 			// asks for must not leave it a closed overlay, which shows nothing.
-			let palette = tester.get(&Finder::test_id("budget-palette")).unwrap();
-			assert_eq!(palette.kind, leptoskit::native::NativeKind::View);
-			assert!(palette.props.overlay.is_none(), "the search is drawn open");
+			let pad = tester.get(&Finder::test_id("jot-pad")).unwrap();
+			assert_eq!(pad.kind, leptoskit::native::NativeKind::View);
+			assert!(pad.props.overlay.is_none(), "Jot is drawn open");
 			tokio::time::timeout(Duration::from_secs(5), async {
 				while !server.is_finished() {
 					tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2205,7 +2223,7 @@ async fn menu_search_opens_the_budget_search() {
 				}
 			})
 			.await
-			.expect("the search asked for the categories");
+			.expect("Jot read the budget's names");
 		})
 		.await;
 	crate::components::ledger_layout::IN_APP_SHEETS.set(false);

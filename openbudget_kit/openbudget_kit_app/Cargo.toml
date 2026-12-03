@@ -47,6 +47,7 @@ thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
 jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
 leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62" }
+openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
 openbudget-serverpod-client = { path = "../crates/serverpod-client" }
 openbudget_messages = { path = "../crates/messages" }

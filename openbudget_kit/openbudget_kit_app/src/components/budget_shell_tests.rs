@@ -203,14 +203,20 @@ fn sidebar_retains_its_collapsed_state_through_navigation_and_resize() {
 	tester.get(&Finder::test_id("budget-sidebar")).unwrap();
 }
 
-#[test]
-fn links_point_to_the_typed_routes_and_announce_the_current_section() {
+#[tokio::test(flavor = "current_thread")]
+async fn links_point_to_the_typed_routes_and_announce_the_current_section() {
+	// Opening Jot reads the budget's names in the background.
+	tokio::task::LocalSet::new()
+		.run_until(async { links_point_to_the_typed_routes() })
+		.await;
+}
+
+fn links_point_to_the_typed_routes() {
 	let (mut tester, navigation) = mount(390.0);
 	let link = |label| Finder::aria_role(Role::Link, label);
 	for (label, path) in [
 		("Plan", "plan"),
 		("Accounts", "accounts"),
-		("Add", "accounts?sheet=add"),
 		("Reflect", "reflect"),
 		("More", "more"),
 	] {
@@ -224,11 +230,19 @@ fn links_point_to_the_typed_routes_and_announce_the_current_section() {
 			(label == "Plan").then_some(Current::Page)
 		);
 	}
-	tester.tap(&link("Add")).unwrap();
-	assert!(
-		matches!(navigation.current(), Route::Accounts(route) if route.sheet.as_deref() == Some("add"))
-	);
-	assert!(tester.find_all(&link("Add")).is_empty());
+	// The centre tab is Jot, which opens on the screen in view rather than
+	// going anywhere.
+	let jot = Finder::aria_role(Role::Button, "Jot");
+	assert_eq!(tester.get(&jot).unwrap().props.test_id(), Some("jot-tab"));
+	tester.tap(&jot).unwrap();
+	assert_eq!(navigation.current(), Plan::new("studio").into());
+	tester.get(&Finder::test_id("jot-pad")).unwrap();
+	tester
+		.tap(&Finder::aria_role(Role::Button, "Close Jot"))
+		.unwrap();
+	assert!(tester.query(&Finder::test_id("jot-pad")).unwrap().is_none());
+	tester.tap(&link("Accounts")).unwrap();
+	assert!(matches!(navigation.current(), Route::Accounts(_)));
 	tester.resize(1440.0, 900.0).unwrap();
 	for (label, path) in [
 		("Recurring", "more/recurring"),
@@ -326,12 +340,12 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	}
 }
 
-/// The tab bar's Add stays the primary action but keeps the row's rhythm:
+/// The tab bar's Jot stays the primary action but keeps the row's rhythm:
 /// its mark fills the same icon box as its neighbours' icons, on their centre
 /// line, its label shares their baseline, and no tab rises above the others
 /// towards the bar's top rule.
 #[test]
-fn the_tab_bar_add_keeps_the_row_rhythm() {
+fn the_tab_bar_jot_keeps_the_row_rhythm() {
 	for width in [320.0, 390.0, 430.0] {
 		let (tester, _) = mount(width);
 		let surface = tester.surface();
@@ -362,7 +376,8 @@ fn the_tab_bar_add_keeps_the_row_rhythm() {
 		let mut pending = vec![bar];
 		while let Some(id) = pending.pop() {
 			let props = surface.props(id);
-			if props.href().is_some() {
+			// Jot, the centre tab, is a button: it opens rather than goes.
+			if props.href().is_some() || props.test_id() == Some("jot-tab") {
 				let children = surface.children(id);
 				let mark = on_screen(children[0]);
 				let label = on_screen(*children.last().unwrap());

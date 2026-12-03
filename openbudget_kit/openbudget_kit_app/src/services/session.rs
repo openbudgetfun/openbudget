@@ -103,6 +103,8 @@ pub struct Session {
 	pub(crate) setup: crate::services::setup::SetupMemory,
 	/// The file door: a file held over the window, and what it offers.
 	pub(crate) door: crate::components::intake::Door,
+	/// Jot: what is written on its line, and what it last did.
+	pub(crate) jot: crate::components::jot::Jot,
 }
 
 #[derive(Default)]
@@ -150,6 +152,7 @@ impl Session {
 			books_memory: crate::services::books::BooksMemory::default(),
 			setup: crate::services::setup::SetupMemory::default(),
 			door: crate::components::intake::Door::default(),
+			jot: crate::components::jot::Jot::default(),
 		}
 	}
 
@@ -270,6 +273,7 @@ impl Session {
 		}
 		self.entities.set(HashMap::new());
 		self.door.clear();
+		self.jot.clear();
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.expired.set(false);
