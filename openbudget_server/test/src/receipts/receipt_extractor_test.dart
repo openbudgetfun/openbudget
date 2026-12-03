@@ -150,6 +150,24 @@ void main() {
       },
     );
 
+    test('reads total paid with subtotal and VAT', () async {
+      final receipt = await _extractPdf(
+        _pdf([
+          [
+            'Paper Kite Cafe',
+            'SUBTOTAL  20.00 GBP',
+            'VAT 4.00 GBP',
+            'TOTAL PAID  24.00 GBP',
+          ],
+        ]),
+      );
+
+      expect(receipt.currencyCode, 'GBP');
+      expect(receipt.netMinor, 2000);
+      expect(receipt.taxMinor, 400);
+      expect(receipt.totalMinor, 2400);
+    });
+
     test('withholds ambiguous dates, suppliers and differing totals', () async {
       final receipt = await _extractPdf(
         _pdf([
@@ -158,7 +176,7 @@ void main() {
             'Supplier: Birch Supplies',
             'Date: 02/03/2026',
             'VAT: 20%',
-            'Total: GBP 13.00',
+            'Total paid: GBP 13.00',
             'Amount due: GBP 15.00',
           ],
         ]),
