@@ -289,6 +289,11 @@ pub(crate) fn sign_in_form(
 			},
 		))
 		.children(form_error.map(error_text))
+		.children(
+			session
+				.memory_only()
+				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
+		)
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))
 }
 
@@ -359,8 +364,25 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 		};
 		let same_account = session.is_account(&credentials.auth_user_id);
 		state.password.set(String::new());
+		if session
+			.sign_in_persisted(credentials, generation)
+			.await
+			.is_err()
+		{
+			if current() {
+				state.busy.set(false);
+				state.fields.report(
+					state.problem,
+					Part::Form,
+					"OpenBudget could not save your session. Try again.".into(),
+				);
+			}
+			return;
+		}
+		if navigation.current() != route || state.busy.try_get_untracked() != Some(true) {
+			return;
+		}
 		state.busy.set(false);
-		session.sign_in(credentials);
 		session.remember_email(&email);
 		match (after, destination) {
 			(After::Route { .. }, Some((route, entity))) => {

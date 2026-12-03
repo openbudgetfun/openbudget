@@ -12,6 +12,7 @@ crate-type = ["staticlib"]
 leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["async-host"] }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["wasm", "rive", "windows", "codepush-http"] }
 leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["async-host"] }
+leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]

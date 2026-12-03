@@ -1,4 +1,9 @@
-//! Per-app authentication state. Credentials are kept in memory only.
+//! Per-app authentication and rotating session persistence.
+
+mod lifecycle;
+#[cfg(test)]
+mod persistence_tests;
+mod store;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -18,6 +23,16 @@ use reactive_graph::traits::Update;
 use reactive_graph::traits::With;
 use reactive_graph::traits::WithUntracked;
 
+use self::lifecycle::Credentials;
+#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+pub(crate) use self::lifecycle::Restoration;
+use self::lifecycle::now_ms;
+use self::store::NativeAccess;
+use self::store::Record;
+use self::store::Secret;
+use self::store::Store;
+use self::store::StoreError;
+
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
 	reactive_graph::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
@@ -32,13 +47,21 @@ pub(crate) enum SetupError {
 	Unavailable,
 }
 
-pub(crate) fn create() -> Result<Session, SetupError> {
-	super::client().map(Session::new).map_err(|error| {
-		match error {
-			Error::InvalidUrl => SetupError::InvalidUrl,
-			_ => SetupError::Unavailable,
-		}
-	})
+pub(crate) fn create(restoring: bool) -> Result<Session, SetupError> {
+	super::client()
+		.map(|client| {
+			if restoring {
+				Session::with_store(client, Store::host(), true)
+			} else {
+				Session::new(client)
+			}
+		})
+		.map_err(|error| {
+			match error {
+				Error::InvalidUrl => SetupError::InvalidUrl,
+				_ => SetupError::Unavailable,
+			}
+		})
 }
 
 /// Describes why the session cannot be used without exposing configuration details.
@@ -59,6 +82,9 @@ pub struct Session {
 	client: Client,
 	state: Arc<Mutex<State>>,
 	refresh: Arc<futures::lock::Mutex<()>>,
+	store: Store,
+	restoring: ArcRwSignal<bool>,
+	memory_only: ArcRwSignal<bool>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
 	/// True from the moment a refresh is refused until someone signs in or
 	/// out: the sign-in sheet opens over the screen while it is.
@@ -76,7 +102,8 @@ pub struct Session {
 #[derive(Default)]
 struct State {
 	generation: u64,
-	credentials: Option<AuthSuccess>,
+	credentials: Option<Credentials>,
+	binding: Option<String>,
 	identity: Option<String>,
 	/// The address this account signed in with, which no endpoint returns.
 	email: Option<String>,
@@ -95,7 +122,14 @@ pub enum SessionError {
 
 impl Session {
 	pub fn new(client: Client) -> Self {
+		Self::with_store(client, Store::memory(), false)
+	}
+
+	fn with_store(client: Client, store: Store, restoring: bool) -> Self {
 		Self {
+			memory_only: ArcRwSignal::new(!store.persistent()),
+			store,
+			restoring: ArcRwSignal::new(restoring),
 			client,
 			state: Arc::new(Mutex::new(State::default())),
 			refresh: Arc::new(futures::lock::Mutex::new(())),
@@ -194,6 +228,10 @@ impl Session {
 
 	/// Replaces the session and invalidates all requests made under the old one.
 	pub fn sign_in(&self, credentials: AuthSuccess) {
+		self.accept(credentials.into(), None);
+	}
+
+	fn accept(&self, credentials: Credentials, binding: Option<String>) {
 		let (switched, reauthenticated) = {
 			let mut state = self.state.lock().expect("session lock poisoned");
 			let switched = state
@@ -208,12 +246,14 @@ impl Session {
 			}
 			state.identity = Some(credentials.auth_user_id.clone());
 			state.credentials = Some(credentials);
+			state.binding = binding;
 			state.journal_creates.clear();
 			(switched, reauthenticated)
 		};
 		if switched {
 			self.register_memory.clear();
 			self.setup.clear();
+			self.entry_email.set(String::new());
 		} else if reauthenticated {
 			self.register_memory.keep_drafts_after_expiry();
 		}
@@ -221,29 +261,6 @@ impl Session {
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.expired.set(false);
-	}
-
-	/// Removes credentials immediately, before attempting server-side logout.
-	pub async fn logout(&self) -> Result<(), Error> {
-		let credentials = {
-			let mut state = self.state.lock().expect("session lock poisoned");
-			state.generation = state.generation.wrapping_add(1);
-			state.journal_creates.clear();
-			state.identity = None;
-			state.email = None;
-			state.credentials.take()
-		};
-		self.entities.set(HashMap::new());
-		self.sidebar_collapsed.set(false);
-		self.plan_history.clear();
-		self.register_memory.clear();
-		self.setup.clear();
-		self.expired.set(false);
-		self.entry_email.set(String::new());
-		if let Some(credentials) = credentials {
-			self.client.logout(&credentials.token).await?;
-		}
-		Ok(())
 	}
 
 	/// Reserves the create slot through both an in-flight request and an
@@ -286,7 +303,7 @@ impl Session {
 			let credentials = state.credentials.as_ref().ok_or(SessionError::SignedOut)?;
 			credentials.token.clone()
 		};
-		let result = operation(self.client.clone(), token).await;
+		let result = operation(self.client.clone(), token.into_wire()).await;
 		self.ensure_current(generation)?;
 		result.map_err(Into::into)
 	}
@@ -305,75 +322,26 @@ impl Session {
 				state.credentials.clone().ok_or(SessionError::SignedOut)?,
 			)
 		};
-		let result = operation(self.client.clone(), credentials.token.clone()).await;
+		let result = operation(self.client.clone(), credentials.token.clone().into_wire()).await;
 		self.ensure_current(generation)?;
-		let result = match result {
-			Err(Error::Server { status: 401, .. }) => {
-				let _refresh = self.refresh.lock().await;
-				let current = {
-					let state = self.state.lock().expect("session lock poisoned");
-					if state.generation != generation {
-						return Err(SessionError::Changed);
-					}
-					state.credentials.clone().ok_or(SessionError::Changed)?
-				};
-				if current.token != credentials.token {
-					let result = operation(self.client.clone(), current.token).await;
-					self.ensure_current(generation)?;
-					if matches!(result, Err(Error::Server { status: 401, .. })) {
-						self.expire(generation);
-						return Err(SessionError::SignedOut);
-					}
-					return result.map_err(Into::into);
-				}
-				let Some(refresh_token) = credentials.refresh_token else {
-					self.expire(generation);
-					return Err(SessionError::SignedOut);
-				};
-				let refreshed = self.client.refresh(&refresh_token).await;
-				self.ensure_current(generation)?;
-				match refreshed {
-					Ok(credentials) => {
-						let token = credentials.token.clone();
-						{
-							let mut state = self.state.lock().expect("session lock poisoned");
-							if state.generation != generation || state.credentials.is_none() {
-								return Err(SessionError::Changed);
-							}
-							state.credentials = Some(credentials);
-						}
-						let result = operation(self.client.clone(), token).await;
-						self.ensure_current(generation)?;
-						if matches!(result, Err(Error::Server { status: 401, .. })) {
-							self.expire(generation);
-							return Err(SessionError::SignedOut);
-						}
-						result
-					}
-					Err(
-						Error::Server {
-							status: 400 | 401 | 403,
-							..
-						}
-						| Error::Server {
-							exception:
-								Some(
-									ServerException::RefreshTokenExpired
-									| ServerException::RefreshTokenNotFound
-									| ServerException::RefreshTokenMalformed
-									| ServerException::RefreshTokenInvalidSecret,
-								),
-							..
-						},
-					) => {
-						self.expire(generation);
-						return Err(SessionError::SignedOut);
-					}
-					Err(error) => return Err(error.into()),
-				}
-			}
-			result => result,
+		if !matches!(result, Err(Error::Server { status: 401, .. })) {
+			return result.map_err(Into::into);
+		}
+
+		let _refresh = self.refresh.lock().await;
+		let (current, binding) = self.authenticated(generation)?;
+		let current = if current.token == credentials.token {
+			self.renew(generation, current, binding.clone()).await?
+		} else {
+			current
 		};
+		let result = operation(self.client.clone(), current.token.into_wire()).await;
+		self.ensure_current(generation)?;
+		if matches!(result, Err(Error::Server { status: 401, .. })) {
+			let _ = self.clear_saved(binding).await;
+			self.expire(generation);
+			return Err(SessionError::SignedOut);
+		}
 		result.map_err(Into::into)
 	}
 

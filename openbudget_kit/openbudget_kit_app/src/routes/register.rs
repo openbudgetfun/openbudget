@@ -123,6 +123,7 @@ impl Form {
 		let password = self.password.get_untracked();
 		let request = self.request_id.get_untracked();
 		let token = self.registration_token.get_untracked();
+		let generation = session.generation();
 		tasks::spawn(async move {
 			let client = session.client();
 			let result = match step {
@@ -169,7 +170,18 @@ impl Form {
 				Ok(Outcome::Finished(credentials)) => {
 					self.password.set(String::new());
 					self.registration_token.set(String::new());
-					session.sign_in(credentials);
+					if session
+						.sign_in_persisted(credentials, generation)
+						.await
+						.is_err()
+					{
+						self.fields.report(
+							self.problem,
+							Part::Form,
+							"OpenBudget could not save your session. Sign in to continue.".into(),
+						);
+						return;
+					}
 					session.remember_email(&email);
 					navigation.replace(Home);
 				}

@@ -31,7 +31,7 @@ pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
 	let owner = reactive_graph::owner::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let navigation = routes::Navigation::new(routes::Route::Home);
-	let session = services::session::create();
+	let session = services::session::create(false);
 	move || {
 		owner.with(|| {
 			state.provide();
@@ -70,7 +70,14 @@ pub fn App() -> impl leptos::prelude::IntoView {
 		}
 	};
 
-	let session = services::session::create();
+	let session = services::session::create(cfg!(any(target_arch = "wasm32", feature = "ssr")));
+	#[cfg(all(target_arch = "wasm32", not(feature = "extension")))]
+	if let Ok(session) = &session {
+		session.watch_sign_out(navigation.clone());
+		let session = session.clone();
+		let navigation = navigation.clone();
+		services::tasks::spawn(navigation::restore_session(session, navigation));
+	}
 	Suspense(
 		SuspenseProps::builder()
 			.children(TypedChildren::to_children(move || {
@@ -142,8 +149,13 @@ pub fn start() {
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_main() {
 	let navigation = routes::Navigation::new(routes::Route::Home);
-	let session = services::session::create();
+	let session = services::session::create(true);
 	navigation.bind_system_back();
+	if let Ok(session) = &session {
+		let session = session.clone();
+		let navigation = navigation.clone();
+		services::tasks::spawn(navigation::restore_session(session, navigation));
+	}
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
 		crate::navigation::render(&navigation)
