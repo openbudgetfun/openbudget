@@ -2,6 +2,8 @@
 use leptoskit::prelude::*;
 use leptoskit_l10n::Translations;
 use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
@@ -13,6 +15,7 @@ use crate::components::sketch::sketch_card;
 use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Transfer;
 use crate::services::session;
 use crate::services::tasks;
 
@@ -229,11 +232,22 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			register = register.child(Text(messages.transaction_empty()));
 		}
 		for row in rows.get() {
-			let title = if row.transaction.description.is_empty() {
-				row.payee_name.unwrap_or_default()
-			} else {
-				row.transaction.description
-			};
+			let title = row
+				.transaction
+				.description
+				.filter(|description| !description.is_empty())
+				.or_else(|| {
+					row.transfer_peer.map(|peer| {
+						let direction = if row.transaction.amount_minor < 0 {
+							"to"
+						} else {
+							"from"
+						};
+						format!("Transfer {direction} {}", peer.account_name)
+					})
+				})
+				.or(row.payee_name)
+				.unwrap_or_default();
 			register = register.child(sketch_card(
 				Text(format!(
 					"{} · {} · {}",
@@ -724,6 +738,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let create_nav = navigation.clone();
 	let retry_nav = navigation.clone();
 	let create_entity = entity.clone();
+	let transfer_nav = navigation.clone();
+	let transfer = Transfer {
+		entity_id: entity.clone(),
+	};
 	let retry_session = session;
 	let retry_entity = entity;
 	ScrollView().class("flex-1").child(
@@ -747,6 +765,20 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				},
 			)
 			.child(list)
+			.child(
+				WiredButton::builder()
+					.label("Transfer")
+					.variant(ButtonVariant::Secondary)
+					.theme(crate::theme::OPENBUDGET)
+					.class("w-full")
+					.disabled(working.get() || account_loading.get() || loading.get())
+					.on_press(move || {
+						if !working.get() && !account_loading.get() && !loading.get() {
+							transfer_nav.navigate(transfer.clone());
+						}
+					})
+					.build(),
+			)
 			.child(SketchButton("Refresh accounts").on_press(move || {
 				if working.get() {
 					return;

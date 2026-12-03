@@ -133,19 +133,6 @@ fn load(
 	});
 }
 
-// The native guest has no wall-clock API. Ask for a date there instead of
-// invoking the browser clock from a native Wasm host.
-fn initial_date() -> String {
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	{
-		String::new()
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	{
-		chrono::Utc::now().format("%Y-%m-%d").to_string()
-	}
-}
-
 #[component]
 pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
@@ -157,7 +144,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see your books."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let date = remember_keyed(&route.entity_id, initial_date);
+	let date = remember_keyed(&route.entity_id, crate::services::initial_date);
 	let accounts = remember_keyed(&route.entity_id, || None::<Vec<LedgerAccount>>);
 	let report = remember_keyed(&route.entity_id, || None::<TrialBalance>);
 	let status = remember_keyed(&route.entity_id, String::new);

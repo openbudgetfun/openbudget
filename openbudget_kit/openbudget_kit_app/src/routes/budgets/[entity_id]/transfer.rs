@@ -1,0 +1,1034 @@
+//! Record linked transfers between eligible accounts owned by the signed-in user.
+
+use chrono::Datelike;
+use chrono::NaiveDate;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_router::Route;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::WiredButton;
+use leptoskit_skribble::WiredRadio;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
+use openbudget_serverpod_client::TransferInput;
+use openbudget_serverpod_client::TransferReceipt;
+
+use crate::components::sketch::labeled_editor;
+use crate::routes::Accounts;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session;
+use crate::services::tasks;
+use crate::theme::DISPLAY;
+use crate::theme::FIGURES;
+use crate::theme::HAND;
+use crate::theme::OPENBUDGET;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct Transfer {
+	pub entity_id: String,
+}
+
+#[derive(Clone)]
+struct AccountChoice {
+	account: Account,
+	id: String,
+	entity_name: String,
+}
+
+#[derive(Clone)]
+enum Choices {
+	Loading,
+	Unavailable,
+	Ready(Vec<AccountChoice>),
+}
+
+#[derive(Clone)]
+struct Draft {
+	from: Option<String>,
+	to: Option<String>,
+	sent: String,
+	received: String,
+	date: String,
+	memo: String,
+	envelope: Option<String>,
+	envelopes: Option<Vec<(String, String)>>,
+}
+
+impl Default for Draft {
+	fn default() -> Self {
+		Self {
+			from: None,
+			to: None,
+			sent: String::new(),
+			received: String::new(),
+			date: crate::services::initial_date(),
+			memo: String::new(),
+			envelope: None,
+			envelopes: None,
+		}
+	}
+}
+
+impl Draft {
+	fn clear_envelope(&mut self) {
+		self.envelope = None;
+		self.envelopes = None;
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Work {
+	Idle,
+	LoadingEnvelopes,
+	Saving,
+	Unconfirmed,
+}
+
+#[derive(Clone)]
+struct TransferScope {
+	route: Transfer,
+	navigation: Navigation,
+	session: session::Session,
+	generation: u64,
+}
+
+impl TransferScope {
+	fn active(&self) -> bool {
+		self.navigation.current() == self.route.clone().into()
+			&& self.session.generation() == self.generation
+	}
+
+	fn accepts<T>(&self, result: &Result<T, session::SessionError>) -> bool {
+		if self.navigation.current() != self.route.clone().into() {
+			return false;
+		}
+
+		if matches!(result, Err(session::SessionError::SignedOut)) && !self.session.is_signed_in() {
+			self.navigation.replace(Login);
+			return false;
+		}
+
+		self.session.generation() == self.generation
+	}
+
+	fn accounts(&self) -> Accounts {
+		Accounts {
+			entity_id: self.route.entity_id.clone(),
+		}
+	}
+
+	fn load_accounts(&self, choices: RwSignal<Choices>) {
+		let scope = self.clone();
+		choices.set(Choices::Loading);
+		tasks::spawn(async move {
+			if !scope.active() {
+				return;
+			}
+
+			let result = scope
+				.session
+				.request(|client, token| {
+					let entity_id = scope.route.entity_id.clone();
+					async move {
+						let entities = client.list_entities(&token, Some(false)).await?;
+
+						if !entities.iter().any(|entity| {
+							entity.id.as_deref() == Some(&entity_id) && entity.archived_at.is_none()
+						}) {
+							return Err(Error::InvalidPayload);
+						}
+
+						let accounts = client.list_all_accounts(&token).await?;
+						let choices = accounts
+							.into_iter()
+							.filter_map(|account| {
+								let entity = entities.iter().find(|entity| {
+									entity.id.as_deref() == Some(&account.entity_id)
+										&& entity.archived_at.is_none()
+								})?;
+
+								if account.balance_source != "transactions"
+									|| account.closed_at.is_some()
+								{
+									return None;
+								}
+
+								Some(AccountChoice {
+									id: account.id.clone()?,
+									account,
+									entity_name: entity.name.clone(),
+								})
+							})
+							.collect();
+						Ok(choices)
+					}
+				})
+				.await;
+
+			if choices.try_get_untracked().is_some() && scope.accepts(&result) {
+				let choices_state = result.map_or(Choices::Unavailable, Choices::Ready);
+				let _ = choices.try_set(choices_state);
+			}
+		});
+	}
+}
+
+fn can_pair(entity_id: &str, from: &AccountChoice, to: &AccountChoice) -> bool {
+	from.id != to.id && (from.account.entity_id == entity_id || to.account.entity_id == entity_id)
+}
+
+fn leaves_plan(from: &AccountChoice, to: &AccountChoice) -> bool {
+	from.account.on_budget
+		&& (!to.account.on_budget || from.account.entity_id != to.account.entity_id)
+}
+
+fn parse_date(value: &str) -> Option<NaiveDate> {
+	let value = value.trim();
+	if value.len() != 10 {
+		return None;
+	}
+
+	let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
+	(date.year() >= 1900 && date.format("%Y-%m-%d").to_string() == value).then_some(date)
+}
+
+fn positive_minor(text: &str, currency: &str) -> Option<i64> {
+	let decimals = openbudget_money::currency_decimals_for_code(currency);
+	openbudget_money::parse_minor_units(text, decimals)
+		.filter(|minor| (1..=9_007_199_254_740_991).contains(minor))
+}
+
+fn prepare_transfer(
+	draft: &Draft,
+	from: &AccountChoice,
+	to: &AccountChoice,
+	entity_id: &str,
+) -> Result<TransferInput, &'static str> {
+	if !can_pair(entity_id, from, to) {
+		return Err("Choose two different accounts, including one from this entity.");
+	}
+
+	let day = parse_date(&draft.date).ok_or("Enter a valid date as YYYY-MM-DD.")?;
+	let sent = positive_minor(&draft.sent, &from.account.currency_code)
+		.ok_or("Enter a positive amount with the sending currency’s precision.")?;
+	let receipt = if from.account.currency_code == to.account.currency_code {
+		TransferReceipt::SameCurrency
+	} else if draft.received.trim().is_empty() {
+		TransferReceipt::MarketRate
+	} else {
+		let received = positive_minor(&draft.received, &to.account.currency_code)
+			.ok_or("Enter a positive received amount with the receiving currency’s precision.")?;
+		TransferReceipt::Explicit(received)
+	};
+
+	let mut input = TransferInput::new(
+		from.id.clone(),
+		to.id.clone(),
+		format!("{day}T00:00:00.000Z"),
+		sent,
+		receipt,
+	);
+	let memo = draft.memo.trim();
+	input.memo = (!memo.is_empty()).then(|| memo.to_owned());
+
+	if leaves_plan(from, to) {
+		input.envelope_id = draft.envelope.clone();
+	}
+
+	Ok(input)
+}
+
+fn field(
+	label: String,
+	placeholder: &str,
+	value: String,
+	enabled: bool,
+	style: &str,
+	on_change: impl Fn(&str) + Send + Sync + 'static,
+) -> Element {
+	labeled_editor(
+		&label,
+		TextInput()
+			.class(style)
+			.placeholder(placeholder)
+			.value(value)
+			.enabled(enabled)
+			.on_change(on_change),
+		3,
+	)
+}
+
+fn picker(label: &str, choices: impl Iterator<Item = Element>) -> Element {
+	View()
+		.class("gap-2")
+		.child(Heading(2, label).class(DISPLAY))
+		.child(
+			View()
+				.class("gap-2")
+				.role(Role::RadioGroup)
+				.aria_label(label)
+				.children(choices),
+		)
+}
+
+fn radio(
+	label: String,
+	selected: bool,
+	enabled: bool,
+	on_select: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	WiredRadio(
+		label,
+		selected,
+		on_select,
+		!enabled,
+		2,
+		OPENBUDGET,
+		Some("w-full".into()),
+	)
+}
+
+fn button(
+	label: &str,
+	variant: ButtonVariant,
+	enabled: bool,
+	on_press: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	WiredButton(
+		label.into(),
+		on_press,
+		variant,
+		!enabled,
+		4,
+		OPENBUDGET,
+		Some("w-full".into()),
+	)
+}
+
+fn envelope_picker(
+	scope: TransferScope,
+	draft: RwSignal<Draft>,
+	source: &AccountChoice,
+	work: RwSignal<Work>,
+	feedback: RwSignal<String>,
+) -> Element {
+	let current = draft.get();
+	let enabled = work.get() == Work::Idle;
+
+	if let Some(envelopes) = current.envelopes {
+		let options = std::iter::once((None, "Unassigned".to_owned()))
+			.chain(envelopes.into_iter().map(|(id, label)| (Some(id), label)));
+		return picker(
+			"Envelope",
+			options.map(|(id, label)| {
+				radio(label, current.envelope == id, enabled, move || {
+					draft.update(|draft| draft.envelope = id.clone());
+				})
+			}),
+		);
+	}
+
+	let entity_id = source.account.entity_id.clone();
+	button(
+		if work.get() == Work::LoadingEnvelopes {
+			"Loading envelopes…"
+		} else {
+			"Choose an envelope (optional)"
+		},
+		ButtonVariant::Secondary,
+		enabled,
+		move || {
+			if work.get() != Work::Idle {
+				return;
+			}
+
+			let Some(date) = parse_date(&draft.get().date) else {
+				feedback.set("Enter a valid date as YYYY-MM-DD first.".into());
+				return;
+			};
+			let month = date.year() * 100 + date.month() as i32;
+			let scope = scope.clone();
+			let entity_id = entity_id.clone();
+			work.set(Work::LoadingEnvelopes);
+			feedback.set(String::new());
+			tasks::spawn(async move {
+				if !scope.active() {
+					return;
+				}
+
+				let result = scope
+					.session
+					.request(|client, token| {
+						let entity_id = entity_id.clone();
+						async move { client.budget_month(&token, &entity_id, month).await }
+					})
+					.await;
+
+				if work.try_get_untracked().is_none() || !scope.accepts(&result) {
+					return;
+				}
+				work.set(Work::Idle);
+
+				match result {
+					Ok(plan) if plan.entity_id == entity_id && plan.month == month => {
+						let envelopes = plan
+							.envelopes
+							.into_iter()
+							.filter_map(|item| {
+								let envelope = item.envelope;
+								if envelope.entity_id != entity_id || envelope.is_hidden {
+									return None;
+								}
+								Some((envelope.id?, envelope.name))
+							})
+							.collect();
+						draft.update(|draft| draft.envelopes = Some(envelopes));
+					}
+					_ => feedback.set("Could not load envelopes. Try again.".into()),
+				}
+			});
+		},
+	)
+}
+
+fn save(
+	scope: TransferScope,
+	input: TransferInput,
+	work: RwSignal<Work>,
+	feedback: RwSignal<String>,
+) {
+	work.set(Work::Saving);
+	feedback.set(String::new());
+	tasks::spawn(async move {
+		if !scope.active() {
+			return;
+		}
+
+		let result = scope
+			.session
+			.request(|client, token| {
+				let input = input.clone();
+				async move { client.create_transfer(&token, &input).await }
+			})
+			.await;
+
+		if work.try_get_untracked().is_none() || !scope.accepts(&result) {
+			return;
+		}
+
+		match result {
+			Ok(_) => scope.navigation.replace(scope.accounts()),
+			Err(session::SessionError::Request(Error::Server {
+				exception: Some(ServerException::FxRateUnavailable),
+				..
+			})) => {
+				work.set(Work::Idle);
+				feedback.set("No exchange rate is available. Enter the amount received.".into());
+			}
+			Err(session::SessionError::Request(Error::Server {
+				status: 400 | 403 | 404 | 422,
+				..
+			})) => {
+				work.set(Work::Idle);
+				feedback.set(
+					"The transfer was rejected. Check the accounts, date, and amounts.".into(),
+				);
+			}
+			Err(_) => {
+				// The endpoint has no idempotency key. A lost response could follow a committed write.
+				work.set(Work::Unconfirmed);
+				feedback.set("Could not confirm the transfer. Check your account activity before trying again.".into());
+			}
+		}
+	});
+}
+
+fn transfer_form(
+	scope: TransferScope,
+	accounts: &[AccountChoice],
+	draft: RwSignal<Draft>,
+	work: RwSignal<Work>,
+	feedback: RwSignal<String>,
+) -> Element {
+	let current = draft.get();
+	let from = accounts
+		.iter()
+		.find(|item| current.from.as_ref() == Some(&item.id));
+	let to = accounts
+		.iter()
+		.find(|item| current.to.as_ref() == Some(&item.id));
+	let enabled = work.get() == Work::Idle;
+	let entity_id = &scope.route.entity_id;
+
+	let in_entity = |item: &AccountChoice| item.account.entity_id == *entity_id;
+	if accounts.len() < 2 || !accounts.iter().any(in_entity) {
+		return Text("You need two eligible accounts, including one from this entity.");
+	}
+
+	let account_radio = |item: &AccountChoice, source: bool| {
+		let selected = if source { from } else { to };
+		let id = item.id.clone();
+		let label = format!(
+			"{} · {} · {}",
+			item.account.name, item.account.currency_code, item.entity_name
+		);
+		radio(
+			label,
+			selected.is_some_and(|choice| choice.id == id),
+			enabled,
+			move || {
+				if work.get() != Work::Idle {
+					return;
+				}
+
+				draft.update(|draft| {
+					let selection = if source {
+						&mut draft.from
+					} else {
+						&mut draft.to
+					};
+
+					if selection.as_ref() != Some(&id) {
+						*selection = Some(id.clone());
+						if source {
+							draft.sent.clear();
+						}
+						draft.received.clear();
+						draft.clear_envelope();
+					}
+				});
+				feedback.set(String::new());
+			},
+		)
+		.test_id(format!(
+			"{}-{}",
+			if source { "from" } else { "to" },
+			item.id
+		))
+	};
+	let mut content = View()
+		.class("gap-4")
+		.child(picker(
+			"From account",
+			accounts
+				.iter()
+				.filter(|item| to.is_none_or(|to| can_pair(entity_id, item, to)))
+				.map(|item| account_radio(item, true)),
+		))
+		.child(picker(
+			"To account",
+			accounts
+				.iter()
+				.filter(|item| from.is_none_or(|from| can_pair(entity_id, from, item)))
+				.map(|item| account_radio(item, false)),
+		));
+	let pair = from.zip(to);
+
+	if let Some(from) = from {
+		let currency = &from.account.currency_code;
+		let cross_currency = to.is_some_and(|to| to.account.currency_code != *currency);
+		let amount = if cross_currency { "Sent" } else { "Amount" };
+		content = content.child(field(
+			format!("{amount} ({currency})"),
+			"",
+			current.sent.clone(),
+			enabled,
+			FIGURES,
+			move |value| draft.update(|draft| draft.sent = value.to_owned()),
+		));
+	}
+
+	if let Some((_, to)) =
+		pair.filter(|(from, to)| from.account.currency_code != to.account.currency_code)
+	{
+		content = content
+			.child(field(
+				format!("Received ({})", to.account.currency_code),
+				"",
+				current.received.clone(),
+				enabled,
+				FIGURES,
+				move |value| draft.update(|draft| draft.received = value.to_owned()),
+			))
+			.child(Text(
+				"Leave Received empty to use the market rate for the transfer date.",
+			));
+	}
+
+	content = content.child(field(
+		"Date".into(),
+		"YYYY-MM-DD",
+		current.date.clone(),
+		enabled,
+		FIGURES,
+		move |value| {
+			draft.update(|draft| {
+				draft.date = value.to_owned();
+				draft.clear_envelope();
+			});
+		},
+	));
+
+	if let Some((from, _)) = pair.filter(|(from, to)| leaves_plan(from, to)) {
+		content = content.child(envelope_picker(scope.clone(), draft, from, work, feedback));
+	}
+
+	content = content.child(field(
+		"Memo (optional)".into(),
+		"",
+		current.memo.clone(),
+		enabled,
+		HAND,
+		move |value| {
+			draft.update(|draft| draft.memo = value.to_owned());
+		},
+	));
+
+	let selected = pair.map(|(from, to)| (from.clone(), to.clone()));
+	let label = if work.get() == Work::Saving {
+		"Saving transfer…"
+	} else {
+		"Save transfer"
+	};
+	content.child(button(
+		label,
+		ButtonVariant::Primary,
+		enabled && selected.is_some(),
+		move || {
+			if !scope.active() || work.get() != Work::Idle {
+				return;
+			}
+
+			if let Some((from, to)) = &selected {
+				let current = draft.get();
+
+				// The native tap may arrive before a rebuild has replaced its callbacks.
+				if current.from.as_ref() != Some(&from.id) || current.to.as_ref() != Some(&to.id) {
+					return;
+				}
+
+				match prepare_transfer(&current, from, to, &scope.route.entity_id) {
+					Ok(input) => save(scope.clone(), input, work, feedback),
+					Err(message) => feedback.set(message.into()),
+				}
+			}
+		},
+	))
+}
+
+#[component]
+pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text(session::unavailable_message());
+	};
+	if !session.is_signed_in() {
+		let navigation = navigation.clone();
+		return button("Sign in", ButtonVariant::Primary, true, move || {
+			navigation.replace(Login)
+		});
+	}
+
+	let generation = session.generation();
+	let key = (&route.entity_id, generation);
+	let scope = TransferScope {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session,
+		generation,
+	};
+	let choices = remember_keyed(&key, || Choices::Loading);
+	let draft = remember_keyed(&key, Draft::default);
+	let work = remember_keyed(&key, || Work::Idle);
+	let feedback = remember_keyed(&key, String::new);
+	remember_keyed(&key, || scope.load_accounts(choices));
+
+	let form = match choices.get() {
+		Choices::Loading => Text("Loading accounts…").role(Role::Status),
+		Choices::Unavailable => {
+			let scope = scope.clone();
+			View()
+				.class("gap-3")
+				.child(Text("Could not load accounts for this entity.").role(Role::Alert))
+				.child(button("Retry", ButtonVariant::Secondary, true, move || {
+					if matches!(choices.get(), Choices::Unavailable) {
+						scope.load_accounts(choices);
+					}
+				}))
+		}
+		Choices::Ready(accounts) => transfer_form(scope.clone(), &accounts, draft, work, feedback),
+	};
+	let message = feedback.get();
+
+	ScrollView()
+		.class(HAND)
+		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
+		.child(
+			View()
+				.class("w-full max-w-xl shrink-0 gap-4")
+				.child(button(
+					"Back to accounts",
+					ButtonVariant::Secondary,
+					work.get() != Work::Saving,
+					move || {
+						if work.get() != Work::Saving {
+							scope.navigation.replace(scope.accounts());
+						}
+					},
+				))
+				.child(
+					Heading(1, "Account transfer")
+						.class(DISPLAY)
+						.class("text-3xl"),
+				)
+				.child(form)
+				.children((!message.is_empty()).then(|| Text(message).role(Role::Alert))),
+		)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::io::BufRead;
+	use std::io::BufReader;
+	use std::io::Read;
+	use std::io::Write;
+	use std::net::TcpListener;
+	use std::net::TcpStream;
+	use std::time::Duration;
+
+	use leptoskit::native::NativeKind;
+	use leptoskit_router::Routable;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries;
+	use leptoskit_testing::WidgetTester;
+	use openbudget_serverpod_client::Client;
+	use openbudget_serverpod_client::Environment;
+	use reactive_graph::owner::Owner;
+	use serde_json::Value;
+	use serde_json::json;
+
+	use super::*;
+
+	const DATE: &str = "2026-11-30T00:00:00.000Z";
+
+	#[test]
+	fn transfer_route_round_trips_the_requested_entity() {
+		let path = "/budgets/owned-entity/transfer";
+		let route = crate::routes::Route::parse(path).unwrap();
+		assert_eq!(
+			route,
+			Transfer {
+				entity_id: "owned-entity".into()
+			}
+			.into()
+		);
+		assert_eq!(route.href().as_str(), path);
+	}
+
+	fn account(id: &str, entity: &str, name: &str, currency: &str, balance: i64) -> Value {
+		json!({"id":id, "entityId":entity, "name":name, "kind":"checking", "currencyCode":currency,
+			"balanceSource":"transactions", "balanceMinor":balance, "onBudget":true})
+	}
+
+	fn entity(id: &str, name: &str) -> Value {
+		json!({"id":id, "ownerId":"user", "name":name, "kind":"individual", "countryCode":"GB",
+			"baseCurrencyCode":"GBP", "timeZone":"Europe/London", "accountingMode":"envelope",
+			"fiscalYearEndMonth":12, "fiscalYearEndDay":31, "includeInNetWorth":true, "sortOrder":0,
+			"createdAt":DATE, "updatedAt":DATE})
+	}
+
+	fn request(socket: &mut TcpStream) -> (String, Value) {
+		let mut reader = BufReader::new(socket);
+		let mut line = String::new();
+		reader.read_line(&mut line).unwrap();
+		let path = line.split_whitespace().nth(1).unwrap().to_owned();
+		let mut length = 0;
+		let mut authorized = false;
+		loop {
+			line.clear();
+			assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+			let header = line.trim().to_ascii_lowercase();
+			if header.is_empty() {
+				break;
+			}
+			if let Some(value) = header.strip_prefix("content-length:") {
+				length = value.trim().parse().unwrap();
+			}
+			authorized |= header == "authorization: bearer synthetic";
+		}
+		assert!(authorized);
+		let mut body = vec![0; length];
+		reader.read_exact(&mut body).unwrap();
+		(path, serde_json::from_slice(&body).unwrap())
+	}
+
+	async fn wait_for(tester: &mut WidgetTester, label: &str) {
+		for _ in 0..240 {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+			if tester.query_by_text(label).unwrap().is_some() {
+				return;
+			}
+		}
+		tester.get_by_text(label).unwrap();
+	}
+
+	#[test]
+	fn transfer_validates_calendar_date_and_safe_minor_units() {
+		assert!(parse_date("2024-02-29").is_some());
+		for invalid in ["2026-2-01", "2026-02-29", "1899-12-31", "2026-11-30z"] {
+			assert!(parse_date(invalid).is_none(), "{invalid}");
+		}
+		assert_eq!(positive_minor("1", "JPY"), Some(1));
+		assert_eq!(positive_minor("1.234", "KWD"), Some(1234));
+		assert_eq!(positive_minor("1.0", "JPY"), None);
+		assert_eq!(positive_minor("0.001", "GBP"), None);
+		assert_eq!(
+			positive_minor("90071992547409.91", "GBP"),
+			Some(9_007_199_254_740_991)
+		);
+		assert_eq!(positive_minor("90071992547409.92", "GBP"), None);
+	}
+
+	#[test]
+	fn same_currency_form_uses_one_amount_and_never_submits_an_internal_envelope() {
+		let choice = |id| {
+			AccountChoice {
+				account: serde_json::from_value(account(id, "home", "Bank", "GBP", 500)).unwrap(),
+				id: id.into(),
+				entity_name: "Home".into(),
+			}
+		};
+		let from = choice("from");
+		let to = choice("to");
+		let draft = Draft {
+			date: "2026-11-30".into(),
+			sent: "12.34".into(),
+			received: "999".into(),
+			envelope: Some("travel".into()),
+			..Draft::default()
+		};
+		let input = prepare_transfer(&draft, &from, &to, "home").unwrap();
+		let wire = serde_json::to_value(input).unwrap();
+		assert_eq!(wire["fromAmountMinor"], 1234);
+		assert_eq!(wire["useMarketRate"], false);
+		assert!(wire.get("toAmountMinor").is_none());
+		assert!(wire.get("envelopeId").is_none());
+		assert!(prepare_transfer(&draft, &from, &from, "home").is_err());
+		assert!(prepare_transfer(&draft, &from, &to, "other").is_err());
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn transfer_form_scopes_accounts_prevents_duplicate_saves_and_refreshes_register() {
+		let source = account("source", "home", "Bank", "JPY", 500);
+		let target = account("target", "other", "Savings", "KWD", 0);
+		let third = account("third", "other", "Other", "JPY", 0);
+		let foreign = account("foreign", "unowned", "Foreign", "GBP", 0);
+		let mut closed = account("closed", "home", "Closed", "JPY", 0);
+		closed["closedAt"] = json!(DATE);
+		let mut valuation = account("valuation", "home", "Valuation", "JPY", 0);
+		valuation["balanceSource"] = json!("valuations");
+		let mut refreshed = source.clone();
+		refreshed["balanceMinor"] = json!(377);
+		let outbound = json!({"transaction":{"id":"out","accountId":"source","date":DATE,"amountMinor":-123},
+			"accountCurrencyCode":"JPY","accountName":"Bank","transferPeer":{"accountName":"Savings"}});
+		let inbound = json!({"transaction":{"id":"in","accountId":"target","date":DATE,"amountMinor":2500},
+			"accountCurrencyCode":"KWD","accountName":"Savings","transferPeer":{"accountName":"Bank"}});
+		let plan = json!({"entityId":"home","month":202611,"currencyCode":"JPY","categories":[],
+		"summary":{"month":202611,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,
+		"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,
+		"readyToAssignMinor":0,"availableMinor":0},"envelopes":[
+			{"envelope":{"id":"travel","entityId":"home","categoryId":"cat","name":"Travel",
+			"sortOrder":0,"isHidden":false,"createdAt":DATE,"updatedAt":DATE},"carryoverMinor":0,
+			"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0}
+		]});
+		let mut market_input = json!({"__className__":"TransferInput","fromAccountId":"source","toAccountId":"target",
+			"date":DATE,"fromAmountMinor":123,"useMarketRate":true,"status":"uncleared","envelopeId":"travel"});
+		let first_input = market_input.clone();
+		market_input["toAmountMinor"] = json!(2500);
+		market_input["useMarketRate"] = json!(false);
+		let writes = [
+			(
+				"/account/list",
+				json!({"entityId":"home"}),
+				200,
+				json!([source]),
+			),
+			(
+				"/entity/list",
+				json!({"includeArchived":false}),
+				200,
+				json!([entity("home", "Home"), entity("other", "Other")]),
+			),
+			(
+				"/account/listAll",
+				json!({}),
+				200,
+				json!([source, target, third, foreign, closed, valuation]),
+			),
+			(
+				"/budget/getMonth",
+				json!({"entityId":"home","month":202611}),
+				200,
+				plan,
+			),
+			(
+				"/transaction/createTransfer",
+				json!({"input":first_input}),
+				400,
+				json!({"className":"FxRateUnavailableException","data":{"__className__":"FxRateUnavailableException"}}),
+			),
+			(
+				"/transaction/createTransfer",
+				json!({"input":market_input}),
+				200,
+				json!([outbound, inbound]),
+			),
+			(
+				"/account/list",
+				json!({"entityId":"home"}),
+				200,
+				json!([refreshed]),
+			),
+			(
+				"/transaction/list",
+				json!({"query":{"__className__":"TransactionQuery","entityId":"home",
+				"accountId":"source","uncategorizedOnly":false,"limit":50}}),
+				200,
+				json!({"items":[outbound]}),
+			),
+		];
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}", listener.local_addr().unwrap());
+		let fixture = std::thread::spawn(move || {
+			for (path, expected, status, body) in writes {
+				let (mut socket, _) = listener.accept().unwrap();
+				socket
+					.set_read_timeout(Some(Duration::from_secs(2)))
+					.unwrap();
+				assert_eq!(request(&mut socket), (path.into(), expected));
+				if path == "/transaction/createTransfer" {
+					std::thread::sleep(Duration::from_millis(50));
+				}
+				let body = body.to_string();
+				write!(
+					socket,
+					"HTTP/1.1 {status} reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+					body.len()
+				)
+				.unwrap();
+			}
+		});
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(json!({
+						"authStrategy":"jwt", "token":"synthetic", "authUserId":"user", "scopeNames":[]
+					}))
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let screen = owner.with(|| {
+					let screen = leptoskit::native::remember::ScreenState::new();
+					screen.provide();
+					screen
+				});
+				let navigation = Navigation::new(Accounts {
+					entity_id: "home".into(),
+				});
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							session::install(Ok(session.clone()));
+							screen.build(|| navigation.render())
+						})
+					},
+					390.0,
+					650.0,
+				)
+				.unwrap();
+
+				wait_for(&mut tester, "Bank — ¥500").await;
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Transfer"))
+					.unwrap();
+				wait_for(&mut tester, "From account").await;
+
+				for id in ["from-foreign", "from-closed", "from-valuation"] {
+					assert!(tester.tap(&Finder::test_id(id)).is_err());
+				}
+				tester.tap(&Finder::test_id("from-third")).unwrap();
+				assert!(tester.tap(&Finder::test_id("to-target")).is_err());
+				tester.tap(&Finder::test_id("from-source")).unwrap();
+				assert!(tester.tap(&Finder::test_id("to-source")).is_err());
+				tester.tap(&Finder::test_id("to-target")).unwrap();
+
+				let surface = tester.surface();
+				let [viewport] = surface.children(surface.root().unwrap()) else {
+					panic!("transfer viewport")
+				};
+				assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
+				assert_eq!(surface.frame(*viewport).unwrap().height, 650.0);
+				let [content] = surface.children(*viewport) else {
+					panic!("transfer content")
+				};
+				assert!(surface.frame(*content).unwrap().height > 650.0);
+				tester.resize(390.0, 1400.0).unwrap();
+				tester
+					.enter_text(&Finder::label("Date"), "2026-11-30")
+					.unwrap();
+				tester
+					.enter_text(&Finder::label("Sent (JPY)"), "123.4")
+					.unwrap();
+				let submit = Finder::aria_role(Role::Button, "Save transfer");
+				tester.tap(&submit).unwrap();
+				tester
+					.get_by_text("Enter a positive amount with the sending currency’s precision.")
+					.unwrap();
+
+				tester
+					.enter_text(&Finder::label("Sent (JPY)"), "123")
+					.unwrap();
+				tester
+					.tap(&Finder::aria_role(
+						Role::Button,
+						"Choose an envelope (optional)",
+					))
+					.unwrap();
+				wait_for(&mut tester, "Travel").await;
+				tester
+					.tap(&Finder::aria_role(Role::Radio, "Travel"))
+					.unwrap();
+				tester.tap(&submit).unwrap();
+				assert!(
+					tester
+						.tap(&Finder::aria_role(Role::Button, "Saving transfer…"))
+						.is_err()
+				);
+				wait_for(
+					&mut tester,
+					"No exchange rate is available. Enter the amount received.",
+				)
+				.await;
+
+				tester
+					.enter_text(&Finder::label("Received (KWD)"), "2.500")
+					.unwrap();
+				tester.tap(&submit).unwrap();
+				assert!(
+					tester
+						.tap(&Finder::aria_role(Role::Button, "Saving transfer…"))
+						.is_err()
+				);
+				wait_for(&mut tester, "Bank — ¥377").await;
+				tester.tap(&Finder::text("Bank — ¥377")).unwrap();
+				wait_for(&mut tester, "2026-11-30 · Transfer to Savings · -¥123").await;
+			})
+			.await;
+		fixture.join().unwrap();
+	}
+}

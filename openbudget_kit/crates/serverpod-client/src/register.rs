@@ -27,7 +27,7 @@ pub struct Transaction {
 	pub account_id: String,
 	pub date: String,
 	pub amount_minor: i64,
-	pub description: String,
+	pub description: Option<String>,
 	pub memo: Option<String>,
 }
 
@@ -38,6 +38,14 @@ pub struct TransactionView {
 	pub account_currency_code: String,
 	pub account_name: String,
 	pub payee_name: Option<String>,
+	pub transfer_peer: Option<TransferPeer>,
+}
+
+/// The other account's display name on a linked transfer leg.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferPeer {
+	pub account_name: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -106,12 +114,87 @@ impl TransactionInput {
 	}
 }
 
+/// How the receiving leg of a transfer is priced.
+#[derive(Clone, Copy, Debug)]
+pub enum TransferReceipt {
+	SameCurrency,
+	Explicit(i64),
+	MarketRate,
+}
+
+/// Transfer details as accepted by Serverpod. Amounts are positive minor units.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferInput {
+	#[serde(rename = "__className__")]
+	class_name: &'static str,
+	from_account_id: String,
+	to_account_id: String,
+	date: String,
+	from_amount_minor: i64,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	to_amount_minor: Option<i64>,
+	use_market_rate: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub envelope_id: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub memo: Option<String>,
+	status: &'static str,
+}
+
+impl TransferInput {
+	pub fn new(
+		from_account_id: String,
+		to_account_id: String,
+		date: String,
+		from_amount_minor: i64,
+		receipt: TransferReceipt,
+	) -> Self {
+		Self {
+			class_name: "TransferInput",
+			from_account_id,
+			to_account_id,
+			date,
+			from_amount_minor,
+			to_amount_minor: match receipt {
+				TransferReceipt::Explicit(amount) => Some(amount),
+				_ => None,
+			},
+			use_market_rate: matches!(receipt, TransferReceipt::MarketRate),
+			envelope_id: None,
+			memo: None,
+			status: "uncleared",
+		}
+	}
+}
+
 impl Client {
 	pub async fn list_accounts(&self, token: &str, entity_id: &str) -> Result<Vec<Account>, Error> {
 		self.call(
 			"account",
 			"list",
 			&serde_json::json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Lists accounts across entities owned by the authenticated caller.
+	pub async fn list_all_accounts(&self, token: &str) -> Result<Vec<Account>, Error> {
+		self.call("account", "listAll", &serde_json::json!({}), Some(token))
+			.await
+	}
+
+	/// Creates the linked outgoing and incoming legs in one server transaction.
+	pub async fn create_transfer(
+		&self,
+		token: &str,
+		input: &TransferInput,
+	) -> Result<[TransactionView; 2], Error> {
+		self.call(
+			"transaction",
+			"createTransfer",
+			&serde_json::json!({"input": input}),
 			Some(token),
 		)
 		.await
