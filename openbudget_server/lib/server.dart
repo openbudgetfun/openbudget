@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:openbudget_server/src/accounts/balance_verify_future_call.dart';
+import 'package:openbudget_server/src/agent/agent_usage_prune_future_call.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_route.dart';
 import 'package:openbudget_server/src/auth/apple_oauth_callback_route.dart';
 import 'package:openbudget_server/src/auth/email_sender.dart';
@@ -15,6 +16,7 @@ import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
 import 'package:openbudget_server/src/web/compression_middleware.dart';
 import 'package:openbudget_server/src/web/routes/app_config_route.dart';
 import 'package:openbudget_server/src/web/routes/billing_webhook_routes.dart';
+import 'package:openbudget_server/src/web/routes/reader_usage_route.dart';
 import 'package:openbudget_server/src/web/routes/root.dart';
 import 'package:serverpod_auth_idp_server/core.dart';
 import 'package:serverpod_auth_idp_server/providers/apple.dart';
@@ -167,9 +169,35 @@ Future<void> run(List<String> args) async {
 
   // Start the server.
   await pod.start();
+  final readerPortSetting =
+      Platform.environment['OPENBUDGET_READER_USAGE_PORT'];
+  if (readerPortSetting != null) {
+    final port = int.tryParse(readerPortSetting);
+    if (port == null || port < 1 || port > 65535) {
+      throw ArgumentError('OPENBUDGET_READER_USAGE_PORT must be a valid port.');
+    }
+    final listener = await ReaderUsageRoute.start(
+      pod: pod,
+      port: port,
+      serviceKey: pod.getPassword(ReaderUsageRoute.passwordKey),
+    );
+    if (listener != null) {
+      pod.experimental.shutdownTasks.addTask(
+        'reader-usage-listener',
+        listener.close,
+      );
+    }
+  }
 
   // Ensure institution catalog seed data exists for account linking/search.
   await _seedInstitutions(pod);
+
+  await pod.futureCalls.cancel(AgentUsagePruneFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: AgentUsagePruneFutureCall.identifier)
+      .every(AgentUsagePruneFutureCall.interval)
+      .agentUsagePrune
+      .prune();
 
   // Refresh today's daily FX rows every hour.
   const fxRefreshIdentifier = 'fx-refresh-hourly';

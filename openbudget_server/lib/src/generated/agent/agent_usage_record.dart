@@ -30,6 +30,8 @@ abstract class AgentUsageRecord
     required this.completionTokens,
     required this.costMicroUsd,
     DateTime? createdAt,
+    this.allowancePeriodStart,
+    this.allowancePeriodEnd,
   }) : createdAt = createdAt ?? DateTime.now();
 
   factory AgentUsageRecord({
@@ -43,6 +45,8 @@ abstract class AgentUsageRecord
     required int completionTokens,
     required int costMicroUsd,
     DateTime? createdAt,
+    DateTime? allowancePeriodStart,
+    DateTime? allowancePeriodEnd,
   }) = _AgentUsageRecordImpl;
 
   factory AgentUsageRecord.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -67,6 +71,16 @@ abstract class AgentUsageRecord
       createdAt: jsonSerialization['createdAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
+      allowancePeriodStart: jsonSerialization['allowancePeriodStart'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(
+              jsonSerialization['allowancePeriodStart'],
+            ),
+      allowancePeriodEnd: jsonSerialization['allowancePeriodEnd'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(
+              jsonSerialization['allowancePeriodEnd'],
+            ),
     );
   }
 
@@ -97,6 +111,11 @@ abstract class AgentUsageRecord
 
   DateTime createdAt;
 
+  /// The allowance period selected before dispatch. Legacy charges use createdAt.
+  DateTime? allowancePeriodStart;
+
+  DateTime? allowancePeriodEnd;
+
   @override
   _is.Table<_is.UuidValue?> get table => t;
 
@@ -114,6 +133,8 @@ abstract class AgentUsageRecord
     int? completionTokens,
     int? costMicroUsd,
     DateTime? createdAt,
+    DateTime? allowancePeriodStart = const _is.$UndefinedDateTime(),
+    DateTime? allowancePeriodEnd = const _is.$UndefinedDateTime(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -129,6 +150,10 @@ abstract class AgentUsageRecord
       'completionTokens': completionTokens,
       'costMicroUsd': costMicroUsd,
       'createdAt': createdAt.toJson(),
+      if (allowancePeriodStart != null)
+        'allowancePeriodStart': allowancePeriodStart?.toJson(),
+      if (allowancePeriodEnd != null)
+        'allowancePeriodEnd': allowancePeriodEnd?.toJson(),
     };
   }
 
@@ -189,6 +214,8 @@ class _AgentUsageRecordImpl extends AgentUsageRecord {
     required int completionTokens,
     required int costMicroUsd,
     DateTime? createdAt,
+    DateTime? allowancePeriodStart,
+    DateTime? allowancePeriodEnd,
   }) : super._(
          id: id,
          userId: userId,
@@ -200,6 +227,8 @@ class _AgentUsageRecordImpl extends AgentUsageRecord {
          completionTokens: completionTokens,
          costMicroUsd: costMicroUsd,
          createdAt: createdAt,
+         allowancePeriodStart: allowancePeriodStart,
+         allowancePeriodEnd: allowancePeriodEnd,
        );
 
   /// Returns a shallow copy of this [AgentUsageRecord]
@@ -217,6 +246,8 @@ class _AgentUsageRecordImpl extends AgentUsageRecord {
     int? completionTokens,
     int? costMicroUsd,
     DateTime? createdAt,
+    DateTime? allowancePeriodStart = const _is.$UndefinedDateTime(),
+    DateTime? allowancePeriodEnd = const _is.$UndefinedDateTime(),
   }) {
     return AgentUsageRecord(
       id: id is _is.UndefinedSentinel ? this.id : id,
@@ -231,6 +262,12 @@ class _AgentUsageRecordImpl extends AgentUsageRecord {
       completionTokens: completionTokens ?? this.completionTokens,
       costMicroUsd: costMicroUsd ?? this.costMicroUsd,
       createdAt: createdAt ?? this.createdAt,
+      allowancePeriodStart: allowancePeriodStart is _is.UndefinedSentinel
+          ? this.allowancePeriodStart
+          : allowancePeriodStart,
+      allowancePeriodEnd: allowancePeriodEnd is _is.UndefinedSentinel
+          ? this.allowancePeriodEnd
+          : allowancePeriodEnd,
     );
   }
 }
@@ -289,6 +326,18 @@ class AgentUsageRecordUpdateTable
         table.createdAt,
         value,
       );
+
+  _is.ColumnValue<DateTime, DateTime> allowancePeriodStart(DateTime? value) =>
+      _is.ColumnValue(
+        table.allowancePeriodStart,
+        value,
+      );
+
+  _is.ColumnValue<DateTime, DateTime> allowancePeriodEnd(DateTime? value) =>
+      _is.ColumnValue(
+        table.allowancePeriodEnd,
+        value,
+      );
 }
 
 class AgentUsageRecordTable extends _is.Table<_is.UuidValue?> {
@@ -333,6 +382,14 @@ class AgentUsageRecordTable extends _is.Table<_is.UuidValue?> {
       this,
       hasDefault: true,
     );
+    allowancePeriodStart = _is.ColumnDateTime(
+      'allowancePeriodStart',
+      this,
+    );
+    allowancePeriodEnd = _is.ColumnDateTime(
+      'allowancePeriodEnd',
+      this,
+    );
   }
 
   late final AgentUsageRecordUpdateTable updateTable;
@@ -357,6 +414,11 @@ class AgentUsageRecordTable extends _is.Table<_is.UuidValue?> {
 
   late final _is.ColumnDateTime createdAt;
 
+  /// The allowance period selected before dispatch. Legacy charges use createdAt.
+  late final _is.ColumnDateTime allowancePeriodStart;
+
+  late final _is.ColumnDateTime allowancePeriodEnd;
+
   @override
   List<_is.Column> get columns => [
     id,
@@ -369,6 +431,8 @@ class AgentUsageRecordTable extends _is.Table<_is.UuidValue?> {
     completionTokens,
     costMicroUsd,
     createdAt,
+    allowancePeriodStart,
+    allowancePeriodEnd,
   ];
 }
 

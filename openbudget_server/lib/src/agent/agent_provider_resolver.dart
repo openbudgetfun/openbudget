@@ -1,7 +1,7 @@
 import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
+import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/agent_provider_settings_service.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
-import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/entitlement_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
@@ -13,16 +13,12 @@ class AgentProviderSelection {
     required this.endpoint,
     required this.model,
     required this.apiKey,
-    this.entitlement,
   });
 
   final AgentProvider provider;
   final Uri endpoint;
   final String model;
   final String apiKey;
-
-  /// The subscription that funds a metered call, when there is one.
-  final Entitlement? entitlement;
 
   /// Whether this call counts against the included allowance.
   bool get metered => provider == AgentProvider.zen;
@@ -39,15 +35,17 @@ abstract final class AgentProviderResolver {
       'https://opencode.ai/inference/openai/v1/chat/completions';
 
   /// The model behind the built-in provider.
-  static const String zenModel = 'deepseek-v4.1-flash';
+  static const String zenModel = AgentPricing.zenModel;
 
   static const String _zenKeyPassword = 'opencodeZenApiKey';
 
-  /// Resolves the provider for [userId], rechecking the allowance each time.
+  /// Resolves the provider for [userId]. Only [preflight] checks the budget
+  /// here because every actual managed dispatch acquires a reservation.
   static Future<AgentProviderSelection> resolve(
     Session session,
-    UuidValue userId,
-  ) async {
+    UuidValue userId, {
+    bool preflight = false,
+  }) async {
     final byo = await AgentProviderSettingsService.byoProvider(
       session,
       userId,
@@ -62,17 +60,16 @@ abstract final class AgentProviderResolver {
       );
     }
 
-    final entitlement = await EntitlementService.requireActive(
-      session,
-      userId,
-    );
-    final used = await AgentUsageService.meteredMicroUsdSince(
-      session,
-      userId: userId,
-      since: entitlement.currentPeriodStart,
-    );
-    if (used >= BillingPlan.includedAgentUsageMicroUsd) {
-      throw AgentAllowanceExhaustedException();
+    if (preflight) {
+      final entitlement = await EntitlementService.requireActive(
+        session,
+        userId,
+      );
+      await AgentUsageService.requireChatAllowance(
+        session,
+        userId,
+        entitlement,
+      );
     }
 
     final apiKey = session.passwords[_zenKeyPassword]?.trim();
@@ -87,7 +84,6 @@ abstract final class AgentProviderResolver {
       endpoint: Uri.parse(zenEndpoint),
       model: zenModel,
       apiKey: apiKey,
-      entitlement: entitlement,
     );
   }
 }

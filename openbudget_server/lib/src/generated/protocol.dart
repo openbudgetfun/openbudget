@@ -106,7 +106,10 @@ import 'agent/agent_proposal_status.dart' as _iksk16ej;
 import 'agent/agent_provider.dart' as _ic667156;
 import 'agent/agent_provider_settings.dart' as _ipqgbdtd;
 import 'agent/agent_provider_settings_view.dart' as _i0760q1h;
+import 'agent/agent_usage_purpose.dart' as _i4sa9v23;
 import 'agent/agent_usage_record.dart' as _igo4k2bu;
+import 'agent/agent_usage_reservation.dart' as _ivok33cy;
+import 'agent/agent_usage_reservation_state.dart' as _iw3znqik;
 import 'agent/agent_usage_view.dart' as _ipqjijih;
 import 'agent/mcp/agent_access_token.dart' as _i8betnj7;
 import 'agent/mcp/agent_access_token_created.dart' as _iis6jewo;
@@ -252,7 +255,10 @@ export 'agent/agent_proposal_status.dart';
 export 'agent/agent_provider.dart';
 export 'agent/agent_provider_settings.dart';
 export 'agent/agent_provider_settings_view.dart';
+export 'agent/agent_usage_purpose.dart';
 export 'agent/agent_usage_record.dart';
+export 'agent/agent_usage_reservation.dart';
+export 'agent/agent_usage_reservation_state.dart';
 export 'agent/agent_usage_view.dart';
 export 'agent/mcp/agent_access_token.dart';
 export 'agent/mcp/agent_access_token_created.dart';
@@ -410,7 +416,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ic667156.AgentProvider>,
           _is.getType<_ipqgbdtd.AgentProviderSettings>,
           _is.getType<_i0760q1h.AgentProviderSettingsView>,
+          _is.getType<_i4sa9v23.AgentUsagePurpose>,
           _is.getType<_igo4k2bu.AgentUsageRecord>,
+          _is.getType<_ivok33cy.AgentUsageReservation>,
+          _is.getType<_iw3znqik.AgentUsageReservationState>,
           _is.getType<_ipqjijih.AgentUsageView>,
           _is.getType<_i8betnj7.AgentAccessToken>,
           _is.getType<_iis6jewo.AgentAccessTokenCreated>,
@@ -555,7 +564,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ic667156.AgentProvider?>,
           _is.getType<_ipqgbdtd.AgentProviderSettings?>,
           _is.getType<_i0760q1h.AgentProviderSettingsView?>,
+          _is.getType<_i4sa9v23.AgentUsagePurpose?>,
           _is.getType<_igo4k2bu.AgentUsageRecord?>,
+          _is.getType<_ivok33cy.AgentUsageReservation?>,
+          _is.getType<_iw3znqik.AgentUsageReservationState?>,
           _is.getType<_ipqjijih.AgentUsageView?>,
           _is.getType<_i8betnj7.AgentAccessToken?>,
           _is.getType<_iis6jewo.AgentAccessTokenCreated?>,
@@ -782,7 +794,10 @@ class Protocol extends _is.DatabaseSerializationManager
           'AgentProvider',
           'AgentProviderSettings',
           'AgentProviderSettingsView',
+          'AgentUsagePurpose',
           'AgentUsageRecord',
+          'AgentUsageReservation',
+          'AgentUsageReservationState',
           'AgentUsageView',
           'AgentAccessToken',
           'AgentAccessTokenCreated',
@@ -1840,6 +1855,18 @@ class Protocol extends _is.DatabaseSerializationManager
           dartType: 'DateTime',
           columnDefault: 'now',
         ),
+        _isp.ColumnDefinition(
+          name: 'allowancePeriodStart',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'allowancePeriodEnd',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
       ],
       foreignKeys: [
         _isp.ForeignKeyDefinition(
@@ -1892,6 +1919,189 @@ class Protocol extends _is.DatabaseSerializationManager
           ],
           type: 'btree',
           isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_usage_user_period_end_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'allowancePeriodEnd',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'agent_usage_reservation',
+      dartName: 'AgentUsageReservation',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'attemptId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'purpose',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AgentUsagePurpose',
+        ),
+        _isp.ColumnDefinition(
+          name: 'periodStart',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'periodEnd',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reservedMicroUsd',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'state',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AgentUsageReservationState',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reservedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'usageRecordId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_usage_reservation_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_usage_reservation_fk_1',
+          columns: ['usageRecordId'],
+          referenceTable: 'agent_usage_record',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_usage_reservation_attempt_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'attemptId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_usage_reservation_owner_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'state',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_usage_reservation_expiry_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_usage_reservation_record_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'usageRecordId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
           isPrimary: false,
         ),
       ],
@@ -5967,8 +6177,17 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i0760q1h.AgentProviderSettingsView) {
       return _i0760q1h.AgentProviderSettingsView.fromJson(data) as T;
     }
+    if (t == _i4sa9v23.AgentUsagePurpose) {
+      return _i4sa9v23.AgentUsagePurpose.fromJson(data) as T;
+    }
     if (t == _igo4k2bu.AgentUsageRecord) {
       return _igo4k2bu.AgentUsageRecord.fromJson(data) as T;
+    }
+    if (t == _ivok33cy.AgentUsageReservation) {
+      return _ivok33cy.AgentUsageReservation.fromJson(data) as T;
+    }
+    if (t == _iw3znqik.AgentUsageReservationState) {
+      return _iw3znqik.AgentUsageReservationState.fromJson(data) as T;
     }
     if (t == _ipqjijih.AgentUsageView) {
       return _ipqjijih.AgentUsageView.fromJson(data) as T;
@@ -6423,8 +6642,24 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_i4sa9v23.AgentUsagePurpose?>()) {
+      return (data != null ? _i4sa9v23.AgentUsagePurpose.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_igo4k2bu.AgentUsageRecord?>()) {
       return (data != null ? _igo4k2bu.AgentUsageRecord.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ivok33cy.AgentUsageReservation?>()) {
+      return (data != null
+              ? _ivok33cy.AgentUsageReservation.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iw3znqik.AgentUsageReservationState?>()) {
+      return (data != null
+              ? _iw3znqik.AgentUsageReservationState.fromJson(data)
+              : null)
           as T;
     }
     if (t == _is.getType<_ipqjijih.AgentUsageView?>()) {
@@ -7450,7 +7685,10 @@ class Protocol extends _is.DatabaseSerializationManager
       _ic667156.AgentProvider => 'AgentProvider',
       _ipqgbdtd.AgentProviderSettings => 'AgentProviderSettings',
       _i0760q1h.AgentProviderSettingsView => 'AgentProviderSettingsView',
+      _i4sa9v23.AgentUsagePurpose => 'AgentUsagePurpose',
       _igo4k2bu.AgentUsageRecord => 'AgentUsageRecord',
+      _ivok33cy.AgentUsageReservation => 'AgentUsageReservation',
+      _iw3znqik.AgentUsageReservationState => 'AgentUsageReservationState',
       _ipqjijih.AgentUsageView => 'AgentUsageView',
       _i8betnj7.AgentAccessToken => 'AgentAccessToken',
       _iis6jewo.AgentAccessTokenCreated => 'AgentAccessTokenCreated',
@@ -7632,8 +7870,14 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AgentProviderSettings';
       case _i0760q1h.AgentProviderSettingsView():
         return 'AgentProviderSettingsView';
+      case _i4sa9v23.AgentUsagePurpose():
+        return 'AgentUsagePurpose';
       case _igo4k2bu.AgentUsageRecord():
         return 'AgentUsageRecord';
+      case _ivok33cy.AgentUsageReservation():
+        return 'AgentUsageReservation';
+      case _iw3znqik.AgentUsageReservationState():
+        return 'AgentUsageReservationState';
       case _ipqjijih.AgentUsageView():
         return 'AgentUsageView';
       case _i8betnj7.AgentAccessToken():
@@ -7968,8 +8212,17 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'AgentProviderSettingsView') {
       return deserialize<_i0760q1h.AgentProviderSettingsView>(data['data']);
     }
+    if (dataClassName == 'AgentUsagePurpose') {
+      return deserialize<_i4sa9v23.AgentUsagePurpose>(data['data']);
+    }
     if (dataClassName == 'AgentUsageRecord') {
       return deserialize<_igo4k2bu.AgentUsageRecord>(data['data']);
+    }
+    if (dataClassName == 'AgentUsageReservation') {
+      return deserialize<_ivok33cy.AgentUsageReservation>(data['data']);
+    }
+    if (dataClassName == 'AgentUsageReservationState') {
+      return deserialize<_iw3znqik.AgentUsageReservationState>(data['data']);
     }
     if (dataClassName == 'AgentUsageView') {
       return deserialize<_ipqjijih.AgentUsageView>(data['data']);
@@ -8444,6 +8697,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ipqgbdtd.AgentProviderSettings.t;
       case _igo4k2bu.AgentUsageRecord:
         return _igo4k2bu.AgentUsageRecord.t;
+      case _ivok33cy.AgentUsageReservation:
+        return _ivok33cy.AgentUsageReservation.t;
       case _i8betnj7.AgentAccessToken:
         return _i8betnj7.AgentAccessToken.t;
       case _ijhj7cd7.AuditEvent:

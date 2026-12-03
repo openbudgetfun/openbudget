@@ -126,12 +126,15 @@ class ChatCompletionResult {
 /// `stream: false`. No user identity is sent, and the API key only ever goes
 /// in the `Authorization` header of the provider that issued it.
 class ChatCompletionsClient {
-  ChatCompletionsClient({http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client();
+  ChatCompletionsClient({
+    http.Client? httpClient,
+    this.timeout = requestTimeout,
+  }) : _httpClient = httpClient ?? http.Client();
 
   static const Duration requestTimeout = Duration(seconds: 90);
 
   final http.Client _httpClient;
+  final Duration timeout;
 
   Future<ChatCompletionResult> complete({
     required Uri endpoint,
@@ -139,6 +142,8 @@ class ChatCompletionsClient {
     required String model,
     required List<Map<String, Object?>> messages,
     required List<Map<String, Object?>> tools,
+    int? maxCompletionTokens,
+    void Function(ChatCompletionUsage)? onReportedUsage,
   }) async {
     final body = jsonEncode({
       'model': model,
@@ -146,6 +151,7 @@ class ChatCompletionsClient {
       'tools': tools,
       'tool_choice': 'auto',
       'stream': false,
+      'max_tokens': ?maxCompletionTokens,
     });
 
     final http.Response response;
@@ -163,8 +169,10 @@ class ChatCompletionsClient {
           'Accept': 'application/json',
         })
         ..body = body;
-      final streamed = await _httpClient.send(request).timeout(requestTimeout);
-      response = await http.Response.fromStream(streamed);
+      response = await _httpClient
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(timeout);
     } on TimeoutException {
       throw AgentProviderException(
         message: 'The provider did not answer in time.',
@@ -194,10 +202,20 @@ class ChatCompletionsClient {
         message: 'The provider returned an unexpected response shape.',
       );
     }
-    return _parse(decoded);
+    // A provider can report billable usage even when the reply is unusable.
+    final reported = decoded['usage'];
+    final usage = reported is Map<String, Object?>
+        ? ChatCompletionUsage.fromJson(reported)
+        : null;
+    if (usage != null) onReportedUsage?.call(usage);
+
+    return _parse(decoded, usage ?? ChatCompletionUsage.empty);
   }
 
-  ChatCompletionResult _parse(Map<String, Object?> json) {
+  ChatCompletionResult _parse(
+    Map<String, Object?> json,
+    ChatCompletionUsage usage,
+  ) {
     final choices = json['choices'];
     if (choices is! List || choices.isEmpty) {
       throw AgentProviderException(
@@ -223,15 +241,18 @@ class ChatCompletionsClient {
       }
     }
 
-    final usage = json['usage'];
+    final content = message['content'];
+    if (content != null && content is! String) {
+      throw AgentProviderException(
+        message: 'The provider returned unexpected message content.',
+      );
+    }
     return ChatCompletionResult(
       message: ChatCompletionMessage(
-        content: message['content'] as String?,
+        content: content as String?,
         toolCalls: toolCalls,
       ),
-      usage: usage is Map<String, Object?>
-          ? ChatCompletionUsage.fromJson(usage)
-          : ChatCompletionUsage.empty,
+      usage: usage,
     );
   }
 }

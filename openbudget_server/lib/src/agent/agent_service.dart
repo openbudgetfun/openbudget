@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
+import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/agent_provider_resolver.dart';
 import 'package:openbudget_server/src/agent/agent_tool_registry.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
@@ -59,7 +60,7 @@ abstract final class AgentService {
 
     // Resolve before writing anything, so a missing plan or key leaves no
     // half-started conversation behind.
-    await AgentProviderResolver.resolve(session, userId);
+    await AgentProviderResolver.resolve(session, userId, preflight: true);
     final entity = await requireOwnedEntity(
       session,
       userId: userId,
@@ -107,8 +108,6 @@ abstract final class AgentService {
     final views = <Object?>[];
 
     for (var call = 0; call < maxModelCalls; call++) {
-      // Recheck on every pass: an earlier call in this turn may have used up
-      // the remaining allowance.
       final provider = await AgentProviderResolver.resolve(session, userId);
       final window = ContextBudget.window(
         await _storedMessages(session, id),
@@ -133,26 +132,18 @@ abstract final class AgentService {
           'elided=${window.elidedResults} tokens=${window.historyTokens}',
         );
       }
-      final result = await _client.complete(
-        endpoint: provider.endpoint,
-        apiKey: provider.apiKey,
-        model: provider.model,
-        messages: [...systemMessages, ...window.messages],
-        tools: tools,
-      );
-
-      final usage = await AgentUsageService.record(
+      final result = await _complete(
         session,
         userId: userId,
         conversationId: id,
-        provider: provider.provider,
-        model: provider.model,
-        usage: result.usage,
+        provider: provider,
+        messages: [...systemMessages, ...window.messages],
+        tools: tools,
       );
       yield AgentEvent(
         kind: AgentEventKind.usage,
         conversationId: id,
-        costMicroUsd: usage.costMicroUsd,
+        costMicroUsd: provider.metered ? result.usage.costMicroUsd : 0,
       );
 
       final reply = result.message;
@@ -246,6 +237,127 @@ abstract final class AgentService {
 
     _log.info('Agent turn finished conversation=$id');
     yield AgentEvent(kind: AgentEventKind.done, conversationId: id);
+  }
+
+  /// Each provider round trip claims its own hold. BYO calls only have a usage
+  /// row and never enter the managed allowance lifecycle.
+  static Future<ChatCompletionResult> _complete(
+    Session session, {
+    required UuidValue userId,
+    required UuidValue conversationId,
+    required AgentProviderSelection provider,
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+  }) async {
+    final attemptId = provider.metered ? const Uuid().v4obj() : null;
+    if (attemptId != null) {
+      await AgentUsageService.reserveChat(
+        session,
+        attemptId: attemptId,
+        userId: userId,
+      );
+    }
+
+    ChatCompletionResult? result;
+    ChatCompletionUsage? reportedUsage;
+    try {
+      result = await _client.complete(
+        endpoint: provider.endpoint,
+        apiKey: provider.apiKey,
+        model: provider.model,
+        messages: messages,
+        tools: tools,
+        maxCompletionTokens: provider.metered
+            ? AgentUsageService.maxZenCompletionTokens
+            : null,
+        onReportedUsage: provider.metered
+            ? (usage) {
+                if (usage.promptTokens > AgentPricing.maxReportedPromptTokens ||
+                    usage.cachedTokens > AgentPricing.maxReportedPromptTokens ||
+                    usage.completionTokens >
+                        AgentPricing.maxReportedCompletionTokens) {
+                  throw AgentProviderException(
+                    message: 'The provider reported invalid usage.',
+                  );
+                }
+                reportedUsage = usage;
+              }
+            : null,
+      );
+    } finally {
+      if (attemptId != null) {
+        try {
+          await _finishManagedCall(
+            session,
+            attemptId: attemptId,
+            userId: userId,
+            conversationId: conversationId,
+            usage: result?.usage ?? reportedUsage,
+          );
+        } on DatabaseException {
+          _reportMeteringFailure(replyAvailable: result != null);
+        } on AgentUsageReservationFailure {
+          _reportMeteringFailure(replyAvailable: result != null);
+        }
+      }
+    }
+
+    if (attemptId == null) {
+      await AgentUsageService.recordByo(
+        session,
+        userId: userId,
+        conversationId: conversationId,
+        model: provider.model,
+        usage: result.usage,
+      );
+    }
+    return result;
+  }
+
+  static Future<void> _finishManagedCall(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required UuidValue conversationId,
+    required ChatCompletionUsage? usage,
+  }) async {
+    Future<void> finish(Session billingSession) async {
+      if (usage == null) {
+        await AgentUsageService.release(
+          billingSession,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.chat,
+        );
+        return;
+      }
+      await AgentUsageService.settle(
+        billingSession,
+        attemptId: attemptId,
+        userId: userId,
+        purpose: AgentUsagePurpose.chat,
+        conversationId: conversationId,
+        usage: usage,
+      );
+    }
+
+    // A disconnected RPC can close its session before the provider responds.
+    // A separate session also keeps owner-linked token counts out of RPC logs.
+    if (session is MethodStreamSession || session is MethodCallSession) {
+      await session.serverpod.withSession(finish, enableLogging: false);
+      return;
+    }
+    await finish(session);
+  }
+
+  static void _reportMeteringFailure({required bool replyAvailable}) {
+    _log.warning('Managed chat usage could not be finalized.');
+    if (replyAvailable) {
+      throw AgentProviderException(
+        message: 'The assistant usage could not be recorded.',
+      );
+    }
+    // The provider error takes precedence when the turn already failed.
   }
 
   /// The Money guide's entity brief, with the guardrail answers recorded on

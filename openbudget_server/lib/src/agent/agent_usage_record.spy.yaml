@@ -14,8 +14,13 @@ fields:
   ### Cost in micro-dollars. BYO calls are recorded at zero.
   costMicroUsd: int
   createdAt: DateTime, default=now
+  ### The allowance period selected before dispatch. Legacy charges use createdAt.
+  allowancePeriodStart: DateTime?, scope=serverOnly
+  allowancePeriodEnd: DateTime?, scope=serverOnly
 indexes:
   agent_usage_user_idx:
     fields: userId, createdAt
   agent_usage_conversation_idx:
     fields: conversationId
+  agent_usage_user_period_end_idx:
+    fields: userId, allowancePeriodEnd

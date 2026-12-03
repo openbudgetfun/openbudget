@@ -1,5 +1,6 @@
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
+import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/entitlement_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
@@ -205,6 +206,50 @@ void main() {
       expect(view.usedMicroUsd, 1000000);
       expect(view.conversationsLeft, 13);
     });
+
+    test(
+      'reader spend changes the estimate without joining the chat median',
+      () async {
+        await conversation([100000], at: _now);
+        await conversation([200000], at: _now);
+        await conversation([300000], at: _now);
+        final attemptId = const Uuid().v4obj();
+        await AgentUsageService.reserve(
+          rawSession,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.reader,
+          now: _now,
+        );
+        final before = await AgentUsageService.view(
+          rawSession,
+          userId,
+          now: _now,
+        );
+        expect(before.usedMicroUsd, 600000);
+        expect(before.conversationsLeft, 22);
+
+        await AgentUsageService.settle(
+          rawSession,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.reader,
+          now: _now,
+          usage: const ChatCompletionUsage(
+            promptTokens: 1000,
+            cachedTokens: 500,
+            completionTokens: 200,
+          ),
+        );
+        final after = await AgentUsageService.view(
+          rawSession,
+          userId,
+          now: _now,
+        );
+        expect(after.usedMicroUsd, 600393);
+        expect(after.conversationsLeft, 21);
+      },
+    );
 
     test('then an earlier period still counts as history', () async {
       // A fourth conversation of 100,000 before this period joins the

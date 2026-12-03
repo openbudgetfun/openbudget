@@ -1,4 +1,4 @@
-import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
 import 'package:serverpod/serverpod.dart';
 
 /// Reads and records OpenBudget Plus subscriptions.
@@ -21,6 +21,7 @@ abstract final class EntitlementService {
     Session session,
     UuidValue userId, {
     DateTime? now,
+    Transaction? transaction,
   }) async {
     final at = (now ?? DateTime.now()).toUtc();
     final rows = await Entitlement.db.find(
@@ -31,6 +32,7 @@ abstract final class EntitlementService {
           (t.currentPeriodEnd > at),
       orderBy: (t) => t.currentPeriodEnd.desc(),
       limit: 1,
+      transaction: transaction,
     );
     return rows.firstOrNull;
   }
@@ -51,8 +53,14 @@ abstract final class EntitlementService {
     Session session,
     UuidValue userId, {
     DateTime? now,
+    Transaction? transaction,
   }) async {
-    final entitlement = await activeFor(session, userId, now: now);
+    final entitlement = await activeFor(
+      session,
+      userId,
+      now: now,
+      transaction: transaction,
+    );
     if (entitlement == null) throw EntitlementRequiredException();
     return entitlement;
   }
