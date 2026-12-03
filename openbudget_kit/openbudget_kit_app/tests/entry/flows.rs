@@ -268,6 +268,27 @@ fn month_key() -> i32 {
 	today.year() * 100 + today.month() as i32
 }
 
+const RECURRING_EMPTY: &str = "Nothing repeats yet. Add rent, pay or a subscription once and \
+                               OpenBudget adds it on each date.";
+
+/// The five reads Recurring sends at once. This month's categories are
+/// extra, so an empty reply leaves them out.
+fn recurring_reads() -> Vec<(&'static str, Value, &'static str, Value)> {
+	let today = crate::services::entity_today("UTC").unwrap();
+	let entity = json!({"entityId":"company"});
+	vec![
+		ok("recurringTransaction/list", entity.clone(), json!([])),
+		ok("recurringTransaction/countDue", entity.clone(), json!(0)),
+		ok("account/list", entity.clone(), json!([])),
+		ok(
+			"budget/getMonth",
+			json!({"entityId":"company", "month": today.year() * 100 + today.month() as i32}),
+			Value::Null,
+		),
+		ok("payee/list", entity, json!([])),
+	]
+}
+
 fn wire_date() -> String {
 	format!("{}T00:00:00.000Z", today())
 }
@@ -462,35 +483,16 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/more/recurring",
-			"No recurring transactions yet",
+			RECURRING_EMPTY,
 			Some("‹ More"),
-			vec![
-				ok(
-					"recurringTransaction/list",
-					json!({"entityId":"company"}),
-					json!([]),
-				),
-				ok(
-					"recurringTransaction/countDue",
-					json!({"entityId":"company"}),
-					json!(0),
-				),
-				ok("account/list", json!({"entityId":"company"}), json!([])),
-			],
+			recurring_reads(),
 		),
+		// The calendar is part of Recurring now; its old address opens it.
 		(
 			"/budgets/company/more/recurring/calendar",
-			"Select a day to see its projections.",
-			Some("Back to recurring transactions"),
-			vec![
-				ok("entity/listSummaries", json!({}), summary(&company)),
-				ok(
-					"recurringTransaction/list",
-					json!({"entityId":"company"}),
-					json!([]),
-				),
-				ok("account/list", json!({"entityId":"company"}), json!([])),
-			],
+			RECURRING_EMPTY,
+			Some("‹ More"),
+			recurring_reads(),
 		),
 		(
 			"/budgets/company/tax/profile",
@@ -591,10 +593,18 @@ async fn resting_routes_keep_actions_quiet() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			for (path, loaded, back, exchanges) in cases {
-				let account_route = ["/accounts", "/import", "/transfer", "/spending"]
-					.iter()
-					.any(|suffix| path.ends_with(suffix));
-				let (session, server) = fixture_requests(exchanges, !account_route);
+				// These screens read several things at once, in any order.
+				let concurrent = [
+					"/accounts",
+					"/import",
+					"/transfer",
+					"/spending",
+					"/recurring",
+					"/recurring/calendar",
+				]
+				.iter()
+				.any(|suffix| path.ends_with(suffix));
+				let (session, server) = fixture_requests(exchanges, !concurrent);
 				session.sign_in(serde_json::from_value(credentials()).unwrap());
 				let navigation = Navigation::new(Route::parse(path).unwrap());
 				let mut tester = mount(navigation, session);

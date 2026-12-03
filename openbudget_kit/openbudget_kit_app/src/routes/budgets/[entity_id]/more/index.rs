@@ -80,7 +80,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.child(navigation_row(
 			navigation,
 			"Recurring",
-			Recurring { entity_id: id() },
+			Recurring::new(id()),
 		))
 		.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
 		.child(navigation_row(

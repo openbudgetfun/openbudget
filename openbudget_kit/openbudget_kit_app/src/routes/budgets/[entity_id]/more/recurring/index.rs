@@ -1,13 +1,30 @@
-//! Manage recurring schedules and act on their occurrences.
+//! Recurring schedules: what repeats, when it lands next and whether its
+//! category has the money for it.
+//!
+//! A wide window shows the schedules as a table beside a month calendar,
+//! with the schedule open in the inspector; a phone lists them, then the
+//! calendar. The server adds each due date itself within the hour, so the
+//! actions here change the plan: add or change a schedule, skip its next
+//! date, pause it, delete it, or add what is due now. Each change can be
+//! undone except adding what is due, which says where the transactions went
+//! instead, because the server reports only how many it added.
+//!
+//! A change is sent once. When its reply is lost, the screen says so and
+//! asks for a fresh read before anything else is sent, so nothing is ever
+//! posted or skipped twice.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::Datelike;
+use chrono::Months;
 use chrono::NaiveDate;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_money::Currency;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
@@ -15,668 +32,154 @@ use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_minor_units;
 use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::CreateRecurring;
+use openbudget_serverpod_client::EnvelopeMonth;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::RecurrenceFrequency;
 use openbudget_serverpod_client::RecurringField;
 use openbudget_serverpod_client::RecurringReference;
 use openbudget_serverpod_client::RecurringTransaction;
 use openbudget_serverpod_client::UpdateRecurring;
+use serde_json::json;
 
+use super::calendar::Schedule;
+use crate::components::amount_pad::AmountPad;
+use crate::components::amount_pad::{self};
+use crate::components::budget_navigation::back_to_more;
 use crate::components::calendar::DatePicker;
-use crate::components::calm;
+use crate::components::calm::Rule;
+use crate::components::calm::Unavailable;
+use crate::components::calm::{self};
 use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::chip;
+use crate::components::ledger_layout::icon_button;
+use crate::components::ledger_layout::pencil_mark;
+use crate::components::ledger_layout::quiet_action;
+use crate::components::ledger_layout::{self};
+use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::labeled_editor;
+use crate::components::widths;
+use crate::navigation;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::routes::RecurringCalendar;
+use crate::routes::Route as AppRoute;
 use crate::services::budget_accounts::BudgetAccounts;
-use crate::services::initial_date;
+use crate::services::entity_today;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
 use crate::services::tasks;
-use crate::theme;
+use crate::theme::*;
 
+/// The Recurring screen. Everything it shows is in the address: the
+/// calendar's month, the schedule open in the inspector and the sheet open
+/// over the page.
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Recurring {
 	pub entity_id: String,
+	/// The calendar's month as `YYYY-MM`; this month when absent.
+	pub month: Option<String>,
+	/// The schedule open in the inspector.
+	pub id: Option<String>,
+	/// `add`, or `edit` for the schedule in `id`.
+	pub sheet: Option<String>,
 }
 
+impl Recurring {
+	pub fn new(entity_id: impl Into<String>) -> Self {
+		Self {
+			entity_id: entity_id.into(),
+			month: None,
+			id: None,
+			sheet: None,
+		}
+	}
+}
+
+const ADD: &str = "add";
+const EDIT: &str = "edit";
+
+/// What the screen read: the schedules, the accounts they post to, how many
+/// are due, and this month's categories for whether each is funded.
 struct Snapshot {
-	schedules: Vec<RecurringTransaction>,
+	schedules: Vec<Schedule>,
 	accounts: HashMap<String, Account>,
 	due: usize,
+	today: NaiveDate,
+	month: Option<BudgetMonth>,
+	payees: Vec<RecurringReference>,
 }
 
-#[derive(Clone, Copy)]
-enum FormMode {
-	Add,
-	Edit(usize),
-}
-
-impl FormMode {
-	fn original(self, snapshot: &Snapshot) -> Option<&RecurringTransaction> {
-		match self {
-			Self::Add => None,
-			Self::Edit(index) => Some(&snapshot.schedules[index]),
-		}
-	}
-}
-
-#[derive(Clone)]
-struct Draft {
-	account_id: Option<String>,
-	description: String,
-	amount: String,
-	expense: bool,
-	frequency: RecurrenceFrequency,
-	next_date: String,
-	end_date: String,
-	payee_id: Option<String>,
-	envelope_id: Option<String>,
-	memo: String,
-	error: Option<&'static str>,
-	open_picker: Option<ReferenceKind>,
-	details: bool,
-	account_open: bool,
-}
-
-impl Draft {
-	fn new() -> Self {
-		Self {
-			account_id: None,
-			description: String::new(),
-			amount: String::new(),
-			expense: true,
-			frequency: RecurrenceFrequency::Monthly,
-			next_date: initial_date(),
-			end_date: String::new(),
-			payee_id: None,
-			envelope_id: None,
-			memo: String::new(),
-			error: None,
-			open_picker: None,
-			details: false,
-			account_open: false,
-		}
+impl Snapshot {
+	fn find(&self, id: &str) -> Option<&Schedule> {
+		self.schedules
+			.iter()
+			.find(|schedule| schedule.row.id.as_deref() == Some(id))
 	}
 
-	fn edit(original: &RecurringTransaction, currency: &Currency) -> Self {
-		Self {
-			account_id: Some(original.account_id.clone()),
-			description: original.description.clone(),
-			amount: format_minor_units(original.amount_minor, currency.decimals)
-				.trim_start_matches('-')
-				.to_owned(),
-			expense: original.amount_minor < 0,
-			frequency: original.frequency,
-			next_date: date_label(&original.next_date).to_owned(),
-			end_date: original
-				.end_date
-				.as_deref()
-				.map_or("", date_label)
-				.to_owned(),
-			payee_id: original.payee_id.clone(),
-			envelope_id: original.envelope_id.clone(),
-			memo: original.memo.clone().unwrap_or_default(),
-			error: None,
-			open_picker: None,
-			details: false,
-			account_open: false,
-		}
+	fn account(&self, schedule: &Schedule) -> Option<&Account> {
+		self.accounts.get(&schedule.row.account_id)
 	}
 
-	fn prepare(&self, snapshot: &Snapshot, mode: FormMode) -> Result<Save, &'static str> {
-		let account_id = self.account_id.as_deref().ok_or("Choose an account.")?;
-		let currency = snapshot
+	fn envelope(&self, id: Option<&str>) -> Option<&EnvelopeMonth> {
+		let id = id?;
+		self.month
+			.as_ref()?
+			.envelopes
+			.iter()
+			.find(|row| row.envelope.id.as_deref() == Some(id))
+	}
+
+	fn payee(&self, id: Option<&str>) -> Option<&str> {
+		let id = id?;
+		self.payees
+			.iter()
+			.find(|payee| payee.id.as_deref() == Some(id))
+			.map(|payee| payee.name.as_str())
+	}
+
+	/// The accounts a schedule can post to, by name.
+	fn writable(&self) -> Vec<(&String, &Account, &'static Currency)> {
+		let mut accounts: Vec<_> = self
 			.accounts
-			.get(account_id)
-			.and_then(schedule_currency)
-			.ok_or("Choose an open transactions account with a supported currency.")?;
-		let description = self.description.trim();
-		if description.is_empty() {
-			return Err("Enter a description.");
-		}
-
-		let amount = parse_minor_units(&self.amount, currency.decimals)
-			.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
-			.ok_or("Enter a positive amount within the currency’s precision and allowed range.")?;
-		let amount_minor = if self.expense { -amount } else { amount };
-		let next_date =
-			civil_date(&self.next_date).ok_or("Enter a valid schedule date as YYYY-MM-DD.")?;
-		let end_date = if self.end_date.trim().is_empty() {
-			None
-		} else {
-			Some(civil_date(&self.end_date).ok_or("Enter a valid end date as YYYY-MM-DD.")?)
-		};
-		if end_date.is_some_and(|end| end < next_date) {
-			return Err("The end date must be on or after the schedule date.");
-		}
-
-		let memo = self.memo.trim();
-		if let Some(original) = mode.original(snapshot) {
-			let id = original.id.clone().ok_or("This schedule is unavailable.")?;
-			let original_end = original.end_date.as_deref().map(date_label);
-			let end_change = match end_date {
-				Some(date) if Some(date) != original_end => RecurringField::Set(utc_midnight(date)),
-				None if original_end.is_some() => RecurringField::Clear,
-				_ => RecurringField::Keep,
-			};
-			let input = UpdateRecurring {
-				description: (description != original.description).then(|| description.to_owned()),
-				amount_minor: (amount_minor != original.amount_minor).then_some(amount_minor),
-				frequency: (self.frequency != original.frequency).then_some(self.frequency),
-				// A background posting may have advanced the date since the form opened.
-				next_date: (next_date != date_label(&original.next_date))
-					.then(|| utc_midnight(next_date)),
-				payee: reference_change(&self.payee_id, &original.payee_id),
-				envelope: reference_change(&self.envelope_id, &original.envelope_id),
-				memo: (memo != original.memo.as_deref().unwrap_or_default())
-					.then(|| memo.to_owned()),
-				end_date: end_change,
-			};
-			if input == UpdateRecurring::default() {
-				return Err("Change a field before saving.");
-			}
-
-			return Ok(Save::Edit {
-				id,
-				account_id: account_id.to_owned(),
-				input,
-			});
-		}
-
-		Ok(Save::Add(CreateRecurring {
-			account_id: account_id.to_owned(),
-			description: description.to_owned(),
-			amount_minor,
-			frequency: self.frequency,
-			next_date: utc_midnight(next_date),
-			payee_id: self.payee_id.clone(),
-			envelope_id: self.envelope_id.clone(),
-			memo: (!memo.is_empty()).then(|| memo.to_owned()),
-			end_date: end_date.map(utc_midnight),
-		}))
+			.iter()
+			.filter_map(|(id, account)| Some((id, account, schedule_currency(account)?)))
+			.collect();
+		accounts.sort_by(|(id, account, _), (other_id, other, _)| {
+			(&account.name, id).cmp(&(&other.name, other_id))
+		});
+		accounts
 	}
 }
 
+/// The currency of an account a schedule can post to: an open account
+/// whose balance comes from its transactions.
 fn schedule_currency(account: &Account) -> Option<&'static Currency> {
 	if account.balance_source != "transactions" || account.closed_at.is_some() {
 		return None;
 	}
-
 	currency_for_code(&account.currency_code)
 }
 
-fn reference_change(value: &Option<String>, original: &Option<String>) -> RecurringField<String> {
-	match value {
-		_ if value == original => RecurringField::Keep,
-		Some(id) => RecurringField::Set(id.clone()),
-		None => RecurringField::Clear,
+fn name(schedule: &RecurringTransaction) -> &str {
+	let name = schedule.description.trim();
+	if name.is_empty() {
+		"No description"
+	} else {
+		name
 	}
 }
 
-fn date_label(date: &str) -> &str {
-	date.split_once('T').map_or(date, |(day, _)| day)
-}
-
-fn civil_date(text: &str) -> Option<&str> {
-	let text = text.trim();
-	let day = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
-	(text.len() == 10 && text >= "1900-01-01" && day.to_string() == text).then_some(text)
-}
-
-#[cfg(test)]
-mod date_validation_tests {
-	use super::*;
-
-	#[test]
-	fn required_date_still_rejects_empty_and_invalid_dates() {
-		let account: Account = serde_json::from_value(serde_json::json!({
-			"id": "account", "entityId": "entity", "name": "Savings", "kind": "checking",
-			"currencyCode": "KWD", "balanceSource": "transactions", "balanceMinor": 0,
-			"onBudget": true
-		}))
-		.unwrap();
-		let snapshot = Snapshot {
-			schedules: vec![],
-			accounts: HashMap::from([("account".into(), account)]),
-			due: 0,
-		};
-		let mut draft = Draft::new();
-		draft.account_id = Some("account".into());
-		draft.description = "Contract fees".into();
-		draft.amount = "12.345".into();
-		for value in ["", "2027-02-29"] {
-			draft.next_date = value.into();
-			assert!(matches!(
-				draft.prepare(&snapshot, FormMode::Add),
-				Err("Enter a valid schedule date as YYYY-MM-DD.")
-			));
-		}
-	}
-}
-
-fn utc_midnight(date: &str) -> String {
-	format!("{date}T00:00:00.000Z")
-}
-
-enum Save {
-	Add(CreateRecurring),
-	Edit {
-		id: String,
-		account_id: String,
-		input: UpdateRecurring,
-	},
-}
-
-struct References {
-	payees: Vec<RecurringReference>,
-	envelopes: Vec<RecurringReference>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReferenceKind {
-	Payee,
-	Envelope,
-}
-
-#[derive(Clone)]
-enum ReferenceLoad {
-	Loading,
-	Ready(Arc<References>),
-	Unavailable,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-enum Action {
-	PostDue,
-	Skip { id: String, date: String },
-}
-
-#[derive(Clone, Copy)]
-enum Outcome {
-	Posted(usize),
-	Skipped,
-	Added,
-	Edited,
-}
-
-#[derive(Clone)]
-enum Stage {
-	Loading,
-	Unavailable,
-	Ready(Arc<Snapshot>),
-	Confirming(Arc<Snapshot>, Arc<Action>),
-	Editing(Arc<Snapshot>, Arc<FormMode>),
-	Submitting,
-	RecoveryRequired,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Filter {
-	All,
-	Expenses,
-	Income,
-}
-
-impl Filter {
-	fn includes(self, schedule: &RecurringTransaction) -> bool {
-		match self {
-			Self::All => true,
-			Self::Expenses => schedule.amount_minor < 0,
-			Self::Income => schedule.amount_minor > 0,
-		}
-	}
-}
-
-#[derive(Clone)]
-struct Screen {
-	navigation: Navigation,
-	route: Recurring,
-	session: Session,
-	generation: u64,
-	budget_accounts: BudgetAccounts,
-	stage: RwSignal<Stage>,
-	outcome: RwSignal<Option<Outcome>>,
-	draft: RwSignal<Draft>,
-	references: RwSignal<ReferenceLoad>,
-	date_picker: DatePicker,
-	/// The label of the button that opened the schedule form, and the focus
-	/// request that sends focus back to it when the form closes.
-	returning: RwSignal<Option<String>>,
-	opener: FocusRequest,
-}
-
-impl Screen {
-	fn is_current(&self) -> bool {
-		self.navigation.current() == self.route.clone().into()
-			&& self.stage.try_get_untracked().is_some()
-	}
-
-	fn active(&self) -> bool {
-		self.is_current() && self.session.generation() == self.generation
-	}
-
-	fn load(&self) {
-		self.stage.set(Stage::Loading);
-		let screen = self.clone();
-		tasks::spawn(async move {
-			if !screen.active() {
-				return;
-			}
-			let result = screen
-				.session
-				.request(|client, token| {
-					let screen = &screen;
-					let entity = &screen.route.entity_id;
-					async move {
-						if !screen.active() {
-							return Err(Error::Transport);
-						}
-						let schedules = client.list_recurring(&token, entity).await?;
-						if schedules.iter().any(|item| item.entity_id != *entity) {
-							return Err(Error::InvalidPayload);
-						}
-						if !screen.active() {
-							return Err(Error::Transport);
-						}
-						let due = client.count_recurring_due(&token, entity).await?;
-						if !screen.active() {
-							return Err(Error::Transport);
-						}
-						let accounts = client.list_accounts(&token, entity).await?;
-						if screen.active() {
-							screen.budget_accounts.publish(accounts.clone());
-						}
-						let accounts = accounts
-							.into_iter()
-							.filter(|account| account.entity_id == *entity)
-							.filter_map(|account| Some((account.id.clone()?, account)))
-							.collect();
-						Ok(Snapshot {
-							schedules,
-							accounts,
-							due,
-						})
-					}
-				})
-				.await;
-			if !screen.is_current() {
-				return;
-			}
-			if matches!(result, Err(SessionError::SignedOut)) && !screen.session.is_signed_in() {
-				screen.navigation.replace(Login);
-			} else if screen.active() {
-				screen.stage.set(match result {
-					Ok(data) => Stage::Ready(Arc::new(data)),
-					Err(_) => Stage::Unavailable,
-				});
-			}
-		});
-	}
-
-	fn refresh_button(&self, label: &str) -> Element {
-		let screen = self.clone();
-		calm::action(label).on_press(move || screen.reload())
-	}
-
-	fn reload(&self) {
-		if self.active()
-			&& matches!(
-				self.stage.get_untracked(),
-				Stage::Ready(_) | Stage::Unavailable | Stage::RecoveryRequired
-			) {
-			self.load();
-		}
-	}
-
-	fn edit_button(&self, snapshot: &Arc<Snapshot>, mode: FormMode, label: String) -> Element {
-		let screen = self.clone();
-		let snapshot = snapshot.clone();
-		let returning = self.returning.get_untracked().as_ref() == Some(&label);
-		let opened = label.clone();
-		let button = if matches!(mode, FormMode::Add) {
-			SketchPrimary(label)
-		} else {
-			calm::action(label)
-		};
-		let button = if returning {
-			button.focus_on(self.opener)
-		} else {
-			button
-		};
-		button.on_press(move || {
-			if !screen.active()
-				|| !matches!(screen.stage.get_untracked(), Stage::Ready(current)
-					if Arc::ptr_eq(&current, &snapshot))
-			{
-				return;
-			}
-
-			let draft = match mode.original(&snapshot) {
-				Some(original) => {
-					let Some(currency) = snapshot
-						.accounts
-						.get(&original.account_id)
-						.and_then(schedule_currency)
-					else {
-						return;
-					};
-					Draft::edit(original, currency)
-				}
-				None => Draft::new(),
-			};
-			screen.returning.set(Some(opened.clone()));
-			let mode = Arc::new(mode);
-			screen.draft.set(draft);
-			screen
-				.stage
-				.set(Stage::Editing(snapshot.clone(), mode.clone()));
-			screen.load_references(&mode);
-		})
-	}
-
-	fn is_editing(&self, mode: &Arc<FormMode>) -> bool {
-		self.active()
-			&& matches!(self.stage.get_untracked(), Stage::Editing(_, current)
-				if Arc::ptr_eq(&current, mode))
-	}
-
-	fn load_references(&self, mode: &Arc<FormMode>) {
-		self.references.set(ReferenceLoad::Loading);
-		let screen = self.clone();
-		let mode = mode.clone();
-		tasks::spawn(async move {
-			let result = screen
-				.session
-				.request(|client, token| {
-					let screen = &screen;
-					let mode = &mode;
-					async move {
-						let entity = &screen.route.entity_id;
-						if !screen.is_editing(mode) {
-							return Err(Error::Transport);
-						}
-						let mut payees = client.list_payees(&token, entity).await?;
-						if !screen.is_editing(mode) {
-							return Err(Error::Transport);
-						}
-						let mut envelopes = client.list_envelopes(&token, entity).await?;
-						for options in [&mut payees, &mut envelopes] {
-							options.retain(|item| item.entity_id == *entity && item.id.is_some());
-						}
-						Ok(References { payees, envelopes })
-					}
-				})
-				.await;
-			if screen.is_editing(&mode) {
-				screen.references.set(match result {
-					Ok(options) => ReferenceLoad::Ready(Arc::new(options)),
-					Err(_) => ReferenceLoad::Unavailable,
-				});
-			} else if screen.is_current()
-				&& matches!(result, Err(SessionError::SignedOut))
-				&& !screen.session.is_signed_in()
-			{
-				screen.navigation.replace(Login);
-			}
-		});
-	}
-
-	fn change(&self, mode: &Arc<FormMode>, action: impl FnOnce(&mut Draft)) {
-		if self.is_editing(mode) {
-			self.draft.update(|draft| {
-				action(draft);
-				draft.error = None;
-			});
-		}
-	}
-
-	fn save(&self, mode: &Arc<FormMode>) {
-		if !self.is_editing(mode) {
-			return;
-		}
-		let Stage::Editing(snapshot, _) = self.stage.get_untracked() else {
-			return;
-		};
-		let save = match self.draft.get_untracked().prepare(&snapshot, **mode) {
-			Ok(save) => save,
-			Err(error) => {
-				self.draft.update(|draft| draft.error = Some(error));
-				return;
-			}
-		};
-		let entity = self.route.entity_id.clone();
-		self.mutate(move |client, token| {
-			async move {
-				let (schedule, outcome) = match save {
-					Save::Add(input) => {
-						let created = client.create_recurring(&token, &input).await?;
-						if created.account_id != input.account_id
-							|| created.id.as_deref().is_none_or(str::is_empty)
-						{
-							return Err(Error::InvalidPayload);
-						}
-						(created, Outcome::Added)
-					}
-					Save::Edit {
-						id,
-						account_id,
-						input,
-					} => {
-						let updated = client.update_recurring(&token, &id, &input).await?;
-						if updated.id.as_ref() != Some(&id) || updated.account_id != account_id {
-							return Err(Error::InvalidPayload);
-						}
-						(updated, Outcome::Edited)
-					}
-				};
-				if schedule.entity_id != entity {
-					return Err(Error::InvalidPayload);
-				}
-				Ok(outcome)
-			}
-		});
-	}
-
-	fn mutate<F, Fut>(&self, operation: F)
-	where
-		F: FnOnce(Client, String) -> Fut + 'static,
-		Fut: std::future::Future<Output = Result<Outcome, Error>>,
-	{
-		self.stage.set(Stage::Submitting);
-		self.outcome.set(None);
-		let screen = self.clone();
-		tasks::spawn(async move {
-			if !screen.active() {
-				return;
-			}
-			let result = screen
-				.session
-				.request_once(screen.generation, operation)
-				.await;
-			if !screen.active() {
-				return;
-			}
-			match result {
-				Ok(outcome) => {
-					screen.outcome.set(Some(outcome));
-					screen.load();
-				}
-				Err(_) => screen.stage.set(Stage::RecoveryRequired),
-			}
-		});
-	}
-
-	fn offer(&self, snapshot: &Arc<Snapshot>, action: Action, label: String) -> Element {
-		let screen = self.clone();
-		let snapshot = snapshot.clone();
-		calm::action(label).on_press(move || {
-			if screen.active()
-				&& let Stage::Ready(current) = screen.stage.get_untracked()
-				&& Arc::ptr_eq(&current, &snapshot)
-			{
-				screen
-					.stage
-					.set(Stage::Confirming(current, Arc::new(action.clone())));
-			}
-		})
-	}
-
-	fn confirmation(&self, action: &Arc<Action>, prompt: String, label: &str) -> Element {
-		let screen = self.clone();
-		let cancel = self.clone();
-		let selected = action.clone();
-		let cancelled = action.clone();
-		View()
-			.role(Role::Group)
-			.aria_label("Confirm occurrence action")
-			.class("gap-2")
-			.child(Text(prompt))
-			.child(SketchPrimary(label).on_press(move || screen.submit(&selected)))
-			.child(calm::action("Cancel").on_press(move || {
-				if cancel.active()
-					&& let Stage::Confirming(data, current) = cancel.stage.get_untracked()
-					&& Arc::ptr_eq(&current, &cancelled)
-				{
-					cancel.stage.set(Stage::Ready(data));
-				}
-			}))
-	}
-
-	fn submit(&self, action: &Arc<Action>) {
-		if !self.active()
-			|| !matches!(self.stage.get_untracked(), Stage::Confirming(_, current)
-				if Arc::ptr_eq(&current, action))
-		{
-			return;
-		}
-		let entity = self.route.entity_id.clone();
-		let action = action.clone();
-		self.mutate(move |client, token| {
-			async move {
-				match action.as_ref() {
-					Action::PostDue => {
-						client
-							.post_recurring_due(&token, &entity)
-							.await
-							.map(Outcome::Posted)
-					}
-					Action::Skip { id, date } => {
-						let updated = client.skip_recurring_occurrence(&token, id, date).await?;
-						if updated.id.as_ref() != Some(id) || updated.entity_id != entity {
-							return Err(Error::InvalidPayload);
-						}
-						Ok(Outcome::Skipped)
-					}
-				}
-			}
-		});
-	}
+/// A category's leading emoji, which marks its schedules on the calendar.
+fn emoji(name: &str) -> Option<&str> {
+	let (first, _) = name.trim().split_once(' ')?;
+	first
+		.chars()
+		.all(|character| !character.is_ascii() && !character.is_alphanumeric())
+		.then_some(first)
 }
 
 pub(super) fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
@@ -689,362 +192,16 @@ pub(super) fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
 	}
 }
 
-fn editor_field(
-	screen: &Screen,
-	mode: &Arc<FormMode>,
-	label: &str,
-	value: &str,
-	placeholder: &str,
-	keyboard: Keyboard,
-	field: fn(&mut Draft) -> &mut String,
-) -> Element {
-	let submit = screen.clone();
-	let submit_mode = mode.clone();
-	let screen = screen.clone();
-	let mode = mode.clone();
-	labeled_editor(
-		label,
-		calm_forms::submits(
-			TextInput()
-				.placeholder(placeholder)
-				.keyboard(keyboard)
-				.value(value)
-				.on_change(move |value| {
-					screen.change(&mode, |draft| *field(draft) = value.to_owned());
-				}),
-			move || submit.save(&submit_mode),
-		),
-		3,
-	)
-}
+const FREQUENCIES: [RecurrenceFrequency; 5] = [
+	RecurrenceFrequency::Monthly,
+	RecurrenceFrequency::Weekly,
+	RecurrenceFrequency::Biweekly,
+	RecurrenceFrequency::Yearly,
+	RecurrenceFrequency::Daily,
+];
 
-fn editor_radio(
-	screen: &Screen,
-	mode: &Arc<FormMode>,
-	label: String,
-	selected: bool,
-	change: impl Fn(&mut Draft) + Send + Sync + 'static,
-) -> calm_forms::Choice {
-	let screen = screen.clone();
-	let mode = mode.clone();
-	calm_forms::choice(&label, selected).on_press(move || screen.change(&mode, &change))
-}
-
-#[track_caller]
-fn radio_group(label: &str, choices: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
-	View()
-		.class("gap-1")
-		.child(Text(label).class("text-base font-semibold"))
-		.child(calm_forms::choice_group(label, choices))
-}
-
-fn reference_picker(
-	screen: &Screen,
-	mode: &Arc<FormMode>,
-	draft: &Draft,
-	kind: ReferenceKind,
-	options: &[RecurringReference],
-) -> Element {
-	let (label, empty, unavailable, selected, field): (
-		_,
-		_,
-		_,
-		_,
-		fn(&mut Draft) -> &mut Option<String>,
-	) = match kind {
-		ReferenceKind::Payee => {
-			(
-				"Payee",
-				"No payee",
-				"Current payee unavailable",
-				&draft.payee_id,
-				|draft| &mut draft.payee_id,
-			)
-		}
-		ReferenceKind::Envelope => {
-			(
-				"Envelope",
-				"No envelope",
-				"Current envelope unavailable",
-				&draft.envelope_id,
-				|draft| &mut draft.envelope_id,
-			)
-		}
-	};
-	let current = selected.as_ref().map_or(empty, |id| {
-		options
-			.iter()
-			.find(|option| option.id.as_ref() == Some(id))
-			.map_or(unavailable, |option| option.name.as_str())
-	});
-	let sc = screen.clone();
-	let editor = mode.clone();
-	let open = draft.open_picker == Some(kind);
-	let mut picker = View().class("gap-1").child(
-		calm_forms::picker_row(label, current)
-			.aria_expanded(open)
-			.on_press(move || {
-				sc.change(&editor, |draft| draft.open_picker = (!open).then_some(kind))
-			}),
-	);
-	if open {
-		let choices = std::iter::once((empty, None)).chain(
-			options
-				.iter()
-				.map(|option| (option.name.as_str(), option.id.clone())),
-		);
-		picker = picker.child(radio_group(
-			label,
-			choices.map(|(name, id)| {
-				editor_radio(
-					screen,
-					mode,
-					name.to_owned(),
-					*selected == id,
-					move |draft| {
-						*field(draft) = id.clone();
-						draft.open_picker = None;
-					},
-				)
-			}),
-		));
-	}
-	picker
-}
-
-fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>) -> Element {
-	let draft = screen.draft.get();
-	let date = NaiveDate::parse_from_str(&draft.next_date, "%Y-%m-%d").ok();
-	let change_screen = screen.clone();
-	let change_mode = mode.clone();
-	if let Some(calendar) =
-		screen
-			.date_picker
-			.render_optional("Choose schedule date", date, move |day| {
-				change_screen.change(&change_mode, |draft| draft.next_date = day.to_string());
-			}) {
-		return calendar;
-	}
-	let editing = matches!(**mode, FormMode::Edit(_));
-	let heading = if editing {
-		"Edit schedule"
-	} else {
-		"Add schedule"
-	};
-	let mut form = View()
-		.role(Role::Group)
-		.aria_label(heading)
-		.class("gap-3")
-		.child(calm::section_heading(heading));
-	let account = draft
-		.account_id
-		.as_ref()
-		.and_then(|id| snapshot.accounts.get(id));
-	if editing {
-		if let Some(account) = account {
-			let direction = if draft.expense { "Expense" } else { "Income" };
-			form = form
-				.child(Text(account.name.clone()))
-				.child(Text(direction));
-		}
-	} else {
-		let mut accounts: Vec<_> = snapshot
-			.accounts
-			.iter()
-			.filter_map(|(id, account)| Some((id, account, schedule_currency(account)?)))
-			.collect();
-		accounts.sort_by(|(id, account, _), (other_id, other, _)| {
-			(&account.name, id).cmp(&(&other.name, other_id))
-		});
-		if accounts.is_empty() {
-			form = form.child(
-				Text("No open transactions accounts with a supported currency.").role(Role::Status),
-			);
-		} else {
-			let sc = screen.clone();
-			let editor = mode.clone();
-			form = form.child(
-				calm_forms::picker_row(
-					"Account",
-					account.map_or("Choose account", |account| account.name.as_str()),
-				)
-				.aria_expanded(draft.account_open)
-				.on_press(move || {
-					sc.change(&editor, |draft| draft.account_open = !draft.account_open)
-				}),
-			);
-			if draft.account_open {
-				form = form.child(radio_group(
-					"Account",
-					accounts.into_iter().map(|(id, account, currency)| {
-						let id = id.clone();
-						editor_radio(
-							screen,
-							mode,
-							format!("{} ({})", account.name, currency.code),
-							draft.account_id.as_ref() == Some(&id),
-							move |draft| {
-								if draft.account_id.as_ref() != Some(&id) {
-									draft.account_id = Some(id.clone());
-									draft.amount.clear();
-								}
-								draft.account_open = false;
-							},
-						)
-					}),
-				));
-			}
-		}
-	}
-	form = form.child(editor_field(
-		screen,
-		mode,
-		"Description",
-		&draft.description,
-		"",
-		Keyboard::Text,
-		|draft| &mut draft.description,
-	));
-	if let Some(currency) = account.and_then(schedule_currency) {
-		form = form.child(editor_field(
-			screen,
-			mode,
-			&format!("Amount ({})", currency.code),
-			&draft.amount,
-			"",
-			calm_forms::amount_keyboard(currency.code),
-			|draft| &mut draft.amount,
-		));
-	}
-	if !editing {
-		form = form.child(radio_group(
-			"Direction",
-			[("Expense", true), ("Income", false)].map(|(label, expense)| {
-				editor_radio(
-					screen,
-					mode,
-					label.into(),
-					draft.expense == expense,
-					move |draft| draft.expense = expense,
-				)
-			}),
-		));
-	}
-	let frequency = [
-		RecurrenceFrequency::Daily,
-		RecurrenceFrequency::Weekly,
-		RecurrenceFrequency::Biweekly,
-		RecurrenceFrequency::Monthly,
-		RecurrenceFrequency::Yearly,
-	];
-	form = form.child(radio_group(
-		"Frequency",
-		frequency.map(|choice| {
-			editor_radio(
-				screen,
-				mode,
-				frequency_label(choice).into(),
-				draft.frequency == choice,
-				move |draft| draft.frequency = choice,
-			)
-		}),
-	));
-	let date_label = if editing { "Next date" } else { "Start date" };
-	form = form.child(calm_forms::required_date_picker(
-		screen.date_picker,
-		date_label,
-		date,
-	));
-	let sc = screen.clone();
-	let editor = mode.clone();
-	form = form.child(
-		calm_forms::disclosure("More details", draft.details)
-			.on_press(move || sc.change(&editor, |draft| draft.details = !draft.details)),
-	);
-	if draft.details {
-		form = form
-			.child(editor_field(
-				screen,
-				mode,
-				"End date (optional)",
-				&draft.end_date,
-				"YYYY-MM-DD",
-				Keyboard::Text,
-				|draft| &mut draft.end_date,
-			))
-			.child(editor_field(
-				screen,
-				mode,
-				"Memo (optional)",
-				&draft.memo,
-				"",
-				Keyboard::Text,
-				|draft| &mut draft.memo,
-			));
-	}
-	form = match screen.references.get() {
-		ReferenceLoad::Ready(options) => {
-			form.child(reference_picker(
-				screen,
-				mode,
-				&draft,
-				ReferenceKind::Payee,
-				&options.payees,
-			))
-			.child(reference_picker(
-				screen,
-				mode,
-				&draft,
-				ReferenceKind::Envelope,
-				&options.envelopes,
-			))
-		}
-		ReferenceLoad::Loading => form.child(calm::status("Loading payees and envelopes…")),
-		ReferenceLoad::Unavailable => {
-			let screen = screen.clone();
-			let mode = mode.clone();
-			form.child(calm::error_retry(
-				"Could not load payees and envelopes.",
-				move || {
-					if screen.is_editing(&mode)
-						&& matches!(
-							screen.references.get_untracked(),
-							ReferenceLoad::Unavailable
-						) {
-						screen.load_references(&mode);
-					}
-				},
-			))
-		}
-	};
-	if let Some(error) = draft.error {
-		form = form.child(Text(error).role(Role::Alert));
-	}
-	let save = screen.clone();
-	let save_mode = mode.clone();
-	let cancel = screen.clone();
-	let cancel_mode = mode.clone();
-	let snapshot = snapshot.clone();
-	let close = move || {
-		if !cancel.is_editing(&cancel_mode) {
-			return false;
-		}
-		cancel.stage.set(Stage::Ready(snapshot.clone()));
-		true
-	};
-	let escape = close.clone();
-	let form = form
-		.child(SketchPrimary("Save schedule").on_press(move || save.save(&save_mode)))
-		.child(calm::action("Cancel").on_press(move || {
-			close();
-		}));
-	calm::closes_on_escape(form, Some(screen.opener), escape)
-}
-
-pub(super) fn schedule_amount(
-	schedule: &RecurringTransaction,
-	account: Option<&Account>,
-) -> String {
+/// A schedule's amount in its account's currency.
+fn amount(schedule: &RecurringTransaction, account: Option<&Account>) -> String {
 	account.map_or_else(
 		|| "Amount unavailable".to_owned(),
 		|account| {
@@ -1060,172 +217,2257 @@ pub(super) fn schedule_amount(
 	)
 }
 
-fn schedule_card(
-	screen: &Screen,
-	snapshot: &Arc<Snapshot>,
-	index: usize,
-	confirmation: Option<&Arc<Action>>,
-) -> Element {
-	let schedule = &snapshot.schedules[index];
-	let account = snapshot.accounts.get(&schedule.account_id);
-	let account_name = account.map_or("Account unavailable", |account| &account.name);
-	let amount = schedule_amount(schedule, account);
-	let date = calm_forms::display_date(&schedule.next_date);
-	let cadence = frequency_label(schedule.frequency);
-	let mut card = View()
-		.class("gap-2 py-3")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
-		.child(
-			View()
-				.class("flex-row flex-wrap justify-between gap-2")
-				.child(
-					Text(
-						if schedule.description.trim().is_empty() {
-							"No description"
-						} else {
-							&schedule.description
-						}
-						.to_owned(),
-					)
-					.class("text-base font-semibold"),
-				)
-				.child(
-					Text(amount)
-						.class("text-lg")
-						.class(theme::FIGURES)
-						.class(theme::LARGE_LEADING),
-				),
-		)
-		.child(Text(account_name.to_owned()));
-	if schedule.is_active {
-		card = card
-			.child(Text(cadence))
-			.child(Text(format!("Next {date}")));
-		if let Some(id) = &schedule.id {
-			let skip = Action::Skip {
-				id: id.clone(),
-				date: schedule.next_date.clone(),
-			};
-			if let Some(action) = confirmation {
-				if action.as_ref() == &skip {
-					card = card.child(screen.confirmation(
-						action,
-						format!(
-							"Skip the next occurrence of {} (shown for {date})?",
-							schedule.description
-						),
-						"Confirm skip",
-					));
-				}
+/// When a date lands, said from today: "Today", "In 13 days", "3 days ago".
+fn when(date: NaiveDate, today: NaiveDate) -> String {
+	match (date - today).num_days() {
+		..=-2 => format!("{} days ago", (today - date).num_days()),
+		-1 => "Yesterday".into(),
+		0 => "Today".into(),
+		1 => "Tomorrow".into(),
+		days @ 2..=45 => format!("In {days} days"),
+		days => {
+			let months = (days as f64 / 30.44).round() as i64;
+			format!("In {months} months")
+		}
+	}
+}
+
+fn day(date: NaiveDate) -> String {
+	date.format("%-d %b").to_string()
+}
+
+fn full_day(date: NaiveDate) -> String {
+	date.format("%-d %b %Y").to_string()
+}
+
+fn wire(date: NaiveDate) -> String {
+	format!("{date}T00:00:00.000Z")
+}
+
+/// Where a schedule stands, as its row and inspector say it.
+enum Standing {
+	/// Its next date is today or earlier and the server has not added it.
+	Due,
+	/// Its category has the money for it this month.
+	Funded,
+	/// Its category is short by this much this month.
+	Needs(String),
+	Income,
+	/// No category, or one in another currency, so funding is not compared.
+	Unknown(String),
+	Paused,
+	Ended,
+}
+
+fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
+	let row = &schedule.row;
+	if !row.is_active {
+		return if schedule.ended() {
+			Standing::Ended
+		} else {
+			Standing::Paused
+		};
+	}
+	if schedule.next <= snapshot.today {
+		return Standing::Due;
+	}
+	if row.amount_minor > 0 {
+		return Standing::Income;
+	}
+	let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) else {
+		return Standing::Unknown(
+			if row.envelope_id.is_some() {
+				"Category unavailable"
 			} else {
-				card = card.child(screen.offer(
-					snapshot,
-					skip,
-					format!("Skip next occurrence for {}", schedule.description),
-				));
+				"No category"
+			}
+			.into(),
+		);
+	};
+	let account = snapshot.account(schedule);
+	let budget = snapshot
+		.month
+		.as_ref()
+		.map(|month| month.currency_code.as_str());
+	let paid_in = account.map(|account| account.currency_code.as_str());
+	if paid_in != budget {
+		return Standing::Unknown(format!("Paid in {}", paid_in.unwrap_or("another currency")));
+	}
+	// What it takes from the category for the rest of this month: every date
+	// it still lands on before the month ends, or its next one if that falls
+	// later.
+	let month_end = snapshot
+		.today
+		.with_day(1)
+		.and_then(|first| first.checked_add_months(Months::new(1)))
+		.and_then(|next| next.pred_opt())
+		.unwrap_or(snapshot.today);
+	let landings = schedule.dates(snapshot.today, month_end).count().max(1) as i64;
+	let need = row.amount_minor.saturating_neg().saturating_mul(landings);
+	if envelope.available_minor >= need {
+		Standing::Funded
+	} else {
+		Standing::Needs(format_minor_for_code(
+			need - envelope.available_minor.max(0),
+			budget.unwrap_or_default(),
+		))
+	}
+}
+
+impl Standing {
+	fn words(&self) -> String {
+		match self {
+			Self::Due => "Due".into(),
+			Self::Funded => "Funded".into(),
+			Self::Needs(short) => format!("Needs {short}"),
+			Self::Income => "Income".into(),
+			Self::Unknown(words) => words.clone(),
+			Self::Paused => "Paused".into(),
+			Self::Ended => "Ended".into(),
+		}
+	}
+
+	fn mark(&self, seed: i64) -> Element {
+		match self {
+			Self::Funded => {
+				calm::money_marker(MoneyState::Funded, "Funded", "text-sm", "size-3.5", seed)
+			}
+			Self::Needs(short) => {
+				calm::money_marker(
+					MoneyState::NeedsMoney,
+					&format!("Needs {short}"),
+					"text-sm",
+					"size-3.5",
+					seed,
+				)
+			}
+			Self::Due => {
+				View()
+					.class("flex-row items-center gap-1")
+					.child(Icon::Alert.draw("size-3.5", INK))
+					.child(Text("Due").class("text-sm font-semibold"))
+			}
+			other => {
+				Text(other.words())
+					.class("text-sm")
+					.class(tone_class("text", INK_2))
 			}
 		}
-	} else {
-		card = card.child(Text(cadence)).child(Text("Inactive"));
 	}
-	if confirmation.is_none()
-		&& schedule.id.is_some()
-		&& account.and_then(schedule_currency).is_some()
+}
+
+// ── The form ────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Target {
+	Add,
+	Edit(String),
+}
+
+/// The field an error belongs beside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+	Account,
+	Description,
+	Amount,
+	End,
+	Form,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chooser {
+	Account,
+	Category,
+	Payee,
+}
+
+#[derive(Clone)]
+struct Draft {
+	target: Option<Target>,
+	account_id: Option<String>,
+	description: String,
+	amount: String,
+	expense: bool,
+	frequency: RecurrenceFrequency,
+	next: Option<NaiveDate>,
+	end: Option<NaiveDate>,
+	payee_id: Option<String>,
+	envelope_id: Option<String>,
+	memo: String,
+	error: Option<(Field, String)>,
+	chooser: Option<Chooser>,
+	details: bool,
+}
+
+impl Draft {
+	fn empty() -> Self {
+		Self {
+			target: None,
+			account_id: None,
+			description: String::new(),
+			amount: String::new(),
+			expense: true,
+			frequency: RecurrenceFrequency::Monthly,
+			next: None,
+			end: None,
+			payee_id: None,
+			envelope_id: None,
+			memo: String::new(),
+			error: None,
+			chooser: None,
+			details: false,
+		}
+	}
+
+	fn add(snapshot: &Snapshot) -> Self {
+		let writable = snapshot.writable();
+		Self {
+			target: Some(Target::Add),
+			// With one account to post to, it is already chosen.
+			account_id: (writable.len() == 1).then(|| writable[0].0.clone()),
+			next: Some(snapshot.today),
+			..Self::empty()
+		}
+	}
+
+	fn edit(schedule: &Schedule, currency: &Currency) -> Self {
+		let row = &schedule.row;
+		Self {
+			target: row.id.clone().map(Target::Edit),
+			account_id: Some(row.account_id.clone()),
+			description: row.description.clone(),
+			amount: format_minor_units(row.amount_minor.saturating_abs(), currency.decimals),
+			expense: row.amount_minor < 0,
+			frequency: row.frequency,
+			next: Some(schedule.next),
+			end: schedule.end,
+			payee_id: row.payee_id.clone(),
+			envelope_id: row.envelope_id.clone(),
+			memo: row.memo.clone().unwrap_or_default(),
+			details: schedule.end.is_some()
+				|| row.memo.as_deref().is_some_and(|memo| !memo.is_empty()),
+			..Self::empty()
+		}
+	}
+
+	fn prepare(&self, snapshot: &Snapshot) -> Result<Save, (Field, String)> {
+		let account_id = self.account_id.as_deref().ok_or((
+			Field::Account,
+			"Choose the account it comes out of or goes into.".into(),
+		))?;
+		let currency = snapshot
+			.accounts
+			.get(account_id)
+			.and_then(schedule_currency)
+			.ok_or((
+				Field::Account,
+				"That account is closed or cannot take transactions. Choose another.".into(),
+			))?;
+		let description = self.description.trim();
+		if description.is_empty() {
+			return Err((
+				Field::Description,
+				"Name it, such as Rent or Salary.".into(),
+			));
+		}
+		let amount = parse_minor_units(&self.amount, currency.decimals)
+			.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
+			.ok_or_else(|| {
+				(
+					Field::Amount,
+					match currency.decimals {
+						0 => format!("Enter a whole amount above zero in {}.", currency.code),
+						places => {
+							format!(
+								"Enter an amount above zero in {}, with at most {places} decimal places.",
+								currency.code
+							)
+						}
+					},
+				)
+			})?;
+		let amount_minor = if self.expense { -amount } else { amount };
+		let next = self
+			.next
+			.ok_or((Field::Form, "Choose the date it next lands.".into()))?;
+		if let Some(end) = self.end
+			&& end < next
+		{
+			return Err((
+				Field::End,
+				format!(
+					"It cannot end before it next lands on {}. Choose a later end date or remove it.",
+					full_day(next)
+				),
+			));
+		}
+		let memo = self.memo.trim();
+
+		match &self.target {
+			Some(Target::Edit(id)) => {
+				let original = snapshot.find(id).ok_or((
+					Field::Form,
+					"This schedule has gone. Close the sheet to see the schedules as they are."
+						.into(),
+				))?;
+				let row = &original.row;
+				let end = match self.end {
+					Some(date) if Some(date) != original.end => RecurringField::Set(wire(date)),
+					None if original.end.is_some() => RecurringField::Clear,
+					_ => RecurringField::Keep,
+				};
+				let input = UpdateRecurring {
+					description: (description != row.description).then(|| description.to_owned()),
+					amount_minor: (amount_minor != row.amount_minor).then_some(amount_minor),
+					frequency: (self.frequency != row.frequency).then_some(self.frequency),
+					// The server may have moved the date on since the sheet opened;
+					// an unchanged date is left to it.
+					next_date: (next != original.next).then(|| wire(next)),
+					payee: reference_change(&self.payee_id, &row.payee_id),
+					envelope: reference_change(&self.envelope_id, &row.envelope_id),
+					memo: (memo != row.memo.as_deref().unwrap_or_default())
+						.then(|| memo.to_owned()),
+					end_date: end,
+				};
+				if input == UpdateRecurring::default() {
+					return Err((Field::Form, "Nothing has changed yet.".into()));
+				}
+				Ok(Save::Edit {
+					id: id.clone(),
+					before: Box::new(Kept::from(row)),
+					input,
+				})
+			}
+			_ => {
+				Ok(Save::Add(CreateRecurring {
+					account_id: account_id.to_owned(),
+					description: description.to_owned(),
+					amount_minor,
+					frequency: self.frequency,
+					next_date: wire(next),
+					payee_id: self.payee_id.clone(),
+					envelope_id: self.envelope_id.clone(),
+					memo: (!memo.is_empty()).then(|| memo.to_owned()),
+					end_date: self.end.map(wire),
+				}))
+			}
+		}
+	}
+
+	fn error(&self, field: Field) -> Option<Element> {
+		self.error
+			.as_ref()
+			.filter(|(at, _)| *at == field)
+			.map(|(_, message)| {
+				Alert(message.clone())
+					.class("text-sm")
+					.class(tone_class("text", OVERSPENT_PEN))
+			})
+	}
+}
+
+fn reference_change(value: &Option<String>, original: &Option<String>) -> RecurringField<String> {
+	match value {
+		_ if value == original => RecurringField::Keep,
+		Some(id) => RecurringField::Set(id.clone()),
+		None => RecurringField::Clear,
+	}
+}
+
+enum Save {
+	Add(CreateRecurring),
+	Edit {
+		id: String,
+		before: Box<Kept>,
+		input: UpdateRecurring,
+	},
+}
+
+// ── Changes and their undo ──────────────────────────────────────────────
+
+/// A schedule as it was before a change, kept to put it back.
+#[derive(Clone)]
+struct Kept {
+	id: Option<String>,
+	account_id: String,
+	description: String,
+	amount_minor: i64,
+	frequency: RecurrenceFrequency,
+	next_date: String,
+	payee_id: Option<String>,
+	envelope_id: Option<String>,
+	memo: Option<String>,
+	end_date: Option<String>,
+	is_active: bool,
+}
+
+impl From<&RecurringTransaction> for Kept {
+	fn from(row: &RecurringTransaction) -> Self {
+		Self {
+			id: row.id.clone(),
+			account_id: row.account_id.clone(),
+			description: row.description.clone(),
+			amount_minor: row.amount_minor,
+			frequency: row.frequency,
+			next_date: row.next_date.clone(),
+			payee_id: row.payee_id.clone(),
+			envelope_id: row.envelope_id.clone(),
+			memo: row.memo.clone(),
+			end_date: row.end_date.clone(),
+			is_active: row.is_active,
+		}
+	}
+}
+
+/// How to take a change back.
+#[derive(Clone)]
+enum Undo {
+	/// Delete the schedule just added.
+	Remove(String),
+	/// Put an edited schedule back as it was.
+	Restore(Box<Kept>),
+	/// Put back the date a skip moved past.
+	Unskip { id: String, date: String },
+	/// Pause or resume again.
+	Activate { id: String, active: bool },
+	/// Add a deleted schedule again.
+	Recreate(Box<Kept>),
+}
+
+/// What a finished change leaves on screen.
+struct Done {
+	message: String,
+	undo: Option<Undo>,
+	/// The schedule to open afterwards; `None` closes the inspector.
+	open: Option<String>,
+	/// Whether the sheet's draft was saved, so it starts afresh next time.
+	saved: bool,
+}
+
+#[derive(Clone)]
+struct Toast {
+	message: String,
+	undo: Option<Arc<Undo>>,
+}
+
+#[derive(Clone)]
+enum Stage {
+	Loading,
+	Unavailable,
+	Ready(Arc<Snapshot>),
+	/// A change is on its way; the page stays as it was read.
+	Saving(Arc<Snapshot>),
+	/// A change's reply was lost, so whether it happened is unknown.
+	Uncertain,
+}
+
+#[derive(Clone)]
+struct Screen {
+	navigation: Navigation,
+	route: Recurring,
+	session: Session,
+	generation: u64,
+	budget_accounts: BudgetAccounts,
+	stage: RwSignal<Stage>,
+	toast: RwSignal<Option<Toast>>,
+	draft: RwSignal<Draft>,
+	start: DatePicker,
+	finish: DatePicker,
+	day: RwSignal<Option<NaiveDate>>,
+}
+
+impl Screen {
+	/// Whether this screen is still the one on show, for the same budget and
+	/// the same signed-in account.
+	fn active(&self) -> bool {
+		self.session.generation() == self.generation
+			&& self.stage.try_get_untracked().is_some()
+			&& matches!(self.navigation.current(), AppRoute::Recurring(route)
+				if route.entity_id == self.route.entity_id)
+	}
+
+	fn today(&self) -> NaiveDate {
+		self.session
+			.budget_entity(&self.route.entity_id)
+			.and_then(|entity| entity_today(&entity.time_zone))
+			.or_else(|| entity_today("UTC"))
+			.unwrap_or_default()
+	}
+
+	fn snapshot(&self) -> Option<Arc<Snapshot>> {
+		match self.stage.get_untracked() {
+			Stage::Ready(snapshot) => Some(snapshot),
+			_ => None,
+		}
+	}
+
+	/// Whether this budget's Recurring screen is on show, whoever is signed in.
+	fn here(&self) -> bool {
+		self.stage.try_get_untracked().is_some()
+			&& matches!(self.navigation.current(), AppRoute::Recurring(route)
+				if route.entity_id == self.route.entity_id)
+	}
+
+	/// Reads the schedules. A page already on show stays while they are
+	/// read again after a change; anything else is sketched in pencil.
+	fn load(&self) {
+		if !matches!(self.stage.get_untracked(), Stage::Saving(_)) {
+			self.stage.set(Stage::Loading);
+		}
+		let screen = self.clone();
+		let today = self.today();
+		tasks::spawn(async move {
+			let entity = screen.route.entity_id.clone();
+			let month = today.year() * 100 + today.month() as i32;
+			let result = screen
+				.session
+				.request(|client, token| {
+					let entity = entity.clone();
+					async move {
+						let (rows, due, accounts, month, payees) = futures::try_join!(
+							client.list_recurring(&token, &entity),
+							client.count_recurring_due(&token, &entity),
+							client.list_accounts(&token, &entity),
+							// Funding is extra: without it the rows still read.
+							async {
+								Ok::<_, Error>(
+									client.budget_month(&token, &entity, month).await.ok(),
+								)
+							},
+							async {
+								Ok::<_, Error>(
+									client
+										.list_payees(&token, &entity)
+										.await
+										.unwrap_or_default(),
+								)
+							},
+						)?;
+						if rows.iter().any(|row| row.entity_id != entity) {
+							return Err(Error::InvalidPayload);
+						}
+						let mut schedules = rows
+							.into_iter()
+							.map(Schedule::parse)
+							.collect::<Result<Vec<_>, _>>()?;
+						// What lands next comes first; paused and ended ones last.
+						schedules.sort_by(|a, b| {
+							(!a.row.is_active, a.next, name(&a.row)).cmp(&(
+								!b.row.is_active,
+								b.next,
+								name(&b.row),
+							))
+						});
+						Ok((schedules, due, accounts, month, payees))
+					}
+				})
+				.await;
+			if !screen.here() {
+				return;
+			}
+			if matches!(result, Err(SessionError::SignedOut)) && !screen.session.is_signed_in() {
+				screen.navigation.replace(Login);
+				return;
+			}
+			if screen.session.generation() != screen.generation {
+				return;
+			}
+			match result {
+				Ok((schedules, due, accounts, month, payees)) => {
+					screen.budget_accounts.publish(accounts.clone());
+					let entity = &screen.route.entity_id;
+					let accounts = accounts
+						.into_iter()
+						.filter(|account| account.entity_id == *entity)
+						.filter_map(|account| Some((account.id.clone()?, account)))
+						.collect();
+					let payees = payees
+						.into_iter()
+						.filter(|payee| payee.entity_id == *entity && payee.id.is_some())
+						.collect();
+					screen.stage.set(Stage::Ready(Arc::new(Snapshot {
+						schedules,
+						accounts,
+						due,
+						today,
+						month: month.filter(|month| month.entity_id == *entity),
+						payees,
+					})));
+				}
+				Err(_) => screen.stage.set(Stage::Unavailable),
+			}
+		});
+	}
+
+	/// The route with `edit` applied, for the schedule or sheet to open.
+	fn current(&self) -> Recurring {
+		match self.navigation.current() {
+			AppRoute::Recurring(route) if route.entity_id == self.route.entity_id => route,
+			_ => self.route.clone(),
+		}
+	}
+
+	fn open(&self, id: Option<String>) {
+		self.navigation.replace(Recurring {
+			id,
+			sheet: None,
+			..self.current()
+		});
+	}
+
+	fn open_sheet(&self, target: Target) {
+		let Some(snapshot) = self.snapshot() else {
+			return;
+		};
+		self.prepare_draft(&snapshot, &target);
+		let route = self.current();
+		self.navigation.navigate(match target {
+			Target::Add => {
+				Recurring {
+					sheet: Some(ADD.into()),
+					..route
+				}
+			}
+			Target::Edit(id) => {
+				Recurring {
+					id: Some(id),
+					sheet: Some(EDIT.into()),
+					..route
+				}
+			}
+		});
+	}
+
+	/// Starts the draft for `target`, unless it is already the draft: a
+	/// sheet closed and opened again keeps what was typed.
+	fn prepare_draft(&self, snapshot: &Snapshot, target: &Target) {
+		if self
+			.draft
+			.with_untracked(|draft| draft.target.as_ref() == Some(target))
+		{
+			return;
+		}
+		let draft = match target {
+			Target::Add => Draft::add(snapshot),
+			Target::Edit(id) => {
+				let Some(draft) = snapshot.find(id).and_then(|schedule| {
+					let currency = snapshot.account(schedule).and_then(schedule_currency)?;
+					Some(Draft::edit(schedule, currency))
+				}) else {
+					return;
+				};
+				draft
+			}
+		};
+		self.draft.set(draft);
+	}
+
+	fn close_sheet(&self) {
+		let route = self.current();
+		if route.sheet.is_none() {
+			return;
+		}
+		self.start.dismiss();
+		self.finish.dismiss();
+		self.draft.update(|draft| {
+			draft.chooser = None;
+			draft.error = None;
+		});
+		navigation::return_to(
+			&self.navigation,
+			Recurring {
+				sheet: None,
+				..route
+			},
+		);
+	}
+
+	fn change(&self, edit: impl FnOnce(&mut Draft)) {
+		self.draft.update(|draft| {
+			edit(draft);
+			draft.error = None;
+		});
+	}
+
+	fn save(&self) {
+		let Stage::Ready(snapshot) = self.stage.get_untracked() else {
+			return;
+		};
+		let save = match self.draft.get_untracked().prepare(&snapshot) {
+			Ok(save) => save,
+			Err(error) => {
+				self.draft.update(|draft| draft.error = Some(error));
+				return;
+			}
+		};
+		let entity = self.route.entity_id.clone();
+		let code = self
+			.draft
+			.with_untracked(|draft| draft.account_id.clone())
+			.and_then(|id| snapshot.accounts.get(&id))
+			.map(|account| account.currency_code.clone())
+			.unwrap_or_default();
+		self.mutate(move |client, token| {
+			async move {
+				match save {
+					Save::Add(input) => {
+						let created = client.create_recurring(&token, &input).await?;
+						let id = created
+							.id
+							.clone()
+							.filter(|id| !id.is_empty())
+							.ok_or(Error::InvalidPayload)?;
+						if created.entity_id != entity || created.account_id != input.account_id {
+							return Err(Error::InvalidPayload);
+						}
+						let first = super::calendar::wire_date(&created.next_date)?;
+						Ok(Done {
+							message: format!(
+								"Added {}: {} {}, first on {}.",
+								name(&created),
+								format_minor_for_code(created.amount_minor, &code),
+								frequency_label(created.frequency).to_lowercase(),
+								full_day(first),
+							),
+							undo: Some(Undo::Remove(id.clone())),
+							open: Some(id),
+							saved: true,
+						})
+					}
+					Save::Edit { id, before, input } => {
+						let updated = client.update_recurring(&token, &id, &input).await?;
+						if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
+						Ok(Done {
+							message: format!(
+								"Saved {}: {} {}.",
+								name(&updated),
+								format_minor_for_code(updated.amount_minor, &code),
+								frequency_label(updated.frequency).to_lowercase(),
+							),
+							undo: Some(Undo::Restore(before)),
+							open: Some(id),
+							saved: true,
+						})
+					}
+				}
+			}
+		});
+	}
+
+	fn post_due(&self) {
+		let entity = self.route.entity_id.clone();
+		let open = self.current().id;
+		self.mutate(move |client, token| {
+			async move {
+				let posted = client.post_recurring_due(&token, &entity).await?;
+				Ok(Done {
+					message: match posted {
+						0 => "Nothing needed adding: the due dates were already in.".into(),
+						1 => {
+							"Added 1 transaction to its account. To take it back, delete it in Accounts."
+								.into()
+						}
+						count => {
+							format!(
+								"Added {count} transactions to their accounts. To take one back, delete it in Accounts."
+							)
+						}
+					},
+					undo: None,
+					open,
+					saved: false,
+				})
+			}
+		});
+	}
+
+	fn skip(&self, schedule: &Schedule) {
+		let Some(id) = schedule.row.id.clone() else {
+			return;
+		};
+		let date = schedule.row.next_date.clone();
+		let skipped = schedule.next;
+		let label = name(&schedule.row).to_owned();
+		let entity = self.route.entity_id.clone();
+		self.mutate(move |client, token| {
+			async move {
+				let updated = client.skip_recurring_occurrence(&token, &id, &date).await?;
+				if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
+					return Err(Error::InvalidPayload);
+				}
+				let next = super::calendar::wire_date(&updated.next_date)?;
+				Ok(Done {
+					message: if updated.is_active {
+						format!(
+							"Skipped {label} on {}. Next is {}.",
+							day(skipped),
+							day(next)
+						)
+					} else {
+						format!(
+							"Skipped {label} on {}. That was its last date, so it has ended.",
+							day(skipped)
+						)
+					},
+					undo: Some(Undo::Unskip {
+						id: id.clone(),
+						date,
+					}),
+					open: Some(id),
+					saved: false,
+				})
+			}
+		});
+	}
+
+	fn set_active(&self, schedule: &Schedule, active: bool) {
+		let Some(id) = schedule.row.id.clone() else {
+			return;
+		};
+		let label = name(&schedule.row).to_owned();
+		let entity = self.route.entity_id.clone();
+		let missed = active && schedule.next <= self.today();
+		self.mutate(move |client, token| {
+			async move {
+				let updated = set_active(&client, &token, &id, active).await?;
+				if updated.entity_id != entity {
+					return Err(Error::InvalidPayload);
+				}
+				Ok(Done {
+					message: match (active, missed) {
+						(false, _) => {
+							format!("Paused {label}. Nothing is added until you resume it.")
+						}
+						(true, true) => {
+							format!(
+								"Resumed {label}. The dates it missed are added within the hour."
+							)
+						}
+						(true, false) => format!("Resumed {label}."),
+					},
+					undo: Some(Undo::Activate {
+						id: id.clone(),
+						active: !active,
+					}),
+					open: Some(id),
+					saved: false,
+				})
+			}
+		});
+	}
+
+	fn delete(&self, schedule: &Schedule) {
+		let Some(id) = schedule.row.id.clone() else {
+			return;
+		};
+		let before = Box::new(Kept::from(&schedule.row));
+		self.mutate(move |client, token| {
+			async move {
+				let deleted: RecurringTransaction = client
+					.call(
+						"recurringTransaction",
+						"delete",
+						&json!({"recurringTransactionId": id}),
+						Some(&token),
+					)
+					.await?;
+				Ok(Done {
+					message: format!(
+						"Deleted {}. What it already added stays in Accounts.",
+						name(&deleted)
+					),
+					undo: Some(Undo::Recreate(before)),
+					open: None,
+					saved: false,
+				})
+			}
+		});
+	}
+
+	fn undo(&self, undo: Arc<Undo>) {
+		self.mutate(move |client, token| {
+			async move {
+				let (message, open) = match undo.as_ref() {
+					Undo::Remove(id) => {
+						let removed: RecurringTransaction = client
+							.call(
+								"recurringTransaction",
+								"delete",
+								&json!({"recurringTransactionId": id}),
+								Some(&token),
+							)
+							.await?;
+						(format!("Removed {} again.", name(&removed)), None)
+					}
+					Undo::Restore(before) => {
+						let id = before.id.clone().ok_or(Error::InvalidPayload)?;
+						let input = UpdateRecurring {
+							description: Some(before.description.clone()),
+							amount_minor: Some(before.amount_minor),
+							frequency: Some(before.frequency),
+							next_date: Some(before.next_date.clone()),
+							payee: before
+								.payee_id
+								.clone()
+								.map_or(RecurringField::Clear, RecurringField::Set),
+							envelope: before
+								.envelope_id
+								.clone()
+								.map_or(RecurringField::Clear, RecurringField::Set),
+							memo: Some(before.memo.clone().unwrap_or_default()),
+							end_date: before
+								.end_date
+								.clone()
+								.map_or(RecurringField::Clear, RecurringField::Set),
+						};
+						let restored = client.update_recurring(&token, &id, &input).await?;
+						(format!("Put {} back as it was.", name(&restored)), Some(id))
+					}
+					Undo::Unskip { id, date } => {
+						let restored: RecurringTransaction = client
+							.call(
+								"recurringTransaction",
+								"update",
+								&json!({"recurringTransactionId": id, "nextDate": date, "isActive": true}),
+								Some(&token),
+							)
+							.await?;
+						let next = super::calendar::wire_date(&restored.next_date)?;
+						(
+							format!("{} lands on {} again.", name(&restored), day(next)),
+							Some(id.clone()),
+						)
+					}
+					Undo::Activate { id, active } => {
+						let restored = set_active(&client, &token, id, *active).await?;
+						(
+							format!(
+								"{} is {} again.",
+								name(&restored),
+								if *active { "running" } else { "paused" }
+							),
+							Some(id.clone()),
+						)
+					}
+					Undo::Recreate(before) => {
+						let created = client
+							.create_recurring(
+								&token,
+								&CreateRecurring {
+									account_id: before.account_id.clone(),
+									description: before.description.clone(),
+									amount_minor: before.amount_minor,
+									frequency: before.frequency,
+									next_date: before.next_date.clone(),
+									payee_id: before.payee_id.clone(),
+									envelope_id: before.envelope_id.clone(),
+									memo: before.memo.clone(),
+									end_date: before.end_date.clone(),
+								},
+							)
+							.await?;
+						let id = created.id.clone().ok_or(Error::InvalidPayload)?;
+						if !before.is_active {
+							set_active(&client, &token, &id, false).await?;
+						}
+						(format!("Brought back {}.", name(&created)), Some(id))
+					}
+				};
+				Ok(Done {
+					message,
+					undo: None,
+					open,
+					saved: false,
+				})
+			}
+		});
+	}
+
+	/// Sends a change once. Its reply opens what it names and reads the
+	/// schedules again; a lost reply asks for a fresh read before anything
+	/// else is sent.
+	fn mutate<F, Fut>(&self, operation: F)
+	where
+		F: FnOnce(Client, String) -> Fut + 'static,
+		Fut: std::future::Future<Output = Result<Done, Error>>,
 	{
-		card = card.child(screen.edit_button(
-			snapshot,
-			FormMode::Edit(index),
-			format!("Edit schedule for {}", schedule.description),
-		));
+		let Stage::Ready(snapshot) = self.stage.get_untracked() else {
+			return;
+		};
+		self.stage.set(Stage::Saving(snapshot));
+		self.toast.set(None);
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request_once(screen.generation, operation)
+				.await;
+			if !screen.active() {
+				return;
+			}
+			match result {
+				Ok(done) => {
+					screen.toast.set(Some(Toast {
+						message: done.message,
+						undo: done.undo.map(Arc::new),
+					}));
+					if done.saved {
+						screen.draft.set(Draft::empty());
+						screen.start.dismiss();
+						screen.finish.dismiss();
+					}
+					let route = screen.current();
+					let after = Recurring {
+						id: done.open,
+						sheet: None,
+						..route.clone()
+					};
+					if route.sheet.is_some() {
+						navigation::return_to(&screen.navigation, after);
+					} else {
+						screen.navigation.replace(after);
+					}
+					screen.load();
+				}
+				Err(_) => screen.stage.set(Stage::Uncertain),
+			}
+		});
 	}
-	card
+}
+
+async fn set_active(
+	client: &Client,
+	token: &str,
+	id: &str,
+	active: bool,
+) -> Result<RecurringTransaction, Error> {
+	let updated: RecurringTransaction = client
+		.call(
+			"recurringTransaction",
+			"update",
+			&json!({"recurringTransactionId": id, "isActive": active}),
+			Some(token),
+		)
+		.await?;
+	if updated.id.as_deref() != Some(id) || updated.is_active != active {
+		return Err(Error::InvalidPayload);
+	}
+	Ok(updated)
+}
+
+// ── Rows ────────────────────────────────────────────────────────────────
+
+/// Lower-cases a phrase's first letter to sit mid-sentence, leaving the
+/// rest alone so "Paid in USD" keeps its currency code.
+fn lower_first(phrase: &str) -> String {
+	let mut characters = phrase.chars();
+	characters.next().map_or_else(String::new, |first| {
+		first.to_lowercase().chain(characters).collect()
+	})
+}
+
+/// What a row says aloud, in one sentence.
+fn spoken(snapshot: &Snapshot, schedule: &Schedule) -> String {
+	let row = &schedule.row;
+	let account = snapshot.account(schedule);
+	let figure = amount(row, account);
+	let state = standing(snapshot, schedule);
+	let next = if row.is_active {
+		format!(
+			"next {}, {}",
+			full_day(schedule.next),
+			lower_first(&when(schedule.next, snapshot.today))
+		)
+	} else {
+		lower_first(&state.words())
+	};
+	let mut words = format!(
+		"{}, {} {}, {next}",
+		name(row),
+		calm::spoken_amount(&figure),
+		frequency_label(row.frequency).to_lowercase(),
+	);
+	if row.is_active && !matches!(state, Standing::Due) {
+		words.push_str(&format!(", {}", lower_first(&state.words())));
+	}
+	words
+}
+
+/// The line under a schedule's name: its account, category and payee.
+fn where_line(snapshot: &Snapshot, schedule: &Schedule) -> String {
+	let row = &schedule.row;
+	let mut parts = vec![
+		snapshot
+			.account(schedule)
+			.map_or("Account unavailable", |account| account.name.as_str())
+			.to_owned(),
+	];
+	if let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) {
+		parts.push(envelope.envelope.name.clone());
+	}
+	if let Some(payee) = snapshot.payee(row.payee_id.as_deref()) {
+		parts.push(payee.to_owned());
+	}
+	parts.join(" · ")
+}
+
+fn row(
+	screen: &Screen,
+	snapshot: &Snapshot,
+	schedule: &Schedule,
+	wide: bool,
+	open: bool,
+	index: usize,
+) -> Element {
+	let record = &schedule.row;
+	let Some(id) = record.id.clone() else {
+		return View();
+	};
+	let account = snapshot.account(schedule);
+	let state = standing(snapshot, schedule);
+	let figure = amount(record, account);
+	let quiet = !record.is_active;
+	let target = Recurring {
+		id: Some(id),
+		sheet: None,
+		..screen.current()
+	};
+	let when_text = if record.is_active {
+		when(schedule.next, snapshot.today)
+	} else {
+		String::new()
+	};
+	let title = View()
+		.class("min-w-0 flex-1 gap-0.5")
+		.child(calm::one_line(
+			name(record).to_owned(),
+			calm::Line::Body,
+			"font-semibold",
+		))
+		.child(calm::one_line(
+			where_line(snapshot, schedule),
+			calm::Line::Small,
+			"",
+		));
+	let figure_text = Text(figure)
+		.class(FIGURES)
+		.class("shrink-0 text-base")
+		.class(tone_class("text", if quiet { INK_3 } else { INK }));
+	let mut link = screen
+		.navigation
+		.link_replace(target, spoken(snapshot, schedule))
+		.role(Role::Link)
+		.test_id("recurring-row")
+		.class("relative min-h-14 flex-row items-center gap-3 rounded-lg px-2 py-2")
+		.class(tone_class("hover:bg", MIST))
+		.child(calm::row_rule(Rule::Light));
+	if open {
+		link = link.class(tone_class("bg", SELECT));
+	}
+	let link = if wide {
+		let next = View()
+			.class("w-32 shrink-0 gap-0.5")
+			.child(
+				Text(if record.is_active {
+					full_day(schedule.next)
+				} else {
+					"—".into()
+				})
+				.class("text-sm"),
+			)
+			.children((!when_text.is_empty()).then(|| {
+				Text(when_text.clone())
+					.class("text-xs")
+					.class(tone_class("text", INK_2))
+			}));
+		link.child(title)
+			.child(
+				Text(frequency_label(record.frequency))
+					.class("w-28 shrink-0 text-sm")
+					.class(tone_class("text", INK_2)),
+			)
+			.child(next)
+			.child(
+				View()
+					.class("w-36 shrink-0 items-start")
+					.child(state.mark(40 + index as i64)),
+			)
+			.child(View().class("w-28 shrink-0 items-end").child(figure_text))
+	} else {
+		let line = if record.is_active {
+			format!("{} · {}", frequency_label(record.frequency), when_text)
+		} else {
+			frequency_label(record.frequency).to_owned()
+		};
+		link.child(
+			View()
+				.class("min-w-0 flex-1 gap-1")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(title)
+						.child(figure_text),
+				)
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
+						.child(Text(line).class("text-sm").class(tone_class("text", INK_2)))
+						.child(state.mark(40 + index as i64)),
+				),
+		)
+	};
+	View().role(Role::ListItem).child(link)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Filter {
+	All,
+	Out,
+	In,
+}
+
+impl Filter {
+	fn includes(self, schedule: &Schedule) -> bool {
+		match self {
+			Self::All => true,
+			Self::Out => schedule.row.amount_minor < 0,
+			Self::In => schedule.row.amount_minor > 0,
+		}
+	}
+
+	fn label(self) -> &'static str {
+		match self {
+			Self::All => "All",
+			Self::Out => "Going out",
+			Self::In => "Coming in",
+		}
+	}
 }
 
 fn schedules(
 	screen: &Screen,
-	snapshot: &Arc<Snapshot>,
+	snapshot: &Snapshot,
 	filter: RwSignal<Filter>,
-	confirmation: Option<&Arc<Action>>,
+	wide: bool,
 ) -> Element {
-	if snapshot.schedules.is_empty() && confirmation.is_none() {
-		return calm::empty(
-			"No recurring transactions yet",
-			Some(screen.edit_button(snapshot, FormMode::Add, "Add schedule".into())),
-		);
-	}
-	let due = match snapshot.due {
-		0 => "No schedules due".to_owned(),
-		1 => "1 schedule due".to_owned(),
-		count => format!("{count} schedules due"),
-	};
-	let mut summary = View().class("gap-2").child(calm::section_heading(&due));
-	match confirmation {
-		Some(action) if *action.as_ref() == Action::PostDue => {
-			summary = summary.child(screen.confirmation(
-				action,
-				"Post all due occurrences for this entity, including missed dates?".into(),
-				"Confirm posting",
-			));
-		}
-		None => {
-			summary =
-				summary.child(screen.edit_button(snapshot, FormMode::Add, "Add schedule".into()));
-			if snapshot.due > 0 {
-				summary = summary.child(screen.offer(snapshot, Action::PostDue, "Post due".into()));
-			}
-		}
-		_ => {}
-	}
-	let mut content = View().class("gap-3").child(summary);
-	if snapshot.schedules.is_empty() {
-		return content.child(Text("No recurring transactions yet"));
-	}
-	let selected = filter.get();
-	let filters = [
-		("All", Filter::All),
-		("Expenses", Filter::Expenses),
-		("Income", Filter::Income),
-	];
-	content = content.child(crate::components::calm_forms::radio_group(
-		"Filter recurring transactions",
-		"gap-1",
-		filters.into_iter().map(|(label, choice)| {
-			let screen = screen.clone();
-			calm_forms::choice_disabled(label, selected == choice, confirmation.is_some()).on_press(
-				move || {
-					if screen.active() && matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
-						filter.set(choice);
-					}
-				},
+	let chosen = filter.get();
+	let open = screen.current().id;
+	let chips = View()
+		.role(Role::Group)
+		.aria_label("Show")
+		.class("flex-row flex-wrap items-center gap-2")
+		.children([Filter::All, Filter::Out, Filter::In].map(|choice| {
+			let count = snapshot
+				.schedules
+				.iter()
+				.filter(|schedule| choice.includes(schedule))
+				.count();
+			chip(
+				&format!("{} · {count}", choice.label()),
+				format!("{}, {count}", choice.label()),
+				choice == chosen,
+				None,
 			)
-		}),
-	));
-	let mut matching = snapshot
+			.on_press(move || filter.set(choice))
+		}));
+	let rows: Vec<_> = snapshot
 		.schedules
 		.iter()
 		.enumerate()
-		.filter(|(_, item)| selected.includes(item))
-		.peekable();
-	if matching.peek().is_none() {
-		content.child(Text("No recurring transactions match this filter.").role(Role::Status))
+		.filter(|(_, schedule)| chosen.includes(schedule))
+		.map(|(index, schedule)| {
+			let here = open.is_some() && schedule.row.id == open;
+			row(screen, snapshot, schedule, wide, here, index)
+		})
+		.collect();
+	let list = if rows.is_empty() {
+		Text(match chosen {
+			Filter::In => "Nothing comes in on a schedule yet.",
+			_ => "Nothing goes out on a schedule yet.",
+		})
+		.class("py-3 text-base")
 	} else {
-		content.children(
-			matching.map(|(index, _)| schedule_card(screen, snapshot, index, confirmation)),
+		let header = wide.then(|| {
+			View()
+				.role(Role::Row)
+				.aria_hidden(true)
+				.class("relative min-h-9 flex-row items-center gap-3 px-2")
+				.class(tone_class("bg", MIST))
+				.child(ledger_layout::column("Schedule", "min-w-0 flex-1", false))
+				.child(ledger_layout::column("How often", "w-28 shrink-0", false))
+				.child(ledger_layout::column("Next", "w-32 shrink-0", false))
+				.child(ledger_layout::column("This month", "w-36 shrink-0", false))
+				.child(ledger_layout::column("Amount", "w-28 shrink-0", true))
+		});
+		View().class("w-full").children(header).child(
+			View()
+				.role(Role::List)
+				.aria_label("Schedules")
+				.test_id("recurring-list")
+				.class("w-full")
+				.children(rows),
 		)
+	};
+	View()
+		.class("w-full min-w-0 gap-3")
+		.child(chips)
+		.child(list)
+}
+
+// ── The calendar ────────────────────────────────────────────────────────
+
+fn month_of(route: &Recurring, today: NaiveDate) -> NaiveDate {
+	route
+		.month
+		.as_deref()
+		.and_then(|month| NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok())
+		.filter(|month| (1900..=9998).contains(&month.year()))
+		.unwrap_or_else(|| today.with_day(1).unwrap_or(today))
+}
+
+fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
+	let route = screen.current();
+	let month = month_of(&route, snapshot.today);
+	let last = month
+		.checked_add_months(Months::new(1))
+		.and_then(|next| next.pred_opt())
+		.unwrap_or(month);
+	let mut days: Vec<Vec<&Schedule>> = vec![Vec::new(); last.day() as usize];
+	for schedule in snapshot
+		.schedules
+		.iter()
+		.filter(|schedule| schedule.row.is_active)
+	{
+		for date in schedule.dates(month, last) {
+			days[date.day0() as usize].push(schedule);
+		}
+	}
+	let step = |by: i32| {
+		let target = if by < 0 {
+			month.checked_sub_months(Months::new(1))
+		} else {
+			month.checked_add_months(Months::new(1))
+		}
+		.filter(|date| (1900..=9998).contains(&date.year()));
+		let navigation = screen.navigation.clone();
+		let route = route.clone();
+		let (label, icon) = if by < 0 {
+			("Earlier month", Icon::Left)
+		} else {
+			("Later month", Icon::Right)
+		};
+		icon_button(label, icon)
+			.unavailable(
+				target
+					.is_none()
+					.then_some("That is as far as the calendar goes."),
+			)
+			.on_press(move || {
+				if let Some(target) = target {
+					navigation.replace(Recurring {
+						month: Some(target.format("%Y-%m").to_string()),
+						..route.clone()
+					});
+				}
+			})
+	};
+	let this_month = month == snapshot.today.with_day(1).unwrap_or(snapshot.today);
+	let header = View()
+		.class("min-h-11 flex-row items-center justify-between gap-2")
+		.child(calm::section_heading(&month.format("%B %Y").to_string()))
+		.child(
+			View()
+				.class("flex-row items-center")
+				.children((!this_month).then(|| {
+					let navigation = screen.navigation.clone();
+					let route = route.clone();
+					quiet_action("This month", Icon::Circle).on_press(move || {
+						navigation.replace(Recurring {
+							month: None,
+							..route.clone()
+						})
+					})
+				}))
+				.child(step(-1))
+				.child(step(1)),
+		);
+	let offset = month.weekday().num_days_from_monday();
+	let weeks = (offset + last.day()).div_ceil(7);
+	let chosen = screen
+		.day
+		.get()
+		.filter(|date| date.with_day(1) == Some(month));
+	let cell_height = if wide { "min-h-16" } else { "min-h-12" };
+	let weekdays = View().class("w-full flex-row").aria_hidden(true).children(
+		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(|name| {
+			View().class("min-w-0 flex-1 items-center py-1").child(
+				Text(name)
+					.class("text-xs font-bold")
+					.class(tone_class("text", INK_2)),
+			)
+		}),
+	);
+	let grid = View()
+		.role(Role::Group)
+		.aria_label(format!("{} calendar", month.format("%B %Y")))
+		.test_id("recurring-calendar")
+		.class("w-full gap-1")
+		.child(weekdays)
+		.children((0..weeks).map(|week| {
+			View()
+				.class("w-full flex-row gap-1")
+				.children((0..7).map(|weekday| {
+					let slot = week * 7 + weekday;
+					let Some(index) = slot.checked_sub(offset).filter(|index| *index < last.day())
+					else {
+						return View()
+							.class("min-w-0 flex-1")
+							.class(cell_height)
+							.aria_hidden(true);
+					};
+					let date = month.with_day(index + 1).unwrap_or(month);
+					let landing = &days[index as usize];
+					let names = landing
+						.iter()
+						.map(|schedule| {
+							format!(
+								"{} {}",
+								name(&schedule.row),
+								calm::spoken_amount(&amount(
+									&schedule.row,
+									snapshot.account(schedule)
+								))
+							)
+						})
+						.collect::<Vec<_>>();
+					let label = match names.len() {
+						0 => format!("{}, nothing scheduled", date.format("%A %-d %B")),
+						_ => format!("{}: {}", date.format("%A %-d %B"), names.join(", ")),
+					};
+					let today = date == snapshot.today;
+					let selected = chosen == Some(date);
+					let marks = landing.iter().take(3).map(|schedule| {
+						let category = snapshot
+							.envelope(schedule.row.envelope_id.as_deref())
+							.and_then(|envelope| emoji(&envelope.envelope.name));
+						match category {
+							Some(icon) => Text(icon.to_owned()).class("text-xs leading-4"),
+							None => Icon::Recurring.draw("size-3", INK_2),
+						}
+					});
+					let more = (landing.len() > 3).then(|| {
+						Text(format!("+{}", landing.len() - 3))
+							.class("text-xs leading-4")
+							.class(tone_class("text", INK_2))
+					});
+					let mut cell = Pressable(label)
+						.aria_pressed(selected)
+						.class("min-w-0 flex-1 items-center gap-0.5 rounded-lg py-1")
+						.class(cell_height)
+						.class(tone_class("hover:bg", MIST))
+						.child(
+							View()
+								.class("size-7 items-center justify-center rounded-full")
+								.class(if today { "border-2" } else { "" })
+								.class(tone_class("border", BALLPOINT))
+								.child(
+									Text(date.day().to_string())
+										.class(FIGURES)
+										.class("text-sm")
+										.class(if today { "font-bold" } else { "" }),
+								),
+						)
+						.child(
+							View()
+								.aria_hidden(true)
+								.class("flex-row flex-wrap items-center justify-center gap-0.5")
+								.children(marks)
+								.children(more),
+						)
+						.on_press({
+							let day = screen.day;
+							move || day.set((!selected).then_some(date))
+						});
+					if selected {
+						cell = cell.class(tone_class("bg", SELECT));
+					}
+					cell
+				}))
+		}));
+	let detail = match chosen {
+		None => {
+			Text("Choose a day to see what lands on it.")
+				.class("text-sm")
+				.class(tone_class("text", INK_2))
+		}
+		Some(date) => {
+			let landing = &days[date.day0() as usize];
+			View()
+				.class("gap-1")
+				.child(
+					Heading(3, date.format("%A %-d %B").to_string()).class("text-base font-bold"),
+				)
+				.children(landing.is_empty().then(|| {
+					Text("Nothing lands on this day.")
+						.class("text-sm")
+						.class(tone_class("text", INK_2))
+				}))
+				.children(landing.iter().filter_map(|schedule| {
+					let id = schedule.row.id.clone()?;
+					let figure = amount(&schedule.row, snapshot.account(schedule));
+					Some(
+						screen
+							.navigation
+							.link_replace(
+								Recurring {
+									id: Some(id),
+									sheet: None,
+									..route.clone()
+								},
+								format!(
+									"{}, {}",
+									name(&schedule.row),
+									calm::spoken_amount(&figure)
+								),
+							)
+							.role(Role::Link)
+							.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2")
+							.class(tone_class("hover:bg", MIST))
+							.child(calm::row_rule(Rule::Light))
+							.child(calm::one_line(
+								name(&schedule.row).to_owned(),
+								calm::Line::Body,
+								"",
+							))
+							.child(View().class("flex-1"))
+							.child(Text(figure).class(FIGURES).class("shrink-0 text-sm")),
+					)
+				}))
+		}
+	};
+	View()
+		.class("w-full min-w-0 gap-2")
+		.child(header)
+		.child(
+			Text(
+				"Drawn from each schedule's next date. What has already been added is in Accounts.",
+			)
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		)
+		.child(grid)
+		.child(detail)
+}
+
+// ── The inspector ───────────────────────────────────────────────────────
+
+fn fact(label: &str, value: String) -> Element {
+	View()
+		.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2")
+		.aria_label(format!("{label}: {value}"))
+		.child(calm::row_rule(Rule::Light))
+		.child(
+			Text(label.to_owned())
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		)
+		.child(
+			Text(value)
+				.aria_hidden(true)
+				.class("min-w-0 shrink text-end text-sm"),
+		)
+}
+
+fn detail(
+	screen: &Screen,
+	snapshot: &Arc<Snapshot>,
+	schedule: &Schedule,
+	busy: Option<&'static str>,
+) -> (Element, Element) {
+	let row = &schedule.row;
+	let label = name(row).to_owned();
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			Heading(2, label.clone())
+				.class(DISPLAY)
+				.class("min-w-0 shrink text-xl"),
+		)
+		.child(
+			icon_button(&format!("Close {label}"), Icon::Close).on_press({
+				let screen = screen.clone();
+				move || screen.open(None)
+			}),
+		);
+	let account = snapshot.account(schedule);
+	let account_name = account.map_or("an account that is no longer here", |account| {
+		account.name.as_str()
+	});
+	let state = standing(snapshot, schedule);
+	let direction = if row.amount_minor < 0 {
+		format!("Goes out of {account_name}")
+	} else {
+		format!("Comes into {account_name}")
+	};
+	let behaviour = if !row.is_active {
+		if schedule.ended() {
+			"It has passed its end date, so nothing more is added.".to_owned()
+		} else if schedule.next <= snapshot.today {
+			format!(
+				"Paused. Resuming adds the dates it missed since {}; skip them first if you do not want them.",
+				day(schedule.next)
+			)
+		} else {
+			"Paused. Nothing is added until you resume it.".to_owned()
+		}
+	} else if schedule.next <= snapshot.today {
+		format!(
+			"Due since {}. OpenBudget adds it to {account_name} within the hour, or add it now.",
+			day(schedule.next)
+		)
+	} else {
+		format!("OpenBudget adds it to {account_name} on each date, within the hour.")
+	};
+	let upcoming = if row.is_active {
+		schedule
+			.upcoming(4)
+			.into_iter()
+			.skip(1)
+			.map(day)
+			.collect::<Vec<_>>()
+			.join(", ")
+	} else {
+		String::new()
+	};
+	let category = row.envelope_id.as_deref().map(|id| {
+		snapshot.envelope(Some(id)).map_or_else(
+			|| "Unavailable".to_owned(),
+			|envelope| envelope.envelope.name.clone(),
+		)
+	});
+	let reason = busy;
+	let actions = {
+		let editable = account.and_then(schedule_currency).is_some();
+		let edit = quiet_action("Edit", Icon::Settings)
+			.unavailable(
+				reason.or((!editable).then_some("Its account is closed, so it cannot change.")),
+			)
+			.on_press({
+				let screen = screen.clone();
+				let id = row.id.clone();
+				move || {
+					if let Some(id) = id.clone() {
+						screen.open_sheet(Target::Edit(id));
+					}
+				}
+			});
+		let skip = row.is_active.then(|| {
+			quiet_action(&format!("Skip {}", day(schedule.next)), Icon::Right)
+				.aria_label(format!("Skip {} on {}", label, full_day(schedule.next)))
+				.unavailable(reason)
+				.on_press({
+					let screen = screen.clone();
+					let snapshot = snapshot.clone();
+					let id = row.id.clone();
+					move || {
+						if let Some(schedule) = id.as_deref().and_then(|id| snapshot.find(id)) {
+							screen.skip(schedule);
+						}
+					}
+				})
+		});
+		let pause = (!schedule.ended()).then(|| {
+			let active = row.is_active;
+			quiet_action(
+				if active { "Pause" } else { "Resume" },
+				if active { Icon::Lock } else { Icon::Check },
+			)
+			.unavailable(reason)
+			.on_press({
+				let screen = screen.clone();
+				let snapshot = snapshot.clone();
+				let id = row.id.clone();
+				move || {
+					if let Some(schedule) = id.as_deref().and_then(|id| snapshot.find(id)) {
+						screen.set_active(schedule, !active);
+					}
+				}
+			})
+		});
+		let delete = quiet_action("Delete", Icon::Close)
+			.aria_label(format!("Delete {label}"))
+			.unavailable(reason)
+			.on_press({
+				let screen = screen.clone();
+				let snapshot = snapshot.clone();
+				let id = row.id.clone();
+				move || {
+					if let Some(schedule) = id.as_deref().and_then(|id| snapshot.find(id)) {
+						screen.delete(schedule);
+					}
+				}
+			});
+		View()
+			.role(Role::Group)
+			.aria_label(format!("Change {label}"))
+			.class("flex-row flex-wrap items-center gap-x-1")
+			.child(edit)
+			.children(skip)
+			.children(pause)
+			.child(delete)
+	};
+	let body = View()
+		.class("gap-4")
+		.child(
+			View()
+				.class("gap-1")
+				.child(
+					Text(amount(row, account))
+						.class(FIGURES)
+						.class("text-2xl")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(direction)
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				),
+		)
+		.child(View().class("self-start").child(state.mark(61)))
+		.child(Text(behaviour).class("text-sm"))
+		.child(actions)
+		.child(
+			View()
+				.child(fact("How often", frequency_label(row.frequency).to_owned()))
+				.children(row.is_active.then(|| {
+					fact(
+						"Next",
+						format!(
+							"{} · {}",
+							full_day(schedule.next),
+							when(schedule.next, snapshot.today)
+						),
+					)
+				}))
+				.children((!upcoming.is_empty()).then(|| fact("Then", upcoming.clone())))
+				.child(fact(
+					"Ends",
+					schedule
+						.end
+						.map_or_else(|| "No end date".to_owned(), full_day),
+				))
+				.child(fact(
+					"Category",
+					category.unwrap_or_else(|| "None".to_owned()),
+				))
+				.child(fact(
+					"Payee",
+					snapshot
+						.payee(row.payee_id.as_deref())
+						.map_or_else(|| "None".to_owned(), str::to_owned),
+				))
+				.children(
+					row.memo
+						.as_deref()
+						.filter(|memo| !memo.trim().is_empty())
+						.map(|memo| fact("Memo", memo.to_owned())),
+				),
+		);
+	(header, body)
+}
+
+// ── The add and edit sheet ──────────────────────────────────────────────
+
+fn chooser_row(label: String, selected: bool, trailing: Option<Element>) -> Element {
+	Pressable(label.clone())
+		.aria_pressed(selected)
+		.class("relative min-h-11 flex-row items-center justify-between gap-2 px-2")
+		.class(tone_class("hover:bg", MIST))
+		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
+		.child(calm::row_rule(Rule::Light))
+		.child(Text(label).class("min-w-0 flex-1 text-base"))
+		.children(trailing)
+}
+
+fn chooser(screen: &Screen, snapshot: &Snapshot, draft: &Draft, which: Chooser) -> Element {
+	let back = {
+		let screen = screen.clone();
+		move || screen.change(|draft| draft.chooser = None)
+	};
+	let pick = |edit: Box<dyn Fn(&mut Draft) + Send + Sync>| {
+		let screen = screen.clone();
+		move || {
+			screen.change(|draft| {
+				edit(draft);
+				draft.chooser = None;
+			})
+		}
+	};
+	let (title, rows): (&str, Vec<Element>) = match which {
+		Chooser::Account => {
+			(
+				"Choose account",
+				snapshot
+					.writable()
+					.into_iter()
+					.map(|(id, account, currency)| {
+						let id = id.clone();
+						chooser_row(
+							format!("{} · {}", account.name, currency.code),
+							draft.account_id.as_ref() == Some(&id),
+							None,
+						)
+						.on_press(pick(Box::new(move |draft| {
+							if draft.account_id.as_ref() != Some(&id) {
+								draft.account_id = Some(id.clone());
+							}
+						})))
+					})
+					.collect(),
+			)
+		}
+		Chooser::Category => {
+			let mut rows = vec![
+				chooser_row("No category".into(), draft.envelope_id.is_none(), None)
+					.on_press(pick(Box::new(|draft| draft.envelope_id = None))),
+			];
+			if let Some(month) = &snapshot.month {
+				rows.extend(
+					month
+						.envelopes
+						.iter()
+						.filter(|row| !row.envelope.is_hidden)
+						.filter_map(|row| {
+							let id = row.envelope.id.clone()?;
+							let money =
+								format_minor_for_code(row.available_minor, &month.currency_code);
+							let selected = draft.envelope_id.as_ref() == Some(&id);
+							Some(
+								chooser_row(
+									row.envelope.name.clone(),
+									selected,
+									Some(calm::money_marker(
+										MoneyState::of(row.available_minor),
+										&money,
+										"text-sm",
+										"size-3.5",
+										33,
+									)),
+								)
+								.aria_label(format!(
+									"{}, {} available",
+									row.envelope.name,
+									calm::spoken_amount(&money)
+								))
+								.on_press(pick(Box::new(
+									move |draft| draft.envelope_id = Some(id.clone()),
+								))),
+							)
+						}),
+				);
+			}
+			("Choose category", rows)
+		}
+		Chooser::Payee => {
+			let mut rows = vec![
+				chooser_row("No payee".into(), draft.payee_id.is_none(), None)
+					.on_press(pick(Box::new(|draft| draft.payee_id = None))),
+			];
+			rows.extend(snapshot.payees.iter().filter_map(|payee| {
+				let id = payee.id.clone()?;
+				Some(
+					chooser_row(
+						payee.name.clone(),
+						draft.payee_id.as_ref() == Some(&id),
+						None,
+					)
+					.on_press(pick(Box::new(move |draft| {
+						draft.payee_id = Some(id.clone())
+					}))),
+				)
+			}));
+			("Choose payee", rows)
+		}
+	};
+	View()
+		.class("gap-2")
+		.child(
+			View()
+				.class("flex-row items-center gap-2")
+				.child(icon_button("Back to the schedule", Icon::Left).on_press(back))
+				.child(Heading(3, title).class(DISPLAY).class("text-lg")),
+		)
+		.child(View().role(Role::List).aria_label(title).children(rows))
+}
+
+fn picker_field(label: &str, value: &str, focus: Option<FocusRequest>) -> Element {
+	let row = calm_forms::picker_row(label, value);
+	match focus {
+		Some(focus) => row.focus_on(focus),
+		None => row,
 	}
 }
 
-fn outcome_label(outcome: Outcome) -> String {
-	match outcome {
-		Outcome::Posted(0) => "No transactions needed posting.".into(),
-		Outcome::Posted(1) => "Posted 1 transaction.".into(),
-		Outcome::Posted(count) => format!("Posted {count} transactions."),
-		Outcome::Skipped => "Next occurrence skipped.".into(),
-		Outcome::Added => "Schedule added.".into(),
-		Outcome::Edited => "Schedule updated.".into(),
+fn form(
+	screen: &Screen,
+	snapshot: &Snapshot,
+	wide: bool,
+	busy: Option<&'static str>,
+) -> (Element, Element, Option<Element>) {
+	let draft = screen.draft.get();
+	let editing = matches!(draft.target, Some(Target::Edit(_)));
+	let title = if editing {
+		"Edit schedule"
+	} else {
+		"New schedule"
+	};
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(Heading(2, title).class(DISPLAY).class("text-xl"))
+		.child(
+			icon_button(&format!("Close {}", title.to_lowercase()), Icon::Close).on_press({
+				let screen = screen.clone();
+				move || screen.close_sheet()
+			}),
+		);
+	let save_label = if editing {
+		"Save changes"
+	} else {
+		"Add schedule"
+	};
+	let footer = calm::primary_with_reason(
+		SketchPrimary(save_label)
+			.test_id("primary-action")
+			.on_press({
+				let screen = screen.clone();
+				move || screen.save()
+			}),
+		busy.map(str::to_owned),
+	);
+
+	// A date picker or a list of choices takes the sheet while it is open.
+	let start = {
+		let screen = screen.clone();
+		screen
+			.start
+			.render_optional("Choose the next date", draft.next, move |date| {
+				screen.change(|draft| draft.next = Some(date));
+				screen.start.dismiss();
+			})
+	};
+	if let Some(calendar) = start {
+		return (header, calendar, None);
 	}
+	let finish = {
+		let screen = screen.clone();
+		screen.finish.render_optional(
+			"Choose the end date",
+			draft.end.or(draft.next),
+			move |date| {
+				screen.change(|draft| draft.end = Some(date));
+				screen.finish.dismiss();
+			},
+		)
+	};
+	if let Some(calendar) = finish {
+		return (header, calendar, None);
+	}
+	if let Some(which) = draft.chooser {
+		return (header, chooser(screen, snapshot, &draft, which), None);
+	}
+
+	let account = draft
+		.account_id
+		.as_ref()
+		.and_then(|id| snapshot.accounts.get(id));
+	let currency = account.and_then(schedule_currency);
+	let mut body = View().class("gap-4");
+
+	// Which way the money goes, and its account, are fixed once a schedule
+	// exists: the server keeps both.
+	if !editing {
+		body = body.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Which way")
+				.class("flex-row gap-2")
+				.children([(true, "Money going out"), (false, "Money coming in")].map(
+					|(expense, label)| {
+						let screen = screen.clone();
+						chip(label, label.to_owned(), draft.expense == expense, None)
+							.on_press(move || screen.change(|draft| draft.expense = expense))
+					},
+				)),
+		);
+	}
+
+	// The account comes first: the amount is in its currency.
+	let account_row = if editing {
+		fact(
+			if draft.expense {
+				"Goes out of"
+			} else {
+				"Comes into"
+			},
+			account.map_or_else(|| "Unavailable".to_owned(), |account| account.name.clone()),
+		)
+	} else {
+		let screen = screen.clone();
+		picker_field(
+			"Account",
+			&account.map_or_else(
+				|| "Choose account".to_owned(),
+				|account| format!("{} · {}", account.name, account.currency_code),
+			),
+			None,
+		)
+		.on_press(move || screen.change(|draft| draft.chooser = Some(Chooser::Account)))
+	};
+	body = body.child(
+		View()
+			.class("gap-1")
+			.child(account_row)
+			.children(draft.error(Field::Account)),
+	);
+
+	// The amount: the app's keypad on a phone, a field in a wide window.
+	let code = currency.map_or("", |currency| currency.code);
+	let amount_part = if wide || currency.is_none() {
+		let submit = screen.clone();
+		let screen = screen.clone();
+		let field = TextInput()
+			.keyboard(calm_forms::amount_keyboard(code))
+			.value(draft.amount.clone())
+			.class(FIGURES)
+			.on_change(move |text| {
+				let text = text.to_owned();
+				screen.change(|draft| draft.amount = text)
+			});
+		crate::components::sketch::labeled_editor(
+			&if code.is_empty() {
+				"Amount".to_owned()
+			} else {
+				format!("Amount ({code})")
+			},
+			calm_forms::submits(field, move || submit.save()),
+			3,
+		)
+		.unavailable(
+			currency
+				.is_none()
+				.then_some("Choose an account first: the amount is in its currency."),
+		)
+	} else {
+		let screen = screen.clone();
+		let decimals = currency.map_or(2, |currency| currency.decimals);
+		let submit = screen.clone();
+		AmountPad {
+			label: "Amount",
+			currency_code: code,
+			text: &draft.amount,
+			signed: false,
+			id: None,
+			focus: None,
+		}
+		.render(
+			move |key| {
+				screen
+					.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
+			},
+			move || submit.save(),
+		)
+	};
+	body = body.child(
+		View()
+			.class("gap-1")
+			.child(amount_part)
+			.children(draft.error(Field::Amount)),
+	);
+
+	let description = {
+		let screen = screen.clone();
+		let submit = screen.clone();
+		crate::components::sketch::labeled_editor(
+			"Name",
+			calm_forms::submits(
+				TextInput()
+					.placeholder("Rent, Salary, Phone")
+					.keyboard(Keyboard::Text)
+					.value(draft.description.clone())
+					.on_change(move |text| {
+						let text = text.to_owned();
+						screen.change(|draft| draft.description = text)
+					}),
+				move || submit.save(),
+			),
+			4,
+		)
+	};
+	body = body.child(
+		View()
+			.class("gap-1")
+			.child(description)
+			.children(draft.error(Field::Description)),
+	);
+
+	let category = draft
+		.envelope_id
+		.as_deref()
+		.map(|id| {
+			snapshot
+				.envelope(Some(id))
+				.map_or("Unavailable", |row| row.envelope.name.as_str())
+		})
+		.unwrap_or("No category");
+	let payee = draft
+		.payee_id
+		.as_deref()
+		.map(|id| snapshot.payee(Some(id)).unwrap_or("Unavailable"))
+		.unwrap_or("No payee");
+	let frequency = View()
+		.class("gap-1")
+		.child(Text("How often").class("text-sm font-semibold"))
+		.child(
+			View()
+				.role(Role::Group)
+				.aria_label("How often")
+				.class("flex-row flex-wrap gap-2")
+				.children(FREQUENCIES.map(|choice| {
+					let screen = screen.clone();
+					let label = frequency_label(choice);
+					chip(label, label.to_owned(), draft.frequency == choice, None)
+						.on_press(move || screen.change(|draft| draft.frequency = choice))
+				})),
+		);
+	let next_label = if editing { "Next date" } else { "First date" };
+	let next = {
+		let picker = screen.start;
+		let value = draft
+			.next
+			.map_or_else(|| "Choose date".to_owned(), full_day);
+		let opening = draft.next.or_else(|| entity_today("UTC"));
+		picker_field(next_label, &value, Some(picker.focus())).on_press(move || {
+			if let Some(day) = opening {
+				picker.open(day);
+			}
+		})
+	};
+	let category_row = {
+		let screen = screen.clone();
+		picker_field("Category", category, None)
+			.on_press(move || screen.change(|draft| draft.chooser = Some(Chooser::Category)))
+	};
+	let payee_row = {
+		let screen = screen.clone();
+		picker_field("Payee", payee, None)
+			.on_press(move || screen.change(|draft| draft.chooser = Some(Chooser::Payee)))
+	};
+	body = body.child(View().child(category_row).child(payee_row).child(next));
+	body = body.child(frequency);
+
+	let more = {
+		let screen = screen.clone();
+		calm_forms::disclosure(
+			if draft.details {
+				"Fewer details"
+			} else {
+				"End date and memo"
+			},
+			draft.details,
+		)
+		.class("self-start")
+		.on_press(move || screen.change(|draft| draft.details = !draft.details))
+	};
+	body = body.child(more);
+	if draft.details {
+		let end = {
+			let picker = screen.finish;
+			let value = draft.end.map_or_else(|| "No end date".to_owned(), full_day);
+			let opening = draft.end.or(draft.next).or_else(|| entity_today("UTC"));
+			picker_field("Ends", &value, Some(picker.focus())).on_press(move || {
+				if let Some(day) = opening {
+					picker.open(day);
+				}
+			})
+		};
+		let clear_end = draft.end.is_some().then(|| {
+			let screen = screen.clone();
+			calm::action("Remove end date")
+				.class("self-start")
+				.on_press(move || screen.change(|draft| draft.end = None))
+		});
+		let memo = {
+			let screen = screen.clone();
+			crate::components::sketch::labeled_editor(
+				"Memo",
+				TextInput()
+					.keyboard(Keyboard::Text)
+					.value(draft.memo.clone())
+					.on_change(move |text| {
+						let text = text.to_owned();
+						screen.change(|draft| draft.memo = text)
+					}),
+				5,
+			)
+		};
+		body = body
+			.child(
+				View()
+					.class("gap-1")
+					.child(end)
+					.children(clear_end)
+					.children(draft.error(Field::End)),
+			)
+			.child(memo);
+	}
+	body = body.children(draft.error(Field::Form));
+	(header, body, Some(footer))
+}
+
+// ── The page ────────────────────────────────────────────────────────────
+
+fn pencil() -> Element {
+	View()
+		.test_id("recurring-pencil")
+		.class("w-full gap-3")
+		.child(Status("Reading your schedules…").class("text-sm"))
+		.children((0..5).map(|_| {
+			View()
+				.class("h-12 gap-2")
+				.child(
+					View()
+						.class("flex-row justify-between")
+						.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-1/3"))
+						.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-1/6")),
+				)
+				.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-full"))
+		}))
+}
+
+fn due_banner(screen: &Screen, snapshot: &Snapshot, busy: Option<&'static str>) -> Option<Element> {
+	(snapshot.due > 0).then(|| {
+		let count = snapshot.due;
+		let words = if count == 1 {
+			"1 date is due and not added yet. OpenBudget adds it within the hour, or you can add it now.".to_owned()
+		} else {
+			format!("{count} dates are due and not added yet. OpenBudget adds them within the hour, or you can add them now.")
+		};
+		let screen = screen.clone();
+		View()
+			.test_id("recurring-due")
+			.class("w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2")
+			.class(tone_class("bg", MIST_2))
+			.child(Icon::Alert.draw("size-4", INK))
+			.child(Text(words).class("min-w-0 flex-1 text-sm"))
+			.child(
+				SketchButton(if count == 1 { "Add 1 now".to_owned() } else { format!("Add {count} now") })
+					.unavailable(busy)
+					.on_press(move || screen.post_due()),
+			)
+	})
 }
 
 #[component]
@@ -1238,7 +2480,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		return View();
 	}
 	let generation = session.generation();
-	let key = (&route.entity_id, generation);
+	let key = (route.entity_id.clone(), generation);
 	let screen = Screen {
 		navigation: navigation.clone(),
 		route: route.clone(),
@@ -1246,71 +2488,286 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		session,
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),
-		outcome: remember_keyed(&key, || None),
-		draft: remember_keyed(&key, Draft::new),
-		references: remember_keyed(&key, || ReferenceLoad::Loading),
-		date_picker: DatePicker::new(&key),
-		returning: remember_keyed(&key, || None),
-		opener: FocusRequest::new(),
+		toast: remember_keyed(&key, || None),
+		draft: remember_keyed(&key, Draft::empty),
+		start: DatePicker::new(&(key.clone(), "start")),
+		finish: DatePicker::new(&(key.clone(), "end")),
+		day: remember_keyed(&(key.clone(), "day"), || None),
 	};
 	let filter = remember_keyed(&key, || Filter::All);
-	let initial = screen.clone();
-	remember_keyed(&key, move || initial.load());
+	{
+		let initial = screen.clone();
+		remember_keyed(&key, move || initial.load());
+	}
+	let add_focus = remember_keyed(&(key.clone(), "add"), FocusRequest::new).get_untracked();
 
+	let wide = navigation::table_width();
 	let stage = screen.stage.get();
-	let calendar = matches!(stage, Stage::Ready(_)).then(|| {
-		let screen = screen.clone();
-		calm::action("Open recurring calendar ›")
-			.aria_label("Open recurring calendar")
-			.on_press(move || {
-				if screen.active() && matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
-					screen.navigation.navigate(RecurringCalendar {
-						entity_id: screen.route.entity_id.clone(),
-					});
-				}
-			})
-	});
-	let body = match stage {
-		Stage::Loading => calm::status("Loading recurring transactions…"),
-		Stage::Unavailable => {
-			let retry = screen.clone();
-			calm::error_retry("Could not load recurring transactions.", move || {
-				retry.reload()
-			})
+	let (snapshot, busy) = match &stage {
+		Stage::Ready(snapshot) => (Some(snapshot.clone()), None),
+		Stage::Saving(snapshot) => {
+			(
+				Some(snapshot.clone()),
+				Some("Waiting for the last change to finish."),
+			)
 		}
-		Stage::Ready(data) => schedules(&screen, &data, filter, None),
-		Stage::Confirming(data, action) => schedules(&screen, &data, filter, Some(&action)),
-		Stage::Editing(data, mode) => schedule_form(&screen, &data, &mode),
-		Stage::Submitting => calm::status("Updating recurring transactions…"),
-		Stage::RecoveryRequired => {
-			View()
-				.class("gap-3")
-				.child(
-					Text(
-						"Could not confirm the action. Refresh schedules to check their current state.",
-					)
-					.role(Role::Alert),
-				)
-				.child(screen.refresh_button("Refresh schedules"))
-		}
+		_ => (None, None),
 	};
-	calm::page(
-		Some(crate::components::budget_navigation::back_to_more(
-			navigation,
-			&route.entity_id,
-		)),
-		None,
-		"Recurring",
-		View().class("gap-4").children(
-			calendar
-				.into_iter()
-				.chain(
-					screen
-						.outcome
-						.get()
-						.map(|outcome| Text(outcome_label(outcome)).role(Role::Status)),
+	let uncertain = matches!(stage, Stage::Uncertain);
+
+	// A sheet in the address whose draft is not ready yet, after a reload,
+	// starts its draft once the schedules are in.
+	if let Some(snapshot) = &snapshot {
+		let wanted = match (route.sheet.as_deref(), &route.id) {
+			(Some(ADD), _) => Some(Target::Add),
+			(Some(EDIT), Some(id)) => Some(Target::Edit(id.clone())),
+			_ => None,
+		};
+		if let Some(wanted) = wanted {
+			let screen = screen.clone();
+			let snapshot = snapshot.clone();
+			let _ = remember_keyed(&(key.clone(), format!("{wanted:?}")), move || {
+				screen.prepare_draft(&snapshot, &wanted);
+				true
+			});
+		}
+	}
+
+	let empty = snapshot
+		.as_ref()
+		.is_some_and(|snapshot| snapshot.schedules.is_empty());
+	let add_reason = busy.or(uncertain
+		.then_some("Check your schedules first: the last change may already have been made."));
+	// While the sheet is open its own button is the one primary. It shows
+	// once there is something to add to, or, after a lost change, disabled
+	// with the reason.
+	let form_open = matches!(route.sheet.as_deref(), Some(ADD | EDIT));
+	let add = ((snapshot.is_some() && !empty) || uncertain) && !form_open;
+	let add = add.then(|| {
+		let screen = screen.clone();
+		calm::primary_with_reason(
+			SketchPrimary("Add schedule")
+				.test_id("primary-action")
+				.class("max-w-[14rem]")
+				.focus_on(add_focus)
+				.on_press(move || screen.open_sheet(Target::Add)),
+			add_reason.map(str::to_owned),
+		)
+	});
+
+	let heading = Heading(1, "Recurring")
+		.class(DISPLAY)
+		.class("text-3xl")
+		.class(LARGE_LEADING)
+		.focus_on(calm::on_arrival("Recurring", FocusRequest::new()));
+	let summary = snapshot
+		.as_ref()
+		.filter(|snapshot| !snapshot.schedules.is_empty())
+		.map(|snapshot| {
+			let count = snapshot.schedules.len();
+			let running = snapshot
+				.schedules
+				.iter()
+				.filter(|schedule| schedule.row.is_active)
+				.count();
+			let mut words = format!("{count} schedule{}", if count == 1 { "" } else { "s" });
+			if running < count {
+				words.push_str(&format!(" · {} paused or ended", count - running));
+			}
+			if snapshot.due > 0 {
+				words.push_str(&format!(" · {} due", snapshot.due));
+			}
+			Text(words)
+				.class("text-sm")
+				.class(tone_class("text", INK_2))
+		});
+	let header = View()
+		.class("w-full gap-2")
+		.child(back_to_more(navigation, &route.entity_id).class("self-start"))
+		.child(
+			View()
+				.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-2")
+				.child(
+					View()
+						.class("min-w-0 gap-0.5")
+						.child(heading)
+						.children(summary),
 				)
-				.chain([body]),
-		),
-	)
+				.children(add),
+		);
+
+	let toast = screen.toast.get().map(|toast| {
+		let undo = toast.undo.clone().map(|undo| {
+			let screen = screen.clone();
+			calm::action("Undo")
+				.unavailable(busy)
+				.on_press(move || screen.undo(undo.clone()))
+		});
+		ledger_layout::notice(toast.message.clone(), None, undo, {
+			let toast_signal = screen.toast;
+			move || toast_signal.set(None)
+		})
+	});
+
+	let open = snapshot.as_ref().and_then(|snapshot| {
+		route
+			.id
+			.as_deref()
+			.and_then(|id| snapshot.find(id))
+			.map(|schedule| detail(&screen, snapshot, schedule, busy))
+	});
+	let docks = open.is_some();
+
+	let body = match (&stage, &snapshot) {
+		(Stage::Uncertain, _) => {
+			let screen = screen.clone();
+			View()
+				.class("w-full gap-2")
+				.child(Alert(
+					"Could not confirm that change. It may already have been made, so nothing is sent again until you check. What you typed is kept.",
+				)
+				.class("text-base"))
+				.child(calm::action("Check schedules").class("self-start").on_press(move || screen.load()))
+		}
+		(Stage::Unavailable, _) => {
+			let screen = screen.clone();
+			calm::error_retry(
+				"Could not load your schedules. Nothing has changed. Check your connection and try again.",
+				move || screen.load(),
+			)
+		}
+		(_, Some(snapshot)) if snapshot.schedules.is_empty() => {
+			let screen = screen.clone();
+			View()
+				.class("w-full gap-3 py-6")
+				.child(Icon::Recurring.draw("size-12", BALLPOINT))
+				.child(calm::empty(
+					"Nothing repeats yet. Add rent, pay or a subscription once and OpenBudget adds it on each date.",
+					(!form_open).then(|| calm::primary_with_reason(
+						SketchPrimary("Add schedule")
+							.test_id("primary-action")
+							.class("self-start max-w-[14rem]")
+							.focus_on(add_focus)
+							.on_press(move || screen.open_sheet(Target::Add)),
+						add_reason.map(str::to_owned),
+					)),
+				))
+		}
+		(_, Some(snapshot)) => {
+			let beside = if docks {
+				"min-[1800px]:flex-row"
+			} else {
+				"min-[1440px]:flex-row"
+			};
+			let list_width = if docks {
+				"min-[1800px]:flex-1"
+			} else {
+				"min-[1440px]:flex-1"
+			};
+			let calendar_width = if docks {
+				"min-[1800px]:w-[22rem] min-[1800px]:shrink-0"
+			} else {
+				"min-[1440px]:w-[22rem] min-[1440px]:shrink-0"
+			};
+			View()
+				.class("w-full gap-6")
+				.children(due_banner(&screen, snapshot, busy))
+				.child(
+					View()
+						.class("w-full gap-8 min-[1440px]:gap-10")
+						.class(beside)
+						.child(
+							View()
+								.class("min-w-0")
+								.class(list_width)
+								.child(schedules(&screen, snapshot, filter, wide)),
+						)
+						.child(
+							View()
+								.class("w-full max-w-[40rem] min-w-0")
+								.class(calendar_width)
+								.child(calendar(&screen, snapshot, wide)),
+						),
+				)
+		}
+		_ => pencil(),
+	};
+
+	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
+		View()
+			.class("w-full gap-5 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.child(header)
+			.children(toast)
+			.child(body),
+	);
+
+	let mut docked = None;
+	let mut sheets = Vec::new();
+	if let Some((header, body)) = open {
+		docked = Some(
+			View()
+				.role(Role::Complementary)
+				.aria_label("Schedule")
+				.test_id("recurring-inspector")
+				.class(widths::DOCKED)
+				.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
+				.child(calm::column_rule(Rule::Light))
+				.child(ledger_layout::docked_header(header.clone()))
+				.child(ledger_layout::pane(body.clone()).class("grow")),
+		);
+		if !navigation::inspector_docks() && route.sheet.is_none() {
+			let screen = screen.clone();
+			sheets.push(
+				ledger_layout::sheet(
+					"Schedule",
+					"recurring-detail",
+					ledger_layout::Form::Fit,
+					ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),
+					move || screen.open(None),
+				)
+				.class(widths::UNDOCKED),
+			);
+		}
+	}
+	if let Some(snapshot) = &snapshot
+		&& matches!(route.sheet.as_deref(), Some(ADD | EDIT))
+		&& screen.draft.with(|draft| draft.target.is_some())
+	{
+		let (header, body, footer) = form(&screen, snapshot, wide, busy);
+		let close = screen.clone();
+		let mut parts = ledger_layout::Parts::new(ledger_layout::pane(body)).header(header);
+		if let Some(footer) = footer {
+			parts = parts.footer(footer);
+		}
+		sheets.push(ledger_layout::sheet(
+			"Schedule",
+			"recurring-sheet",
+			ledger_layout::Form::Full,
+			parts,
+			move || close.close_sheet(),
+		));
+	}
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let screen = screen.clone();
+		crate::navigation::on_system_back(move || {
+			if screen.current().id.is_some() && screen.current().sheet.is_none() {
+				screen.open(None);
+				return true;
+			}
+			false
+		});
+	}
+
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(
+			View()
+				.class("min-h-0 min-w-0 flex-1 flex-row")
+				.child(main)
+				.children(docked),
+		)
+		.children(sheets)
 }

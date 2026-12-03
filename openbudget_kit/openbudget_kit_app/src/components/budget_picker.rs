@@ -48,7 +48,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 	match section {
 		Some("accounts") => Accounts::new(entity_id).into(),
 		Some("reflect") => Reflect::new(entity_id).into(),
-		Some("recurring") => Recurring { entity_id }.into(),
+		Some("recurring") => Recurring::new(entity_id).into(),
 		Some("guide") => Assistant { entity_id }.into(),
 		Some("taxes") => Tax { entity_id }.into(),
 		Some("books") if books_available(budget) => Books { entity_id }.into(),
