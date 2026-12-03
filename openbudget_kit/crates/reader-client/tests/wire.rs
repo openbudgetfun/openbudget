@@ -147,3 +147,27 @@ async fn submit_upload_and_poll_use_the_versioned_bearer_wire_contract() {
 	);
 	server.await.unwrap();
 }
+
+#[tokio::test]
+async fn client_rejects_unsafe_origins_and_oversized_inputs() {
+	for origin in [
+		"http://192.0.2.1",
+		"https://user@example.invalid",
+		"https://example.invalid/subpath",
+		"https://example.invalid/?x=1",
+		"https://example.invalid/#x",
+	] {
+		assert!(
+			matches!(Client::new(origin), Err(Error::InvalidOrigin)),
+			"{origin}"
+		);
+	}
+	assert!(Client::new("http://127.0.0.1").is_ok());
+	assert!(matches!(
+		Input::file(
+			MediaType::Pdf,
+			&vec![0; openbudget_reader_client::MAX_FILE_BYTES + 1]
+		),
+		Err(ProblemCode::InputTooLarge),
+	));
+}

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::read_body;
 
-const AUTH_REPLY_BYTES: usize = 16 * 1024;
+pub(super) const AUTH_REPLY_BYTES: usize = 16 * 1024;
 
 pub(super) struct Authority {
 	http: Client,

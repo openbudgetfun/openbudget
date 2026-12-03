@@ -1148,3 +1148,257 @@ async fn upload_rejects_long_prompts_and_duplicate_content_types_before_admissio
 	.await;
 	assert!(harness.reader.0.jobs.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn zen_refuses_redirects_and_keeps_the_key_out_of_transport_logs() {
+	let key = "synthetic-zen-credential-canary";
+	let log = Log::default();
+	let writer = log.clone();
+	let subscriber = tracing_subscriber::fmt()
+		.with_max_level(tracing::Level::TRACE)
+		.with_writer(move || writer.clone())
+		.finish();
+	let _guard = tracing::subscriber::set_default(subscriber);
+	tracing::info!("reader stub capture enabled");
+
+	let redirected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+	let followed = Arc::clone(&redirected);
+	let (url, stub) = bind(Router::new()
+		.route("/redirect", post(|| async { (StatusCode::TEMPORARY_REDIRECT, [(LOCATION, "/target")]) }))
+		.route("/target", post(move || {
+			followed.store(true, std::sync::atomic::Ordering::Relaxed);
+			async { StatusCode::NO_CONTENT }
+		}))
+		.route("/error", post(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+		.route("/ok", post(move |headers: HeaderMap| async move {
+			assert_eq!(headers[AUTHORIZATION], format!("Bearer {key}"));
+			Json(json!({"choices": [{"message": {"content": GOOD}}], "usage": {"prompt_tokens":120, "completion_tokens":20_000}}))
+		}))
+		.route("/slow", post(|| async {
+			tokio::time::sleep(Duration::from_secs(1)).await;
+			StatusCode::OK
+		}))).await;
+	let prompt = Arc::new(Prompt::new(
+		&context(),
+		prepare::Evidence::Document(DOCUMENT.into()),
+	));
+	let send =
+		|path, limit| Zen::new(http(limit).unwrap(), key.into()).at_stub(format!("{url}{path}"));
+	for path in ["/redirect", "/error"] {
+		let error = send(path, AUTH_TIMEOUT)
+			.complete(Arc::clone(&prompt), None)
+			.await
+			.err()
+			.unwrap();
+		assert_eq!(error.code, ProviderUnavailable);
+		assert!(matches!(error.settlement, Settlement::Released));
+	}
+	assert!(!redirected.load(std::sync::atomic::Ordering::Relaxed));
+	let reply = send("/ok", AUTH_TIMEOUT)
+		.complete(Arc::clone(&prompt), None)
+		.await
+		.ok()
+		.unwrap();
+	assert_eq!(reply.content, GOOD);
+	assert_eq!(reply.usage.completion_tokens, 20_000);
+	let error = send("/slow", Duration::from_millis(60))
+		.complete(prompt, None)
+		.await
+		.err()
+		.unwrap();
+	assert_eq!(error.code, TimedOut);
+	assert!(matches!(error.settlement, Settlement::UnreportedUsage));
+	stub.abort();
+
+	let logs = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+	assert!(logs.contains("reader stub capture enabled"));
+	assert!(!logs.contains(key));
+}
+
+#[tokio::test]
+async fn authority_origin_and_response_failures_are_closed() {
+	let transport = http(AUTH_TIMEOUT).unwrap();
+	for origin in [
+		"http://192.0.2.1",
+		"https://a:b@example.invalid",
+		"https://example.invalid/subpath",
+		"https://example.invalid/?x=1",
+		"https://example.invalid/#x",
+	] {
+		assert!(
+			Authority::new(transport.clone(), origin).is_none(),
+			"{origin}"
+		);
+	}
+	assert!(Authority::new(transport.clone(), "http://[::1]").is_some());
+
+	for (status, body, expected) in [
+		(
+			StatusCode::INTERNAL_SERVER_ERROR,
+			String::new(),
+			ServiceUnavailable,
+		),
+		(
+			StatusCode::OK,
+			" ".repeat(super::authority::AUTH_REPLY_BYTES + 1),
+			ServiceUnavailable,
+		),
+		(
+			StatusCode::OK,
+			json!({"id": OTHER_BUDGET, "ownerId": USER, "baseCurrencyCode": "GBP"}).to_string(),
+			ServiceUnavailable,
+		),
+		(
+			StatusCode::BAD_REQUEST,
+			json!({"__className__":"NotFoundException"}).to_string(),
+			BudgetUnavailable,
+		),
+		(
+			StatusCode::BAD_REQUEST,
+			json!({"className":"ForbiddenException"}).to_string(),
+			BudgetUnavailable,
+		),
+	] {
+		let (origin, stub) = bind(Router::new().route(
+			"/entity/get",
+			post(move || {
+				let body = body.clone();
+				async move { (status, body) }
+			}),
+		))
+		.await;
+		let authority = Authority::new(transport.clone(), &origin).unwrap();
+		assert!(
+			matches!(authority.check(&test_token(USER), BUDGET).await, Err(code) if code == expected)
+		);
+		stub.abort();
+	}
+
+	let (origin, stub) = bind(Router::new().route(
+		"/entity/get",
+		post(|| {
+			async {
+				tokio::time::sleep(Duration::from_secs(1)).await;
+				StatusCode::OK
+			}
+		}),
+	))
+	.await;
+	let authority = Authority::new(http(Duration::from_millis(60)).unwrap(), &origin).unwrap();
+	assert!(matches!(
+		authority.check(&test_token(USER), BUDGET).await,
+		Err(ServiceUnavailable)
+	));
+	stub.abort();
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let origin = format!("http://{}", listener.local_addr().unwrap());
+	drop(listener);
+	let authority = Authority::new(transport, &origin).unwrap();
+	assert!(matches!(
+		authority.check(&test_token(USER), BUDGET).await,
+		Err(ServiceUnavailable)
+	));
+}
+
+#[test]
+fn caller_rejects_duplicate_and_malformed_credentials_before_the_path() {
+	let mut headers = HeaderMap::new();
+	assert!(matches!(
+		caller(&headers, "invalid-path"),
+		Err(AuthenticationRequired)
+	));
+	for token in [
+		"a.b.c ".to_string(),
+		"a.b.\tc".into(),
+		"a.b.c+d".into(),
+		format!("a.b.{}", "c".repeat(8192)),
+	] {
+		headers.insert(
+			AUTHORIZATION,
+			HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+		);
+		assert!(matches!(
+			caller(&headers, &BUDGET.to_string()),
+			Err(AuthenticationRequired)
+		));
+	}
+	let bearer = HeaderValue::from_str(&format!("bEaReR {}", test_token(USER))).unwrap();
+	headers.insert(AUTHORIZATION, bearer.clone());
+	assert!(matches!(caller(&headers, &BUDGET.to_string()), Ok((_, entity)) if entity == BUDGET));
+	assert!(matches!(
+		caller(&headers, "invalid-path"),
+		Err(InvalidRequest)
+	));
+	headers.append(AUTHORIZATION, bearer);
+	assert!(matches!(
+		caller(&headers, &BUDGET.to_string()),
+		Err(AuthenticationRequired)
+	));
+	assert!(HeaderValue::from_bytes(b"Bearer a.b.\x01").is_err());
+}
+
+#[tokio::test]
+async fn submissions_cannot_override_budget_currency_or_pass_invalid_context() {
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(NoAllowanceSource),
+		JobLimits::default(),
+	)
+	.await;
+	let mut submission = sentence("coffee 4.50");
+	submission.context.currency = serde_json::from_value(json!("USD")).unwrap();
+	assert_problem(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::BAD_REQUEST,
+		InvalidRequest,
+	)
+	.await;
+
+	let mut bad_locale = context();
+	bad_locale.locale = "en--GB".into();
+	assert_eq!(validate_context(&bad_locale), Err(InvalidRequest));
+	let mut duplicate_ids = context();
+	let id = duplicate_ids.accounts[0].id;
+	duplicate_ids.accounts.push(Destination {
+		id,
+		name: "Other".into(),
+	});
+	assert_eq!(validate_context(&duplicate_ids), Err(InvalidRequest));
+	let mut unsafe_name = context();
+	unsafe_name.accounts[0].name = "Cafe\u{202e}".into();
+	assert_eq!(validate_context(&unsafe_name), Err(InvalidRequest));
+	assert!(harness.reader.0.jobs.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_body_reads_have_a_deadline() {
+	let body = Body::from_stream(futures_util::stream::pending::<Result<Bytes, std::io::Error>>());
+	let started = Instant::now();
+	assert!(matches!(read_submission(body).await, Err(TimedOut)));
+	assert_eq!(started.elapsed(), BODY_TIMEOUT);
+}
+
+#[test]
+fn provider_prompt_filters_ineligible_names() {
+	let mut context = context();
+	for name in [
+		"Cafe",
+		"Email a@example.invalid",
+		"Account 1234",
+		"acct 00000000-0000-0000-0000-000000000009",
+		"Cafe",
+	] {
+		context.accounts.push(Destination {
+			id: Uuid::new_v4(),
+			name: name.into(),
+		});
+	}
+	let payload = Prompt::new(&context, prepare::Evidence::Document(DOCUMENT.into())).payload(None);
+	let supplied_context: Value = serde_json::from_str(
+		payload["messages"][1]["content"][0]["text"]
+			.as_str()
+			.unwrap(),
+	)
+	.unwrap();
+	assert_eq!(supplied_context["accounts"], json!(["Current"]));
+}

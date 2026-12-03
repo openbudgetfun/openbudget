@@ -110,10 +110,18 @@ impl Provider for Zen {
 			.send()
 			.await
 			.map_err(|error| {
-				if error.is_timeout() {
+				let code = if error.is_timeout() {
 					ProblemCode::TimedOut
 				} else {
 					ProblemCode::ProviderUnavailable
+				};
+				if error.is_connect() {
+					code.into()
+				} else {
+					CallFailure {
+						code,
+						settlement: Settlement::UnreportedUsage,
+					}
 				}
 			})?;
 		if !response.status().is_success() {

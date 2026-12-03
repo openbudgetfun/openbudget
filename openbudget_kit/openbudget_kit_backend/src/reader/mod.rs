@@ -458,7 +458,9 @@ fn validate_context(context: &Context) -> Result<(), ProblemCode> {
 				|| name.is_empty()
 				|| name.len() > 120
 				|| name.trim() != name
-				|| name.chars().any(char::is_control)
+				|| name.chars().any(|c| {
+					c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+				})
 			{
 				return Err(InvalidRequest);
 			}
