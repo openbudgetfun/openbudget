@@ -12,6 +12,7 @@ use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
+use openbudget_serverpod_client::ledger::JournalDraftConfirmation;
 use openbudget_serverpod_client::ledger::SaveDraftJournal;
 
 use self::model::Chart;
@@ -33,6 +34,8 @@ use crate::services::session::{self};
 use crate::services::tasks;
 
 const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Journals before creating another entry. New drafts for this entity are paused for this session.";
+const DRAFT_CHANGED: &str =
+	"This draft changed before posting. Open the journal to review the latest version.";
 
 #[derive(Clone)]
 enum Stage {
@@ -242,7 +245,11 @@ impl Screen {
 			) {
 			self.discard_open.set(true);
 		} else {
-			leave_editor(&self.navigation, &self.entity_id, self.journal_id.as_deref());
+			leave_editor(
+				&self.navigation,
+				&self.entity_id,
+				self.journal_id.as_deref(),
+			);
 		}
 	}
 
@@ -254,7 +261,11 @@ impl Screen {
 
 	fn discard_and_leave(&self) {
 		if self.is_current() && self.discard_open.get_untracked() {
-			leave_editor(&self.navigation, &self.entity_id, self.journal_id.as_deref());
+			leave_editor(
+				&self.navigation,
+				&self.entity_id,
+				self.journal_id.as_deref(),
+			);
 		}
 	}
 
@@ -340,6 +351,14 @@ impl Screen {
 				return;
 			}
 
+			let date = wire_date(prepared.date);
+			let confirmation = JournalDraftConfirmation {
+				date: &date,
+				reference: &prepared.reference,
+				narration: prepared.narration.as_deref(),
+				source: prepared.source,
+				lines: &prepared.lines,
+			};
 			let mut id = draft.id;
 			if !draft.saved {
 				let creating = id.is_none();
@@ -352,31 +371,31 @@ impl Screen {
 					return;
 				}
 
-				let date = wire_date(prepared.date);
 				let result = screen
 					.session
 					.request_once(screen.generation, |client, token| {
 						let expected_id = id.as_deref();
 						let screen = &screen;
+						let confirmation = &confirmation;
 						async move {
 							let journal = client
 								.save_journal(
 									&token,
 									&SaveDraftJournal {
 										entity_id: &screen.entity_id,
-										date: &date,
-										lines: &prepared.lines,
+										date: confirmation.date,
+										lines: confirmation.lines,
 										journal_id: expected_id,
-										reference: &prepared.reference,
-										narration: prepared.narration.as_deref(),
-										source: prepared.source,
+										reference: confirmation.reference,
+										narration: confirmation.narration,
+										source: confirmation.source,
 									},
 								)
 								.await?;
 							if journal.entity_id != screen.entity_id
 								|| journal.status != "draft"
 								|| stored_date(&journal.date) != Some(prepared.date)
-								|| journal.source != prepared.source.as_str()
+								|| journal.source != confirmation.source.as_str()
 							{
 								return Err(Error::InvalidPayload);
 							}
@@ -430,8 +449,11 @@ impl Screen {
 				.request_once(screen.generation, |client, token| {
 					let screen = &screen;
 					let id = &id;
+					let confirmation = &confirmation;
 					async move {
-						let journal = client.post_journal(&token, id).await?;
+						let journal = client
+							.post_reviewed_journal(&token, id, confirmation)
+							.await?;
 						if journal.entity_id == screen.entity_id
 							&& journal.id.as_ref() == Some(id)
 							&& journal.status == "posted"
@@ -447,6 +469,10 @@ impl Screen {
 			if screen.active() {
 				match result {
 					Ok(()) => screen.open_journal(id),
+					Err(SessionError::Request(Error::Server {
+						status: 400,
+						exception: Some(ServerException::JournalDraftChanged),
+					})) => screen.stage.set(Stage::Recovery(DRAFT_CHANGED)),
 					Err(error) => screen.mutation_error(error, chart, true, false),
 				}
 			}
@@ -498,13 +524,17 @@ impl Screen {
 
 fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&str>) {
 	let parent = match journal_id {
-		Some(journal_id) => Route::JournalDetail(JournalDetail {
-			entity_id: entity_id.into(),
-			journal_id: journal_id.into(),
-		}),
-		None => Route::Journals(Journals {
-			entity_id: entity_id.into(),
-		}),
+		Some(journal_id) => {
+			Route::JournalDetail(JournalDetail {
+				entity_id: entity_id.into(),
+				journal_id: journal_id.into(),
+			})
+		}
+		None => {
+			Route::Journals(Journals {
+				entity_id: entity_id.into(),
+			})
+		}
 	};
 	crate::navigation::return_to(navigation, parent);
 }

@@ -16,6 +16,8 @@ import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
 import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kind.dart'
     as _i16hg0wx;
 import 'package:openbudget_server/src/generated/future_calls.dart' as _iwv90kfd;
+import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmation.dart'
+    as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
 import 'package:openbudget_server/src/generated/reports/crypto_breakdown_grouping.dart'
@@ -2630,6 +2632,31 @@ class Endpoints extends _is.EndpointDispatch {
                   (endpoints['ledger'] as _ia4une1r.LedgerEndpoint).postJournal(
                     session,
                     params['journalId'],
+                  ),
+        ),
+        'postReviewedJournal': _is.MethodConnector(
+          name: 'postReviewedJournal',
+          params: {
+            'journalId': _is.ParameterDescription(
+              name: 'journalId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'confirmation': _is.ParameterDescription(
+              name: 'confirmation',
+              type: _is.getType<_iwy1q78z.JournalDraftConfirmation>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['ledger'] as _ia4une1r.LedgerEndpoint)
+                  .postReviewedJournal(
+                    session,
+                    params['journalId'],
+                    params['confirmation'],
                   ),
         ),
         'reverseJournal': _is.MethodConnector(

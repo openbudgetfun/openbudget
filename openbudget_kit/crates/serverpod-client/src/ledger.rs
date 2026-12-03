@@ -98,6 +98,18 @@ pub struct SaveDraftJournal<'a> {
 	pub narration: Option<&'a str>,
 	pub source: DraftJournalSource,
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase", tag = "__className__")]
+pub struct JournalDraftConfirmation<'a> {
+	pub date: &'a str,
+	pub reference: &'a str,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub narration: Option<&'a str>,
+	pub source: DraftJournalSource,
+	pub lines: &'a [JournalLineInput],
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerPeriodLock {
@@ -222,11 +234,16 @@ impl Client {
 			.await
 	}
 
-	pub async fn post_journal(&self, token: &str, journal_id: &str) -> Result<Journal, Error> {
+	pub async fn post_reviewed_journal(
+		&self,
+		token: &str,
+		journal_id: &str,
+		confirmation: &JournalDraftConfirmation<'_>,
+	) -> Result<Journal, Error> {
 		self.call(
 			"ledger",
-			"postJournal",
-			&serde_json::json!({"journalId": journal_id}),
+			"postReviewedJournal",
+			&serde_json::json!({"journalId": journal_id, "confirmation": confirmation}),
 			Some(token),
 		)
 		.await

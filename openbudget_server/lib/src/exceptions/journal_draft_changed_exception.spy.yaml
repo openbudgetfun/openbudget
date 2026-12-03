@@ -1,0 +1,4 @@
+### The journal no longer matches the draft the caller reviewed.
+exception: JournalDraftChangedException
+fields:
+  message: String, default='The draft changed. Refresh and review it before posting.'

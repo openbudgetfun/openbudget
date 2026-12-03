@@ -87,6 +87,17 @@ class LedgerEndpoint extends Endpoint {
   Future<Journal> postJournal(Session session, UuidValue journalId) =>
       LedgerService.postJournal(session, journalId);
 
+  /// Posts only if the locked draft still matches [confirmation].
+  Future<Journal> postReviewedJournal(
+    Session session,
+    UuidValue journalId,
+    JournalDraftConfirmation confirmation,
+  ) => LedgerService.postJournal(
+    session,
+    journalId,
+    confirmation: confirmation,
+  );
+
   /// Reverses a posted journal on [date] with a mirror journal.
   Future<Journal> reverseJournal(
     Session session,

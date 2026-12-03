@@ -586,8 +586,9 @@ abstract final class LedgerService {
   /// transition out of `draft`; a posted journal is immutable afterwards.
   static Future<Journal> postJournal(
     Session session,
-    UuidValue journalId,
-  ) async {
+    UuidValue journalId, {
+    JournalDraftConfirmation? confirmation,
+  }) async {
     final actorId = EntityAccess.userId(session);
     final initial = await _loadJournal(session, journalId);
     final entityId = initial.entityId;
@@ -608,22 +609,26 @@ abstract final class LedgerService {
         journalId: journalId,
       );
       if (journal.status != JournalStatus.draft) {
+        if (confirmation != null) throw JournalDraftChangedException();
         throw ValidationException(
           message:
               'Only draft journals can be posted; journal '
               '${journal.reference} is ${journal.status.name}.',
         );
       }
-      _rejectLockedDate(
-        journal.date,
-        await _readLock(session, entity, transaction),
-      );
-
       final storedLines = await JournalLine.db.find(
         session,
         where: (l) => l.journalId.equals(journalId),
         orderByList: (l) => [l.lineNumber, l.id],
         transaction: transaction,
+      );
+      if (confirmation != null &&
+          !_matchesConfirmation(journal, storedLines, confirmation)) {
+        throw JournalDraftChangedException();
+      }
+      _rejectLockedDate(
+        journal.date,
+        await _readLock(session, entity, transaction),
       );
       final drafts = await _draftsFromStored(
         session,
@@ -681,6 +686,36 @@ abstract final class LedgerService {
     );
     _log.info('Journal posted journal=$journalId');
     return posted;
+  }
+
+  static bool _matchesConfirmation(
+    Journal journal,
+    List<JournalLine> stored,
+    JournalDraftConfirmation confirmation,
+  ) {
+    if (journal.date != confirmation.date ||
+        journal.reference != confirmation.reference.trim() ||
+        journal.narration != _normaliseOptional(confirmation.narration) ||
+        journal.source != confirmation.source ||
+        stored.length != confirmation.lines.length) {
+      return false;
+    }
+    return confirmation.lines.indexed.every((entry) {
+      final (index, expected) = entry;
+      final line = stored[index];
+      return line.ledgerAccountId == expected.ledgerAccountId &&
+          line.description == _normaliseOptional(expected.description) &&
+          line.debitMinor == expected.debitMinor &&
+          line.creditMinor == expected.creditMinor &&
+          line.currencyCode ==
+              CurrencyCode.tryParse(expected.currencyCode)?.code &&
+          line.baseDebitMinor == expected.baseDebitMinor &&
+          line.baseCreditMinor == expected.baseCreditMinor &&
+          line.fxRate == _storedRate(expected.fxRate) &&
+          line.fxRateDate == (expected.fxRateDate ?? confirmation.date) &&
+          line.fxRateSource == expected.fxRateSource &&
+          line.taxCode == _normaliseOptional(expected.taxCode);
+    });
   }
 
   /// Reverses a posted journal on [date] by posting a mirror journal.
@@ -1453,7 +1488,7 @@ abstract final class LedgerService {
         );
       }
 
-      final storedRate = rate.isOne ? '1' : line.fxRate.trim();
+      final storedRate = _storedRate(line.fxRate, rate: rate);
       drafts.add(
         JournalLineDraft(
           accountCode: line.account.code,
@@ -1493,6 +1528,9 @@ abstract final class LedgerService {
     _throwIfInvalid(draft);
     return validated;
   }
+
+  static String _storedRate(String raw, {ExactDecimal? rate}) =>
+      (rate ?? ExactDecimal.tryParse(raw))?.isOne == true ? '1' : raw.trim();
 
   /// Runs core validation plus the per-currency check for mixed journals.
   ///

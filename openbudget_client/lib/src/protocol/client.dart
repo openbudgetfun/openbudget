@@ -73,6 +73,8 @@ import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
 import 'package:openbudget_client/src/protocol/ledger/journal.dart'
     as _izuizaeu;
+import 'package:openbudget_client/src/protocol/ledger/journal_draft_confirmation.dart'
+    as _ipxoxytt;
 import 'package:openbudget_client/src/protocol/ledger/journal_line.dart'
     as _iwruw2s3;
 import 'package:openbudget_client/src/protocol/ledger/journal_line_input.dart'
@@ -1541,6 +1543,19 @@ class EndpointLedger extends _isc.EndpointRef {
         'postJournal',
         {'journalId': journalId},
       );
+
+  /// Posts only if the locked draft still matches [confirmation].
+  _ida.Future<_izuizaeu.Journal> postReviewedJournal(
+    _isc.UuidValue journalId,
+    _ipxoxytt.JournalDraftConfirmation confirmation,
+  ) => caller.callServerEndpoint<_izuizaeu.Journal>(
+    'ledger',
+    'postReviewedJournal',
+    {
+      'journalId': journalId,
+      'confirmation': confirmation,
+    },
+  );
 
   /// Reverses a posted journal on [date] with a mirror journal.
   _ida.Future<_izuizaeu.Journal> reverseJournal(

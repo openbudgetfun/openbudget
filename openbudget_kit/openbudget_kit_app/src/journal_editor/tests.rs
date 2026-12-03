@@ -123,6 +123,20 @@ impl Fixture {
 		.await;
 	}
 
+	async fn detail(&self, header: Value, lines: Value) {
+		self.lookup(json!([header])).await;
+		self.chart().await;
+		reply(self.ledger("getLockDate", entity_arg()).await, 200, lock()).await;
+		reply(
+			self.expect("entity/list", json!({"includeArchived":true}))
+				.await,
+			200,
+			json!([entity()]),
+		)
+		.await;
+		self.lines(lines).await;
+	}
+
 	async fn lines(&self, lines: Value) {
 		reply(
 			self.ledger("listJournalLines", json!({"journalId":"saved"}))
@@ -203,6 +217,21 @@ fn input(account: &str, dr: i64, cr: i64) -> Value {
 		"__className__":"JournalLineInput", "ledgerAccountId":account, "currencyCode":"GBP",
 		"debitMinor":dr, "creditMinor":cr, "baseDebitMinor":dr, "baseCreditMinor":cr,
 		"fxRate":"1", "fxRateSource":"identity",
+	})
+}
+
+fn loaded_input(account: &str, dr: i64, cr: i64) -> Value {
+	let mut line = input(account, dr, cr);
+	line["fxRateDate"] = json!(DATE);
+	line
+}
+
+fn post_args(reference: &str, lines: Value) -> Value {
+	json!({
+		"journalId":"saved", "confirmation":{
+			"__className__":"JournalDraftConfirmation", "date":DATE, "reference":reference,
+			"narration":"First payment", "source":"manual", "lines":lines,
+		},
 	})
 }
 
@@ -637,7 +666,7 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			.await;
 			reply(
 				fixture
-					.ledger("postJournal", json!({"journalId":"saved"}))
+					.ledger("postReviewedJournal", post_args("J1", lines.clone()))
 					.await,
 				400,
 				json!({"className":"ValidationException","data":{"message":"Test refusal"}}),
@@ -654,7 +683,16 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			press(&mut tester, "Confirm post");
 			reply(
 				fixture
-					.ledger("postJournal", json!({"journalId":"saved"}))
+					.ledger(
+						"postReviewedJournal",
+						post_args(
+							"J1",
+							json!([
+								loaded_input("cash", 12345, 0),
+								loaded_input("sales", 0, 12345)
+							]),
+						),
+					)
 					.await,
 				200,
 				journal("posted", "manual", DATE, "J1"),
@@ -663,30 +701,112 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 
 			shown(&mut tester, "Loading journal…").await;
 			fixture
-				.lookup(json!([journal("posted", "manual", DATE, "J1")]))
-				.await;
-			fixture.chart().await;
-			reply(
-				fixture.ledger("getLockDate", entity_arg()).await,
-				200,
-				lock(),
-			)
-			.await;
-			reply(
-				fixture
-					.expect("entity/list", json!({"includeArchived":true}))
-					.await,
-				200,
-				json!([entity()]),
-			)
-			.await;
-			fixture
-				.lines(json!([stored(&lines[0], 0), stored(&lines[1], 1)]))
+				.detail(
+					journal("posted", "manual", DATE, "J1"),
+					json!([stored(&lines[0], 0), stored(&lines[1], 1)]),
+				)
 				.await;
 			shown(&mut tester, "Date: 2026-12-02 · Status: posted").await;
 			assert_eq!(navigation.current().href().as_str(), DETAIL);
 			assert!(tester.find(&button("Edit draft")).is_err());
 			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
+	LocalSet::new()
+		.run_until(async {
+			for path in [EDIT, NEW] {
+				let fixture = Fixture::new().await;
+				let (mut tester, navigation) = mount(fixture.session.clone(), path);
+				let lines = if path == EDIT {
+					let lines = json!([
+						loaded_input("cash", 12345, 0),
+						loaded_input("sales", 0, 12345)
+					]);
+					fixture.settings().await;
+					fixture
+						.lookup(json!([journal("draft", "manual", DATE, "J1")]))
+						.await;
+					fixture
+						.lines(json!([stored(&lines[0], 0), stored(&lines[1], 1)]))
+						.await;
+					fixture.chart().await;
+					lines
+				} else {
+					fill(&mut tester, &fixture).await;
+					json!([input("cash", 12345, 0), input("sales", 0, 12345)])
+				};
+				shown(&mut tester, "Balanced").await;
+				press(&mut tester, "Post journal");
+				press(&mut tester, "Confirm post");
+				if path == NEW {
+					reply(
+						fixture
+							.ledger(
+								"saveDraftJournal",
+								header(None, "manual", DATE, "J1", lines.clone()),
+							)
+							.await,
+						200,
+						journal("draft", "manual", DATE, "J1"),
+					)
+					.await;
+				}
+				reply(
+					fixture
+						.ledger("postReviewedJournal", post_args("J1", lines))
+						.await,
+					400,
+					json!({"className":"JournalDraftChangedException","data":{"message":"Draft changed"}}),
+				)
+				.await;
+				shown(&mut tester, DRAFT_CHANGED).await;
+				for label in ["Post journal", "Confirm post", "Save draft"] {
+					assert!(tester.find(&button(label)).is_err());
+				}
+				fixture.quiet().await;
+
+				let latest = journal("draft", "manual", DATE, "J2");
+				let lines = json!([
+					loaded_input("cash", 15000, 0),
+					loaded_input("sales", 0, 15000)
+				]);
+				let stored_lines = json!([stored(&lines[0], 0), stored(&lines[1], 1)]);
+				press(&mut tester, "View journal");
+				assert_eq!(navigation.current().href().as_str(), DETAIL);
+				shown(&mut tester, "Loading journal…").await;
+				fixture.detail(latest.clone(), stored_lines.clone()).await;
+				shown(&mut tester, "Reference: J2").await;
+				press(&mut tester, "Edit draft");
+				shown(&mut tester, "Loading journal editor…").await;
+				fixture.settings().await;
+				fixture.lookup(json!([latest])).await;
+				fixture.lines(stored_lines.clone()).await;
+				fixture.chart().await;
+				shown(&mut tester, "Balanced").await;
+				fixture.quiet().await;
+				press(&mut tester, "Post journal");
+				shown(&mut tester, "Post this journal?").await;
+				fixture.quiet().await;
+				press(&mut tester, "Confirm post");
+				reply(
+					fixture
+						.ledger("postReviewedJournal", post_args("J2", lines))
+						.await,
+					200,
+					journal("posted", "manual", DATE, "J2"),
+				)
+				.await;
+				shown(&mut tester, "Loading journal…").await;
+				fixture
+					.detail(journal("posted", "manual", DATE, "J2"), stored_lines)
+					.await;
+				shown(&mut tester, "Date: 2026-12-02 · Status: posted").await;
+				fixture.quiet().await;
+			}
 		})
 		.await;
 }
@@ -825,7 +945,13 @@ async fn unknown_post_requires_a_read_and_cannot_resubmit() {
 			press(&mut tester, "Confirm post");
 			drop(
 				fixture
-					.ledger("postJournal", json!({"journalId":"saved"}))
+					.ledger(
+						"postReviewedJournal",
+						post_args(
+							"J1",
+							json!([loaded_input("cash", 1, 0), loaded_input("sales", 0, 1)]),
+						),
+					)
 					.await,
 			);
 			shown(
