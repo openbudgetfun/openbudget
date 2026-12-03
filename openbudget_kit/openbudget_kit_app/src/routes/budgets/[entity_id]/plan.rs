@@ -119,36 +119,6 @@ impl PlanState {
 	}
 }
 
-pub(crate) fn format_plan(plan: &BudgetMonth) -> String {
-	let mut lines = vec![format!(
-		"Ready to Assign {}",
-		openbudget_money::format_minor_for_code(
-			plan.summary.ready_to_assign_minor,
-			&plan.currency_code
-		)
-	)];
-	for category in &plan.categories {
-		lines.push(category.name.clone());
-		for item in plan
-			.envelopes
-			.iter()
-			.filter(|item| Some(&item.envelope.category_id) == category.id.as_ref())
-		{
-			lines.push(format!(
-				"{} — Assigned {} · Activity {} · Available {}",
-				item.envelope.name,
-				openbudget_money::format_minor_for_code(item.allocated_minor, &plan.currency_code),
-				openbudget_money::format_minor_for_code(item.activity_minor, &plan.currency_code),
-				openbudget_money::format_minor_for_code(item.available_minor, &plan.currency_code)
-			));
-		}
-	}
-	if plan.categories.is_empty() {
-		lines.push("No categories yet.".into());
-	}
-	lines.join("\n")
-}
-
 fn month_date(key: i32) -> Option<NaiveDate> {
 	let year = key / 100;
 	if !(1000..=9999).contains(&year) {
@@ -446,7 +416,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
-	let mut content = View().class("w-full max-w-[640px] gap-4").child(header);
+	let mut content = View()
+		.class("w-full max-w-[640px] shrink-0 gap-4")
+		.test_id("plan-content")
+		.child(header);
 	let links = budget_navigation(navigation, &route.entity_id);
 
 	let balances = state.snapshot.with(|snapshot| {
@@ -473,7 +446,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				state.month,
 				state.busy,
 				state.snapshot,
-				state.output,
 			));
 	} else {
 		let status = state.output.get();
@@ -503,7 +475,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	ScrollView()
 		.class(HAND)
-		.class("w-full min-h-0 flex-1 items-center px-4 pt-3 pb-6")
+		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
 		.child(content)
 }
 
@@ -514,7 +486,9 @@ mod tests {
 	use std::net::TcpListener;
 	use std::time::Duration;
 
+	use leptoskit::native::NativeKind;
 	use leptoskit::remember::ScreenState;
+	use leptoskit_router::Render;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
@@ -535,6 +509,53 @@ mod tests {
 		}
 
 		tester.get_by_text(text).unwrap();
+	}
+
+	fn assert_move_scroll_geometry(tester: &WidgetTester, height: f32) {
+		let surface = tester.surface();
+		let page = surface.root().unwrap();
+		assert_eq!(surface.frame(page).unwrap().height, height);
+		let [viewport] = surface.children(page) else {
+			panic!("expected one monthly plan viewport");
+		};
+		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
+		assert_eq!(surface.frame(*viewport).unwrap().height, height);
+
+		let [content] = surface.children(*viewport) else {
+			panic!("expected one monthly plan content column");
+		};
+		assert_eq!(surface.props(*content).test_id(), Some("plan-content"));
+		let content_frame = surface.frame(*content).unwrap();
+		assert!(content_frame.height > height);
+
+		let mut pending = vec![(*content, 0.0)];
+		let mut submit_bottom = None;
+		let mut entities_bottom = None;
+		while let Some((id, parent_y)) = pending.pop() {
+			assert_ne!(surface.kind(id), NativeKind::ScrollView);
+			let frame = surface.frame(id).unwrap();
+			let y = parent_y + frame.y;
+			let props = surface.props(id);
+			let bottom = if props.test_id() == Some("submit-move") {
+				Some(&mut submit_bottom)
+			} else if props.accessible_name() == Some("Entities")
+				&& props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
+			{
+				Some(&mut entities_bottom)
+			} else {
+				None
+			};
+			if let Some(bottom) = bottom {
+				assert!(frame.height >= 44.0 && y >= content_frame.y);
+				*bottom = Some(y + frame.height);
+			}
+			pending.extend(surface.children(id).iter().map(|&child| (child, y)));
+		}
+
+		let submit_bottom = submit_bottom.expect("Move button");
+		let entities_bottom = entities_bottom.expect("Entities button");
+		assert!(entities_bottom < submit_bottom && submit_bottom > height);
+		assert!(submit_bottom <= content_frame.y + content_frame.height + 0.5);
 	}
 
 	#[tokio::test(flavor = "current_thread")]
@@ -595,9 +616,7 @@ mod tests {
 						2 => (202611, "Previous food", 5678),
 						_ => (202701, "January food", 7521),
 					};
-					(
-						"200 OK",
-						serde_json::json!({
+					let mut response = serde_json::json!({
 							"entityId": "id", "month": month, "currencyCode": "GBP",
 							"categories": [{"id":"c","entityId":"id","name":"Daily spending","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 							"summary": {"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":-9_000_123_456_789_012_345_i64,"availableMinor":0},
@@ -605,8 +624,20 @@ mod tests {
 								"envelope": {"id":"food","entityId":"id","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 								"carryoverMinor":0,"allocatedMinor":14,"activityMinor":-25,"availableMinor":available,"goalUnderfundedMinor":0
 							}]
-						}),
-					)
+					});
+					if index == 4 {
+						let envelopes = response["envelopes"].as_array_mut().unwrap();
+						let template = envelopes[0].clone();
+						for index in 1..30 {
+							let mut envelope = template.clone();
+							envelope["envelope"]["id"] = format!("e{index}").into();
+							envelope["envelope"]["name"] = format!("Envelope {index}").into();
+							envelope["envelope"]["sortOrder"] = index.into();
+							envelope["availableMinor"] = 0.into();
+							envelopes.push(envelope);
+						}
+					}
+					("200 OK", response)
 				};
 				let response = response.to_string();
 				write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
@@ -625,17 +656,17 @@ mod tests {
 				);
 				let owner = Owner::new();
 				let state = owner.with(ScreenState::new);
-				let route = Plan {
+				let route = crate::routes::Route::Plan(Plan {
 					entity_id: "id".into(),
-				};
-				let navigation = Navigation::new(crate::routes::Route::Plan(route.clone()));
+				});
+				let navigation = Navigation::new(route.clone());
 				let screen_navigation = navigation.clone();
 				let mut tester = WidgetTester::new(
 					move || {
 						owner.with(|| {
 							state.provide();
 							session::install(Ok(session.clone()));
-							state.build(|| Page(&route, &screen_navigation))
+							state.build(|| route.render(&screen_navigation))
 						})
 					},
 					390.0,
@@ -698,6 +729,14 @@ mod tests {
 					.unwrap();
 				tester.get_by_text("£56.78").unwrap();
 
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Cancel month selection"))
+					.unwrap();
+				assert!(tester.find_all(&field).is_empty());
+				tester.get_by_text("£56.78").unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Jump to month"))
+					.unwrap();
 				tester.enter_text(&field, "2027-01").unwrap();
 				tester.tap(&go).unwrap();
 				wait_for(&mut tester, "Could not load this month.").await;
@@ -706,6 +745,20 @@ mod tests {
 					.tap(&Finder::aria_role(Role::Button, "Retry"))
 					.unwrap();
 				wait_for(&mut tester, "£75.21").await;
+
+				for height in [844.0, 400.0] {
+					tester.resize(390.0, height).unwrap();
+					assert_move_scroll_geometry(&tester, height);
+				}
+				tester.resize(390.0, 10000.0).unwrap();
+				tester.tap(&Finder::test_id("destination-e29")).unwrap();
+				tester
+					.enter_text(&Finder::label("Move amount"), "2.50")
+					.unwrap();
+				tester
+					.find(&Finder::aria_role(Role::Button, "Move"))
+					.unwrap();
+				tester.resize(390.0, 844.0).unwrap();
 
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Books"))
@@ -723,6 +776,10 @@ mod tests {
 						entity_id: "id".into()
 					})
 				);
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Entities"))
+					.unwrap();
+				assert_eq!(navigation.current(), crate::routes::Route::Home);
 			})
 			.await;
 		let requests = server.join().unwrap();
