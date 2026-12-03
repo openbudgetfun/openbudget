@@ -52,7 +52,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 		Some("recurring") => Recurring::new(entity_id).into(),
 		Some("guide") => Assistant { entity_id }.into(),
 		Some("taxes") => Tax { entity_id }.into(),
-		Some("books") if books_available(budget) => Books { entity_id }.into(),
+		Some("books") if books_available(budget) => Books::new(entity_id).into(),
 		Some("more") => More { entity_id }.into(),
 		_ => Plan::new(entity_id).into(),
 	}
@@ -76,7 +76,8 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::JournalNew(_)
 		| Route::JournalManual(_)
 		| Route::JournalBank(_)
-		| Route::JournalReceipt(_) => "books",
+		| Route::JournalReceipt(_)
+		| Route::Receipts(_) => "books",
 		Route::More(_) => "more",
 		_ => return None,
 	})

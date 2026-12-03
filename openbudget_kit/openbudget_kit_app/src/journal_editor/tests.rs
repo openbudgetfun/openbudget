@@ -405,10 +405,8 @@ async fn fill(tester: &mut WidgetTester, fixture: &Fixture) {
 	shown(tester, "Accounts").await;
 	let today = entity_today("Europe/London").unwrap();
 	select_date(tester, today, day(2026, 12, 2));
-	press(tester, "Optional details");
 	enter(tester, "Reference", "  J1 ");
 	enter(tester, "Note", " First payment ");
-	press(tester, "Optional details");
 	fill_accounts(tester).await;
 }
 
@@ -431,11 +429,41 @@ async fn fill_accounts(tester: &mut WidgetTester) {
 	tester
 		.tap(&Finder::aria_role(Role::Radio, "200 Sales"))
 		.unwrap();
-	enter(tester, "Amount for line 1 (GBP)", "123.45");
-	enter(tester, "Amount for line 2 (GBP)", "123.45");
+	amount(tester, "Debit for line 1 (GBP)", "123.45");
+	amount(tester, "Credit for line 2 (GBP)", "123.45");
 	shown(tester, "Balanced").await;
 }
 
+/// Types `value` into the figure labelled `label` on the app keypad, as a
+/// phone does, and puts the keypad away.
+fn amount(tester: &mut WidgetTester, label: &str, value: &str) {
+	tester
+		.tap(&Finder::aria_role(Role::TextBox, label))
+		.unwrap();
+	for key in value.chars() {
+		match key {
+			'.' => press(tester, "Decimal point"),
+			digit => press(tester, &digit.to_string()),
+		}
+	}
+	press(tester, "Done");
+}
+
+/// What the keypad figure labelled `label` reads out as its value.
+fn figure(tester: &WidgetTester, label: &str) -> Option<String> {
+	tester
+		.find(&Finder::aria_role(Role::TextBox, label))
+		.unwrap()
+		.props
+		.aria()
+		.description
+		.clone()
+}
+
+/// Checks the editor sheet at phone sizes: the back action and title stay
+/// in its header, the body scrolls between the header and a footer pinned
+/// to the sheet's bottom edge, and every target is laid out inside the
+/// sheet, the footer's in view without scrolling.
 fn assert_scroll_targets(
 	tester: &mut WidgetTester,
 	title: &str,
@@ -447,52 +475,53 @@ fn assert_scroll_targets(
 	// can scroll at mobile sizes, then restore the tall viewport for interaction.
 	for height in [844.0, 400.0] {
 		tester.resize(390.0, height).unwrap();
-		let back = tester.find(&button(back)).unwrap().frame;
-		let title = tester
+		assert!(tester.find(&button(back)).unwrap().frame.height >= 44.0);
+		tester
 			.find(&Finder::aria_role(Role::Heading, title))
-			.unwrap()
-			.frame;
-		let surface = tester.surface();
-		let page = surface.root().unwrap();
-		let shell = surface.children(page)[0];
-		let [chrome_header, row, tabs] = surface.children(shell) else {
-			panic!("expected the phone budget shell");
-		};
-		let main = surface
-			.children(*row)
-			.iter()
-			.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
 			.unwrap();
-		let [editor] = surface.children(*main) else {
-			panic!("expected one journal editor inside the budget");
-		};
-		let [header, viewport] = surface.children(*editor) else {
-			panic!("expected a header above the scrolling editor body");
-		};
-		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-		let header_frame = surface.frame(*header).unwrap();
-		let viewport_frame = surface.frame(*viewport).unwrap();
-		assert_eq!(viewport_frame.width, 390.0);
-		assert_eq!(viewport_frame.y, header_frame.height);
-		let chrome_top = surface.frame(*chrome_header).unwrap().height;
-		let tabs_height = surface.frame(*tabs).unwrap().height;
-		assert!(
-			(viewport_frame.y + viewport_frame.height + chrome_top + tabs_height - height).abs()
-				< 0.5
-		);
-		assert_eq!(surface.frame(page).unwrap().height, height);
-		assert!(back.height >= 44.0 && back.y + back.height <= viewport_frame.y + chrome_top);
-		assert!(title.y >= 0.0 && title.y + title.height <= viewport_frame.y + chrome_top);
-		let [content] = surface.children(*viewport) else {
+		let surface = tester.surface();
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		let mut panel = None;
+		while let Some(id) = pending.pop() {
+			if surface.props(id).test_id() == Some("journal-editor-panel") {
+				panel = Some(id);
+				break;
+			}
+			pending.extend(surface.children(id).iter().copied());
+		}
+		let panel = panel.expect("the journal editor sheet");
+		let panel_frame = surface.frame(panel).unwrap();
+		assert!(panel_frame.width <= 390.0 && panel_frame.height <= height);
+		let children = surface.children(panel);
+		let header = surface.frame(children[0]).unwrap();
+		let viewport = *children
+			.iter()
+			.find(|&&id| surface.kind(id) == NativeKind::ScrollView)
+			.expect("a scrolling body");
+		let viewport_frame = surface.frame(viewport).unwrap();
+		assert_eq!(viewport_frame.y, header.height);
+		let footer = children
+			.iter()
+			.copied()
+			.find(|&id| surface.props(id).test_id() == Some("sheet-footer"));
+		let footer_frame = footer.map(|footer| surface.frame(footer).unwrap());
+		let bottom = footer_frame.map_or(panel_frame.height, |frame| frame.y);
+		assert!((viewport_frame.y + viewport_frame.height - bottom).abs() < 0.5);
+		if let Some(frame) = footer_frame {
+			assert!((frame.y + frame.height - panel_frame.height).abs() < 0.5);
+		}
+		let [content] = surface.children(viewport) else {
 			panic!("expected one scrollable journal content column");
 		};
 		let content_frame = surface.frame(*content).unwrap();
-		let content_bottom = content_frame.y + content_frame.height;
-		let mut pending = vec![(*content, 0.0, 0.0)];
+
+		// Positions are measured from the scroll view's content for the body,
+		// and from the sheet's top for the footer.
+		let mut pending = vec![(*content, 0.0, 0.0, true)];
+		pending.extend(footer.map(|footer| (footer, 0.0, 0.0, false)));
 		let mut found = vec![false; targets.len()];
 		let mut below_viewport = false;
-
-		while let Some((id, parent_x, parent_y)) = pending.pop() {
+		while let Some((id, parent_x, parent_y, in_body)) = pending.pop() {
 			let kind = surface.kind(id);
 			assert_ne!(kind, NativeKind::ScrollView);
 			let frame = surface.frame(id).unwrap();
@@ -512,21 +541,33 @@ fn assert_scroll_targets(
 				}
 				assert!(!found[index], "duplicate target {label}");
 				assert!(
-					frame.height > 0.0 && frame.height <= viewport_frame.height,
+					x >= 0.0 && frame.width > 0.0 && x + frame.width <= panel_frame.width + 0.5,
 					"{label}: {frame:?}"
 				);
-				assert!(
-					x >= 0.0 && frame.width > 0.0 && x + frame.width <= 390.5,
-					"{label}: {frame:?}"
-				);
-				assert!(
-					y >= 0.0 && y + frame.height <= content_bottom + 0.5,
-					"{label}: {frame:?}"
-				);
+				if in_body {
+					assert!(
+						frame.height > 0.0 && frame.height <= viewport_frame.height,
+						"{label}: {frame:?}"
+					);
+					assert!(
+						y >= 0.0 && y + frame.height <= content_frame.height + 0.5,
+						"{label}: {frame:?}"
+					);
+					below_viewport |= index == targets.len() - 1 && y >= viewport_frame.height;
+				} else {
+					assert!(
+						y >= bottom - 0.5 && y + frame.height <= panel_frame.height + 0.5,
+						"{label} is not in view in the footer: {frame:?}"
+					);
+				}
 				found[index] = true;
-				below_viewport |= index == targets.len() - 1 && y >= viewport_frame.height;
 			}
-			pending.extend(surface.children(id).iter().map(|&child| (child, x, y)));
+			pending.extend(
+				surface
+					.children(id)
+					.iter()
+					.map(|&child| (child, x, y, in_body)),
+			);
 		}
 
 		for (found, (_, label)) in found.into_iter().zip(targets) {
@@ -563,13 +604,12 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			shown(&mut tester, "Accounts").await;
 			let today = entity_today("Europe/London").unwrap();
 			select_date(&mut tester, today, day(2026, 12, 1));
-			press(&mut tester, "Optional details");
 			enter(&mut tester, "Reference", "J1");
 			press(&mut tester, "Account for line 1");
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 				.unwrap();
-			enter(&mut tester, "Amount for line 1 (GBP)", "3.75");
+			amount(&mut tester, "Debit for line 1 (GBP)", "3.75");
 			press(&mut tester, "Account for line 2");
 			assert_scroll_targets(
 				&mut tester,
@@ -588,22 +628,22 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "200 Sales"))
 				.unwrap();
-			enter(&mut tester, "Amount for line 2 (GBP)", "5.00");
+			amount(&mut tester, "Credit for line 2 (GBP)", "5.00");
 			press(&mut tester, "Add line");
 			press(&mut tester, "Account for line 3");
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 				.unwrap();
-			enter(&mut tester, "Amount for line 3 (GBP)", "1.25");
+			amount(&mut tester, "Debit for line 3 (GBP)", "1.25");
 			shown(&mut tester, "Balanced").await;
 			assert_scroll_targets(
 				&mut tester,
 				"New book entry",
 				"‹ Add entry",
 				&[
-					(Some(Role::Heading), "Line 3"),
 					(Some(Role::Button), "Save draft"),
 					(Some(Role::Button), "Post entry"),
+					(Some(Role::Heading), "Line 3"),
 				],
 				true,
 			);
@@ -639,13 +679,8 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				Some("J1")
 			);
 			assert_eq!(
-				tester
-					.find(&Finder::label("Amount for line 3 (GBP)"))
-					.unwrap()
-					.props
-					.value
-					.as_deref(),
-				Some("1.25")
+				figure(&tester, "Debit for line 3 (GBP)").as_deref(),
+				Some("£1.25")
 			);
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			fixture.quiet().await;
@@ -698,7 +733,6 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			fixture.settings().await;
 			fixture.chart().await;
 			shown(&mut tester, "Accounts").await;
-			press(&mut tester, "Optional details");
 			enter(&mut tester, "Reference", "Keep this reference");
 			let today = entity_today("Europe/London").unwrap();
 			open_calendar(&mut tester, today);
@@ -851,14 +885,20 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
 			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 4 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
 			tester.find(&button(&label(previous))).unwrap();
-			assert_scroll_targets(
-				&mut tester,
-				"Books",
-				"Back to More",
-				&[(Some(Role::Button), &label(previous)), (None, "Totals")],
-				false,
-			);
+			// Books is a report page now: the title scrolls with the report,
+			// and the views sit in a bar under the thumb, above the tabs.
+			for height in [844.0, 400.0] {
+				tester.resize(390.0, height).unwrap();
+				let chip = tester.find(&button("Trial balance")).unwrap().frame;
+				assert!(chip.height >= 44.0, "{chip:?}");
+				assert!(chip.y > height / 2.0 && chip.y + chip.height <= height, "{chip:?}");
+			}
 			fixture.quiet().await;
+			// The guard widens the window, where the shell's sidebar loads its
+			// own accounts; nothing after it checks for quiet.
+			crate::test_api::guard(&mut tester, "Books");
+			crate::test_api::assert_accessible(&tester, "Books");
+			crate::test_api::resize(&mut tester, 390.0, TALL_VIEWPORT);
 			tester.resize(390.0, 400.0).unwrap();
 			press(&mut tester, "Back to More");
 			assert_eq!(navigation.current().href().as_str(), "/budgets/book/more");
@@ -941,8 +981,10 @@ async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fi
 			fixture.settings_in_zone(zone).await;
 			fixture.chart().await;
 			shown(&mut tester, "Accounts").await;
-			assert!(tester.find(&Finder::label("Reference")).is_err());
-			assert!(tester.find(&Finder::label("Note")).is_err());
+			for optional in ["Reference", "Note"] {
+				let field = tester.find(&Finder::label(optional)).unwrap();
+				assert_eq!(field.props.value.as_deref().unwrap_or_default(), "");
+			}
 			assert!(tester.find(&Finder::label("Journal date")).is_err());
 			let today = entity_today(zone).unwrap();
 			let december = day(2027, 12, 31);
@@ -1015,17 +1057,24 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 			press(&mut tester, "Add line");
 			shown(&mut tester, "Line 3 · Choose an account.").await;
 			press(&mut tester, "Remove line 3");
-			enter(&mut tester, "Amount for line 2 (GBP)", "123.456");
+			// The keypad stops at the currency's precision.
+			amount(&mut tester, "Credit for line 2 (GBP)", "123.456");
+			assert_eq!(
+				figure(&tester, "Credit for line 2 (GBP)").as_deref(),
+				Some("£123.45")
+			);
+			amount(&mut tester, "Credit for line 2 (GBP)", "0");
 			shown(
 				&mut tester,
 				"Line 2 · Enter a positive amount within the currency’s precision and allowed range.",
 			)
 			.await;
-			enter(&mut tester, "Amount for line 2 (GBP)", "123.44");
+			amount(&mut tester, "Credit for line 2 (GBP)", "123.44");
 			shown(&mut tester, "Debits and credits must balance in GBP.").await;
+			shown(&mut tester, "Debits are £0.01 more than credits").await;
 			fixture.quiet().await;
 
-			enter(&mut tester, "Amount for line 2 (GBP)", "123.45");
+			amount(&mut tester, "Credit for line 2 (GBP)", "123.45");
 			press(&mut tester, "Post entry");
 			shown(&mut tester, "Post this journal?").await;
 			fixture.quiet().await;
@@ -1298,15 +1347,16 @@ async fn editing_an_imported_draft_preserves_fx_and_existing_line_metadata() {
 			shown(&mut tester, "0.0065").await;
 			shown(&mut tester, "market").await;
 			shown(&mut tester, "30 Nov 2026").await;
-			assert!(
-				tester
-					.find(&Finder::label("Amount for line 1 (GBP)"))
-					.is_err()
-			);
+			for side in ["Debit", "Credit"] {
+				assert!(
+					tester
+						.find(&Finder::label(format!("{side} for line 1 (GBP)")))
+						.is_err()
+				);
+			}
 
 			assert!(tester.find(&Finder::label("Reference")).is_ok());
 			assert!(tester.find(&Finder::label("Note")).is_ok());
-			press(&mut tester, "Optional details");
 			select_date(&mut tester, day(2026, 12, 2), day(2026, 12, 1));
 			shown(
 				&mut tester,
@@ -1314,9 +1364,9 @@ async fn editing_an_imported_draft_preserves_fx_and_existing_line_metadata() {
 			)
 			.await;
 			select_date(&mut tester, day(2026, 12, 1), day(2026, 12, 2));
-			enter(&mut tester, "Amount for line 2 (GBP)", "0.79");
+			amount(&mut tester, "Credit for line 2 (GBP)", "0.79");
 			shown(&mut tester, "Debits and credits must balance in GBP.").await;
-			enter(&mut tester, "Amount for line 2 (GBP)", "0.80");
+			amount(&mut tester, "Credit for line 2 (GBP)", "0.80");
 			press(&mut tester, "Save draft");
 			reply(
 				fixture
@@ -1378,7 +1428,7 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			press(&mut tester, "Back to Book entries");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
-			press(&mut tester, "Add entry");
+			press(&mut tester, "New entry");
 			shown(&mut tester, "Add entry").await;
 			press(&mut tester, "Enter manually");
 			assert_eq!(navigation.current().href().as_str(), NEW);
@@ -1489,6 +1539,365 @@ async fn replacing_the_session_during_save_prevents_the_followup_post() {
 			reply(save, 200, journal("draft", "manual", DATE, "J1")).await;
 			fixture.quiet().await;
 			assert_eq!(navigation.current().href().as_str(), NEW);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn typing_on_one_side_clears_the_other_and_the_statement_follows() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _navigation) = mount(fixture.session.clone(), NEW);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			shown(&mut tester, "No amounts yet").await;
+
+			amount(&mut tester, "Debit for line 1 (GBP)", "5");
+			shown(&mut tester, "Debits are £5.00 more than credits").await;
+			amount(&mut tester, "Credit for line 1 (GBP)", "7");
+			assert_eq!(
+				figure(&tester, "Debit for line 1 (GBP)").as_deref(),
+				Some("Empty")
+			);
+			assert_eq!(
+				figure(&tester, "Credit for line 1 (GBP)").as_deref(),
+				Some("£7")
+			);
+			shown(&mut tester, "Credits are £7.00 more than debits").await;
+			amount(&mut tester, "Debit for line 2 (GBP)", "7");
+			assert_eq!(
+				figure(&tester, "Credit for line 2 (GBP)").as_deref(),
+				Some("Empty")
+			);
+			shown(&mut tester, "Balanced").await;
+
+			// Balanced is not enough: Post says what still stops it.
+			for action in ["Save draft", "Post entry"] {
+				let control = tester.find(&button(action)).unwrap();
+				assert_eq!(control.props.enabled, Some(false), "{action}");
+				assert_eq!(
+					control.props.aria().description.as_deref(),
+					Some("Line 1 · Choose an account."),
+					"{action}"
+				);
+			}
+			tester.get_by_text("Line 1 · Choose an account.").unwrap();
+			crate::test_api::assert_accessible(&tester, "the entry editor on a phone");
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_wide_editor_types_columns_finds_accounts_and_saves_lines_in_their_new_order() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			// The wide shell's sidebar lists the budget's accounts once.
+			crate::test_api::resize(&mut tester, 1440.0, 1100.0);
+			reply(
+				fixture.expect("account/list", entity_arg()).await,
+				200,
+				json!([]),
+			)
+			.await;
+			tester.pump();
+			let panel = tester
+				.find(&Finder::test_id("journal-editor-panel"))
+				.unwrap();
+			assert_eq!(panel.frame.width, 720.0);
+			assert_eq!(panel.frame.x, 1440.0 - 720.0);
+
+			enter(&mut tester, "Debit for line 1 (GBP)", "12.50");
+			enter(&mut tester, "Credit for line 1 (GBP)", "3");
+			let debit = tester
+				.find(&Finder::label("Debit for line 1 (GBP)"))
+				.unwrap();
+			assert_eq!(debit.props.value.as_deref().unwrap_or_default(), "");
+			enter(&mut tester, "Debit for line 2 (GBP)", "3");
+			shown(&mut tester, "Balanced").await;
+
+			press(&mut tester, "Account for line 1");
+			enter(&mut tester, "Find an account", "sal");
+			tester
+				.find(&Finder::aria_role(Role::Radio, "200 Sales"))
+				.unwrap();
+			assert!(
+				tester
+					.find(&Finder::aria_role(Role::Radio, "100 Cash"))
+					.is_err()
+			);
+			crate::components::calm_forms::press_enter_in(&mut tester, "Find an account");
+			assert!(tester.find(&Finder::label("Find an account")).is_err());
+			assert_eq!(
+				tester
+					.find(&button("Account for line 1"))
+					.unwrap()
+					.props
+					.aria()
+					.description
+					.as_deref(),
+				Some("200 Sales")
+			);
+			press(&mut tester, "Account for line 2");
+			enter(&mut tester, "Find an account", "zzz");
+			tester.get_by_text("No account matches “zzz”.").unwrap();
+			enter(&mut tester, "Find an account", "10");
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
+				.unwrap();
+			enter(&mut tester, "Memo for line 1", "Paper");
+			crate::test_api::assert_accessible(&tester, "the wide entry editor");
+
+			press(&mut tester, "Move line 2 up");
+			assert!(tester.find(&button("Move line 1 up")).is_err());
+			assert_eq!(
+				tester
+					.find(&Finder::label("Memo for line 2"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("Paper")
+			);
+			press(&mut tester, "Save draft");
+			let date = crate::services::books::wire_date(entity_today("Europe/London").unwrap());
+			let mut sale = input("sales", 0, 300);
+			sale["description"] = json!("Paper");
+			let mut request = header(
+				None,
+				"manual",
+				&date,
+				"",
+				json!([input("cash", 300, 0), sale]),
+			);
+			request["narration"] = Value::Null;
+			let mut saved = journal("draft", "manual", &date, "");
+			saved["narration"] = Value::Null;
+			reply(
+				fixture.ledger("saveDraftJournal", request).await,
+				200,
+				saved,
+			)
+			.await;
+			shown(&mut tester, "Loading book entry…").await;
+			assert_eq!(navigation.current().href().as_str(), DETAIL);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_new_entry_kept_for_later_comes_back_until_it_is_discarded() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let chooser = Route::parse(CHOOSER).unwrap();
+			let navigation = Navigation::new(Route::parse(LIST).unwrap());
+			navigation.navigate(chooser.clone());
+			navigation.navigate(Route::parse(NEW).unwrap());
+			let (mut tester, navigation) = mount_navigation(fixture.session.clone(), navigation);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			enter(&mut tester, "Reference", "Kept ref");
+			amount(&mut tester, "Debit for line 1 (GBP)", "4.20");
+
+			press(&mut tester, "‹ Add entry");
+			shown(&mut tester, "Discard unsaved changes?").await;
+			press(&mut tester, "Keep for later");
+			assert_eq!(navigation.current(), chooser);
+			fixture.quiet().await;
+
+			press(&mut tester, "Enter manually");
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			let reference = tester.find(&Finder::label("Reference")).unwrap();
+			assert_eq!(reference.props.value.as_deref(), Some("Kept ref"));
+			assert_eq!(
+				figure(&tester, "Debit for line 1 (GBP)").as_deref(),
+				Some("£4.20")
+			);
+
+			// A kept entry is still unsaved: leaving asks again.
+			press(&mut tester, "‹ Add entry");
+			shown(&mut tester, "Discard unsaved changes?").await;
+			press(&mut tester, "Discard changes");
+			assert_eq!(navigation.current(), chooser);
+
+			press(&mut tester, "Enter manually");
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Accounts").await;
+			let reference = tester.find(&Finder::label("Reference")).unwrap();
+			assert_eq!(reference.props.value.as_deref().unwrap_or_default(), "");
+			assert_eq!(
+				figure(&tester, "Debit for line 1 (GBP)").as_deref(),
+				Some("Empty")
+			);
+			press(&mut tester, "‹ Add entry");
+			assert_eq!(navigation.current(), chooser);
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+fn entry(id: &str, status: &str, date: &str, reference: &str, note: &str) -> Value {
+	json!({
+		"id":id, "entityId":"book", "date":date, "status":status,
+		"source":"manual", "reference":reference, "narration":note,
+	})
+}
+
+/// The register's rows on screen, by their notes.
+fn notes_shown(tester: &WidgetTester) -> Vec<&'static str> {
+	["Client fee", "New laptop", "October rent"]
+		.into_iter()
+		.filter(|note| tester.query(&Finder::text(*note)).unwrap().is_some())
+		.collect()
+}
+
+#[tokio::test]
+async fn the_register_searches_note_reference_and_date_and_filters_by_status() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone(), LIST);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			fixture
+				.lookup(json!([
+					entry(
+						"a",
+						"posted",
+						"2026-11-30T00:00:00.000Z",
+						"INV-7",
+						"Client fee"
+					),
+					entry("b", "draft", "2026-11-15T00:00:00.000Z", "", "New laptop"),
+					entry(
+						"c",
+						"posted",
+						"2026-10-01T00:00:00.000Z",
+						"RENT-10",
+						"October rent"
+					),
+				]))
+				.await;
+			shown(&mut tester, "Client fee").await;
+			assert_eq!(
+				notes_shown(&tester),
+				["Client fee", "New laptop", "October rent"]
+			);
+
+			// The search reads the note, the reference and the date, in any case.
+			for (words, kept) in [
+				("LAPTOP", &["New laptop"][..]),
+				("inv-7", &["Client fee"][..]),
+				("2026-10", &["October rent"][..]),
+			] {
+				enter(&mut tester, "Search book entries", words);
+				tester.pump();
+				assert_eq!(notes_shown(&tester), kept, "searching {words}");
+				tester.find(&Finder::text("1 of 3 entries match.")).unwrap();
+			}
+			enter(&mut tester, "Search book entries", "");
+			tester.pump();
+			assert_eq!(
+				notes_shown(&tester),
+				["Client fee", "New laptop", "October rent"]
+			);
+			assert!(
+				tester
+					.query(&Finder::text("3 of 3 entries match."))
+					.unwrap()
+					.is_none()
+			);
+
+			press(&mut tester, "Show drafts");
+			assert_eq!(notes_shown(&tester), ["New laptop"]);
+			tester.find(&Finder::text("1 of 3 entries match.")).unwrap();
+			press(&mut tester, "Show posted");
+			assert_eq!(notes_shown(&tester), ["Client fee", "October rent"]);
+			tester.find(&Finder::text("2 of 3 entries match.")).unwrap();
+
+			// Search and filter narrow together, and an empty result says
+			// how to widen it.
+			enter(&mut tester, "Search book entries", "laptop");
+			tester.pump();
+			assert!(notes_shown(&tester).is_empty());
+			tester
+				.find(&Finder::text(
+					"No entries match. Clear the search or show all.",
+				))
+				.unwrap();
+			press(&mut tester, "Show all");
+			assert_eq!(notes_shown(&tester), ["New laptop"]);
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reversing_asks_first_then_sends_the_entry_and_the_budget_date_and_opens_the_reversal() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), DETAIL);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			let lines = json!([
+				stored(&input("cash", 12345, 0), 0),
+				stored(&input("sales", 0, 12345), 1),
+			]);
+			fixture
+				.detail(journal("posted", "manual", DATE, "J1"), lines)
+				.await;
+			shown(&mut tester, "2 Dec 2026").await;
+
+			// Asking, and stepping back, sends nothing.
+			press(&mut tester, "Reverse entry");
+			shown(&mut tester, "Reverse this entry?").await;
+			press(&mut tester, "Cancel");
+			fixture.quiet().await;
+			tester.find(&button("Reverse entry")).unwrap();
+
+			press(&mut tester, "Reverse entry");
+			press(&mut tester, "Confirm reversal");
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			let socket = fixture
+				.ledger(
+					"reverseJournal",
+					json!({"journalId":"saved", "date":wire_date(today)}),
+				)
+				.await;
+			shown(&mut tester, "Reversing…").await;
+			reply(
+				socket,
+				200,
+				json!({
+					"id":"reversal", "entityId":"book", "date":wire_date(today),
+					"status":"posted", "source":"manual", "reference":"J1",
+					"narration":"First payment", "reversalOfJournalId":"saved",
+				}),
+			)
+			.await;
+			timeout(WAIT, async {
+				while navigation.current().href().as_str()
+					!= "/budgets/book/books/journals/reversal"
+				{
+					sleep(Duration::from_millis(5)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap_or_else(|_| panic!("the reversal did not open\n{}", tester.describe()));
 		})
 		.await;
 }

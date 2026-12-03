@@ -6,10 +6,12 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
 use futures::future::AbortHandle;
 use futures::future::AbortRegistration;
 use futures::future::Abortable;
+use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma as gemma;
 use leptoskit_plugin_gemma::Availability;
@@ -86,6 +88,10 @@ struct Screen {
 	generation: u64,
 	state: RwSignal<State>,
 	calendar: DatePicker,
+	/// Focus for the step the page moves to: Enter details once a file is
+	/// chosen, the review once it opens. Requested by the change itself, so
+	/// keyboard and screen-reader users follow it.
+	next: FocusRequest,
 }
 
 pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
@@ -107,6 +113,7 @@ pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
 		generation,
 		state: remember_keyed(&key, State::default),
 		calendar: DatePicker::new(&key),
+		next: FocusRequest::new(),
 	};
 	let initial = screen.clone();
 	let _loaded = remember_keyed(&key, move || {
@@ -201,27 +208,56 @@ impl Screen {
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = selection.await;
-			if !screen.active() {
-				return;
-			}
-			match result {
-				Ok(Some(selected)) => {
-					screen.discard_current();
-					screen.state.update(|state| {
-						state.busy = Busy::Idle;
-						state.selected = Some(selected);
-						state.review = Review::default();
-						state.step = Step::Choose;
-						state.message = None;
-						state.existing = None;
-						state.show_model = false;
-						state.show_details = false;
-					});
-				}
-				Ok(None) => screen.finish(None),
-				Err(message) => screen.finish(Some(message)),
-			}
+			screen.receive(result);
 		});
+	}
+
+	/// Takes the file the picker, the camera or a drop gave, as the
+	/// original to review. Nothing is uploaded yet.
+	fn receive(&self, result: Result<Option<SelectedFile>, &'static str>) {
+		if !self.active() {
+			return;
+		}
+		match result {
+			Ok(Some(selected)) => {
+				self.discard_current();
+				self.state.update(|state| {
+					state.busy = Busy::Idle;
+					state.selected = Some(selected);
+					state.review = Review::default();
+					state.step = Step::Choose;
+					state.message = None;
+					state.existing = None;
+					state.show_model = false;
+					state.show_details = false;
+				});
+				self.next.request();
+			}
+			Ok(None) => self.finish(None),
+			Err(message) => self.finish(Some(message)),
+		}
+	}
+
+	/// Accepts a receipt dropped onto the window while the page is choosing
+	/// a file, on the web.
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	fn accept_drops(&self, active: RwSignal<bool>) {
+		let here = self.clone();
+		let deliver = self.clone();
+		files::drop_target(
+			active,
+			std::sync::Arc::new(move || {
+				here.active()
+					&& here.state.with_untracked(|state| {
+						state.step == Step::Choose && state.busy == Busy::Idle
+					})
+			}),
+			std::sync::Arc::new(move |result| {
+				if deliver.start(Busy::Picking) {
+					deliver.receive(result);
+				}
+			}),
+		);
 	}
 
 	fn start(&self, busy: Busy) -> bool {
@@ -276,6 +312,7 @@ impl Screen {
 		if let Some(abort) = abort.flatten() {
 			abort.abort();
 		}
+		self.next.request();
 	}
 
 	fn discard_current(&self) {
@@ -495,6 +532,7 @@ impl Screen {
 			state.step = Step::Review;
 			state.review = Review::suggested(suggestions);
 		});
+		self.next.request();
 	}
 
 	fn find_journals(&self, more: bool) {

@@ -1,12 +1,17 @@
 //! Entity-scoped reads and civil dates for Books.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::Mutex;
 
 use base64::Engine;
 use chrono::NaiveDate;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::Journal;
+use reactive_graph::signal::ArcRwSignal;
+use reactive_graph::traits::Update;
 
 pub(crate) const JOURNAL_PAGE_SIZE: usize = 100;
 
@@ -26,6 +31,139 @@ pub(crate) fn cursor(journal: &Journal) -> Option<String> {
 	Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(format!("{date}|{id}")))
 }
 
+/// Which book entries the register shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StatusFilter {
+	#[default]
+	All,
+	Drafts,
+	Posted,
+}
+
+impl StatusFilter {
+	pub(crate) const ALL: [Self; 3] = [Self::All, Self::Drafts, Self::Posted];
+
+	pub(crate) fn label(self) -> &'static str {
+		match self {
+			Self::All => "All",
+			Self::Drafts => "Drafts",
+			Self::Posted => "Posted",
+		}
+	}
+
+	pub(crate) fn keeps(self, journal: &Journal) -> bool {
+		match self {
+			Self::All => true,
+			Self::Drafts => journal.status == "draft",
+			Self::Posted => journal.status == "posted",
+		}
+	}
+}
+
+/// What one budget's Book entries hold while the app runs: the pages read
+/// so far, and the search and filter, so a chosen entry keeps the register
+/// it was chosen from beside it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BooksState {
+	/// The entries read so far, newest first, as the server pages them.
+	pub(crate) journals: Vec<Journal>,
+	/// Whether `journals` holds at least the first page.
+	pub(crate) loaded: bool,
+	/// Whether the server has more pages after `journals`.
+	pub(crate) more: bool,
+	pub(crate) query: String,
+	pub(crate) filter: StatusFilter,
+	/// A new entry started and not yet saved.
+	pub(crate) kept: Option<crate::journal_editor::KeptDraft>,
+	/// The receipts of each entry whose receipts have been read, by the
+	/// entry's id. The server lists receipts per entry only, so Receipts is
+	/// built from these.
+	pub(crate) receipts: std::collections::BTreeMap<
+		String,
+		Vec<openbudget_serverpod_client::receipt::ReceiptSummary>,
+	>,
+}
+
+impl BooksState {
+	/// Replace what was read with `page`, the first page, or add the next.
+	pub(crate) fn receive(&mut self, page: Vec<Journal>, append: bool) {
+		self.more = page.len() == JOURNAL_PAGE_SIZE;
+		if append {
+			self.journals.extend(page);
+		} else {
+			self.journals = page;
+		}
+		self.loaded = true;
+	}
+
+	/// The entries the search and filter keep, in the server's order.
+	pub(crate) fn shown(&self) -> Vec<Journal> {
+		let words = self.query.trim().to_lowercase();
+		self.journals
+			.iter()
+			.filter(|journal| self.filter.keeps(journal))
+			.filter(|journal| {
+				words.is_empty()
+					|| journal.reference.to_lowercase().contains(&words)
+					|| journal
+						.narration
+						.as_deref()
+						.is_some_and(|note| note.to_lowercase().contains(&words))
+					|| journal
+						.date
+						.get(..10)
+						.is_some_and(|day| day.contains(&words))
+			})
+			.cloned()
+			.collect()
+	}
+}
+
+/// [`BooksState`] for each budget, kept for the session.
+#[derive(Clone, Default)]
+pub(crate) struct BooksMemory(Arc<Mutex<HashMap<String, ArcRwSignal<BooksState>>>>);
+
+impl BooksMemory {
+	pub(crate) fn for_budget(&self, id: &str) -> ArcRwSignal<BooksState> {
+		self.0
+			.lock()
+			.expect("books lock poisoned")
+			.entry(id.to_owned())
+			.or_default()
+			.clone()
+	}
+
+	/// Forget every budget's entries; the search and filter go with them.
+	pub(crate) fn clear(&self) {
+		self.0.lock().expect("books lock poisoned").clear();
+	}
+
+	/// Keep the first page another screen read, so an entry saved since the
+	/// register was read is listed beside it. When more pages were read,
+	/// those stay, and only the entries they lack are added in date order.
+	pub(crate) fn offer(&self, id: &str, page: &[Journal]) {
+		self.for_budget(id).update(|state| {
+			if !state.loaded || state.journals.len() <= JOURNAL_PAGE_SIZE {
+				state.receive(page.to_vec(), false);
+				return;
+			}
+			let missing: Vec<Journal> = page
+				.iter()
+				.filter(|journal| !state.journals.iter().any(|kept| kept.id == journal.id))
+				.cloned()
+				.collect();
+			if !missing.is_empty() {
+				state.journals.extend(missing);
+				// Newest first, as the server pages them; a stable sort keeps
+				// the server's order within a day.
+				state
+					.journals
+					.sort_by(|a, b| b.date.get(..10).cmp(&a.date.get(..10)));
+			}
+		});
+	}
+}
+
 /// There is no journal-by-ID endpoint. Find the header in the entity before
 /// requesting its lines, since one signed-in user can own more than one entity.
 pub(crate) async fn find_journal(
@@ -34,14 +172,30 @@ pub(crate) async fn find_journal(
 	entity_id: &str,
 	journal_id: &str,
 ) -> Result<Option<Journal>, Error> {
+	find_journal_keeping(client, token, entity_id, journal_id, |_| {}).await
+}
+
+/// [`find_journal`], handing the first page it reads to `first_page`, so the
+/// register beside the entry needs no request of its own.
+pub(crate) async fn find_journal_keeping(
+	client: &Client,
+	token: &str,
+	entity_id: &str,
+	journal_id: &str,
+	first_page: impl FnOnce(&[Journal]),
+) -> Result<Option<Journal>, Error> {
 	let mut next = None;
 	let mut seen = HashSet::new();
+	let mut first_page = Some(first_page);
 
 	loop {
 		let page = client.journals(token, entity_id, next.as_deref()).await?;
 
 		if page.iter().any(|journal| journal.entity_id != entity_id) {
 			return Err(Error::InvalidPayload);
+		}
+		if let Some(keep) = first_page.take() {
+			keep(&page);
 		}
 
 		if let Some(journal) = page
@@ -61,5 +215,98 @@ pub(crate) async fn find_journal(
 		}
 
 		next = Some(after);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use reactive_graph::traits::GetUntracked;
+
+	use super::*;
+
+	fn journal(id: &str, status: &str, date: &str, reference: &str, note: Option<&str>) -> Journal {
+		Journal {
+			id: Some(id.to_owned()),
+			entity_id: "book".to_owned(),
+			date: format!("{date}T00:00:00.000Z"),
+			reference: reference.to_owned(),
+			narration: note.map(str::to_owned),
+			status: status.to_owned(),
+			source: "manual".to_owned(),
+			reversal_of_journal_id: None,
+		}
+	}
+
+	fn shown(query: &str, filter: StatusFilter) -> Vec<String> {
+		let state = BooksState {
+			journals: vec![
+				journal("a", "posted", "2026-11-30", "INV-7", Some("Client fee")),
+				journal("b", "draft", "2026-11-15", "", Some("New laptop")),
+				journal("c", "posted", "2026-10-01", "RENT-10", None),
+			],
+			loaded: true,
+			query: query.to_owned(),
+			filter,
+			..BooksState::default()
+		};
+		state
+			.shown()
+			.into_iter()
+			.filter_map(|journal| journal.id)
+			.collect()
+	}
+
+	#[test]
+	fn a_page_read_beside_an_entry_lists_entries_saved_since_and_keeps_the_search() {
+		let memory = BooksMemory::default();
+		let first = vec![journal("a", "posted", "2026-11-30", "INV-7", None)];
+		memory.offer("book", &first);
+		memory
+			.for_budget("book")
+			.update(|state| state.query = "inv".to_owned());
+		let saved = journal("new", "draft", "2026-12-03", "", Some("Receipt"));
+		memory.offer("book", &[saved.clone(), first[0].clone()]);
+		let state = memory.for_budget("book").get_untracked();
+		let ids: Vec<_> = state.journals.iter().filter_map(|j| j.id.clone()).collect();
+		assert_eq!(ids, ["new", "a"]);
+		assert_eq!(state.query, "inv");
+
+		// With more pages read, those stay and the new entry joins by date.
+		let pages: Vec<_> = (0..JOURNAL_PAGE_SIZE + 1)
+			.map(|day| journal(&format!("old{day}"), "posted", "2026-01-01", "", None))
+			.collect();
+		memory
+			.for_budget("book")
+			.update(|state| state.journals = pages.clone());
+		memory.offer("book", &[saved, pages[0].clone()]);
+		let state = memory.for_budget("book").get_untracked();
+		assert_eq!(state.journals.len(), JOURNAL_PAGE_SIZE + 2);
+		assert_eq!(state.journals[0].id.as_deref(), Some("new"));
+		assert_eq!(state.journals[1].id.as_deref(), Some("old0"));
+	}
+
+	#[test]
+	fn the_filter_keeps_drafts_or_posted_entries_in_server_order() {
+		assert_eq!(shown("", StatusFilter::All), ["a", "b", "c"]);
+		assert_eq!(shown("", StatusFilter::Drafts), ["b"]);
+		assert_eq!(shown("", StatusFilter::Posted), ["a", "c"]);
+	}
+
+	#[test]
+	fn the_search_reads_reference_note_and_day_in_any_case_and_trims_its_words() {
+		for (query, expected) in [
+			("inv-7", &["a"][..]),
+			("  LAPTOP ", &["b"][..]),
+			("rent", &["c"][..]),
+			("2026-1", &["a", "b", "c"][..]),
+			("2026-11-15", &["b"][..]),
+			// The stored time is not part of the day.
+			("00:00", &[][..]),
+			("nothing", &[][..]),
+		] {
+			assert_eq!(shown(query, StatusFilter::All), expected, "{query:?}");
+		}
+		assert_eq!(shown("2026-1", StatusFilter::Posted), ["a", "c"]);
+		assert!(shown("laptop", StatusFilter::Posted).is_empty());
 	}
 }

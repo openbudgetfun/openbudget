@@ -56,10 +56,6 @@ impl DatePicker {
 		true
 	}
 
-	pub(crate) fn is_open(self) -> bool {
-		self.selection.get().is_some()
-	}
-
 	pub(crate) fn render_calm(
 		self,
 		label: &str,

@@ -162,6 +162,38 @@ impl Draft {
 		self.next_key += 1;
 	}
 
+	/// Moves the line with `key` one place up or down, keeping it in the
+	/// list when it is already first or last. Returns whether it moved.
+	pub fn move_line(&mut self, key: usize, up: bool) -> bool {
+		let Some(index) = self.lines.iter().position(|line| line.key == key) else {
+			return false;
+		};
+		let Some(target) = (if up {
+			index.checked_sub(1)
+		} else {
+			Some(index + 1)
+		})
+		.filter(|&target| target < self.lines.len()) else {
+			return false;
+		};
+		self.lines.swap(index, target);
+		true
+	}
+
+	/// Removes the line with `key` while more than two lines remain, as a
+	/// journal needs at least two. Returns whether it was removed.
+	pub fn remove_line(&mut self, key: usize) -> bool {
+		if self.lines.len() <= 2 {
+			return false;
+		}
+		let before = self.lines.len();
+		self.lines.retain(|line| line.key != key);
+		if self.picking == Some(key) {
+			self.picking = None;
+		}
+		self.lines.len() < before
+	}
+
 	pub fn record_save(&mut self, id: String, date: NaiveDate) {
 		self.id = Some(id);
 		self.saved = true;
@@ -250,6 +282,26 @@ impl Draft {
 }
 
 impl LineContent {
+	/// The amount typed on the debit side, or on the credit side.
+	pub fn side_text(&self, debit_side: bool) -> &str {
+		match self {
+			Self::Functional { debit, amount, .. } if *debit == debit_side => amount,
+			_ => "",
+		}
+	}
+
+	/// Types `text` on one side. A line has one side: typing an amount on
+	/// the other clears the side it was on. Clearing the side the line is
+	/// not on changes nothing.
+	pub fn set_side(&mut self, debit_side: bool, text: &str) {
+		if let Self::Functional { debit, amount, .. } = self
+			&& (*debit == debit_side || !text.is_empty())
+		{
+			*debit = debit_side;
+			text.clone_into(amount);
+		}
+	}
+
 	fn from_stored(line: JournalLine, currency: &Currency) -> Self {
 		let debit = line.debit_minor > 0;
 		let amount = if debit {
@@ -395,4 +447,96 @@ fn validate_preserved(input: &JournalLineInput, base: &Currency) -> Result<(), &
 		return Err("The stored exchange rate does not reproduce the functional amount.");
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn chart() -> Chart {
+		let account = |id: &str, kind: &str| -> LedgerAccount {
+			serde_json::from_value(serde_json::json!({
+				"id": id, "entityId": "book", "code": id, "name": id, "type": kind,
+			}))
+			.unwrap()
+		};
+		Chart {
+			currency: currency_for_code("GBP").unwrap(),
+			accounts: vec![account("cash", "asset"), account("sales", "income")],
+			lock: NaiveDate::from_ymd_opt(2026, 10, 31),
+		}
+	}
+
+	/// A two-line draft dated `day` of November 2026, each line as
+	/// (account, debit side, amount typed).
+	fn draft(day: u32, lines: &[(&str, bool, &str)]) -> Draft {
+		let mut draft = Draft::new(NaiveDate::from_ymd_opt(2026, 11, day).unwrap());
+		draft.lines.clear();
+		for (account, debit, amount) in lines {
+			draft.add_line(*debit);
+			if let Some(Line {
+				content:
+					LineContent::Functional {
+						account: chosen,
+						amount: typed,
+						..
+					},
+				..
+			}) = draft.lines.last_mut()
+			{
+				*chosen = (*account).to_owned();
+				*typed = (*amount).to_owned();
+			}
+		}
+		draft
+	}
+
+	#[test]
+	fn each_reason_post_is_blocked_is_the_first_one_that_applies() {
+		let balanced = [("cash", true, "12.50"), ("sales", false, "12.50")];
+		for (case, entry, reason) in [
+			(
+				"inside the locked period",
+				{
+					let mut locked = draft(1, &balanced);
+					locked.date = NaiveDate::from_ymd_opt(2026, 10, 31).unwrap();
+					locked
+				},
+				"The period is locked through 31 Oct 2026. Choose a later date.",
+			),
+			(
+				"one line",
+				draft(2, &[("cash", true, "12.50")]),
+				"A journal needs at least two lines.",
+			),
+			(
+				"a line without an account",
+				draft(2, &[("", true, "12.50"), ("sales", false, "12.50")]),
+				"Line 1 · Choose an account.",
+			),
+			(
+				"an amount that is not money",
+				draft(2, &[("cash", true, "12.50"), ("sales", false, "12.505")]),
+				"Line 2 · Enter a positive amount within the currency’s precision and allowed range.",
+			),
+			(
+				"sides that differ",
+				draft(2, &[("cash", true, "12.50"), ("sales", false, "12.00")]),
+				"Debits and credits must balance in GBP.",
+			),
+		] {
+			assert_eq!(
+				entry.prepare(&chart()).err().as_deref(),
+				Some(reason),
+				"{case}"
+			);
+		}
+		let prepared = draft(2, &balanced).prepare(&chart()).unwrap();
+		let sides: Vec<_> = prepared
+			.lines
+			.iter()
+			.map(|line| (line.debit_minor, line.credit_minor))
+			.collect();
+		assert_eq!(sides, [(1250, 0), (0, 1250)]);
+	}
 }

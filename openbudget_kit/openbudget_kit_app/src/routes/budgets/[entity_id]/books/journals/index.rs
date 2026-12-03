@@ -1,24 +1,48 @@
-//! Read-only journal list.
+//! Book entries: every journal of a business budget, as a register.
+//!
+//! A wide window reads it as a table, date, reference, description and
+//! status, with a search and a status filter over the entries read so far;
+//! choosing one opens its lines, receipts and actions beside the register.
+//! A phone lists the entries and opens one on its own page.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ledger::Journal;
+use reactive_graph::signal::ArcRwSignal;
 
-use crate::components::calm;
-use crate::components::sketch::SketchButton;
-use crate::components::sketch::SketchPrimary;
-use crate::routes::Books;
+use crate::components::books_chrome;
+use crate::components::books_chrome::Segment;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
+use crate::components::calm_forms::display_date;
+use crate::components::calm_ledger::display_kind;
+use crate::components::ledger_layout::chip;
+use crate::components::ledger_layout::{self};
+use crate::components::sketch::HandButton;
+use crate::navigation;
 use crate::routes::JournalDetail;
-use crate::routes::JournalNew;
 use crate::routes::Login;
 use crate::routes::Navigation;
-use crate::services::books::JOURNAL_PAGE_SIZE;
+use crate::services::books::BooksState;
+use crate::services::books::StatusFilter;
 use crate::services::books::cursor;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::*;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Journals {
 	pub entity_id: String,
+}
+
+impl Journals {
+	/// Every book entry of `entity_id`.
+	pub fn new(entity_id: impl Into<String>) -> Self {
+		Self {
+			entity_id: entity_id.into(),
+		}
+	}
 }
 
 #[component]
@@ -26,42 +50,87 @@ pub fn JournalStatus(message: String) -> Element {
 	Text(message)
 }
 
+/// An entry's name: its note, or "No note".
+pub(crate) fn title(journal: &Journal) -> String {
+	journal
+		.narration
+		.as_deref()
+		.map(str::trim)
+		.filter(|note| !note.is_empty())
+		.unwrap_or("No note")
+		.to_owned()
+}
+
+/// A draft is marked; a posted entry, the usual state, is not.
+pub(crate) fn status_tag(journal: &Journal) -> Element {
+	let draft = journal.status == "draft";
+	let label = if journal.reversal_of_journal_id.is_some() {
+		format!("{} reversal", display_kind(&journal.status))
+	} else {
+		display_kind(&journal.status).to_owned()
+	};
+	let tag = View().class("self-start rounded-full px-2 py-0.5").child(
+		Text(label)
+			.class("text-xs font-semibold")
+			.class(tone_class("text", if draft { INK } else { INK_3 })),
+	);
+	if draft {
+		tag.class("border").class(tone_class("border", BALLPOINT))
+	} else {
+		tag
+	}
+}
+
+/// The entries as a phone lists them: the note, then the date and status,
+/// each row opening the entry.
 #[component]
 pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: String) -> Element {
-	let mut view = View();
+	let mut view = View().role(Role::List).aria_label("Book entries");
 	if items.is_empty() {
-		view = view.child(Text("No book entries yet."));
+		return calm::empty("No book entries yet.", None);
 	}
 	for journal in items {
-		if let Some(id) = journal.id {
-			let nav = navigation.clone();
-			let entity = entity_id.clone();
-			let date = crate::components::calm_forms::display_date(&journal.date);
-			let title = journal
-				.narration
-				.as_deref()
-				.map(str::trim)
-				.filter(|note| !note.is_empty())
-				.unwrap_or("No note")
-				.to_owned();
-			view = view.child(
-				Pressable(title.clone())
-					.class("min-h-11 flex-row items-center justify-between py-2")
-					.child(crate::components::calm::row_rule(
-						crate::components::calm::Rule::Light,
-					))
+		let Some(id) = journal.id.clone() else {
+			continue;
+		};
+		let nav = navigation.clone();
+		let entity = entity_id.clone();
+		let date = display_date(&journal.date);
+		let title = title(&journal);
+		let reference = journal.reference.trim().to_owned();
+		let status = display_kind(&journal.status);
+		let phrase = [
+			title.clone(),
+			date.clone(),
+			status.to_owned(),
+			reference.clone(),
+		]
+		.into_iter()
+		.filter(|part| !part.is_empty())
+		.collect::<Vec<_>>()
+		.join(", ");
+		view = view.child(
+			View().role(Role::ListItem).child(
+				Pressable(phrase)
+					.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-1 py-2")
+					.class(tone_class("hover:bg", MIST))
+					.child(calm::row_rule(Rule::Light))
 					.child(
 						View()
-							.class("gap-1")
+							.class("min-w-0 flex-1 gap-1")
 							.child(Text(title).class("text-base"))
 							.child(
-								Text(format!(
-									"{date} · {}",
-									crate::components::calm_ledger::display_kind(&journal.status)
-								))
-								.class("text-sm"),
+								Text(format!("{date} · {status}"))
+									.class("text-sm")
+									.class(tone_class("text", INK_2)),
 							),
 					)
+					.children((!reference.is_empty()).then(|| {
+						Text(reference)
+							.class(FIGURES)
+							.class("shrink-0 text-sm")
+							.class(tone_class("text", INK_3))
+					}))
 					.child(Text("›").aria_hidden(true).class("text-xl"))
 					.on_press(move || {
 						nav.navigate(JournalDetail {
@@ -69,36 +138,183 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 							journal_id: id.clone(),
 						})
 					}),
-			);
-		}
+			),
+		);
 	}
 	view
 }
 
-fn load(
+fn cell(class: &str, child: Element) -> Element {
+	View().role(Role::Cell).class(class).child(child)
+}
+
+/// The entries as a table. `open` is the entry whose details are beside it.
+/// Choosing from the details' own page replaces it, so Back leaves Book
+/// entries rather than stepping through every entry looked at.
+pub(crate) fn register_table(
+	items: &[Journal],
+	navigation: &Navigation,
+	entity_id: &str,
+	open: Option<&str>,
+) -> Element {
+	let head = View()
+		.role(Role::Row)
+		.class("relative min-h-9 flex-row items-center gap-3 px-2")
+		.class(tone_class("bg", MIST))
+		.child(ledger_layout::column("Date", "w-28", false))
+		.child(ledger_layout::column("Reference", "w-24", false))
+		.child(ledger_layout::column(
+			"Description",
+			"min-w-0 flex-1",
+			false,
+		))
+		.child(ledger_layout::column("Status", "w-28", false));
+	let rows = items.iter().filter_map(|journal| {
+		let id = journal.id.clone()?;
+		let selected = open == Some(id.as_str());
+		let target = JournalDetail {
+			entity_id: entity_id.to_owned(),
+			journal_id: id,
+		};
+		let name = format!(
+			"{}, {}{}",
+			title(journal),
+			display_date(&journal.date),
+			if selected { ", open" } else { "" }
+		);
+		let link = if open.is_some() {
+			navigation.link_replace(target, name)
+		} else {
+			navigation.link(target, name)
+		};
+		let row = View()
+			.role(Role::Row)
+			.class("relative min-h-11 flex-row items-center gap-3 px-2")
+			.class(tone_class("hover:bg", MIST))
+			.child(calm::row_rule(Rule::Light))
+			.child(cell(
+				"w-28",
+				Text(display_date(&journal.date))
+					.class(FIGURES)
+					.class("text-sm"),
+			))
+			.child(cell(
+				"w-24",
+				calm::one_line(journal.reference.trim(), calm::Line::Small, "").class(FIGURES),
+			))
+			.child(cell(
+				"min-w-0 flex-1",
+				link.role(Role::Link)
+					.class("min-h-9 justify-center")
+					.child(calm::one_line(title(journal), calm::Line::Body, "")),
+			))
+			.child(cell("w-28", status_tag(journal)));
+		Some(if selected {
+			row.class(tone_class("bg", SELECT))
+		} else {
+			row
+		})
+	});
+	View()
+		.role(Role::Table)
+		.aria_label("Book entries")
+		.test_id("journal-register")
+		.class("w-full")
+		.child(head)
+		.children(rows)
+}
+
+/// The search and the status filter. They narrow the entries already read.
+pub(crate) fn tools(state: &ArcRwSignal<BooksState>, wide: bool) -> Element {
+	let current = state.get();
+	let query = state.clone();
+	let search = TextInput()
+		.aria_label("Search book entries")
+		.placeholder("Search note, reference or date")
+		.value(current.query.clone())
+		.class("min-h-11 rounded-lg border px-3 min-[900px]:w-64 min-[900px]:min-h-9")
+		.class(tone_class("border", CONTROL))
+		.class(paper_ground())
+		.on_change(move |text| {
+			let text = text.to_owned();
+			query.update(|state| state.query = text);
+		});
+	let filters = View()
+		.role(Role::Group)
+		.aria_label("Show")
+		.class("flex-row items-center gap-2")
+		.children(StatusFilter::ALL.map(|filter| {
+			let state = state.clone();
+			chip(
+				filter.label(),
+				format!("Show {}", filter.label().to_lowercase()),
+				current.filter == filter,
+				None,
+			)
+			.on_press(move || state.update(|state| state.filter = filter))
+		}));
+	View()
+		.class(if wide {
+			"flex-row flex-wrap items-center gap-x-3 gap-y-2"
+		} else {
+			"w-full gap-2"
+		})
+		.child(search)
+		.child(filters)
+}
+
+/// What the search and filter left, and why the register may be empty.
+pub(crate) fn narrowed(state: &BooksState, shown: usize) -> Option<Element> {
+	let narrowing = !state.query.trim().is_empty() || state.filter != StatusFilter::All;
+	if !narrowing {
+		return None;
+	}
+	let read = state.journals.len();
+	let sentence = match (shown, state.more) {
+		(0, _) => "No entries match. Clear the search or show all.".to_owned(),
+		(_, true) => format!("{shown} of the {read} entries read so far match."),
+		(_, false) => format!("{shown} of {read} entries match."),
+	};
+	Some(
+		Text(sentence)
+			.role(Role::Status)
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+	)
+}
+
+/// The register's request to the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+	Idle,
+	Busy,
+	Failed(&'static str),
+}
+
+/// Read the first page of entries, or the next after those read, for the
+/// page `here`: a page that is left before the entries arrive drops them.
+pub(crate) fn load(
 	session: session::Session,
 	navigation: Navigation,
 	entity_id: String,
 	append: bool,
-	items: RwSignal<Vec<Journal>>,
-	status: RwSignal<String>,
-	busy: RwSignal<bool>,
-	more: RwSignal<bool>,
+	state: ArcRwSignal<BooksState>,
+	request: RwSignal<Request>,
+	here: crate::routes::Route,
 ) {
-	if busy.get_untracked() {
+	if matches!(request.get_untracked(), Request::Busy) {
 		return;
 	}
 	let next = if append {
-		items.get().last().and_then(cursor)
+		state.with_untracked(|state| state.journals.last().and_then(cursor))
 	} else {
 		None
 	};
 	if append && next.is_none() {
-		status.set("Could not load more book entries.".into());
+		request.set(Request::Failed("Could not load more book entries."));
 		return;
 	}
-	busy.set(true);
-	status.set("Loading book entries…".into());
+	request.set(Request::Busy);
 	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = entity_id.clone();
@@ -109,11 +325,7 @@ fn load(
 				async move { client.journals(&token, &entity_id, next.as_deref()).await }
 			})
 			.await;
-		if busy.try_get_untracked().is_none()
-			|| navigation.current()
-				!= crate::routes::Route::Journals(Journals {
-					entity_id: expected.clone(),
-				}) {
+		if request.try_get_untracked().is_none() || navigation.current() != here {
 			return;
 		}
 		if session.generation() != generation {
@@ -122,116 +334,179 @@ fn load(
 			}
 			return;
 		}
-		busy.set(false);
 		match result {
 			Ok(page)
 				if page
 					.iter()
-					.all(|j| j.entity_id == expected && j.id.is_some()) =>
+					.all(|journal| journal.entity_id == expected && journal.id.is_some()) =>
 			{
-				more.set(page.len() == JOURNAL_PAGE_SIZE);
-				let mut all = if append { items.get() } else { Vec::new() };
-				all.extend(page);
-				items.set(all);
-				status.set(String::new());
+				state.update(|state| state.receive(page, append));
+				request.set(Request::Idle);
 			}
-			_ => status.set("Could not load book entries.".into()),
+			_ => {
+				request.set(Request::Failed(if append {
+					"Could not load more book entries."
+				} else {
+					"Could not load book entries."
+				}))
+			}
 		}
 	});
+}
+
+/// The register itself: what the search left, the table or list, and the
+/// way to read more.
+pub(crate) fn register(
+	state: &BooksState,
+	navigation: &Navigation,
+	entity_id: &str,
+	open: Option<&str>,
+	more: Option<Element>,
+) -> Element {
+	let shown = state.shown();
+	let list = if state.journals.is_empty() {
+		calm::empty("No book entries yet.", None)
+	} else if navigation::table_width() {
+		register_table(&shown, navigation, entity_id, open)
+	} else {
+		JournalList(shown.clone(), navigation.clone(), entity_id.to_owned())
+	};
+	View()
+		.class("w-full gap-3")
+		.children(narrowed(state, shown.len()))
+		.child(list)
+		.children(more)
+}
+
+pub(crate) fn pencil() -> Element {
+	ledger_layout::sketch(
+		"journals",
+		"Loading book entries",
+		"Still loading book entries…",
+		ledger_layout::sketch_rows(6),
+	)
+}
+
+/// A Books page's ground: the header and body scrolling together, the
+/// views bar under them on a phone, and anything docked beside.
+pub(crate) fn page(
+	navigation: &Navigation,
+	entity_id: &str,
+	segment: Segment,
+	header: Element,
+	body: Element,
+	beside: Option<Element>,
+) -> Element {
+	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
+		View()
+			.class("w-full gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.child(header)
+			.child(body),
+	);
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(
+			View()
+				.class("min-h-0 min-w-0 flex-1 flex-row")
+				.child(main)
+				.children(beside),
+		)
+		.children(books_chrome::foot(navigation, entity_id, Some(segment)))
 }
 
 #[component]
 pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
+		return Text(session::unavailable_message());
 	};
 	if session.signed_out() {
-		let nav = navigation.clone();
+		let navigation = navigation.clone();
 		return View()
+			.class("gap-3 p-4")
+			.child(calm::title("Book entries"))
 			.child(Text("Sign in to see book entries."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
+			.child(
+				HandButton::builder()
+					.label("Sign in")
+					.theme(OPENBUDGET)
+					.variant(leptoskit_skribble::ButtonVariant::Primary)
+					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.on_press(move || navigation.replace(Login))
+					.build(),
+			);
 	}
 	let key = (&route.entity_id, session.generation());
-	let items = remember_keyed(&key, Vec::<Journal>::new);
-	let status = remember_keyed(&key, String::new);
-	let busy = remember_keyed(&key, || false);
-	let more = remember_keyed(&key, || false);
-	let init_session = session.clone();
-	let init_nav = navigation.clone();
-	let init_entity = route.entity_id.clone();
-	let _started = remember_keyed(&key, move || {
-		load(
-			init_session,
-			init_nav,
-			init_entity,
-			false,
-			items,
-			status,
-			busy,
-			more,
-		);
-		true
-	});
-	let reload = navigation.clone();
-	let reload_entity = route.entity_id.clone();
-	let reload_session = session.clone();
-	let next = navigation.clone();
-	let next_entity = route.entity_id.clone();
-	let new = JournalNew {
-		entity_id: route.entity_id.clone(),
-	};
-	let create = navigation.clone();
-	let mut view = View()
-		.class("gap-4")
-		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())));
-	if busy.get() && !status.get().is_empty() {
-		view = view.child(calm::status(status.get()));
-	}
-	if !busy.get() && status.get().is_empty() {
-		view = view.child(JournalList(
-			items.get(),
+	let state = session.books_memory.for_budget(&route.entity_id);
+	let request = remember_keyed(&key, || Request::Idle);
+	let reload = {
+		let (session, navigation, entity, state) = (
+			session.clone(),
 			navigation.clone(),
 			route.entity_id.clone(),
-		));
-	}
-	if !busy.get() && !status.get().is_empty() {
-		view = view.child(calm::error_retry(status.get(), move || {
-			load(
-				reload_session.clone(),
-				reload.clone(),
-				reload_entity.clone(),
-				false,
-				items,
-				status,
-				busy,
-				more,
-			)
-		}));
-	}
-	if more.get() {
-		view = view.child(calm::action("Load more").on_press(move || {
+			state.clone(),
+		);
+		move |append: bool| {
 			load(
 				session.clone(),
-				next.clone(),
-				next_entity.clone(),
-				true,
-				items,
-				status,
-				busy,
-				more,
+				navigation.clone(),
+				entity.clone(),
+				append,
+				state.clone(),
+				request,
+				crate::routes::Route::Journals(Journals::new(&entity)),
 			)
-		}));
+		}
+	};
+	{
+		let reload = reload.clone();
+		let _started = remember_keyed(&key, move || {
+			reload(false);
+			true
+		});
 	}
-	calm::page(
-		Some(calm::back(
-			navigation,
-			"Books",
-			Books {
-				entity_id: route.entity_id.clone(),
-			},
-		)),
+	let wide = navigation::table_width();
+	let current = state.get();
+	let header = books_chrome::header(
+		navigation,
+		&route.entity_id,
+		Some(Segment::Entries),
+		(current.loaded && !current.journals.is_empty()).then(|| tools(&state, wide)),
+	);
+	let body = match (request.get(), current.loaded) {
+		(Request::Failed(message), false) => {
+			let reload = reload.clone();
+			calm::error_retry(message, move || reload(false))
+		}
+		(_, false) => pencil(),
+		(request, true) => {
+			let more = match request {
+				Request::Busy => Some(calm::status("Loading book entries…")),
+				Request::Failed(message) => {
+					let reload = reload.clone();
+					Some(calm::error_retry(message, move || reload(true)))
+				}
+				Request::Idle => {
+					current.more.then(|| {
+						let reload = reload.clone();
+						ledger_layout::quiet_action(
+							"Load more",
+							crate::components::ledger_icons::Icon::Down,
+						)
+						.on_press(move || reload(true))
+					})
+				}
+			};
+			register(&current, navigation, &route.entity_id, None, more)
+		}
+	};
+	page(
+		navigation,
+		&route.entity_id,
+		Segment::Entries,
+		header,
+		body,
 		None,
-		"Book entries",
-		view,
 	)
 }

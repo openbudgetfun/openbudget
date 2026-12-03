@@ -435,7 +435,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/assistant",
-			"Fixture conversation",
+			"Ask about your money and return to earlier conversations.",
 			Some("Back to More"),
 			vec![
 				ok(
@@ -447,6 +447,11 @@ async fn resting_routes_keep_actions_quiet() {
 					"agent/listConversations",
 					json!({"entityId":"company"}),
 					json!([{"id":"conversation", "entityId":"company", "title":"Fixture conversation"}]),
+				),
+				ok(
+					"agent/listProposals",
+					json!({"entityId":"company","pendingOnly":true}),
+					json!([]),
 				),
 			],
 		),
@@ -531,12 +536,39 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals",
 			"No book entries yet.",
-			Some("Back to Books"),
+			Some("Back to More"),
 			vec![ok(
 				"ledger/listJournals",
 				json!({"entityId":"company","limit":100,"cursor":null}),
 				json!([]),
 			)],
+		),
+		(
+			"/budgets/company/books/receipts",
+			"No receipts are kept with the book entries read so far.",
+			Some("Back to More"),
+			vec![ok(
+				"ledger/listJournals",
+				json!({"entityId":"company","limit":100,"cursor":null}),
+				json!([]),
+			)],
+		),
+		(
+			"/budgets/company/books/receipts",
+			"fixture.pdf",
+			Some("Back to More"),
+			vec![
+				ok(
+					"ledger/listJournals",
+					json!({"entityId":"company","limit":100,"cursor":null}),
+					json!([{"id":"entry","entityId":"company","date":wire_date(),"reference":"", "status":"posted","source":"manual"}]),
+				),
+				ok(
+					"receipt/listForJournal",
+					json!({"entityId":"company","journalId":"entry"}),
+					json!([{"id":"receipt","fileName":"fixture.pdf","mimeType":"application/pdf","sizeBytes":1}]),
+				),
+			],
 		),
 		(
 			"/budgets/company/books/journals/new",
@@ -619,6 +651,14 @@ async fn resting_routes_keep_actions_quiet() {
 				wait_for(&mut tester, &Finder::text(loaded)).await;
 				for width in crate::test_api::WIDTHS {
 					tester.resize(width, 844.0).unwrap();
+					// The business screens name every control and say why one
+					// is disabled, at every width.
+					if ["/books", "/tax", "/assistant"]
+						.iter()
+						.any(|part| path.contains(part))
+					{
+						crate::test_api::assert_accessible(&tester, &format!("{path} at {width}"));
+					}
 					let surface = tester.surface();
 					let root = surface.root().unwrap();
 					let mut pending = vec![root];
@@ -683,8 +723,11 @@ async fn resting_routes_keep_actions_quiet() {
 						}
 						pending.extend(surface.children(id).iter().rev().copied());
 					}
+					// A wide window opens an entry beside Book entries, closed
+					// rather than left by a back button.
+					let beside = path.ends_with("/journals/entry") && width >= 900.0;
 					let expected_back =
-						back.filter(|label| *label != "Back to More" || width < 600.0);
+						back.filter(|label| (*label != "Back to More" || width < 600.0) && !beside);
 					if let Some(expected) = expected_back {
 						assert_eq!(
 							buttons.first().map(|button| button.0.as_str()),
