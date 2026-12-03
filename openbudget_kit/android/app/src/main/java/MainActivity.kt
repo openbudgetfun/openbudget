@@ -57,10 +57,11 @@ class MainActivity :
             window.isNavigationBarContrastEnforced = false
         }
         paintWindowGround()
-        content = applicationView(this).also { view ->
-            setContentView(view)
-            startInSystemAppearance(view)
-        }
+        content =
+            applicationView(this).also { view ->
+                setContentView(view)
+                startInSystemAppearance(view)
+            }
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
 
