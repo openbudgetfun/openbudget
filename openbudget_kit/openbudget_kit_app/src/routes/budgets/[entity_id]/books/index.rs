@@ -205,5 +205,6 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	if let (Some(chart), Some(balance)) = (accounts.get(), report.get()) {
 		content = content.child(Overview(chart, balance));
 	}
-	content.child(SketchButton("Entities").on_press(move || home.navigate(Home)))
+	content
+		.child(SketchButton("Entities").on_press(move || crate::navigation::return_to(&home, Home)))
 }

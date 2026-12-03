@@ -451,7 +451,10 @@ pub fn Page(route: &Import, navigation: &Navigation) -> Element {
 						.enabled(!matches!(stage.get(), Stage::Submitting))
 						.on_press(move || {
 							if scope.active() && !matches!(stage.get(), Stage::Submitting) {
-								scope.navigation.replace(scope.accounts(None));
+								crate::navigation::return_to(
+									&scope.navigation,
+									scope.accounts(None),
+								);
 							}
 						}),
 				)

@@ -240,8 +240,11 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		)
 	}))
 	.child(SketchButton("Journals").on_press(move || {
-		back.navigate(Journals {
-			entity_id: entity.clone(),
-		})
+		crate::navigation::return_to(
+			&back,
+			Journals {
+				entity_id: entity.clone(),
+			},
+		)
 	}))
 }

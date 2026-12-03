@@ -532,11 +532,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 			let list = Recurring {
 				entity_id: screen.route.entity_id.clone(),
 			};
-			if screen.navigation.previous() != Some(list.clone().into())
-				|| !screen.navigation.back()
-			{
-				screen.navigation.replace(list);
-			}
+			crate::navigation::return_to(&screen.navigation, list);
 		});
 
 	ScrollView()

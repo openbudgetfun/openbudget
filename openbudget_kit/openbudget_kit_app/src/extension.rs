@@ -17,6 +17,6 @@ pub fn main(surface: Surface) -> impl Fn() -> Element + Send + Sync + 'static {
 	move || {
 		state.provide();
 		session::install(session.clone());
-		state.build(|| navigation.render())
+		state.build(|| crate::navigation::render(&navigation))
 	}
 }

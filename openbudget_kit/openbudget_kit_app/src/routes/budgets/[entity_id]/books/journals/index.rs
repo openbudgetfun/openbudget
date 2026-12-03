@@ -214,8 +214,11 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		}));
 	}
 	view.child(SketchButton("Books").on_press(move || {
-		back.navigate(Books {
-			entity_id: back_entity.clone(),
-		})
+		crate::navigation::return_to(
+			&back,
+			Books {
+				entity_id: back_entity.clone(),
+			},
+		)
 	}))
 }
