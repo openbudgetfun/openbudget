@@ -9,6 +9,7 @@ use ProblemCode::*;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use image::ImageDecoder;
+use image::ImageError;
 use image::ImageFormat;
 use image::ImageReader;
 use image::Limits;
@@ -136,44 +137,62 @@ pub(super) fn read_text(bytes: &[u8]) -> Result<String, ProblemCode> {
 	Ok(text.to_owned())
 }
 
-fn check_png_container(bytes: &[u8]) -> Result<(), ProblemCode> {
+fn png_for_decode(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
 	let mut chunks = &bytes[PNG_SIGNATURE.len()..];
+	let mut sanitized = PNG_SIGNATURE.to_vec();
 	while let Some(header) = chunks.get(..8) {
 		let length = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
 		let chunk_type = &header[4..8];
 		let end = length.checked_add(12).ok_or(UnreadableDocument)?;
-		chunks = chunks.get(end..).ok_or(UnreadableDocument)?;
+		let chunk = chunks.get(..end).ok_or(UnreadableDocument)?;
+		chunks = &chunks[end..];
 		match chunk_type {
 			b"acTL" => return Err(UnreadableDocument),
-			b"IEND" if length == 0 && chunks.is_empty() => return Ok(()),
+			b"IEND" if length == 0 && chunks.is_empty() => {
+				sanitized.extend_from_slice(chunk);
+				return Ok(sanitized);
+			}
 			b"IEND" => return Err(UnreadableDocument),
+			b"tRNS" => sanitized.extend_from_slice(chunk),
+			b"eXIf" if length <= 64 * 1024 => sanitized.extend_from_slice(chunk),
+			// Keep critical image chunks. Compressed text and ICC metadata
+			// are irrelevant to OCR and must not reach the decoder.
+			kind if kind[0].is_ascii_uppercase() => sanitized.extend_from_slice(chunk),
 			_ => {}
 		}
 	}
 	Err(UnreadableDocument)
 }
 
-fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, ProblemCode> {
-	let reader = || ImageReader::with_format(Cursor::new(bytes), format);
-	let (width, height) = reader().into_dimensions().map_err(|_| UnreadableDocument)?;
+fn image_error(error: ImageError) -> ProblemCode {
+	match error {
+		ImageError::Limits(_) => InputTooLarge,
+		_ => UnreadableDocument,
+	}
+}
+
+fn image_dimensions(width: u32, height: u32) -> Result<(), ProblemCode> {
 	if width > MAX_IMAGE_SIDE
 		|| height > MAX_IMAGE_SIDE
 		|| u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
 	{
 		return Err(InputTooLarge);
 	}
+	Ok(())
+}
 
-	let mut bounded_reader = reader();
+fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, ProblemCode> {
+	let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
 	let mut limits = Limits::default();
 	limits.max_image_width = Some(MAX_IMAGE_SIDE);
 	limits.max_image_height = Some(MAX_IMAGE_SIDE);
 	limits.max_alloc = Some(128 * 1024 * 1024);
-	bounded_reader.limits(limits);
-	let mut decoder = bounded_reader
-		.into_decoder()
-		.map_err(|_| UnreadableDocument)?;
-	let orientation = decoder.orientation().map_err(|_| UnreadableDocument)?;
-	let mut image = image::DynamicImage::from_decoder(decoder).map_err(|_| UnreadableDocument)?;
+	reader.limits(limits);
+	let mut decoder = reader.into_decoder().map_err(image_error)?;
+	let (width, height) = decoder.dimensions();
+	image_dimensions(width, height)?;
+	let orientation = decoder.orientation().map_err(image_error)?;
+	let mut image = image::DynamicImage::from_decoder(decoder).map_err(image_error)?;
 	image.apply_orientation(orientation);
 	let rgba = image.into_rgba8();
 	let mut rgb = RgbImage::new(rgba.width(), rgba.height());
@@ -208,10 +227,7 @@ fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, Problem
 fn read_binary(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
 	match sniff(bytes) {
 		Some(MediaType::Pdf) => extract_pdf(bytes).map(String::into_bytes),
-		Some(MediaType::Png) => {
-			check_png_container(bytes)?;
-			normalize_image(bytes, ImageFormat::Png)
-		}
+		Some(MediaType::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
 		Some(MediaType::Jpeg) if bytes.ends_with(&[0xff, 0xd9]) => {
 			normalize_image(bytes, ImageFormat::Jpeg)
 		}
@@ -229,40 +245,9 @@ async fn read_in_worker(
 	} else {
 		MAX_IMAGE_REPLY_BYTES
 	} + 1;
-	let mut process = Command::new(executable)
-		.arg(DOCUMENT_WORKER_ARGUMENT)
-		.env_clear()
-		.stdin(Stdio::piped())
-		.stdout(Stdio::piped())
-		.stderr(Stdio::null())
-		.kill_on_drop(true)
-		.spawn()
-		.map_err(|_| ServiceUnavailable)?;
-	let mut stdin = process.stdin.take().ok_or(ServiceUnavailable)?;
-	let mut stdout = process
-		.stdout
-		.take()
-		.ok_or(ServiceUnavailable)?
-		.take(reply_limit as u64);
-	let mut output = Vec::new();
-	let status = timeout(Duration::from_secs(10), async {
-		tokio::try_join!(
-			async move {
-				stdin.write_all(bytes).await?;
-				stdin.shutdown().await
-			},
-			stdout.read_to_end(&mut output),
-			process.wait(),
-		)
-	})
-	.await
-	.map_err(|_| TimedOut)?
-	.map_err(|_| UnreadableDocument)?
-	.2;
-
-	if !status.success() {
-		return Err(UnreadableDocument);
-	}
+	let mut command = Command::new(executable);
+	command.arg(DOCUMENT_WORKER_ARGUMENT);
+	let mut output = run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?;
 	match output.first() {
 		Some(0) if mime == MediaType::Pdf => {
 			output.remove(0);
@@ -277,6 +262,54 @@ async fn read_in_worker(
 		Some(1) => Err(serde_json::from_slice(&output[1..]).map_err(|_| UnreadableDocument)?),
 		_ => Err(UnreadableDocument),
 	}
+}
+
+async fn run_worker(
+	mut command: Command,
+	bytes: &[u8],
+	reply_limit: usize,
+	deadline: Duration,
+) -> Result<Vec<u8>, ProblemCode> {
+	let mut process = command
+		.env_clear()
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.kill_on_drop(true)
+		.spawn()
+		.map_err(|_| ServiceUnavailable)?;
+	let mut stdin = process.stdin.take().ok_or(ServiceUnavailable)?;
+	let stdout = process.stdout.take().ok_or(ServiceUnavailable)?;
+	let (_, output, status) = timeout(deadline, async {
+		tokio::try_join!(
+			async move {
+				stdin
+					.write_all(bytes)
+					.await
+					.map_err(|_| UnreadableDocument)?;
+				stdin.shutdown().await.map_err(|_| UnreadableDocument)
+			},
+			async move {
+				let mut output = Vec::new();
+				stdout
+					.take(reply_limit as u64 + 1)
+					.read_to_end(&mut output)
+					.await
+					.map_err(|_| UnreadableDocument)?;
+				if output.len() > reply_limit {
+					return Err(InputTooLarge);
+				}
+				Ok(output)
+			},
+			async { process.wait().await.map_err(|_| UnreadableDocument) },
+		)
+	})
+	.await
+	.map_err(|_| TimedOut)??;
+	if !status.success() {
+		return Err(UnreadableDocument);
+	}
+	Ok(output)
 }
 
 #[cfg(unix)]
@@ -602,6 +635,56 @@ mod tests {
 		let mut polyglot = image;
 		polyglot.extend_from_slice(b"PK\x03\x04 archive");
 		assert_eq!(read_binary(&polyglot), Err(UnreadableDocument));
+	}
+
+	#[test]
+	fn image_dimension_limits_apply_before_full_decode() {
+		let image = RgbImage::new(MAX_IMAGE_SIDE + 1, 1);
+		let mut png = Cursor::new(Vec::new());
+		image.write_to(&mut png, ImageFormat::Png).unwrap();
+		assert_eq!(read_binary(png.get_ref()), Err(InputTooLarge));
+		assert_eq!(image_dimensions(4000, 3001), Err(InputTooLarge));
+		assert_eq!(image_dimensions(4000, 3000), Ok(()));
+	}
+
+	#[test]
+	fn png_filters_irrelevant_metadata_and_rejects_animated_images() {
+		let mut image = RgbImage::new(2, 1);
+		image.put_pixel(1, 0, Rgb([255, 255, 255]));
+		let mut png = Cursor::new(Vec::new());
+		image.write_to(&mut png, ImageFormat::Png).unwrap();
+		let png = png.into_inner();
+		for kind in [b"zTXt", b"iCCP", b"iTXt", b"acTL"] {
+			let mut with_metadata = png.clone();
+			// This opaque ancillary payload must never reach the decoder.
+			let chunk: Vec<_> = [0, 0, 0, 1]
+				.into_iter()
+				.chain(*kind)
+				.chain([42, 0, 0, 0, 0])
+				.collect();
+			with_metadata.splice(33..33, chunk);
+			if kind == b"acTL" {
+				assert_eq!(read_binary(&with_metadata), Err(UnreadableDocument));
+			} else {
+				assert_eq!(
+					read_binary(&with_metadata).unwrap(),
+					read_binary(&png).unwrap()
+				);
+			}
+		}
+	}
+
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn worker_output_limit_accepts_exact_length_and_rejects_extra_bytes() {
+		for (limit, expected) in [(4, Ok(b"ping".to_vec())), (3, Err(InputTooLarge))] {
+			let mut worker = Command::new("/bin/sh");
+			worker.args(["-c", "printf ping"]);
+			assert_eq!(
+				run_worker(worker, b"", limit, Duration::from_secs(2)).await,
+				expected
+			);
+		}
 	}
 
 	fn pdf(pages: usize, contents: Vec<u8>) -> Vec<u8> {
