@@ -326,6 +326,82 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	}
 }
 
+/// The tab bar's Add stays the primary action but keeps the row's rhythm:
+/// its mark fills the same icon box as its neighbours' icons, on their centre
+/// line, its label shares their baseline, and no tab rises above the others
+/// towards the bar's top rule.
+#[test]
+fn the_tab_bar_add_keeps_the_row_rhythm() {
+	for width in [320.0, 390.0, 430.0] {
+		let (tester, _) = mount(width);
+		let surface = tester.surface();
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		let mut bar = None;
+		while let Some(id) = pending.pop() {
+			if surface.props(id).test_id() == Some("budget-tabs") {
+				bar = Some(id);
+				break;
+			}
+			pending.extend(surface.children(id).iter().copied());
+		}
+		let bar = bar.expect("the phone tab bar");
+		// Frames are kept relative to their parents.
+		let on_screen = |id| {
+			let mut frame = surface.frame(id).unwrap();
+			let mut parent = surface.parent(id);
+			while let Some(above) = parent {
+				let offset = surface.frame(above).unwrap();
+				frame.x += offset.x;
+				frame.y += offset.y;
+				parent = surface.parent(above);
+			}
+			frame
+		};
+		let bar_frame = on_screen(bar);
+		let mut tabs = Vec::new();
+		let mut pending = vec![bar];
+		while let Some(id) = pending.pop() {
+			let props = surface.props(id);
+			if props.href().is_some() {
+				let children = surface.children(id);
+				let mark = on_screen(children[0]);
+				let label = on_screen(*children.last().unwrap());
+				let link = on_screen(id);
+				tabs.push((
+					props.accessibility_label.clone().unwrap(),
+					link,
+					mark,
+					label,
+				));
+			} else {
+				pending.extend(surface.children(id).iter().copied());
+			}
+		}
+		assert_eq!(tabs.len(), 5, "{width}");
+		let (_, plan_link, plan_icon, plan_label) = tabs
+			.iter()
+			.find(|(name, ..)| name == "Plan")
+			.cloned()
+			.unwrap();
+		for (name, link, mark, label) in &tabs {
+			let case = format!("{name} at {width}: {mark:?} against {plan_icon:?}");
+			assert_eq!(link.y, plan_link.y, "{case}");
+			assert!(link.y >= bar_frame.y, "{case}");
+			assert_eq!(
+				(mark.width, mark.height),
+				(plan_icon.width, plan_icon.height),
+				"{case}"
+			);
+			assert_eq!(mark.y, plan_icon.y, "{case}");
+			assert_eq!(
+				label.y + label.height,
+				plan_label.y + plan_label.height,
+				"{case}"
+			);
+		}
+	}
+}
+
 /// The page scrolls in the region below the phone header, which draws a
 /// hairline along its bottom edge once the page has left the top.
 #[test]
