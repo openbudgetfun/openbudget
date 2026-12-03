@@ -1,0 +1,123 @@
+use leptoskit_testing::Queries;
+use leptoskit_testing::WidgetTester;
+use openbudget_kit_app::routes::Journals;
+use openbudget_kit_app::routes::Navigation;
+use openbudget_kit_app::routes::Route;
+use openbudget_kit_app::routes::budgets::entity_id::books::journals::index::JournalList;
+use openbudget_kit_app::routes::budgets::entity_id::books::journals::index::JournalStatus;
+use openbudget_kit_app::routes::budgets::entity_id::books::journals::journal_id::Detail;
+use openbudget_kit_app::routes::budgets::entity_id::books::journals::journal_id::DetailData;
+use openbudget_serverpod_client::ledger::Journal;
+use openbudget_serverpod_client::ledger::JournalLine;
+use openbudget_serverpod_client::ledger::LedgerAccount;
+use openbudget_serverpod_client::ledger::LedgerPeriodLock;
+
+fn journal() -> Journal {
+	serde_json::from_value(serde_json::json!({"id":"j", "entityId":"e", "date":"2026-11-30T00:00:00.000Z", "reference":"J1", "narration":"Transfer", "status":"posted", "source":"manual"})).unwrap()
+}
+fn line(account: &str, debit: i64, credit: i64) -> JournalLine {
+	serde_json::from_value(serde_json::json!({"journalId":"j", "ledgerAccountId":account, "lineNumber":0, "debitMinor":debit, "creditMinor":credit, "currencyCode":"GBP", "baseDebitMinor":debit, "baseCreditMinor":credit, "fxRate":"1", "fxRateDate":"2026-11-30T00:00:00.000Z", "fxRateSource":"identity"})).unwrap()
+}
+fn account(id: &str, name: &str) -> LedgerAccount {
+	serde_json::from_value(
+		serde_json::json!({"id":id, "entityId":"e", "code":id, "name":name, "type":"asset"}),
+	)
+	.unwrap()
+}
+#[test]
+fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			Detail(DetailData {
+				journal: journal(),
+				lines: vec![line("100", 12345, 0), line("200", 0, 12345)],
+				accounts: vec![account("100", "Cash"), account("200", "Bank")],
+				lock: Some(LedgerPeriodLock {
+					entity_id: "e".into(),
+					lock_date: "2026-11-30T00:00:00.000Z".into(),
+				}),
+				base_currency: "GBP".into(),
+			})
+		},
+		390.0,
+		844.0,
+	)?;
+	tester.get_by_text("Date: 2026-11-30 · Status: posted")?;
+	tester.get_by_text("Period locked through 2026-11-30 · This journal date is locked")?;
+	tester.get_by_text("100 · Cash ·  · Debit £123.45 · Credit £0.00 (GBP)")?;
+	tester.get_by_text("200 · Bank ·  · Debit £0.00 · Credit £123.45 (GBP)")?;
+	Ok(())
+}
+
+#[test]
+fn foreign_currency_line_displays_transaction_and_base_amounts()
+-> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			let mut foreign = line("100", 123, 0);
+			foreign.currency_code = "JPY".into();
+			foreign.base_debit_minor = 80;
+			foreign.fx_rate = "0.65".into();
+			Detail(DetailData {
+				journal: journal(),
+				lines: vec![foreign],
+				accounts: vec![account("100", "Cash")],
+				lock: None,
+				base_currency: "GBP".into(),
+			})
+		},
+		390.0,
+		844.0,
+	)?;
+	tester.get_by_text("100 · Cash ·  · Debit ¥123 · Credit ¥0 (JPY)")?;
+	tester.get_by_text("Base GBP · Debit £0.80 · Credit £0.00 · Rate 0.65")?;
+	Ok(())
+}
+#[test]
+fn list_empty_and_error_are_visible() -> Result<(), Box<dyn std::error::Error>> {
+	let empty = WidgetTester::new(
+		|| {
+			JournalList(
+				vec![],
+				Navigation::new(Route::Journals(Journals {
+					entity_id: "e".into(),
+				})),
+				"e".into(),
+			)
+		},
+		390.0,
+		844.0,
+	)?;
+	empty.get_by_text("No journals yet.")?;
+	let error = WidgetTester::new(
+		|| JournalStatus("Could not load journals. Try again.".into()),
+		390.0,
+		844.0,
+	)?;
+	error.get_by_text("Could not load journals. Try again.")?;
+	Ok(())
+}
+
+#[test]
+fn list_opens_entity_scoped_detail() -> Result<(), Box<dyn std::error::Error>> {
+	use leptoskit_testing::Finder;
+	use openbudget_kit_app::routes::JournalDetail;
+	let nav = Navigation::new(Route::Journals(Journals {
+		entity_id: "e".into(),
+	}));
+	let test_nav = nav.clone();
+	let mut tester = WidgetTester::new(
+		move || JournalList(vec![journal()], test_nav.clone(), "e".into()),
+		390.0,
+		844.0,
+	)?;
+	tester.tap(&Finder::text("J1 · 2026-11-30 · posted · Transfer"))?;
+	assert_eq!(
+		nav.current(),
+		Route::JournalDetail(JournalDetail {
+			entity_id: "e".into(),
+			journal_id: "j".into()
+		})
+	);
+	Ok(())
+}

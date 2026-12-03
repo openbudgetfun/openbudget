@@ -9,6 +9,18 @@ pub mod budgets {
         pub mod accounts;
         #[path = "assistant.rs"]
         pub mod assistant;
+        #[path = "books"]
+        pub mod books {
+            #[path = "index.rs"]
+            pub mod index;
+            #[path = "journals"]
+            pub mod journals {
+                #[path = "index.rs"]
+                pub mod index;
+                #[path = "[journal_id].rs"]
+                pub mod journal_id;
+            }
+        }
         #[path = "plan.rs"]
         pub mod plan;
     }
@@ -34,7 +46,10 @@ pub use register::Register;
 pub use entities::create::Create;
 pub use budgets::entity_id::accounts::Accounts;
 pub use budgets::entity_id::assistant::Assistant;
+pub use budgets::entity_id::books::index::Books;
 pub use budgets::entity_id::plan::Plan;
+pub use budgets::entity_id::books::journals::index::Journals;
+pub use budgets::entity_id::books::journals::journal_id::JournalDetail;
 /// Every route in the app, one variant per route file. Parse a URL with
 /// `Route::parse`, and write one with `href`, through
 /// `leptoskit_router::Routable`.
@@ -52,8 +67,14 @@ pub enum Route {
     Accounts(Accounts),
     /// `/budgets/:entity_id/assistant`
     Assistant(Assistant),
+    /// `/budgets/:entity_id/books`
+    Books(Books),
     /// `/budgets/:entity_id/plan`
     Plan(Plan),
+    /// `/budgets/:entity_id/books/journals`
+    Journals(Journals),
+    /// `/budgets/:entity_id/books/journals/:journal_id`
+    JournalDetail(JournalDetail),
     /// `/*path?`
     NotFound(::leptoskit_router::NotFound),
 }
@@ -87,9 +108,24 @@ impl ::core::convert::From<Assistant> for Route {
         Self::Assistant(route)
     }
 }
+impl ::core::convert::From<Books> for Route {
+    fn from(route: Books) -> Self {
+        Self::Books(route)
+    }
+}
 impl ::core::convert::From<Plan> for Route {
     fn from(route: Plan) -> Self {
         Self::Plan(route)
+    }
+}
+impl ::core::convert::From<Journals> for Route {
+    fn from(route: Journals) -> Self {
+        Self::Journals(route)
+    }
+}
+impl ::core::convert::From<JournalDetail> for Route {
+    fn from(route: JournalDetail) -> Self {
+        Self::JournalDetail(route)
     }
 }
 const _: () = ::leptoskit_router::__private::require_field(
@@ -103,13 +139,33 @@ const _: () = ::leptoskit_router::__private::require_field(
     "`Assistant` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+    <Books as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`Books` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
     <Plan as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
     "`Plan` needs a field named `entity_id`",
 );
+const _: () = ::leptoskit_router::__private::require_field(
+    <Journals as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`Journals` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+    <JournalDetail as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`JournalDetail` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+    <JournalDetail as ::leptoskit_router::RouteParams>::FIELDS,
+    "journal_id",
+    "`JournalDetail` needs a field named `journal_id`",
+);
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 8] = [
+const PATTERNS: [::leptoskit_router::Pattern; 11] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("login")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("register")]),
@@ -137,7 +193,31 @@ const PATTERNS: [::leptoskit_router::Pattern; 8] = [
         &[
             ::leptoskit_router::Segment::Static("budgets"),
             ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("books"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
             ::leptoskit_router::Segment::Static("plan"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("books"),
+            ::leptoskit_router::Segment::Static("journals"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("books"),
+            ::leptoskit_router::Segment::Static("journals"),
+            ::leptoskit_router::Segment::Param("journal_id"),
         ],
     ),
     ::leptoskit_router::Pattern::new(
@@ -150,7 +230,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 8] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 8] = [
+); 11] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -214,12 +294,58 @@ const ROUTES: [(
             &[
                 ::leptoskit_router::Segment::Static("budgets"),
                 ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("books"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Books)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
                 ::leptoskit_router::Segment::Static("plan"),
             ],
             &[],
         ),
         |captures, url| {
             ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Plan)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("books"),
+                ::leptoskit_router::Segment::Static("journals"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::Journals)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("books"),
+                ::leptoskit_router::Segment::Static("journals"),
+                ::leptoskit_router::Segment::Param("journal_id"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::JournalDetail)
         },
     ),
     (
@@ -251,8 +377,11 @@ impl ::leptoskit_router::Routable for Route {
             Self::Create => PATTERNS[3].static_href(),
             Self::Accounts(route) => PATTERNS[4].href(route),
             Self::Assistant(route) => PATTERNS[5].href(route),
-            Self::Plan(route) => PATTERNS[6].href(route),
-            Self::NotFound(route) => PATTERNS[7].href(route),
+            Self::Books(route) => PATTERNS[6].href(route),
+            Self::Plan(route) => PATTERNS[7].href(route),
+            Self::Journals(route) => PATTERNS[8].href(route),
+            Self::JournalDetail(route) => PATTERNS[9].href(route),
+            Self::NotFound(route) => PATTERNS[10].href(route),
         }
     }
 }
@@ -279,7 +408,22 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("books")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
         ::leptoskit_router::Segment::Static("plan")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("books"),
+        ::leptoskit_router::Segment::Static("journals")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("books"),
+        ::leptoskit_router::Segment::Static("journals"),
+        ::leptoskit_router::Segment::Param("journal_id")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::OptionalRest("path")]).axum_path()
     ]
@@ -350,9 +494,42 @@ impl ::leptoskit_router::Render for Route {
                     ),
                 )
             }
+            Self::Books(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::books::index::Page(route, navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
             Self::Plan(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::plan::Page(route, navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::Journals(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::books::journals::index::Page(route, navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::JournalDetail(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::books::journals::journal_id::Page(
+                        route,
+                        navigation,
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(

@@ -4287,6 +4287,7 @@ dependencies = [
 name = "openbudget_kit_app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "futures",
  "leptos",

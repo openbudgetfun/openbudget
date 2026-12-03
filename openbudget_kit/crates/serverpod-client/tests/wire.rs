@@ -58,6 +58,37 @@ const AUTH: &str = r#"{"authStrategy":"jwt","token":"access-secret","refreshToke
 const ENTITY: &str = r#"{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}"#;
 
 #[tokio::test]
+async fn ledger_reads_send_entity_scope_and_decode_line_ownership() {
+	let (url, capture) = server(200, "[]").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.ledger_accounts_including_archived("token", "entity")
+		.await
+		.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/ledger/listAccounts "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	assert_eq!(body, json!({"entityId":"entity", "includeArchived":true}));
+
+	let response = r#"[{"journalId":"journal","ledgerAccountId":"account","lineNumber":0,"debitMinor":123,"creditMinor":0,"currencyCode":"JPY","baseDebitMinor":80,"baseCreditMinor":0,"fxRate":"0.65","fxRateDate":"2026-11-30T00:00:00.000Z","fxRateSource":"manual"}]"#;
+	let (url, capture) = server(200, response).await;
+	let lines = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.journal_lines("token", "journal")
+		.await
+		.unwrap();
+	assert_eq!(lines[0].journal_id, "journal");
+	assert_eq!(lines[0].currency_code, "JPY");
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/ledger/listJournalLines "));
+	assert_eq!(body, json!({"journalId":"journal"}));
+}
+
+#[tokio::test]
 async fn entity_summary_supplies_the_entity_local_month() {
 	let (url, capture) = server(200, &format!(r#"[{{"entity":{ENTITY},"month":202612}}]"#)).await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();

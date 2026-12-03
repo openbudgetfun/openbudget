@@ -3,6 +3,7 @@
 //! Credentials are owned by the caller: persist them securely, replace them after
 //! refresh, and remove them after logout. No credential is stored globally.
 
+pub mod ledger;
 mod register;
 use std::fmt;
 

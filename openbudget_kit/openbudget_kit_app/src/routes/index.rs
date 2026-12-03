@@ -8,6 +8,7 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
 
+use crate::routes::Books;
 use crate::routes::Create;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -96,11 +97,19 @@ pub fn Page(navigation: &Navigation) -> Element {
 	for entity in items.get() {
 		if let Some(id) = entity.id {
 			let navigation = navigation.clone();
-			list = list.child(Button(entity.name).on_press(move || {
-				navigation.navigate(Plan {
-					entity_id: id.clone(),
-				})
-			}));
+			let books_navigation = navigation.clone();
+			let books_id = id.clone();
+			list = list
+				.child(Button(entity.name).on_press(move || {
+					navigation.navigate(Plan {
+						entity_id: id.clone(),
+					})
+				}))
+				.child(Button("Books").on_press(move || {
+					books_navigation.navigate(Books {
+						entity_id: books_id.clone(),
+					})
+				}));
 		}
 	}
 	let retry_session = session.clone();
