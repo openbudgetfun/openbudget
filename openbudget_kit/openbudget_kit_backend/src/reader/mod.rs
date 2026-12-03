@@ -23,6 +23,7 @@ use authority::Authority;
 use axum::Json;
 use axum::Router;
 use axum::body::Body;
+use axum::body::Bytes;
 use axum::body::to_bytes;
 use axum::extract::ConnectInfo;
 use axum::extract::Path;
@@ -79,6 +80,7 @@ const JOB_DEADLINE: Duration = Duration::from_secs(8 * 60);
 const METER_TIMEOUT: Duration = Duration::from_secs(5);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);
+const ASYNC_JSON_LIMIT: usize = 64 * 1024;
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(210);
 const JOBS_PATH: &str = "/api/reader/v1/budgets/{entity}/jobs";
 const JOB_PATH: &str = "/api/reader/v1/budgets/{entity}/jobs/{job}";
@@ -386,7 +388,20 @@ async fn read_submission(headers: &HeaderMap, body: Body) -> Result<Submission, 
 				InvalidRequest
 			}
 		})?;
-	serde_json::from_slice(&body).map_err(|_| InvalidRequest)
+	parse_submission(body).await
+}
+
+fn decode_submission(body: &[u8]) -> Result<Submission, ProblemCode> {
+	serde_json::from_slice(body).map_err(|_| InvalidRequest)
+}
+
+async fn parse_submission(body: Bytes) -> Result<Submission, ProblemCode> {
+	if body.len() < ASYNC_JSON_LIMIT {
+		return decode_submission(&body);
+	}
+	tokio::task::spawn_blocking(move || decode_submission(&body))
+		.await
+		.map_err(|_| ServiceUnavailable)?
 }
 
 fn validate_context(context: &Context) -> Result<(), ProblemCode> {
@@ -511,7 +526,14 @@ impl Service {
 		})
 		.await?;
 
-		let prompt = Prompt::new(&submission.context, evidence);
+		let context = Arc::new(submission.context);
+		let prompt_context = Arc::clone(&context);
+		let prompt = before(deadline, async move {
+			tokio::task::spawn_blocking(move || Arc::new(Prompt::new(&prompt_context, evidence)))
+				.await
+				.map_err(|_| ServiceUnavailable)
+		})
+		.await?;
 		self.update(job, Progress::Reading);
 
 		let mut correction = None;
@@ -535,7 +557,8 @@ impl Service {
 			}
 			let completion = timeout_at(
 				deadline.min(Instant::now() + COMPLETION_TIMEOUT),
-				self.provider.complete(&prompt, correction.as_deref()),
+				self.provider
+					.complete(Arc::clone(&prompt), correction.as_deref()),
 			)
 			.await
 			.unwrap_or_else(|_| Err(CallFailure::unreported()));
@@ -559,7 +582,7 @@ impl Service {
 				return Err(MeteringAnomaly);
 			}
 			let completion = completion.map_err(|failure| failure.code)?;
-			match validated(&completion.content, &submission.context) {
+			match validated(&completion.content, &context) {
 				Ok(result) => return Ok(result),
 				Err(error) => correction = Some(error),
 			}

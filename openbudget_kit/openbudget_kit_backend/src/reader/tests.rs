@@ -76,7 +76,7 @@ struct Fake {
 impl Provider for Fake {
 	async fn complete(
 		&self,
-		prompt: &Prompt,
+		prompt: Arc<Prompt>,
 		correction: Option<&str>,
 	) -> Result<Completion, CallFailure> {
 		self.requests
@@ -1077,4 +1077,15 @@ async fn completed_jobs_get_their_full_retention_window() {
 		service.process(id, USER, document(DOCUMENT), started).await,
 		Err(TimedOut),
 	);
+}
+
+#[tokio::test]
+async fn submission_parsing_agrees_on_both_sides_of_the_offload_threshold() {
+	let body = serde_json::to_vec(&sentence("coffee 4.50")).unwrap();
+	let mut large = body.clone();
+	large.resize(ASYNC_JSON_LIMIT, b' ');
+	for encoded in [body, large] {
+		let submission = parse_submission(Bytes::from(encoded)).await.unwrap();
+		assert!(matches!(submission.input, Input::Text { text } if text == "coffee 4.50"));
+	}
 }

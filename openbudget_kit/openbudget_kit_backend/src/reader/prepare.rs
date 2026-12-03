@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use ProblemCode::*;
+use axum::body::Bytes;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use image::ImageDecoder;
@@ -55,7 +56,7 @@ pub const DOCUMENT_WORKER_ARGUMENT: &str = "--reader-document-worker";
 pub(super) enum Evidence {
 	Sentence(String),
 	Document(String),
-	Png(Vec<u8>),
+	Png(Bytes),
 }
 
 pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidence, ProblemCode> {
@@ -247,19 +248,16 @@ async fn read_in_worker(
 	} + 1;
 	let mut command = Command::new(executable);
 	command.arg(DOCUMENT_WORKER_ARGUMENT);
-	let mut output = run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?;
-	match output.first() {
-		Some(0) if mime == MediaType::Pdf => {
-			output.remove(0);
-			String::from_utf8(output)
-				.map(Evidence::Document)
+	let output =
+		Bytes::from(run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?);
+	match output.split_first() {
+		Some((0, document)) if mime == MediaType::Pdf => {
+			std::str::from_utf8(document)
+				.map(|text| Evidence::Document(text.to_owned()))
 				.map_err(|_| UnreadableDocument)
 		}
-		Some(0) => {
-			output.remove(0);
-			Ok(Evidence::Png(output))
-		}
-		Some(1) => Err(serde_json::from_slice(&output[1..]).map_err(|_| UnreadableDocument)?),
+		Some((0, _)) => Ok(Evidence::Png(output.slice(1..))),
+		Some((1, failure)) => Err(serde_json::from_slice(failure).map_err(|_| UnreadableDocument)?),
 		_ => Err(UnreadableDocument),
 	}
 }

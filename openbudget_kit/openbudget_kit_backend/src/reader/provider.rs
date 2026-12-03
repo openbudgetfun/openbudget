@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -56,7 +58,7 @@ impl CallFailure {
 pub(super) trait Provider: Send + Sync {
 	async fn complete(
 		&self,
-		prompt: &Prompt,
+		prompt: Arc<Prompt>,
 		correction: Option<&str>,
 	) -> Result<Completion, CallFailure>;
 }
@@ -89,14 +91,22 @@ impl Zen {
 impl Provider for Zen {
 	async fn complete(
 		&self,
-		prompt: &Prompt,
+		prompt: Arc<Prompt>,
 		correction: Option<&str>,
 	) -> Result<Completion, CallFailure> {
+		let correction = correction.map(str::to_owned);
+		let payload = tokio::task::spawn_blocking(move || {
+			serde_json::to_vec(&prompt.payload(correction.as_deref()))
+		})
+		.await
+		.map_err(|_| ProblemCode::ServiceUnavailable)?
+		.map_err(|_| ProblemCode::ServiceUnavailable)?;
 		let response = self
 			.http
 			.post(&self.endpoint)
 			.bearer_auth(&self.key)
-			.json(&prompt.payload(correction))
+			.header(reqwest::header::CONTENT_TYPE, "application/json")
+			.body(payload)
 			.send()
 			.await
 			.map_err(|error| {
