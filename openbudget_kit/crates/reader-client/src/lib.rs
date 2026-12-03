@@ -85,7 +85,8 @@ pub struct Destination {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Accepted {
-	pub job_id: Uuid,
+	/// Present only when there is a job to poll.
+	pub job_id: Option<Uuid>,
 	pub expires_in_seconds: u64,
 	pub progress: Progress,
 }

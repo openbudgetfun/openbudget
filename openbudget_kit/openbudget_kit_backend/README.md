@@ -6,7 +6,7 @@ The reader gives a signed-in budget owner structured candidates to review. It us
 
 Send the Serverpod access token as `Authorization: Bearer <token>` on both routes. Responses carry `Cache-Control: no-store`.
 
-- `POST /api/reader/v1/budgets/{entity}/jobs` accepts JSON and returns HTTP 202 with `job_id`, `expires_in_seconds`, and `progress`. An exact local parse can already be complete.
+- `POST /api/reader/v1/budgets/{entity}/jobs` accepts JSON and returns HTTP 202 with `job_id`, `expires_in_seconds`, and `progress`. An exact local parse is complete on submission, with a null job ID and zero retention.
 - `GET /api/reader/v1/budgets/{entity}/jobs/{job}` returns HTTP 200 with the current progress. Poll about every two seconds while preparing or reading. HTTP 404 with `job_unavailable` covers expired, unknown and mismatched job IDs within an authorized budget.
 
 A submission is one input and one context object.
@@ -32,7 +32,7 @@ Progress has a `status` of `preparing`, `reading`, `complete`, or `failed`. Comp
 
 ## Job lifecycle and preparation
 
-Polling keeps the submit request short and lets a resumed app retrieve the result using a refreshed access token. One Kit process retains at most 64 jobs and eight per owner for up to ten minutes from submission. There is one active preparation or inference job per owner, four globally. Admission returns HTTP 429 with `busy` at a cap. Job state is in memory and disappears on process restart. Multi-replica deployments need routing affinity or a shared job store and shared admission limits.
+Polling keeps the submit request short and lets a resumed app retrieve the result using a refreshed access token. One Kit process retains at most 128 jobs and 16 per owner for up to ten minutes from submission. It evicts the oldest eligible finished job at a retention cap. It admits one active async job per owner and 16 globally, with independent capacity for four concurrent preparations and eight inference jobs. Admission returns HTTP 429 with `busy` at a cap. Job state is in memory and disappears on process restart. Multi-replica deployments need routing affinity or a shared job store and shared admission limits.
 
 Uploads and polls have independent global admission limits (16 and 32). Each checks rate and concurrency against the connected peer before sending a syntactically valid JWT to Serverpod, then checks the authenticated owner before reading an upload body. Forwarded IP headers carry no authority. Apply equivalent per-client admission at a reverse proxy when it shares one peer address across users.
 

@@ -346,29 +346,29 @@ async fn auth_does_not_follow_redirects() {
 async fn job_result_is_bound_to_owner_and_entity_and_expires() {
 	let harness = Harness::new(
 		Arc::new(Fake::default()),
-		Arc::new(NoAllowanceSource),
+		Arc::new(MemoryMeter::new(1000)),
 		JobLimits::default(),
 	)
 	.await;
 	let accepted: Accepted = decode(
-		harness
-			.submit(USER, BUDGET, sentence("paid rent £900 yesterday"))
-			.await,
+		harness.submit(USER, BUDGET, document(DOCUMENT)).await,
 		StatusCode::ACCEPTED,
 	)
 	.await;
-	let Progress::Complete { result } = accepted.progress else {
-		panic!("the simple sentence should return before polling");
-	};
-	assert_eq!(result.total.unwrap().minor, 90_000);
-	assert_eq!(serde_json::to_value(result.date).unwrap(), "2025-12-31");
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
 	assert_eq!(
-		harness.poll(USER, BUDGET, accepted.job_id).await.status(),
+		harness
+			.poll(USER, BUDGET, accepted.job_id.unwrap())
+			.await
+			.status(),
 		StatusCode::OK
 	);
 	for (user, entity) in [(OTHER, OTHER_BUDGET), (USER, THIRD_BUDGET)] {
 		assert_problem(
-			harness.poll(user, entity, accepted.job_id).await,
+			harness.poll(user, entity, accepted.job_id.unwrap()).await,
 			StatusCode::NOT_FOUND,
 			JobUnavailable,
 		)
@@ -379,7 +379,7 @@ async fn job_result_is_bound_to_owner_and_entity_and_expires() {
 	tokio::task::yield_now().await;
 	tokio::time::resume();
 	assert_problem(
-		harness.poll(USER, BUDGET, accepted.job_id).await,
+		harness.poll(USER, BUDGET, accepted.job_id.unwrap()).await,
 		StatusCode::NOT_FOUND,
 		JobUnavailable,
 	)
@@ -427,14 +427,14 @@ async fn job_caps_apply_per_owner_and_across_owners() {
 	)
 	.await;
 	let progress: Progress = decode(
-		harness.poll(USER, BUDGET, accepted.job_id).await,
+		harness.poll(USER, BUDGET, accepted.job_id.unwrap()).await,
 		StatusCode::OK,
 	)
 	.await;
 	assert!(matches!(progress, Progress::Reading | Progress::Preparing));
 	fake.gate.as_ref().unwrap().add_permits(2);
 	assert!(matches!(
-		harness.terminal(accepted.job_id).await,
+		harness.terminal(accepted.job_id.unwrap()).await,
 		Progress::Complete { .. }
 	));
 
@@ -465,7 +465,10 @@ async fn metering_fails_closed_and_enforces_the_remaining_allowance() {
 			StatusCode::ACCEPTED,
 		)
 		.await;
-		assert_eq!(failed_code(harness.terminal(job.job_id).await), code);
+		assert_eq!(
+			failed_code(harness.terminal(job.job_id.unwrap()).await),
+			code
+		);
 	}
 	assert!(fake.requests.lock().unwrap().is_empty());
 }
@@ -484,7 +487,7 @@ async fn provider_error_releases_and_success_charges_once_even_when_polled_again
 	)
 	.await;
 	assert_eq!(
-		failed_code(harness.terminal(first.job_id).await),
+		failed_code(harness.terminal(first.job_id.unwrap()).await),
 		ProviderUnavailable
 	);
 	assert_eq!(meter.spent(USER), 0);
@@ -495,7 +498,7 @@ async fn provider_error_releases_and_success_charges_once_even_when_polled_again
 	.await;
 	for _ in 0..2 {
 		assert!(matches!(
-			harness.terminal(second.job_id).await,
+			harness.terminal(second.job_id.unwrap()).await,
 			Progress::Complete { .. }
 		));
 		assert_eq!(meter.spent(USER), COST);
@@ -506,7 +509,7 @@ async fn provider_error_releases_and_success_charges_once_even_when_polled_again
 	)
 	.await;
 	assert_eq!(
-		failed_code(harness.terminal(third.job_id).await),
+		failed_code(harness.terminal(third.job_id.unwrap()).await),
 		AllowanceExhausted
 	);
 	assert_eq!(fake.requests.lock().unwrap().len(), 2);
@@ -527,7 +530,7 @@ async fn invalid_output_retries_once_and_each_response_with_usage_is_charged() {
 			StatusCode::ACCEPTED,
 		)
 		.await;
-		let result = harness.terminal(job.job_id).await;
+		let result = harness.terminal(job.job_id.unwrap()).await;
 		if completes {
 			assert!(matches!(result, Progress::Complete { .. }));
 		} else {
@@ -594,7 +597,7 @@ async fn injection_cannot_extend_result_shape_and_ids_do_not_enter_the_prompt() 
 		StatusCode::ACCEPTED,
 	)
 	.await;
-	let Progress::Complete { result } = harness.terminal(job.job_id).await else {
+	let Progress::Complete { result } = harness.terminal(job.job_id.unwrap()).await else {
 		panic!("expected validated candidate")
 	};
 	let output = serde_json::to_value(result).unwrap();
@@ -627,7 +630,10 @@ async fn blank_and_oversized_bodies_never_reach_the_provider() {
 		StatusCode::ACCEPTED,
 	)
 	.await;
-	assert_eq!(failed_code(harness.terminal(job.job_id).await), BlankInput);
+	assert_eq!(
+		failed_code(harness.terminal(job.job_id.unwrap()).await),
+		BlankInput
+	);
 	let response = harness
 		.send(
 			"POST",
@@ -686,12 +692,12 @@ async fn success_and_failure_do_not_log_input_token_or_provider_details() {
 		.await
 		.unwrap();
 	assert!(matches!(
-		harness.terminal(job.job_id).await,
+		harness.terminal(job.job_id.unwrap()).await,
 		Progress::Complete { .. }
 	));
 	assert!(matches!(
 		client
-			.poll("sensitive-synthetic-bad-token", BUDGET, job.job_id)
+			.poll("sensitive-synthetic-bad-token", BUDGET, job.job_id.unwrap())
 			.await,
 		Err(Error::Rejected { status: 401, .. }),
 	));
@@ -798,4 +804,88 @@ async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 	);
 	count.recv().await.unwrap();
 	dart.abort();
+}
+
+#[tokio::test]
+async fn synchronous_expenses_leave_no_retained_jobs() {
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(NoAllowanceSource),
+		JobLimits::default(),
+	)
+	.await;
+	for _ in 0..20 {
+		let accepted: Accepted = decode(
+			harness.submit(USER, BUDGET, sentence("coffee 4.50")).await,
+			StatusCode::ACCEPTED,
+		)
+		.await;
+		assert!(matches!(accepted.progress, Progress::Complete { .. }));
+		assert_eq!(accepted.job_id, None);
+		assert_eq!(accepted.expires_in_seconds, 0);
+	}
+	assert!(harness.reader.0.jobs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn retention_evicts_finished_jobs_per_owner_and_globally() {
+	let limits = JobLimits {
+		retained: 2,
+		retained_per_user: 1,
+		..JobLimits::default()
+	};
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(MemoryMeter::new(1000)),
+		limits,
+	)
+	.await;
+	let service = &harness.reader.0;
+	let oldest = Instant::now();
+	let terminal = || {
+		Progress::Failed {
+			problem: problem(BlankInput),
+		}
+	};
+	let job = |owner, expires, progress| {
+		Job {
+			owner,
+			entity: BUDGET,
+			expires,
+			progress,
+		}
+	};
+	let one = Uuid::from_u128(11);
+	let two = Uuid::from_u128(12);
+	let three = Uuid::from_u128(13);
+	let four = Uuid::from_u128(14);
+	service
+		.admit(one, job(USER, oldest + Duration::from_secs(2), terminal()))
+		.unwrap();
+	service
+		.admit(
+			two,
+			job(OTHER, oldest + Duration::from_secs(1), Progress::Preparing),
+		)
+		.unwrap();
+	service
+		.admit(
+			three,
+			job(USER, oldest + Duration::from_secs(3), terminal()),
+		)
+		.unwrap();
+	service
+		.admit(
+			four,
+			job(
+				THIRD_USER,
+				oldest + Duration::from_secs(4),
+				Progress::Preparing,
+			),
+		)
+		.unwrap();
+	let jobs = service.jobs.lock().unwrap();
+	assert_eq!(jobs.len(), 2);
+	assert!(jobs.contains_key(&two));
+	assert!(jobs.contains_key(&four));
 }

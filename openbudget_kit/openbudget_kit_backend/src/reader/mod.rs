@@ -59,6 +59,7 @@ use provider::Prompt;
 use provider::Provider;
 use provider::Zen;
 use provider::validated;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio::time::sleep_until;
 use tokio::time::timeout;
@@ -96,6 +97,8 @@ struct Service {
 	document_executable: PathBuf,
 	uploads: Lane,
 	polls: Lane,
+	preparation: Semaphore,
+	inference: Semaphore,
 	jobs: Mutex<HashMap<Uuid, Job>>,
 	limits: JobLimits,
 }
@@ -110,9 +113,9 @@ struct JobLimits {
 impl Default for JobLimits {
 	fn default() -> Self {
 		Self {
-			active: 4,
-			retained: 64,
-			retained_per_user: 8,
+			active: 16,
+			retained: 128,
+			retained_per_user: 16,
 			ttl: JOB_TTL,
 		}
 	}
@@ -165,6 +168,8 @@ impl Reader {
 			document_executable,
 			uploads: Lane::upload(),
 			polls: Lane::poll(),
+			preparation: Semaphore::new(4),
+			inference: Semaphore::new(8),
 			jobs: Mutex::new(HashMap::new()),
 			limits,
 		}))
@@ -215,16 +220,20 @@ async fn submit(
 		return Err(InvalidRequest.into());
 	}
 
-	let progress = match &submission.input {
-		Input::Text { text } => {
-			parse_sentence(text.trim(), &submission.context).map_or(Progress::Preparing, |result| {
-				Progress::Complete {
+	if let Input::Text { text } = &submission.input
+		&& let Some(result) = parse_sentence(text.trim(), &submission.context)
+	{
+		return Ok((
+			StatusCode::ACCEPTED,
+			Json(Accepted {
+				job_id: None,
+				expires_in_seconds: 0,
+				progress: Progress::Complete {
 					result: Box::new(result),
-				}
-			})
-		}
-		Input::File { .. } => Progress::Preparing,
-	};
+				},
+			}),
+		));
+	}
 	let job_id = Uuid::new_v4();
 	let expires = Instant::now() + service.limits.ttl;
 	service.admit(
@@ -233,43 +242,34 @@ async fn submit(
 			owner: budget.owner_id,
 			entity,
 			expires,
-			progress: progress.clone(),
+			progress: Progress::Preparing,
 		},
 	)?;
 
 	let service = Arc::clone(service);
-	let preparing = matches!(&progress, Progress::Preparing);
 	tokio::spawn(async move {
-		if preparing {
-			let outcome = service.process(job_id, budget.owner_id, submission).await;
-			match outcome {
-				Ok(result) => {
-					service.update(
-						job_id,
-						Progress::Complete {
-							result: Box::new(result),
-						},
-					)
-				}
-				Err(code) => {
-					service.update(
-						job_id,
-						Progress::Failed {
-							problem: problem(code),
-						},
-					)
+		let progress = match service.process(job_id, budget.owner_id, submission).await {
+			Ok(result) => {
+				Progress::Complete {
+					result: Box::new(result),
 				}
 			}
-		}
+			Err(code) => {
+				Progress::Failed {
+					problem: problem(code),
+				}
+			}
+		};
+		service.update(job_id, progress);
 		sleep_until(expires).await;
 		service.erase(job_id);
 	});
 	Ok((
 		StatusCode::ACCEPTED,
 		Json(Accepted {
-			job_id,
+			job_id: Some(job_id),
 			expires_in_seconds: reader.0.limits.ttl.as_secs(),
-			progress,
+			progress: Progress::Preparing,
 		}),
 	))
 }
@@ -395,19 +395,23 @@ impl Service {
 		let mut jobs = self.jobs.lock().map_err(|_| ServiceUnavailable)?;
 		let now = Instant::now();
 		jobs.retain(|_, job| now < job.expires || job.active());
-		if jobs.len() >= self.limits.retained
-			|| jobs
-				.values()
-				.filter(|entry| entry.owner == job.owner)
-				.count()
-				>= self.limits.retained_per_user
-			|| job.active()
-				&& (jobs
-					.values()
-					.any(|entry| entry.owner == job.owner && entry.active())
-					|| jobs.values().filter(|entry| entry.active()).count() >= self.limits.active)
+		if jobs
+			.values()
+			.any(|entry| entry.owner == job.owner && entry.active())
+			|| jobs.values().filter(|entry| entry.active()).count() >= self.limits.active
 		{
 			return Err(Busy);
+		}
+		if jobs
+			.values()
+			.filter(|entry| entry.owner == job.owner)
+			.count()
+			>= self.limits.retained_per_user
+		{
+			evict_finished(&mut jobs, |entry| entry.owner == job.owner)?;
+		}
+		if jobs.len() >= self.limits.retained {
+			evict_finished(&mut jobs, |_| true)?;
 		}
 		jobs.insert(id, job);
 		Ok(())
@@ -433,8 +437,20 @@ impl Service {
 		owner: Uuid,
 		submission: Submission,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
-		let evidence = prepare(submission.input, self.document_executable.clone()).await?;
+		let evidence = {
+			let _slot = self
+				.preparation
+				.acquire()
+				.await
+				.map_err(|_| ServiceUnavailable)?;
+			prepare(submission.input, self.document_executable.clone()).await?
+		};
 		// The submit path already handled short deterministic sentences.
+		let _slot = self
+			.inference
+			.acquire()
+			.await
+			.map_err(|_| ServiceUnavailable)?;
 		let prompt = Prompt::new(&submission.context, evidence);
 		self.update(job, Progress::Reading);
 
@@ -460,6 +476,20 @@ impl Service {
 		}
 		Err(InvalidModelOutput)
 	}
+}
+
+fn evict_finished(
+	jobs: &mut HashMap<Uuid, Job>,
+	eligible: impl Fn(&Job) -> bool,
+) -> Result<(), ProblemCode> {
+	let oldest = jobs
+		.iter()
+		.filter(|(_, job)| !job.active() && eligible(job))
+		.min_by_key(|(id, job)| (job.expires, **id))
+		.map(|(id, _)| *id)
+		.ok_or(Busy)?;
+	jobs.remove(&oldest);
+	Ok(())
 }
 
 impl Job {

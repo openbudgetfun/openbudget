@@ -124,7 +124,7 @@ async fn submit_upload_and_poll_use_the_versioned_bearer_wire_contract() {
 		.submit("test-access-token", ENTITY, &submission)
 		.await
 		.unwrap();
-	assert_eq!(accepted.job_id, JOB);
+	assert_eq!(accepted.job_id, Some(JOB));
 	assert_eq!(accepted.expires_in_seconds, 600);
 	assert_eq!(accepted.progress, Progress::Preparing);
 	let result = client.poll("test-access-token", ENTITY, JOB).await.unwrap();
