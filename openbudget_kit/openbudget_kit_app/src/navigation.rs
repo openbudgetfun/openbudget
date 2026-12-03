@@ -181,7 +181,7 @@ fn render_route(navigation: &Navigation) -> Element {
 
 	// The file door's drop state covers every screen, so a file held over
 	// one that cannot take it says why.
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "macos")))]
 	crate::components::intake::install(navigation);
 	let screen = match session::current() {
 		Some(session) => {
