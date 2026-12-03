@@ -24,12 +24,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	}
 
 	let address = options.site_addr;
-	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
-	let assets_dir = format!("{}/assets", options.site_root);
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
+	let app = app_router(options, &readiness);
+	let listener = tokio::net::TcpListener::bind(address).await?;
+
+	println!("listening on http://{address}");
+	// Serves until Ctrl-C or the SIGTERM a container runtime sends. Then
+	// `/readyz` fails, and after a few seconds for the load balancer to
+	// notice, the server stops accepting and finishes the requests in flight.
+	let shutdown = GracefulShutdown::new().readiness(&readiness);
+	leptoskit::server::serve_listener_with(listener, app, shutdown).await?;
+
+	Ok(())
+}
+
+fn app_router(
+	options: leptoskit::leptos::config::LeptosOptions,
+	readiness: &Readiness,
+) -> leptoskit::server::axum::Router {
+	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
+	let assets_dir = format!("{}/assets", options.site_root);
 	let routes = leptoskit_router::ssr::route_listings(
 		routes::axum_route_list()
 			.into_iter()
@@ -38,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let app_options = options.clone();
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
-	let app = openbudget_kit_backend::router()
+	openbudget_kit_backend::router()
 		.route_service(
 			"/leptoskit-fonts.css",
 			leptoskit::server::static_files(Path::new(options.site_root.as_ref())),
@@ -53,17 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 		)
 		.leptos_routes(&options, routes, move || shell(app_options.clone()))
 		.with_state(options)
-		.merge(readiness.routes());
-	let listener = tokio::net::TcpListener::bind(address).await?;
-
-	println!("listening on http://{address}");
-	// Serves until Ctrl-C or the SIGTERM a container runtime sends. Then
-	// `/readyz` fails, and after a few seconds for the load balancer to
-	// notice, the server stops accepting and finishes the requests in flight.
-	let shutdown = GracefulShutdown::new().readiness(&readiness);
-	leptoskit::server::serve_listener_with(listener, app, shutdown).await?;
-
-	Ok(())
+		.merge(readiness.routes())
 }
 
 // The pinned router emits `:name` segments, while Axum 0.8 accepts `{name}`.
@@ -108,5 +115,60 @@ mod tests {
 		let id = "00000000-0000-0000-0000-000000000001";
 		let route = routes::Route::parse(&format!("/budgets/{id}/plan")).unwrap();
 		assert_eq!(route, routes::Route::Plan(routes::Plan::new(id)));
+	}
+
+	#[tokio::test]
+	async fn document_response_enforces_the_policy_and_matches_the_hydration_nonce() {
+		use std::future::IntoFuture;
+
+		use tokio::io::AsyncReadExt;
+		use tokio::io::AsyncWriteExt;
+
+		let options = leptoskit::leptos::config::get_configuration(None)
+			.unwrap()
+			.leptos_options;
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(
+			leptoskit::server::axum::serve(listener, app_router(options, &Readiness::new()))
+				.into_future(),
+		);
+		let mut browser = tokio::net::TcpStream::connect(address).await.unwrap();
+		browser
+			.write_all(b"GET /login HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+			.await
+			.unwrap();
+		let mut document = String::new();
+		browser.read_to_string(&mut document).await.unwrap();
+		server.abort();
+
+		let (headers, html) = document.split_once("\r\n\r\n").unwrap();
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		let policy = headers
+			.lines()
+			.find_map(|line| line.strip_prefix("content-security-policy: "))
+			.unwrap();
+		let (directives, _) = policy.split_once("; style-src").unwrap();
+		let nonce = directives
+			.split("'nonce-")
+			.nth(1)
+			.unwrap()
+			.strip_suffix('\'')
+			.unwrap();
+		assert!(html.contains(&format!("nonce=\"{nonce}\"")));
+		for directive in [
+			"default-src 'none'",
+			"script-src 'self' 'wasm-unsafe-eval'",
+			"style-src-attr 'none'",
+			"img-src 'self' data: blob:",
+			"font-src 'self'",
+			"connect-src 'self'",
+			"base-uri 'none'",
+			"frame-ancestors 'none'",
+			"form-action 'self'",
+			"object-src 'none'",
+		] {
+			assert!(policy.contains(directive), "missing {directive}");
+		}
 	}
 }

@@ -15,6 +15,11 @@ pub mod tasks;
 
 /// Gets the current civil date in the entity's time zone.
 pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
+	entity_date_at(current_unix_ms()?, zone)
+}
+
+/// Reads the current wall clock, if the host has supplied one.
+fn current_unix_ms() -> Option<i64> {
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	let now = {
 		// Zero means the native host has never supplied time.
@@ -26,7 +31,7 @@ pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
 	};
 	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
 	let now = chrono::Utc::now().timestamp_millis();
-	entity_date_at(now, zone)
+	Some(now)
 }
 
 /// Interprets a host timestamp in the entity's time zone.

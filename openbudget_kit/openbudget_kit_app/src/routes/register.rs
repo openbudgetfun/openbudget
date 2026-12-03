@@ -18,6 +18,7 @@ use crate::components::entry_form::Failure;
 use crate::components::entry_form::Fields;
 use crate::components::entry_form::Part;
 use crate::components::entry_form::Problem;
+use crate::components::entry_form::browser_persistence;
 use crate::components::entry_form::check_email;
 use crate::components::entry_form::email_field;
 use crate::components::entry_form::error_for;
@@ -123,6 +124,7 @@ impl Form {
 		let password = self.password.get_untracked();
 		let request = self.request_id.get_untracked();
 		let token = self.registration_token.get_untracked();
+		let generation = session.generation();
 		tasks::spawn(async move {
 			let client = session.client();
 			let result = match step {
@@ -169,7 +171,18 @@ impl Form {
 				Ok(Outcome::Finished(credentials)) => {
 					self.password.set(String::new());
 					self.registration_token.set(String::new());
-					session.sign_in(credentials);
+					if session
+						.sign_in_persisted(credentials, generation)
+						.await
+						.is_err()
+					{
+						self.fields.report(
+							self.problem,
+							Part::Form,
+							"OpenBudget could not save your session. Sign in to continue.".into(),
+						);
+						return;
+					}
 					session.remember_email(&email);
 					navigation.replace(Home);
 				}
@@ -328,6 +341,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let body = View()
 		.class("gap-4")
 		.child(main)
+		.children(
+			(step == Step::Password)
+				.then(|| browser_persistence(&session))
+				.flatten(),
+		)
 		.children(form.notice.get().map(calm::status))
 		.children(error_for(&problem, Part::Form).map(error_text))
 		.child(primary(label, busy_label, busy, submit))

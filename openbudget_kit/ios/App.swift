@@ -149,6 +149,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             embedded: Data(contentsOf: embedded), configuration: Data(contentsOf: configuration),
             register: { bridge, dispatcher, context in
                 try GeneratedPlugins.register(bridge, dispatcher, context)
+                try dispatcher.register(SessionInstallPlugin(), on: bridge)
                 try dispatcher.register(ReceiptCameraPlugin(context: context), on: bridge)
             }
         )
@@ -249,3 +250,32 @@ private final class ReceiptCameraPlugin: NSObject, NativePlugin {
 
 extension ReceiptCameraPlugin: UIImagePickerControllerDelegate, UINavigationControllerDelegate {}
 extension ReceiptCameraPlugin: UIAdaptivePresentationControllerDelegate {}
+
+/// Keeps the installation marker in the app container, independent of Keychain.
+@MainActor
+private final class SessionInstallPlugin: NativePlugin {
+    let name = "session-install"
+    let methods: [UInt32] = [0, 1]
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard payload.count == 0 else { throw PluginError.invalidArgument }
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        var directory = support.appendingPathComponent("OpenBudgetSession", isDirectory: true)
+        let marker = directory.appendingPathComponent("installed")
+        switch method {
+        case 0:
+            return Data([FileManager.default.fileExists(atPath: marker.path) ? 1 : 0])
+        case 1:
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var properties = URLResourceValues()
+            properties.isExcludedFromBackup = true
+            try directory.setResourceValues(properties)
+            try Data([1]).write(to: marker, options: .atomic)
+            return Data()
+        default:
+            throw PluginError.invalidArgument
+        }
+    }
+}

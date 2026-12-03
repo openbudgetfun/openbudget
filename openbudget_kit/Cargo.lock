@@ -4389,6 +4389,8 @@ dependencies = [
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4408,6 +4410,8 @@ dependencies = [
  "leptoskit_plugin_document_picker",
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_linking",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
  "leptoskit_router",
  "leptoskit_skribble",
  "leptoskit_testing",
@@ -4420,6 +4424,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -4441,6 +4446,8 @@ dependencies = [
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4453,6 +4460,8 @@ dependencies = [
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4464,6 +4473,8 @@ dependencies = [
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4486,6 +4497,8 @@ dependencies = [
  "leptoskit_bridge_ffi",
  "leptoskit_config",
  "leptoskit_plugin_http",
+ "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
  "serde_json",
  "windows 0.61.3",
 ]

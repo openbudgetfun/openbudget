@@ -8,7 +8,6 @@ use openbudget_serverpod_client::EntityKind;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::components::sketch::HandButton;
-use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -64,11 +63,7 @@ pub(crate) fn on_sign_out(
 		let nav = nav.clone();
 		let session = session.clone();
 		tasks::spawn(async move {
-			let expected = nav.current();
-			let _ = session.logout().await;
-			if nav.current() == expected && !session.is_signed_in() {
-				nav.replace(Login);
-			}
+			session.logout_to_login(nav).await;
 		});
 	})
 }

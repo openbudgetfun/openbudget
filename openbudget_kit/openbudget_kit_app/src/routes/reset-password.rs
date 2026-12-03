@@ -124,6 +124,7 @@ impl Form {
 		let password = self.password.get_untracked();
 		let request = self.request_id.get_untracked();
 		let token = self.finish_token.get_untracked();
+		let generation = session.generation();
 		tasks::spawn(async move {
 			let client = session.client();
 			let result = match step {
@@ -183,7 +184,14 @@ impl Form {
 					self.finish_token.set(String::new());
 					match signed_in {
 						Ok(credentials) => {
-							session.sign_in(credentials);
+							if session
+								.sign_in_persisted(credentials, generation)
+								.await
+								.is_err()
+							{
+								self.step.set(Step::Changed);
+								return;
+							}
 							session.remember_email(&email);
 							navigation.replace(Home);
 						}

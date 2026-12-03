@@ -17,6 +17,8 @@ native = [
   "dep:leptoskit_plugin_linking",
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
+  "dep:leptoskit_plugin_secure_store",
+  "dep:leptoskit_plugin_store",
 ]
 ios = ["native", "leptoskit/ios"]
 android = ["native", "leptoskit/android", "leptoskit_plugin_gemma/guest"]
@@ -27,7 +29,7 @@ tui = ["native", "leptoskit/tui"]
 csr = ["web", "leptos/csr"]
 extension = ["csr", "leptoskit/extension"]
 hydrate = ["web", "leptos/hydrate"]
-ssr = ["web", "leptos/ssr", "leptoskit_router/ssr"]
+ssr = ["web", "leptos/ssr", "leptoskit_router/ssr", "leptoskit/server", "leptos/nonce", "dep:url"]
 # The DevTools agents; `leptoskit dev` turns this on, `leptoskit build` never does.
 devtools = ["leptoskit/devtools"]
 
@@ -48,6 +50,7 @@ openbudget-serverpod-client = { path = "../crates/serverpod-client" }
 openbudget_messages = { path = "../crates/messages" }
 
 leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
+url = { version = "2", optional = true }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false, features = ["svg"] }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37", default-features = false }
@@ -77,6 +80,18 @@ rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
 git = "https://github.com/leptoskit/leptoskit"
 rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_secure_store]
+optional = true
+git = "https://github.com/leptoskit/leptoskit"
+rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
+optional = true
+git = "https://github.com/leptoskit/leptoskit"
+rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
+features = ["guest"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_linking]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
@@ -88,6 +103,7 @@ optional = true
 version = "0.3"
 features = [
   "Blob",
+  "Crypto",
   "BlobPropertyBag",
   "Document",
   "DataTransfer",
@@ -103,6 +119,8 @@ features = [
   "Navigation",
   "NavigationHistoryEntry",
   "Node",
+  "Storage",
+  "StorageEvent",
   "Url",
   "Window",
 ]

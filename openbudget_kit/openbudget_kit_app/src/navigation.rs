@@ -125,8 +125,32 @@ pub(crate) fn inspector_docks() -> bool {
 	}
 }
 
+#[cfg(all(
+	target_arch = "wasm32",
+	any(feature = "native", all(feature = "web", not(feature = "extension")))
+))]
+pub(crate) async fn restore_session(session: session::Session, navigation: Navigation) {
+	session
+		.restore(|outcome| {
+			async move {
+				if matches!(outcome, session::Restoration::Rejected)
+					&& navigation.current() == Route::Home
+				{
+					navigation.replace(crate::routes::Login);
+				}
+			}
+		})
+		.await;
+}
+
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
+	if session::current().is_some_and(|session| session.restoring()) {
+		return View()
+			.class("h-screen w-screen items-center justify-center")
+			.child(Text("Opening OpenBudget…").role(leptoskit::native::Role::Status));
+	}
+
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	{
 		SYSTEM_BACK.set(None);

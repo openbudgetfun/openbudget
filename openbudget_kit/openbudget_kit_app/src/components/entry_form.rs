@@ -258,6 +258,35 @@ impl SignIn {
 }
 
 /// The email and password fields, their errors, and the Sign in button.
+/// The browser choice is shared by sign-in and account creation.
+pub(crate) fn browser_persistence(session: &Session) -> Option<Element> {
+	if !cfg!(all(
+		target_arch = "wasm32",
+		feature = "web",
+		not(feature = "extension")
+	)) {
+		return None;
+	}
+	let label = "Keep me signed in on this browser";
+	let helper = "Turn this off on a shared computer to stay signed in only in this tab.";
+	let keep = session.keep_signed_in.clone();
+	let checked = keep.get();
+	Some(
+		View()
+			.class("flex-row items-start gap-2")
+			.child(
+				calm_forms::check(label, checked, move |value| keep.set(value))
+					.aria_description(helper),
+			)
+			.child(
+				View()
+					.class("gap-1 pt-2")
+					.child(Text(label).aria_hidden(true))
+					.child(Text(helper).class("text-sm").aria_hidden(true)),
+			),
+	)
+}
+
 pub(crate) fn sign_in_form(
 	navigation: &Navigation,
 	session: &Session,
@@ -289,6 +318,12 @@ pub(crate) fn sign_in_form(
 			},
 		))
 		.children(form_error.map(error_text))
+		.children(browser_persistence(session))
+		.children(
+			session
+				.memory_only()
+				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
+		)
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))
 }
 
@@ -359,8 +394,25 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 		};
 		let same_account = session.is_account(&credentials.auth_user_id);
 		state.password.set(String::new());
+		if session
+			.sign_in_persisted(credentials, generation)
+			.await
+			.is_err()
+		{
+			if current() {
+				state.busy.set(false);
+				state.fields.report(
+					state.problem,
+					Part::Form,
+					"OpenBudget could not save your session. Try again.".into(),
+				);
+			}
+			return;
+		}
+		if navigation.current() != route || state.busy.try_get_untracked() != Some(true) {
+			return;
+		}
 		state.busy.set(false);
-		session.sign_in(credentials);
 		session.remember_email(&email);
 		match (after, destination) {
 			(After::Route { .. }, Some((route, entity))) => {
