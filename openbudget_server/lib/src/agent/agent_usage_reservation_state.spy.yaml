@@ -1,0 +1,8 @@
+### The persisted state of a managed model attempt.
+enum: AgentUsageReservationState
+serverOnly: true
+serialized: byName
+values:
+  - reserved
+  - settled
+  - released

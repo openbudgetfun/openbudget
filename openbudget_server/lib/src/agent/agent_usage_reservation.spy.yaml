@@ -1,0 +1,27 @@
+### A prepaid hold and replay record for one managed model attempt.
+class: AgentUsageReservation
+serverOnly: true
+table: agent_usage_reservation
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  attemptId: UuidValue
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  purpose: AgentUsagePurpose
+  periodStart: DateTime
+  reservedMicroUsd: int
+  state: AgentUsageReservationState
+  reservedAt: DateTime
+  expiresAt: DateTime
+  updatedAt: DateTime
+  usageRecordId: UuidValue?, relation(parent=agent_usage_record, onDelete=SetNull)
+indexes:
+  agent_usage_reservation_attempt_idx:
+    fields: attemptId
+    unique: true
+  agent_usage_reservation_owner_idx:
+    fields: userId, state, periodStart
+  agent_usage_reservation_expiry_idx:
+    fields: expiresAt
+  agent_usage_reservation_record_idx:
+    fields: usageRecordId
+    unique: true

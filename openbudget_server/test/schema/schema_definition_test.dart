@@ -22,18 +22,43 @@ void main() {
   String tableSql(String name) => tables.singleWhere((m) => m[1] == name)[2]!;
 
   test(
-    'the schema reset, multichain, journal order, citations, preview window '
-    'and receipt attachment migrations, in order',
+    'the schema reset, multichain, journal order, citations, preview window, '
+    'receipt attachment and reader usage migrations, in order',
     () {
-      expect(migrations, hasLength(6));
+      expect(migrations, hasLength(7));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
       expect(migrations[3].path, endsWith('money-guide-citations'));
       expect(migrations[4].path, endsWith('wallet-preview-rate-window'));
       expect(migrations[5].path, endsWith('receipt-attachment'));
+      expect(migrations[6].path, endsWith('reader-usage'));
     },
   );
+
+  test('reader holds have unique attempts and preserve legacy usage rows', () {
+    expect(
+      tableSql('agent_usage_reservation'),
+      contains('"reservedMicroUsd" bigint NOT NULL'),
+    );
+    expect(
+      sql,
+      contains(
+        'CREATE UNIQUE INDEX "agent_usage_reservation_attempt_idx" ON '
+        '"agent_usage_reservation" USING btree ("attemptId");',
+      ),
+    );
+    final migrationSql = File(
+      '${migrations.last.path}/migration.sql',
+    ).readAsStringSync();
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "agent_usage_record" ADD COLUMN '
+        '"allowancePeriodStart" timestamp without time zone;',
+      ),
+    );
+  });
 
   test('no legacy root or wallet tables', () {
     final names = tables.map((m) => m[1]).toSet();

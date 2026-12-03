@@ -1,0 +1,7 @@
+### The managed feature that owns an attempt UUID.
+enum: AgentUsagePurpose
+serverOnly: true
+serialized: byName
+values:
+  - reader
+  - chat
