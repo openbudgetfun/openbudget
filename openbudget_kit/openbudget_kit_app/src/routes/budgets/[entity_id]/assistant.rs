@@ -1062,12 +1062,16 @@ fn new_conversation(page: &Guide) {
 	});
 }
 
-/// The conversation open now, or the questions to start one.
+/// The conversation open now, or the questions to start one. A chosen
+/// question moves focus to the message box only when `focus` is given: on a
+/// phone that would raise the keyboard over the box it has just filled and
+/// the guidance line under it, so there the question stays in view beside
+/// Send instead.
 fn stream(
 	page: &Guide,
 	snapshot: &State,
 	session_generation: u64,
-	focus: FocusRequest,
+	focus: Option<FocusRequest>,
 	inline: bool,
 ) -> Element {
 	let mut view = View().test_id("guide-stream").class("w-full gap-6");
@@ -1092,7 +1096,9 @@ fn stream(
 								s.status.clear();
 							}
 						});
-						focus.request();
+						if let Some(focus) = focus {
+							focus.request();
+						}
 					})
 					.child(
 						Text(question)
@@ -1275,7 +1281,13 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let main_content = if !wide && snapshot.listing {
 		conversation_list(&page, &snapshot)
 	} else {
-		stream(&page, &snapshot, session_generation, focus, !beside)
+		stream(
+			&page,
+			&snapshot,
+			session_generation,
+			wide.then_some(focus),
+			!beside,
+		)
 	};
 	let header = if wide {
 		View()
