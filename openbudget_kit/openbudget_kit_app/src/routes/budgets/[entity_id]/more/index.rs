@@ -341,7 +341,15 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool) -> Elemen
 				.children(
 					books.then(|| navigation_row(navigation, "Books", Books { entity_id: id() })),
 				)
-				.child(navigation_row(navigation, "Switch budget", Budgets::new())),
+				// The list marks this budget, and choosing another comes back here.
+				.child(navigation_row(
+					navigation,
+					"Switch budget",
+					Budgets {
+						from: Some(id()),
+						to: Some("more".to_owned()),
+					},
+				)),
 		)
 }
 

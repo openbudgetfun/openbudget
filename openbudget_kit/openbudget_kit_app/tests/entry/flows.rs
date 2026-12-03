@@ -19,7 +19,6 @@ use reactive_graph::owner::Owner;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::routes::Budgets;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::services::session;
@@ -1297,9 +1296,9 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			ok("entity/listSummaries", json!({}), summary(&home)),
 			month_request("home", after),
 			ok("entity/get", json!({"entityId":"home"}), home),
+			// Switching from More opens the company's More, so its Plan is
+			// never read.
 			ok("entity/list", list.clone(), mixed),
-			ok("entity/listSummaries", json!({}), summary(&company)),
-			month_request("company", month("company", None, 0)),
 			ok("entity/get", json!({"entityId":"company"}), company.clone()),
 			ok("entity/get", json!({"entityId":"company"}), company.clone()),
 			ok(
@@ -1413,7 +1412,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Switch budget"))
 				.unwrap();
-			assert_eq!(navigation.current(), Budgets::new().into());
+			// The list marks this budget, and choosing another keeps More.
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets?from=home&to=more"
+			);
 			// Personal and business budgets are listed together, by section.
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Studio Ltd")).await;
 			tester
@@ -1425,9 +1428,8 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Studio Ltd"))
 				.unwrap();
-			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
-			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
+			assert_eq!(navigation.current().href().as_str(), "/budgets/company/more");
 			tester.tap(&Finder::aria_role(Role::Link, "Books")).unwrap();
 			wait_for(
 				&mut tester,
@@ -1444,9 +1446,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				navigation.current().href().as_str(),
 				"/budgets/company/more"
 			);
+			// Switching went straight to More, so the list is what came before.
 			assert_eq!(
 				navigation.previous().unwrap().href().as_str(),
-				format!("/budgets/company/plan?m={}", month_day(1).get(..7).unwrap())
+				"/budgets?from=home&to=more"
 			);
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
 			// Settings puts the budget and appearance above the account, so

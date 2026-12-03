@@ -13,7 +13,6 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
 
-use crate::routes::Budgets;
 use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -374,8 +373,12 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 			}
 			// A personal budget keeps no books.
 			absent(&tester, &link("Books"));
+			// The list marks this budget and keeps this screen.
 			tester.tap(&link("Switch budget")).unwrap();
-			assert_eq!(navigation.current(), Budgets::new().into());
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets?from=home&to=more"
+			);
 
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 1440.0, household()).await;
