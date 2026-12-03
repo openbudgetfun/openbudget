@@ -27,44 +27,38 @@ pub(crate) fn frame(
 	back_enabled: bool,
 	back: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	frame_with_back_label(
+	let label = if title == "Edit book entry" {
+		"‹ Book entry"
+	} else {
+		"‹ Add entry"
+	};
+	frame_with_back(
 		title,
 		body,
-		if title == "Edit book entry" {
-			"‹ Book entry"
-		} else {
-			"‹ Add entry"
-		},
-		back_enabled,
-		back,
+		calm::action(label).enabled(back_enabled).on_press(back),
 	)
 }
 
-pub(crate) fn frame_with_back_label(
-	title: &str,
-	body: Element,
-	back_label: &str,
-	back_enabled: bool,
-	back: impl Fn() + Send + Sync + 'static,
-) -> Element {
+pub(crate) fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
+	let gutters = if body.props.test_id() == Some("journal-date-picker-body") {
+		// The calendar uses 20 points of the page gutter for its day grid.
+		"px-6!"
+	} else {
+		"px-6"
+	};
 	View()
 		.class("h-screen w-full shrink-0")
 		.child(
 			View()
-				.class("w-full max-w-md self-center shrink-0 gap-4 pt-8 pb-4")
-				.class(crate::theme::GUTTER)
-				.child(
-					calm::action(back_label)
-						.enabled(back_enabled)
-						.on_press(back),
-				)
+				.class("w-full max-w-md self-center shrink-0 gap-4 px-6 pt-8 pb-4")
+				.child(back)
 				.child(calm::title(title)),
 		)
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
 				View()
 					.class("w-full max-w-md self-center shrink-0 pb-8")
-					.class(crate::theme::GUTTER)
+					.class(gutters)
 					.child(body),
 			),
 		)
@@ -73,6 +67,8 @@ pub(crate) fn frame_with_back_label(
 pub(super) fn render(screen: &Screen, title: &str) -> Element {
 	let body = if screen.discard_open.get() {
 		discard_confirmation(screen)
+	} else if screen.date_picker.is_open() {
+		content(screen).test_id("journal-date-picker-body")
 	} else {
 		content(screen)
 	};

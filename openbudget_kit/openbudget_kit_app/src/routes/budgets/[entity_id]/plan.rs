@@ -17,7 +17,6 @@ use crate::components::calm;
 use crate::components::move_money;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Spending;
 use crate::services::session;
@@ -34,7 +33,6 @@ pub struct Plan {
 
 #[derive(Clone, Copy)]
 struct PlanState {
-	name: RwSignal<String>,
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
@@ -131,7 +129,7 @@ impl PlanState {
 			};
 
 			if month_date(summary.month).is_some() {
-				self.name.set(summary.entity.name);
+				session.remember_entities([summary.entity]);
 				self.load(session, navigation, route, summary.month);
 			} else {
 				self.output.set("Could not load the current month.".into());
@@ -187,7 +185,7 @@ fn button(
 		.seed(seed)
 		.variant(ButtonVariant::Secondary)
 		.disabled(disabled)
-		.class(class)
+		.class(format!("{HAND} {class}"))
 		.on_press(on_press)
 		.build()
 }
@@ -216,7 +214,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let scope = (session.generation(), &route.entity_id);
 	let state = PlanState {
-		name: remember_keyed(&scope, String::new),
 		month: remember_keyed(&scope, String::new),
 		output: remember_keyed(&scope, String::new),
 		busy: remember_keyed(&scope, || false),
@@ -314,39 +311,13 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 
-	let name = state.name.get();
-	let more_navigation = navigation.clone();
-	let more_route = More {
-		entity_id: route.entity_id.clone(),
-	};
-	let header = View()
-		.class("gap-2")
-		.child(
-			View()
-				.class("flex-row flex-wrap items-center justify-between gap-x-3")
-				.children((!name.is_empty()).then(|| Text(name).class("min-w-0 shrink text-base")))
-				.child(
-					calm::action("More ›")
-						.aria_label("More")
-						.on_press(move || more_navigation.navigate(more_route.clone())),
-				),
-		)
-		.child(
-			View()
-				.role(Role::Group)
-				.aria_label("Choose a month")
-				.class("flex-row flex-wrap items-center gap-x-1")
-				.children(month_title)
-				.child(steppers),
-		);
-
 	let mut month_tools = View();
 	if is_editing {
 		let submit_month = load_month.clone();
 		let invalid = date_error.get();
 		let input = TextInput()
-			.class(HAND)
-			.class("h-11 w-full border-0 bg-[#00000000] px-2 py-0 text-base leading-6 tabular-nums")
+			.class(crate::theme::BODY)
+			.class("h-11 w-full border-0 bg-transparent px-2 py-0 text-base leading-6 tabular-nums")
 			.aria_label("Month (year and month)")
 			.aria_invalid(if invalid {
 				Invalid::True
@@ -397,7 +368,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let mut content = calm::column("max-w-[40rem]")
 		.class("shrink-0 gap-4")
 		.test_id("plan-content")
-		.child(header);
+		.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Choose a month")
+				.class("flex-row flex-wrap items-center gap-x-1")
+				.children(month_title)
+				.child(steppers),
+		);
 
 	let balances = state.snapshot.with(|snapshot| {
 		snapshot.as_ref().map(|month| {
@@ -490,15 +468,17 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 
 	ScrollView()
-		.class(HAND)
+		.class(crate::theme::BODY)
 		.class("h-screen w-full shrink-0")
 		.child(calm::closes_on_escape(content, None, move || {
-			if moving_money.get_untracked() {
+			// A browser key event can still reach this listener while the
+			// previous page is being detached. Its form state has expired.
+			if moving_money.try_get_untracked() == Some(true) {
 				moving_money.set(false);
 				move_opener.request();
 				return true;
 			}
-			if editing.get_untracked() {
+			if editing.try_get_untracked() == Some(true) {
 				editing.set(false);
 				jump_opener.request();
 				return true;
@@ -544,22 +524,32 @@ mod tests {
 		let surface = tester.surface();
 		let page = surface.root().unwrap();
 		assert_eq!(surface.frame(page).unwrap().height, height);
-		let [viewport] = surface.children(page) else {
+		let shell = surface.children(page)[0];
+		let [header, row, tabs] = surface.children(shell) else {
+			panic!("expected header, main row and tab bar");
+		};
+		let main = surface
+			.children(*row)
+			.iter()
+			.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+			.unwrap();
+		let [viewport] = surface.children(*main) else {
 			panic!("expected one monthly plan viewport");
 		};
 		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-		assert_eq!(surface.frame(*viewport).unwrap().height, height);
+		let viewport_height =
+			height - surface.frame(*header).unwrap().height - surface.frame(*tabs).unwrap().height;
+		assert_eq!(surface.frame(*viewport).unwrap().height, viewport_height);
 
 		let [content] = surface.children(*viewport) else {
 			panic!("expected one monthly plan content column");
 		};
 		assert_eq!(surface.props(*content).test_id(), Some("plan-content"));
 		let content_frame = surface.frame(*content).unwrap();
-		assert!(content_frame.height > height);
+		assert!(content_frame.height > viewport_height);
 
 		let mut pending = vec![(*content, 0.0)];
 		let mut submit_bottom = None;
-		let mut more_bottom = None;
 		while let Some((id, parent_y)) = pending.pop() {
 			assert_ne!(surface.kind(id), NativeKind::ScrollView);
 			let frame = surface.frame(id).unwrap();
@@ -567,10 +557,6 @@ mod tests {
 			let props = surface.props(id);
 			let bottom = if props.test_id() == Some("submit-move") {
 				Some(&mut submit_bottom)
-			} else if props.accessible_name() == Some("More")
-				&& props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
-			{
-				Some(&mut more_bottom)
 			} else {
 				None
 			};
@@ -582,8 +568,13 @@ mod tests {
 		}
 
 		let submit_bottom = submit_bottom.expect("Move button");
-		let more_bottom = more_bottom.expect("More button");
-		assert!(more_bottom < submit_bottom && submit_bottom > height);
+		let more = tester
+			.get(&Finder::aria_role(Role::Link, "More"))
+			.unwrap()
+			.frame;
+		let tabs = tester.get(&Finder::test_id("budget-tabs")).unwrap().frame;
+		assert!(more.y >= tabs.y && more.y + more.height <= height);
+		assert!(submit_bottom > viewport_height);
 		assert!(submit_bottom <= content_frame.y + content_frame.height + 0.5);
 	}
 
@@ -710,14 +701,13 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
 					.unwrap();
-				for label in ["Add spending", "More"] {
-					tester
-						.find(&Finder::aria_role(Role::Button, label))
-						.unwrap();
-				}
+				tester
+					.find(&Finder::aria_role(Role::Button, "Add spending"))
+					.unwrap();
+				tester.find(&Finder::aria_role(Role::Link, "More")).unwrap();
 				assert!(
 					tester
-						.find_all(&Finder::aria_role(Role::Button, "Books"))
+						.find_all(&Finder::aria_role(Role::Link, "Books"))
 						.is_empty()
 				);
 				assert_eq!(tester.query_all_by_text("Daily spending").len(), 1);
@@ -790,12 +780,12 @@ mod tests {
 					assert_move_scroll_geometry(&tester, height);
 				}
 
-				// On a wide window the column sits in the middle on its own,
-				// as every other page's does.
+				// The Plan page uses all the space the rail leaves it.
 				tester.resize(1024.0, 10000.0).unwrap();
 				let column = tester.find(&Finder::test_id("plan-content")).unwrap();
-				assert_eq!(column.frame.width, 640.0);
-				assert_eq!(column.frame.x, (1024.0 - 640.0) / 2.0);
+				let main = tester.find(&Finder::test_id("budget-main")).unwrap();
+				assert_eq!(column.frame.width, 1024.0 - 84.0);
+				assert_eq!(column.frame.x, main.frame.x);
 
 				// At 200% text a 390-point phone has 195 points of 100% layout,
 				// with the narrow 16-point gutter; the month arrows wrap under
@@ -841,9 +831,7 @@ mod tests {
 					.find(&Finder::aria_role(Role::Button, "Move"))
 					.unwrap();
 
-				tester
-					.tap(&Finder::aria_role(Role::Button, "More"))
-					.unwrap();
+				tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 				assert_eq!(
 					navigation.current(),
 					crate::routes::Route::More(More {

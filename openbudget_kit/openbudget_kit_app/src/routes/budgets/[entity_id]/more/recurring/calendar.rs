@@ -27,6 +27,7 @@ use crate::components::calm;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
@@ -168,6 +169,7 @@ struct Screen {
 	route: RecurringCalendar,
 	session: Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 	stage: RwSignal<Stage>,
 }
 
@@ -220,9 +222,11 @@ impl Screen {
 							.collect::<Result<_, _>>()?;
 
 						screen.check_active()?;
-						let accounts = client
-							.list_accounts(&token, entity)
-							.await?
+						let accounts = client.list_accounts(&token, entity).await?;
+						if screen.active() {
+							screen.budget_accounts.publish(accounts.clone());
+						}
+						let accounts = accounts
 							.into_iter()
 							.filter(|account| account.entity_id == *entity)
 							.filter_map(|account| Some((account.id.clone()?, account)))
@@ -474,6 +478,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 	let screen = Screen {
 		navigation: navigation.clone(),
 		route: route.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),

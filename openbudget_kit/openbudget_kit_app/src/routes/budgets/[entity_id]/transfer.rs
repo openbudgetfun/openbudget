@@ -22,10 +22,11 @@ use crate::components::sketch::labeled_editor;
 use crate::routes::Accounts;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BODY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -107,6 +108,7 @@ struct TransferScope {
 	navigation: Navigation,
 	session: session::Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 }
 
 impl TransferScope {
@@ -158,7 +160,7 @@ impl TransferScope {
 
 						let accounts = client.list_all_accounts(&token).await?;
 						let choices = accounts
-							.into_iter()
+							.iter()
 							.filter_map(|account| {
 								let entity = entities.iter().find(|entity| {
 									entity.id.as_deref() == Some(&account.entity_id)
@@ -173,18 +175,27 @@ impl TransferScope {
 
 								Some(AccountChoice {
 									id: account.id.clone()?,
-									account,
+									account: account.clone(),
 									entity_name: entity.name.clone(),
 								})
 							})
 							.collect();
-						Ok(choices)
+						Ok((
+							choices,
+							accounts
+								.into_iter()
+								.filter(|account| account.entity_id == entity_id)
+								.collect(),
+						))
 					}
 				})
 				.await;
 
 			if choices.try_get_untracked().is_some() && scope.accepts(&result) {
-				let choices_state = result.map_or(Choices::Unavailable, Choices::Ready);
+				let choices_state = result.map_or(Choices::Unavailable, |(choices, accounts)| {
+					scope.budget_accounts.publish(accounts);
+					Choices::Ready(choices)
+				});
 				let _ = choices.try_set(choices_state);
 			}
 		});
@@ -271,7 +282,7 @@ fn field(
 		&label,
 		calm_forms::submits(
 			TextInput()
-				.class(if currency.is_some() { FIGURES } else { HAND })
+				.class(if currency.is_some() { FIGURES } else { BODY })
 				.keyboard(currency.map_or(Keyboard::Text, calm_forms::amount_keyboard))
 				.placeholder(placeholder)
 				.value(value)
@@ -560,7 +571,10 @@ fn save(
 		}
 
 		match result {
-			Ok(_) => scope.navigation.replace(scope.accounts()),
+			Ok(_) => {
+				scope.budget_accounts.invalidate();
+				scope.navigation.replace(scope.accounts());
+			}
 			Err(session::SessionError::Request(Error::Server {
 				exception: Some(ServerException::FxRateUnavailable),
 				..
@@ -847,6 +861,7 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	let scope = TransferScope {
 		route: route.clone(),
 		navigation: navigation.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 	};
@@ -1239,15 +1254,27 @@ mod tests {
 				tester.tap(&Finder::test_id("to-target")).unwrap();
 
 				let surface = tester.surface();
-				let [viewport] = surface.children(surface.root().unwrap()) else {
+				let shell = surface.children(surface.root().unwrap())[0];
+				let [header, row, tabs] = surface.children(shell) else {
+					panic!("expected the phone budget shell")
+				};
+				let main = surface
+					.children(*row)
+					.iter()
+					.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+					.unwrap();
+				let [viewport] = surface.children(*main) else {
 					panic!("transfer viewport")
 				};
 				assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
-				assert_eq!(surface.frame(*viewport).unwrap().height, 650.0);
+				let visible_height = 650.0
+					- surface.frame(*header).unwrap().height
+					- surface.frame(*tabs).unwrap().height;
+				assert_eq!(surface.frame(*viewport).unwrap().height, visible_height);
 				let [content] = surface.children(*viewport) else {
 					panic!("transfer content")
 				};
-				assert!(surface.frame(*content).unwrap().height > 650.0);
+				assert!(surface.frame(*content).unwrap().height > visible_height);
 				tester.resize(390.0, 1400.0).unwrap();
 				let today = crate::services::entity_today("UTC").unwrap();
 				let previous = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();

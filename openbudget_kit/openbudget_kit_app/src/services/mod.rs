@@ -7,6 +7,7 @@ pub(crate) mod books;
 pub(crate) mod import_csv;
 pub(crate) mod register;
 
+pub(crate) mod budget_accounts;
 pub mod session;
 pub mod tasks;
 

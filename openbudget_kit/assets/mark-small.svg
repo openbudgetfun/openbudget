@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <title>OpenBudget</title>
   <style>
-    .line { stroke: #1A1233; }
+    .line { stroke: #15131D; }
     .halo { display: none; }
     @media (prefers-color-scheme: dark) {
       .halo { display: inline; }
     }
   </style>
   <!-- Redrawn for 16 to 32 px: straight edges on the pixel grid, no coin rim. -->
-  <g class="halo" fill="#FFF6E5" stroke="#FFF6E5" stroke-width="3" stroke-linejoin="round">
+  <g class="halo" fill="#F2F2F5" stroke="#F2F2F5" stroke-width="3" stroke-linejoin="round">
     <path d="M4 15.5H30.5V29.5H4Z"/>
     <path d="M2.5 15.5L16 3L29.5 15.5Z"/>
     <path d="M2.5 15H28.5V28H2.5Z"/>

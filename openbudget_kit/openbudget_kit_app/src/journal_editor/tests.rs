@@ -324,7 +324,12 @@ fn enter(tester: &mut WidgetTester, label: &str, value: &str) {
 
 async fn shown(tester: &mut WidgetTester, label: &str) {
 	timeout(WAIT, async {
-		while tester.query_by_text(label).unwrap().is_none() {
+		let finder = if label == "Accounts" {
+			Finder::aria_role(Role::Heading, label)
+		} else {
+			Finder::text(label)
+		};
+		while tester.query(&finder).unwrap().is_none() {
 			sleep(Duration::from_millis(5)).await;
 			tester.pump();
 		}
@@ -449,8 +454,17 @@ fn assert_scroll_targets(
 			.frame;
 		let surface = tester.surface();
 		let page = surface.root().unwrap();
-		let [editor] = surface.children(page) else {
-			panic!("expected one journal editor");
+		let shell = surface.children(page)[0];
+		let [chrome_header, row, tabs] = surface.children(shell) else {
+			panic!("expected the phone budget shell");
+		};
+		let main = surface
+			.children(*row)
+			.iter()
+			.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+			.unwrap();
+		let [editor] = surface.children(*main) else {
+			panic!("expected one journal editor inside the budget");
 		};
 		let [header, viewport] = surface.children(*editor) else {
 			panic!("expected a header above the scrolling editor body");
@@ -460,10 +474,15 @@ fn assert_scroll_targets(
 		let viewport_frame = surface.frame(*viewport).unwrap();
 		assert_eq!(viewport_frame.width, 390.0);
 		assert_eq!(viewport_frame.y, header_frame.height);
-		assert_eq!(viewport_frame.y + viewport_frame.height, height);
+		let chrome_top = surface.frame(*chrome_header).unwrap().height;
+		let tabs_height = surface.frame(*tabs).unwrap().height;
+		assert!(
+			(viewport_frame.y + viewport_frame.height + chrome_top + tabs_height - height).abs()
+				< 0.5
+		);
 		assert_eq!(surface.frame(page).unwrap().height, height);
-		assert!(back.height >= 44.0 && back.y + back.height <= viewport_frame.y);
-		assert!(title.y >= 0.0 && title.y + title.height <= viewport_frame.y);
+		assert!(back.height >= 44.0 && back.y + back.height <= viewport_frame.y + chrome_top);
+		assert!(title.y >= 0.0 && title.y + title.height <= viewport_frame.y + chrome_top);
 		let [content] = surface.children(*viewport) else {
 			panic!("expected one scrollable journal content column");
 		};
@@ -710,6 +729,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 
 			press(&mut tester, "‹ Add entry");
 			press(&mut tester, "Keep editing");
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
 			let reference = tester.find(&Finder::label("Reference")).unwrap();
 			assert_eq!(
 				reference.props.value.as_deref(),
@@ -945,7 +965,8 @@ async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fi
 				.frame;
 			assert!(
 				sunday.width >= 44.0 && sunday.height >= 44.0 && sunday.x + sunday.width <= 320.0,
-				"{sunday:?}"
+				"{sunday:?}\n{}",
+				tester.describe()
 			);
 			press(&mut tester, "Tuesday, 29 February 2028");
 			press(&mut tester, "Use 29 Feb 2028");

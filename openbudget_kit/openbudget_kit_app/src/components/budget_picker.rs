@@ -57,6 +57,7 @@ fn load(
 		};
 
 		budgets.retain(|budget| budget.archived_at.is_none() && budget.id.is_some());
+		session.remember_entities(budgets.iter().cloned());
 
 		if open_single {
 			let mut personal = budgets

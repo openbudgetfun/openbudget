@@ -50,13 +50,13 @@ fn detail_row(label: &str, value: &str, figures: bool) -> Element {
 		))
 		.child(
 			Text(label.to_owned())
-				.class(crate::theme::HAND)
+				.class(crate::theme::BODY)
 				.class("text-base"),
 		)
 		.child(if figures {
 			value.class(crate::theme::FIGURES)
 		} else {
-			value.class(crate::theme::HAND)
+			value.class(crate::theme::BODY)
 		})
 }
 

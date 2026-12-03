@@ -18,8 +18,8 @@ use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::ENTRY;
 use crate::theme::LARGE_LEADING;
+use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Login;
@@ -82,29 +82,33 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 				error.set("Could not sign in. Check your details and try again.".into());
 				return;
 			};
-			let destination = match entity_id {
-				Some(entity_id)
-					if session
+			let entity = match entity_id {
+				Some(entity_id) => {
+					session
 						.client()
 						.entity(&credentials.token, &entity_id)
 						.await
-						.is_ok() =>
-				{
-					route.clone()
+						.ok()
 				}
-				_ => Home.into(),
+				None => None,
 			};
 			if !is_current() {
 				return;
 			}
 			password.set(String::new());
 			session.sign_in(credentials);
+			let destination = if let Some(entity) = entity {
+				session.remember_entities([entity]);
+				route
+			} else {
+				Home.into()
+			};
 			navigation.replace(destination);
 		});
 	});
 	let submit = HandButton::builder()
 		.label(if pending { "Signing in…" } else { "Sign in" })
-		.theme(ENTRY)
+		.theme(OPENBUDGET)
 		.disabled(pending)
 		.class("w-full")
 		.on_press({

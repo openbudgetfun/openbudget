@@ -15,7 +15,7 @@ use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
-use crate::journal_editor::frame_with_back_label;
+use crate::journal_editor::frame_with_back;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::More;
@@ -314,14 +314,12 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	let parent = More {
 		entity_id: route.entity_id.clone(),
 	};
-	let label = if screen.calendar.is_open() {
-		"‹ Close calendar"
+	let back = if screen.calendar.is_open() {
+		calm::action("‹ Close calendar").on_press(move || {
+			screen.calendar.dismiss();
+		})
 	} else {
-		"‹ More"
+		crate::components::budget_navigation::back_to_more(navigation, &parent.entity_id)
 	};
-	frame_with_back_label("Books", body, label, true, move || {
-		if !screen.calendar.dismiss() {
-			crate::navigation::return_to(&screen.navigation, parent.clone());
-		}
-	})
+	frame_with_back("Books", body, back)
 }

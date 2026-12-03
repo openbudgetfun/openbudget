@@ -17,7 +17,6 @@ use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ReportGrouping;
 use openbudget_serverpod_client::SpendingRow;
 
-use crate::components::budget_navigation::budget_navigation;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::HandButton;
@@ -256,7 +255,7 @@ fn button(
 		.label(label)
 		.seed(seed)
 		.variant(variant)
-		.class("min-h-11 px-3 py-2")
+		.class(format!("{} min-h-11 px-3 py-2", crate::theme::HAND))
 		.on_press(on_press)
 		.build()
 }
@@ -558,7 +557,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	});
 
 	calm::page(
-		Some(budget_navigation(navigation, &route.entity_id)),
+		None,
 		None,
 		"Reflect",
 		View().class("gap-4").child(filters).child(report),

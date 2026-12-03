@@ -12,7 +12,6 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
@@ -347,10 +346,12 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let refresh_session = session;
 	let refresh_nav = navigation.clone();
 	let refresh_entity = entity.clone();
-	let plan = navigation.clone();
 	let retry = !snapshot.busy && !snapshot.status.is_empty();
 	calm::page(
-		Some(calm::back(&plan, "More", More { entity_id: entity })),
+		Some(crate::components::budget_navigation::back_to_more(
+			navigation,
+			&route.entity_id,
+		)),
 		None,
 		"Money Guide",
 		View()
@@ -391,6 +392,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			.child(sketch_input(
 				TextArea()
 					.aria_label("Message Money Guide")
+					.class(concat!("font-[var(--body)]", "!"))
 					.value(snapshot.draft)
 					.on_change(move |value| state.update(|s| s.draft = value.to_owned())),
 			))

@@ -143,9 +143,11 @@ fn picker(
 			}))
 	});
 
+	// A named region gives the browser a separate element when the
+	// picker replaces the form. Its Escape listener mounts with it.
 	let calendar = View()
 		.class("gap-3")
-		.role(Role::Group)
+		.role(Role::Region)
 		.aria_label(label)
 		.child(
 			View()
@@ -222,6 +224,12 @@ fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
 		.class("flex-1 min-w-11 h-12 items-center justify-center")
 		.class(tone_class("text", ink.content_tone()))
 		.aria_pressed(selected)
+		.class(tone_class("hover:bg", theme::MIST_2))
+		.class(if selected {
+			tone_class("bg", theme::SELECT)
+		} else {
+			String::new()
+		})
 		.children(selected.then(|| layer(&ink.drawing())))
 		.child(Text(date.day().to_string()).class(theme::FIGURES));
 	if selected {

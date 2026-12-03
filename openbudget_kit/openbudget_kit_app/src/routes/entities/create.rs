@@ -36,6 +36,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				HandButton::builder()
 					.label("Sign in")
 					.theme(OPENBUDGET)
+					.class(crate::theme::HAND)
 					.on_press(move || navigation.replace(Login))
 					.build(),
 			);
@@ -188,6 +189,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 					.label("Country and time zone")
 					.theme(OPENBUDGET)
 					.variant(ButtonVariant::Secondary)
+					.class(crate::theme::HAND)
 					.on_press(move || regional.set(!regional_open))
 					.build()
 					.aria_expanded(regional_open),

@@ -26,6 +26,7 @@ use crate::navigation::return_to;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::entity_today;
 use crate::services::register;
 use crate::services::session;
@@ -47,7 +48,11 @@ struct SpendingData {
 }
 
 impl SpendingData {
-	async fn load(client: Client, token: String, entity_id: String) -> Result<Self, Error> {
+	async fn load(
+		client: Client,
+		token: String,
+		entity_id: String,
+	) -> Result<(Self, Vec<Account>), Error> {
 		let entity = client.entity(&token, &entity_id).await?;
 		let today = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
 		let month = today.year() * 100 + today.month() as i32;
@@ -57,11 +62,11 @@ impl SpendingData {
 			return Err(Error::InvalidPayload);
 		}
 
-		let accounts = client
-			.list_accounts(&token, &entity_id)
-			.await?
-			.into_iter()
+		let budget_accounts = client.list_accounts(&token, &entity_id).await?;
+		let accounts = budget_accounts
+			.iter()
 			.filter(|account| account.on_budget && register::is_writable(account, &entity_id))
+			.cloned()
 			.collect();
 		let categories = budget
 			.envelopes
@@ -77,12 +82,15 @@ impl SpendingData {
 			.filter_map(|row| row.envelope.id.map(|id| (id, row.envelope.name)))
 			.collect();
 
-		Ok(Self {
-			accounts,
-			categories,
-			currency: entity.base_currency_code,
-			today,
-		})
+		Ok((
+			Self {
+				accounts,
+				categories,
+				currency: entity.base_currency_code,
+				today,
+			},
+			budget_accounts,
+		))
 	}
 }
 
@@ -155,6 +163,7 @@ struct Visit {
 	route: Spending,
 	session: session::Session,
 	generation: u64,
+	budget_accounts: BudgetAccounts,
 }
 
 impl Visit {
@@ -184,7 +193,10 @@ impl Visit {
 
 			if self.active(form) {
 				form.data.set(match result {
-					Ok(data) => Load::Ready(data),
+					Ok((data, accounts)) => {
+						self.budget_accounts.publish(accounts);
+						Load::Ready(data)
+					}
 					Err(_) => Load::Failed,
 				});
 			}
@@ -272,6 +284,7 @@ impl Visit {
 
 			match result {
 				Ok(_) => {
+					self.budget_accounts.invalidate();
 					return_to(
 						&self.navigation,
 						Plan {
@@ -314,7 +327,7 @@ fn action(
 			ButtonVariant::Secondary
 		})
 		.disabled(busy)
-		.class("min-h-11 w-full")
+		.class(format!("{} min-h-11 w-full", crate::theme::HAND))
 		.on_press(on_press)
 		.build()
 }
@@ -617,6 +630,7 @@ fn add_account(visit: Visit, form: Form, data: SpendingData) -> Element {
 							if account.on_budget
 								&& register::is_writable(&account, &visit.route.entity_id) =>
 						{
+							visit.budget_accounts.add(account.clone());
 							data.accounts.push(account);
 							form.data.set(Load::Ready(data));
 						}
@@ -644,6 +658,7 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 	let visit = Visit {
 		navigation: navigation.clone(),
 		route: route.clone(),
+		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
 		session,
 		generation,
 	};

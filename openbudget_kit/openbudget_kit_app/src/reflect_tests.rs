@@ -354,9 +354,15 @@ async fn reflect_bootstraps_from_the_entity_month_and_filters_with_exact_base_fi
 				tester.get_by_text(label).unwrap();
 			}
 			assert_eq!(tester.query_all_by_text("¥6").len(), 2);
-			tester.find(&button("‹ More")).unwrap();
-			assert!(tester.find_all(&button("Books")).is_empty());
-			tester.tap(&button("‹ More")).unwrap();
+			let more = Finder::aria_role(Role::Link, "More");
+			tester.find(&more).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Books"))
+					.is_empty()
+			);
+			assert!(tester.find_all(&button("‹ More")).is_empty());
+			tester.tap(&more).unwrap();
 			assert!(matches!(nav.current(), Route::More(more) if more.entity_id == "studio"));
 		})
 		.await;

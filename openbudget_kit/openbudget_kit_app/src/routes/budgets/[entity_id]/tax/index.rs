@@ -9,7 +9,6 @@ use crate::components::calm;
 use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::TaxProfile;
 use crate::services::session;
@@ -271,12 +270,9 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 	calm::page(
-		Some(calm::back(
+		Some(crate::components::budget_navigation::back_to_more(
 			navigation,
-			"More",
-			More {
-				entity_id: route.entity_id.clone(),
-			},
+			&route.entity_id,
 		)),
 		None,
 		"Taxes",

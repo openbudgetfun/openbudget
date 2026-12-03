@@ -12,8 +12,8 @@ use crate::routes::Plan;
 use crate::routes::Route;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BODY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 
 pub fn panel(
 	session: session::Session,
@@ -71,7 +71,7 @@ pub fn panel(
 
 	View()
 		.class("gap-4")
-		.class(HAND)
+		.class(BODY)
 		.child(calm::section_heading("Move money"))
 		.child(Text("From envelope"))
 		.child(crate::components::calm_forms::radio_group(

@@ -12,9 +12,9 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
 use crate::components::calm;
+use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 
 /// The state supplied by the monthly data owner.
@@ -104,7 +104,7 @@ fn category_group(name: &str, rows: impl IntoIterator<Item = Element>, seed: i64
 #[component]
 pub fn BalanceList(state: BalanceState<'_>) -> Element {
 	let list = View()
-		.class(HAND)
+		.class(BODY)
 		.class("gap-3")
 		.child(calm::section_heading("Available by category"));
 

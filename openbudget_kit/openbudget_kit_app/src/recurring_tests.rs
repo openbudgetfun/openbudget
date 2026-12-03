@@ -915,6 +915,8 @@ async fn calendar_opens_from_the_list_and_selects_projected_days_on_a_narrow_pho
 				tester.find(&day).unwrap().props.aria.unwrap().pressed,
 				Some(Tristate::True)
 			);
+			// Headless taps do not scroll the detail list above the new tab bar.
+			tester.resize(320.0, 900.0).unwrap();
 			for text in [
 				"28 Feb 2026",
 				"Studio rent",

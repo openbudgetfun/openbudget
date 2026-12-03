@@ -16,9 +16,10 @@ use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Import;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Transfer;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::register;
 use crate::services::session;
 use crate::services::tasks;
@@ -33,58 +34,6 @@ pub struct Accounts {
 struct SplitLine {
 	amount: String,
 	envelope: String,
-}
-
-fn load_accounts(
-	session: session::Session,
-	navigation: Navigation,
-	entity: String,
-	accounts: RwSignal<Vec<Account>>,
-	status: RwSignal<String>,
-	busy: RwSignal<bool>,
-) {
-	if busy.get() {
-		return;
-	}
-	let crate::routes::Route::Accounts(expected) = navigation.current() else {
-		return;
-	};
-	let generation = session.generation();
-	busy.set(true);
-	tasks::spawn(async move {
-		let result = session
-			.request(move |client, token| {
-				let entity = entity.clone();
-				async move { client.list_accounts(&token, &entity).await }
-			})
-			.await;
-		if navigation.current() != expected.clone().into() || busy.try_get_untracked().is_none() {
-			return;
-		}
-		if matches!(result, Err(session::SessionError::SignedOut)) && !session.is_signed_in() {
-			navigation.replace(Login);
-			return;
-		}
-		if session.generation() != generation {
-			return;
-		}
-		busy.set(false);
-		match result {
-			Ok(items) => {
-				accounts.set(
-					items
-						.into_iter()
-						.filter(|a| {
-							register::is_writable(a, &expected.entity_id)
-								&& (a.on_budget || a.id == expected.initial_account_id)
-						})
-						.collect(),
-				);
-				status.set(String::new());
-			}
-			Err(_) => status.set("Could not load accounts.".into()),
-		}
-	});
 }
 
 fn load_register(
@@ -169,14 +118,12 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		route.initial_account_id.as_deref(),
 		session.generation(),
 	);
-	let accounts = remember_keyed(key, Vec::<Account>::new);
+	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	let selected = remember_keyed(key, || None::<Account>);
 	let rows = remember_keyed(key, Vec::<TransactionView>::new);
 	let cursor = remember_keyed(key, || None::<String>);
 	let status = remember_keyed(key, String::new);
-	let account_status = remember_keyed(key, String::new);
 	let loading = remember_keyed(key, || false);
-	let account_loading = remember_keyed(key, || false);
 	let working = remember_keyed(key, || false);
 	let name = remember_keyed(key, String::new);
 	let currency = remember_keyed(key, String::new);
@@ -211,39 +158,29 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			});
 			confirmation.set(String::new());
 		}) {
-		return calm::page(
-			Some(calm::back(
-				navigation,
-				"More",
-				More {
-					entity_id: route.entity_id.clone(),
-				},
-			)),
-			None,
-			messages.account_list_title(),
-			calendar,
-		);
+		return calm::page(None, None, messages.account_list_title(), calendar);
 	}
 	let entity = route.entity_id.clone();
-	let start_session = session.clone();
-	let start_nav = navigation.clone();
-	let start_entity = entity.clone();
-	let _started = remember_keyed(key, move || {
-		load_accounts(
-			start_session,
-			start_nav,
-			start_entity,
-			accounts,
-			account_status,
-			account_loading,
-		);
-		true
-	});
+	accounts.ensure(&session, navigation, &entity);
+	let account_state = accounts.state();
+	let account_list = match &account_state {
+		AccountsState::Ready(items) => {
+			items
+				.iter()
+				.filter(|account| {
+					register::is_writable(account, &entity)
+						&& (account.on_budget || account.id == route.initial_account_id)
+				})
+				.cloned()
+				.collect::<Vec<_>>()
+		}
+		_ => Vec::new(),
+	};
 	if let Some(account_id) = route.initial_account_id.as_ref()
-		&& let Some(account) = accounts
-			.get()
-			.into_iter()
+		&& let Some(account) = account_list
+			.iter()
 			.find(|a| a.id.as_ref() == Some(account_id))
+			.cloned()
 	{
 		remember_keyed(key, || {
 			selected.set(Some(account.clone()));
@@ -262,7 +199,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		});
 	}
 	let mut list = View().role(Role::List);
-	for account in accounts.get() {
+	for account in account_list.iter().cloned() {
 		let balance =
 			openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
 		let is_selected = account.id.is_some() && selected.get().and_then(|a| a.id) == account.id;
@@ -663,15 +600,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						description.set(String::new());
 						confirmation.set(String::new());
 						splits.set(Vec::new());
-						accounts.set(Vec::new());
-						load_accounts(
-							session.clone(),
-							nav.clone(),
-							entity.clone(),
-							accounts,
-							account_status,
-							account_loading,
-						);
+						accounts.load(&session, &nav, &entity);
 						load_register(
 							session, nav, entity, account, rows, cursor, status, loading, false,
 							selected,
@@ -860,7 +789,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let retry_session = session;
 	let retry_entity = entity;
 	let save_account = std::sync::Arc::new(move || {
-		if working.get() || account_loading.get() {
+		if working.get() || accounts.is_loading() {
 			return;
 		}
 		let name_value = name.get().trim().to_owned();
@@ -897,7 +826,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			working.set(false);
 			match result {
 				Ok(account) => {
-					accounts.update(|a| a.push(account));
+					accounts.add(account);
 					name.set(String::new());
 					adding_account.set(false);
 					status.set(String::new());
@@ -962,25 +891,21 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		)
 		.child(calm::action("Cancel").on_press(move || adding_account.set(false)));
 	let mut content = View().class("gap-4");
-	if !account_status.get().is_empty() {
-		content = content.child(calm::error_retry(account_status.get(), move || {
-			load_accounts(
-				retry_session.clone(),
-				retry_nav.clone(),
-				retry_entity.clone(),
-				accounts,
-				account_status,
-				account_loading,
-			)
+	if matches!(account_state, AccountsState::Failed) {
+		content = content.child(calm::error_retry("Could not load accounts.", move || {
+			accounts.load(&retry_session, &retry_nav, &retry_entity);
 		}));
 	}
 	if !status.get().is_empty() && !status.get().starts_with("Could not load transactions") {
 		content = content.child(Text(status.get()));
 	}
-	if account_loading.get() && accounts.get().is_empty() {
+	if matches!(
+		account_state,
+		AccountsState::Initial | AccountsState::Loading
+	) {
 		content = content.child(calm::status("Loading accounts…"));
 	}
-	if accounts.get().is_empty() && !account_loading.get() && account_status.get().is_empty() {
+	if account_list.is_empty() && matches!(account_state, AccountsState::Ready(_)) {
 		content = content.child(calm::empty("No accounts yet", None));
 	}
 	let mut actions = View();
@@ -988,9 +913,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(
 			calm::action("Transfer ›")
 				.aria_label("Transfer")
-				.enabled(!working.get() && !account_loading.get() && !loading.get())
+				.enabled(!working.get() && !accounts.is_loading() && !loading.get())
 				.on_press(move || {
-					if !working.get() && !account_loading.get() && !loading.get() {
+					if !working.get() && !accounts.is_loading() && !loading.get() {
 						transfer_nav.navigate(transfer.clone());
 					}
 				}),
@@ -998,9 +923,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		.child(
 			calm::action("Import transactions ›")
 				.aria_label("Import transactions")
-				.enabled(!working.get() && !account_loading.get() && !loading.get())
+				.enabled(!working.get() && !accounts.is_loading() && !loading.get())
 				.on_press(move || {
-					if !working.get() && !account_loading.get() && !loading.get() {
+					if !working.get() && !accounts.is_loading() && !loading.get() {
 						import_nav.navigate(import.clone());
 					}
 				}),
@@ -1031,18 +956,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		}
 		false
 	});
-	calm::page(
-		Some(calm::back(
-			navigation,
-			"More",
-			More {
-				entity_id: route.entity_id.clone(),
-			},
-		)),
-		None,
-		messages.account_list_title(),
-		content,
-	)
+	calm::page(None, None, messages.account_list_title(), content)
 }
 
 #[cfg(test)]

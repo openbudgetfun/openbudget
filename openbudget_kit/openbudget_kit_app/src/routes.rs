@@ -39,6 +39,8 @@ pub mod budgets {
         }
         #[path = "import.rs"]
         pub mod import;
+        #[path = "_layout.rs"]
+        pub mod layout;
         #[path = "more"]
         pub mod more {
             #[path = "index.rs"]
@@ -1163,6 +1165,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::accounts::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1172,6 +1181,13 @@ impl ::leptoskit_router::Render for Route {
             Self::Assistant(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::assistant::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1183,6 +1199,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::books::index::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1192,6 +1215,13 @@ impl ::leptoskit_router::Render for Route {
             Self::Import(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::import::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1203,6 +1233,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::more::index::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1212,6 +1249,13 @@ impl ::leptoskit_router::Render for Route {
             Self::Plan(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::plan::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1223,6 +1267,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::reflect::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1232,6 +1283,13 @@ impl ::leptoskit_router::Render for Route {
             Self::Spending(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::spending::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1243,6 +1301,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::tax::index::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1252,6 +1317,13 @@ impl ::leptoskit_router::Render for Route {
             Self::Transfer(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::transfer::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1263,6 +1335,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::books::journals::index::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1273,6 +1352,13 @@ impl ::leptoskit_router::Render for Route {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::more::recurring::index::Page(route, navigation),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1282,6 +1368,13 @@ impl ::leptoskit_router::Render for Route {
             Self::TaxProfile(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::tax::profile::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
@@ -1294,6 +1387,13 @@ impl ::leptoskit_router::Render for Route {
                     budgets::entity_id::books::journals::new::index::Page(
                         route,
                         navigation,
+                    ),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
                     ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
@@ -1309,6 +1409,13 @@ impl ::leptoskit_router::Render for Route {
                         navigation,
                     ),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1320,6 +1427,13 @@ impl ::leptoskit_router::Render for Route {
                     budgets::entity_id::books::journals::new::bank::Page(
                         route,
                         navigation,
+                    ),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
                     ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
@@ -1335,6 +1449,13 @@ impl ::leptoskit_router::Render for Route {
                         navigation,
                     ),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1346,6 +1467,13 @@ impl ::leptoskit_router::Render for Route {
                     budgets::entity_id::books::journals::new::receipt::Page(
                         route,
                         navigation,
+                    ),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
                     ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
@@ -1361,6 +1489,13 @@ impl ::leptoskit_router::Render for Route {
                         navigation,
                     ),
                 );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(
                         ::leptoskit_router::__private::Fragment::new().with(view),
@@ -1372,6 +1507,13 @@ impl ::leptoskit_router::Render for Route {
                     budgets::entity_id::books::journals::journal_id::edit::Page(
                         route,
                         navigation,
+                    ),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
                     ),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(

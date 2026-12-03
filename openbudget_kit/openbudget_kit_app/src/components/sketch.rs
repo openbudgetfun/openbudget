@@ -5,8 +5,11 @@ use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::theme::BODY;
+use crate::theme::CONTROL;
 use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
+use crate::theme::TRANSPARENT;
 
 /// A button label: 17px at the default text size, and relative to it.
 const LABEL: &str = "text-[1.0625rem] font-semibold text-center";
@@ -33,30 +36,46 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 		.child(Text(label).class(LABEL))
 }
 
+const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
+	light: leptoskit_skribble::Palette {
+		ink: CONTROL.light,
+		..OPENBUDGET.light
+	},
+	dark: leptoskit_skribble::Palette {
+		ink: CONTROL.dark,
+		..OPENBUDGET.dark
+	},
+	..OPENBUDGET
+};
+
 /// Frame the existing native field without changing its input behavior.
 pub fn sketch_input(field: Element) -> Element {
-	let ink = components::input(1, OPENBUDGET);
+	let ink = components::input(1, INPUT_THEME);
 	View()
 		.class("justify-center px-4")
 		.child(layer(&ink.drawing()))
 		.child(
 			// The field fills its frame, so a tap anywhere inside it lands.
 			field
-				.class("min-h-11 w-full border-0 bg-[#00000000] py-3 text-base")
-				.class(HAND),
+				.class("min-h-11 w-full border-0 py-3 text-base")
+				.class(tone_class("bg", TRANSPARENT))
+				.class(BODY)
+				.class(tone_class("text", OPENBUDGET.ink())),
 		)
 }
 
 /// Draw the frame around a single-line editor with room for native insets.
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
-	let ink = components::input(seed, OPENBUDGET);
+	let ink = components::input(seed, INPUT_THEME);
 	View()
 		.class("w-full px-4")
 		.child(layer(&ink.drawing()))
 		.child(
 			// Android's EditText retains its insets after the background is removed.
 			field
-				.class("min-h-11 w-full border-0 bg-[#00000000] py-3 text-base")
+				.class("min-h-11 w-full border-0 py-3 text-base")
+				.class(tone_class("bg", TRANSPARENT))
+				.class(BODY)
 				.class(tone_class("text", OPENBUDGET.ink())),
 		)
 }

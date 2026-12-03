@@ -340,7 +340,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/more",
 			"Books",
-			Some("‹ Plan"),
+			None,
 			vec![ok(
 				"entity/get",
 				json!({"entityId":"company"}),
@@ -395,7 +395,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/accounts",
 			"Everyday card",
-			Some("‹ More"),
+			None,
 			vec![ok(
 				"account/list",
 				json!({"entityId":"company"}),
@@ -405,7 +405,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/accounts",
 			"No transactions yet",
-			Some("‹ More"),
+			None,
 			vec![
 				ok(
 					"account/list",
@@ -569,81 +569,102 @@ async fn resting_routes_keep_actions_quiet() {
 					tester.tap(&button("Everyday card")).unwrap();
 				}
 				wait_for(&mut tester, &Finder::text(loaded)).await;
-				let surface = tester.surface();
-				let mut pending = vec![surface.root().unwrap()];
-				let mut buttons = Vec::new();
-				while let Some(id) = pending.pop() {
-					let kind = surface.kind(id);
-					let props = surface.props(id);
-					if props.aria().effective_role(kind) == Some(Role::Button) {
-						let name = props.accessible_name().unwrap_or_default().to_owned();
-						assert!(
-							!["retry", "refresh", "reload"]
-								.iter()
-								.any(|word| name.to_lowercase().contains(word)),
-							"{path}: {name}"
-						);
-						let mut descendants = surface.children(id).to_vec();
-						let mut framed = false;
-						let mut filled = false;
-						while let Some(child) = descendants.pop() {
-							if surface.kind(child) == NativeKind::Vector {
-								framed = true;
-								filled |=
-									surface
-										.props(child)
-										.drawing
-										.as_ref()
-										.is_some_and(|drawing| {
+				for width in [390.0, 700.0, 1440.0] {
+					tester.resize(width, 844.0).unwrap();
+					let surface = tester.surface();
+					let mut root = surface.root().unwrap();
+					if path.starts_with("/budgets/") {
+						let shell = surface.children(root)[0];
+						let row = surface.children(shell)[1];
+						root = *surface
+							.children(row)
+							.iter()
+							.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+							.expect("the budget's main region");
+					}
+					let mut pending = vec![root];
+					let mut buttons = Vec::new();
+					while let Some(id) = pending.pop() {
+						let kind = surface.kind(id);
+						let props = surface.props(id);
+						if surface
+							.frame(id)
+							.is_some_and(|frame| frame.width > 0.0 && frame.height > 0.0)
+							&& props.aria().effective_role(kind) == Some(Role::Button)
+						{
+							let name = props.accessible_name().unwrap_or_default().to_owned();
+							assert!(
+								!["retry", "refresh", "reload"]
+									.iter()
+									.any(|word| name.to_lowercase().contains(word)),
+								"{path}: {name}"
+							);
+							let mut descendants = surface.children(id).to_vec();
+							let mut framed = false;
+							let mut filled = false;
+							while let Some(child) = descendants.pop() {
+								if surface.kind(child) == NativeKind::Vector {
+									framed = true;
+									filled |= surface.props(child).drawing.as_ref().is_some_and(
+										|drawing| {
 											drawing
 												.paths()
 												.iter()
 												.any(|path| path.fill_color().is_some())
-										});
+										},
+									);
+								}
+								descendants.extend_from_slice(surface.children(child));
 							}
-							descendants.extend_from_slice(surface.children(child));
+							buttons.push((name, framed, filled));
 						}
-						buttons.push((name, framed, filled));
+						pending.extend(surface.children(id).iter().rev().copied());
 					}
-					pending.extend(surface.children(id).iter().rev().copied());
-				}
-				if let Some(back) = back {
-					assert_eq!(
-						buttons.first().map(|button| button.0.as_str()),
-						Some(back),
-						"{path}"
-					);
-				}
-				if path.ends_with("/plan") {
+					let expected_back = back.filter(|label| *label != "‹ More" || width < 600.0);
+					if let Some(expected) = expected_back {
+						assert_eq!(
+							buttons.first().map(|button| button.0.as_str()),
+							Some(expected),
+							"{path} at {width}"
+						);
+					} else {
+						assert!(
+							tester.query(&button("‹ More")).unwrap().is_none()
+								&& tester.query(&button("‹ Budget")).unwrap().is_none(),
+							"{path} at {width}"
+						);
+					}
+					if path.ends_with("/plan") {
+						assert!(
+							buttons.iter().any(|(name, framed, filled)| {
+								name == "Add spending" && *framed && *filled
+							}),
+							"{path}: {buttons:?}"
+						);
+						assert!(
+							buttons.iter().any(|(name, framed, filled)| {
+								name == "Move money" && *framed && !*filled
+							}),
+							"{path}: {buttons:?}"
+						);
+					}
 					assert!(
-						buttons.iter().any(|(name, framed, filled)| {
-							name == "Add spending" && *framed && *filled
-						}),
+						buttons
+							.iter()
+							.filter(|(_, framed, filled)| *framed && *filled)
+							.count()
+							<= 1,
 						"{path}: {buttons:?}"
 					);
 					assert!(
-						buttons.iter().any(|(name, framed, filled)| {
-							name == "Move money" && *framed && !*filled
-						}),
+						buttons
+							.iter()
+							.filter(|(_, framed, filled)| *framed && !*filled)
+							.count()
+							<= 2,
 						"{path}: {buttons:?}"
 					);
 				}
-				assert!(
-					buttons
-						.iter()
-						.filter(|(_, framed, filled)| *framed && *filled)
-						.count()
-						<= 1,
-					"{path}: {buttons:?}"
-				);
-				assert!(
-					buttons
-						.iter()
-						.filter(|(_, framed, filled)| *framed && !*filled)
-						.count()
-						<= 2,
-					"{path}: {buttons:?}"
-				);
 				server.join().unwrap();
 			}
 		})
@@ -932,11 +953,23 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester.get_by_text("OpenBudget").unwrap();
 			tester.tap(&button("I already have an account")).unwrap();
 			log_in(&mut tester);
-			wait_for(&mut tester, &button("Household budget")).await;
-			tester.get(&button("Personal budget")).unwrap();
-			assert!(tester.find_all(&button("Studio Ltd")).is_empty());
+			wait_for(
+				&mut tester,
+				&Finder::aria_role(Role::Link, "Household budget"),
+			)
+			.await;
+			tester
+				.get(&Finder::aria_role(Role::Link, "Personal budget"))
+				.unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Studio Ltd"))
+					.is_empty()
+			);
 			assert_eq!(navigation.current(), Route::Home);
-			tester.tap(&button("Household budget")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Household budget"))
+				.unwrap();
 			wait_for(&mut tester, &Finder::text("£50.00")).await;
 			tester
 				.get_by_role(Role::Heading, &today.format("%B %Y").to_string())
@@ -944,7 +977,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.get_by_role(Role::Heading, "Available by category")
 				.unwrap();
-			assert!(tester.find_all(&button("Books")).is_empty());
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Books"))
+					.is_empty()
+			);
 			tester.tap(&button("Add spending")).unwrap();
 			let travel = Finder::aria_role(Role::Radio, "Travel card");
 			wait_for(&mut tester, &travel).await;
@@ -1065,23 +1102,31 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				}
 				.into()
 			);
-			tester.tap(&button("More")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			assert!(
 				tester
 					.find_all(&Finder::test_id("primary-action"))
 					.is_empty()
 			);
-			tester.get(&button("Taxes")).unwrap();
-			assert!(tester.find_all(&button("Books")).is_empty());
-			tester.tap(&button("Switch budget")).unwrap();
+			tester.get(&Finder::aria_role(Role::Link, "Taxes")).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Books"))
+					.is_empty()
+			);
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Switch budget"))
+				.unwrap();
 			assert_eq!(navigation.current(), Budgets.into());
 			wait_for(&mut tester, &button("Business budgets")).await;
 			tester.tap(&button("Business budgets")).unwrap();
-			tester.tap(&button("Studio Ltd")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Link, "Studio Ltd"))
+				.unwrap();
 			wait_for(&mut tester, &Finder::text("No categories yet.")).await;
-			tester.tap(&button("More")).unwrap();
-			wait_for(&mut tester, &button("Books")).await;
-			tester.tap(&button("Books")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
+			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
+			tester.tap(&Finder::aria_role(Role::Link, "Books")).unwrap();
 			wait_for(
 				&mut tester,
 				&Finder::text("No posted balances for this period."),
@@ -1101,7 +1146,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				navigation.previous().unwrap().href().as_str(),
 				"/budgets/company/plan"
 			);
-			wait_for(&mut tester, &button("Books")).await;
+			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
 			tester.tap(&button("Sign out")).unwrap();
 			wait_for(&mut tester, &button("Sign in")).await;
 			log_in(&mut tester);
@@ -1110,7 +1155,11 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				&Finder::text("You don’t have a personal budget yet."),
 			)
 			.await;
-			assert!(tester.find_all(&button("Personal budget")).is_empty());
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Link, "Personal budget"))
+					.is_empty()
+			);
 			assert!(tester.find_all(&button("Business budgets")).is_empty());
 		})
 		.await;

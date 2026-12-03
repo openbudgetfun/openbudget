@@ -1,5 +1,6 @@
 //! Per-app authentication state. Credentials are kept in memory only.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -7,8 +8,13 @@ use std::sync::Mutex;
 
 use openbudget_serverpod_client::AuthSuccess;
 use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
+use reactive_graph::signal::ArcRwSignal;
+use reactive_graph::traits::Set;
+use reactive_graph::traits::Update;
+use reactive_graph::traits::With;
 
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
@@ -51,6 +57,8 @@ pub struct Session {
 	client: Client,
 	state: Arc<Mutex<State>>,
 	refresh: Arc<futures::lock::Mutex<()>>,
+	entities: ArcRwSignal<HashMap<String, Entity>>,
+	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
 }
 
 #[derive(Default)]
@@ -76,12 +84,30 @@ impl Session {
 			client,
 			state: Arc::new(Mutex::new(State::default())),
 			refresh: Arc::new(futures::lock::Mutex::new(())),
+			entities: ArcRwSignal::new(HashMap::new()),
+			sidebar_collapsed: ArcRwSignal::new(false),
 		}
 	}
 
 	/// The unauthenticated client, for login and registration only.
 	pub fn client(&self) -> &Client {
 		&self.client
+	}
+
+	/// The latest metadata received through the existing budget reads.
+	pub(crate) fn budget_entity(&self, entity_id: &str) -> Option<Entity> {
+		self.entities
+			.with(|entities| entities.get(entity_id).cloned())
+	}
+
+	pub(crate) fn remember_entities(&self, entities: impl IntoIterator<Item = Entity>) {
+		self.entities.update(|known| {
+			known.extend(
+				entities
+					.into_iter()
+					.filter_map(|entity| Some((entity.id.clone()?, entity))),
+			);
+		});
 	}
 
 	pub fn is_signed_in(&self) -> bool {
@@ -99,10 +125,14 @@ impl Session {
 
 	/// Replaces the session and invalidates all requests made under the old one.
 	pub fn sign_in(&self, credentials: AuthSuccess) {
-		let mut state = self.state.lock().expect("session lock poisoned");
-		state.generation = state.generation.wrapping_add(1);
-		state.credentials = Some(credentials);
-		state.journal_creates.clear();
+		{
+			let mut state = self.state.lock().expect("session lock poisoned");
+			state.generation = state.generation.wrapping_add(1);
+			state.credentials = Some(credentials);
+			state.journal_creates.clear();
+		}
+		self.entities.set(HashMap::new());
+		self.sidebar_collapsed.set(false);
 	}
 
 	/// Removes credentials immediately, before attempting server-side logout.
@@ -113,6 +143,8 @@ impl Session {
 			state.journal_creates.clear();
 			state.credentials.take()
 		};
+		self.entities.set(HashMap::new());
+		self.sidebar_collapsed.set(false);
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}
