@@ -1,0 +1,892 @@
+use std::io::Cursor;
+use std::io::Read;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use ProblemCode::*;
+use axum::body::Bytes;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use image::ImageDecoder;
+use image::ImageError;
+use image::ImageFormat;
+use image::ImageReader;
+use image::Limits;
+use image::Rgb;
+use image::RgbImage;
+use image::imageops::FilterType;
+use image::imageops::{self};
+use openbudget_intake::Action;
+use openbudget_intake::Change;
+use openbudget_intake::Confidence;
+use openbudget_intake::Direction;
+use openbudget_intake::Intake;
+use openbudget_intake::Kind;
+use openbudget_intake::Money;
+use openbudget_intake::Row;
+use openbudget_intake::RowStatus;
+use openbudget_intake::TransactionSource;
+use openbudget_money::MAX_SAFE_MINOR;
+use openbudget_money::currency_for_code;
+use openbudget_money::parse_minor_units;
+use openbudget_reader_types::Context;
+use openbudget_reader_types::Input;
+use openbudget_reader_types::MAX_FILE_BYTES;
+use openbudget_reader_types::MediaType;
+use openbudget_reader_types::ProblemCode;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+use super::pdf::extract_pdf;
+
+pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
+pub(super) const MAX_PROMPT_BYTES: usize = 4096;
+const MAX_IMAGE_REPLY_BYTES: usize = 8 * 1024 * 1024;
+const MAX_IMAGE_PIXELS: u64 = 12_000_000;
+const MAX_IMAGE_SIDE: u32 = 6000;
+const MODEL_IMAGE_SIDE: u32 = 1600;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+pub const DOCUMENT_WORKER_ARGUMENT: &str = "--reader-document-worker";
+
+pub(super) enum Evidence {
+	Sentence(String),
+	Document(String),
+	Png(Bytes),
+}
+
+pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidence, ProblemCode> {
+	match input {
+		Input::Text { text } => read_text(text.as_bytes()).map(Evidence::Sentence),
+		Input::File { mime, data } => {
+			let file = tokio::task::spawn_blocking(move || prepare_file(mime, data))
+				.await
+				.map_err(|_| UnreadableDocument)??;
+			match file {
+				File::Prepared(evidence) => Ok(evidence),
+				File::Binary(bytes) => read_in_worker(executable, mime, &bytes).await,
+			}
+		}
+	}
+}
+
+enum File {
+	Prepared(Evidence),
+	Binary(Vec<u8>),
+}
+
+fn prepare_file(mime: MediaType, data: String) -> Result<File, ProblemCode> {
+	if data.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
+		return Err(InputTooLarge);
+	}
+	let bytes = STANDARD.decode(data).map_err(|_| InvalidRequest)?;
+	if bytes.len() > MAX_FILE_BYTES {
+		return Err(InputTooLarge);
+	}
+	if bytes.is_empty() {
+		return Err(BlankInput);
+	}
+	let detected = sniff(&bytes).ok_or(TypeMismatch)?;
+	if detected != mime {
+		return Err(TypeMismatch);
+	}
+	match mime {
+		MediaType::Text => Ok(File::Prepared(Evidence::Document(read_text(&bytes)?))),
+		_ => Ok(File::Binary(bytes)),
+	}
+}
+
+fn sniff(bytes: &[u8]) -> Option<MediaType> {
+	if bytes.starts_with(PNG_SIGNATURE) {
+		return Some(MediaType::Png);
+	}
+	if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+		return Some(MediaType::Jpeg);
+	}
+	if bytes.starts_with(b"%PDF-") {
+		return Some(MediaType::Pdf);
+	}
+	let text = std::str::from_utf8(bytes).ok()?;
+	text.chars().all(is_text_char).then_some(MediaType::Text)
+}
+
+fn is_text_char(character: char) -> bool {
+	!character.is_control() || matches!(character, '\n' | '\r' | '\t' | '\x0c')
+}
+
+pub(super) fn read_text(bytes: &[u8]) -> Result<String, ProblemCode> {
+	if bytes.len() > MAX_TEXT_BYTES {
+		return Err(InputTooLarge);
+	}
+	let text = std::str::from_utf8(bytes).map_err(|_| UnreadableDocument)?;
+	let text = text.trim_start_matches('\u{feff}').trim();
+	if !text.chars().all(is_text_char) {
+		return Err(UnreadableDocument);
+	}
+	if !text.chars().any(char::is_alphanumeric) {
+		return Err(BlankInput);
+	}
+	Ok(text.to_owned())
+}
+
+fn png_for_decode(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
+	let mut chunks = &bytes[PNG_SIGNATURE.len()..];
+	let mut sanitized = PNG_SIGNATURE.to_vec();
+	while let Some(header) = chunks.get(..8) {
+		let length = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
+		let chunk_type = &header[4..8];
+		let end = length.checked_add(12).ok_or(UnreadableDocument)?;
+		let chunk = chunks.get(..end).ok_or(UnreadableDocument)?;
+		chunks = &chunks[end..];
+		match chunk_type {
+			b"acTL" => return Err(UnreadableDocument),
+			b"IEND" if length == 0 && chunks.is_empty() => {
+				sanitized.extend_from_slice(chunk);
+				return Ok(sanitized);
+			}
+			b"IEND" => return Err(UnreadableDocument),
+			b"tRNS" => sanitized.extend_from_slice(chunk),
+			b"eXIf" if length <= 64 * 1024 => sanitized.extend_from_slice(chunk),
+			// Keep critical image chunks. Compressed text and ICC metadata
+			// are irrelevant to OCR and must not reach the decoder.
+			kind if kind[0].is_ascii_uppercase() => sanitized.extend_from_slice(chunk),
+			_ => {}
+		}
+	}
+	Err(UnreadableDocument)
+}
+
+fn image_error(error: ImageError) -> ProblemCode {
+	match error {
+		ImageError::Limits(_) => InputTooLarge,
+		_ => UnreadableDocument,
+	}
+}
+
+fn image_dimensions(width: u32, height: u32) -> Result<(), ProblemCode> {
+	if width > MAX_IMAGE_SIDE
+		|| height > MAX_IMAGE_SIDE
+		|| u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
+	{
+		return Err(InputTooLarge);
+	}
+	Ok(())
+}
+
+fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, ProblemCode> {
+	let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+	let mut limits = Limits::default();
+	limits.max_image_width = Some(MAX_IMAGE_SIDE);
+	limits.max_image_height = Some(MAX_IMAGE_SIDE);
+	limits.max_alloc = Some(128 * 1024 * 1024);
+	reader.limits(limits);
+	let mut decoder = reader.into_decoder().map_err(image_error)?;
+	let (width, height) = decoder.dimensions();
+	image_dimensions(width, height)?;
+	let orientation = decoder.orientation().map_err(image_error)?;
+	let mut image = image::DynamicImage::from_decoder(decoder).map_err(image_error)?;
+	image.apply_orientation(orientation);
+	let rgba = image.into_rgba8();
+	let mut rgb = RgbImage::new(rgba.width(), rgba.height());
+	for (pixel, source) in rgb.pixels_mut().zip(rgba.pixels()) {
+		let [r, g, b, alpha] = source.0;
+		let alpha = u16::from(alpha);
+		*pixel = Rgb([r, g, b]
+			.map(|channel| ((u16::from(channel) * alpha + 255 * (255 - alpha)) / 255) as u8));
+	}
+	if rgb
+		.pixels()
+		.next()
+		.is_none_or(|first| rgb.pixels().all(|pixel| pixel == first))
+	{
+		return Err(BlankInput);
+	}
+	let rgb = if rgb.width().max(rgb.height()) > MODEL_IMAGE_SIDE {
+		let max = rgb.width().max(rgb.height());
+		let width = (rgb.width() * MODEL_IMAGE_SIDE / max).max(1);
+		let height = (rgb.height() * MODEL_IMAGE_SIDE / max).max(1);
+		imageops::resize(&rgb, width, height, FilterType::Triangle)
+	} else {
+		rgb
+	};
+
+	let mut png = Cursor::new(Vec::new());
+	rgb.write_to(&mut png, ImageFormat::Png)
+		.map_err(|_| UnreadableDocument)?;
+	Ok(png.into_inner())
+}
+
+fn read_binary(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
+	match sniff(bytes) {
+		Some(MediaType::Pdf) => extract_pdf(bytes).map(String::into_bytes),
+		Some(MediaType::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
+		Some(MediaType::Jpeg) if bytes.ends_with(&[0xff, 0xd9]) => {
+			normalize_image(bytes, ImageFormat::Jpeg)
+		}
+		_ => Err(UnreadableDocument),
+	}
+}
+
+async fn read_in_worker(
+	executable: PathBuf,
+	mime: MediaType,
+	bytes: &[u8],
+) -> Result<Evidence, ProblemCode> {
+	let reply_limit = if mime == MediaType::Pdf {
+		MAX_TEXT_BYTES
+	} else {
+		MAX_IMAGE_REPLY_BYTES
+	} + 1;
+	let mut command = Command::new(executable);
+	command.arg(DOCUMENT_WORKER_ARGUMENT);
+	let output =
+		Bytes::from(run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?);
+	match output.split_first() {
+		Some((0, document)) if mime == MediaType::Pdf => {
+			std::str::from_utf8(document)
+				.map(|text| Evidence::Document(text.to_owned()))
+				.map_err(|_| UnreadableDocument)
+		}
+		Some((0, _)) => Ok(Evidence::Png(output.slice(1..))),
+		Some((1, failure)) => Err(serde_json::from_slice(failure).map_err(|_| UnreadableDocument)?),
+		_ => Err(UnreadableDocument),
+	}
+}
+
+async fn run_worker(
+	mut command: Command,
+	bytes: &[u8],
+	reply_limit: usize,
+	deadline: Duration,
+) -> Result<Vec<u8>, ProblemCode> {
+	let mut process = command
+		.env_clear()
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::null())
+		.kill_on_drop(true)
+		.spawn()
+		.map_err(|_| ServiceUnavailable)?;
+	let mut stdin = process.stdin.take().ok_or(ServiceUnavailable)?;
+	let stdout = process.stdout.take().ok_or(ServiceUnavailable)?;
+	let (_, output, status) = timeout(deadline, async {
+		tokio::try_join!(
+			async move {
+				stdin
+					.write_all(bytes)
+					.await
+					.map_err(|_| UnreadableDocument)?;
+				stdin.shutdown().await.map_err(|_| UnreadableDocument)
+			},
+			async move {
+				let mut output = Vec::new();
+				stdout
+					.take(reply_limit as u64 + 1)
+					.read_to_end(&mut output)
+					.await
+					.map_err(|_| UnreadableDocument)?;
+				if output.len() > reply_limit {
+					return Err(InputTooLarge);
+				}
+				Ok(output)
+			},
+			async { process.wait().await.map_err(|_| UnreadableDocument) },
+		)
+	})
+	.await
+	.map_err(|_| TimedOut)??;
+	if !status.success() {
+		return Err(UnreadableDocument);
+	}
+	Ok(output)
+}
+
+#[cfg(unix)]
+fn apply_worker_limits() -> std::io::Result<()> {
+	use rlimit::Resource;
+	let limits = [
+		(Resource::CPU, 6, 8),
+		(Resource::CORE, 0, 0),
+		(Resource::NOFILE, 32, 32),
+		#[cfg(target_os = "linux")]
+		(Resource::AS, 384 * 1024 * 1024, 384 * 1024 * 1024),
+	];
+	for (resource, soft_cap, hard_cap) in limits {
+		let (soft, hard) = resource.get()?;
+		resource.set(soft.min(soft_cap), hard.min(hard_cap))?;
+	}
+	Ok(())
+}
+
+/// Internal parser process. Its standard input and output are private pipes.
+pub fn run_document_worker() -> std::io::Result<()> {
+	#[cfg(unix)]
+	apply_worker_limits()?;
+
+	let mut bytes = Vec::new();
+	std::io::stdin()
+		.take(MAX_FILE_BYTES as u64 + 1)
+		.read_to_end(&mut bytes)?;
+	let result = if bytes.len() > MAX_FILE_BYTES {
+		Err(InputTooLarge)
+	} else {
+		read_binary(&bytes)
+	};
+	let mut stdout = std::io::stdout().lock();
+	match result {
+		Ok(bytes) => {
+			stdout.write_all(&[0])?;
+			stdout.write_all(&bytes)?;
+		}
+		Err(code) => {
+			stdout.write_all(&[1])?;
+			serde_json::to_writer(&mut stdout, &code)?;
+		}
+	}
+	stdout.flush()
+}
+
+/// Recognizes a deliberately narrow shorthand for one outflow.
+pub(super) fn parse_sentence(text: &str, context: &Context) -> Option<Intake> {
+	if text.len() > 160 || text.contains(['\n', '\r']) {
+		return None;
+	}
+	let mut words: Vec<_> = text.split_whitespace().collect();
+	let date = match words.last()?.to_ascii_lowercase().as_str() {
+		"yesterday" => {
+			words.pop();
+			context.today.previous_day()?
+		}
+		"today" => {
+			words.pop();
+			context.today
+		}
+		_ => context.today,
+	};
+	let currency = currency_for_code(context.currency.as_str())?;
+	let amount = words.pop()?;
+	let amount = if let Some(amount) = amount.strip_prefix(currency.symbol) {
+		amount
+	} else {
+		if words.last() == Some(&currency.symbol) {
+			words.pop();
+		}
+		amount
+	};
+	let (whole, fraction) = amount
+		.split_once(['.', ','])
+		.map_or((amount, None), |(whole, fraction)| (whole, Some(fraction)));
+	if whole.is_empty()
+		|| !whole.bytes().all(|byte| byte.is_ascii_digit())
+		|| fraction.is_some_and(|fraction| {
+			fraction.is_empty()
+				|| !fraction.bytes().all(|byte| byte.is_ascii_digit())
+				|| fraction.len() == 3
+		}) {
+		return None;
+	}
+	let decimal = amount.replace(',', ".");
+	let minor = parse_minor_units(&decimal, currency.decimals)?;
+	if minor == 0 || minor > MAX_SAFE_MINOR {
+		return None;
+	}
+	let paid = words.first()?.eq_ignore_ascii_case("paid");
+	let label = if paid { &words[1..] } else { &words[..] };
+	if label.is_empty()
+		|| label.len() > if paid { 3 } else { 1 }
+		|| !label.iter().all(|word| is_label(word))
+	{
+		return None;
+	}
+	let description = label.join(" ");
+	let money = Money {
+		minor,
+		currency: context.currency,
+	};
+	Some(Intake {
+		kind: Kind::PaymentConfirmation,
+		confidence: Confidence::Medium,
+		parties: Vec::new(),
+		date: Some(date),
+		due_date: None,
+		total: Some(money),
+		receipt: None,
+		balances: Vec::new(),
+		rows: vec![Row {
+			date: Some(date),
+			description,
+			amount: Some(money),
+			direction: Direction::Outflow,
+			status: RowStatus::Posted,
+			running_balance: None,
+			original_amount: None,
+			own_transfer: false,
+		}],
+		actions: vec![Action {
+			summary: "Review this expense".into(),
+			change: Change::AddTransactions {
+				source: TransactionSource::DocumentTotal,
+				account_hint: None,
+			},
+		}],
+		category_hint: None,
+		question: None,
+	})
+}
+
+fn is_label(word: &str) -> bool {
+	word.chars().next().is_some_and(char::is_alphabetic)
+		&& word
+			.chars()
+			.all(|c| c.is_alphabetic() || matches!(c, '\'' | '-'))
+		&& currency_for_code(word).is_none()
+		&& !matches!(
+			word.to_ascii_lowercase().as_str(),
+			"and"
+				| "bill"
+				| "cancel"
+				| "credit"
+				| "deposit"
+				| "due"
+				| "earned"
+				| "give"
+				| "income"
+				| "invoice"
+				| "loan"
+				| "maybe"
+				| "owe"
+				| "owed"
+				| "pay"
+				| "paid"
+				| "pending"
+				| "received"
+				| "refund"
+				| "refunded"
+				| "reimburse"
+				| "send"
+				| "sold"
+				| "split"
+				| "today"
+				| "tomorrow"
+				| "transfer"
+				| "will"
+				| "yesterday"
+		)
+}
+
+#[cfg(test)]
+mod tests {
+	use lopdf::Document;
+	use lopdf::Object;
+	use lopdf::Stream;
+	use lopdf::dictionary;
+	use serde_json::json;
+
+	use super::super::pdf::MAX_PDF_PAGES;
+	use super::super::pdf::MAX_PDF_STREAM_BYTES;
+	use super::*;
+
+	fn context(currency: &str) -> Context {
+		serde_json::from_value(json!({
+			"currency": currency, "locale": "en-GB", "today": "2026-01-01"
+		}))
+		.unwrap()
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn worker_limits_are_installed_in_a_child() {
+		use rlimit::Resource;
+		const CHILD: &str = "OPENBUDGET_TEST_WORKER_LIMITS";
+		if std::env::var_os(CHILD).is_some() {
+			apply_worker_limits().unwrap();
+			let (soft, hard) = Resource::CPU.get().unwrap();
+			assert!(soft <= 6 && hard <= 8);
+			assert_eq!(Resource::CORE.get().unwrap(), (0, 0));
+			assert!(Resource::NOFILE.get_hard().unwrap() <= 32);
+			#[cfg(target_os = "linux")]
+			assert!(Resource::AS.get_hard().unwrap() <= 384 * 1024 * 1024);
+			return;
+		}
+		let output = std::process::Command::new(std::env::current_exe().unwrap())
+			.env_clear()
+			.env(CHILD, "1")
+			.args([
+				"--exact",
+				"reader::prepare::tests::worker_limits_are_installed_in_a_child",
+			])
+			.output()
+			.unwrap();
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stdout)
+		);
+		assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+	}
+
+	#[test]
+	fn sentence_amounts_and_dates_are_exact() {
+		for (sentence, minor, date) in [
+			("coffee 4.50", 450, "2026-01-01"),
+			("coffee £4.50", 450, "2026-01-01"),
+			("coffee £ 4.50", 450, "2026-01-01"),
+			("coffee 4,50 today", 450, "2026-01-01"),
+			("paid rent 900 yesterday", 90_000, "2025-12-31"),
+			("coffee 4.5", 450, "2026-01-01"),
+		] {
+			let result = parse_sentence(sentence, &context("GBP")).unwrap();
+			assert_eq!(result.total.unwrap().minor, minor, "{sentence}");
+			assert_eq!(serde_json::to_value(result.date).unwrap(), date);
+			assert_eq!(result.rows[0].direction, Direction::Outflow);
+			result.validate().unwrap();
+		}
+		assert_eq!(
+			parse_sentence("coffee ¥450", &context("JPY"))
+				.unwrap()
+				.total
+				.unwrap()
+				.minor,
+			450
+		);
+	}
+
+	#[test]
+	fn sentence_parser_defers_ambiguous_amounts_dates_and_intent() {
+		for sentence in [
+			"perhaps the plumber will charge 50 or 60",
+			"refund 4.50",
+			"coffee $4.50",
+			"paid rent USD 900",
+			"credit 20",
+			"maybe 20",
+			"coffee 1,234",
+			"coffee 1,234.56",
+			"coffee 09.00 tomorrow",
+			"coffee 4.50 and tea 2",
+			"coffee 0",
+			"paid invoice 20",
+			"paid 2",
+			"coffee 90071992547410",
+			"coffee -2.50",
+			"coffee 4.50\n",
+		] {
+			assert!(
+				parse_sentence(sentence, &context("GBP")).is_none(),
+				"{sentence}"
+			);
+		}
+	}
+
+	#[test]
+	fn sniff_requires_matching_supported_bytes() {
+		assert!(matches!(
+			prepare_file(MediaType::Pdf, STANDARD.encode(b"Plain text")),
+			Err(TypeMismatch)
+		));
+		assert!(matches!(
+			prepare_file(MediaType::Text, STANDARD.encode(b"PK\x03\x04 archive")),
+			Err(TypeMismatch)
+		));
+		assert!(matches!(
+			prepare_file(MediaType::Jpeg, STANDARD.encode(PNG_SIGNATURE)),
+			Err(TypeMismatch)
+		));
+		assert!(matches!(
+			prepare_file(MediaType::Png, STANDARD.encode(b"")),
+			Err(BlankInput)
+		));
+		assert!(matches!(
+			prepare_file(
+				MediaType::Text,
+				STANDARD.encode(vec![b'a'; MAX_FILE_BYTES + 1])
+			),
+			Err(InputTooLarge)
+		));
+		assert!(matches!(
+			prepare_file(MediaType::Text, STANDARD.encode(b"\xef\xbb\xbf \r\n\t")),
+			Err(BlankInput)
+		));
+	}
+
+	#[test]
+	fn images_are_decoded_checked_and_sent_as_png() {
+		let mut image = RgbImage::from_pixel(2, 2, Rgb([255, 255, 255]));
+		let mut png = Cursor::new(Vec::new());
+		image.write_to(&mut png, ImageFormat::Png).unwrap();
+		assert_eq!(read_binary(png.get_ref()), Err(BlankInput));
+
+		image.put_pixel(0, 0, Rgb([0, 0, 0]));
+		let mut jpeg = Cursor::new(Vec::new());
+		image.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+		let image = read_binary(jpeg.get_ref()).unwrap();
+		assert!(image.starts_with(PNG_SIGNATURE));
+		let mut polyglot = image;
+		polyglot.extend_from_slice(b"PK\x03\x04 archive");
+		assert_eq!(read_binary(&polyglot), Err(UnreadableDocument));
+	}
+
+	#[test]
+	fn image_dimension_limits_apply_before_full_decode() {
+		let image = RgbImage::new(MAX_IMAGE_SIDE + 1, 1);
+		let mut png = Cursor::new(Vec::new());
+		image.write_to(&mut png, ImageFormat::Png).unwrap();
+		assert_eq!(read_binary(png.get_ref()), Err(InputTooLarge));
+		assert_eq!(image_dimensions(4000, 3001), Err(InputTooLarge));
+		assert_eq!(image_dimensions(4000, 3000), Ok(()));
+	}
+
+	#[test]
+	fn png_filters_irrelevant_metadata_and_rejects_animated_images() {
+		let mut image = RgbImage::new(2, 1);
+		image.put_pixel(1, 0, Rgb([255, 255, 255]));
+		let mut png = Cursor::new(Vec::new());
+		image.write_to(&mut png, ImageFormat::Png).unwrap();
+		let png = png.into_inner();
+		for kind in [b"zTXt", b"iCCP", b"iTXt", b"acTL"] {
+			let mut with_metadata = png.clone();
+			// This opaque ancillary payload must never reach the decoder.
+			let chunk: Vec<_> = [0, 0, 0, 1]
+				.into_iter()
+				.chain(*kind)
+				.chain([42, 0, 0, 0, 0])
+				.collect();
+			with_metadata.splice(33..33, chunk);
+			if kind == b"acTL" {
+				assert_eq!(read_binary(&with_metadata), Err(UnreadableDocument));
+			} else {
+				assert_eq!(
+					read_binary(&with_metadata).unwrap(),
+					read_binary(&png).unwrap()
+				);
+			}
+		}
+	}
+
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn worker_output_limit_accepts_exact_length_and_rejects_extra_bytes() {
+		for (limit, expected) in [(4, Ok(b"ping".to_vec())), (3, Err(InputTooLarge))] {
+			let mut worker = Command::new("/bin/sh");
+			worker.args(["-c", "printf ping"]);
+			assert_eq!(
+				run_worker(worker, b"", limit, Duration::from_secs(2)).await,
+				expected
+			);
+		}
+	}
+
+	fn pdf_document(contents: Vec<Vec<u8>>) -> Document {
+		let mut pdf = Document::with_version("1.4");
+		let pages_id = pdf.new_object_id();
+		let pages = contents.len();
+		let font = pdf.add_object(
+			dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
+		);
+		let resources = pdf.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
+		let page_ids: Vec<_> = contents
+			.into_iter()
+			.map(|contents| {
+				let mut stream = Stream::new(dictionary! {}, contents);
+				stream.compress().unwrap();
+				let stream = pdf.add_object(stream);
+				Object::Reference(pdf.add_object(dictionary! {
+					"Type" => "Page", "Parent" => pages_id, "Resources" => resources, "Contents" => stream,
+					"MediaBox" => vec![0.into(), 0.into(), 300.into(), 300.into()],
+				}))
+			})
+			.collect();
+		pdf.objects.insert(
+			pages_id,
+			dictionary! { "Type" => "Pages", "Kids" => page_ids, "Count" => pages as i64 }.into(),
+		);
+		let catalog = pdf.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+		pdf.trailer.set("Root", catalog);
+		pdf
+	}
+
+	fn save_pdf(mut pdf: Document) -> Vec<u8> {
+		let mut bytes = Vec::new();
+		pdf.save_to(&mut bytes).unwrap();
+		bytes
+	}
+
+	fn pdf(pages: usize, contents: Vec<u8>) -> Vec<u8> {
+		save_pdf(pdf_document(vec![contents; pages]))
+	}
+
+	#[test]
+	fn pdf_text_is_extracted_and_scans_fail_honestly() {
+		let document = pdf(
+			2,
+			b"BT /F1 12 Tf 12 240 Td (Synthetic receipt 4.50) Tj ET".to_vec(),
+		);
+		assert_eq!(
+			extract_pdf(&document).unwrap(),
+			"Synthetic receipt 4.50\nSynthetic receipt 4.50\n"
+		);
+		let blank = pdf(1, b"q Q".to_vec());
+		assert_eq!(extract_pdf(&blank), Err(UnreadableDocument));
+		let mut polyglot = document;
+		polyglot.extend_from_slice(b"PK\x03\x04");
+		assert_eq!(extract_pdf(&polyglot), Err(UnreadableDocument));
+	}
+
+	#[test]
+	fn pdf_rejects_page_overflow_and_compressed_stream_bombs() {
+		let many_pages = pdf(MAX_PDF_PAGES + 1, b"BT /F1 12 Tf (Receipt) Tj ET".to_vec());
+		assert_eq!(extract_pdf(&many_pages), Err(TooManyPages));
+		let bomb = pdf(1, vec![b' '; 4 * MAX_PDF_STREAM_BYTES]);
+		assert!(bomb.len() < 10_000);
+		assert_eq!(extract_pdf(&bomb), Err(InputTooLarge));
+	}
+	#[test]
+	fn pdf_rejects_encryption_mixed_scans_and_excess_cumulative_text() {
+		use lopdf::EncryptionState;
+		use lopdf::EncryptionVersion;
+		use lopdf::Permissions;
+		let content = b"BT /F1 12 Tf (Receipt) Tj ET".to_vec();
+		for password in ["", "synthetic-user-password"] {
+			let mut document = pdf_document(vec![content.clone()]);
+			document.trailer.set(
+				"ID",
+				vec![
+					Object::string_literal("sample-id"),
+					Object::string_literal("sample-id"),
+				],
+			);
+			let state = EncryptionState::try_from(EncryptionVersion::V2 {
+				document: &document,
+				key_length: 128,
+				owner_password: "synthetic-owner-password",
+				user_password: password,
+				permissions: Permissions::all(),
+			})
+			.unwrap();
+			document.encrypt(&state).unwrap();
+			assert_eq!(extract_pdf(&save_pdf(document)), Err(UnreadableDocument));
+		}
+		let mixed = save_pdf(pdf_document(vec![content.clone(), b"q Q".to_vec()]));
+		assert_eq!(extract_pdf(&mixed), Err(UnreadableDocument));
+		let page = format!("BT /F1 12 Tf ({}) Tj ET", "Receipt ".repeat(3_000));
+		assert_eq!(extract_pdf(&pdf(3, page.into_bytes())), Err(InputTooLarge));
+
+		let mut modern = Vec::new();
+		pdf_document(vec![content])
+			.save_with_options(
+				&mut modern,
+				lopdf::SaveOptions::builder()
+					.use_object_streams(true)
+					.use_xref_streams(true)
+					.max_objects_per_stream(1)
+					.build(),
+			)
+			.unwrap();
+		assert_eq!(extract_pdf(&modern).unwrap(), "Receipt\n");
+		let document = Document::load_mem(&modern).unwrap();
+		let sizes: Vec<_> = document
+			.objects
+			.values()
+			.filter_map(|object| {
+				let stream = object.as_stream().ok()?;
+				stream
+					.dict
+					.has_type(b"ObjStm")
+					.then(|| stream.get_plain_content().unwrap().len())
+			})
+			.collect();
+		assert!(sizes.len() > 1);
+		let largest_stream = *sizes.iter().max().unwrap();
+		assert_eq!(
+			super::super::pdf::extract_pdf_with_budget(&modern, largest_stream),
+			Err(InputTooLarge)
+		);
+	}
+
+	#[test]
+	fn image_output_is_oriented_flattened_resized_and_stripped() {
+		use image::ImageEncoder;
+		// Little-endian TIFF orientation 6 (rotate clockwise).
+		let exif = b"II\x2A\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+		let pixels = [0, 0, 0, 255, 255, 0, 255, 0];
+		let mut source = Vec::new();
+		let mut encoder = image::codecs::png::PngEncoder::new(&mut source);
+		encoder.set_exif_metadata(exif.to_vec()).unwrap();
+		encoder
+			.write_image(&pixels, 2, 1, image::ExtendedColorType::Rgba8)
+			.unwrap();
+		let png = read_binary(&source).unwrap();
+		assert!(source.windows(4).any(|chunk| chunk == b"eXIf"));
+		assert!(!png.windows(4).any(|chunk| chunk == b"eXIf"));
+		let normalized = image::load_from_memory(&png).unwrap().into_rgb8();
+		assert_eq!(normalized.dimensions(), (1, 2));
+		assert_eq!(normalized.get_pixel(0, 0).0, [0, 0, 0]);
+		assert_eq!(normalized.get_pixel(0, 1).0, [255, 255, 255]);
+
+		let mut large = RgbImage::new(1601, 3);
+		large.put_pixel(500, 1, Rgb([255, 255, 255]));
+		let mut png = Cursor::new(Vec::new());
+		large.write_to(&mut png, ImageFormat::Png).unwrap();
+		assert_eq!(
+			image::load_from_memory(&read_binary(png.get_ref()).unwrap())
+				.unwrap()
+				.width(),
+			1600
+		);
+
+		let mut jpeg = Cursor::new(Vec::new());
+		normalized.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+		let mut jpeg = jpeg.into_inner();
+		jpeg.extend_from_slice(b"synthetic trailer");
+		assert_eq!(read_binary(&jpeg), Err(UnreadableDocument));
+	}
+
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn worker_timeout_reaps_the_child_and_nonzero_exit_fails() {
+		let mut worker = Command::new("/bin/sh");
+		worker.args(["-c", "exit 2"]);
+		assert_eq!(
+			run_worker(worker, b"", 32, Duration::from_secs(2)).await,
+			Err(UnreadableDocument)
+		);
+		let dir = tempfile::tempdir().unwrap();
+		let pid_path = dir.path().join("pid");
+		let mut worker = Command::new("/bin/sh");
+		worker
+			.args([
+				"-c",
+				r#"printf '%s' "$$" > "$1"; exec /bin/sleep 30"#,
+				"test-worker",
+			])
+			.arg(&pid_path);
+		assert_eq!(
+			run_worker(worker, b"", 32, Duration::from_millis(600)).await,
+			Err(TimedOut)
+		);
+		let pid = std::fs::read_to_string(&pid_path).unwrap();
+		timeout(Duration::from_secs(3), async {
+			loop {
+				let exists = Command::new("/bin/kill")
+					.arg("-0")
+					.arg(&pid)
+					.stdout(Stdio::null())
+					.stderr(Stdio::null())
+					.status()
+					.await
+					.unwrap()
+					.success();
+				if !exists {
+					break;
+				}
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.unwrap();
+	}
+}

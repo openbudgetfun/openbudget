@@ -1,11 +1,10 @@
-//! Server-side adapter for the web shell. Serverpod remains the product API.
+//! Read-only intake service mounted by the Kit web binary.
 
-use leptoskit::server::axum;
+#![forbid(unsafe_code)]
 
-/// Routes owned by the web shell; product endpoints belong to Serverpod.
-pub fn router<S>() -> axum::Router<S>
-where
-	S: Clone + Send + Sync + 'static,
-{
-	axum::Router::new()
-}
+mod reader;
+
+pub use reader::DOCUMENT_WORKER_ARGUMENT;
+pub use reader::Reader;
+pub use reader::StartupError;
+pub use reader::run_document_worker;

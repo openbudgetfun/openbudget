@@ -1,3 +1,4 @@
+use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_money::CURRENCIES;
 use openbudget_money::MAX_SAFE_MINOR;
@@ -32,6 +33,9 @@ pub struct Intake {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub rows: Vec<Row>,
 	pub actions: Vec<Action>,
+	/// An optional destination name for a single transaction.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub category_hint: Option<String>,
 	/// A single question when a missing or ambiguous fact prevents a safe proposal.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub question: Option<String>,
@@ -96,6 +100,13 @@ pub enum PartyRole {
 #[serde(transparent)]
 pub struct Date(NaiveDate);
 
+impl Date {
+	pub fn previous_day(self) -> Option<Self> {
+		let date = self.0.pred_opt()?;
+		(date.year() > 0).then_some(Self(date))
+	}
+}
+
 impl<'de> Deserialize<'de> for Date {
 	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
 		let text = String::deserialize(deserializer)?;
@@ -114,6 +125,12 @@ impl<'de> Deserialize<'de> for Date {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct CurrencyCode(#[schemars(with = "String", regex(pattern = "^[A-Z]{3}$"))] &'static str);
+
+impl CurrencyCode {
+	pub const fn as_str(self) -> &'static str {
+		self.0
+	}
+}
 
 impl<'de> Deserialize<'de> for CurrencyCode {
 	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -242,7 +259,8 @@ pub enum Change {
 		label: String,
 		account_kind: AccountKind,
 	},
-	Nothing,
+	// An empty struct makes Serde enforce deny_unknown_fields on this variant.
+	Nothing {},
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -270,60 +288,182 @@ pub enum AccountKind {
 	Wallet,
 }
 
-impl Intake {
-	/// Validate constraints involving more than one field after deserialization.
-	pub fn validate(&self) -> Result<(), &'static str> {
-		if self.actions.is_empty()
-			|| self
-				.actions
-				.iter()
-				.any(|action| action.summary.trim().is_empty())
-		{
-			return Err("every proposal needs a summary, including nothing");
-		}
+const MAX_ACTIONS: usize = 16;
+const MAX_ROWS: usize = 1000;
+const MAX_PARTIES: usize = 32;
+const MAX_BALANCES: usize = 32;
+const MAX_LINE_ITEMS: usize = 200;
+const MAX_LABEL_BYTES: usize = 256;
+const MAX_HINT_BYTES: usize = 120;
+const MAX_PROSE_BYTES: usize = 512;
 
+fn review_text(text: &str, max_bytes: usize) -> bool {
+	!text.trim().is_empty() && text.len() <= max_bytes && !text.chars().any(|c| {
+		c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+	})
+}
+
+fn valid_money(money: impl IntoIterator<Item = Money>) -> bool {
+	money
+		.into_iter()
+		.all(|value| (-MAX_SAFE_MINOR..=MAX_SAFE_MINOR).contains(&value.minor))
+}
+
+impl Intake {
+	/// Validate size, review text and transaction invariants after deserialization.
+	pub fn validate(&self) -> Result<(), &'static str> {
+		if self.actions.len() > MAX_ACTIONS
+			|| self.rows.len() > MAX_ROWS
+			|| self.parties.len() > MAX_PARTIES
+			|| self.balances.len() > MAX_BALANCES
+		{
+			return Err("too many fields in the intake result");
+		}
+		if self.actions.is_empty() {
+			return Err("every result needs a review action, including nothing");
+		}
 		if self.actions.len() != 1
 			&& self
 				.actions
 				.iter()
-				.any(|action| action.change == Change::Nothing)
+				.any(|action| matches!(action.change, Change::Nothing {}))
 		{
 			return Err("nothing must be the only action");
 		}
-
-		if self.question.as_ref().is_some_and(|question| {
-			!question.trim_end().ends_with('?') || question.matches('?').count() != 1
-		}) {
-			return Err("ask one clarifying question");
-		}
-
 		if self
-			.receipt
+			.parties
+			.iter()
+			.any(|party| !review_text(&party.name, MAX_LABEL_BYTES))
+		{
+			return Err("invalid party name");
+		}
+		if let Some(question) = &self.question
+			&& (!review_text(question, MAX_PROSE_BYTES)
+				|| !question.trim_end().ends_with('?')
+				|| question.matches('?').count() != 1)
+		{
+			return Err("ask one short clarifying question");
+		}
+		if !valid_money(self.total) || self.total.is_some_and(|total| total.minor < 0) {
+			return Err("document total must be a nonnegative magnitude");
+		}
+		if let Some(receipt) = &self.receipt {
+			receipt.validate()?;
+		}
+		for balance in &self.balances {
+			if !valid_money(balance.opening.into_iter().chain(balance.closing))
+				|| matches!((balance.opening, balance.closing),
+					(Some(opening), Some(closing)) if opening.currency != closing.currency)
+			{
+				return Err("opening and closing balances must be valid and use the same currency");
+			}
+		}
+		for row in &self.rows {
+			if !review_text(&row.description, MAX_PROSE_BYTES) {
+				return Err("invalid transaction description");
+			}
+			if !valid_money(
+				row.amount
+					.into_iter()
+					.chain(row.original_amount)
+					.chain(row.running_balance),
+			) || [row.amount, row.original_amount]
+				.into_iter()
+				.flatten()
+				.any(|money| money.minor < 0)
+			{
+				return Err("row amounts must be valid magnitudes and balances");
+			}
+		}
+		if let Some(category) = &self.category_hint
+			&& (!review_text(category, MAX_HINT_BYTES)
+				|| !self.actions.iter().any(|action| {
+					matches!(
+						action.change,
+						Change::AddTransactions {
+							source: TransactionSource::DocumentTotal
+								| TransactionSource::RefundTotal,
+							..
+						}
+					)
+				})) {
+			return Err("a category hint requires a valid name and a single-transaction proposal");
+		}
+		for action in &self.actions {
+			self.validate_action(action)?;
+		}
+		Ok(())
+	}
+
+	fn validate_action(&self, action: &Action) -> Result<(), &'static str> {
+		if !review_text(&action.summary, MAX_PROSE_BYTES) {
+			return Err("invalid proposal summary");
+		}
+		match &action.change {
+			Change::AddTransactions {
+				source,
+				account_hint,
+			} => {
+				if account_hint
+					.as_deref()
+					.is_some_and(|hint| !review_text(hint, MAX_HINT_BYTES))
+				{
+					return Err("invalid account hint");
+				}
+				match source {
+					TransactionSource::PostedRows
+						if !self.rows.iter().any(|row| {
+							row.status == RowStatus::Posted
+								&& row.direction != Direction::Unknown
+								&& row.amount.is_some_and(|amount| amount.minor > 0)
+						}) =>
+					{
+						return Err("posted-row proposal needs a posted movement");
+					}
+					TransactionSource::DocumentTotal | TransactionSource::RefundTotal
+						if self.total.is_none_or(|total| total.minor <= 0) =>
+					{
+						return Err("transaction proposal needs a positive document total");
+					}
+					_ => {}
+				}
+			}
+			Change::CreateRecurringBill { payee, amount, .. }
+				if !review_text(payee, MAX_LABEL_BYTES)
+					|| !(1..=MAX_SAFE_MINOR).contains(&amount.minor) =>
+			{
+				return Err("recurring proposal needs a valid payee and positive amount");
+			}
+			Change::AddAccountOrWallet { label, .. } if !review_text(label, MAX_LABEL_BYTES) => {
+				return Err("invalid account or wallet label");
+			}
+			_ => {}
+		}
+		Ok(())
+	}
+}
+
+impl Receipt {
+	fn validate(&self) -> Result<(), &'static str> {
+		if !review_text(&self.merchant, MAX_LABEL_BYTES) {
+			return Err("invalid receipt merchant");
+		}
+		if self.line_items.len() > MAX_LINE_ITEMS {
+			return Err("too many receipt line items");
+		}
+		if self
+			.payment_tail
 			.as_ref()
-			.and_then(|receipt| receipt.payment_tail.as_ref())
 			.is_some_and(|tail| tail.len() != 4 || !tail.bytes().all(|byte| byte.is_ascii_digit()))
 		{
 			return Err("payment tail must be four digits");
 		}
-
-		if self.balances.iter().any(|balance| {
-			matches!(
-				(balance.opening, balance.closing),
-				(Some(opening), Some(closing)) if opening.currency != closing.currency
-			)
-		}) {
-			return Err("opening and closing balances must use the same currency");
+		if !valid_money(self.tax.into_iter().chain(self.tip))
+			|| self.line_items.iter().any(|line| {
+				!review_text(&line.description, MAX_PROSE_BYTES) || !valid_money(line.amount)
+			}) {
+			return Err("invalid receipt line or amount");
 		}
-
-		if self.rows.iter().any(|row| {
-			[row.amount, row.original_amount]
-				.into_iter()
-				.flatten()
-				.any(|money| money.minor < 0)
-		}) {
-			return Err("row amounts are magnitudes");
-		}
-
 		Ok(())
 	}
 }

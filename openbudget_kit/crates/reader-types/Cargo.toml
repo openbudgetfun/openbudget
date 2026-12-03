@@ -1,0 +1,11 @@
+[package]
+name = "openbudget-reader-types"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+openbudget-intake = { path = "../intake" }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["serde"] }
