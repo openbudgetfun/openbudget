@@ -1,5 +1,4 @@
 //! UK tax profile editor; the entity owns its identity and accounting period.
-use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::Entity;
@@ -157,10 +156,8 @@ impl Form {
 }
 fn choices(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
 	View()
-		.role(Role::RadioGroup)
-		.aria_label(label.to_owned())
 		.child(Text(label.to_owned()))
-		.children(options)
+		.child(calm_forms::choice_group(label, options))
 }
 #[component]
 pub fn Fields(form: RwSignal<Form>) -> Element {

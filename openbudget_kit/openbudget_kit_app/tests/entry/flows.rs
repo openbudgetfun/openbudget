@@ -238,6 +238,44 @@ fn month_request(id: &str, response: Value) -> (&'static str, Value, &'static st
 	)
 }
 
+fn detail_requests(
+	company: &Value,
+	status: &str,
+) -> Vec<(&'static str, Value, &'static str, Value)> {
+	vec![
+		ok(
+			"ledger/listJournals",
+			json!({"entityId":"company","limit":100,"cursor":null}),
+			json!([{"id":"entry","entityId":"company","date":wire_date(),"reference":"", "status":status,"source":"manual"}]),
+		),
+		ok(
+			"ledger/listAccounts",
+			json!({"entityId":"company","includeArchived":true}),
+			json!([]),
+		),
+		ok(
+			"ledger/getLockDate",
+			json!({"entityId":"company"}),
+			Value::Null,
+		),
+		ok(
+			"entity/list",
+			json!({"includeArchived":true}),
+			json!([company]),
+		),
+		ok(
+			"ledger/listJournalLines",
+			json!({"journalId":"entry"}),
+			json!([]),
+		),
+		ok(
+			"receipt/listForJournal",
+			json!({"entityId":"company","journalId":"entry"}),
+			json!([{"id":"receipt","fileName":"fixture.pdf","mimeType":"application/pdf","sizeBytes":1}]),
+		),
+	]
+}
+
 #[tokio::test]
 async fn resting_routes_keep_actions_quiet() {
 	use leptoskit::native::NativeKind;
@@ -245,6 +283,16 @@ async fn resting_routes_keep_actions_quiet() {
 	let company = company("company", "Studio");
 	let as_of = wire_date();
 	let cases = [
+		(
+			"/budgets",
+			"Household",
+			None,
+			vec![ok(
+				"entity/list",
+				json!({"includeArchived":null}),
+				json!([entity("home", "Household")]),
+			)],
+		),
 		(
 			"/budgets/company/plan",
 			"Groceries",
@@ -263,6 +311,129 @@ async fn resting_routes_keep_actions_quiet() {
 				json!({"entityId":"company"}),
 				company.clone(),
 			)],
+		),
+		(
+			"/budgets/company/tax",
+			"Studio · GB",
+			Some("‹ More"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
+			],
+		),
+		(
+			"/budgets/company/import",
+			"There are no open transaction accounts for this entity.",
+			Some("Back to accounts"),
+			vec![ok("account/list", json!({"entityId":"company"}), json!([]))],
+		),
+		(
+			"/budgets/company/transfer",
+			"You need two eligible accounts, including one from this entity.",
+			Some("Back to accounts"),
+			vec![
+				ok(
+					"entity/list",
+					json!({"includeArchived":false}),
+					json!([company.clone()]),
+				),
+				ok("account/listAll", json!({}), json!([])),
+			],
+		),
+		(
+			"/budgets/company/assistant",
+			"Fixture conversation",
+			Some("‹ Plan"),
+			vec![
+				ok(
+					"entity/list",
+					json!({"includeArchived":null}),
+					json!([company.clone()]),
+				),
+				ok(
+					"agent/listConversations",
+					json!({"entityId":"company"}),
+					json!([{"id":"conversation", "entityId":"company", "title":"Fixture conversation"}]),
+				),
+			],
+		),
+		(
+			"/budgets/company/accounts",
+			"Everyday card",
+			Some("‹ More"),
+			vec![ok(
+				"account/list",
+				json!({"entityId":"company"}),
+				json!([account("bank", "company", "Everyday card", "GBP")]),
+			)],
+		),
+		(
+			"/budgets/company/accounts",
+			"No transactions yet",
+			Some("‹ More"),
+			vec![
+				ok(
+					"account/list",
+					json!({"entityId":"company"}),
+					json!([account("bank", "company", "Everyday card", "GBP")]),
+				),
+				ok(
+					"transaction/list",
+					json!({"query":{"__className__":"TransactionQuery","entityId":"company","accountId":"bank","uncategorizedOnly":false,"limit":50}}),
+					json!({"items":[],"nextCursor":null}),
+				),
+			],
+		),
+		(
+			"/budgets/company/spending",
+			"Add a spending account",
+			Some("‹ Plan"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				month_request("company", month("company", None, 0)),
+				ok("account/list", json!({"entityId":"company"}), json!([])),
+			],
+		),
+		(
+			"/budgets/company/more/recurring",
+			"No recurring transactions yet",
+			Some("‹ More"),
+			vec![
+				ok(
+					"recurringTransaction/list",
+					json!({"entityId":"company"}),
+					json!([]),
+				),
+				ok(
+					"recurringTransaction/countDue",
+					json!({"entityId":"company"}),
+					json!(0),
+				),
+				ok("account/list", json!({"entityId":"company"}), json!([])),
+			],
+		),
+		(
+			"/budgets/company/more/recurring/calendar",
+			"Select a day to see its projections.",
+			Some("Back to recurring transactions"),
+			vec![
+				ok("entity/listSummaries", json!({}), summary(&company)),
+				ok(
+					"recurringTransaction/list",
+					json!({"entityId":"company"}),
+					json!([]),
+				),
+				ok("account/list", json!({"entityId":"company"}), json!([])),
+			],
+		),
+		(
+			"/budgets/company/tax/profile",
+			"United Kingdom",
+			Some("‹ Taxes"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
+			],
 		),
 		(
 			"/budgets/company/books",
@@ -285,6 +456,71 @@ async fn resting_routes_keep_actions_quiet() {
 				),
 			],
 		),
+		(
+			"/budgets/company/books/journals",
+			"No book entries yet.",
+			Some("‹ Books"),
+			vec![ok(
+				"ledger/listJournals",
+				json!({"entityId":"company","limit":100,"cursor":null}),
+				json!([]),
+			)],
+		),
+		(
+			"/budgets/company/books/journals/new",
+			"Start with a receipt.",
+			Some("‹ Book entries"),
+			vec![],
+		),
+		(
+			"/budgets/company/books/journals/new/bank",
+			"Add a checking, savings or credit card account before importing bank transactions.",
+			Some("‹ Add entry"),
+			vec![ok("account/list", json!({"entityId":"company"}), json!([]))],
+		),
+		(
+			"/budgets/company/books/journals/new/manual",
+			"There are no active accounts that accept manual entries.",
+			Some("‹ Add entry"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				ok(
+					"ledger/getLockDate",
+					json!({"entityId":"company"}),
+					Value::Null,
+				),
+				ok(
+					"ledger/listAccounts",
+					json!({"entityId":"company","includeArchived":true}),
+					json!([]),
+				),
+			],
+		),
+		(
+			"/budgets/company/books/journals/new/receipt",
+			"Choose a JPEG, PNG or PDF up to 4 MB.",
+			Some("‹ Add entry"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				ok(
+					"ledger/listAccounts",
+					json!({"entityId":"company","includeArchived":false}),
+					json!([]),
+				),
+			],
+		),
+		(
+			"/budgets/company/books/journals/entry",
+			"fixture.pdf",
+			Some("‹ Book entries"),
+			detail_requests(&company, "draft"),
+		),
+		(
+			"/budgets/company/books/journals/entry",
+			"fixture.pdf",
+			Some("‹ Book entries"),
+			detail_requests(&company, "posted"),
+		),
 	];
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -293,6 +529,10 @@ async fn resting_routes_keep_actions_quiet() {
 				session.sign_in(serde_json::from_value(credentials()).unwrap());
 				let navigation = Navigation::new(Route::parse(path).unwrap());
 				let mut tester = mount(navigation, session);
+				if loaded == "No transactions yet" {
+					wait_for(&mut tester, &button("Everyday card")).await;
+					tester.tap(&button("Everyday card")).unwrap();
+				}
 				wait_for(&mut tester, &Finder::text(loaded)).await;
 				let surface = tester.surface();
 				let mut pending = vec![surface.root().unwrap()];

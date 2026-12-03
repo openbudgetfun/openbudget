@@ -60,6 +60,34 @@ pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Elemen
 	choice_control(label, Some(detail), selected, false)
 }
 
+/// Lay out short choices together when they fit comfortably on a phone.
+pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
+	let options: Vec<_> = options.into_iter().collect();
+	let lengths: Option<Vec<_>> = options
+		.iter()
+		.map(|option| {
+			option
+				.children
+				.last()?
+				.props
+				.text
+				.as_ref()
+				.map(|text| text.chars().count())
+		})
+		.collect();
+	let inline = lengths.is_some_and(|lengths| {
+		!lengths.is_empty()
+			&& lengths.len() <= 3
+			&& lengths.iter().all(|length| *length <= 12)
+			&& lengths.iter().sum::<usize>() <= 16
+	});
+	View()
+		.role(Role::RadioGroup)
+		.aria_label(label.to_owned())
+		.class(if inline { "flex-row gap-4" } else { "gap-0" })
+		.children(options)
+}
+
 fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Element {
 	let control = Pressable(label.to_owned())
 		.enabled(!disabled)

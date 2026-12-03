@@ -16,6 +16,7 @@ use crate::components::calm;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
+use crate::components::sketch::sketch_editor;
 use crate::theme;
 
 pub(super) fn render(screen: &Screen) -> Element {
@@ -294,9 +295,7 @@ fn review(screen: &Screen, state: &State) -> Element {
 		View()
 			.class("gap-4")
 			.child(Heading(2, "Review receipt details").class(theme::DISPLAY))
-			.child(field(screen, review, "Supplier", "Optional", |r| {
-				&mut r.supplier
-			}))
+			.child(field(screen, review, "Supplier", "", |r| &mut r.supplier))
 			.children(date.map(|date| {
 				crate::components::calm_forms::date_picker(screen.calendar, "Date", date)
 			}))
@@ -354,7 +353,7 @@ fn review(screen: &Screen, state: &State) -> Element {
 				chart.currency,
 				review.currency_code(chart).to_uppercase()
 			),
-			"Enter the exchange rate",
+			"",
 			|r| &mut r.rate,
 		));
 	}
@@ -374,16 +373,26 @@ fn field(
 ) -> Element {
 	let screen = screen.clone();
 	let value = access(&mut review.clone()).clone();
-	labeled_editor(
-		label,
-		TextInput()
-			.value(value)
-			.placeholder(hint)
-			.on_change(move |value| {
-				screen.change_review(|review| *access(review) = value.to_owned())
-			}),
-		3,
-	)
+	View()
+		.class("gap-1")
+		.child(
+			Text(if label == "Supplier" {
+				"Supplier (optional)"
+			} else {
+				label
+			})
+			.class("text-base font-semibold"),
+		)
+		.child(sketch_editor(
+			TextInput()
+				.aria_label(label)
+				.value(value)
+				.placeholder(hint)
+				.on_change(move |value| {
+					screen.change_review(|review| *access(review) = value.to_owned())
+				}),
+			3,
+		))
 }
 
 fn amount(
@@ -398,7 +407,6 @@ fn amount(
 		label,
 		TextInput()
 			.value(value)
-			.placeholder("Unavailable")
 			.keyboard(Keyboard::Decimal)
 			.on_change(move |value| {
 				screen.change_review(|review| *access(review) = value.to_owned())

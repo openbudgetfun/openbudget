@@ -709,13 +709,7 @@ fn radio_group(label: &str, choices: impl IntoIterator<Item = Element>) -> Eleme
 	View()
 		.class("gap-1")
 		.child(Text(label).class("text-base font-semibold"))
-		.child(
-			View()
-				.role(Role::RadioGroup)
-				.aria_label(label)
-				.class("gap-0")
-				.children(choices),
-		)
+		.child(calm_forms::choice_group(label, choices))
 }
 
 fn reference_picker(

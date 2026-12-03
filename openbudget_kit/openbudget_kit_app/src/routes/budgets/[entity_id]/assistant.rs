@@ -393,7 +393,6 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			.child(sketch_input(
 				TextArea()
 					.aria_label("Message Money Guide")
-					.placeholder("Ask a question")
 					.value(snapshot.draft)
 					.on_change(move |value| state.update(|s| s.draft = value.to_owned())),
 			))
