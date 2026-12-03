@@ -9,6 +9,8 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@color/openbudget_ground</item>
         <item name="android:navigationBarColor">@color/openbudget_ground</item>
+        <!-- INK_3 in dark, from theme.rs: the placeholder ink. -->
+        <item name="android:textColorHint">#9EA2B1</item>
     </style>
     <color name="openbudget_ground">#0F121C</color>
 </resources>
