@@ -764,13 +764,20 @@ fn overlay_view(line: &str) -> Element {
 			View()
 				.class("relative h-full w-full items-center justify-center gap-3 p-6")
 				.child(layer(&frame.drawing()))
-				.child(Icon::Import.draw("size-10", BALLPOINT).aria_hidden(true))
 				.child(
-					Text(line.to_owned())
-						.role(Role::Status)
-						.class(DISPLAY)
-						.class("text-center text-2xl")
-						.class(tone_class("text", INK)),
+					// An opaque plate keeps the faded page from reading
+					// through, or running into, the line.
+					View()
+						.class("max-w-full items-center gap-3 rounded-3xl px-10 py-8")
+						.class(tone_class("bg", PAPER))
+						.child(Icon::Import.draw("size-10", BALLPOINT).aria_hidden(true))
+						.child(
+							Text(line.to_owned())
+								.role(Role::Status)
+								.class(DISPLAY)
+								.class("text-center text-2xl")
+								.class(tone_class("text", INK)),
+						),
 				),
 		)
 }

@@ -93,8 +93,8 @@ pub const SCRIM: Tone = Tone {
 /// The wash over the window while a file is held over it: the page stays
 /// faintly visible beneath the drop frame.
 pub const DROP_WASH: Tone = Tone {
-	light: Rgba::new(PAPER.light.red, PAPER.light.green, PAPER.light.blue, 230),
-	dark: Rgba::new(PAPER.dark.red, PAPER.dark.green, PAPER.dark.blue, 230),
+	light: Rgba::new(PAPER.light.red, PAPER.light.green, PAPER.light.blue, 242),
+	dark: Rgba::new(PAPER.dark.red, PAPER.dark.green, PAPER.dark.blue, 242),
 };
 
 /// The highlighter behind funded and available amounts.
