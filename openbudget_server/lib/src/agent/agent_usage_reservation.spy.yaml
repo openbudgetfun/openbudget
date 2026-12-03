@@ -8,6 +8,7 @@ fields:
   userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
   purpose: AgentUsagePurpose
   periodStart: DateTime
+  periodEnd: DateTime
   reservedMicroUsd: int
   state: AgentUsageReservationState
   reservedAt: DateTime
@@ -19,7 +20,7 @@ indexes:
     fields: attemptId
     unique: true
   agent_usage_reservation_owner_idx:
-    fields: userId, state, periodStart
+    fields: userId, state, expiresAt
   agent_usage_reservation_expiry_idx:
     fields: expiresAt
   agent_usage_reservation_record_idx:

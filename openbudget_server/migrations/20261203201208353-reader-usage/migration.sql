@@ -33,6 +33,8 @@ volatile;
 -- ACTION ALTER TABLE
 --
 ALTER TABLE "agent_usage_record" ADD COLUMN "allowancePeriodStart" timestamp without time zone;
+ALTER TABLE "agent_usage_record" ADD COLUMN "allowancePeriodEnd" timestamp without time zone;
+CREATE INDEX "agent_usage_user_period_end_idx" ON "agent_usage_record" USING btree ("userId", "allowancePeriodEnd");
 --
 -- ACTION CREATE TABLE
 --
@@ -42,6 +44,7 @@ CREATE TABLE "agent_usage_reservation" (
     "userId" uuid NOT NULL,
     "purpose" text NOT NULL,
     "periodStart" timestamp without time zone NOT NULL,
+    "periodEnd" timestamp without time zone NOT NULL,
     "reservedMicroUsd" bigint NOT NULL,
     "state" text NOT NULL,
     "reservedAt" timestamp without time zone NOT NULL,
@@ -52,7 +55,7 @@ CREATE TABLE "agent_usage_reservation" (
 
 -- Indexes
 CREATE UNIQUE INDEX "agent_usage_reservation_attempt_idx" ON "agent_usage_reservation" USING btree ("attemptId");
-CREATE INDEX "agent_usage_reservation_owner_idx" ON "agent_usage_reservation" USING btree ("userId", "state", "periodStart");
+CREATE INDEX "agent_usage_reservation_owner_idx" ON "agent_usage_reservation" USING btree ("userId", "state", "expiresAt");
 CREATE INDEX "agent_usage_reservation_expiry_idx" ON "agent_usage_reservation" USING btree ("expiresAt");
 CREATE UNIQUE INDEX "agent_usage_reservation_record_idx" ON "agent_usage_reservation" USING btree ("usageRecordId");
 
@@ -77,9 +80,9 @@ ALTER TABLE ONLY "agent_usage_reservation"
 -- MIGRATION VERSION FOR openbudget
 --
 INSERT INTO "serverpod_migrations" ("module", "version", "timestamp")
-    VALUES ('openbudget', '20261203192911193-reader-usage', now())
+    VALUES ('openbudget', '20261203201208353-reader-usage', now())
     ON CONFLICT ("module")
-    DO UPDATE SET "version" = '20261203192911193-reader-usage', "timestamp" = now();
+    DO UPDATE SET "version" = '20261203201208353-reader-usage', "timestamp" = now();
 
 --
 -- MIGRATION VERSION FOR serverpod

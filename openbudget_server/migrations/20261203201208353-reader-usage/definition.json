@@ -1177,6 +1177,14 @@
           "columnType": 4,
           "isNullable": true,
           "dartType": "DateTime?"
+        },
+        {
+          "__className__": "serverpod.ColumnDefinition",
+          "name": "allowancePeriodEnd",
+          "fieldName": "allowancePeriodEnd",
+          "columnType": 4,
+          "isNullable": true,
+          "dartType": "DateTime?"
         }
       ],
       "foreignKeys": [
@@ -1242,6 +1250,25 @@
           "type": "btree",
           "isUnique": false,
           "isPrimary": false
+        },
+        {
+          "__className__": "serverpod.IndexDefinition",
+          "indexName": "agent_usage_user_period_end_idx",
+          "elements": [
+            {
+              "__className__": "serverpod.IndexElementDefinition",
+              "type": 0,
+              "definition": "userId"
+            },
+            {
+              "__className__": "serverpod.IndexElementDefinition",
+              "type": 0,
+              "definition": "allowancePeriodEnd"
+            }
+          ],
+          "type": "btree",
+          "isUnique": false,
+          "isPrimary": false
         }
       ],
       "managed": true
@@ -1290,6 +1317,14 @@
           "__className__": "serverpod.ColumnDefinition",
           "name": "periodStart",
           "fieldName": "periodStart",
+          "columnType": 4,
+          "isNullable": false,
+          "dartType": "DateTime"
+        },
+        {
+          "__className__": "serverpod.ColumnDefinition",
+          "name": "periodEnd",
+          "fieldName": "periodEnd",
           "columnType": 4,
           "isNullable": false,
           "dartType": "DateTime"
@@ -1405,7 +1440,7 @@
             {
               "__className__": "serverpod.IndexElementDefinition",
               "type": 0,
-              "definition": "periodStart"
+              "definition": "expiresAt"
             }
           ],
           "type": "btree",
@@ -9720,7 +9755,7 @@
     {
       "__className__": "serverpod.DatabaseMigrationVersionModel",
       "module": "openbudget",
-      "version": "20261203192911193-reader-usage"
+      "version": "20261203201208353-reader-usage"
     },
     {
       "__className__": "serverpod.DatabaseMigrationVersion",

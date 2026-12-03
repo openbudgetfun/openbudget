@@ -273,23 +273,18 @@ abstract final class AgentService {
       );
     } finally {
       if (attemptId != null) {
-        final usage = result?.usage ?? reportedUsage;
-        if (usage == null) {
-          await AgentUsageService.release(
+        try {
+          await _finishManagedCall(
             session,
             attemptId: attemptId,
             userId: userId,
-            purpose: AgentUsagePurpose.chat,
-          );
-        } else {
-          await AgentUsageService.settle(
-            session,
-            attemptId: attemptId,
-            userId: userId,
-            purpose: AgentUsagePurpose.chat,
             conversationId: conversationId,
-            usage: usage,
+            usage: result?.usage ?? reportedUsage,
           );
+        } on DatabaseException {
+          _reportMeteringFailure(replyAvailable: result != null);
+        } on AgentUsageReservationFailure {
+          _reportMeteringFailure(replyAvailable: result != null);
         }
       }
     }
@@ -304,6 +299,52 @@ abstract final class AgentService {
       );
     }
     return result;
+  }
+
+  static Future<void> _finishManagedCall(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required UuidValue conversationId,
+    required ChatCompletionUsage? usage,
+  }) async {
+    Future<void> finish(Session billingSession) async {
+      if (usage == null) {
+        await AgentUsageService.release(
+          billingSession,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.chat,
+        );
+        return;
+      }
+      await AgentUsageService.settle(
+        billingSession,
+        attemptId: attemptId,
+        userId: userId,
+        purpose: AgentUsagePurpose.chat,
+        conversationId: conversationId,
+        usage: usage,
+      );
+    }
+
+    // A disconnected RPC can close its session before the provider responds.
+    // A separate session also keeps owner-linked token counts out of RPC logs.
+    if (session is MethodStreamSession || session is MethodCallSession) {
+      await session.serverpod.withSession(finish, enableLogging: false);
+      return;
+    }
+    await finish(session);
+  }
+
+  static void _reportMeteringFailure({required bool replyAvailable}) {
+    _log.warning('Managed chat usage could not be finalized.');
+    if (replyAvailable) {
+      throw AgentProviderException(
+        message: 'The assistant usage could not be recorded.',
+      );
+    }
+    // The provider error takes precedence when the turn already failed.
   }
 
   /// The Money guide's entity brief, with the guardrail answers recorded on

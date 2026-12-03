@@ -13,7 +13,6 @@ enum AgentUsageReservationFailure implements Exception {
   byoRequired,
   attemptConflict,
   reservationMissing,
-  reservationExpired,
 }
 
 class _ChatInFlight implements Exception {
@@ -22,9 +21,18 @@ class _ChatInFlight implements Exception {
 
 /// Records model usage and answers how much of the allowance it consumed.
 abstract final class AgentUsageService {
-  /// Caps on the billable token report for one managed attempt.
+  /// Provider request estimates. Settlement accepts separately bounded usage.
   static const int maxZenPromptTokens = 1000000;
   static const int maxZenCompletionTokens = 16384;
+  static const int maxReportedPromptTokens = 2000000;
+  static const int maxReportedCompletionTokens = 131072;
+
+  /// Caps active reader jobs across a renewal as well as within one period.
+  static final int _maxReaderHolds =
+      (BillingPlan.includedAgentUsageMicroUsd +
+          readerReservationMicroUsd -
+          1) ~/
+      readerReservationMicroUsd;
 
   /// Longer than the reader's 210-second provider deadline.
   static const Duration reservationLifetime = Duration(minutes: 5);
@@ -52,14 +60,14 @@ abstract final class AgentUsageService {
   /// reads, so the estimate follows how they use the guide now.
   static const int conversationsInMedian = 20;
 
-  /// Total managed spend in [periodStart], or across periods when it is null.
+  /// Total managed spend overlapping [entitlement], or all spend if it is null.
   ///
   /// Only the built-in provider is metered; BYO calls are recorded at zero
   /// and never count against the included allowance.
   static Future<int> _meteredMicroUsd(
     Session session, {
     required UuidValue userId,
-    required DateTime? periodStart,
+    required Entitlement? entitlement,
     Transaction? transaction,
   }) async {
     final rows = await AgentUsageRecord.db.find(
@@ -67,12 +75,13 @@ abstract final class AgentUsageService {
       where: (t) {
         final ownerSpend =
             t.userId.equals(userId) & t.provider.equals(AgentProvider.zen);
-        if (periodStart == null) return ownerSpend;
+        if (entitlement == null) return ownerSpend;
 
         return ownerSpend &
-            (t.allowancePeriodStart.equals(periodStart) |
+            (((t.allowancePeriodStart < entitlement.currentPeriodEnd) &
+                    (t.allowancePeriodEnd > entitlement.currentPeriodStart)) |
                 (t.allowancePeriodStart.equals(null) &
-                    (t.createdAt >= periodStart)));
+                    (t.createdAt >= entitlement.currentPeriodStart)));
       },
       transaction: transaction,
     );
@@ -106,6 +115,7 @@ abstract final class AgentUsageService {
     required ChatCompletionUsage usage,
     UuidValue? conversationId,
     DateTime? allowancePeriodStart,
+    DateTime? allowancePeriodEnd,
     DateTime? createdAt,
     Transaction? transaction,
   }) => AgentUsageRecord.db.insertRow(
@@ -120,6 +130,7 @@ abstract final class AgentUsageService {
       completionTokens: usage.completionTokens,
       costMicroUsd: provider == AgentProvider.zen ? usage.costMicroUsd : 0,
       allowancePeriodStart: allowancePeriodStart,
+      allowancePeriodEnd: allowancePeriodEnd,
       createdAt: createdAt,
     ),
     transaction: transaction,
@@ -130,12 +141,12 @@ abstract final class AgentUsageService {
   static Future<void> requireChatAllowance(
     Session session,
     UuidValue userId,
-    DateTime periodStart,
+    Entitlement entitlement,
   ) async {
     final spent = await _meteredMicroUsd(
       session,
       userId: userId,
-      periodStart: periodStart,
+      entitlement: entitlement,
     );
     _remainingAfterSpend(spent);
   }
@@ -175,21 +186,6 @@ abstract final class AgentUsageService {
     await _lock(session, transaction, 'agent-usage-attempt:$attemptId');
     final at = (now ?? DateTime.now()).toUtc();
 
-    // Close stale holds lazily and retain their IDs so retries cannot reopen
-    // them. The allowance query also filters on expiry independently.
-    await AgentUsageReservation.db.updateWhere(
-      session,
-      where: (t) =>
-          t.userId.equals(userId) &
-          t.state.equals(AgentUsageReservationState.reserved) &
-          (t.expiresAt <= at),
-      columnValues: (t) => [
-        t.state(AgentUsageReservationState.released),
-        t.updatedAt(at),
-      ],
-      transaction: transaction,
-      noReturn: true,
-    );
     final existing = await _findAttempt(
       session,
       transaction,
@@ -217,7 +213,7 @@ abstract final class AgentUsageService {
     final spent = await _meteredMicroUsd(
       session,
       userId: userId,
-      periodStart: entitlement.currentPeriodStart,
+      entitlement: entitlement,
       transaction: transaction,
     );
     final balance = _remainingAfterSpend(spent);
@@ -237,12 +233,18 @@ abstract final class AgentUsageService {
       reserved = math.min(balance, chatReservationMicroUsd);
     } else {
       final periodHolds = holds.where(
-        (row) => row.periodStart == entitlement.currentPeriodStart,
+        (row) =>
+            row.periodStart.isBefore(entitlement.currentPeriodEnd) &&
+            row.periodEnd.isAfter(entitlement.currentPeriodStart),
       );
       final remaining =
           balance -
           periodHolds.fold<int>(0, (sum, row) => sum + row.reservedMicroUsd);
-      if (remaining <= 0 ||
+      if (holds
+                  .where((row) => row.purpose == AgentUsagePurpose.reader)
+                  .length >=
+              _maxReaderHolds ||
+          remaining <= 0 ||
           (remaining < readerReservationMicroUsd && periodHolds.isNotEmpty)) {
         throw AgentAllowanceExhaustedException();
       }
@@ -256,6 +258,7 @@ abstract final class AgentUsageService {
         userId: userId,
         purpose: purpose,
         periodStart: entitlement.currentPeriodStart,
+        periodEnd: entitlement.currentPeriodEnd,
         reservedMicroUsd: reserved,
         state: AgentUsageReservationState.reserved,
         reservedAt: at,
@@ -307,23 +310,29 @@ abstract final class AgentUsageService {
       return reservation;
     }
 
-    if (!reservation.expiresAt.isAfter(at)) {
-      throw AgentUsageReservationFailure.reservationExpired;
-    }
-    if (reservation.state == AgentUsageReservationState.released ||
-        (purpose == AgentUsagePurpose.reader &&
-            usage.costMicroUsd > reservation.reservedMicroUsd)) {
+    if (reservation.state == AgentUsageReservationState.released) {
       throw AgentUsageReservationFailure.attemptConflict;
     }
 
+    // A deleted conversation can no longer own the record, but the provider
+    // has already billed this user. Keep the charge as ungrouped usage.
+    final conversation = conversationId == null
+        ? null
+        : await AgentConversation.db.findById(
+            session,
+            conversationId,
+            transaction: transaction,
+            lockMode: LockMode.forKeyShare,
+          );
     final record = await _record(
       session,
       userId: userId,
-      conversationId: conversationId,
+      conversationId: conversation?.id,
       provider: AgentProvider.zen,
       model: AgentPricing.zenModel,
       usage: usage,
       allowancePeriodStart: reservation.periodStart,
+      allowancePeriodEnd: reservation.periodEnd,
       createdAt: at,
       transaction: transaction,
     );
@@ -489,7 +498,7 @@ LIMIT @limit
     final used = await _meteredMicroUsd(
       session,
       userId: userId,
-      periodStart: entitlement?.currentPeriodStart,
+      entitlement: entitlement,
     );
     return AgentUsageView(
       provider: AgentProvider.zen,

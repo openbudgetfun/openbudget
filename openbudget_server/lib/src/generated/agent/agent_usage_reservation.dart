@@ -26,6 +26,7 @@ abstract class AgentUsageReservation
     required this.userId,
     required this.purpose,
     required this.periodStart,
+    required this.periodEnd,
     required this.reservedMicroUsd,
     required this.state,
     required this.reservedAt,
@@ -40,6 +41,7 @@ abstract class AgentUsageReservation
     required _is.UuidValue userId,
     required _imnyr0po.AgentUsagePurpose purpose,
     required DateTime periodStart,
+    required DateTime periodEnd,
     required int reservedMicroUsd,
     required _i7javrpr.AgentUsageReservationState state,
     required DateTime reservedAt,
@@ -64,6 +66,9 @@ abstract class AgentUsageReservation
       ),
       periodStart: _is.DateTimeJsonExtension.fromJson(
         jsonSerialization['periodStart'],
+      ),
+      periodEnd: _is.DateTimeJsonExtension.fromJson(
+        jsonSerialization['periodEnd'],
       ),
       reservedMicroUsd: jsonSerialization['reservedMicroUsd'] as int,
       state: _i7javrpr.AgentUsageReservationState.fromJson(
@@ -101,6 +106,8 @@ abstract class AgentUsageReservation
 
   DateTime periodStart;
 
+  DateTime periodEnd;
+
   int reservedMicroUsd;
 
   _i7javrpr.AgentUsageReservationState state;
@@ -125,6 +132,7 @@ abstract class AgentUsageReservation
     _is.UuidValue? userId,
     _imnyr0po.AgentUsagePurpose? purpose,
     DateTime? periodStart,
+    DateTime? periodEnd,
     int? reservedMicroUsd,
     _i7javrpr.AgentUsageReservationState? state,
     DateTime? reservedAt,
@@ -141,6 +149,7 @@ abstract class AgentUsageReservation
       'userId': userId.toJson(),
       'purpose': purpose.toJson(),
       'periodStart': periodStart.toJson(),
+      'periodEnd': periodEnd.toJson(),
       'reservedMicroUsd': reservedMicroUsd,
       'state': state.toJson(),
       'reservedAt': reservedAt.toJson(),
@@ -190,6 +199,7 @@ class _AgentUsageReservationImpl extends AgentUsageReservation {
     required _is.UuidValue userId,
     required _imnyr0po.AgentUsagePurpose purpose,
     required DateTime periodStart,
+    required DateTime periodEnd,
     required int reservedMicroUsd,
     required _i7javrpr.AgentUsageReservationState state,
     required DateTime reservedAt,
@@ -202,6 +212,7 @@ class _AgentUsageReservationImpl extends AgentUsageReservation {
          userId: userId,
          purpose: purpose,
          periodStart: periodStart,
+         periodEnd: periodEnd,
          reservedMicroUsd: reservedMicroUsd,
          state: state,
          reservedAt: reservedAt,
@@ -220,6 +231,7 @@ class _AgentUsageReservationImpl extends AgentUsageReservation {
     _is.UuidValue? userId,
     _imnyr0po.AgentUsagePurpose? purpose,
     DateTime? periodStart,
+    DateTime? periodEnd,
     int? reservedMicroUsd,
     _i7javrpr.AgentUsageReservationState? state,
     DateTime? reservedAt,
@@ -233,6 +245,7 @@ class _AgentUsageReservationImpl extends AgentUsageReservation {
       userId: userId ?? this.userId,
       purpose: purpose ?? this.purpose,
       periodStart: periodStart ?? this.periodStart,
+      periodEnd: periodEnd ?? this.periodEnd,
       reservedMicroUsd: reservedMicroUsd ?? this.reservedMicroUsd,
       state: state ?? this.state,
       reservedAt: reservedAt ?? this.reservedAt,
@@ -271,6 +284,12 @@ class AgentUsageReservationUpdateTable
   _is.ColumnValue<DateTime, DateTime> periodStart(DateTime value) =>
       _is.ColumnValue(
         table.periodStart,
+        value,
+      );
+
+  _is.ColumnValue<DateTime, DateTime> periodEnd(DateTime value) =>
+      _is.ColumnValue(
+        table.periodEnd,
         value,
       );
 
@@ -335,6 +354,10 @@ class AgentUsageReservationTable extends _is.Table<_is.UuidValue?> {
       'periodStart',
       this,
     );
+    periodEnd = _is.ColumnDateTime(
+      'periodEnd',
+      this,
+    );
     reservedMicroUsd = _is.ColumnInt(
       'reservedMicroUsd',
       this,
@@ -372,6 +395,8 @@ class AgentUsageReservationTable extends _is.Table<_is.UuidValue?> {
 
   late final _is.ColumnDateTime periodStart;
 
+  late final _is.ColumnDateTime periodEnd;
+
   late final _is.ColumnInt reservedMicroUsd;
 
   late final _is.ColumnEnum<_i7javrpr.AgentUsageReservationState> state;
@@ -391,6 +416,7 @@ class AgentUsageReservationTable extends _is.Table<_is.UuidValue?> {
     userId,
     purpose,
     periodStart,
+    periodEnd,
     reservedMicroUsd,
     state,
     reservedAt,

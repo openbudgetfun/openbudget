@@ -64,10 +64,6 @@ class ReaderUsageRoute extends Route {
           404,
           'reservation_missing',
         ),
-        AgentUsageReservationFailure.reservationExpired => _error(
-          409,
-          'reservation_expired',
-        ),
       };
     }
   }
@@ -137,14 +133,14 @@ class _ReaderUsageCommand {
     final cached = json['cachedTokens'];
     final completion = json['completionTokens'];
     if (prompt is! int ||
-        prompt < 1 ||
-        prompt > AgentUsageService.maxZenPromptTokens ||
+        prompt < 0 ||
+        prompt > AgentUsageService.maxReportedPromptTokens ||
         cached is! int ||
         cached < 0 ||
-        cached > prompt ||
+        cached > AgentUsageService.maxReportedPromptTokens ||
         completion is! int ||
         completion < 0 ||
-        completion > AgentUsageService.maxZenCompletionTokens) {
+        completion > AgentUsageService.maxReportedCompletionTokens) {
       throw const FormatException();
     }
 

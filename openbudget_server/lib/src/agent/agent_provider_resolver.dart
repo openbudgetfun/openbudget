@@ -68,7 +68,7 @@ abstract final class AgentProviderResolver {
       await AgentUsageService.requireChatAllowance(
         session,
         userId,
-        entitlement.currentPeriodStart,
+        entitlement,
       );
     }
 

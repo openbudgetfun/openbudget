@@ -16,11 +16,39 @@
             "columnType": 4,
             "isNullable": true,
             "dartType": "DateTime?"
+          },
+          {
+            "__className__": "serverpod.ColumnDefinition",
+            "name": "allowancePeriodEnd",
+            "fieldName": "allowancePeriodEnd",
+            "columnType": 4,
+            "isNullable": true,
+            "dartType": "DateTime?"
           }
         ],
         "deleteColumns": [],
         "modifyColumns": [],
-        "addIndexes": [],
+        "addIndexes": [
+          {
+            "__className__": "serverpod.IndexDefinition",
+            "indexName": "agent_usage_user_period_end_idx",
+            "elements": [
+              {
+                "__className__": "serverpod.IndexElementDefinition",
+                "type": 0,
+                "definition": "userId"
+              },
+              {
+                "__className__": "serverpod.IndexElementDefinition",
+                "type": 0,
+                "definition": "allowancePeriodEnd"
+              }
+            ],
+            "type": "btree",
+            "isUnique": false,
+            "isPrimary": false
+          }
+        ],
         "deleteIndexes": [],
         "addForeignKeys": [],
         "deleteForeignKeys": [],
@@ -74,6 +102,14 @@
             "__className__": "serverpod.ColumnDefinition",
             "name": "periodStart",
             "fieldName": "periodStart",
+            "columnType": 4,
+            "isNullable": false,
+            "dartType": "DateTime"
+          },
+          {
+            "__className__": "serverpod.ColumnDefinition",
+            "name": "periodEnd",
+            "fieldName": "periodEnd",
             "columnType": 4,
             "isNullable": false,
             "dartType": "DateTime"
@@ -189,7 +225,7 @@
               {
                 "__className__": "serverpod.IndexElementDefinition",
                 "type": 0,
-                "definition": "periodStart"
+                "definition": "expiresAt"
               }
             ],
             "type": "btree",

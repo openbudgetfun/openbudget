@@ -462,16 +462,12 @@ void main() {
     });
 
     test(
-      'expiry frees the balance and refuses a first settlement at the deadline',
+      'expiry frees the balance and a late overshoot still settles once',
       () async {
         await subscribe();
         await leave(ceiling);
         final first = await reserve();
         final expiry = first.expiresAt;
-        await expectLater(
-          settle(at: expiry),
-          throwsA(AgentUsageReservationFailure.reservationExpired),
-        );
         expect(
           (await reserve(id: const Uuid().v4obj(), at: expiry)).state,
           AgentUsageReservationState.reserved,
@@ -480,25 +476,35 @@ void main() {
           session,
           first.id!,
         );
-        expect(stale?.state, AgentUsageReservationState.released);
+        expect(stale?.state, AgentUsageReservationState.reserved);
         expect(
-          (await reserve(at: expiry)).state,
-          AgentUsageReservationState.released,
+          (await reserve(at: expiry)).expiresAt,
+          expiry,
         );
-        await expectLater(
-          settle(at: expiry),
-          throwsA(AgentUsageReservationFailure.reservationExpired),
+        const overshoot = ChatCompletionUsage(
+          promptTokens: 2000000,
+          cachedTokens: 0,
+          completionTokens: 131072,
         );
+        final late = await settle(at: expiry, usage: overshoot);
+        final replay = await settle(at: expiry, usage: overshoot);
+        expect(late.state, AgentUsageReservationState.settled);
+        expect(replay.usageRecordId, late.usageRecordId);
+        final charge = await AgentUsageRecord.db.findById(
+          session,
+          late.usageRecordId!,
+        );
+        expect(charge?.costMicroUsd, 757287);
       },
     );
 
     test(
       'a completion crossing renewal is charged to its original period',
       () async {
-        await subscribe();
+        final renewal = now.add(const Duration(minutes: 1));
+        await _subscribe(session, userId, periodStart, renewal);
         await leave(ceiling);
         await reserve();
-        final renewal = now.add(const Duration(minutes: 1));
         await subscribe(renewal);
         final next = await reserve(id: const Uuid().v4obj(), at: renewal);
         expect(next.periodStart, renewal);
@@ -509,6 +515,7 @@ void main() {
           settled.usageRecordId!,
         );
         expect(row?.allowancePeriodStart, periodStart);
+        expect(row?.allowancePeriodEnd, renewal);
         expect(row?.createdAt, renewal);
         final view = await AgentUsageService.view(
           session,
@@ -516,6 +523,85 @@ void main() {
           now: renewal,
         );
         expect(view.usedMicroUsd, 0);
+      },
+    );
+
+    test(
+      'overlapping rails preserve spend and holds in both directions',
+      () async {
+        await subscribe();
+        await leave(ceiling + 393);
+        await reserve();
+        await settle();
+        await reserve(id: const Uuid().v4obj());
+        final otherStart = periodStart.add(const Duration(hours: 12));
+        final otherEnd = now.add(const Duration(days: 31));
+        Future<void> updateOtherRail(EntitlementStatus status) async {
+          await EntitlementService.record(
+            session,
+            userId: userId,
+            source: EntitlementSource.solana,
+            externalId: 'reader-other-rail-$userId',
+            status: status,
+            currentPeriodStart: otherStart,
+            currentPeriodEnd: otherEnd,
+          );
+        }
+
+        await updateOtherRail(EntitlementStatus.active);
+        expect(
+          (await AgentUsageService.view(
+            session,
+            userId,
+            now: now,
+          )).usedMicroUsd,
+          _allowance - ceiling,
+        );
+        await expectLater(
+          reserve(id: const Uuid().v4obj()),
+          throwsA(isA<AgentAllowanceExhaustedException>()),
+        );
+
+        // Settle a charge under B, then fall back to the earlier window A.
+        final bUser = await createAuthenticatedUser(sessionBuilder);
+        final bId = bUser.userId;
+        await _subscribe(
+          session,
+          bId,
+          periodStart,
+          now.add(const Duration(days: 30)),
+        );
+        await EntitlementService.record(
+          session,
+          userId: bId,
+          source: EntitlementSource.solana,
+          externalId: 'reader-other-rail-$bId',
+          status: EntitlementStatus.active,
+          currentPeriodStart: otherStart,
+          currentPeriodEnd: otherEnd,
+        );
+        final id = const Uuid().v4obj();
+        await reserve(owner: bId, id: id);
+        await AgentUsageService.settle(
+          session,
+          attemptId: id,
+          userId: bId,
+          purpose: AgentUsagePurpose.reader,
+          usage: _usage,
+        );
+        await EntitlementService.record(
+          session,
+          userId: bId,
+          source: EntitlementSource.solana,
+          externalId: 'reader-other-rail-$bId',
+          status: EntitlementStatus.expired,
+          currentPeriodStart: otherStart,
+          currentPeriodEnd: otherEnd,
+        );
+        expect(
+          (await AgentUsageService.view(session, bId, now: now)).usedMicroUsd,
+          393,
+        );
       },
     );
 
@@ -723,11 +809,21 @@ void main() {
           purpose: AgentUsagePurpose.reader,
           now: now.subtract(const Duration(minutes: 6)),
         );
-        expectError(
-          await post(body: settlement.replaceFirst(attemptId.uuid, other.uuid)),
-          409,
-          'reservation_expired',
+        final late = await post(
+          body: jsonEncode({
+            ...input,
+            'attemptId': other.uuid,
+            'operation': 'settle',
+            'promptTokens': 2000000,
+            'cachedTokens': 0,
+            'completionTokens': 131072,
+          }),
         );
+        expect(late.statusCode, 200);
+        expect(jsonDecode(late.body), {
+          'state': 'settled',
+          'expiresAt': isA<String>(),
+        });
       },
     );
 
@@ -785,12 +881,12 @@ void main() {
           {...settlement}..remove('cachedTokens'),
           {...settlement, 'costMicroUsd': 1},
           {...settlement, 'promptTokens': 1.0},
-          {...settlement, 'promptTokens': 0},
-          {...settlement, 'promptTokens': 1000001},
+          {...settlement, 'promptTokens': -1},
+          {...settlement, 'promptTokens': 2000001},
           {...settlement, 'cachedTokens': -1},
-          {...settlement, 'cachedTokens': 1001},
+          {...settlement, 'cachedTokens': 2000001},
           {...settlement, 'completionTokens': -1},
-          {...settlement, 'completionTokens': 16385},
+          {...settlement, 'completionTokens': 131073},
           {...settlement, 'completionTokens': '200'},
         ];
         final duplicateKey =
