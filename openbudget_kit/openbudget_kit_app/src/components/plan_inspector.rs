@@ -1,0 +1,437 @@
+//! Category details and the unselected month's summary.
+
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::EnvelopeMonth;
+use openbudget_serverpod_client::TransactionQuery;
+use openbudget_serverpod_client::TransactionView;
+
+use crate::components::balances::budget_amount;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
+use crate::components::ledger_icons::Icon;
+use crate::components::plan_money::Money;
+use crate::components::plan_table::Selection;
+use crate::components::plan_table::{self};
+use crate::components::sketch::SketchButton;
+use crate::services::session::Session;
+use crate::services::tasks;
+use crate::theme::*;
+
+pub(crate) fn sheet(
+	title: &str,
+	content: Element,
+	close: impl Fn() + Send + Sync + Clone + 'static,
+) -> Element {
+	Modal(true).on_dismiss(close.clone())
+		.aria_label(title.to_owned())
+		.test_id("plan-sheet")
+		.class("p-0 border-0 justify-end items-center min-[900px]:items-end")
+		.class(tone_class("bg", SCRIM))
+		.child(
+			View().class("min-h-0 h-1/2 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none")
+				.class(tone_class("bg", PAPER))
+				.child(content),
+		)
+}
+
+pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static) -> Element {
+	icon_button(label, Icon::Close).on_press(close)
+}
+
+fn icon_button(label: &str, icon: Icon) -> Element {
+	Pressable(label.to_owned())
+		.class("size-11 shrink-0 items-center justify-center rounded-lg")
+		.class(tone_class("hover:bg", MIST_2))
+		.child(icon.draw("size-5", INK_2).test_id("plan-button-icon"))
+}
+
+pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
+	let currency = &month.currency_code;
+	let need = plan_table::rows(month)
+		.map(|row| row.goal_underfunded_minor.max(0))
+		.fold(0_i64, i64::saturating_add);
+	let mut details = View()
+		.class("gap-3")
+		.child(Heading(2, "At a glance").class(DISPLAY).class("text-xl"))
+		.child(calm::data_row(
+			"Ready to assign",
+			None,
+			&budget_amount(month.summary.ready_to_assign_minor, currency),
+		))
+		.child(calm::data_row(
+			"Still needed",
+			None,
+			&budget_amount(need, currency),
+		));
+	let overspent: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.available_minor < 0)
+		.collect();
+	if !overspent.is_empty() {
+		details = details
+			.child(calm::rule(Rule::Light))
+			.child(Heading(3, "Overspent").class(DISPLAY).class("text-lg"));
+		for row in overspent {
+			let Some(id) = row.envelope.id.clone() else {
+				continue;
+			};
+			let selection = selection.clone();
+			details = details.child(
+				View()
+					.class("flex-row items-center gap-2")
+					.child(Text(row.envelope.name.clone()).class("min-w-0 flex-1 text-sm"))
+					.child(calm::money_marker(
+						MoneyState::Overspent,
+						&budget_amount(row.available_minor, currency),
+						"text-sm",
+						"size-3.5",
+						33,
+					))
+					.children((!money.blocked()).then(|| {
+						calm::action("Cover")
+							.on_press(move || selection.open_sheet("cover", Some(&id)))
+					})),
+			);
+		}
+	}
+	details
+}
+
+pub(crate) fn inspector(
+	month: &BudgetMonth,
+	selection: &Selection,
+	session: &Session,
+	money: &Money,
+) -> Element {
+	let Some(row) = plan_table::rows(month).find(|row| {
+		row.envelope.id.as_ref() == selection.route.cat.as_ref() && row.envelope.id.is_some()
+	}) else {
+		return glance(month, selection, money);
+	};
+	let currency = &month.currency_code;
+	let close = {
+		let selection = selection.clone();
+		move || selection.close()
+	};
+	let tools = selection.clone();
+	let id = row.envelope.id.clone();
+	let target = selection.clone();
+	let target_id = id.clone();
+	let mut details = View()
+		.class("gap-3")
+		.child(
+			View()
+				.class("flex-row items-center justify-between gap-2")
+				.child(
+					Heading(2, row.envelope.name.clone())
+						.class(DISPLAY)
+						.class("min-w-0 flex-1 text-xl"),
+				)
+				.child(
+					icon_button("Category actions", Icon::More)
+						.on_press(move || tools.open_sheet("manage", id.as_deref())),
+				)
+				.child(close_button("Close category", close)),
+		)
+		.child(calm::money_headline(
+			"Available",
+			&budget_amount(row.available_minor, currency),
+			plan_table::state(row),
+			None,
+			plan_table::status(row, currency),
+		))
+		.child(Text(plan_table::status(row, currency)).class("text-sm"));
+	let target_label = if row.goal.is_some() {
+		"Change target"
+	} else {
+		"Set a target"
+	};
+	let target_control = Pressable(target_label)
+		.class("min-h-11 shrink-0 justify-center")
+		.child(
+			Text(target_label)
+				.class("rounded-full border px-2 py-1 text-xs")
+				.class(tone_class("border", CONTROL)),
+		)
+		.on_press(move || target.open_sheet("target", target_id.as_deref()));
+	if let Some(goal) = &row.goal {
+		details = details
+			.child(
+				View()
+					.class("flex-row items-center justify-between gap-2")
+					.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
+					.child(target_control),
+			)
+			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
+			.child(plan_table::bar(row));
+	} else {
+		details = details.child(target_control.class("self-start"));
+	}
+	if !money.read_only {
+		let overlay = selection.clone();
+		let row_id = row.envelope.id.clone();
+		let move_money = (!money.blocked() && row.available_minor != 0).then(|| {
+			let (label, sheet) = if row.available_minor < 0 {
+				("Cover", "cover")
+			} else {
+				("Move money", "move")
+			};
+			SketchButton(label)
+				.class("w-auto px-3 py-1")
+				.on_press(move || overlay.open_sheet(sheet, row_id.as_deref()))
+		});
+		let assign = money.clone();
+		let selected = row.clone();
+		let assign_to_target = (row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
+			SketchButton(format!(
+				"Assign {}",
+				budget_amount(row.goal_underfunded_minor, currency)
+			))
+			.class("w-auto px-3 py-1")
+			.on_press(move || assign.target(&selected))
+		});
+		details = details
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-2")
+					.children(assign_to_target)
+					.children(move_money),
+			)
+			.child(
+				View()
+					.class("gap-1 min-[900px]:hidden")
+					.child(Text("Assigned").class("text-sm"))
+					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
+			);
+	}
+	details
+		.child(calm::rule(Rule::Light))
+		.child(
+			Heading(3, "This month’s breakdown")
+				.class(DISPLAY)
+				.class("text-lg"),
+		)
+		.children(
+			[
+				("Carried over", row.carryover_minor),
+				("Assigned", row.allocated_minor),
+				("Activity", row.activity_minor),
+				("Available", row.available_minor),
+			]
+			.map(|(label, minor)| calm::data_row(label, None, &budget_amount(minor, currency))),
+		)
+		.child(calm::rule(Rule::Light))
+		.child(
+			Heading(3, "Recent activity")
+				.class(DISPLAY)
+				.class("text-lg"),
+		)
+		.child(activity(session, month, row))
+		.children(
+			row.envelope
+				.note
+				.as_ref()
+				.filter(|note| !note.trim().is_empty())
+				.map(|note| {
+					View()
+						.class("gap-1")
+						.child(Heading(3, "Note").class(DISPLAY).class("text-lg"))
+						.child(Text(note.clone()).class("text-sm"))
+				}),
+		)
+}
+
+fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+	let Some(id) = row.envelope.id.as_ref() else {
+		return View();
+	};
+	let scope = (session.generation(), &month.entity_id, month.month, id);
+	let result = remember_keyed(&scope, || None::<Result<Vec<TransactionView>, ()>>);
+	let mut query = TransactionQuery::new(month.entity_id.clone());
+	query.envelope_id = Some(id.clone());
+	query.limit = 5;
+	if let Some(date) = crate::routes::budgets::entity_id::plan::month_date(month.month) {
+		query.from_date = Some(format!("{}T00:00:00.000Z", date.format("%Y-%m-%d")));
+		query.to_date = date
+			.checked_add_months(chrono::Months::new(1))
+			.and_then(|date| date.pred_opt())
+			.map(|date| format!("{}T00:00:00.000Z", date.format("%Y-%m-%d")));
+	}
+	let fetch = {
+		let session = session.clone();
+		move || {
+			let session = session.clone();
+			let query = query.clone();
+			result.set(None);
+			tasks::spawn(async move {
+				let value = session
+					.request(move |client, token| {
+						let query = query.clone();
+						async move { client.list_transactions(&token, &query).await }
+					})
+					.await
+					.map(|page| page.items)
+					.map_err(|_| ());
+				result.try_update(|state| *state = Some(value));
+			});
+		}
+	};
+	let initial = fetch.clone();
+	let _started = remember_keyed(&scope, move || {
+		initial();
+		true
+	});
+	match result.get() {
+		None => {
+			View()
+				.test_id("plan-activity-pencil")
+				.aria_label("Loading recent activity")
+				.class("gap-1")
+				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-2/3"))
+				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-1/2"))
+		}
+		Some(Err(())) => {
+			calm::error_retry("Could not load recent activity. Your plan is safe.", fetch)
+		}
+		Some(Ok(ref transactions)) if transactions.is_empty() => {
+			Text("No recent activity.").class("text-sm")
+		}
+		Some(Ok(transactions)) => {
+			View().children(transactions.into_iter().map(|view| {
+				let label = view
+					.payee_name
+					.or(view.transaction.description)
+					.unwrap_or(view.account_name);
+				let minor = view
+					.lines
+					.iter()
+					.filter(|line| line.envelope_id.as_ref() == Some(id))
+					.filter_map(|line| {
+						line.base_amount_minor.or_else(|| {
+							(view.account_currency_code == month.currency_code)
+								.then_some(line.amount_minor)
+								.flatten()
+						})
+					})
+					.reduce(i64::saturating_add);
+				match minor {
+					Some(minor) => {
+						calm::data_row(&label, None, &budget_amount(minor, &month.currency_code))
+					}
+					None => Text(label).class("text-sm"),
+				}
+			}))
+		}
+	}
+}
+
+pub(crate) fn pane(content: Element) -> Element {
+	ScrollView()
+		.class("min-h-0 flex-1")
+		.child(content.class("px-4 py-3"))
+}
+
+pub(crate) fn shortcuts(selection: &Selection) -> Element {
+	let close = selection.clone();
+	let body = View()
+		.class("gap-3")
+		.child(
+			View()
+				.class("flex-row items-center justify-between")
+				.child(
+					Heading(2, "Plan keyboard shortcuts")
+						.class(DISPLAY)
+						.class("text-xl"),
+				)
+				.child(close_button("Close shortcuts", move || close.close_sheet())),
+		)
+		.children(
+			[
+				("Move between categories", "Up, Down, Home, End"),
+				("Edit the assigned amount", "Enter, F2 or a digit"),
+				("Save and keep typing", "Tab or Shift+Tab"),
+				("Assign to target", "="),
+				("Assign the rest", "R"),
+				("Adjust by ten or one", "Shift+Left/Right or Alt+Left/Right"),
+				("Move money", "M"),
+				("Cover overspending", "C"),
+				("Fill what's needed", "F"),
+				("Previous or next month", "[ or ]"),
+				("Jump to a category", "Command+K or Ctrl+K"),
+				("Undo", "Command+Z or Ctrl+Z"),
+				("Redo", "Shift+Command+Z or Ctrl+Y"),
+				("Close a sheet or cancel an edit", "Escape"),
+			]
+			.map(|(label, keys)| {
+				View()
+					.class("gap-0.5")
+					.child(Text(label).class("text-sm font-semibold"))
+					.child(Text(keys).class(HAND).class("text-sm"))
+			}),
+		);
+	let close = selection.clone();
+	sheet("Plan keyboard shortcuts", pane(body), move || {
+		close.close_sheet()
+	})
+}
+
+pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
+	let query = remember(String::new);
+	let matching = query.get().trim().to_lowercase();
+	let rows: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.envelope.name.to_lowercase().contains(&matching))
+		.filter_map(|row| Some((row.envelope.id.as_ref()?.clone(), row.envelope.name.clone())))
+		.collect();
+	let go = {
+		let select = selection.clone();
+		move |id: &str| {
+			select.focused.set(Some(id.to_owned()));
+			select.navigation.replace(crate::routes::Plan {
+				cat: Some(id.to_owned()),
+				sheet: None,
+				f: None,
+				..select.route.clone()
+			});
+			select.focus.request();
+		}
+	};
+	let first = rows.first().map(|(id, _)| id.clone());
+	let follow = go.clone();
+	let field = crate::components::calm_forms::submits(
+		TextInput()
+			.id("plan-jump-query")
+			.aria_label("Find a category")
+			.class("min-h-11")
+			.value(query.get())
+			.on_change(move |value| query.set(value.to_owned())),
+		move || {
+			if let Some(id) = &first {
+				follow(id);
+			}
+		},
+	);
+	let close = selection.clone();
+	let content = View()
+		.class("gap-2")
+		.child(
+			View()
+				.class("flex-row justify-between")
+				.child(
+					Heading(2, "Jump to a category")
+						.class(DISPLAY)
+						.class("text-xl"),
+				)
+				.child(close_button("Close search", move || close.close_sheet())),
+		)
+		.child(field)
+		.children(rows.into_iter().map(|(id, label)| {
+			let go = go.clone();
+			calm::action(label).on_press(move || go(&id))
+		}));
+	let close = selection.clone();
+	sheet("Jump to a category", pane(content), move || {
+		close.close_sheet()
+	})
+	.initial_focus("plan-jump-query")
+}

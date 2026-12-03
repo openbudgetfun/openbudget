@@ -65,9 +65,9 @@ fn load(
 				.filter(|budget| budget.kind == EntityKind::Individual);
 
 			if let (Some(budget), None) = (personal.next(), personal.next()) {
-				navigation.replace(Plan {
-					entity_id: budget.id.clone().expect("listed budgets have IDs"),
-				});
+				navigation.replace(Plan::new(
+					budget.id.clone().expect("listed budgets have IDs"),
+				));
 				return;
 			}
 		}
@@ -131,7 +131,11 @@ pub(crate) fn page(
 			{
 				let Some(entity_id) = budget.id else { continue };
 				count += 1;
-				list = list.child(navigation_row(navigation, budget.name, Plan { entity_id }));
+				list = list.child(navigation_row(
+					navigation,
+					budget.name,
+					Plan::new(entity_id),
+				));
 			}
 			content = content.child(list);
 

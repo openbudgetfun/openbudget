@@ -18,6 +18,7 @@ pub(crate) enum Icon {
 	More,
 	Add,
 	Down,
+	Left,
 	Right,
 	Search,
 	Settings,
@@ -29,6 +30,9 @@ pub(crate) enum Icon {
 	Alert,
 	/// A hand-drawn arrow that curls down, for a note pointing at something.
 	Nudge,
+	Close,
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	Move,
 }
 
 impl Icon {
@@ -56,6 +60,7 @@ impl Icon {
 			Self::More => "M5.4 12 l0.2 0.1 M11.9 12 l0.2 0.1 M18.4 12 l0.2 0.1",
 			Self::Add => "M12 4.5 Q11.7 12 12 19.5 M4.5 12 Q12 12.4 19.5 12",
 			Self::Down => "M6 9 L12 15 L18 9",
+			Self::Left => "M14.5 5 L8 12 L14.5 19",
 			Self::Right => "M9.5 5 L16 12 L9.5 19",
 			Self::Search => {
 				"M16.5 10.5 C16.5 14 13.8 16.7 10.4 16.5 C7.1 16.4 4.5 14 4.5 10.5 C4.5 7.1 7.3 4.4 10.6 4.5 C13.9 4.6 16.5 7.2 16.5 10.5 M15 15 L20.5 20.5"
@@ -70,6 +75,9 @@ impl Icon {
 			Self::Up => "M12 19.5 Q11.8 12 12 4.5 M6 10.5 L12 4.5 L18 10.5",
 			Self::Alert => "M12 3.5 L21.5 20 Q12 20.3 2.5 20 Z M12 9.5 L12 14.5 M12 17.4 l0.1 0.1",
 			Self::Nudge => "M5 3 Q18 8 10 20 M9.9 15 L10 20 L14.6 18.2",
+			Self::Close => "M6 6 L18 18 M18 6 L6 18",
+			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+			Self::Move => "M4 12 Q12 11.8 20 12 M15 7 L20 12 L15 17 M4 7 L4 17",
 		}
 	}
 

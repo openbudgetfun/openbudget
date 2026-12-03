@@ -1,0 +1,660 @@
+//! Plan catalogue changes, using the same group and category IDs as the ledger.
+
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use openbudget_money::currency_decimals_for_code;
+use openbudget_money::format_minor_units;
+use openbudget_money::parse_minor_units;
+use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::Category;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::CreateEnvelope;
+use openbudget_serverpod_client::EnvelopeGoalKind;
+use openbudget_serverpod_client::EnvelopeMonth;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::TransactionQuery;
+use openbudget_serverpod_client::UpdateEnvelope;
+
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms::amount_keyboard;
+use crate::components::plan_inspector;
+use crate::components::plan_money::find_row;
+use crate::components::plan_table::Selection;
+use crate::components::plan_table::{self};
+use crate::components::sketch;
+use crate::services::session::Session;
+use crate::services::tasks;
+use crate::theme::DISPLAY;
+
+#[derive(Clone)]
+enum Command {
+	AddGroup(String),
+	RenameGroup(String, String),
+	AddCategory(String, String),
+	RenameCategory(String, String),
+	HideCategory(String, bool),
+	Reorder(String, Vec<String>),
+	MoveCategory(String, String),
+	Target(String, EnvelopeGoalKind, i64, Option<String>),
+	RemoveTarget(String),
+	DeleteCategory(String, Option<String>),
+}
+
+impl Command {
+	async fn send(&self, client: Client, token: &str, entity: &str) -> Result<(), Error> {
+		match self {
+			Self::AddGroup(name) => client.create_category(token, entity, name).await.map(drop),
+			Self::RenameGroup(id, name) => {
+				client
+					.update_category(token, id, Some(name), None)
+					.await
+					.map(drop)
+			}
+			Self::AddCategory(group, name) => {
+				client
+					.create_envelope(
+						token,
+						&CreateEnvelope {
+							category_id: group,
+							name,
+							note: None,
+							tax_category_code: None,
+						},
+					)
+					.await
+					.map(drop)
+			}
+			Self::RenameCategory(id, name) => {
+				let mut input = UpdateEnvelope::new(id);
+				input.name = Some(name);
+				client.update_envelope(token, &input).await.map(drop)
+			}
+			Self::HideCategory(id, hidden) => {
+				let mut input = UpdateEnvelope::new(id);
+				input.is_hidden = Some(*hidden);
+				client.update_envelope(token, &input).await.map(drop)
+			}
+			Self::Reorder(group, ids) => {
+				let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+				client.reorder_envelopes(token, group, &ids).await.map(drop)
+			}
+			Self::MoveCategory(id, group) => {
+				let mut input = UpdateEnvelope::new(id);
+				input.category_id = Some(group);
+				client.update_envelope(token, &input).await.map(drop)
+			}
+			Self::Target(id, kind, minor, date) => {
+				client
+					.upsert_envelope_goal(token, id, *kind, *minor, date.as_deref())
+					.await
+					.map(drop)
+			}
+			Self::RemoveTarget(id) => client.delete_envelope_goal(token, id).await,
+			Self::DeleteCategory(id, to) => client.delete_envelope(token, id, to.as_deref()).await,
+		}
+	}
+}
+
+#[derive(Clone)]
+pub(crate) struct Structure {
+	session: Session,
+	selection: Selection,
+	snapshot: RwSignal<Option<BudgetMonth>>,
+	busy: RwSignal<bool>,
+	error: RwSignal<String>,
+	notice: RwSignal<String>,
+}
+
+impl Structure {
+	pub(crate) fn new(
+		session: &Session,
+		selection: &Selection,
+		snapshot: RwSignal<Option<BudgetMonth>>,
+	) -> Self {
+		let key = (session.generation(), &selection.route.entity_id);
+		Self {
+			session: session.clone(),
+			selection: selection.clone(),
+			snapshot,
+			busy: remember_keyed(&key, || false),
+			error: remember_keyed(&key, String::new),
+			notice: remember_keyed(&key, String::new),
+		}
+	}
+
+	fn submit(&self, command: Command, label: String) {
+		if self.busy.get_untracked() {
+			return;
+		}
+		let Some(snapshot) = self.snapshot.get_untracked() else {
+			return;
+		};
+		self.busy.set(true);
+		self.error.set(String::new());
+		let action = self.clone();
+		tasks::spawn(async move {
+			let entity = snapshot.entity_id.clone();
+			let result = action
+				.session
+				.request(move |client, token| {
+					let (entity, command) = (entity.clone(), command.clone());
+					async move { command.send(client, &token, &entity).await }
+				})
+				.await;
+			if action.busy.try_get_untracked().is_none() {
+				return;
+			}
+			if result.is_err() {
+				action.error.set(
+					"Could not save the category change. Your entry is kept. Try again.".into(),
+				);
+				action.busy.set(false);
+				return;
+			}
+			let entity = snapshot.entity_id;
+			let month = snapshot.month;
+			let refreshed = action
+				.session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move { client.budget_month(&token, &entity, month).await }
+				})
+				.await;
+			if action.busy.try_get_untracked().is_none() {
+				return;
+			}
+			action.busy.set(false);
+			match refreshed {
+				Ok(refreshed) => {
+					action.snapshot.try_update(|snapshot| {
+						if snapshot.as_ref().is_some_and(|seen| {
+							seen.month == refreshed.month && seen.entity_id == refreshed.entity_id
+						}) {
+							*snapshot = Some(refreshed);
+						}
+					});
+					action.notice.set(label);
+				}
+				Err(_) => {
+					action.notice.set(format!(
+						"{label} Could not refresh the plan. Reopen this month to see it."
+					))
+				}
+			}
+			if action.selection.navigation.current() == action.selection.route.clone().into() {
+				action.selection.close_sheet();
+			}
+		});
+	}
+
+	pub(crate) fn notice(&self) -> Option<Element> {
+		let notice = self.notice.get();
+		(!notice.is_empty()).then(|| Text(notice).role(Role::Status).class("text-sm"))
+	}
+
+	pub(crate) fn sheet(
+		&self,
+		month: &BudgetMonth,
+		kind: &str,
+		id: Option<&str>,
+	) -> Option<Element> {
+		let close = self.selection.clone();
+		let (title, controls) = match kind {
+			"new-group" => {
+				(
+					"Add a group".into(),
+					self.name(
+						&month.entity_id,
+						"",
+						"Group name",
+						"Add group",
+						Command::AddGroup,
+					),
+				)
+			}
+			"hidden" => {
+				let rows = month
+					.envelopes
+					.iter()
+					.filter(|row| row.envelope.is_hidden)
+					.filter_map(|row| {
+						let id = row.envelope.id.clone()?;
+						let action = self.clone();
+						let name = row.envelope.name.clone();
+						Some(calm::action(format!("Show {name}")).on_press(move || {
+							action.submit(
+								Command::HideCategory(id.clone(), false),
+								format!("Showing {name}."),
+							);
+						}))
+					});
+				("Hidden categories".into(), View().children(rows))
+			}
+			"group" | "new-category" | "rename-group" => {
+				let group = month
+					.categories
+					.iter()
+					.find(|group| group.id.as_deref() == id)?;
+				let id = group.id.as_deref()?;
+				match kind {
+					"new-category" => {
+						let group = id.to_owned();
+						(
+							format!(
+								"Add a category to {}",
+								month
+									.categories
+									.iter()
+									.find(|item| item.id.as_deref() == Some(id))?
+									.name
+							),
+							self.name(id, "", "Category name", "Add category", move |name| {
+								Command::AddCategory(group.clone(), name)
+							}),
+						)
+					}
+					"rename-group" => {
+						let key = id.to_owned();
+						(
+							"Rename group".into(),
+							self.name(id, &group.name, "Group name", "Save name", move |name| {
+								Command::RenameGroup(key.clone(), name)
+							}),
+						)
+					}
+					_ => (group.name.clone(), self.group(group)),
+				}
+			}
+			"manage" | "rename-category" | "target" | "delete-category" | "change-group" => {
+				let row = find_row(month, id?)?;
+				let id = row.envelope.id.as_deref()?;
+				match kind {
+					"rename-category" => {
+						let key = id.to_owned();
+						(
+							"Rename category".into(),
+							self.name(
+								id,
+								&row.envelope.name,
+								"Category name",
+								"Save name",
+								move |name| Command::RenameCategory(key.clone(), name),
+							),
+						)
+					}
+					"target" => ("Target".into(), self.target(month, row)),
+					"delete-category" => {
+						(
+							format!("Delete {}", row.envelope.name),
+							self.delete(month, row),
+						)
+					}
+					"change-group" => {
+						(
+							"Move to another group".into(),
+							self.other_groups(month, row),
+						)
+					}
+					_ => (row.envelope.name.clone(), self.manage(month, row)),
+				}
+			}
+			_ => return None,
+		};
+		let error = self.error.get();
+		let contents = View()
+			.class("gap-2")
+			.child(
+				View()
+					.class("flex-row items-center justify-between")
+					.child(
+						Heading(2, title.clone())
+							.class(DISPLAY)
+							.class("min-w-0 shrink text-xl"),
+					)
+					.child(plan_inspector::close_button("Close", move || {
+						close.close_sheet()
+					})),
+			)
+			.children(
+				self.busy
+					.get()
+					.then(|| Text("Saving change…").role(Role::Status)),
+			)
+			.children((!error.is_empty()).then(|| Text(error).role(Role::Alert)))
+			.child(controls);
+		let close = self.selection.clone();
+		Some(plan_inspector::sheet(
+			&title,
+			plan_inspector::pane(contents),
+			move || close.close_sheet(),
+		))
+	}
+
+	fn menu(&self, label: &str, kind: &'static str, id: &str) -> Element {
+		let selection = self.selection.clone();
+		let id = id.to_owned();
+		let error = self.error;
+		calm::action(label).on_press(move || {
+			error.set(String::new());
+			selection.open_sheet(kind, Some(&id));
+		})
+	}
+
+	fn name(
+		&self,
+		key: &str,
+		initial: &str,
+		label: &str,
+		button: &str,
+		command: impl Fn(String) -> Command + Send + Sync + 'static,
+	) -> Element {
+		let draft = remember_keyed(&(key, &self.selection.route.sheet), || initial.to_owned());
+		let name = draft.get().trim().to_owned();
+		let reason = name
+			.is_empty()
+			.then(|| format!("Enter a {}.", label.to_lowercase()));
+		let action = self.clone();
+		let status = match button {
+			"Add group" => format!("Added group {name}."),
+			"Add category" => format!("Added {name}."),
+			_ => format!("Saved the name {name}."),
+		};
+		View()
+			.class("gap-2")
+			.child(sketch::labeled_editor(
+				label,
+				TextInput()
+					.value(draft.get())
+					.on_change(move |text| draft.set(text.to_owned())),
+				64,
+			))
+			.child(calm::primary_with_reason(
+				sketch::SketchPrimary(button)
+					.test_id("plan-structure-save")
+					.on_press(move || {
+						action.submit(command(name.clone()), status.clone());
+					}),
+				reason,
+			))
+	}
+
+	fn group(&self, group: &Category) -> Element {
+		let Some(id) = group.id.as_deref() else {
+			return View();
+		};
+		View()
+			.child(self.menu("Add a category", "new-category", id))
+			.child(self.menu("Rename group", "rename-group", id))
+	}
+
+	fn manage(&self, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+		let Some(id) = row.envelope.id.clone() else {
+			return View();
+		};
+		let group = &row.envelope.category_id;
+		let ids: Vec<_> = month
+			.envelopes
+			.iter()
+			.filter(|row| row.envelope.category_id == *group)
+			.filter_map(|row| row.envelope.id.clone())
+			.collect();
+		let mut view = View()
+			.child(self.menu("Rename category", "rename-category", &id))
+			.child(self.menu(
+				if row.goal.is_some() {
+					"Change target"
+				} else {
+					"Set a target"
+				},
+				"target",
+				&id,
+			))
+			.child(self.menu("Move to another group", "change-group", &id));
+		if let Some(index) = ids.iter().position(|item| item == &id) {
+			for (label, next) in [
+				("Move up", index.checked_sub(1)),
+				("Move down", (index + 1 < ids.len()).then_some(index + 1)),
+			] {
+				if let Some(next) = next {
+					let mut ordered = ids.clone();
+					ordered.swap(index, next);
+					let action = self.clone();
+					let group = group.clone();
+					let name = row.envelope.name.clone();
+					view = view.child(calm::action(label).on_press(move || {
+						action.submit(
+							Command::Reorder(group.clone(), ordered.clone()),
+							format!("Moved {name} in the group."),
+						);
+					}));
+				}
+			}
+		}
+		let action = self.clone();
+		let name = row.envelope.name.clone();
+		let hide = id.clone();
+		view.child(calm::action("Hide category").on_press(move || {
+			action.submit(
+				Command::HideCategory(hide.clone(), true),
+				format!("Hid {name}."),
+			);
+		}))
+		.child(self.menu("Delete category", "delete-category", &id))
+	}
+
+	fn other_groups(&self, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+		let Some(id) = row.envelope.id.as_ref() else {
+			return View();
+		};
+		let actions: Vec<_> = month
+			.categories
+			.iter()
+			.filter(|group| !group.is_hidden)
+			.filter_map(|group| {
+				let target = group
+					.id
+					.as_ref()
+					.filter(|target| **target != row.envelope.category_id)?
+					.clone();
+				let action = self.clone();
+				let id = id.clone();
+				let name = row.envelope.name.clone();
+				let group = group.name.clone();
+				Some(calm::action(group.clone()).on_press(move || {
+					action.submit(
+						Command::MoveCategory(id.clone(), target.clone()),
+						format!("Moved {name} to {group}."),
+					);
+				}))
+			})
+			.collect();
+		if actions.is_empty() {
+			return Text("Add another group before moving this category.");
+		}
+		View().children(actions)
+	}
+
+	fn target(&self, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+		let Some(id) = row.envelope.id.clone() else {
+			return View();
+		};
+		let decimals = currency_decimals_for_code(&month.currency_code);
+		let kind = remember_keyed(&id, || {
+			row.goal
+				.as_ref()
+				.map_or(EnvelopeGoalKind::MonthlyFunding, |goal| goal.kind)
+		});
+		let amount = remember_keyed(&id, || {
+			row.goal.as_ref().map_or(String::new(), |goal| {
+				format_minor_units(goal.amount_minor, decimals)
+			})
+		});
+		let date = remember_keyed(&id, || {
+			row.goal
+				.as_ref()
+				.and_then(|goal| goal.target_date.as_deref())
+				.and_then(|date| date.get(..10))
+				.unwrap_or_default()
+				.to_owned()
+		});
+		let choice = kind.get();
+		let minor = parse_minor_units(&amount.get(), decimals).filter(|minor| *minor > 0);
+		let valid_date = chrono::NaiveDate::parse_from_str(date.get().trim(), "%Y-%m-%d").ok();
+		let reason = if minor.is_none() {
+			Some("Enter an amount greater than zero.".into())
+		} else if choice == EnvelopeGoalKind::TargetByDate && valid_date.is_none() {
+			Some("Enter a target date, for example 2026-12-24.".into())
+		} else {
+			None
+		};
+		let action = self.clone();
+		let name = row.envelope.name.clone();
+		let label = minor.map_or_else(
+			|| "Save target".into(),
+			|minor| {
+				format!(
+					"Save target of {}",
+					budget_amount(minor, &month.currency_code)
+				)
+			},
+		);
+		let options = [
+			("Monthly", EnvelopeGoalKind::MonthlyFunding),
+			("Save toward a total", EnvelopeGoalKind::TargetBalance),
+			("By date", EnvelopeGoalKind::TargetByDate),
+		];
+		let mut view = View()
+			.class("gap-2")
+			.child(
+				View()
+					.role(Role::Group)
+					.aria_label("Target type")
+					.children(options.map(|(label, value)| {
+						calm::action(label)
+							.aria_pressed(choice == value)
+							.on_press(move || kind.set(value))
+					})),
+			)
+			.child(sketch::labeled_editor(
+				"Target amount",
+				TextInput()
+					.keyboard(amount_keyboard(&month.currency_code))
+					.value(amount.get())
+					.on_change(move |value| amount.set(value.to_owned())),
+				65,
+			))
+			.children((choice == EnvelopeGoalKind::TargetByDate).then(|| {
+				sketch::labeled_editor(
+					"Target date",
+					TextInput()
+						.placeholder("YYYY-MM-DD")
+						.value(date.get())
+						.on_change(move |value| date.set(value.to_owned())),
+					66,
+				)
+			}))
+			.child(calm::primary_with_reason(
+				sketch::SketchPrimary(label).on_press(move || {
+					if let Some(minor) = minor {
+						let date = valid_date
+							.filter(|_| choice == EnvelopeGoalKind::TargetByDate)
+							.map(|date| format!("{date}T00:00:00.000Z"));
+						action.submit(
+							Command::Target(id.clone(), choice, minor, date),
+							format!("Saved the target for {name}."),
+						);
+					}
+				}),
+				reason,
+			));
+		if let Some(goal) = row.goal.as_ref().and_then(|goal| goal.id.clone()) {
+			let remove = self.clone();
+			view = view.child(calm::action("Remove target").on_press(move || {
+				remove.submit(
+					Command::RemoveTarget(goal.clone()),
+					"Removed the target.".into(),
+				);
+			}));
+		}
+		view
+	}
+
+	fn delete(&self, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
+		let Some(id) = row.envelope.id.clone() else {
+			return View();
+		};
+		let history = remember_keyed(&id, || None::<Result<bool, ()>>);
+		let action = self.clone();
+		let key = id.clone();
+		let entity = month.entity_id.clone();
+		let _checked = remember_keyed(&key, move || {
+			let mut query = TransactionQuery::new(entity);
+			query.envelope_id = Some(id);
+			query.limit = 1;
+			tasks::spawn(async move {
+				let result = action
+					.session
+					.request(move |client, token| {
+						let query = query.clone();
+						async move { client.list_transactions(&token, &query).await }
+					})
+					.await
+					.map(|page| !page.items.is_empty())
+					.map_err(|_| ());
+				history.try_update(|state| *state = Some(result));
+			});
+			true
+		});
+		let Some(result) = history.get() else {
+			return Text("Checking this category’s history…");
+		};
+		let Ok(has_history) = result else {
+			return Text(
+				"Could not check the history. Nothing was deleted. Close this sheet and try again.",
+			)
+			.role(Role::Alert);
+		};
+		let confirm = has_history
+			|| row.available_minor != 0
+			|| row.allocated_minor != 0
+			|| row.activity_minor != 0
+			|| row.carryover_minor != 0;
+		let destination = remember_keyed(&key, || None::<String>);
+		let selected = destination.get();
+		let action = self.clone();
+		let name = row.envelope.name.clone();
+		let delete = move || {
+			action.submit(
+				Command::DeleteCategory(key.clone(), selected.clone()),
+				format!("Deleted {name}."),
+			);
+		};
+		if !confirm {
+			let key = row.envelope.id.clone();
+			let _submit = remember_keyed(&key, move || {
+				delete();
+				true
+			});
+			return Text("Deleting the empty category…").role(Role::Status);
+		}
+		let mut choices = View().class("gap-2")
+			.child(Text("This category holds money or has spending history. Choose a category to move it to before deleting it."));
+		for other in plan_table::rows(month).filter(|other| other.envelope.id != row.envelope.id) {
+			let Some(id) = other.envelope.id.clone() else {
+				continue;
+			};
+			choices = choices.child(
+				calm::action(other.envelope.name.clone())
+					.aria_pressed(destination.with(|destination| destination.as_ref() == Some(&id)))
+					.on_press(move || destination.set(Some(id.clone()))),
+			);
+		}
+		choices.child(calm::primary_with_reason(
+			sketch::SketchPrimary("Delete category").on_press(delete),
+			destination
+				.with(Option::is_none)
+				.then(|| "Choose a category to keep the money or history.".into()),
+		))
+	}
+}

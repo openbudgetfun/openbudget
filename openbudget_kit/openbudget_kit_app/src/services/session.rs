@@ -59,6 +59,7 @@ pub struct Session {
 	refresh: Arc<futures::lock::Mutex<()>>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
+	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
 }
 
 #[derive(Default)]
@@ -86,6 +87,7 @@ impl Session {
 			refresh: Arc::new(futures::lock::Mutex::new(())),
 			entities: ArcRwSignal::new(HashMap::new()),
 			sidebar_collapsed: ArcRwSignal::new(false),
+			plan_history: crate::components::plan_money::SessionHistory::default(),
 		}
 	}
 
@@ -133,6 +135,7 @@ impl Session {
 		}
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
+		self.plan_history.clear();
 	}
 
 	/// Removes credentials immediately, before attempting server-side logout.
@@ -145,6 +148,7 @@ impl Session {
 		};
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
+		self.plan_history.clear();
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}

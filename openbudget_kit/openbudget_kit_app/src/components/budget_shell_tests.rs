@@ -11,9 +11,7 @@ use super::*;
 
 fn fixture() -> (Session, Navigation, Entity, Vec<Account>) {
 	let session = Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap());
-	let navigation = Navigation::new(Plan {
-		entity_id: "studio".into(),
-	});
+	let navigation = Navigation::new(Plan::new("studio"));
 	let entity = serde_json::from_value(serde_json::json!({
 		"id": "studio", "name": "Test studio", "ownerId": "owner", "kind": "company",
 		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",

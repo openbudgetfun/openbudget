@@ -285,12 +285,7 @@ impl Visit {
 			match result {
 				Ok(_) => {
 					self.budget_accounts.invalidate();
-					return_to(
-						&self.navigation,
-						Plan {
-							entity_id: self.route.entity_id,
-						},
-					);
+					return_to(&self.navigation, Plan::new(self.route.entity_id));
 				}
 				Err(error) => {
 					let message = if matches!(
@@ -704,9 +699,7 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		Load::Ready(data) => purchase_form(visit, form, data),
 	};
 	let message = form.message.get();
-	let plan = Plan {
-		entity_id: route.entity_id.clone(),
-	};
+	let plan = Plan::new(route.entity_id.clone());
 
 	calm::page(
 		(!form.calendar.is_open())
