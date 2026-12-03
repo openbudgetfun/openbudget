@@ -286,7 +286,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center justify-between")
-				.child(calm::title(heading))
+				.child(calm::sheet_title(heading))
 				.child(
 					ledger_layout::icon_button("Close account settings", Icon::Close)
 						.unavailable(busy.get().then_some(SAVING))

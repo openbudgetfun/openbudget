@@ -40,6 +40,11 @@ pub const LEADING: &str = "leading-tight";
 /// Page titles, a step smaller on phones narrower than 360 points.
 pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 
+/// Sheet titles: a page title's size, two steps smaller on phones narrower
+/// than 360 points, where the title shares a row with the sheet's close
+/// control.
+pub const SHEET_TITLE: &str = "text-4xl leading-snug max-[360px]:text-2xl";
+
 /// Side margins for a page column, narrower on phones under 360 points.
 pub const GUTTER: &str = "px-6 max-[360px]:px-4";
 
@@ -93,8 +98,8 @@ pub const SCRIM: Tone = Tone {
 /// The wash over the window while a file is held over it: the page stays
 /// faintly visible beneath the drop frame.
 pub const DROP_WASH: Tone = Tone {
-	light: Rgba::new(PAPER.light.red, PAPER.light.green, PAPER.light.blue, 230),
-	dark: Rgba::new(PAPER.dark.red, PAPER.dark.green, PAPER.dark.blue, 230),
+	light: Rgba::new(PAPER.light.red, PAPER.light.green, PAPER.light.blue, 242),
+	dark: Rgba::new(PAPER.dark.red, PAPER.dark.green, PAPER.dark.blue, 242),
 };
 
 /// The highlighter behind funded and available amounts.

@@ -926,7 +926,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	} else {
 		View()
 			.class("gap-2")
-			.child(calm::title("Edit transaction"))
+			.child(calm::sheet_title("Edit transaction"))
 			.child(labeled("Payee", payee))
 			.child(category)
 			.child(labeled("Memo", memo))

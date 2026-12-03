@@ -561,7 +561,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		View()
 			.class("flex-row items-center justify-between")
 			.child(
-				calm::title(if matches!(current, Phase::Review(_)) {
+				calm::sheet_title(if matches!(current, Phase::Review(_)) {
 					"Review the import"
 				} else {
 					"Import transactions"

@@ -37,6 +37,19 @@ use crate::services::session::Session;
 use crate::theme::*;
 
 const PHONE: &str = "min-[600px]:hidden";
+
+thread_local! {
+	/// Whether the phone tab bar's Add takes focus in the next build: the
+	/// add sheet it opened has closed. The sheet asks before the route
+	/// changes, and the tab bar after it is built for the new route.
+	static FOCUS_ADD_TAB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Gives focus back to the phone tab bar's Add once the add sheet closes.
+/// Wider windows hide the tab bar, and the request does nothing there.
+pub(crate) fn focus_add_tab() {
+	FOCUS_ADD_TAB.set(true);
+}
 const SIDE: &str = "max-[600px]:hidden";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -177,6 +190,10 @@ impl Shell<'_> {
 			.children(pages);
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
+		let add_tab = FocusRequest::new();
+		if !full_height_add && FOCUS_ADD_TAB.replace(false) {
+			add_tab.request();
+		}
 
 		View()
 			.test_id("budget-shell")
@@ -189,7 +206,7 @@ impl Shell<'_> {
 					.children((!collapsed).then(|| self.sidebar()))
 					.child(main),
 			)
-			.children((!full_height_add).then(|| self.tab_bar()))
+			.children((!full_height_add).then(|| self.tab_bar(add_tab)))
 			.children(sheets)
 	}
 
@@ -247,15 +264,28 @@ impl Shell<'_> {
 		}
 
 		link.child(if prominent {
+			// The primary action keeps its neighbours' icon box, so it shares
+			// their centre line and label baseline. A drawn brand-blue disc,
+			// inked like the app's other primary buttons, spills a little
+			// past the box without moving anything or reaching the bar's rule.
 			View()
-				.class("relative h-9 w-12 items-center justify-center")
-				.child(frame(OPENBUDGET.ink(), Some(BRAND), 41))
-				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
-				.children(has_draft.then(|| {
+				.class("relative items-center justify-center")
+				.class(size)
+				.test_id("budget-add-mark")
+				.child(
 					View()
-						.class("absolute right-0 top-0 size-2 rounded-[0.25rem]")
+						.class("absolute -inset-1")
+						.child(disc(OPENBUDGET.ink(), BRAND, 41)),
+				)
+				.child(icon.draw("size-[18px]", OPENBUDGET.on(BRAND)))
+				.children(has_draft.then(|| {
+					// A saved draft: a dot on the disc's rim, ringed in paper
+					// so it reads against the blue.
+					View()
+						.class("absolute -right-1 -top-1 size-2.5 rounded-[5px] border-2")
 						.aria_hidden(true)
 						.class(tone_class("bg", BALLPOINT))
+						.class(tone_class("border", PAPER))
 				}))
 		} else {
 			icon.draw(size, icon_ink)
@@ -505,7 +535,7 @@ impl Shell<'_> {
 			.child(
 				View()
 					.class("flex-row items-center justify-between")
-					.child(crate::components::calm::title("Search budget"))
+					.child(crate::components::calm::sheet_title("Search budget"))
 					.child(
 						crate::components::ledger_layout::icon_button("Close search", Icon::Close)
 							.on_press(move || active.set(None)),
@@ -539,7 +569,7 @@ impl Shell<'_> {
 		)
 	}
 
-	fn tab_bar(&self) -> Element {
+	fn tab_bar(&self, add_tab: FocusRequest) -> Element {
 		View()
 			.test_id("budget-tabs")
 			.role(Role::Navigation)
@@ -557,7 +587,14 @@ impl Shell<'_> {
 						Section::Reflect,
 						Section::More,
 					]
-					.map(|section| self.link(section, NavMode::Tab)),
+					.map(|section| {
+						let link = self.link(section, NavMode::Tab);
+						if section == Section::Add {
+							link.focus_on(add_tab)
+						} else {
+							link
+						}
+					}),
 				),
 			)
 	}
@@ -981,8 +1018,9 @@ enum NavMode {
 impl NavMode {
 	fn classes(self) -> &'static str {
 		match self {
+			// The extra room on top keeps Add's disc clear of the focus ring.
 			Self::Tab => {
-				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 py-1"
+				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 pt-2 pb-1"
 			}
 			Self::Rail => {
 				"relative min-h-11 w-full items-center justify-center gap-0.5 px-0.5 py-1.5"
@@ -1014,8 +1052,16 @@ fn navigation_link(navigation: &Navigation, route: impl Into<Route>, label: &str
 		.test_id("budget-nav-link")
 }
 
-/// A drawn frame around a navigation item in `pen`, filled with `fill`
-/// when it is the prominent Add tab.
+/// A hand-drawn disc in `fill`, outlined in `pen`, filling its parent.
+fn disc(pen: Tone, fill: Tone, seed: i64) -> Element {
+	let ink = Ink::outline(InkShape::Ellipse, Canvas::new(40.0, 40.0), seed, OPENBUDGET)
+		.outlined(pen)
+		.filled(FillStyle::Solid, fill);
+	layer(&ink.drawing())
+}
+
+/// A drawn frame around a navigation item in `pen`, filled with `fill` when
+/// one is given.
 fn frame(pen: Tone, fill: Option<Tone>, seed: i64) -> Element {
 	let ink = Ink::outline(
 		InkShape::Rectangle,

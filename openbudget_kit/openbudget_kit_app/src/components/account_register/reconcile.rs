@@ -218,7 +218,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let already_done = matches!(value, Phase::Matched(_));
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")
-		.child(calm::title("Reconcile"))
+		.child(calm::sheet_title("Reconcile"))
 		.child(
 			ledger_layout::icon_button("Close reconcile", Icon::Close)
 				.on_press(move || close_button.close_sheet()),

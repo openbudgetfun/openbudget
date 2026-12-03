@@ -63,8 +63,13 @@ impl Context {
 				.filter(|(sheet, _)| Some(sheet) == self.route.sheet.as_ref())
 				.map(|(_, focus)| *focus)
 		});
-		if let Some(opener) = opener {
-			opener.request();
+		match opener {
+			Some(opener) => opener.request(),
+			// The tab bar's Add opened it.
+			None if self.route.sheet.as_deref() == Some("add") => {
+				crate::components::budget_shell::focus_add_tab();
+			}
+			None => {}
 		}
 		// A CSV handed over for an account that was never made, or an import
 		// that was never started, leaves nothing behind.
@@ -241,7 +246,7 @@ fn no_account(ctx: &Context, title: &str, message: &str) -> Element {
 		ledger_layout::pane(
 			View()
 				.class("gap-3")
-				.child(calm::title(title))
+				.child(calm::sheet_title(title))
 				.child(Text(message.to_owned()))
 				.child(calm::action("Back to accounts").on_press(move || done.close_sheet())),
 		),
@@ -254,7 +259,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let close = ctx.clone();
 		View()
 			.class("flex-row items-center justify-between")
-			.child(calm::title("Accounts"))
+			.child(calm::sheet_title("Accounts"))
 			.child(
 				ledger_layout::icon_button("Close accounts", Icon::Close)
 					.on_press(move || close.close_sheet()),
@@ -786,7 +791,7 @@ fn register_shortcuts(ctx: &Context) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center justify-between")
-				.child(calm::title("Keyboard shortcuts").class("text-2xl!"))
+				.child(calm::sheet_title("Keyboard shortcuts").class("text-2xl!"))
 				.child(
 					ledger_layout::icon_button("Close keyboard shortcuts", Icon::Close)
 						.on_press(move || close.close_sheet()),

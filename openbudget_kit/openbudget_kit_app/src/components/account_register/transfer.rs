@@ -437,7 +437,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	let mut body = View().class("gap-3").child(
 		View()
 			.class("flex-row items-center justify-between")
-			.child(calm::title(title))
+			.child(calm::sheet_title(title))
 			.child(
 				ledger_layout::icon_button("Close transfer", Icon::Close)
 					.on_press(move || close_button.close_sheet()),
