@@ -435,7 +435,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/assistant",
-			"Fixture conversation",
+			"Ask about your money and return to earlier conversations.",
 			Some("Back to More"),
 			vec![
 				ok(
@@ -447,6 +447,11 @@ async fn resting_routes_keep_actions_quiet() {
 					"agent/listConversations",
 					json!({"entityId":"company"}),
 					json!([{"id":"conversation", "entityId":"company", "title":"Fixture conversation"}]),
+				),
+				ok(
+					"agent/listProposals",
+					json!({"entityId":"company","pendingOnly":true}),
+					json!([]),
 				),
 			],
 		),
