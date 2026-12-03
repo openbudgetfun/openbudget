@@ -758,23 +758,23 @@ Order and parallelism:
 **U10. Create an entity in any country.**
 
 - Goal: a searchable country picker over servable countries and a searchable currency picker, with defaults from the data.
-- Files: `openbudget_app/lib/src/features/home/screens/create_entity_screen.dart`, a picker sheet in `openbudget_ui`, `app_en.arb`, widget tests, `openbudget_app/integration_test/create_entity_any_country_flow_test.dart` (page objects in `common/patrol_helpers.dart`).
+- Files: `archived_flutter/openbudget_app/lib/src/features/home/screens/create_entity_screen.dart`, a picker sheet in `openbudget_ui`, `app_en.arb`, widget tests, `archived_flutter/openbudget_app/integration_test/create_entity_any_country_flow_test.dart` (page objects in `common/patrol_helpers.dart`).
 - Acceptance:
   - creating a Kenyan individual fills KES, `Africa/Nairobi` and the Kenyan tax year;
   - an unservable country is absent;
   - the Patrol flow passes.
-- Test: `cd openbudget_app && flutter test test/features/home/` and `PATROL_TEST_GLOB=integration_test/create_entity_any_country_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/home/` and `PATROL_TEST_GLOB=integration_test/create_entity_any_country_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **U11. Universal tax panel and export button.**
 
 - Goal: the tax overview for an entity without a pack shows the tax year, the indirect-tax rates with source and grade badges, a link to the authority, the summary totals (U8), and "Export tax summary" (U9). This replaces today's "no tax rules" error.
-- Files: `openbudget_app/lib/src/features/tax/`, `app_en.arb`, widget tests, Patrol flow `tax_export_flow_test.dart`.
+- Files: `archived_flutter/openbudget_app/lib/src/features/tax/`, `app_en.arb`, widget tests, Patrol flow `tax_export_flow_test.dart`.
 - Acceptance:
   - a Kenyan entity shows the panel;
   - the export opens the signed URL;
   - S-graded rates show the badge;
   - a GB entity's screen is unchanged apart from the new export button.
-- Test: `cd openbudget_app && flutter test test/features/tax/` and the Patrol flow.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and the Patrol flow.
 - User changeset: yes.
 
 **U12. Freshness workflow.**
@@ -795,7 +795,7 @@ Order and parallelism:
   - every report carries `gb-2026-r1` style versions;
   - tax proposals store it;
   - the app shows the preview banner.
-- Test: `cd openbudget_core && dart test test/tax/`, `cd openbudget_server && dart test test/tax/ test/agent/` and `cd openbudget_app && flutter test test/features/tax/`.
+- Test: `cd openbudget_core && dart test test/tax/`, `cd openbudget_server && dart test test/tax/ test/agent/` and `cd archived_flutter/openbudget_app && flutter test test/features/tax/`.
 
 **C2. Caveats and named figures as data.**
 
@@ -817,19 +817,19 @@ Order and parallelism:
 **C4. Generic tax profile form.**
 
 - Goal: the app renders `profileQuestions` and stops branching per country. It uses a generated `taxQ*` label resolver.
-- Files: `openbudget_app/lib/src/features/tax/screens/tax_profile_screen.dart`, a generator under `openbudget_app/tool/`, `tax_question_labels.g.dart`, `app_en.arb`, widget tests per pack, and `openbudget_app/integration_test/tax_flow_test.dart`.
+- Files: `archived_flutter/openbudget_app/lib/src/features/tax/screens/tax_profile_screen.dart`, a generator under `archived_flutter/openbudget_app/tool/`, `tax_question_labels.g.dart`, `app_en.arb`, widget tests per pack, and `archived_flutter/openbudget_app/integration_test/tax_flow_test.dart`.
 - Acceptance:
   - each of the four countries edits and saves every field it does today;
   - no `is GbTaxProfile` style checks remain in the app;
   - the contract test finds every declared ARB key.
-- Test: `cd openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **C5. Filing calendar.**
 
 - Goal: `TaxDeadline` and `deadlines()` for the four packs, taken from their skills (DE already has the §149 and §108 AO logic), a `tax.listDeadlines(entityId)` endpoint, and an "Upcoming" list on the tax overview.
 - Files: `openbudget_core/lib/src/tax/{tax_model,<cc>/<cc>_calendar}.dart`, `tax_endpoint.dart`, app tax widgets, tests.
 - Acceptance: every deadline named in the four skills appears with its source; the DE roll-forward vectors pass; `tax_flow_test.dart` checks the "Upcoming" list.
-- Test: `cd openbudget_core && dart test test/tax/`, `cd openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd openbudget_core && dart test test/tax/`, `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **C6 [R]. Crypto tax research for GB, US, DE and NG.**
 
@@ -897,7 +897,7 @@ Every country in M4 to M7 runs these tasks in order. `<cc>` is the lower-case IS
   - the deadlines.
 - Files: `openbudget_core/lib/src/tax/<cc>/`, `tax_model.dart`, `tax_rules.dart`, `chart_of_accounts.dart`, `app_en.arb`, `openbudget_core/test/tax/<cc>/`.
 - Acceptance: the contract test passes for the country; the calendar vectors pass; a profile can be saved in the app through the generic form.
-- Test: `cd openbudget_core && dart test test/tax/` and `cd openbudget_app && flutter test test/features/tax/`.
+- Test: `cd openbudget_core && dart test test/tax/` and `cd archived_flutter/openbudget_app && flutter test test/features/tax/`.
 
 **T3. Personal return and self-employment.**
 

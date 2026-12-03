@@ -16,7 +16,7 @@ library;
 import 'dart:io';
 
 const _brand = '../brand';
-// ObSwatch values from openbudget_ui/lib/src/theme/ob_palette.dart.
+// ObSwatch values from archived_flutter/openbudget_ui/lib/src/theme/ob_palette.dart.
 const _paper = '#FFF4DE';
 const _ink = '#1A1233';
 const _muted = '#5B4F7A';
@@ -116,7 +116,7 @@ String _nest(
 /// The Skribble release whose Gentle faces letter the social card.
 ///
 /// The app ships only the trimmed faces it uses (see
-/// `openbudget_ui/tool/subset_fonts.sh`), so the card reads the full upstream
+/// `archived_flutter/openbudget_ui/tool/subset_fonts.sh`), so the card reads the full upstream
 /// package from the pub cache, fetching it once when it is missing.
 const _skribbleFontVersion = '0.3.1';
 

@@ -7,7 +7,7 @@ import 'package:openbudget_ui/openbudget_ui.dart';
 
 /// The `d` attribute of every path in an SVG file.
 Set<String> _svgPathData(String name) {
-  final source = File('../brand/$name').readAsStringSync();
+  final source = File('../../brand/$name').readAsStringSync();
   return {
     for (final match in RegExp('<path[^>]* d="([^"]+)"').allMatches(source))
       match.group(1)!,

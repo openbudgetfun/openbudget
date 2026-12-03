@@ -31,7 +31,7 @@ The words for the App Store and Google Play listings, kept in the layout [fastla
 
 ## Uploading
 
-Nothing uploads automatically. From `openbudget_app/`, once fastlane has store credentials:
+Nothing uploads automatically. From `archived_flutter/openbudget_app/`, once fastlane has store credentials:
 
 ```sh
 # App Store Connect: text only, no binary and no screenshots.

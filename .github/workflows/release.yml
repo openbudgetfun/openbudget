@@ -7,7 +7,7 @@ name: release
 #
 # Release notes come in two streams: developer notes in CHANGELOG.md and the
 # GitHub release body, and user notes in WHATS_NEW.md plus the JSON the app
-# bundles under openbudget_app/assets/release_notes/.
+# bundles under archived_flutter/openbudget_app/assets/release_notes/.
 on:
   push:
     branches: [main]

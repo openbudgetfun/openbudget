@@ -6,14 +6,14 @@ void main() {
   test('app source does not contain YNAB branding strings', () {
     final workingDir = Directory.current;
     final candidateLibDirs = [
-      Directory('${workingDir.path}/openbudget_app/lib'),
+      Directory('${workingDir.path}/archived_flutter/openbudget_app/lib'),
       Directory('${workingDir.path}/lib'),
     ];
 
     final libDir = candidateLibDirs.firstWhere(
       (directory) => directory.existsSync(),
       orElse: () => throw StateError(
-        'Unable to locate openbudget_app/lib from ${workingDir.path}',
+        'Unable to locate the Flutter app library from ${workingDir.path}',
       ),
     );
 

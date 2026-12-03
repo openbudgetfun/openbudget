@@ -224,7 +224,7 @@ class SeekerPaths {
   String get lockFile => '$logDirectory/seeker.lock';
   String get activeFlag => '$root/.tmp/dev-seeker.active';
   String get generatedEnv => '$root/.tmp/flutter.env';
-  String get appDirectory => '$root/openbudget_app';
+  String get appDirectory => '$root/archived_flutter/openbudget_app';
 }
 
 /// A process this tool started, including the identity needed to verify it

@@ -30,7 +30,7 @@ client secret or private key.
    for `com.openbudget.app` (and `com.openbudget.app.dev`) and enable
    **Sign in with Apple**. The Runner target already carries the matching
    `com.apple.developer.applesignin` entitlement in
-   `openbudget_app/ios/Runner/Runner.entitlements`.
+   `archived_flutter/openbudget_app/ios/Runner/Runner.entitlements`.
 2. Create a **Services ID** for web and Android sign-in, for example
    `app.openbudget.signin`. In its configuration add your domain and the return
    URL `https://<your-host>/auth/apple/callback`.
@@ -41,8 +41,8 @@ client secret or private key.
 ## 3. Local app configuration
 
 1. Copy the example defines file:
-   `openbudget_app/config/dart_defines.example.json` →
-   `openbudget_app/config/dart_defines.local.json` (gitignored), then fill it:
+   `archived_flutter/openbudget_app/config/dart_defines.example.json` →
+   `archived_flutter/openbudget_app/config/dart_defines.local.json` (gitignored), then fill it:
 
    | Key                        | Value                                                        |
    | -------------------------- | ------------------------------------------------------------ |
@@ -53,8 +53,8 @@ client secret or private key.
 
    On iPhone, Apple sign-in needs neither `APPLE_SERVICE_IDENTIFIER` nor
    `APPLE_REDIRECT_URI`: it identifies the app by its bundle id and entitlement.
-2. Copy `openbudget_app/ios/Flutter/Secrets.example.xcconfig` →
-   `openbudget_app/ios/Flutter/Secrets.xcconfig` (gitignored) and set
+2. Copy `archived_flutter/openbudget_app/ios/Flutter/Secrets.example.xcconfig` →
+   `archived_flutter/openbudget_app/ios/Flutter/Secrets.xcconfig` (gitignored) and set
    `GOOGLE_REVERSED_CLIENT_ID` to the `REVERSED_CLIENT_ID` from step 1.3.
    This is the URL scheme Google returns to. Keep it consistent with
    `GOOGLE_CLIENT_ID`.

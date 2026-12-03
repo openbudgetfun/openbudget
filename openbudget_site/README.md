@@ -19,7 +19,7 @@ The OpenBudget landing page at [openbudget.app](https://openbudget.app). It is a
 
 ## Policy and help pages
 
-`/privacy`, `/terms`, `/support` and `/delete-account` are the URLs in the store listings (`openbudget_app/fastlane/metadata/`) and the ones the app's Settings screen is meant to open, so their paths must not change. The privacy policy describes what the code collects and sends. When a feature collects something new or calls a new outside service, update `lib/src/legal/privacy_policy.dart`, `SiteConfig.legalUpdated` and `openbudget_app/fastlane/store-privacy.md` in the same pull request. `SiteConfig.supportEmail` is the contact address every one of these pages prints.
+`/privacy`, `/terms`, `/support` and `/delete-account` are the URLs in the archived Flutter store listings (`archived_flutter/openbudget_app/fastlane/metadata/`) and the ones the app's Settings screen is meant to open, so their paths must not change. When a feature changes what data OpenBudget collects or sends, update `lib/src/legal/privacy_policy.dart` and `SiteConfig.legalUpdated`. If an approved Flutter fix changes its disclosures, update `archived_flutter/openbudget_app/fastlane/store-privacy.md` in the same pull request. `SiteConfig.supportEmail` is the contact address every one of these pages prints.
 
 ## Prerequisites
 

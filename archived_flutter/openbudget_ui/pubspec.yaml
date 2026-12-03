@@ -58,7 +58,7 @@ dependencies:
     sdk: flutter
   flutter_hooks: ^0.21.3+1
   openbudget_core:
-    path: ../openbudget_core
+    path: ../../openbudget_core
   # Parses the mark's SVG path data (`ObMark`).
   path_parsing: ^1.1.0
   skribble: 0.3.1
@@ -67,7 +67,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   openbudget_lints:
-    path: ../openbudget_lints
+    path: ../../openbudget_lints
   # Sources of the hand-drawn catalogs that tool/generate_openbudget_icons.dart
   # copies from; never imported by the library.
   skribble_icons_lucide: 0.3.1

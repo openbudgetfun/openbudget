@@ -62,8 +62,8 @@ build/
 **/config/passwords.yaml
 
 # Local OAuth client ids for the Flutter app
-openbudget_app/config/dart_defines.local.json
-openbudget_app/ios/Flutter/Secrets.xcconfig
+archived_flutter/openbudget_app/config/dart_defines.local.json
+archived_flutter/openbudget_app/ios/Flutter/Secrets.xcconfig
 
 # Docker Compose env
 .env
