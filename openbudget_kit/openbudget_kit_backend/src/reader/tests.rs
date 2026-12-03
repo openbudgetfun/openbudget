@@ -972,7 +972,7 @@ async fn accepted_provider_replies_record_usage_or_an_anomaly_and_stop() {
 	let choices = json!([{"message":{"content":GOOD}}]);
 	for (reply, code, spend, anomalies) in [
 		(json!({"choices": [], "usage": usage}).to_string(), ProviderUnavailable, COST, 0),
-		(json!({"choices": choices, "usage": {"prompt_tokens":10,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":11}}}).to_string(), MeteringAnomaly, 0, 1),
+		(json!({"choices": choices, "usage": {"prompt_tokens":10,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":2000001}}}).to_string(), MeteringAnomaly, 0, 1),
 		(" ".repeat(super::provider::MAX_PROVIDER_REPLY_BYTES + 1), MeteringAnomaly, 0, 1),
 	] {
 		let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1000,15 +1000,14 @@ struct StalledMeter {
 
 #[async_trait]
 impl Meter for StalledMeter {
-	async fn check_allowance(&self, _: Uuid) -> Result<(), ProblemCode> {
-		Ok(())
-	}
-
-	async fn reserve(&self, _: Attempt) -> Result<(), ProblemCode> {
+	async fn reserve(&self, attempt: Attempt) -> Result<Reservation, ProblemCode> {
 		if self.reserve {
 			std::future::pending().await
 		} else {
-			Ok(())
+			Ok(Reservation {
+				attempt,
+				expires_at: chrono::Utc::now() + chrono::TimeDelta::minutes(5),
+			})
 		}
 	}
 
@@ -1038,7 +1037,14 @@ async fn metering_has_a_deadline_for_reservation_and_settlement() {
 				began + JOB_DEADLINE,
 			)
 			.await;
-		assert_eq!(result, Err(TimedOut));
+		assert_eq!(
+			result,
+			Err(if reserve {
+				TimedOut
+			} else {
+				MeteringSettlementUnconfirmed
+			})
+		);
 		assert_eq!(began.elapsed(), METER_TIMEOUT);
 		assert_eq!(fake.requests.lock().unwrap().len(), usize::from(!reserve));
 	}
@@ -1499,4 +1505,144 @@ async fn provider_panic_cannot_leave_a_job_active() {
 			.is_panic()
 	);
 	assert!(service.jobs.lock().unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct RecordedMeter(Mutex<Vec<(Attempt, Option<Settlement>)>>);
+
+#[async_trait]
+impl Meter for RecordedMeter {
+	async fn reserve(&self, attempt: Attempt) -> Result<Reservation, ProblemCode> {
+		self.0.lock().unwrap().push((attempt, None));
+		Ok(Reservation {
+			attempt,
+			expires_at: chrono::Utc::now() + chrono::TimeDelta::minutes(5),
+		})
+	}
+
+	async fn settle(&self, attempt: Attempt, settlement: Settlement) -> Result<(), ProblemCode> {
+		self.0.lock().unwrap().push((attempt, Some(settlement)));
+		Ok(())
+	}
+}
+
+#[tokio::test]
+async fn unreadable_binary_releases_the_same_reservation_before_dispatch() {
+	let fake = Arc::new(Fake::default());
+	let meter = Arc::new(RecordedMeter::default());
+	let harness = Harness::new(fake.clone(), meter.clone(), JobLimits::default()).await;
+	let submission = Submission {
+		input: Input::file(MediaType::Pdf, b"Synthetic file with the wrong media type").unwrap(),
+		context: context(),
+	};
+	let result = harness
+		.reader
+		.0
+		.process(
+			Uuid::new_v4(),
+			USER,
+			submission,
+			Instant::now() + JOB_DEADLINE,
+		)
+		.await;
+	assert_eq!(result, Err(TypeMismatch));
+	assert!(fake.requests.lock().unwrap().is_empty());
+	let events = meter.0.lock().unwrap();
+	assert!(
+		matches!(events.as_slice(), [(first, None), (second, Some(Settlement::Released))]
+		if first.owner == USER && first.id == second.id)
+	);
+}
+
+#[tokio::test]
+async fn dispatch_checks_lease_again_after_preparation() {
+	let fake = Arc::new(Fake::default());
+	let meter = Arc::new(RecordedMeter::default());
+	let harness = Harness::new(fake.clone(), meter.clone(), JobLimits::default()).await;
+	let attempt = Attempt {
+		owner: USER,
+		id: Uuid::new_v4(),
+	};
+	let reservation = Reservation {
+		attempt,
+		expires_at: chrono::Utc::now() - chrono::TimeDelta::seconds(1),
+	};
+	let prompt = Arc::new(Prompt::new(
+		&context(),
+		prepare::Evidence::Document(DOCUMENT.into()),
+	));
+	let failure = harness
+		.reader
+		.0
+		.dispatch(reservation, prompt, None, Instant::now() + JOB_DEADLINE)
+		.await
+		.err();
+	assert_eq!(failure, Some(ReservationExpired));
+	assert!(fake.requests.lock().unwrap().is_empty());
+	assert!(
+		matches!(meter.0.lock().unwrap().as_slice(), [(released, Some(Settlement::Released))]
+		if released.id == attempt.id)
+	);
+}
+
+#[tokio::test]
+async fn model_correction_reserves_and_settles_a_distinct_attempt() {
+	let fake = Arc::new(Fake {
+		responses: Mutex::new(VecDeque::from([Ok("invalid JSON"), Ok(GOOD)])),
+		..Fake::default()
+	});
+	let meter = Arc::new(RecordedMeter::default());
+	let harness = Harness::new(fake, meter.clone(), JobLimits::default()).await;
+	assert!(
+		harness
+			.reader
+			.0
+			.process(
+				Uuid::new_v4(),
+				USER,
+				document(DOCUMENT),
+				Instant::now() + JOB_DEADLINE
+			)
+			.await
+			.is_ok()
+	);
+	assert!(matches!(
+		meter.0.lock().unwrap().as_slice(),
+		[(first, None), (paid_first, Some(Settlement::Charged(_))), (second, None), (paid_second, Some(Settlement::Charged(_)))]
+		if first.id == paid_first.id && second.id == paid_second.id && first.id != second.id
+	));
+}
+
+#[cfg(feature = "dart-metering-e2e")]
+#[tokio::test]
+async fn real_dart_meter_with_fake_provider() {
+	let owner = Uuid::parse_str(&std::env::var("OPENBUDGET_METER_E2E_USER").unwrap()).unwrap();
+	let meter = Arc::new(HttpMeter::from_env().expect("disposable Dart meter configuration"));
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::new(fake.clone(), meter.clone(), JobLimits::default()).await;
+	let run = || {
+		harness.reader.0.process(
+			Uuid::new_v4(),
+			owner,
+			document(DOCUMENT),
+			Instant::now() + JOB_DEADLINE,
+		)
+	};
+
+	run().await.unwrap();
+	println!("first reserve and settle accepted");
+
+	let second = Attempt {
+		owner,
+		id: Uuid::new_v4(),
+	};
+	let lease = meter.reserve(second).await.unwrap();
+	assert!(!lease.expired());
+	meter.settle(second, Settlement::Released).await.unwrap();
+	println!("second reserve and release accepted");
+
+	run().await.unwrap();
+	assert_eq!(run().await, Err(AllowanceExhausted));
+	assert_eq!(fake.requests.lock().unwrap().len(), 2);
+	println!("allowance exhausted; two fake provider calls completed");
 }

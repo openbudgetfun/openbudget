@@ -44,8 +44,10 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use meter::Attempt;
+use meter::HttpMeter;
 use meter::Meter;
 use meter::NoAllowanceSource;
+use meter::Reservation;
 use meter::Settlement;
 use openbudget_reader_types::Accepted;
 use openbudget_reader_types::Context;
@@ -154,7 +156,7 @@ impl Drop for JobLease {
 
 impl Reader {
 	/// Load the Kit reader's deployment configuration. Only Monosecret's injected
-	/// environment supplies the Zen key. Metering fails closed until wired to Dart.
+	/// environment supplies service credentials. Missing metering config fails closed.
 	pub fn from_env() -> Result<Self, StartupError> {
 		let key = match std::env::var(OPENCODE_KEY) {
 			Ok(key) => key,
@@ -174,10 +176,14 @@ impl Reader {
 			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
 		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.to_owned());
 		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
+		let meter: Arc<dyn Meter> = match HttpMeter::from_env() {
+			Some(meter) => Arc::new(meter),
+			None => Arc::new(NoAllowanceSource),
+		};
 		Ok(Self::new(
 			auth,
 			Arc::new(zen),
-			Arc::new(NoAllowanceSource),
+			meter,
 			executable,
 			JobLimits::default(),
 		))
@@ -528,19 +534,59 @@ impl Service {
 		submission: Submission,
 		deadline: Instant,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
-		if matches!(
+		// Binary workers only run after Dart grants the first attempt. Keep that
+		// exact lease for inference so preparing an upload never spends twice.
+		let mut first = if matches!(
 			submission.input,
 			Input::File {
 				mime: MediaType::Png | MediaType::Jpeg | MediaType::Pdf,
 				..
 			}
 		) {
-			before(
-				deadline.min(Instant::now() + METER_TIMEOUT),
-				self.meter.check_allowance(owner),
-			)
-			.await?;
+			Some(self.reserve(owner, deadline).await?)
+		} else {
+			None
+		};
+		let prepared = self.prepare_model(submission, deadline).await;
+		let (prompt, context, _slot) = match prepared {
+			Ok(prepared) => prepared,
+			Err(code) => {
+				if let Some(reservation) = first {
+					self.finish_attempt(reservation.attempt, Settlement::Released)
+						.await?;
+				}
+				return Err(code);
+			}
+		};
+		self.update(job, Progress::Reading);
+
+		let mut correction = None;
+		for _ in 0..2 {
+			let reservation = match first.take() {
+				Some(reservation) => reservation,
+				None => self.reserve(owner, deadline).await?,
+			};
+			let completion = self
+				.dispatch(
+					reservation,
+					Arc::clone(&prompt),
+					correction.as_deref(),
+					deadline,
+				)
+				.await?;
+			match validated(&completion.content, &context) {
+				Ok(result) => return Ok(result),
+				Err(error) => correction = Some(error),
+			}
 		}
+		Err(InvalidModelOutput)
+	}
+
+	async fn prepare_model(
+		&self,
+		submission: Submission,
+		deadline: Instant,
+	) -> Result<(Arc<Prompt>, Arc<Context>, tokio::sync::SemaphorePermit<'_>), ProblemCode> {
 		let evidence = before(deadline, async {
 			let _slot = self
 				.preparation
@@ -550,14 +596,13 @@ impl Service {
 			prepare(submission.input, self.document_executable.clone()).await
 		})
 		.await?;
-		let _slot = before(deadline, async {
+		let slot = before(deadline, async {
 			self.inference
 				.acquire()
 				.await
 				.map_err(|_| ServiceUnavailable)
 		})
 		.await?;
-
 		let context = Arc::new(submission.context);
 		let prompt_context = Arc::clone(&context);
 		let prompt = before(deadline, async move {
@@ -566,60 +611,90 @@ impl Service {
 				.map_err(|_| ServiceUnavailable)
 		})
 		.await?;
-		self.update(job, Progress::Reading);
+		Ok((prompt, context, slot))
+	}
 
-		let mut correction = None;
-		for _ in 0..2 {
-			let attempt = Attempt {
-				owner,
-				id: Uuid::new_v4(),
-			};
-			before(
-				deadline.min(Instant::now() + METER_TIMEOUT),
-				self.meter.reserve(attempt),
-			)
-			.await?;
-			if Instant::now() >= deadline {
-				before(
-					Instant::now() + METER_TIMEOUT,
-					self.meter.settle(attempt, Settlement::Released),
-				)
+	async fn reserve(&self, owner: Uuid, deadline: Instant) -> Result<Reservation, ProblemCode> {
+		let attempt = Attempt {
+			owner,
+			id: Uuid::new_v4(),
+		};
+		before(
+			deadline.min(Instant::now() + METER_TIMEOUT),
+			self.meter.reserve(attempt),
+		)
+		.await
+	}
+
+	async fn dispatch(
+		&self,
+		reservation: Reservation,
+		prompt: Arc<Prompt>,
+		correction: Option<&str>,
+		deadline: Instant,
+	) -> Result<provider::Completion, ProblemCode> {
+		let now = Instant::now();
+		if reservation.expired() || now >= deadline {
+			self.finish_attempt(reservation.attempt, Settlement::Released)
 				.await?;
-				return Err(TimedOut);
-			}
-			let completion = timeout_at(
-				deadline.min(Instant::now() + COMPLETION_TIMEOUT),
-				self.provider
-					.complete(Arc::clone(&prompt), correction.as_deref()),
-			)
-			.await
-			.unwrap_or_else(|_| Err(CallFailure::unreported()));
-
-			let settlement = completion.as_ref().map_or_else(
-				|failure| failure.settlement,
-				|response| Settlement::Charged(response.usage),
-			);
-			let settlement = match settlement {
-				Settlement::Charged(usage) if usage.checked().is_none() => {
-					Settlement::UnreportedUsage
-				}
-				valid => valid,
-			};
-			before(
-				Instant::now() + METER_TIMEOUT,
-				self.meter.settle(attempt, settlement),
-			)
-			.await?;
-			if matches!(settlement, Settlement::UnreportedUsage) {
-				return Err(MeteringAnomaly);
-			}
-			let completion = completion.map_err(|failure| failure.code)?;
-			match validated(&completion.content, &context) {
-				Ok(result) => return Ok(result),
-				Err(error) => correction = Some(error),
-			}
+			return Err(if now >= deadline {
+				TimedOut
+			} else {
+				ReservationExpired
+			});
 		}
-		Err(InvalidModelOutput)
+		let completion = timeout_at(
+			deadline.min(now + COMPLETION_TIMEOUT),
+			self.provider.complete(prompt, correction),
+		)
+		.await
+		.unwrap_or_else(|_| Err(CallFailure::unreported()));
+		let settlement = completion.as_ref().map_or_else(
+			|failure| failure.settlement,
+			|reply| Settlement::Charged(reply.usage),
+		);
+		let settlement = match settlement {
+			Settlement::Charged(usage) if usage.checked().is_none() => Settlement::UnreportedUsage,
+			valid => valid,
+		};
+		self.finish_attempt(reservation.attempt, settlement).await?;
+		if matches!(settlement, Settlement::UnreportedUsage) {
+			return Err(MeteringAnomaly);
+		}
+		completion.map_err(|failure| failure.code)
+	}
+
+	async fn finish_attempt(
+		&self,
+		attempt: Attempt,
+		settlement: Settlement,
+	) -> Result<(), ProblemCode> {
+		if matches!(settlement, Settlement::UnreportedUsage) {
+			eprintln!(
+				"Reader usage reconciliation required for attempt {}",
+				attempt.id
+			);
+		}
+		let result = before(
+			Instant::now() + METER_TIMEOUT,
+			self.meter.settle(attempt, settlement),
+		)
+		.await;
+		if matches!(settlement, Settlement::Charged(_))
+			&& let Err(code) = result
+		{
+			let code = if matches!(code, TimedOut | MeteringUnavailable) {
+				MeteringSettlementUnconfirmed
+			} else {
+				code
+			};
+			eprintln!(
+				"Reader could not confirm usage settlement for attempt {} ({code:?})",
+				attempt.id
+			);
+			return Err(code);
+		}
+		result
 	}
 }
 
@@ -711,7 +786,25 @@ fn problem(code: ProblemCode) -> Problem {
 		}
 		Busy => "The reader is busy. Try again shortly.",
 		AllowanceExhausted => "Your AI allowance limit has been reached.",
-		MeteringUnavailable => "AI reading is unavailable because allowance cannot be checked.",
+		MeteringUnavailable => "The AI allowance service is temporarily unavailable.",
+		MeteringInvalidRequest => "The AI allowance service rejected the reader request.",
+		MeteringUnauthorized => "The reader could not authenticate to the AI allowance service.",
+		MeteringNotFound => "The private AI allowance route is unavailable.",
+		MeteringRequestTimeout => "The AI allowance service timed out receiving the request.",
+		MeteringRequestTooLarge => "The AI allowance service rejected the request size.",
+		MeteringUnsupportedMediaType => "The AI allowance service rejected the request format.",
+		MeteringRateLimited => "The AI allowance service is busy. Try again shortly.",
+		MeteringProtocolError => "The AI allowance service returned an unexpected response.",
+		MeteringSettlementUnconfirmed => "The reader could not confirm the AI usage charge.",
+		EntitlementRequired => "An active AI plan is required to read this document.",
+		ByoRequired => {
+			"Your own AI provider is enabled. The reader requires a compatible provider connection."
+		}
+		ReservationMissing => "The AI allowance reservation could not be found.",
+		ReservationExpired => "The AI allowance reservation expired before the reader could start.",
+		ReservationAlreadySettled => "The AI allowance reservation was already charged.",
+		ReservationAlreadyReleased => "The AI allowance reservation was already released.",
+		AttemptConflict => "The AI allowance service found a conflict with this attempt.",
 		MeteringAnomaly => {
 			"The provider did not report usable billing information for this attempt."
 		}
