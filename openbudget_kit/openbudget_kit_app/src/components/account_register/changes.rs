@@ -111,6 +111,11 @@ pub(super) enum Mutation {
 }
 
 impl RegisterState {
+	/// The message the register last announced, empty when there is none.
+	pub(super) fn notice(&self) -> &str {
+		&self.notice
+	}
+
 	pub(super) fn announce(&mut self, notice: String) {
 		self.notice = notice;
 		self.notice_has_undo = false;

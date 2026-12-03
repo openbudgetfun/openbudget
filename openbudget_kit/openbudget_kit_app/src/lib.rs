@@ -28,6 +28,8 @@ mod settings_tests;
 mod tax_tests;
 #[cfg(test)]
 mod test_api;
+#[cfg(test)]
+mod wallet_tests;
 
 #[cfg(feature = "extension")]
 mod extension;

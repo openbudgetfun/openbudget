@@ -41,6 +41,7 @@ fn place(accounts: &[(&str, &str)], open: Option<&str>) -> Place {
 		),
 		open_account: open.map(Into::into),
 		camera: false,
+		wallets: Vec::new(),
 	}
 }
 
@@ -257,7 +258,7 @@ fn what_cannot_be_read_says_so_and_offers_another_file() {
 				"Pasted text",
 				Found::Ready(Recognition::Unusable(Unusable::Text)),
 			),
-			"That text isn't a bank CSV, so there's nothing to add.",
+			"That text isn't a bank CSV or a wallet address, so there's nothing to add.",
 		),
 		(
 			Offer::new(
@@ -291,6 +292,8 @@ fn the_add_control_on_a_phone_offers_the_camera_then_a_file() {
 	);
 	assert_eq!(camera.primary, step("Take a photo", Act::TakePhoto));
 	assert_eq!(camera.secondary, step("Choose a file", Act::PickFile));
+	// A wallet is added by its address, not a file: a quiet way to it stays.
+	assert_eq!(camera.also, step("Watch a wallet", Act::WatchWallet));
 	let without = plan(&choosing, &Place::default());
 	assert_eq!(without.primary, step("Choose a file", Act::PickFile));
 	assert_eq!(without.secondary, None);

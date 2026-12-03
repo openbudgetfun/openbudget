@@ -29,6 +29,7 @@ use reactive_graph::traits::UpdateUntracked;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -58,11 +59,23 @@ mod browser;
 mod native;
 #[cfg(test)]
 mod tests;
+mod wallet;
 
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(crate) use browser::copy_text;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub(crate) use browser::install;
 #[cfg(all(target_arch = "wasm32", feature = "macos", not(feature = "web")))]
 pub(crate) use native::install;
+pub(crate) use wallet::Failure;
+pub(crate) use wallet::failure;
+pub(crate) use wallet::watch_wallet;
+
+/// Has the door treat the device as offline, in tests.
+#[cfg(test)]
+pub(crate) fn wallet_test_offline(offline: bool) {
+	wallet::TEST_OFFLINE.set(offline);
+}
 
 /// The test id of the drop overlay.
 pub(crate) const OVERLAY: &str = "intake-overlay";
@@ -154,6 +167,7 @@ pub(crate) struct Offer {
 	pub(crate) choosing_account: bool,
 	opener: Option<FocusRequest>,
 	preview: Option<SelectedFile>,
+	pub(crate) wallet: wallet::WalletDoor,
 }
 
 impl Offer {
@@ -169,6 +183,7 @@ impl Offer {
 			choosing_account: false,
 			opener: None,
 			preview: None,
+			wallet: wallet::WalletDoor::default(),
 		}
 	}
 
@@ -188,6 +203,8 @@ impl Offer {
 pub(crate) enum Found {
 	/// Opened from the Add control on a phone: the camera or a file.
 	Choosing,
+	/// Opened from "Watch a wallet": the address field, before Look it up.
+	Typing,
 	Ready(Recognition),
 	/// The picker or camera could not give a file.
 	Failed(&'static str),
@@ -219,6 +236,8 @@ pub(crate) struct Place {
 	pub(crate) open_account: Option<String>,
 	/// Whether this host can take a photo.
 	pub(crate) camera: bool,
+	/// The budget's watched wallets' accounts.
+	pub(crate) wallets: Vec<Destination>,
 }
 
 impl Place {
@@ -228,6 +247,22 @@ impl Place {
 		route: &Route,
 		entity_id: &str,
 	) -> Self {
+		let wallets = match accounts {
+			AccountsState::Ready(accounts) => {
+				accounts
+					.iter()
+					.filter(|account| register::is_watched_wallet(account))
+					.filter_map(|account| {
+						Some(Destination {
+							id: account.id.clone()?,
+							name: account.name.clone(),
+							currency: account.currency_code.clone(),
+						})
+					})
+					.collect()
+			}
+			_ => Vec::new(),
+		};
 		let accounts = match accounts {
 			AccountsState::Ready(accounts) => {
 				Some(
@@ -254,6 +289,7 @@ impl Place {
 				_ => None,
 			},
 			camera: receipt_entry::can_take_photo(),
+			wallets,
 		}
 	}
 }
@@ -281,6 +317,8 @@ pub(crate) struct Plan {
 	pub(crate) sentence: String,
 	pub(crate) primary: Option<Step>,
 	pub(crate) secondary: Option<Step>,
+	/// A quiet way elsewhere, under the actions.
+	pub(crate) also: Option<Step>,
 	/// Whether the account choice shows.
 	pub(crate) accounts: bool,
 }
@@ -320,6 +358,18 @@ pub(crate) enum Act {
 	TakePhoto,
 	/// Waits for the person to choose an account.
 	NeedsAccount,
+	/// Opens the door to type a wallet address.
+	WatchWallet,
+	/// Looks up the wallet address, again after a failure.
+	LookUp,
+	/// Waits for an address to be typed.
+	NeedsAddress,
+	/// Watches the wallet as an off-budget account.
+	Watch,
+	/// Opens the account of a wallet the budget already watches.
+	Open(String),
+	/// Something is under way.
+	Busy,
 }
 
 const BY_HAND_RECEIPT: &str =
@@ -327,12 +377,16 @@ const BY_HAND_RECEIPT: &str =
 
 /// What the door says and offers for `offer` in `place`.
 pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
+	if let Some(plan) = wallet::plan(offer, place) {
+		return plan;
+	}
 	let pick = || Step::new("Choose another file", Act::PickFile);
 	let says = |sentence: String, primary: Option<Step>| {
 		Plan {
 			sentence,
 			primary,
 			secondary: None,
+			also: None,
 			accounts: false,
 		}
 	};
@@ -347,10 +401,13 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 					file.clone()
 				}),
 				secondary: place.camera.then_some(file),
+				also: Some(Step::new(wallet::TITLE, Act::WatchWallet)),
 				accounts: false,
 			};
 		}
 		Found::Failed(message) => return says((*message).into(), Some(pick())),
+		// Typing is a wallet's, which the wallet plan above answered.
+		Found::Typing => return says(wallet::PROMPT.into(), None),
 		Found::Ready(recognition) => recognition,
 	};
 	let Some(reading) = offer.reading() else {
@@ -395,6 +452,7 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				primary: Some(primary),
 				secondary: (!choosing && others)
 					.then(|| Step::new("Choose another account", Act::ChooseAccount)),
+				also: None,
 				accounts: choosing,
 			}
 		}
@@ -403,6 +461,7 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				sentence: said,
 				primary: Some(Step::new("Review and add to Books", Act::Receipt)),
 				secondary: switch,
+				also: None,
 				accounts: false,
 			}
 		}
@@ -411,6 +470,7 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				sentence: if unsure { said } else { BY_HAND_RECEIPT.into() },
 				primary: Some(Step::new("Add the spending by hand", Act::ByHand)),
 				secondary: switch,
+				also: None,
 				accounts: false,
 			}
 		}
@@ -419,9 +479,12 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				sentence: said,
 				primary: Some(pick()),
 				secondary: switch,
+				also: None,
 				accounts: false,
 			}
 		}
+		// The wallet plan above answered.
+		Reading::Wallet(_) => says(said, None),
 	}
 }
 
@@ -431,6 +494,7 @@ fn switch_label(reading: &Reading) -> &'static str {
 		Reading::Receipt(_) => "It's a receipt",
 		Reading::NotYet(NotYet::StatementPdf) => "It's a bank statement",
 		Reading::NotYet(NotYet::Screenshot) => "It's a list of transactions",
+		Reading::Wallet(_) => "It's a wallet address",
 		Reading::Statement(_) | Reading::NotYet(_) => "It's something else",
 	}
 }
@@ -480,6 +544,9 @@ pub(crate) fn arrive(
 	let title = match &incoming {
 		Incoming::File(file) if !file.name.trim().is_empty() => file.name.trim().to_owned(),
 		Incoming::File(_) => "A file".into(),
+		Incoming::Text(_) if matches!(recognition, Recognition::One(Reading::Wallet(_))) => {
+			wallet::TITLE.into()
+		}
 		Incoming::Text(_) => "Pasted text".into(),
 	};
 	let preview = match recognition.likely() {
@@ -502,6 +569,7 @@ pub(crate) fn arrive(
 		preview,
 		..Offer::new(title, Found::Ready(recognition))
 	}));
+	wallet::look_up(door, session, navigation);
 }
 
 /// Shows that a dropped file is being read, which ends when it arrives.
@@ -789,18 +857,25 @@ pub(crate) fn panel(
 		door.offer.update_untracked(|offer| *offer = None);
 		return None;
 	}
-	if matches!(offer.reading(), Some(Reading::Statement(_))) && place.accounts.is_none() {
-		BudgetAccounts::for_budget(session, entity_id).ensure(session, navigation, entity_id);
+	let accounts = BudgetAccounts::for_budget(session, entity_id);
+	let is_wallet =
+		matches!(offer.reading(), Some(Reading::Wallet(_))) || offer.wallet.typed.is_some();
+	if (matches!(offer.reading(), Some(Reading::Statement(_))) && place.accounts.is_none())
+		|| is_wallet
+	{
+		accounts.ensure(session, navigation, entity_id);
 	}
 	let plan = plan(&offer, &place);
+	let (field, watching) = wallet::parts(&door, session, navigation, &offer, &place, accounts);
+	let icon = if is_wallet {
+		Icon::Wallet
+	} else {
+		Icon::Import
+	};
 	let closing = door.clone();
 	let header = View()
 		.class("flex-row items-center gap-3")
-		.child(
-			Icon::Import
-				.draw("size-6 shrink-0", BALLPOINT)
-				.aria_hidden(true),
-		)
+		.child(icon.draw("size-6 shrink-0", BALLPOINT).aria_hidden(true))
 		.child(
 			Heading(2, offer.title.clone())
 				.test_id("intake-title")
@@ -812,12 +887,23 @@ pub(crate) fn panel(
 	let mut body = View()
 		.class("gap-3")
 		.child(header)
+		.children(field)
 		.children(preview(&offer))
 		.child(
-			Status(plan.sentence.clone())
-				.test_id("intake-sentence")
-				.class("text-base"),
-		);
+			if matches!(plan.primary, Some(Step { act: Act::Busy, .. }))
+				|| (is_wallet
+					&& matches!(offer.wallet.lookup, wallet::Lookup::Looking)
+					&& matches!(offer.reading(), Some(Reading::Wallet(address)) if address.chain.has_reader()))
+			{
+				// Something is under way: the line says so with a moving pen.
+				calm::status(plan.sentence.clone()).test_id("intake-sentence")
+			} else {
+				Status(plan.sentence.clone())
+					.test_id("intake-sentence")
+					.class("text-base")
+			},
+		)
+		.children(watching);
 	if offer.left_out > 0 {
 		let files = if offer.left_out == 1 { "file" } else { "files" };
 		body = body.child(
@@ -837,14 +923,15 @@ pub(crate) fn panel(
 		let session = session.clone();
 		let navigation = navigation.clone();
 		let offer = offer.clone();
-		let open_account = place.open_account.clone();
+		let place = place.clone();
 		move || {
 			run(
 				&door,
 				&session,
 				&navigation,
 				&offer,
-				open_account.clone(),
+				&place,
+				accounts,
 				act.clone(),
 			)
 		}
@@ -857,6 +944,10 @@ pub(crate) fn panel(
 					Some("Choose an account first.".into()),
 				)
 			}
+			Act::NeedsAddress => {
+				SketchPrimary(step.label).unavailable(Some("Paste or type an address first."))
+			}
+			Act::Busy => SketchPrimary(step.label).unavailable(Some("Watching this wallet now.")),
 			act => SketchPrimary(step.label).on_press(run(act)),
 		}
 	});
@@ -864,8 +955,17 @@ pub(crate) fn panel(
 		.secondary
 		.clone()
 		.map(|step| calm::action(step.label).on_press(run(step.act)));
-	let footer = (primary.is_some() || secondary.is_some())
-		.then(|| View().class("gap-1").children(primary).children(secondary));
+	let also = plan
+		.also
+		.clone()
+		.map(|step| ledger_layout::quiet_action(&step.label, Icon::Wallet).on_press(run(step.act)));
+	let footer = (primary.is_some() || secondary.is_some() || also.is_some()).then(|| {
+		View()
+			.class("gap-1")
+			.children(primary)
+			.children(secondary)
+			.children(also)
+	});
 	let mut parts = ledger_layout::Parts::titled(body);
 	if let Some(footer) = footer {
 		parts = parts.footer(footer);
@@ -910,6 +1010,7 @@ fn preview(offer: &Offer) -> Option<Element> {
 			)
 		}
 		Reading::NotYet(_) => None,
+		Reading::Wallet(address) => Some(wallet::address_preview(address)),
 	}
 }
 
@@ -952,10 +1053,12 @@ fn run(
 	session: &Session,
 	navigation: &Navigation,
 	offer: &Offer,
-	open_account: Option<String>,
+	place: &Place,
+	accounts: BudgetAccounts,
 	act: Act,
 ) {
 	let entity_id = &offer.entity_id;
+	let open_account = place.open_account.clone();
 	match act {
 		Act::Csv { target, review } => {
 			let Some(Reading::Statement(statement)) = offer.reading() else {
@@ -989,6 +1092,25 @@ fn run(
 		}
 		Act::PickFile => pick(session, navigation, Source::File, None),
 		Act::TakePhoto => pick(session, navigation, Source::Camera, None),
-		Act::NeedsAccount => {}
+		Act::WatchWallet => {
+			let opener = offer.opener;
+			watch_wallet(session, navigation, opener);
+		}
+		Act::LookUp if offer.wallet.typed.is_some() && address_typed_changed(offer) => {
+			wallet::submit(door, session, navigation);
+		}
+		Act::LookUp => wallet::look_up(door, session, navigation),
+		Act::Watch => wallet::watch(door, session, navigation, place, accounts),
+		Act::Open(account_id) => {
+			door.offer.set(None);
+			navigation.navigate(Accounts::for_account(entity_id, Some(account_id)));
+		}
+		Act::NeedsAccount | Act::NeedsAddress | Act::Busy => {}
 	}
+}
+
+/// Whether the typed address still needs checking: it was edited since the
+/// last Look it up, or that one found it was not an address.
+fn address_typed_changed(offer: &Offer) -> bool {
+	!matches!(offer.reading(), Some(Reading::Wallet(_)))
 }

@@ -1,4 +1,7 @@
 use super::*;
+use crate::services::wallet_address::Chain;
+use crate::services::wallet_address::Problem;
+use crate::services::wallet_address::Secret;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF";
@@ -91,7 +94,7 @@ fn pasted_csv_text_is_a_statement_and_other_text_is_not() {
 	);
 	assert_eq!(
 		sentence(&Recognition::Unusable(Unusable::Text)),
-		"That text isn't a bank CSV, so there's nothing to add."
+		"That text isn't a bank CSV or a wallet address, so there's nothing to add."
 	);
 }
 
@@ -321,4 +324,50 @@ fn days_and_sizes_read_naturally() {
 		statement_sentence(&one),
 		"This looks like a bank statement with 1 row, on 3 March."
 	);
+}
+
+#[test]
+fn a_pasted_wallet_address_is_recognised_before_anything_is_sent() {
+	let pasted = |text: &str| recognise(&Incoming::Text(text.into()));
+	let Recognition::One(Reading::Wallet(address)) =
+		pasted("  1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa\n")
+	else {
+		panic!("a Bitcoin address");
+	};
+	assert_eq!(address.chain, Chain::Bitcoin);
+	assert_eq!(
+		sentence(&pasted("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")),
+		"This is a Bitcoin address."
+	);
+	// One EVM address is one outcome that names every network it works on.
+	assert_eq!(
+		sentence(&pasted("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")),
+		EVM_ADDRESS
+	);
+	assert_eq!(
+		sentence(&pasted("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb")),
+		"This looks like a Bitcoin address, but a character is wrong. Check it and try again."
+	);
+	assert_eq!(
+		pasted("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"),
+		Recognition::Unusable(Unusable::Address(Problem::Testnet(Chain::Bitcoin)))
+	);
+	// A single word is just text.
+	assert_eq!(pasted("groceries"), Recognition::Unusable(Unusable::Text));
+}
+
+#[test]
+fn a_pasted_secret_is_named_and_not_kept() {
+	let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+	let found = recognise(&Incoming::Text(phrase.into()));
+	assert_eq!(found, Recognition::Secret(Secret::RecoveryPhrase));
+	// What is kept says only what kind of secret it was.
+	assert!(!format!("{found:?}").contains("abandon"));
+	assert_eq!(found.likely(), None, "nothing to act on");
+	assert!(sentence(&found).contains("wasn't kept or sent"));
+	let key = recognise(&Incoming::Text(
+		"5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ".into(),
+	));
+	assert_eq!(key, Recognition::Secret(Secret::PrivateKey));
+	assert!(!format!("{key:?}").contains("5HueCGU8"));
 }

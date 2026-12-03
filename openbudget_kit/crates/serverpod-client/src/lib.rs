@@ -12,6 +12,7 @@ mod payee;
 mod proposals;
 mod recurring;
 mod register;
+mod wallet;
 use std::fmt;
 
 pub use accounts::*;
@@ -25,6 +26,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
+pub use wallet::*;
 
 /// Default deployment to use when no API URL override is supplied.
 #[derive(Clone, Copy, Debug)]
@@ -60,6 +62,8 @@ pub enum ServerException {
 	RefreshTokenInvalidSecret,
 	FxRateUnavailable,
 	JournalDraftChanged,
+	/// More wallet previews than the server allows in an hour.
+	WalletPreviewRateLimited,
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -524,6 +528,9 @@ impl Client {
 						}
 						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 						"JournalDraftChangedException" => ServerException::JournalDraftChanged,
+						"WalletPreviewRateLimitedException" => {
+							ServerException::WalletPreviewRateLimited
+						}
 						"serverpod_auth_idp.EmailAccountPasswordResetException" => {
 							let reason = v.get("data").unwrap_or(&v).get("reason");
 							let reason = reason

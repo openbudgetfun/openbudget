@@ -61,6 +61,13 @@ pub(crate) enum Icon {
 	Lock,
 	/// Plus over minus: switches an amount between money in and money out.
 	PlusMinus,
+	/// A watched blockchain wallet.
+	Wallet,
+	/// Copies to the clipboard, which only the web gives the app so far.
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	Copy,
+	/// Reads something again.
+	Refresh,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
@@ -68,7 +75,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 30] = [
+	pub(crate) const ALL: [Self; 32] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -99,6 +106,8 @@ impl Icon {
 		Self::Circle,
 		Self::Lock,
 		Self::PlusMinus,
+		Self::Wallet,
+		Self::Refresh,
 	];
 
 	fn glyph(self) -> &'static lucide::Glyph {
@@ -133,6 +142,10 @@ impl Icon {
 			Self::Circle => &lucide::CIRCLE,
 			Self::Lock => &lucide::LOCK,
 			Self::PlusMinus => &lucide::DIFF,
+			Self::Wallet => &lucide::WALLET,
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			Self::Copy => &lucide::COPY,
+			Self::Refresh => &lucide::REFRESH_CW,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}

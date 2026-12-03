@@ -1,7 +1,8 @@
 //! Says what a dropped, pasted or picked file is, before anything is saved.
 //!
 //! Recognition is local and deterministic: it reads the file's type, name
-//! and first bytes, and for text the CSV header and rows. Every source of
+//! and first bytes, and for text the CSV header and rows, or the shape and
+//! checksum of a wallet address ([`wallet_address`]). Every source of
 //! input (a drop, a paste, the picker, the camera) and, later, a reader
 //! backed by a model, produces the same closed [`Recognition`], so the
 //! confirmation that follows never needs to know where the file came from.
@@ -16,6 +17,12 @@ use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
 
 use super::import_csv;
 use super::import_csv::Sniff;
+use super::wallet_address;
+use super::wallet_address::Address;
+use super::wallet_address::Chain;
+use super::wallet_address::Check;
+use super::wallet_address::Problem;
+use super::wallet_address::Secret;
 
 /// The largest bank CSV the import reads.
 pub(crate) const CSV_LIMIT: u64 = import_csv::MAX_CSV_BYTES as u64;
@@ -55,6 +62,9 @@ pub(crate) enum Recognition {
 	Either(Reading, Reading),
 	/// A kind the app reads, but larger than it accepts.
 	TooLarge { kind: Kind, size: u64, limit: u64 },
+	/// A recovery phrase, a private key, or a transaction ID shaped like
+	/// one. The text itself is not kept: only what kind it was.
+	Secret(Secret),
 	/// Nothing the app can use.
 	Unusable(Unusable),
 }
@@ -67,6 +77,8 @@ pub(crate) enum Reading {
 	Receipt(Receipt),
 	/// Something financial the app cannot read yet.
 	NotYet(NotYet),
+	/// A wallet address whose checksum, where it has one, holds.
+	Wallet(Address),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +128,9 @@ pub(crate) enum Unusable {
 	Text,
 	/// A file of a kind the app has no use for.
 	Unknown,
+	/// Address-shaped text that cannot be watched: a typo, a test network,
+	/// a whole key, or an exchange's tagged address.
+	Address(Problem),
 }
 
 impl Recognition {
@@ -123,7 +138,7 @@ impl Recognition {
 	pub(crate) fn likely(&self) -> Option<&Reading> {
 		match self {
 			Self::One(reading) | Self::Either(reading, _) => Some(reading),
-			Self::TooLarge { .. } | Self::Unusable(_) => None,
+			Self::TooLarge { .. } | Self::Secret(_) | Self::Unusable(_) => None,
 		}
 	}
 }
@@ -139,6 +154,14 @@ pub(crate) fn recognise(incoming: &Incoming) -> Recognition {
 fn recognise_text(text: &str) -> Recognition {
 	if text.trim().is_empty() {
 		return Recognition::Unusable(Unusable::Empty);
+	}
+	match wallet_address::check(text) {
+		Some(Check::Address(address)) => return Recognition::One(Reading::Wallet(address)),
+		Some(Check::Secret(secret)) => return Recognition::Secret(secret),
+		Some(Check::Problem(problem)) => {
+			return Recognition::Unusable(Unusable::Address(problem));
+		}
+		None => {}
 	}
 	match statement(text) {
 		Some(statement) => Recognition::One(Reading::Statement(statement)),
@@ -374,8 +397,10 @@ pub(crate) fn sentence(recognition: &Recognition) -> String {
 			"This CSV isn't saved as UTF-8. Save it as UTF-8 and add it again.".into()
 		}
 		Recognition::Unusable(Unusable::Text) => {
-			"That text isn't a bank CSV, so there's nothing to add.".into()
+			"That text isn't a bank CSV or a wallet address, so there's nothing to add.".into()
 		}
+		Recognition::Unusable(Unusable::Address(problem)) => problem_sentence(*problem),
+		Recognition::Secret(secret) => secret_sentence(*secret).into(),
 		Recognition::Unusable(Unusable::Unknown) => {
 			"OpenBudget can't use this kind of file. Try a bank CSV, a receipt photo or a PDF."
 				.into()
@@ -391,6 +416,58 @@ fn reading_sentence(reading: &Reading) -> String {
 		}
 		Reading::Receipt(_) => "This looks like a photo of a receipt.".into(),
 		Reading::NotYet(not_yet) => not_yet_sentence(*not_yet).into(),
+		Reading::Wallet(address) => {
+			match address.chain {
+				Chain::Evm => EVM_ADDRESS.into(),
+				chain => format!("This is {} address.", chain.a()),
+			}
+		}
+	}
+}
+
+/// One EVM address works on Ethereum and every network built like it.
+pub(crate) const EVM_ADDRESS: &str =
+	"This address works on Ethereum and networks built like it, such as Base and Arbitrum.";
+
+/// What the app says about a secret it was handed. It never repeats the
+/// text, and says nothing was kept.
+pub(crate) fn secret_sentence(secret: Secret) -> &'static str {
+	match secret {
+		Secret::RecoveryPhrase => {
+			"That looks like a recovery phrase. OpenBudget never needs it, so it wasn't kept or sent. Don't share it with anyone."
+		}
+		Secret::PrivateKey => {
+			"That looks like a private key. OpenBudget never needs it, so it wasn't kept or sent. Don't share it with anyone."
+		}
+		Secret::KeyOrTransaction => {
+			"That's a private key or a transaction ID, not a wallet address. It wasn't kept or sent. OpenBudget never needs a private key."
+		}
+	}
+}
+
+fn problem_sentence(problem: Problem) -> String {
+	match problem {
+		Problem::Typo(Chain::Evm) => {
+			"This looks like an Ethereum address, but a letter is in the wrong case, which means a character is wrong. Check it and try again.".into()
+		}
+		Problem::Typo(chain) => {
+			format!(
+				"This looks like {} address, but a character is wrong. Check it and try again.",
+				chain.a()
+			)
+		}
+		Problem::Testnet(chain) => {
+			format!(
+				"This is {} test-network address. OpenBudget only watches real wallets.",
+				chain.a()
+			)
+		}
+		Problem::ExtendedKey => {
+			"This key stands for many Bitcoin addresses. OpenBudget can watch one address at a time so far, so paste one of them instead.".into()
+		}
+		Problem::TaggedXAddress => {
+			"This address points at an account on an exchange. Paste your own XRP Ledger address instead.".into()
+		}
 	}
 }
 

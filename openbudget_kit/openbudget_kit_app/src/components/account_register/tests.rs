@@ -1420,7 +1420,9 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 			);
 			appeared(
 				&mut tester,
-				&Finder::text("That text isn't a bank CSV, so there's nothing to add."),
+				&Finder::text(
+					"That text isn't a bank CSV or a wallet address, so there's nothing to add.",
+				),
 			)
 			.await;
 			for write in [

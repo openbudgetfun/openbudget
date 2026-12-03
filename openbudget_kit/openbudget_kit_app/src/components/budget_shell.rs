@@ -741,6 +741,7 @@ impl Shell<'_> {
 					account.entity_id == self.entity_id
 						&& account.id.is_some()
 						&& account.closed_at.is_none()
+						&& !crate::services::register::is_watched_wallet(account)
 				}) {
 					groups
 						.entry(account.currency_code.as_str())
@@ -784,8 +785,91 @@ impl Shell<'_> {
 								),
 						)
 				}))
+				.child(self.wallets(accounts))
 			}
 		}
+	}
+
+	/// The budget's watched wallets, apart from the accounts it spends from,
+	/// and the way to watch another.
+	fn wallets(&self, accounts: &[Account]) -> Element {
+		let wallets = accounts.iter().filter(|account| {
+			account.entity_id == self.entity_id
+				&& account.id.is_some()
+				&& account.closed_at.is_none()
+				&& crate::services::register::is_watched_wallet(account)
+		});
+		let opener = FocusRequest::new();
+		let session = self.session.clone();
+		let navigation = self.navigation.clone();
+		View()
+			.test_id("budget-sidebar-wallets")
+			.class("gap-0.5 pt-1")
+			.child(
+				View()
+					.class("flex-row items-center justify-between gap-2 px-2")
+					.child(
+						Text("WALLETS")
+							.class("text-xs font-bold tracking-wider")
+							.class(tone_class("text", INK_3)),
+					)
+					.child(
+						Text("Outside budget")
+							.class("text-xs")
+							.class(tone_class("text", INK_3)),
+					),
+			)
+			.children(wallets.map(|account| self.wallet_link(account)))
+			.child(
+				Pressable("Watch a wallet")
+					.test_id("budget-watch-wallet")
+					.focus_on(opener)
+					.class("min-h-9 flex-row items-center gap-1.5 rounded-lg px-2 py-1")
+					.class(tone_class("hover:bg", MIST_2))
+					.child(Icon::Add.draw("size-4", BALLPOINT))
+					.child(
+						Text("Watch a wallet")
+							.class("text-sm")
+							.class(tone_class("text", BALLPOINT)),
+					)
+					.on_press(move || intake::watch_wallet(&session, &navigation, Some(opener))),
+			)
+	}
+
+	/// A watched wallet: its name and value, in its own currency, which
+	/// says it when the symbol alone would not.
+	fn wallet_link(&self, account: &Account) -> Element {
+		let value = crate::components::balances::named_amount(
+			account.balance_minor,
+			&account.currency_code,
+		);
+		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
+		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
+		let mut item = navigation_link(
+			self.navigation,
+			route,
+			&format!("{}, watched wallet, {value}", account.name),
+		)
+		.class(tone_class("hover:bg", MIST_2))
+		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 px-2 py-1");
+		if current {
+			item = item
+				.aria_current(Current::Page)
+				.class(tone_class("bg", SELECT))
+				.child(frame(BALLPOINT, None, 28));
+		}
+		item.child(
+			View()
+				.class("min-w-0 flex-1 flex-row items-center gap-1.5")
+				.child(Icon::Wallet.draw("size-4", INK_3))
+				.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm")),
+		)
+		.child(
+			Text(value)
+				.class(FIGURES)
+				.class("shrink-0 text-sm")
+				.class(tone_class("text", INK_2)),
+		)
 	}
 
 	fn account_link(&self, account: &Account) -> Element {

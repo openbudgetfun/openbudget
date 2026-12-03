@@ -11,6 +11,7 @@ mod table;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod touch;
 mod transfer;
+mod wallet;
 
 pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
@@ -23,6 +24,7 @@ use openbudget_serverpod_client::AccountBalancesView;
 use reactive_graph::traits::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
+use crate::components::balances::named_amount;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -172,7 +174,11 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 							..route.clone()
 						});
 					}
-					register_frame(&ctx, account, wide)
+					if register::is_watched_wallet(account) {
+						wallet::page(&ctx, account)
+					} else {
+						register_frame(&ctx, account, wide)
+					}
 				}
 				None => overview(&ctx, &items),
 			};
@@ -308,6 +314,14 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
+	let wallets = wallets_section(ctx, accounts);
+	let notice = ctx.memory.with(|state| state.notice().to_owned());
+	let dismiss = ctx.memory.clone();
+	let notice = (!notice.is_empty()).then(|| {
+		ledger_layout::notice(notice, None, None, move || {
+			dismiss.update(|state| state.announce(String::new()));
+		})
+	});
 	ScrollView().class("min-h-0 flex-1").child(
 		View()
 			.test_id("accounts-overview")
@@ -326,8 +340,67 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						}),
 					),
 			)
-			.child(list),
+			.children(notice)
+			.child(list)
+			.child(wallets),
 	)
+}
+
+/// The budget's watched wallets, apart from the accounts it spends from:
+/// their value is read from a chain and kept outside the budget.
+fn wallets_section(ctx: &Context, accounts: &[Account]) -> Element {
+	let mut list = View().role(Role::List).aria_label("Watched wallets");
+	for account in accounts
+		.iter()
+		.filter(|account| register::is_watched_wallet(account) && account.closed_at.is_none())
+	{
+		let Some(id) = &account.id else { continue };
+		let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
+		let nav = ctx.navigation.clone();
+		list = list.child(
+			crate::components::calm_forms::account_row(
+				&account.name,
+				&named_amount(account.balance_minor, &account.currency_code),
+				None,
+				Some("Watched wallet".to_owned()),
+				false,
+			)
+			.class("relative min-h-16 min-w-0 px-2")
+			.child(Icon::Right.draw("size-4", INK_3))
+			.on_press(move || {
+				if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
+				{
+					nav.replace(destination.clone());
+				} else {
+					nav.navigate(destination.clone());
+				}
+			}),
+		);
+	}
+	let opener = leptoskit::native::FocusRequest::new();
+	let session = ctx.session.clone();
+	let navigation = ctx.navigation.clone();
+	let watch = ledger_layout::quiet_action("Watch a wallet", Icon::Wallet)
+		.test_id("accounts-watch-wallet")
+		.focus_on(opener)
+		.on_press(move || {
+			crate::components::intake::watch_wallet(&session, &navigation, Some(opener))
+		});
+	View()
+		.test_id("accounts-wallets")
+		.class("gap-1")
+		.child(
+			View()
+				.class("flex-row flex-wrap items-center justify-between gap-x-3")
+				.child(calm::section_heading("Wallets"))
+				.child(
+					Text("Outside your budget")
+						.class("text-sm")
+						.class(tone_class("text", INK_3)),
+				),
+		)
+		.children((!list.children.is_empty()).then_some(list))
+		.child(watch)
 }
 
 #[derive(Clone, Default)]
