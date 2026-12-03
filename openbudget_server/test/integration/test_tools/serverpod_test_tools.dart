@@ -93,6 +93,14 @@ import 'package:openbudget_server/src/generated/ledger/trial_balance_view.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
+    as _ib2ninxt;
+import 'package:openbudget_server/src/generated/receipts/receipt_suggestions.dart'
+    as _ifrs2ed0;
+import 'package:openbudget_server/src/generated/receipts/receipt_summary.dart'
+    as _izp0nooj;
+import 'package:openbudget_server/src/generated/receipts/receipt_upload.dart'
+    as _i59yyhm6;
 import 'package:openbudget_server/src/generated/recurring_transactions/recurring_transaction.dart'
     as _i6lbncsb;
 import 'package:openbudget_server/src/generated/reports/crypto_breakdown_grouping.dart'
@@ -336,6 +344,8 @@ class TestEndpoints {
 
   late final _PlaidEndpoint plaid;
 
+  late final _ReceiptEndpoint receipt;
+
   late final _RecurringTransactionEndpoint recurringTransaction;
 
   late final _ReportEndpoint report;
@@ -431,6 +441,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     plaid = _PlaidEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    receipt = _ReceiptEndpoint(
       endpoints,
       serializationManager,
     );
@@ -4400,6 +4414,260 @@ class _PlaidEndpoint {
           _localUniqueSession,
           _localCallContext.arguments,
         ) as _ida.Future<_iyqk0wcc.PlaidConnection>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _ReceiptEndpoint {
+  _ReceiptEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_i59yyhm6.ReceiptUpload> beginUpload(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'beginUpload',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'beginUpload',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'fileName': fileName,
+            'mimeType': mimeType,
+            'sizeBytes': sizeBytes,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_i59yyhm6.ReceiptUpload>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ifrs2ed0.ReceiptSuggestions> extract(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue receiptId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'extract',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'extract',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'receiptId': receiptId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ifrs2ed0.ReceiptSuggestions>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ixvlhhyv.Journal> saveDraft(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue receiptId,
+    DateTime date,
+    List<_in0sxdux.JournalLineInput> lines,
+    _ib2ninxt.ReceiptReview review,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'saveDraft',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'saveDraft',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'receiptId': receiptId,
+            'date': date,
+            'lines': lines,
+            'review': review,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ixvlhhyv.Journal>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_izp0nooj.ReceiptSummary> attach(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue receiptId,
+    _is.UuidValue journalId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'attach',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'attach',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'receiptId': receiptId,
+            'journalId': journalId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_izp0nooj.ReceiptSummary>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> discard(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue receiptId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'discard',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'discard',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'receiptId': receiptId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_izp0nooj.ReceiptSummary>> listForJournal(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue journalId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'listForJournal',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'listForJournal',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'journalId': journalId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_izp0nooj.ReceiptSummary>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<String> getDownload(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue receiptId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'receipt',
+            method: 'getDownload',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'receipt',
+          methodName: 'getDownload',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'receiptId': receiptId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<String>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

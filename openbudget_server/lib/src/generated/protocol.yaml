@@ -133,6 +133,14 @@ plaid:
   - listConnections:
   - removeConnection:
   - importSandboxAccounts:
+receipt:
+  - beginUpload:
+  - extract:
+  - saveDraft:
+  - attach:
+  - discard:
+  - listForJournal:
+  - getDownload:
 recurringTransaction:
   - create:
   - list:

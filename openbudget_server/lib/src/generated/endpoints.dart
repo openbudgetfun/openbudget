@@ -20,6 +20,8 @@ import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmatio
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
+import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
+    as _ib2ninxt;
 import 'package:openbudget_server/src/generated/reports/crypto_breakdown_grouping.dart'
     as _iy82xdzz;
 import 'package:openbudget_server/src/generated/reports/net_worth_granularity.dart'
@@ -65,6 +67,7 @@ import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
+import '../receipts/receipt_endpoint.dart' as _itek3rfq;
 import '../recurring_transactions/recurring_transaction_endpoint.dart'
     as _ipwgw1dv;
 import '../reports/report_endpoint.dart' as _iqte9uvc;
@@ -191,6 +194,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'plaid',
+          null,
+        ),
+      'receipt': _itek3rfq.ReceiptEndpoint()
+        ..initialize(
+          server,
+          'receipt',
           null,
         ),
       'recurringTransaction': _ipwgw1dv.RecurringTransactionEndpoint()
@@ -3207,6 +3216,223 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['entityId'],
                     plaidInstitutionId: params['plaidInstitutionId'],
+                  ),
+        ),
+      },
+    );
+    connectors['receipt'] = _is.EndpointConnector(
+      name: 'receipt',
+      endpoint: endpoints['receipt']!,
+      methodConnectors: {
+        'beginUpload': _is.MethodConnector(
+          name: 'beginUpload',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'fileName': _is.ParameterDescription(
+              name: 'fileName',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'mimeType': _is.ParameterDescription(
+              name: 'mimeType',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'sizeBytes': _is.ParameterDescription(
+              name: 'sizeBytes',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .beginUpload(
+                    session,
+                    params['entityId'],
+                    params['fileName'],
+                    params['mimeType'],
+                    params['sizeBytes'],
+                  ),
+        ),
+        'extract': _is.MethodConnector(
+          name: 'extract',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint).extract(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                  ),
+        ),
+        'saveDraft': _is.MethodConnector(
+          name: 'saveDraft',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'date': _is.ParameterDescription(
+              name: 'date',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+            'lines': _is.ParameterDescription(
+              name: 'lines',
+              type: _is.getType<List<_in0sxdux.JournalLineInput>>(),
+              nullable: false,
+            ),
+            'review': _is.ParameterDescription(
+              name: 'review',
+              type: _is.getType<_ib2ninxt.ReceiptReview>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint).saveDraft(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                    params['date'],
+                    params['lines'],
+                    params['review'],
+                  ),
+        ),
+        'attach': _is.MethodConnector(
+          name: 'attach',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'journalId': _is.ParameterDescription(
+              name: 'journalId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint).attach(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                    params['journalId'],
+                  ),
+        ),
+        'discard': _is.MethodConnector(
+          name: 'discard',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint).discard(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                  ),
+        ),
+        'listForJournal': _is.MethodConnector(
+          name: 'listForJournal',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'journalId': _is.ParameterDescription(
+              name: 'journalId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .listForJournal(
+                    session,
+                    params['entityId'],
+                    params['journalId'],
+                  ),
+        ),
+        'getDownload': _is.MethodConnector(
+          name: 'getDownload',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .getDownload(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
                   ),
         ),
       },

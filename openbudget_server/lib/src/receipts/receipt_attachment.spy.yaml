@@ -1,0 +1,22 @@
+### A private original staged for review or linked to one journal.
+class: ReceiptAttachment
+table: receipt_attachment
+serverOnly: true
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  journalId: UuidValue?, relation(parent=journal, onDelete=SetNull)
+  fileName: String
+  mimeType: String
+  sizeBytes: int
+  ### Null once this original has become part of the books.
+  expiresAt: DateTime?
+  ### SHA-256 of the immutable original.
+  digest: String?
+  review: ReceiptReview?
+  createdAt: DateTime, default=now
+indexes:
+  receipt_attachment_journal_idx:
+    fields: journalId, createdAt
+  receipt_attachment_expiry_idx:
+    fields: entityId, expiresAt

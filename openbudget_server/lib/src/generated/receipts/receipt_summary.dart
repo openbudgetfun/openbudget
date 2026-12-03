@@ -1,0 +1,141 @@
+/* AUTOMATICALLY GENERATED CODE DO NOT MODIFY */
+/*   To generate run: "serverpod generate"    */
+
+// ignore_for_file: implementation_imports
+// ignore_for_file: library_private_types_in_public_api
+// ignore_for_file: non_constant_identifier_names
+// ignore_for_file: public_member_api_docs
+// ignore_for_file: type_literal_in_constant_pattern
+// ignore_for_file: use_super_parameters
+// ignore_for_file: invalid_use_of_internal_member
+
+// ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:openbudget_server/src/generated/protocol.dart' as _is0sbm8r;
+import 'package:serverpod/serverpod.dart' as _is;
+
+import '../receipts/receipt_review.dart' as _i0jtpr6i;
+
+abstract class ReceiptSummary
+    implements _is.SerializableModel, _is.ProtocolSerialization {
+  ReceiptSummary._({
+    required this.id,
+    required this.fileName,
+    required this.mimeType,
+    required this.sizeBytes,
+    this.review,
+  });
+
+  factory ReceiptSummary({
+    required _is.UuidValue id,
+    required String fileName,
+    required String mimeType,
+    required int sizeBytes,
+    _i0jtpr6i.ReceiptReview? review,
+  }) = _ReceiptSummaryImpl;
+
+  factory ReceiptSummary.fromJson(Map<String, dynamic> jsonSerialization) {
+    return ReceiptSummary(
+      id: _is.UuidValueJsonExtension.fromJson(jsonSerialization['id']),
+      fileName: jsonSerialization['fileName'] as String,
+      mimeType: jsonSerialization['mimeType'] as String,
+      sizeBytes: jsonSerialization['sizeBytes'] as int,
+      review: jsonSerialization['review'] == null
+          ? null
+          : _is0sbm8r.Protocol().deserialize<_i0jtpr6i.ReceiptReview>(
+              jsonSerialization['review'],
+            ),
+    );
+  }
+
+  _is.UuidValue id;
+
+  String fileName;
+
+  String mimeType;
+
+  int sizeBytes;
+
+  _i0jtpr6i.ReceiptReview? review;
+
+  /// Returns a shallow copy of this [ReceiptSummary]
+  /// with some or all fields replaced by the given arguments.
+  @_is.useResult
+  ReceiptSummary copyWith({
+    _is.UuidValue? id,
+    String? fileName,
+    String? mimeType,
+    int? sizeBytes,
+    _i0jtpr6i.ReceiptReview? review = const _UndefinedReceiptSummary$review(),
+  });
+  @override
+  Map<String, dynamic> toJson() {
+    return {
+      '__className__': 'ReceiptSummary',
+      'id': id.toJson(),
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+      if (review != null) 'review': review?.toJson(),
+    };
+  }
+
+  @override
+  Map<String, dynamic> toJsonForProtocol() {
+    return {
+      '__className__': 'ReceiptSummary',
+      'id': id.toJson(),
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+      if (review != null) 'review': review?.toJsonForProtocol(),
+    };
+  }
+
+  @override
+  String toString() {
+    return _is.SerializationManager.encode(this);
+  }
+}
+
+class _UndefinedReceiptSummary$review extends _is.UndefinedSentinel
+    implements _i0jtpr6i.ReceiptReview {
+  const _UndefinedReceiptSummary$review();
+}
+
+class _ReceiptSummaryImpl extends ReceiptSummary {
+  _ReceiptSummaryImpl({
+    required _is.UuidValue id,
+    required String fileName,
+    required String mimeType,
+    required int sizeBytes,
+    _i0jtpr6i.ReceiptReview? review,
+  }) : super._(
+         id: id,
+         fileName: fileName,
+         mimeType: mimeType,
+         sizeBytes: sizeBytes,
+         review: review,
+       );
+
+  /// Returns a shallow copy of this [ReceiptSummary]
+  /// with some or all fields replaced by the given arguments.
+  @_is.useResult
+  @override
+  ReceiptSummary copyWith({
+    _is.UuidValue? id,
+    String? fileName,
+    String? mimeType,
+    int? sizeBytes,
+    _i0jtpr6i.ReceiptReview? review = const _UndefinedReceiptSummary$review(),
+  }) {
+    return ReceiptSummary(
+      id: id ?? this.id,
+      fileName: fileName ?? this.fileName,
+      mimeType: mimeType ?? this.mimeType,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      review: review is _is.UndefinedSentinel
+          ? this.review?.copyWith()
+          : review,
+    );
+  }
+}
