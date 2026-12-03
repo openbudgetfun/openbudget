@@ -1910,6 +1910,108 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 	server.join().unwrap();
 }
 
+/// A change made in an open sheet reports itself in that sheet: the page's
+/// notice would sit behind the sheet, its Undo out of sight and reach. This
+/// holds where the host presents the sheet and where the app draws it.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_undo_stays_above_the_open_category_sheet() {
+	for in_app in [false, true] {
+		let initial = plan_month("home");
+		let assigned = assign_snapshot(initial.clone(), 0, 5000);
+		let first = format!("{}T00:00:00.000Z", month_day(1));
+		let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+			.unwrap()
+			.checked_add_months(chrono::Months::new(1))
+			.unwrap()
+			.pred_opt()
+			.unwrap();
+		let (session, server) = plan_fixture(
+			&initial,
+			[
+				ok(
+					"transaction/list",
+					json!({"query":{
+						"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+						"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+						"uncategorizedOnly":false,"limit":5
+					}}),
+					json!({"items":[],"nextCursor":null}),
+				),
+				ok(
+					"budget/moveMoney",
+					move_request(None, Some("groceries"), 5000),
+					assigned,
+				),
+				ok(
+					"budget/moveMoney",
+					move_request(Some("groceries"), None, 5000),
+					initial.clone(),
+				),
+			],
+		);
+		crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let navigation =
+					Navigation::new(Route::parse("/budgets/home/plan?cat=groceries").unwrap());
+				let mut tester = mount(navigation.clone(), session);
+				let before = button("Assigned £200.00 to Groceries. Press to change.");
+				wait_for(&mut tester, &before).await;
+				tester.tap(&before).unwrap();
+				for key in ["2", "5", "0"] {
+					tester.tap(&button(key)).unwrap();
+				}
+				tester.tap(&button("Done")).unwrap();
+				wait_for(&mut tester, &button("Undo")).await;
+
+				// The notice is inside the sheet, under its header, and the
+				// page beneath keeps none of its own.
+				let panel = tester
+					.get(&Finder::test_id("plan-sheet-panel"))
+					.unwrap()
+					.frame;
+				let toast = tester.get(&Finder::test_id("plan-toast")).unwrap().frame;
+				let undo = tester.get(&button("Undo")).unwrap().frame;
+				for frame in [toast, undo] {
+					assert!(
+						frame.y >= panel.y
+							&& frame.y + frame.height <= panel.y + panel.height
+							&& frame.x >= panel.x
+							&& frame.x + frame.width <= panel.x + panel.width,
+						"in_app {in_app}: {frame:?} is outside the sheet {panel:?}"
+					);
+				}
+				let header = tester.get(&button("Close category")).unwrap().frame;
+				assert!(toast.y >= header.y + header.height, "in_app {in_app}");
+				assert_eq!(
+					tester.find_all(&Finder::test_id("plan-toast")).len(),
+					1,
+					"in_app {in_app}: one notice"
+				);
+
+				// Undo there puts the figure back, with the sheet still open.
+				tester.tap(&button("Undo")).unwrap();
+				plan_save_settles(&mut tester).await;
+				wait_for(
+					&mut tester,
+					&button("Assigned £200.00 to Groceries. Press to change."),
+				)
+				.await;
+				assert!(
+					navigation
+						.current()
+						.href()
+						.as_str()
+						.contains("cat=groceries")
+				);
+				tester.get(&Finder::test_id("plan-sheet-panel")).unwrap();
+			})
+			.await;
+		crate::components::ledger_layout::IN_APP_SHEETS.set(false);
+		server.join().unwrap();
+	}
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn plan_assignment_refusal_keeps_the_entered_amount_and_retries_the_same_delta() {
 	let initial = plan_month("home");

@@ -17,6 +17,15 @@ use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
 use crate::theme::*;
 
+/// The test id of a page's notice, which the budget shell moves into an
+/// open sheet: the sheet covers the page, and the notice's Undo must stay in
+/// sight and in reach.
+pub(crate) const NOTICE: &str = "notice";
+
+/// Where an open sheet takes the page's notice: under its header, beside
+/// the figures the change touched and clear of its pinned action.
+pub(crate) const SHEET_NOTICE: &str = "sheet-notice";
+
 /// How a sheet sits on the screen.
 ///
 /// Below 900 points every sheet rises from the bottom edge, no wider than
@@ -173,6 +182,7 @@ pub(crate) fn sheet(
 		})
 		.children(header.map(docked_header))
 		.children(done)
+		.child(View().test_id(SHEET_NOTICE).class("shrink-0"))
 		.child(body)
 		.children(footer.map(|footer| {
 			View()
@@ -385,6 +395,7 @@ pub(crate) fn notice(
 	dismiss: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	View()
+		.test_id(NOTICE)
 		.class("shrink-0")
 		.child(
 			Text(message.clone())

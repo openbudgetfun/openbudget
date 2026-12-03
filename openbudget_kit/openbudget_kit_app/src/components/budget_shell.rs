@@ -143,15 +143,20 @@ impl Shell<'_> {
 		// draws a hairline along its bottom edge.
 		let scrolled = remember_keyed(&format!("{}#scrolled", self.route.href()), || false);
 		let mut own_header = false;
+		let mut pages: Vec<Element> = children
+			.into_iter()
+			.map(|page| {
+				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
+				lift_sheets(&mut page, &mut sheets);
+				page
+			})
+			.collect();
+		lift_notices(&mut pages, &mut sheets);
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
-			.children(children.into_iter().map(|page| {
-				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
-				lift_sheets(&mut page, &mut sheets);
-				page
-			}));
+			.children(pages);
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
@@ -950,6 +955,54 @@ fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
 			continue;
 		}
 		lift_sheets(&mut child, sheets);
+		element.children.push(child);
+	}
+}
+
+/// Moves the pages' notices into the topmost open sheet, under its header.
+/// A sheet covers the page, so a notice left there would sit behind it,
+/// with its Undo out of sight and out of reach.
+fn lift_notices(pages: &mut [Element], sheets: &mut [Element]) {
+	let Some(slot) = sheets
+		.last_mut()
+		.and_then(|sheet| find_test_id(sheet, ledger_layout::SHEET_NOTICE))
+	else {
+		return;
+	};
+	let mut notices = Vec::new();
+	for page in pages {
+		take_test_id(page, ledger_layout::NOTICE, &mut notices);
+	}
+	// Only a notice with something to say takes room in the sheet; an empty
+	// one still carries the live region that announces the next change.
+	let showing = notices
+		.iter_mut()
+		.any(|notice| find_test_id(notice, "plan-toast").is_some());
+	let mut moved = std::mem::replace(slot, View());
+	if showing {
+		moved = moved.class("px-4 pt-3");
+	}
+	*slot = moved.children(notices);
+}
+
+fn find_test_id<'a>(element: &'a mut Element, id: &str) -> Option<&'a mut Element> {
+	if element.props.test_id() == Some(id) {
+		return Some(element);
+	}
+	element
+		.children
+		.iter_mut()
+		.find_map(|child| find_test_id(child, id))
+}
+
+fn take_test_id(element: &mut Element, id: &str, taken: &mut Vec<Element>) {
+	let children = std::mem::take(&mut element.children);
+	for mut child in children {
+		if child.props.test_id() == Some(id) {
+			taken.push(child);
+			continue;
+		}
+		take_test_id(&mut child, id, taken);
 		element.children.push(child);
 	}
 }
