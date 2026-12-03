@@ -2,6 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use num_bigint::BigUint;
+
+/// Largest minor-unit amount accepted by the Dart ledger and exact on the web.
+pub const MAX_SAFE_MINOR: i64 = 9_007_199_254_740_991;
+
 /// A currency supported by the Flutter client.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Currency {
@@ -75,6 +80,51 @@ pub fn parse_money_input(text: &str, decimals: u8, allow_negative: bool) -> Opti
 /// Parse a non-negative plain amount into minor units.
 pub fn parse_minor_units(text: &str, decimals: u8) -> Option<i64> {
 	parse_money_input(text, decimals, false)
+}
+
+/// Convert at an exact positive decimal rate, rounding half up on magnitude.
+/// Returns `None` for an invalid rate or a result outside the ledger range.
+pub fn convert_minor_units(
+	minor: i64,
+	rate: &str,
+	from_decimals: u8,
+	to_decimals: u8,
+) -> Option<i64> {
+	if !(-MAX_SAFE_MINOR..=MAX_SAFE_MINOR).contains(&minor) {
+		return None;
+	}
+
+	let rate = rate.trim();
+	let (whole, fraction) = match rate.split_once('.') {
+		Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
+		Some(_) => return None,
+		None => (rate, ""),
+	};
+	if whole.is_empty()
+		|| !whole
+			.bytes()
+			.chain(fraction.bytes())
+			.all(|b| b.is_ascii_digit())
+	{
+		return None;
+	}
+
+	let numerator = BigUint::parse_bytes(format!("{whole}{fraction}").as_bytes(), 10)?;
+	if numerator == BigUint::ZERO {
+		return None;
+	}
+
+	let ten = BigUint::from(10u8);
+	let scale = u32::try_from(fraction.len())
+		.ok()?
+		.checked_add(u32::from(from_decimals))?;
+	let denominator = ten.pow(scale);
+	let scaled = BigUint::from(minor.unsigned_abs()) * numerator * ten.pow(u32::from(to_decimals));
+	let rounded = (scaled + &denominator / 2u8) / denominator;
+	let magnitude = i64::try_from(rounded)
+		.ok()
+		.filter(|&amount| amount <= MAX_SAFE_MINOR)?;
+	Some(if minor < 0 { -magnitude } else { magnitude })
 }
 
 /// Return the supplied validation message for invalid nonempty input.

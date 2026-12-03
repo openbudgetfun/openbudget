@@ -10,6 +10,7 @@ use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::WiredRadio;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::FxQuoteView;
 use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::TransferInput;
 use openbudget_serverpod_client::TransferReceipt;
@@ -50,6 +51,8 @@ struct Draft {
 	to: Option<String>,
 	sent: String,
 	received: String,
+	received_from_quote: bool,
+	quote_revision: u64,
 	date: String,
 	memo: String,
 	envelope: Option<String>,
@@ -63,6 +66,8 @@ impl Default for Draft {
 			to: None,
 			sent: String::new(),
 			received: String::new(),
+			received_from_quote: false,
+			quote_revision: 0,
 			date: crate::services::initial_date(),
 			memo: String::new(),
 			envelope: None,
@@ -75,6 +80,14 @@ impl Draft {
 	fn clear_envelope(&mut self) {
 		self.envelope = None;
 		self.envelopes = None;
+	}
+
+	fn rate_inputs_changed(&mut self) {
+		self.quote_revision = self.quote_revision.wrapping_add(1);
+		if self.received_from_quote {
+			self.received.clear();
+			self.received_from_quote = false;
+		}
 	}
 }
 
@@ -197,7 +210,7 @@ fn parse_date(value: &str) -> Option<NaiveDate> {
 fn positive_minor(text: &str, currency: &str) -> Option<i64> {
 	let decimals = openbudget_money::currency_decimals_for_code(currency);
 	openbudget_money::parse_minor_units(text, decimals)
-		.filter(|minor| (1..=9_007_199_254_740_991).contains(minor))
+		.filter(|minor| (1..=openbudget_money::MAX_SAFE_MINOR).contains(minor))
 }
 
 fn prepare_transfer(
@@ -305,6 +318,127 @@ fn button(
 		OPENBUDGET,
 		Some("w-full".into()),
 	)
+}
+
+fn transfer_quote(
+	scope: TransferScope,
+	pair: (&AccountChoice, &AccountChoice),
+	current: &Draft,
+	draft: RwSignal<Draft>,
+	work: RwSignal<Work>,
+) -> Option<Element> {
+	let (from, to) = pair;
+	let from_code = &from.account.currency_code;
+	let to_code = &to.account.currency_code;
+	let day = parse_date(&current.date)?;
+	let sent = positive_minor(&current.sent, from_code)?;
+	let key = (
+		&scope.route.entity_id,
+		scope.generation,
+		&from.id,
+		&to.id,
+		day,
+	);
+	let result = remember_keyed(&key, || None);
+	remember_keyed(&key, || {
+		let scope = scope.clone();
+		let (from_code, to_code) = (from_code.clone(), to_code.clone());
+		tasks::spawn(async move {
+			if result.try_get_untracked().is_none() || !scope.active() {
+				return;
+			}
+
+			let request = scope
+				.session
+				.request(|client, token| {
+					let (from_code, to_code) = (from_code.clone(), to_code.clone());
+					let date = format!("{day}T00:00:00.000Z");
+					async move { client.fx_quote(&token, &from_code, &to_code, &date).await }
+				})
+				.await;
+
+			if scope.accepts(&request) {
+				let _ = result.try_set(Some(request.map_err(quote_error)));
+			}
+		});
+	});
+
+	let quote = match result.get() {
+		None => return Some(Text("Fetching rate…").role(Role::Status)),
+		Some(Err(message)) => return Some(Text(message).role(Role::Status)),
+		Some(Ok(quote)) => quote,
+	};
+	let from_decimals = openbudget_money::currency_decimals_for_code(from_code);
+	let to_decimals = openbudget_money::currency_decimals_for_code(to_code);
+	let converted =
+		openbudget_money::convert_minor_units(sent, &quote.rate, from_decimals, to_decimals);
+	let rate_day = quote_day(&quote, from_code, to_code, day);
+	let (Some(converted), Some(rate_day)) = (converted, rate_day) else {
+		return Some(
+			Text("Could not calculate the received amount at the stored rate.").role(Role::Status),
+		);
+	};
+
+	let preview = openbudget_money::format_minor_for_code(converted, to_code);
+	let rate = quote.rate;
+	let rate_date = rate_day.format("%b %-d, %Y");
+	let stale = if quote.is_stale { " · Stale" } else { "" };
+	let revision = current.quote_revision;
+	let received = openbudget_money::format_minor_units(converted, to_decimals);
+	Some(
+		View()
+			.class("gap-2")
+			.child(Heading(2, format!("≈ {preview}")).class(DISPLAY))
+			.child(Text(format!(
+				"1 {from_code} = {rate} {to_code} · {rate_date} · market rate{stale}"
+			)))
+			.child(button(
+				"Use rate for transfer date",
+				ButtonVariant::Secondary,
+				converted > 0 && work.get() == Work::Idle,
+				move || {
+					if !scope.active()
+						|| result.try_get_untracked().is_none()
+						|| work.try_get_untracked() != Some(Work::Idle)
+						|| converted <= 0
+					{
+						return;
+					}
+
+					// A native tap can still carry the previous render's callback.
+					let _ = draft.try_update(|draft| {
+						if draft.quote_revision == revision {
+							draft.received.clone_from(&received);
+							draft.received_from_quote = true;
+							draft.quote_revision = draft.quote_revision.wrapping_add(1);
+						}
+					});
+				},
+			)),
+	)
+}
+
+fn quote_error(error: session::SessionError) -> &'static str {
+	match error {
+		session::SessionError::Request(Error::Server {
+			exception: Some(ServerException::FxRateUnavailable),
+			..
+		}) => "No market rate is available for this transfer date.",
+		_ => "Could not fetch the market rate. You can enter the amount received.",
+	}
+}
+
+fn quote_day(quote: &FxQuoteView, from: &str, to: &str, day: NaiveDate) -> Option<NaiveDate> {
+	if quote.from_currency_code != from || quote.to_currency_code != to || quote.source != "market"
+	{
+		return None;
+	}
+
+	let rate_day = chrono::DateTime::parse_from_rfc3339(&quote.rate_date)
+		.ok()?
+		.to_utc()
+		.date_naive();
+	(rate_day <= day).then_some(rate_day)
 }
 
 fn envelope_picker(
@@ -496,6 +630,7 @@ fn transfer_form(
 							draft.sent.clear();
 						}
 						draft.received.clear();
+						draft.rate_inputs_changed();
 						draft.clear_envelope();
 					}
 				});
@@ -536,11 +671,18 @@ fn transfer_form(
 			current.sent.clone(),
 			enabled,
 			FIGURES,
-			move |value| draft.update(|draft| draft.sent = value.to_owned()),
+			move |value| {
+				draft.update(|draft| {
+					if draft.sent != value {
+						draft.sent = value.to_owned();
+						draft.rate_inputs_changed();
+					}
+				});
+			},
 		));
 	}
 
-	if let Some((_, to)) =
+	if let Some((from, to)) =
 		pair.filter(|(from, to)| from.account.currency_code != to.account.currency_code)
 	{
 		content = content
@@ -550,7 +692,20 @@ fn transfer_form(
 				current.received.clone(),
 				enabled,
 				FIGURES,
-				move |value| draft.update(|draft| draft.received = value.to_owned()),
+				move |value| {
+					draft.update(|draft| {
+						draft.received = value.to_owned();
+						draft.received_from_quote = false;
+						draft.quote_revision = draft.quote_revision.wrapping_add(1);
+					});
+				},
+			))
+			.children(transfer_quote(
+				scope.clone(),
+				(from, to),
+				&current,
+				draft,
+				work,
 			))
 			.child(Text(
 				"Leave Received empty to use the market rate for the transfer date.",
@@ -565,8 +720,11 @@ fn transfer_form(
 		FIGURES,
 		move |value| {
 			draft.update(|draft| {
-				draft.date = value.to_owned();
-				draft.clear_envelope();
+				if draft.date != value {
+					draft.date = value.to_owned();
+					draft.rate_inputs_changed();
+					draft.clear_envelope();
+				}
 			});
 		},
 	));
@@ -763,6 +921,16 @@ mod tests {
 		(path, serde_json::from_slice(&body).unwrap())
 	}
 
+	fn reply(mut socket: TcpStream, status: u16, body: Value) {
+		let body = body.to_string();
+		write!(
+			socket,
+			"HTTP/1.1 {status} reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+			body.len()
+		)
+		.unwrap();
+	}
+
 	async fn wait_for(tester: &mut WidgetTester, label: &str) {
 		for _ in 0..240 {
 			tokio::time::sleep(Duration::from_millis(10)).await;
@@ -848,6 +1016,13 @@ mod tests {
 		let first_input = market_input.clone();
 		market_input["toAmountMinor"] = json!(2500);
 		market_input["useMarketRate"] = json!(false);
+		let quote_request =
+			|date| json!({"fromCurrencyCode":"JPY","toCurrencyCode":"KWD","date":date});
+		let quote = |rate, rate_date, is_stale| {
+			json!({"__className__":"FxQuoteView","fromCurrencyCode":"JPY",
+			"toCurrencyCode":"KWD","rate":rate,"rateDate":rate_date,"source":"market","isStale":is_stale})
+		};
+		let previous_date = "2026-11-29T00:00:00.000Z";
 		let writes = [
 			(
 				"/account/list",
@@ -866,6 +1041,18 @@ mod tests {
 				json!({}),
 				200,
 				json!([source, target, third, foreign, closed, valuation]),
+			),
+			(
+				"/fxRate/quote",
+				quote_request(previous_date),
+				200,
+				quote("0.1", previous_date, false),
+			),
+			(
+				"/fxRate/quote",
+				quote_request(DATE),
+				200,
+				quote("0.0205", "2026-11-27T00:00:00.000Z", true),
 			),
 			(
 				"/budget/getMonth",
@@ -901,23 +1088,37 @@ mod tests {
 		];
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}", listener.local_addr().unwrap());
+		let (old_started, mut started) = tokio::sync::mpsc::unbounded_channel();
+		let (old_released, released) = std::sync::mpsc::channel();
+		let (old_finished, mut finished) = tokio::sync::mpsc::unbounded_channel();
 		let fixture = std::thread::spawn(move || {
+			let mut delayed_quote = None;
 			for (path, expected, status, body) in writes {
 				let (mut socket, _) = listener.accept().unwrap();
 				socket
 					.set_read_timeout(Some(Duration::from_secs(2)))
 					.unwrap();
+				let delayed = path == "/fxRate/quote" && expected["date"] == previous_date;
 				assert_eq!(request(&mut socket), (path.into(), expected));
+				if delayed {
+					delayed_quote = Some((socket, status, body));
+					old_started.send(()).unwrap();
+					continue;
+				}
+
+				if path == "/fxRate/quote" {
+					reply(socket, status, body);
+					released.recv_timeout(Duration::from_secs(3)).unwrap();
+					let (socket, status, body) = delayed_quote.take().unwrap();
+					reply(socket, status, body);
+					old_finished.send(()).unwrap();
+					continue;
+				}
+
 				if path == "/transaction/createTransfer" {
 					std::thread::sleep(Duration::from_millis(50));
 				}
-				let body = body.to_string();
-				write!(
-					socket,
-					"HTTP/1.1 {status} reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-					body.len()
-				)
-				.unwrap();
+				reply(socket, status, body);
 			}
 		});
 
@@ -979,7 +1180,7 @@ mod tests {
 				assert!(surface.frame(*content).unwrap().height > 650.0);
 				tester.resize(390.0, 1400.0).unwrap();
 				tester
-					.enter_text(&Finder::label("Date"), "2026-11-30")
+					.enter_text(&Finder::label("Date"), "2026-11-29")
 					.unwrap();
 				tester
 					.enter_text(&Finder::label("Sent (JPY)"), "123.4")
@@ -993,6 +1194,52 @@ mod tests {
 				tester
 					.enter_text(&Finder::label("Sent (JPY)"), "123")
 					.unwrap();
+				wait_for(&mut tester, "Fetching rate…").await;
+				tokio::time::timeout(Duration::from_secs(3), started.recv())
+					.await
+					.unwrap()
+					.unwrap();
+				let use_rate = Finder::aria_role(Role::Button, "Use rate for transfer date");
+				assert!(tester.tap(&use_rate).is_err());
+				tester
+					.enter_text(&Finder::label("Date"), "2026-11-30")
+					.unwrap();
+				wait_for(&mut tester, "≈ KWD 2.522").await;
+				tester
+					.get_by_text("1 JPY = 0.0205 KWD · Nov 27, 2026 · market rate · Stale")
+					.unwrap();
+
+				let received = Finder::label("Received (KWD)");
+				let received_value = |tester: &WidgetTester| {
+					tester
+						.find(&received)
+						.unwrap()
+						.props
+						.value
+						.unwrap_or_default()
+				};
+				assert_eq!(received_value(&tester), "");
+				tester.tap(&use_rate).unwrap();
+				assert_eq!(received_value(&tester), "2.522");
+				tester
+					.enter_text(&Finder::label("Sent (JPY)"), "124")
+					.unwrap();
+				tester.get_by_text("≈ KWD 2.542").unwrap();
+				assert_eq!(received_value(&tester), "");
+				tester.enter_text(&received, "2.500").unwrap();
+				old_released.send(()).unwrap();
+				tokio::time::timeout(Duration::from_secs(3), finished.recv())
+					.await
+					.unwrap()
+					.unwrap();
+				tester
+					.enter_text(&Finder::label("Sent (JPY)"), "123")
+					.unwrap();
+				wait_for(&mut tester, "≈ KWD 2.522").await;
+				assert!(tester.query_by_text("≈ KWD 12.300").unwrap().is_none());
+				assert_eq!(received_value(&tester), "2.500");
+				tester.enter_text(&received, "").unwrap();
+
 				tester
 					.tap(&Finder::aria_role(
 						Role::Button,
@@ -1015,9 +1262,7 @@ mod tests {
 				)
 				.await;
 
-				tester
-					.enter_text(&Finder::label("Received (KWD)"), "2.500")
-					.unwrap();
+				tester.enter_text(&received, "2.500").unwrap();
 				tester.tap(&submit).unwrap();
 				assert!(
 					tester

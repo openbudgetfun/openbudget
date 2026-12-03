@@ -102,3 +102,23 @@ fn groups_codes_without_losing_unknown_currencies() {
 		None
 	);
 }
+
+#[test]
+fn converts_exact_rates_at_currency_precision_with_half_up_rounding() {
+	for (minor, rate, from, to, expected) in [
+		(123, "0.0205", 0, 3, 2522),
+		(123, "0.0204999999999999999999999999999", 0, 3, 2521),
+		(1500, "1", 3, 0, 2),
+		(-1500, "1", 3, 0, -2),
+		(1, "0.49", 0, 0, 0),
+		(42, "100000000", 8, 0, 42),
+		(MAX_SAFE_MINOR, "1", 3, 3, MAX_SAFE_MINOR),
+	] {
+		assert_eq!(convert_minor_units(minor, rate, from, to), Some(expected));
+	}
+	for rate in [".5", "2.", "-1", "+1", "1e2", "1,000", "0.000", "1.2.3"] {
+		assert_eq!(convert_minor_units(1, rate, 0, 0), None, "{rate}");
+	}
+	assert_eq!(convert_minor_units(MAX_SAFE_MINOR, "2", 0, 0), None);
+	assert_eq!(convert_minor_units(MAX_SAFE_MINOR + 1, "0.5", 0, 0), None);
+}
