@@ -2149,7 +2149,8 @@ async fn menu_commands_open_screens_and_offer_only_what_applies() {
 	server.join().unwrap();
 }
 
-/// The Mac's Go > Search… (⌘K) opens the budget search.
+/// The Mac's Go > Search… (⌘K) opens the budget search, drawn open as a
+/// native host draws it.
 #[tokio::test(flavor = "current_thread")]
 async fn menu_search_opens_the_budget_search() {
 	use crate::commands::Command;
@@ -2160,6 +2161,7 @@ async fn menu_search_opens_the_budget_search() {
 		&initial,
 		[ok("envelope/list", json!({"entityId":"home"}), json!([]))],
 	);
+	crate::components::ledger_layout::IN_APP_SHEETS.set(true);
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let navigation = plan_navigation();
@@ -2168,6 +2170,11 @@ async fn menu_search_opens_the_budget_search() {
 			assert_eq!(Command::parse("search"), Some(Command::Search));
 			assert!(run(Command::Search, &navigation, Some(&session)));
 			wait_for(&mut tester, &Finder::test_id("budget-palette")).await;
+			// Drawn in the app, the palette is a view: the initial focus it
+			// asks for must not leave it a closed overlay, which shows nothing.
+			let palette = tester.get(&Finder::test_id("budget-palette")).unwrap();
+			assert_eq!(palette.kind, leptoskit::native::NativeKind::View);
+			assert!(palette.props.overlay.is_none(), "the search is drawn open");
 			tokio::time::timeout(Duration::from_secs(5), async {
 				while !server.is_finished() {
 					tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2178,6 +2185,7 @@ async fn menu_search_opens_the_budget_search() {
 			.expect("the search asked for the categories");
 		})
 		.await;
+	crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 	server.join().unwrap();
 }
 

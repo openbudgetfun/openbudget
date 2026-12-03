@@ -152,6 +152,9 @@ impl Shell<'_> {
 			})
 			.collect();
 		lift_notices(&mut pages, &mut sheets);
+		// The search palette sits above every other sheet, and is drawn the
+		// same way they are.
+		sheets.extend(self.palette().map(drawn_in_app));
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
@@ -172,7 +175,6 @@ impl Shell<'_> {
 					.child(main),
 			)
 			.children((!full_height_add).then(|| self.tab_bar()))
-			.children(self.palette())
 			.children(sheets)
 	}
 
@@ -949,18 +951,22 @@ fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
 	let children = std::mem::take(&mut element.children);
 	for mut child in children {
 		if ledger_layout::is_sheet(&child) {
-			// A sheet drawn in the app is a view: the initial focus a page
-			// asks of a modal would make it a closed overlay, which shows
-			// nothing.
-			if child.kind == NativeKind::View {
-				child.props.overlay = None;
-			}
-			sheets.push(child);
+			sheets.push(drawn_in_app(child));
 			continue;
 		}
 		lift_sheets(&mut child, sheets);
 		element.children.push(child);
 	}
+}
+
+/// Readies a sheet for the shell to draw. A sheet drawn in the app is a
+/// view: the initial focus asked of a modal would make it a closed overlay,
+/// which shows nothing.
+fn drawn_in_app(mut sheet: Element) -> Element {
+	if sheet.kind == NativeKind::View {
+		sheet.props.overlay = None;
+	}
+	sheet
 }
 
 /// Moves the pages' notices into the topmost open sheet, under its header.
