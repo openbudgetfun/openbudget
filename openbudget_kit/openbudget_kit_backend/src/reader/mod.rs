@@ -10,6 +10,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,12 +68,15 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio::time::sleep_until;
 use tokio::time::timeout;
+use tokio::time::timeout_at;
 use uuid::Uuid;
 
 const OPENCODE_KEY: &str = "opencodeZenApiKey";
 const SERVERPOD_ORIGIN: &str = "OPENBUDGET_API_URL";
 const DEFAULT_SERVERPOD_ORIGIN: &str = "https://api.openbudget.app";
 const JOB_TTL: Duration = Duration::from_secs(10 * 60);
+const JOB_DEADLINE: Duration = Duration::from_secs(8 * 60);
+const METER_TIMEOUT: Duration = Duration::from_secs(5);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(210);
@@ -251,13 +255,13 @@ async fn submit(
 		));
 	}
 	let job_id = Uuid::new_v4();
-	let expires = Instant::now() + service.limits.ttl;
+	let deadline = Instant::now() + JOB_DEADLINE;
 	service.admit(
 		job_id,
 		Job {
 			owner: budget.owner_id,
 			entity,
-			expires,
+			expires: deadline,
 			progress: Progress::Preparing,
 		},
 	)?;
@@ -266,7 +270,7 @@ async fn submit(
 		service: Arc::clone(service),
 		id: job_id,
 	};
-	tokio::spawn(run_job(lease, budget.owner_id, submission, expires));
+	tokio::spawn(run_job(lease, budget.owner_id, submission, deadline));
 	Ok((
 		StatusCode::ACCEPTED,
 		Json(Accepted {
@@ -277,8 +281,12 @@ async fn submit(
 	))
 }
 
-async fn run_job(lease: JobLease, owner: Uuid, submission: Submission, expires: Instant) {
-	let progress = match lease.service.process(lease.id, owner, submission).await {
+async fn run_job(lease: JobLease, owner: Uuid, submission: Submission, deadline: Instant) {
+	let progress = match lease
+		.service
+		.process(lease.id, owner, submission, deadline)
+		.await
+	{
 		Ok(result) => {
 			Progress::Complete {
 				result: Box::new(result),
@@ -290,7 +298,7 @@ async fn run_job(lease: JobLease, owner: Uuid, submission: Submission, expires: 
 			}
 		}
 	};
-	lease.service.update(lease.id, progress);
+	let expires = lease.service.finish(lease.id, progress);
 	sleep_until(expires).await;
 	// The lease owns the store entry through preparation, inference and retention.
 	drop(lease);
@@ -311,7 +319,9 @@ async fn poll(
 	let job = jobs
 		.get(&job)
 		.filter(|job| {
-			job.owner == budget.owner_id && job.entity == entity && Instant::now() < job.expires
+			job.owner == budget.owner_id
+				&& job.entity == entity
+				&& (job.active() || Instant::now() < job.expires)
 		})
 		.ok_or(JobUnavailable)?;
 	Ok(Json(job.progress.clone()))
@@ -447,6 +457,17 @@ impl Service {
 		}
 	}
 
+	fn finish(&self, id: Uuid, progress: Progress) -> Instant {
+		let expires = Instant::now() + self.limits.ttl;
+		if let Ok(mut jobs) = self.jobs.lock()
+			&& let Some(job) = jobs.get_mut(&id)
+		{
+			job.progress = progress;
+			job.expires = expires;
+		}
+		expires
+	}
+
 	fn erase(&self, id: Uuid) {
 		if let Ok(mut jobs) = self.jobs.lock() {
 			jobs.remove(&id);
@@ -458,6 +479,7 @@ impl Service {
 		job: Uuid,
 		owner: Uuid,
 		submission: Submission,
+		deadline: Instant,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
 		if matches!(
 			submission.input,
@@ -466,22 +488,29 @@ impl Service {
 				..
 			}
 		) {
-			self.meter.check_allowance(owner).await?;
+			before(
+				deadline.min(Instant::now() + METER_TIMEOUT),
+				self.meter.check_allowance(owner),
+			)
+			.await?;
 		}
-		let evidence = {
+		let evidence = before(deadline, async {
 			let _slot = self
 				.preparation
 				.acquire()
 				.await
 				.map_err(|_| ServiceUnavailable)?;
-			prepare(submission.input, self.document_executable.clone()).await?
-		};
-		// The submit path already handled short deterministic sentences.
-		let _slot = self
-			.inference
-			.acquire()
-			.await
-			.map_err(|_| ServiceUnavailable)?;
+			prepare(submission.input, self.document_executable.clone()).await
+		})
+		.await?;
+		let _slot = before(deadline, async {
+			self.inference
+				.acquire()
+				.await
+				.map_err(|_| ServiceUnavailable)
+		})
+		.await?;
+
 		let prompt = Prompt::new(&submission.context, evidence);
 		self.update(job, Progress::Reading);
 
@@ -491,13 +520,26 @@ impl Service {
 				owner,
 				id: Uuid::new_v4(),
 			};
-			self.meter.reserve(attempt).await?;
-			let completion = timeout(
-				COMPLETION_TIMEOUT,
+			before(
+				deadline.min(Instant::now() + METER_TIMEOUT),
+				self.meter.reserve(attempt),
+			)
+			.await?;
+			if Instant::now() >= deadline {
+				before(
+					Instant::now() + METER_TIMEOUT,
+					self.meter.settle(attempt, Settlement::Released),
+				)
+				.await?;
+				return Err(TimedOut);
+			}
+			let completion = timeout_at(
+				deadline.min(Instant::now() + COMPLETION_TIMEOUT),
 				self.provider.complete(&prompt, correction.as_deref()),
 			)
 			.await
 			.unwrap_or_else(|_| Err(CallFailure::unreported()));
+
 			let settlement = completion.as_ref().map_or_else(
 				|failure| failure.settlement,
 				|response| Settlement::Charged(response.usage),
@@ -508,7 +550,11 @@ impl Service {
 				}
 				valid => valid,
 			};
-			self.meter.settle(attempt, settlement).await?;
+			before(
+				Instant::now() + METER_TIMEOUT,
+				self.meter.settle(attempt, settlement),
+			)
+			.await?;
 			if matches!(settlement, Settlement::UnreportedUsage) {
 				return Err(MeteringAnomaly);
 			}
@@ -520,6 +566,16 @@ impl Service {
 		}
 		Err(InvalidModelOutput)
 	}
+}
+
+async fn before<T>(
+	deadline: Instant,
+	future: impl Future<Output = Result<T, ProblemCode>>,
+) -> Result<T, ProblemCode> {
+	if Instant::now() >= deadline {
+		return Err(TimedOut);
+	}
+	timeout_at(deadline, future).await.map_err(|_| TimedOut)?
 }
 
 fn evict_finished(

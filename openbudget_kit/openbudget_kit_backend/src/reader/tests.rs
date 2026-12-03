@@ -983,3 +983,98 @@ async fn accepted_provider_replies_record_usage_or_an_anomaly_and_stop() {
 		stub.abort();
 	}
 }
+
+struct StalledMeter {
+	reserve: bool,
+}
+
+#[async_trait]
+impl Meter for StalledMeter {
+	async fn check_allowance(&self, _: Uuid) -> Result<(), ProblemCode> {
+		Ok(())
+	}
+
+	async fn reserve(&self, _: Attempt) -> Result<(), ProblemCode> {
+		if self.reserve {
+			std::future::pending().await
+		} else {
+			Ok(())
+		}
+	}
+
+	async fn settle(&self, _: Attempt, _: Settlement) -> Result<(), ProblemCode> {
+		std::future::pending().await
+	}
+}
+
+#[tokio::test(start_paused = true)]
+async fn metering_has_a_deadline_for_reservation_and_settlement() {
+	for reserve in [true, false] {
+		let fake = Arc::new(Fake::default());
+		let harness = Harness::new(
+			Arc::clone(&fake),
+			Arc::new(StalledMeter { reserve }),
+			JobLimits::default(),
+		)
+		.await;
+		let began = Instant::now();
+		let result = harness
+			.reader
+			.0
+			.process(
+				Uuid::new_v4(),
+				USER,
+				document(DOCUMENT),
+				began + JOB_DEADLINE,
+			)
+			.await;
+		assert_eq!(result, Err(TimedOut));
+		assert_eq!(began.elapsed(), METER_TIMEOUT);
+		assert_eq!(fake.requests.lock().unwrap().len(), usize::from(!reserve));
+	}
+}
+
+#[tokio::test]
+async fn completed_jobs_get_their_full_retention_window() {
+	let ttl = Duration::from_secs(4);
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits {
+			ttl,
+			..JobLimits::default()
+		},
+	)
+	.await;
+	let service = &harness.reader.0;
+	tokio::time::pause();
+	let started = Instant::now();
+	let deadline = started + JOB_DEADLINE;
+	let id = Uuid::new_v4();
+	service
+		.admit(
+			id,
+			Job {
+				owner: USER,
+				entity: BUDGET,
+				expires: deadline,
+				progress: Progress::Preparing,
+			},
+		)
+		.unwrap();
+	tokio::time::advance(Duration::from_secs(10)).await;
+	service.finish(
+		id,
+		Progress::Failed {
+			problem: problem(TimedOut),
+		},
+	);
+	assert_eq!(
+		service.jobs.lock().unwrap()[&id].expires,
+		Instant::now() + ttl
+	);
+	assert_eq!(
+		service.process(id, USER, document(DOCUMENT), started).await,
+		Err(TimedOut),
+	);
+}
