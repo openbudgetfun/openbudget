@@ -4,12 +4,102 @@ use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::Environment;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ImportRow;
+use openbudget_serverpod_client::RecurrenceFrequency;
 use openbudget_serverpod_client::ServerException;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
+
+#[tokio::test]
+async fn recurring_requests_use_serverpod_method_names_and_identifiers() {
+	let schedule = json!({
+		"__className__": "RecurringTransaction", "id": "schedule", "entityId": "entity",
+		"accountId": "account", "description": "Rent", "amountMinor": -12345,
+		"frequency": "monthly", "nextDate": "2027-01-31T00:00:00.000Z", "isActive": true
+	});
+	let (url, capture) = server(200, &json!([schedule]).to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let items = client.list_recurring("test-token", "entity").await.unwrap();
+	assert_eq!(items[0].amount_minor, -12345);
+	assert_eq!(items[0].frequency, RecurrenceFrequency::Monthly);
+	assert_eq!(items[0].next_date, "2027-01-31T00:00:00.000Z");
+	assert_recurring_request(capture, "list", json!({"entityId": "entity"})).await;
+
+	let (url, capture) = server(200, "2").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.count_recurring_due("test-token", "entity")
+			.await
+			.unwrap(),
+		2
+	);
+	assert_recurring_request(capture, "countDue", json!({"entityId": "entity"})).await;
+
+	let (url, capture) = server(200, "4").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.post_recurring_due("test-token", "entity")
+			.await
+			.unwrap(),
+		4
+	);
+	assert_recurring_request(capture, "postDue", json!({"entityId": "entity"})).await;
+
+	let (url, capture) = server(200, &schedule.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let updated = client
+		.skip_recurring_occurrence("test-token", "schedule")
+		.await
+		.unwrap();
+	assert_eq!(updated.id.as_deref(), Some("schedule"));
+	assert_recurring_request(
+		capture,
+		"skipOccurrence",
+		json!({"recurringTransactionId": "schedule"}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn recurring_mutations_propagate_server_and_payload_failures() {
+	let (url, captured) = server(500, "failure").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let result = client.post_recurring_due("test-token", "entity").await;
+	assert!(matches!(result, Err(Error::Server { status: 500, .. })));
+	assert_recurring_request(captured, "postDue", json!({"entityId": "entity"})).await;
+
+	let (url, captured) = server(200, "null").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let result = client
+		.skip_recurring_occurrence("test-token", "schedule")
+		.await;
+	assert!(matches!(result, Err(Error::InvalidPayload)));
+	assert_recurring_request(
+		captured,
+		"skipOccurrence",
+		json!({"recurringTransactionId": "schedule"}),
+	)
+	.await;
+}
+
+async fn assert_recurring_request(
+	capture: tokio::task::JoinHandle<(String, Value)>,
+	method: &str,
+	expected: Value,
+) {
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with(&format!("POST /api/recurringTransaction/{method} ")));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer test-token")
+	);
+	assert_eq!(body, expected);
+}
 
 async fn server(status: u16, response: &str) -> (String, tokio::task::JoinHandle<(String, Value)>) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
