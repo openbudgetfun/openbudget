@@ -4,8 +4,6 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-[workspace]
-
 [features]
 leptoskit-guest = ["leptoskit_plugin_http/guest"]
 

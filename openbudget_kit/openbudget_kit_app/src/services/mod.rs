@@ -1,4 +1,22 @@
-//! Configuration for the future Serverpod transport.
+//! Serverpod configuration and per-application session.
+
+pub mod session;
+pub mod tasks;
+
+/// Creates a client for the current platform and configured API origin.
+pub fn client() -> Result<openbudget_serverpod_client::Client, openbudget_serverpod_client::Error> {
+	let url = configured_serverpod_api_url();
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	return openbudget_serverpod_client::Client::new_guest(
+		openbudget_serverpod_client::Environment::Prod,
+		Some(&url),
+	);
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	openbudget_serverpod_client::Client::new(
+		openbudget_serverpod_client::Environment::Prod,
+		Some(&url),
+	)
+}
 
 /// The production Serverpod origin used by the existing app.
 pub const PRODUCTION_API_URL: &str = "https://api.openbudget.app/";

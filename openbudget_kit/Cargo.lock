@@ -3209,6 +3209,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_l10n_codegen"
+version = "0.3.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
+dependencies = [
+ "heck",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 3.0.10",
+ "thiserror 2.0.21",
+ "unic-langid",
+]
+
+[[package]]
 name = "leptoskit_log"
 version = "0.3.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
@@ -3332,11 +3347,17 @@ name = "leptoskit_plugin_http"
 version = "0.3.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
 dependencies = [
+ "futures",
+ "gloo-timers",
+ "js-sys",
  "leptoskit_bridge",
  "reqwest",
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -4176,6 +4197,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-money"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "openbudget-serverpod-client"
+version = "0.1.0"
+dependencies = [
+ "leptoskit_plugin_http",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "openbudget_kit"
 version = "0.1.0"
 dependencies = [
@@ -4190,18 +4231,28 @@ name = "openbudget_kit_android"
 version = "0.1.0"
 dependencies = [
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
 name = "openbudget_kit_app"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "leptos",
  "leptoskit",
  "leptoskit_build",
  "leptoskit_router",
  "leptoskit_testing",
+ "openbudget-money",
+ "openbudget-serverpod-client",
+ "openbudget_messages",
+ "reactive_graph",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -4216,6 +4267,7 @@ name = "openbudget_kit_ios"
 version = "0.1.0"
 dependencies = [
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
@@ -4224,6 +4276,7 @@ version = "0.1.0"
 dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
@@ -4231,6 +4284,7 @@ name = "openbudget_kit_macos"
 version = "0.1.0"
 dependencies = [
  "leptoskit_bridge_ffi",
+ "leptoskit_plugin_http",
 ]
 
 [[package]]
@@ -4251,6 +4305,16 @@ version = "0.1.0"
 dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
+]
+
+[[package]]
+name = "openbudget_messages"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "leptoskit_l10n",
+ "leptoskit_l10n_codegen",
+ "serde_json",
 ]
 
 [[package]]

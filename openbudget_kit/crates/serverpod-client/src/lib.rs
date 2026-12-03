@@ -94,6 +94,14 @@ pub struct Entity {
 	pub updated_at: String,
 }
 
+/// An entity and the current budget month in its own time zone.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntitySummary {
+	pub entity: Entity,
+	pub month: i32,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateEntity<'a> {
@@ -464,6 +472,16 @@ impl Client {
 			"entity",
 			"list",
 			&serde_json::json!({"includeArchived": include_archived}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn list_entity_summaries(&self, token: &str) -> Result<Vec<EntitySummary>, Error> {
+		self.call(
+			"entity",
+			"listSummaries",
+			&serde_json::json!({}),
 			Some(token),
 		)
 		.await

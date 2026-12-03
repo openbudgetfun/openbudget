@@ -8,6 +8,9 @@ publish = false
 resolver = "2"
 members = [
   "android",
+  "crates/messages",
+  "crates/money",
+  "crates/serverpod-client",
   "ios",
   "linux",
   "macos",

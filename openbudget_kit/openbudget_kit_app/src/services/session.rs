@@ -1,0 +1,292 @@
+//! Per-app authentication state. Credentials are kept in memory only.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use openbudget_serverpod_client::AuthSuccess;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
+
+/// Gets the session installed for this application tree.
+pub fn current() -> Option<Session> {
+	reactive_graph::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
+}
+
+#[derive(Clone)]
+struct SessionContext(Result<Session, SetupError>);
+
+#[derive(Clone, Copy)]
+pub(crate) enum SetupError {
+	InvalidUrl,
+	Unavailable,
+}
+
+pub(crate) fn create() -> Result<Session, SetupError> {
+	super::client().map(Session::new).map_err(|error| {
+		match error {
+			Error::InvalidUrl => SetupError::InvalidUrl,
+			_ => SetupError::Unavailable,
+		}
+	})
+}
+
+/// Describes why the session cannot be used without exposing configuration details.
+pub fn unavailable_message() -> &'static str {
+	match reactive_graph::owner::use_context::<SessionContext>() {
+		Some(SessionContext(Err(SetupError::InvalidUrl))) => "The server configuration is invalid.",
+		Some(SessionContext(Err(SetupError::Unavailable))) => "The network service is unavailable.",
+		_ => "The application session is unavailable.",
+	}
+}
+
+pub(crate) fn install(session: Result<Session, SetupError>) {
+	reactive_graph::owner::provide_context(SessionContext(session));
+}
+
+#[derive(Clone)]
+pub struct Session {
+	client: Client,
+	state: Arc<Mutex<State>>,
+	refresh: Arc<futures::lock::Mutex<()>>,
+}
+
+#[derive(Default)]
+struct State {
+	generation: u64,
+	credentials: Option<AuthSuccess>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+	#[error("sign in to continue")]
+	SignedOut,
+	#[error("session changed while the request was running")]
+	Changed,
+	#[error(transparent)]
+	Request(#[from] Error),
+}
+
+impl Session {
+	pub fn new(client: Client) -> Self {
+		Self {
+			client,
+			state: Arc::new(Mutex::new(State::default())),
+			refresh: Arc::new(futures::lock::Mutex::new(())),
+		}
+	}
+
+	/// The unauthenticated client, for login and registration only.
+	pub fn client(&self) -> &Client {
+		&self.client
+	}
+
+	pub fn is_signed_in(&self) -> bool {
+		self.state
+			.lock()
+			.expect("session lock poisoned")
+			.credentials
+			.is_some()
+	}
+
+	/// Replaces the session and invalidates all requests made under the old one.
+	pub fn sign_in(&self, credentials: AuthSuccess) {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		state.generation = state.generation.wrapping_add(1);
+		state.credentials = Some(credentials);
+	}
+
+	/// Removes credentials immediately, before attempting server-side logout.
+	pub async fn logout(&self) -> Result<(), Error> {
+		let credentials = {
+			let mut state = self.state.lock().expect("session lock poisoned");
+			state.generation = state.generation.wrapping_add(1);
+			state.credentials.take()
+		};
+		if let Some(credentials) = credentials {
+			self.client.logout(&credentials.token).await?;
+		}
+		Ok(())
+	}
+
+	/// Runs an authenticated operation, refreshing once after an HTTP 401.
+	/// A response from a prior session can never be applied to a new one.
+	pub async fn request<T, F, Fut>(&self, operation: F) -> Result<T, SessionError>
+	where
+		F: Fn(Client, String) -> Fut,
+		Fut: Future<Output = Result<T, Error>>,
+	{
+		let (generation, credentials) = {
+			let state = self.state.lock().expect("session lock poisoned");
+			(
+				state.generation,
+				state.credentials.clone().ok_or(SessionError::SignedOut)?,
+			)
+		};
+		let result = operation(self.client.clone(), credentials.token.clone()).await;
+		self.ensure_current(generation)?;
+		let result = match result {
+			Err(Error::Server { status: 401, .. }) => {
+				let _refresh = self.refresh.lock().await;
+				let current = {
+					let state = self.state.lock().expect("session lock poisoned");
+					if state.generation != generation {
+						return Err(SessionError::Changed);
+					}
+					state.credentials.clone().ok_or(SessionError::Changed)?
+				};
+				if current.token != credentials.token {
+					let result = operation(self.client.clone(), current.token).await;
+					self.ensure_current(generation)?;
+					if matches!(result, Err(Error::Server { status: 401, .. })) {
+						self.expire(generation);
+						return Err(SessionError::SignedOut);
+					}
+					return result.map_err(Into::into);
+				}
+				let Some(refresh_token) = credentials.refresh_token else {
+					self.expire(generation);
+					return Err(SessionError::SignedOut);
+				};
+				let refreshed = self.client.refresh(&refresh_token).await;
+				self.ensure_current(generation)?;
+				match refreshed {
+					Ok(credentials) => {
+						let token = credentials.token.clone();
+						{
+							let mut state = self.state.lock().expect("session lock poisoned");
+							if state.generation != generation || state.credentials.is_none() {
+								return Err(SessionError::Changed);
+							}
+							state.credentials = Some(credentials);
+						}
+						let result = operation(self.client.clone(), token).await;
+						self.ensure_current(generation)?;
+						if matches!(result, Err(Error::Server { status: 401, .. })) {
+							self.expire(generation);
+							return Err(SessionError::SignedOut);
+						}
+						result
+					}
+					Err(
+						Error::Server {
+							status: 400 | 401 | 403,
+							..
+						}
+						| Error::Server {
+							exception:
+								Some(
+									ServerException::RefreshTokenExpired
+									| ServerException::RefreshTokenNotFound
+									| ServerException::RefreshTokenMalformed
+									| ServerException::RefreshTokenInvalidSecret,
+								),
+							..
+						},
+					) => {
+						self.expire(generation);
+						return Err(SessionError::SignedOut);
+					}
+					Err(error) => return Err(error.into()),
+				}
+			}
+			result => result,
+		};
+		result.map_err(Into::into)
+	}
+
+	fn ensure_current(&self, generation: u64) -> Result<(), SessionError> {
+		let state = self.state.lock().expect("session lock poisoned");
+		if state.generation == generation && state.credentials.is_some() {
+			Ok(())
+		} else {
+			Err(SessionError::Changed)
+		}
+	}
+
+	fn expire(&self, generation: u64) {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		if state.generation == generation {
+			state.generation = state.generation.wrapping_add(1);
+			state.credentials = None;
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use openbudget_serverpod_client::Environment;
+
+	use super::*;
+
+	fn credentials(token: &str) -> AuthSuccess {
+		serde_json::from_value(serde_json::json!({
+			"authStrategy": "jwt", "token": token, "authUserId": "test-user", "scopeNames": []
+		}))
+		.unwrap()
+	}
+
+	fn session() -> Session {
+		Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap())
+	}
+
+	#[test]
+	fn independent_sessions_do_not_share_credentials() {
+		let first = session();
+		let second = session();
+		first.sign_in(credentials("first"));
+		assert!(first.is_signed_in());
+		assert!(!second.is_signed_in());
+	}
+
+	#[tokio::test]
+	async fn expired_credentials_without_refresh_sign_out() {
+		let session = session();
+		session.sign_in(credentials("expired"));
+		let result: Result<(), _> = session
+			.request(|_, _| {
+				async {
+					Err(Error::Server {
+						status: 401,
+						exception: None,
+					})
+				}
+			})
+			.await;
+		assert!(matches!(result, Err(SessionError::SignedOut)));
+		assert!(!session.is_signed_in());
+	}
+
+	#[tokio::test]
+	async fn old_response_is_rejected_after_user_switch() {
+		let session = session();
+		session.sign_in(credentials("first"));
+		let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+		let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+		let pending = session.clone();
+		let started_tx = std::sync::Mutex::new(Some(started_tx));
+		let release = std::sync::Arc::new(futures::lock::Mutex::new(Some(release_rx)));
+		let task = tokio::spawn(async move {
+			pending
+				.request(move |_, _| {
+					let release = release.clone();
+					if let Some(tx) = started_tx.lock().unwrap().take() {
+						let _ = tx.send(());
+					}
+					async move {
+						if let Some(rx) = release.lock().await.take() {
+							let _ = rx.await;
+						}
+						Ok::<_, Error>("old data")
+					}
+				})
+				.await
+		});
+		started_rx.await.unwrap();
+		session.sign_in(credentials("second"));
+		release_tx.send(()).unwrap();
+		assert!(matches!(task.await.unwrap(), Err(SessionError::Changed)));
+		assert!(session.is_signed_in());
+	}
+}

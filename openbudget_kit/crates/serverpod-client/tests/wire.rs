@@ -58,6 +58,18 @@ const AUTH: &str = r#"{"authStrategy":"jwt","token":"access-secret","refreshToke
 const ENTITY: &str = r#"{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}"#;
 
 #[tokio::test]
+async fn entity_summary_supplies_the_entity_local_month() {
+	let (url, capture) = server(200, &format!(r#"[{{"entity":{ENTITY},"month":202612}}]"#)).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let summaries = client.list_entity_summaries("token").await.unwrap();
+	assert_eq!(summaries[0].month, 202612);
+	assert_eq!(summaries[0].entity.id.as_deref(), Some("id"));
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/listSummaries "));
+	assert_eq!(body, json!({}));
+}
+
+#[tokio::test]
 async fn login_and_refresh_use_uncredentialed_json_posts() {
 	let (url, capture) = server(200, AUTH).await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
