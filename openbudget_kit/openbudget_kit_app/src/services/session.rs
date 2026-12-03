@@ -71,6 +71,8 @@ struct State {
 	generation: u64,
 	credentials: Option<AuthSuccess>,
 	identity: Option<String>,
+	/// The address this account signed in with, which no endpoint returns.
+	email: Option<String>,
 	journal_creates: HashSet<String>,
 }
 
@@ -138,6 +140,20 @@ impl Session {
 		state.credentials.is_none() && state.identity.is_some()
 	}
 
+	/// Keeps the address the signed-in account used, for Settings to show.
+	pub(crate) fn remember_email(&self, email: &str) {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		if state.credentials.is_some() {
+			state.email = Some(email.trim().to_owned());
+		}
+	}
+
+	/// The address the signed-in account used, when this session saw it.
+	pub(crate) fn email(&self) -> Option<String> {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.credentials.as_ref().and(state.email.clone())
+	}
+
 	/// Changes whenever the signed-in account is replaced or removed.
 	pub fn generation(&self) -> u64 {
 		self.state.lock().expect("session lock poisoned").generation
@@ -154,6 +170,9 @@ impl Session {
 			let reauthenticated =
 				state.credentials.is_none() && state.identity.is_some() && !switched;
 			state.generation = state.generation.wrapping_add(1);
+			if switched {
+				state.email = None;
+			}
 			state.identity = Some(credentials.auth_user_id.clone());
 			state.credentials = Some(credentials);
 			state.journal_creates.clear();
@@ -177,6 +196,7 @@ impl Session {
 			state.generation = state.generation.wrapping_add(1);
 			state.journal_creates.clear();
 			state.identity = None;
+			state.email = None;
 			state.credentials.take()
 		};
 		self.entities.set(HashMap::new());

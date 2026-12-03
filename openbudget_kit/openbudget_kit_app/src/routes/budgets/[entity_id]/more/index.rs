@@ -1,29 +1,596 @@
-//! Occasional tools and budget switching.
+//! Settings: this budget, how the app looks, its keyboard shortcuts and the
+//! account. The sidebar's foot opens it in a wide window; on a phone the
+//! More tab does, and it starts with the screens the tab bar has no room
+//! for.
+//!
+//! Renaming, changing the currency and archiving are sent once each and can
+//! be undone. The server keeps the base currency fixed once the budget has a
+//! transaction, and a budget's kind and time zone are set when it is made.
+
+use leptoskit::appearance::Appearance;
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Entity;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
+use serde_json::json;
 
+use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::budget_navigation::books_available;
-use crate::components::budget_navigation::destination;
 use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_navigation::sign_out;
-use crate::components::calm;
-use crate::routes::Accounts;
+use crate::components::budget_picker::kind_name;
+use crate::components::calm::Rule;
+use crate::components::calm::Unavailable;
+use crate::components::calm::{self};
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::chip;
+use crate::components::ledger_layout::icon_button;
+use crate::components::ledger_layout::{self};
+use crate::components::plan_inspector::PLAN_SHORTCUTS;
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::labeled_editor;
+use crate::navigation;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
-use crate::routes::Reflect;
+use crate::routes::Route as AppRoute;
 use crate::routes::Tax;
-use crate::services::session;
+use crate::services::appearance;
+use crate::services::session::Session;
+use crate::services::session::SessionError;
+use crate::services::session::{self};
+use crate::services::setup::COMMON_CURRENCIES;
 use crate::services::tasks;
+use crate::theme::*;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct More {
 	pub entity_id: String,
+}
+
+/// The keys that work on every budget screen.
+const EVERYWHERE: [(&str, &str); 3] = [
+	("Add a transaction", "N"),
+	("Find pages, categories and accounts", "⌘K / Ctrl+K"),
+	("Close a sheet", "Esc"),
+];
+
+#[derive(Clone)]
+enum Stage {
+	Loading,
+	Unavailable,
+	Ready(Entity),
+	/// A change is on its way; the page stays as it was read.
+	Saving(Entity),
+}
+
+/// A change to the budget, and so also the change that undoes one.
+#[derive(Clone, Debug, PartialEq)]
+enum Change {
+	Name(String),
+	Currency(String),
+	Archived(bool),
+}
+
+/// The part of the page an error belongs beside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+	Name,
+	Currency,
+	Archive,
+}
+
+#[derive(Clone)]
+struct Toast {
+	message: String,
+	undo: Option<Change>,
+}
+
+#[derive(Clone)]
+struct Screen {
+	navigation: Navigation,
+	route: More,
+	session: Session,
+	generation: u64,
+	stage: RwSignal<Stage>,
+	/// The name as typed, before it is saved.
+	name: RwSignal<Option<String>>,
+	error: RwSignal<Option<(Part, String)>>,
+	toast: RwSignal<Option<Toast>>,
+	confirming: RwSignal<bool>,
+	shortcuts: RwSignal<bool>,
+}
+
+impl Screen {
+	/// Whether this screen is still the one on show, for the same budget and
+	/// the same signed-in account.
+	fn active(&self) -> bool {
+		self.session.generation() == self.generation
+			&& self.stage.try_get_untracked().is_some()
+			&& self.navigation.current() == AppRoute::from(self.route.clone())
+	}
+
+	fn load(&self) {
+		if !matches!(self.stage.get_untracked(), Stage::Saving(_)) {
+			self.stage.set(Stage::Loading);
+		}
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let id = screen.route.entity_id.clone();
+			let result = screen
+				.session
+				.request(move |client, token| {
+					let id = id.clone();
+					async move { client.entity(&token, &id).await }
+				})
+				.await;
+			if screen.stage.try_get_untracked().is_none()
+				|| screen.navigation.current() != AppRoute::from(screen.route.clone())
+			{
+				return;
+			}
+			if !screen.session.is_signed_in() {
+				screen.navigation.replace(Login);
+				return;
+			}
+			if screen.session.generation() != screen.generation {
+				return;
+			}
+			match result {
+				Ok(entity) => {
+					screen.session.remember_entities([entity.clone()]);
+					screen.stage.set(Stage::Ready(entity));
+				}
+				Err(_) => screen.stage.set(Stage::Unavailable),
+			}
+		});
+	}
+
+	/// Sends a change once; an undo carries no undo of its own.
+	fn apply(&self, change: Change, undoing: bool) {
+		let Stage::Ready(before) = self.stage.get_untracked() else {
+			return;
+		};
+		if let Change::Name(name) = &change
+			&& name.trim().is_empty()
+		{
+			self.error.set(Some((
+				Part::Name,
+				"Give it a name, such as Household.".into(),
+			)));
+			return;
+		}
+		self.stage.set(Stage::Saving(before.clone()));
+		self.error.set(None);
+		self.toast.set(None);
+		let screen = self.clone();
+		let id = self.route.entity_id.clone();
+		let sent = change.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request_once(screen.generation, move |client, token| {
+					send(client, token, id, sent)
+				})
+				.await;
+			if !screen.active() {
+				return;
+			}
+			let part = match change {
+				Change::Name(_) => Part::Name,
+				Change::Currency(_) => Part::Currency,
+				Change::Archived(_) => Part::Archive,
+			};
+			let entity = match result {
+				Ok(entity) if entity.id.as_deref() == Some(&screen.route.entity_id) => entity,
+				Err(SessionError::Request(Error::Server {
+					status: 400,
+					exception: Some(ServerException::Validation),
+				})) if part == Part::Currency => {
+					screen.stage.set(Stage::Ready(before.clone()));
+					screen.error.set(Some((
+						Part::Currency,
+						format!(
+							"The currency is fixed once the budget has a transaction, so it stays {}.",
+							before.base_currency_code
+						),
+					)));
+					return;
+				}
+				_ => {
+					// Whether it happened is unknown: say so, and show the
+					// budget as it is saved now.
+					screen.error.set(Some((
+						part,
+						"Could not confirm that change. This shows the budget as it is saved now."
+							.into(),
+					)));
+					screen.stage.set(Stage::Loading);
+					screen.load();
+					return;
+				}
+			};
+			screen.session.remember_entities([entity.clone()]);
+			screen.name.set(None);
+			screen.confirming.set(false);
+			let (message, undo) = said(&before, &entity, &change);
+			screen.toast.set(Some(Toast {
+				message,
+				undo: (!undoing).then_some(undo),
+			}));
+			screen.stage.set(Stage::Ready(entity));
+		});
+	}
+}
+
+async fn send(client: Client, token: String, id: String, change: Change) -> Result<Entity, Error> {
+	let (method, body) = match change {
+		Change::Name(name) => ("update", json!({"entityId": id, "name": name.trim()})),
+		Change::Currency(code) => ("update", json!({"entityId": id, "baseCurrencyCode": code})),
+		Change::Archived(true) => ("archive", json!({"entityId": id})),
+		Change::Archived(false) => ("unarchive", json!({"entityId": id})),
+	};
+	client.call("entity", method, &body, Some(&token)).await
+}
+
+/// What a change did, in words, and the change that undoes it.
+fn said(before: &Entity, after: &Entity, change: &Change) -> (String, Change) {
+	match change {
+		Change::Name(_) => {
+			(
+				format!("Renamed {} to {}.", before.name, after.name),
+				Change::Name(before.name.clone()),
+			)
+		}
+		Change::Currency(_) => {
+			(
+				format!(
+					"{} now counts in {}.",
+					after.name,
+					currency_name(&after.base_currency_code)
+				),
+				Change::Currency(before.base_currency_code.clone()),
+			)
+		}
+		Change::Archived(true) => {
+			(
+				format!(
+					"Archived {}. It is no longer in your list of budgets.",
+					after.name
+				),
+				Change::Archived(false),
+			)
+		}
+		Change::Archived(false) => {
+			(
+				format!("Brought back {}.", after.name),
+				Change::Archived(true),
+			)
+		}
+	}
+}
+
+fn currency_name(code: &str) -> String {
+	openbudget_money::currency_for_code(code).map_or_else(
+		|| code.to_owned(),
+		|currency| format!("{} ({code})", currency.display_name),
+	)
+}
+
+/// A fact about the budget that cannot change here, read as one phrase.
+fn fact(label: &str, value: String) -> Element {
+	View()
+		.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2")
+		.aria_label(format!("{label}: {value}"))
+		.child(calm::row_rule(Rule::Light))
+		.child(
+			Text(label.to_owned())
+				.aria_hidden(true)
+				.class("text-base")
+				.class(tone_class("text", INK_2)),
+		)
+		.child(
+			Text(value)
+				.aria_hidden(true)
+				.class("min-w-0 shrink text-end text-base"),
+		)
+}
+
+fn error(screen: &Screen, part: Part) -> Option<Element> {
+	screen
+		.error
+		.get()
+		.filter(|(at, _)| *at == part)
+		.map(|(_, message)| {
+			Alert(message)
+				.class("text-sm")
+				.class(tone_class("text", OVERSPENT_PEN))
+		})
+}
+
+/// On a phone, the screens its tab bar has no room for.
+fn destinations(navigation: &Navigation, entity_id: &str, books: bool) -> Element {
+	let id = || entity_id.to_owned();
+	View()
+		.class("w-full gap-1 min-[600px]:hidden")
+		.child(calm::section_heading("Go to"))
+		.child(
+			View()
+				.role(Role::Navigation)
+				.aria_label("More screens")
+				.child(navigation_row(
+					navigation,
+					"Recurring",
+					Recurring::new(id()),
+				))
+				.child(navigation_row(
+					navigation,
+					"Money Guide",
+					Assistant { entity_id: id() },
+				))
+				.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
+				.children(
+					books.then(|| navigation_row(navigation, "Books", Books { entity_id: id() })),
+				)
+				.child(navigation_row(navigation, "Switch budget", Budgets::new())),
+		)
+}
+
+fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
+	let typed = screen.name.get();
+	let draft = typed.clone().unwrap_or_else(|| entity.name.clone());
+	let changed = typed.is_some_and(|name| name.trim() != entity.name);
+	let name = {
+		let screen = screen.clone();
+		let submit = screen.clone();
+		let field = TextInput()
+			.keyboard(Keyboard::Text)
+			.value(draft.clone())
+			.on_change(move |text| {
+				let text = text.to_owned();
+				screen.error.set(None);
+				screen.name.set(Some(text));
+			});
+		labeled_editor(
+			"Name",
+			calm_forms::submits(field, move || {
+				if let Some(name) = submit.name.get_untracked() {
+					submit.apply(Change::Name(name), false);
+				}
+			}),
+			6,
+		)
+	};
+	let save = changed.then(|| {
+		let screen = screen.clone();
+		let draft = draft.clone();
+		SketchButton("Save name")
+			.class("self-start min-[600px]:w-auto")
+			.unavailable(busy)
+			.on_press(move || screen.apply(Change::Name(draft.clone()), false))
+	});
+
+	let mut codes: Vec<&str> = COMMON_CURRENCIES.to_vec();
+	if let Some(currency) = openbudget_money::currency_for_code(&entity.base_currency_code)
+		&& !codes.contains(&currency.code)
+	{
+		codes.push(currency.code);
+	}
+	let currencies = View()
+		.role(Role::Group)
+		.aria_label("Counts in")
+		.class("flex-row flex-wrap gap-2")
+		.children(codes.into_iter().filter_map(|code| {
+			let currency = openbudget_money::currency_for_code(code)?;
+			let chosen = entity.base_currency_code == code;
+			let screen = screen.clone();
+			Some(
+				chip(
+					code,
+					format!("{} ({code})", currency.display_name),
+					chosen,
+					None,
+				)
+				.unavailable(busy)
+				.on_press(move || {
+					if !chosen {
+						screen.apply(Change::Currency(code.to_owned()), false);
+					}
+				}),
+			)
+		}));
+
+	let archive = if entity.archived_at.is_some() {
+		let screen = screen.clone();
+		View()
+			.class("gap-2")
+			.child(
+				Text("Archived. It is not in your list of budgets; nothing in it was deleted.")
+					.class("text-base"),
+			)
+			.child(
+				SketchButton("Bring it back")
+					.class("self-start min-[600px]:w-auto")
+					.unavailable(busy)
+					.on_press(move || screen.apply(Change::Archived(false), false)),
+			)
+	} else if screen.confirming.get() {
+		let archive = screen.clone();
+		let keep = screen.clone();
+		View()
+			.role(Role::Group)
+			.aria_label("Archive this budget")
+			.class("gap-3 rounded-lg p-3")
+			.class(tone_class("bg", MIST))
+			.child(
+				Text(format!(
+					"Archive {}? It leaves your list of budgets. Nothing in it is deleted, and you can undo it.",
+					entity.name
+				))
+				.class("text-base"),
+			)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-3")
+					.child(
+						SketchButton("Archive budget")
+							.class("min-[600px]:w-auto")
+							.unavailable(busy)
+							.on_press(move || archive.apply(Change::Archived(true), false)),
+					)
+					.child(calm::action("Keep it").on_press(move || keep.confirming.set(false))),
+			)
+	} else {
+		let screen = screen.clone();
+		calm::action("Archive this budget")
+			.class("self-start")
+			.unavailable(busy)
+			.on_press(move || screen.confirming.set(true))
+	};
+
+	View()
+		.class("w-full gap-4")
+		.child(calm::section_heading("This budget"))
+		.child(
+			View()
+				.class("gap-2")
+				.child(name)
+				.children(error(screen, Part::Name))
+				.children(save),
+		)
+		.child(
+			View()
+				.class("gap-2")
+				.child(Text("Counts in").class("text-base font-semibold"))
+				.child(currencies)
+				.child(
+					Text("Change it before the first transaction; after that it stays.")
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				)
+				.children(error(screen, Part::Currency)),
+		)
+		.child(
+			View()
+				.child(fact("Kind", kind_name(entity.kind).to_owned()))
+				.child(fact("Time zone", entity.time_zone.replace('_', " "))),
+		)
+		.child(
+			View()
+				.class("gap-2")
+				.child(archive)
+				.children(error(screen, Part::Archive)),
+		)
+}
+
+fn appearance_choice() -> Element {
+	let chosen = leptoskit::appearance::get();
+	View()
+		.class("w-full gap-3")
+		.child(calm::section_heading("Appearance"))
+		.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Appearance")
+				.class("flex-row flex-wrap gap-2")
+				.children(
+					[
+						(Appearance::System, "Match device"),
+						(Appearance::Light, "Light"),
+						(Appearance::Dark, "Dark"),
+					]
+					.map(|(choice, label)| {
+						chip(label, label.to_owned(), chosen == choice, None)
+							.on_press(move || appearance::choose(choice))
+					}),
+				),
+		)
+		.child(
+			Text(match chosen {
+				Appearance::System => "Light or dark, as this device is set.",
+				Appearance::Light => "Always light, whatever this device is set to.",
+				Appearance::Dark => "Always dark, whatever this device is set to.",
+			})
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		)
+}
+
+fn shortcut_rows(title: &str, rows: &[(&str, &str)]) -> Element {
+	View()
+		.role(Role::List)
+		.aria_label(title)
+		.class("gap-0")
+		.child(Heading(3, title).class("text-base font-bold"))
+		.children(rows.iter().map(|(action, keys)| {
+			View()
+				.role(Role::ListItem)
+				.aria_label(format!("{action}: {keys}"))
+				.class("relative min-h-9 flex-row items-center gap-3")
+				.child(calm::row_rule(Rule::Light))
+				.child(
+					Text(*action)
+						.aria_hidden(true)
+						.class("min-w-0 flex-1 text-sm"),
+				)
+				.child(
+					Text(*keys)
+						.aria_hidden(true)
+						.class("text-end text-sm font-semibold"),
+				)
+		}))
+}
+
+fn shortcuts_sheet(screen: &Screen) -> Element {
+	let close = screen.shortcuts;
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			Heading(2, "Keyboard shortcuts")
+				.class(DISPLAY)
+				.class("text-xl"),
+		)
+		.child(
+			icon_button("Close keyboard shortcuts", Icon::Close).on_press(move || close.set(false)),
+		);
+	let body = View()
+		.class("gap-6")
+		.child(shortcut_rows("Everywhere", &EVERYWHERE))
+		.child(shortcut_rows("Plan", &PLAN_SHORTCUTS))
+		.child(shortcut_rows("Accounts", &REGISTER_SHORTCUTS));
+	let close = screen.shortcuts;
+	ledger_layout::sheet(
+		"Keyboard shortcuts",
+		"settings-shortcuts",
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),
+		move || close.set(false),
+	)
+}
+
+/// Who is signed in, and signing out. From 600 points the sidebar's foot
+/// already has Sign out on every screen, so only a phone repeats it here.
+fn account(navigation: &Navigation, session: &Session) -> Element {
+	let email = session.email();
+	View()
+		.class("w-full gap-3")
+		.class(if email.is_some() {
+			""
+		} else {
+			"min-[600px]:hidden"
+		})
+		.child(calm::section_heading("Your account"))
+		.children(email.map(|email| fact("Signed in as", email)))
+		.child(sign_out(navigation, session.clone()).class("self-start min-[600px]:hidden"))
 }
 
 #[component]
@@ -31,81 +598,109 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
 	};
-
 	if !session.is_signed_in() {
-		return destination(navigation, "Sign in", Login, true);
+		navigation.replace(Login);
+		return View();
+	}
+	let generation = session.generation();
+	let key = (route.entity_id.clone(), generation);
+	let screen = Screen {
+		navigation: navigation.clone(),
+		route: route.clone(),
+		session: session.clone(),
+		generation,
+		stage: remember_keyed(&key, || Stage::Loading),
+		name: remember_keyed(&(key.clone(), "name"), || None),
+		error: remember_keyed(&(key.clone(), "error"), || None),
+		toast: remember_keyed(&(key.clone(), "toast"), || None),
+		confirming: remember_keyed(&(key.clone(), "confirming"), || false),
+		shortcuts: remember_keyed(&(key.clone(), "shortcuts"), || false),
+	};
+	{
+		let initial = screen.clone();
+		remember_keyed(&key, move || initial.load());
 	}
 
-	let state = remember_keyed(&(session.generation(), &route.entity_id), || None::<Entity>);
-	let saved_session = session.clone();
-	let nav = navigation.clone();
-	let expected = route.clone();
-	let id = || route.entity_id.clone();
-	let _started = remember_keyed(&(session.generation(), &route.entity_id), move || {
-		let generation = saved_session.generation();
-		tasks::spawn(async move {
-			let entity_id = expected.entity_id.clone();
-			let result = saved_session
-				.request(move |client, token| {
-					let id = entity_id.clone();
-					async move { client.entity(&token, &id).await }
-				})
-				.await;
+	let stage = screen.stage.get();
+	let (entity, busy) = match &stage {
+		Stage::Ready(entity) => (Some(entity.clone()), None),
+		Stage::Saving(entity) => (Some(entity.clone()), Some("Saving the last change…")),
+		_ => (None, None),
+	};
+	let books = entity.as_ref().is_some_and(books_available);
 
-			if nav.current() != expected.clone().into() || state.try_get_untracked().is_none() {
-				return;
-			}
-			if !saved_session.is_signed_in() {
-				nav.replace(expected);
-				return;
-			}
-			if saved_session.generation() == generation {
-				let entity = result.ok();
-				saved_session.remember_entities(entity.iter().cloned());
-				state.set(entity);
-			}
+	let toast = screen.toast.get().map(|toast| {
+		let undo = toast.undo.clone().map(|undo| {
+			let screen = screen.clone();
+			calm::action("Undo")
+				.unavailable(busy)
+				.on_press(move || screen.apply(undo.clone(), true))
 		});
-		true
+		let dismiss = screen.toast;
+		ledger_layout::notice(toast.message, None, undo, move || dismiss.set(None))
 	});
-	let books = state.with(|entity| entity.as_ref().is_some_and(books_available));
-	let mut content = View()
-		.role(Role::Navigation)
-		.aria_label("More options")
-		.child(navigation_row(
-			navigation,
-			"Accounts",
-			Accounts::for_account(id(), None),
-		))
-		.child(navigation_row(navigation, "Reflect", Reflect::new(id())))
-		.child(navigation_row(
-			navigation,
-			"Recurring",
-			Recurring::new(id()),
-		))
-		.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
-		.child(navigation_row(
-			navigation,
-			"Money Guide",
-			Assistant { entity_id: id() },
-		));
 
-	if books {
-		content = content.child(navigation_row(
-			navigation,
-			"Books",
-			Books { entity_id: id() },
-		));
-	}
+	let this_budget = match (&stage, &entity) {
+		(_, Some(entity)) => budget(&screen, entity, busy),
+		(Stage::Unavailable, _) => {
+			let screen = screen.clone();
+			calm::error_retry(
+				"Could not load this budget's settings. Check your connection and try again.",
+				move || screen.load(),
+			)
+		}
+		_ => calm::status("Loading this budget…"),
+	};
+	let keyboard = navigation::table_width().then(|| {
+		let open = screen.shortcuts;
+		View()
+			.class("w-full gap-1")
+			.child(calm::section_heading("Keyboard"))
+			.child(
+				Pressable("Keyboard shortcuts")
+					.class("relative min-h-11 flex-row items-center justify-between gap-2 py-2")
+					.class(tone_class("hover:bg", MIST))
+					.child(calm::row_rule(Rule::Light))
+					.child(Text("Keyboard shortcuts").class("min-w-0 flex-1 text-base"))
+					.child(Icon::Right.draw("size-4", INK_2))
+					.on_press(move || open.set(true)),
+			)
+	});
 
-	calm::page(
-		None,
-		None,
-		"More",
-		content.child(
+	let content = View()
+		.class("w-full gap-8")
+		.child(destinations(navigation, &route.entity_id, books))
+		.child(
 			View()
-				.class("mt-6 gap-1")
-				.child(navigation_row(navigation, "Switch budget", Budgets::new()))
-				.child(sign_out(navigation, session)),
-		),
-	)
+				.class(
+					"w-full gap-8 min-[1024px]:flex-row min-[1024px]:items-start min-[1024px]:gap-12",
+				)
+				.child(
+					View()
+						.class("min-w-0 gap-8 min-[1024px]:flex-1")
+						.child(this_budget),
+				)
+				.child(
+					View()
+						.class("min-w-0 gap-8 min-[1024px]:w-[22rem] min-[1024px]:shrink-0")
+						.child(appearance_choice())
+						.children(keyboard)
+						.child(account(navigation, &session)),
+				),
+		);
+
+	let page = ScrollView().class("h-full w-full shrink-0").child(
+		calm::column("max-w-[60rem]")
+			.class("gap-6")
+			.class(GUTTER)
+			.child(calm::title("Settings"))
+			.children(toast)
+			.child(content),
+	);
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(page)
+		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
 }

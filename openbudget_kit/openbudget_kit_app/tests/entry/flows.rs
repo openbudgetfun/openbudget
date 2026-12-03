@@ -1433,6 +1433,9 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				format!("/budgets/company/plan?m={}", month_day(1).get(..7).unwrap())
 			);
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
+			// Settings puts the budget and appearance above the account, so
+			// Sign out is further down a phone's page.
+			tester.resize(390.0, 2000.0).unwrap();
 			tester.tap(&button("Sign out")).unwrap();
 			tokio::time::timeout(Duration::from_secs(5), async {
 				while navigation.current() != Route::Login {

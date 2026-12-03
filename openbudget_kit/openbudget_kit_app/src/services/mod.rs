@@ -3,6 +3,7 @@
 use chrono::NaiveDate;
 use jiff::Timestamp;
 
+pub(crate) mod appearance;
 pub(crate) mod books;
 pub(crate) mod import_csv;
 pub(crate) mod register;

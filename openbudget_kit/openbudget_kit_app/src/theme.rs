@@ -241,18 +241,32 @@ pub fn paper_ground() -> String {
 /// selected tint around it.
 #[cfg(any(test, feature = "web"))]
 pub(crate) fn budget_chrome_css() -> String {
-	let palette = |focus: Rgba, gap: Rgba, placeholder: Rgba| {
+	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba| {
 		format!(
-			":root{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{}}}",
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{}}}",
 			focus.css_hex(),
 			gap.css_hex(),
 			placeholder.css_hex(),
 		)
 	};
-	let light = palette(BALLPOINT.light, PAPER.light, INK_3.light);
-	let dark = palette(BALLPOINT.dark, PAPER.dark, INK_3.dark);
+	// The device's dark setting applies unless the person chose light in
+	// Settings, and a choice of dark applies whatever the device says, as
+	// LeptosKit's own `dark:` utilities do.
+	let light = palette(":root", BALLPOINT.light, PAPER.light, INK_3.light);
+	let device_dark = palette(
+		":root:not([data-lk-appearance=light])",
+		BALLPOINT.dark,
+		PAPER.dark,
+		INK_3.dark,
+	);
+	let chosen_dark = palette(
+		":root[data-lk-appearance=dark]",
+		BALLPOINT.dark,
+		PAPER.dark,
+		INK_3.dark,
+	);
 	format!(
-		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{dark}}}
+		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible,
 		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
 		     outline:3px solid var(--budget-focus);outline-offset:2px;
@@ -627,22 +641,23 @@ mod source_tests {
 		assert!(css.contains("outline:3px solid var(--budget-focus);outline-offset:2px"));
 		assert!(css.contains("box-shadow:0 0 0 2px var(--budget-focus-gap)"));
 		assert!(css.contains("box-shadow:inset 0 0 0 5px var(--budget-focus-gap)"));
-		let (light, dark) = css
+		// Light on the root; dark where the device is dark and the person did
+		// not choose light, and wherever they chose dark.
+		let (_, device_dark) = css
 			.split_once("@media(prefers-color-scheme:dark){")
 			.unwrap();
-		for (appearance, rules) in Appearance::ALL.into_iter().zip([light, dark]) {
+		assert!(device_dark.starts_with(":root:not([data-lk-appearance=light]){"));
+		for (appearance, root) in [
+			(Appearance::Light, ":root{"),
+			(Appearance::Dark, ":root:not([data-lk-appearance=light]){"),
+			(Appearance::Dark, ":root[data-lk-appearance=dark]{"),
+		] {
 			let (placeholder, ring, gap) = (
 				INK_3.get(appearance),
 				BALLPOINT.get(appearance),
 				PAPER.get(appearance),
 			);
-			let palette = rules
-				.split_once(":root{")
-				.unwrap()
-				.1
-				.split_once('}')
-				.unwrap()
-				.0;
+			let palette = css.split_once(root).unwrap().1.split_once('}').unwrap().0;
 			for (name, colour) in [
 				("placeholder", placeholder),
 				("focus", ring),

@@ -97,6 +97,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 			}
 			password.set(String::new());
 			session.sign_in(credentials);
+			session.remember_email(&email);
 			let destination = if let Some(entity) = entity {
 				session.remember_entities([entity]);
 				route

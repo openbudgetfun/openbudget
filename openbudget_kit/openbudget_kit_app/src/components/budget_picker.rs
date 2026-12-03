@@ -376,7 +376,7 @@ fn list(
 		)
 }
 
-fn kind_name(kind: EntityKind) -> &'static str {
+pub(crate) fn kind_name(kind: EntityKind) -> &'static str {
 	match kind {
 		EntityKind::Individual => "Personal",
 		EntityKind::SoleTrader => "Sole trader",

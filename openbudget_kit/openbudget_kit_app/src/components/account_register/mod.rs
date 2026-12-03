@@ -662,6 +662,30 @@ fn pencil(label: &str, rows: usize) -> Element {
 		}))
 }
 
+/// The keys the register answers, as its shortcut sheet and Settings list
+/// them.
+pub(crate) const REGISTER_SHORTCUTS: [(&str, &str); 19] = [
+	("Add transaction", "N"),
+	("Start an amount from the Date cell", "0–9"),
+	("Search transactions", "/"),
+	("Find pages, categories and accounts", "⌘K / Ctrl+K"),
+	("Import CSV", "I"),
+	("Move between rows", "↑ / ↓"),
+	("Check a transaction", "Space / X"),
+	("Extend selection", "Shift + ↑ / ↓"),
+	("Select all visible rows", "⌘A / Ctrl+A"),
+	("Edit selected transaction", "Enter"),
+	("Show split categories", "S"),
+	("Change selected categories", "R"),
+	("Change cleared status", "C"),
+	("Delete selected transaction", "Delete"),
+	("Undo a change", "⌘Z / Ctrl+Z"),
+	("Switch money in or out", "+ / −"),
+	("Save and add another", "Enter"),
+	("Save and close", "Shift + Enter"),
+	("Close a sheet or keep a draft", "Esc"),
+];
+
 fn register_shortcuts(ctx: &Context) -> Element {
 	let close = ctx.clone();
 	let dismiss = ctx.clone();
@@ -676,36 +700,13 @@ fn register_shortcuts(ctx: &Context) -> Element {
 						.on_press(move || close.close_sheet()),
 				),
 		)
-		.children(
-			[
-				("Add transaction", "N"),
-				("Start an amount from the Date cell", "0–9"),
-				("Search transactions", "/"),
-				("Find pages, categories and accounts", "⌘K / Ctrl+K"),
-				("Import CSV", "I"),
-				("Move between rows", "↑ / ↓"),
-				("Check a transaction", "Space / X"),
-				("Extend selection", "Shift + ↑ / ↓"),
-				("Select all visible rows", "⌘A / Ctrl+A"),
-				("Edit selected transaction", "Enter"),
-				("Show split categories", "S"),
-				("Change selected categories", "R"),
-				("Change cleared status", "C"),
-				("Delete selected transaction", "Delete"),
-				("Undo a change", "⌘Z / Ctrl+Z"),
-				("Switch money in or out", "+ / −"),
-				("Save and add another", "Enter"),
-				("Save and close", "Shift + Enter"),
-				("Close a sheet or keep a draft", "Esc"),
-			]
-			.map(|(action, keys)| {
-				View()
-					.class("relative min-h-9 flex-row items-center gap-3")
-					.child(calm::row_rule(calm::Rule::Light))
-					.child(Text(action).class("min-w-0 flex-1 text-sm"))
-					.child(Text(keys).class("text-end text-sm font-semibold"))
-			}),
-		);
+		.children(REGISTER_SHORTCUTS.map(|(action, keys)| {
+			View()
+				.class("relative min-h-9 flex-row items-center gap-3")
+				.child(calm::row_rule(calm::Rule::Light))
+				.child(Text(action).class("min-w-0 flex-1 text-sm"))
+				.child(Text(keys).class("text-end text-sm font-semibold"))
+		}));
 	ledger_layout::sheet(
 		"Keyboard shortcuts",
 		"register-shortcuts",

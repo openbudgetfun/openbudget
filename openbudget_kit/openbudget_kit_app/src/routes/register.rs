@@ -118,6 +118,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 					password.set(String::new());
 					registration_token.set(String::new());
 					session.sign_in(credentials);
+					session.remember_email(&email.get_untracked());
 					navigation.replace(Home);
 				}
 				Err(_) => error.set("Could not complete this step. Try again.".into()),
