@@ -9,3 +9,4 @@ openbudget_app: user_fix
 - On a phone, the keypad for a category's assigned amount has its own Done key, which saves the amount.
 - On Android in dark mode, the strip behind the navigation buttons is now dark too, and the app no longer flashes white as it opens.
 - On Android in dark mode, the hint text in search boxes and the Money Guide message box is readable again.
+- The search box above book entries keeps its text clear of its border on Android.
