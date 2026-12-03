@@ -130,12 +130,14 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
-        // Undo and Redo travel the responder chain: a text field being edited
-        // undoes its typing; otherwise they reach this delegate, which hands
-        // them to the screen's own Undo, the one in its notice.
+        // Undo and Redo target this delegate directly. Sent as `undo:` up the
+        // responder chain they stop at the window, whose own undo manager
+        // holds nothing, so they would stay disabled. Typing in a text field
+        // is undone first; otherwise the screen's own Undo runs, the one in
+        // its notice.
         let edit = addMenu("Edit")
-        edit.addItem(withTitle: "Undo", action: #selector(undo(_:)), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: #selector(redo(_:)), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Undo", action: #selector(undoChange(_:)), keyEquivalent: "z").target = self
+        edit.addItem(withTitle: "Redo", action: #selector(redoChange(_:)), keyEquivalent: "Z").target = self
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -176,15 +178,24 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         commands.send(command)
     }
 
-    @objc func undo(_: Any?) { commands.send("undo") }
+    /// The undo manager of the text being edited in the key window, if any.
+    private var typingUndo: UndoManager? {
+        (NSApp.keyWindow?.firstResponder as? NSText)?.undoManager
+    }
 
-    @objc func redo(_: Any?) { commands.send("redo") }
+    @objc func undoChange(_: Any?) {
+        if let typing = typingUndo, typing.canUndo { typing.undo() } else { commands.send("undo") }
+    }
+
+    @objc func redoChange(_: Any?) {
+        if let typing = typingUndo, typing.canRedo { typing.redo() } else { commands.send("redo") }
+    }
 
     /// Enables an item only where the guest says its command applies.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(undo(_:)): return commands.applies("undo")
-        case #selector(redo(_:)): return commands.applies("redo")
+        case #selector(undoChange(_:)): return typingUndo?.canUndo == true || commands.applies("undo")
+        case #selector(redoChange(_:)): return typingUndo?.canRedo == true || commands.applies("redo")
         case #selector(runCommand(_:)):
             guard let command = item.representedObject as? String else { return false }
             return commands.applies(Self.requirement(of: command))
