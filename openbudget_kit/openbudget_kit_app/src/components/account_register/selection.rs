@@ -563,7 +563,7 @@ impl Ledger {
 							.class("min-h-11 flex-row items-center gap-1 rounded-lg px-1")
 							.class(tone_class("hover:bg", MIST))
 							.child(Icon::Transfer.draw("size-4 shrink-0", BALLPOINT))
-							.child(Text(label).class(HAND).class("text-base")),
+							.child(Text(label).class(BODY).class("text-base")),
 					),
 			);
 		}

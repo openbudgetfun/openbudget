@@ -871,13 +871,24 @@ impl Entry {
 			.class("text-sm")
 			.class(tone_class("text", OVERSPENT_PEN))
 		} else if !inline {
-			Text(format!(
-				"{category} {} → {}",
-				budget_amount(before, currency),
-				budget_amount(after, currency)
-			))
-			.class("text-sm")
-			.class(tone_class("text", INK_3))
+			// The change is drawn in the figure face, which has the arrow;
+			// Noto does not.
+			View()
+				.class("flex-row flex-wrap items-center gap-x-1")
+				.child(
+					Text(category.to_owned())
+						.class("text-sm")
+						.class(tone_class("text", INK_3)),
+				)
+				.child(
+					Text(format!(
+						"{} → {}",
+						budget_amount(before, currency),
+						budget_amount(after, currency)
+					))
+					.class("font-[var(--figures)] text-sm")
+					.class(tone_class("text", INK_3)),
+				)
 		} else {
 			return None;
 		})
@@ -895,7 +906,7 @@ impl Entry {
 		) {
 			(Some(quote), Some(converted)) => {
 				format!(
-					"≈ {} · 1 {} = {} {} · {} rate from {}",
+					"About {} · 1 {} = {} {} · {} rate from {}",
 					budget_amount(converted, &month.currency_code),
 					account,
 					quote.rate,

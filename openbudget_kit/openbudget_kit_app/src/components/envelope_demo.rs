@@ -29,6 +29,7 @@ use openbudget_money::format_minor_for_code;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::theme::BALLPOINT;
+use crate::theme::BODY;
 use crate::theme::CATEGORY_ACCENTS;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
@@ -36,7 +37,6 @@ use crate::theme::ENVELOPE_OPEN;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
 use crate::theme::FUNDED_PEN;
-use crate::theme::HAND;
 use crate::theme::MIST_2;
 use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
@@ -265,7 +265,7 @@ pub(crate) fn envelope_demo() -> Element {
 	View()
 		.role(Role::Group)
 		.aria_label(format!("Try it: give {} a job", money.slices(SLICES)))
-		.class(HAND)
+		.class(BODY)
 		.class("w-full gap-4 lg:gap-6")
 		.test_id("envelope-demo")
 		.child(note(state, money, again, to_again))

@@ -1,4 +1,11 @@
-//! The ledger prototype's pen strokes on a 24-point grid.
+//! Every icon the app draws, by name: Skribble's rough-drawn Lucide icons.
+//!
+//! An icon is pen strokes on a 24-point grid drawn through [`InkDrawing`],
+//! never a text glyph or a CSS shape: a glyph draws at the host's text size
+//! on native, and one-sided borders do not draw on iOS and macOS. To add an
+//! icon, name a variant here with its Lucide icon in [`Icon::glyph`], then
+//! run `cargo -Zscript tools/skribble_icons.rs <skribble checkout>` to vendor
+//! its path data into `lucide.rs`.
 
 use leptoskit::prelude::*;
 use leptoskit_skribble::InkDrawing;
@@ -6,7 +13,18 @@ use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::skribble_core::InkScaling;
 
-#[derive(Clone, Copy)]
+#[allow(
+	dead_code,
+	reason = "`Move` is drawn on the web only, and tests read the names"
+)]
+#[path = "lucide.rs"]
+mod lucide;
+
+/// The pen width on the 24-point grid: a little finer than Lucide's 2, so
+/// the rough strokes stay crisp at 16 points.
+const STROKE: f32 = 1.75;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Icon {
 	Plan,
 	Accounts,
@@ -30,8 +48,10 @@ pub(crate) enum Icon {
 	/// An arrow pointing down, the partner of [`Icon::Up`]; [`Icon::Down`]
 	/// is a chevron.
 	DownArrow,
+	/// An arrow pointing right, from a value to what it becomes.
+	ArrowRight,
 	Alert,
-	/// A hand-drawn arrow that curls down, for a note pointing at something.
+	/// An arrow that turns down, for a note pointing at something.
 	Nudge,
 	Close,
 	Transfer,
@@ -39,71 +59,216 @@ pub(crate) enum Icon {
 	Help,
 	Circle,
 	Lock,
+	/// Plus over minus: switches an amount between money in and money out.
+	PlusMinus,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
 
 impl Icon {
-	fn path(self) -> &'static str {
+	/// Every icon on every host, for the icon sheet and its tests.
+	#[cfg(test)]
+	pub(crate) const ALL: [Self; 30] = [
+		Self::Plan,
+		Self::Accounts,
+		Self::Reflect,
+		Self::Recurring,
+		Self::Guide,
+		Self::Books,
+		Self::Taxes,
+		Self::More,
+		Self::Add,
+		Self::Down,
+		Self::Left,
+		Self::Right,
+		Self::Search,
+		Self::Settings,
+		Self::Collapse,
+		Self::Expand,
+		Self::SignOut,
+		Self::Check,
+		Self::Up,
+		Self::DownArrow,
+		Self::ArrowRight,
+		Self::Alert,
+		Self::Nudge,
+		Self::Close,
+		Self::Transfer,
+		Self::Import,
+		Self::Help,
+		Self::Circle,
+		Self::Lock,
+		Self::PlusMinus,
+	];
+
+	fn glyph(self) -> &'static lucide::Glyph {
 		match self {
-			Self::Plan => {
-				"M3 7 Q12 6.6 21 7 L21 18.8 Q12 19.6 3 19 Z M3 7.5 Q7 10 12 13.5 L21 7.5 M8 4 Q12 4.4 16 4"
-			}
-			Self::Accounts => {
-				"M3 9.5 L12 4 L21 9.5 M4 10.5 Q12 10.2 20 10.5 M6.5 12.5 L6.4 17 M12 12.5 L12 17 M17.5 12.5 L17.6 17 M3 20 Q12 19.7 21 20"
-			}
-			Self::Reflect => "M4 4 Q3.7 12 4 20 L20 20 M8 16 L8 12 M12 16 L12 8 M16 16 L16 10.5",
-			Self::Recurring => {
-				"M5.6 8.1 C9.4 1.4 19.1 4.2 19.5 11.7 C19.9 16.5 16.2 20 10.4 19.6 M13.2 17.6 L10.4 19.6 L12.9 21.8 M11 4.5 L13.8 5.6 L11.6 7.5"
-			}
-			Self::Guide => {
-				"M4 5 Q12 4.8 20 5 L20 16 L11 16 L6.5 20 L7.5 16 L4 16 Z M9 10.5 l0.1 0.1 M12 10.5 l0.1 0.1 M15 10.5 l0.1 0.1"
-			}
-			Self::Books => {
-				"M4 5 L4 19 Q10 19.1 12 20.5 Q14 19.1 20 19 L20 5 Q14 4.9 12 6.5 Q10 4.9 4 5 Z M12 7 L12 19.5"
-			}
-			Self::Taxes => {
-				"M6 3 L6 21 L8.5 19.5 L11 21 L13.5 19.5 L16 21 L18 19.5 L18 3 Z M9.5 14.5 L14.5 8.5 M10 9 l0.1 0.1 M14 14 l0.1 0.1"
-			}
-			Self::More => "M5.4 12 l0.2 0.1 M11.9 12 l0.2 0.1 M18.4 12 l0.2 0.1",
-			Self::Add => "M12 4.5 Q11.7 12 12 19.5 M4.5 12 Q12 12.4 19.5 12",
-			Self::Down => "M6 9 L12 15 L18 9",
-			Self::Left => "M14.5 5 L8 12 L14.5 19",
-			Self::Right => "M9.5 5 L16 12 L9.5 19",
-			Self::Search => {
-				"M16.5 10.5 C16.5 14 13.8 16.7 10.4 16.5 C7.1 16.4 4.5 14 4.5 10.5 C4.5 7.1 7.3 4.4 10.6 4.5 C13.9 4.6 16.5 7.2 16.5 10.5 M15 15 L20.5 20.5"
-			}
-			Self::Settings => {
-				"M15 12 C15 16 9 16 9 12 C9 8 15 8 15 12 M12 3 L12 6 M12 18 L12 21 M3 12 L6 12 M18 12 L21 12 M5.6 5.6 L7.8 7.8 M16.2 16.2 L18.4 18.4 M5.6 18.4 L7.8 16.2 M16.2 7.8 L18.4 5.6"
-			}
-			Self::Collapse => "M4 4 Q12 4.3 20 4 L20 20 L4 20 Z M9.5 4 L9.5 20 M16 9 L13 12 L16 15",
-			Self::Expand => "M4 4 Q12 4.3 20 4 L20 20 L4 20 Z M9.5 4 L9.5 20 M13 9 L16 12 L13 15",
-			Self::SignOut => "M12 4 L4 4 L4 20 L12 20 M9 12 Q15 12.2 21 12 M17 8 L21 12 L17 16",
-			Self::Check => "M4.5 12.5 Q7.5 15 9.8 18 Q13.5 10.5 19.5 5.5",
-			Self::Up => "M12 19.5 Q11.8 12 12 4.5 M6 10.5 L12 4.5 L18 10.5",
-			Self::DownArrow => "M12 4.5 Q12.2 12 12 19.5 M6 13.5 L12 19.5 L18 13.5",
-			Self::Alert => "M12 3.5 L21.5 20 Q12 20.3 2.5 20 Z M12 9.5 L12 14.5 M12 17.4 l0.1 0.1",
-			Self::Nudge => "M5 3 Q18 8 10 20 M9.9 15 L10 20 L14.6 18.2",
-			Self::Close => "M6 6 L18 18 M18 6 L6 18",
-			Self::Transfer => "M4 8 L19 8 M15 4 L19 8 L15 12 M20 16 L5 16 M9 12 L5 16 L9 20",
-			Self::Import => "M12 3 L12 14 M8 10 L12 14 L16 10 M4 13 L4 20 Q12 21 20 20 L20 13",
-			Self::Help => "M8 8 Q8 4 12 4 Q17 4 16 9 Q16 11 12 13 L12 15 M12 20 L12 20.4",
-			Self::Circle => "M18 12 C18 20 6 20 6 12 C6 4 18 4 18 12 Z",
-			Self::Lock => {
-				"M6 11 L18 11 L18 20 L6 20 Z M8 11 L8 7 C8 2 16 2 16 7 L16 11 M12 15 L12 17"
-			}
+			Self::Plan => &lucide::MAIL,
+			Self::Accounts => &lucide::LANDMARK,
+			Self::Reflect => &lucide::CHART_COLUMN,
+			Self::Recurring => &lucide::REPEAT,
+			Self::Guide => &lucide::MESSAGE_SQUARE_MORE,
+			Self::Books => &lucide::BOOK_OPEN,
+			Self::Taxes => &lucide::BADGE_PERCENT,
+			Self::More => &lucide::ELLIPSIS,
+			Self::Add => &lucide::PLUS,
+			Self::Down => &lucide::CHEVRON_DOWN,
+			Self::Left => &lucide::CHEVRON_LEFT,
+			Self::Right => &lucide::CHEVRON_RIGHT,
+			Self::Search => &lucide::SEARCH,
+			Self::Settings => &lucide::SETTINGS,
+			Self::Collapse => &lucide::PANEL_LEFT_CLOSE,
+			Self::Expand => &lucide::PANEL_LEFT_OPEN,
+			Self::SignOut => &lucide::LOG_OUT,
+			Self::Check => &lucide::CHECK,
+			Self::Up => &lucide::ARROW_UP,
+			Self::DownArrow => &lucide::ARROW_DOWN,
+			Self::ArrowRight => &lucide::ARROW_RIGHT,
+			Self::Alert => &lucide::TRIANGLE_ALERT,
+			Self::Nudge => &lucide::CORNER_RIGHT_DOWN,
+			Self::Close => &lucide::X,
+			Self::Transfer => &lucide::ARROW_LEFT_RIGHT,
+			Self::Import => &lucide::IMPORT,
+			Self::Help => &lucide::CIRCLE_HELP,
+			Self::Circle => &lucide::CIRCLE,
+			Self::Lock => &lucide::LOCK,
+			Self::PlusMinus => &lucide::DIFF,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
-			Self::Move => "M4 12 Q12 11.8 20 12 M15 7 L20 12 L15 17 M4 7 L4 17",
+			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}
 	}
 
+	/// The Lucide icon this draws.
+	#[cfg(test)]
+	pub(crate) fn source(self) -> &'static str {
+		self.glyph().name
+	}
+
+	/// The icon in `colour`, sized and placed by `class`. It is decoration:
+	/// the control it sits in carries the name.
 	pub(crate) fn draw(self, class: &str, colour: Tone) -> Element {
-		let mut drawing = InkDrawing::new(24.0, 24.0, InkScaling::Fit);
-		drawing.push_stroke(self.path().to_owned(), colour, 1.75);
 		View()
 			.class("relative shrink-0")
 			.class(class)
 			.aria_hidden(true)
-			.child(layer(&drawing))
+			.child(layer(&self.drawing(colour)))
+	}
+
+	/// The icon's strokes in `colour` on its 24-point grid.
+	fn drawing(self, colour: Tone) -> InkDrawing {
+		let mut drawing = InkDrawing::new(24.0, 24.0, InkScaling::Fit);
+		for stroke in self.glyph().strokes {
+			if stroke.filled {
+				drawing.push_fill(stroke.path.to_owned(), colour);
+			}
+			drawing.push_stroke(stroke.path.to_owned(), colour, STROKE);
+		}
+		drawing
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Every icon is pen strokes the native hosts draw: absolute moves, cubic
+	/// curves and closes, inside its 24-point grid.
+	#[test]
+	fn every_icon_is_drawable_strokes_on_the_grid() {
+		for icon in Icon::ALL {
+			let glyph = icon.glyph();
+			assert!(!glyph.strokes.is_empty(), "{icon:?} draws nothing");
+			for stroke in glyph.strokes {
+				let mut numbers = Vec::new();
+				for token in stroke
+					.path
+					.split([' ', 'M', 'C', 'Z'])
+					.filter(|token| !token.is_empty())
+				{
+					numbers.push(
+						token
+							.parse::<f32>()
+							.unwrap_or_else(|_| panic!("{icon:?}: `{token}` in {}", stroke.path)),
+					);
+				}
+				assert!(stroke.path.starts_with('M'), "{icon:?} starts with a move");
+				assert_eq!(numbers.len() % 2, 0, "{icon:?} pairs its coordinates");
+				for number in numbers {
+					assert!(
+						(-0.5..=24.5).contains(&number),
+						"{icon:?} leaves its grid: {number}"
+					);
+				}
+			}
+		}
+	}
+
+	/// One concept, one icon: no two names draw the same Lucide icon.
+	#[test]
+	fn every_icon_draws_its_own_lucide_icon() {
+		let mut sources: Vec<_> = Icon::ALL.iter().map(|icon| icon.source()).collect();
+		sources.sort_unstable();
+		let count = sources.len();
+		sources.dedup();
+		assert_eq!(sources.len(), count, "{sources:?}");
+	}
+
+	/// Writes every icon at the sizes the app draws, in both appearances,
+	/// with its Lucide name, to the HTML file `ICON_SHEET` names:
+	/// `ICON_SHEET=/tmp/icons.html cargo test -p openbudget_kit_app icon_sheet -- --ignored`.
+	#[test]
+	#[ignore = "writes a review sheet; run on demand"]
+	fn icon_sheet() {
+		use leptoskit_skribble::colorway::Appearance;
+
+		use crate::theme::BALLPOINT;
+		use crate::theme::INK;
+		use crate::theme::INK_3;
+		use crate::theme::PAPER;
+
+		let path = std::env::var("ICON_SHEET").expect("ICON_SHEET names the file to write");
+		let sizes = [12, 14, 16, 20, 24, 28, 48];
+		let mut html = String::from(
+			"<!doctype html><meta charset=utf-8><title>OpenBudget icons</title><style>\
+			 body{margin:0;font:14px system-ui}section{padding:16px 20px}\
+			 table{border-collapse:collapse}td{padding:6px 10px;vertical-align:middle}\
+			 svg{display:block}code{font-size:12px}</style>",
+		);
+		for appearance in Appearance::ALL {
+			let paper = PAPER.get(appearance).css_hex();
+			let ink = INK.get(appearance).css_hex();
+			html.push_str(&format!(
+				"<section style=\"background:{paper};color:{ink}\"><h2>{appearance:?}</h2><table><tr><th>Icon</th><th>Lucide</th>"
+			));
+			for size in sizes {
+				html.push_str(&format!("<th>{size}</th>"));
+			}
+			html.push_str("<th>ballpoint 20</th><th>ink-3 16</th></tr>");
+			for icon in Icon::ALL {
+				html.push_str(&format!(
+					"<tr><td>{icon:?}</td><td><code>{}</code></td>",
+					icon.source()
+				));
+				for size in sizes {
+					let svg = icon.drawing(INK).to_svg(appearance).replacen(
+						"width=\"24\" height=\"24\"",
+						&format!("width=\"{size}\" height=\"{size}\""),
+						1,
+					);
+					html.push_str(&format!("<td>{svg}</td>"));
+				}
+				for (tone, size) in [(BALLPOINT, 20), (INK_3, 16)] {
+					let svg = icon.drawing(tone).to_svg(appearance).replacen(
+						"width=\"24\" height=\"24\"",
+						&format!("width=\"{size}\" height=\"{size}\""),
+						1,
+					);
+					html.push_str(&format!("<td>{svg}</td>"));
+				}
+				html.push_str("</tr>");
+			}
+			html.push_str("</table></section>");
+		}
+		std::fs::write(path, html).unwrap();
 	}
 }

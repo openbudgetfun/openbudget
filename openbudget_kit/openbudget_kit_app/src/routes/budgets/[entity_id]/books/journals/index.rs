@@ -131,7 +131,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 							.class("shrink-0 text-sm")
 							.class(tone_class("text", INK_3))
 					}))
-					.child(Text("›").aria_hidden(true).class("text-xl"))
+					.child(crate::components::calm::chevron())
 					.on_press(move || {
 						nav.navigate(JournalDetail {
 							entity_id: entity.clone(),
@@ -432,7 +432,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.variant(leptoskit_skribble::ButtonVariant::Primary)
-					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.class(format!("{BODY} min-h-11 px-3 py-2"))
 					.on_press(move || navigation.replace(Login))
 					.build(),
 			);

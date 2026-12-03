@@ -20,9 +20,9 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::services::session;
+use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FUNDED_MARKER;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 use crate::theme::paper_ground;
 
@@ -54,10 +54,10 @@ pub(crate) fn brand_mark(size: &str) -> Element {
 /// `Role::Link`), a button where it acts here.
 pub(crate) fn onward(label: &str) -> Element {
 	Pressable(label.to_owned())
-		.class(HAND)
+		.class(BODY)
 		.class("min-h-11 min-w-11 flex-row items-center gap-1.5 self-center md:self-start")
 		.child(Text(label.to_owned()).class("text-base"))
-		.child(Text("›").aria_hidden(true).class("text-xl"))
+		.child(crate::components::calm::chevron())
 }
 
 #[track_caller]
@@ -171,7 +171,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(marked_title(
 			"Give your money",
 			"a job.",
-			"text-[1.875rem] leading-[2.25rem] md:text-[2.5rem] md:leading-[3rem] lg:text-6xl lg:leading-[4.25rem]",
+			"text-[1.875rem] leading-[2.25rem] md:text-[2rem] md:leading-[2.5rem] lg:text-[2.75rem] lg:leading-[3.25rem] xl:text-[3.5rem] xl:leading-[4.25rem]",
 		))
 		.child(
 			Text(
@@ -188,7 +188,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.theme(OPENBUDGET)
 				.variant(ButtonVariant::Primary)
 				.class(format!(
-					"{HAND} min-h-11 w-full md:w-auto md:self-start md:px-10"
+					"{BODY} min-h-11 w-full md:w-auto md:self-start md:px-10"
 				))
 				.on_press(move || to_register.navigate(Register))
 				.build()

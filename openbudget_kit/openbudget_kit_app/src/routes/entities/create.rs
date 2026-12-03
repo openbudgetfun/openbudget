@@ -127,7 +127,7 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.variant(ButtonVariant::Primary)
-					.class(HAND)
+					.class(BODY)
 					.on_press(move || navigation.navigate(Login))
 					.build(),
 			);
@@ -383,7 +383,7 @@ fn primary(label: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element 
 		.label(label)
 		.theme(OPENBUDGET)
 		.variant(ButtonVariant::Primary)
-		.class(format!("{HAND} min-h-11 md:px-10"))
+		.class(format!("{BODY} min-h-11 md:px-10"))
 		.on_press(on_press)
 		.build()
 		.test_id("primary-action")
@@ -728,7 +728,7 @@ fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
 /// Back to an earlier step, keeping everything typed.
 fn back_to(navigation: &Navigation, step: Step) -> Element {
 	let navigation = navigation.clone();
-	calm::action("‹ Back")
+	calm::back_action("Back")
 		.aria_label(format!("Back to {}", step.label().to_lowercase()))
 		.test_id("setup-back")
 		.on_press(move || navigation.replace(Create::at(step)))
@@ -859,7 +859,7 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 		TextInput()
 			.value(draft.name.clone())
 			.aria_label("Group name")
-			.class(HAND)
+			.class(BODY)
 			.class("min-h-11 w-full min-w-0 rounded-lg border-0 px-2 text-lg font-semibold")
 			.class(tone_class("bg", TRANSPARENT))
 			.class(tone_class("text", INK))

@@ -42,7 +42,6 @@ use crate::services::tasks;
 use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
 use crate::theme::MIST;
@@ -797,7 +796,7 @@ fn change_row(name: &str, now: &str, after: &str) -> Element {
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
 					)
-					.child(Text("→").class("text-sm"))
+					.child(Icon::ArrowRight.draw("size-4", INK_2))
 					.child(Text(after.to_owned()).class(FIGURES).class("text-sm")),
 			)
 			.role(Role::Group),
@@ -1357,7 +1356,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.child(
 					View().class("w-full gap-1 px-3").child(title).child(
 						Text("Guidance, not advice")
-							.class(HAND)
+							.class(BODY)
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
 					),

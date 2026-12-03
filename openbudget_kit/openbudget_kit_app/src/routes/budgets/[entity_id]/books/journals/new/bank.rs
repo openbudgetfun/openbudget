@@ -479,7 +479,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 						.child(Text(date(&row)).class("text-sm")),
 				)
 				.child(Text(amount(&row)).class(theme::FIGURES))
-				.child(Text("›").aria_hidden(true))
+				.child(crate::components::calm::chevron())
 				.enabled(!busy)
 				.on_press(move || action.resolve(row.clone(), None)),
 		);

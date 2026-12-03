@@ -579,13 +579,13 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/new/bank",
 			"Add a checking, savings or credit card account before importing bank transactions.",
-			Some("‹ Add entry"),
+			Some("Back to Add entry"),
 			vec![ok("account/list", json!({"entityId":"company"}), json!([]))],
 		),
 		(
 			"/budgets/company/books/journals/new/manual",
 			"There are no active accounts that accept manual entries.",
-			Some("‹ Add entry"),
+			Some("Back to Add entry"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
@@ -603,7 +603,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/new/receipt",
 			"Choose a JPEG, PNG or PDF up to 4 MB.",
-			Some("‹ Add entry"),
+			Some("Back to Add entry"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
@@ -897,7 +897,7 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 				assert!(!navigation.back());
 
 				if path == BANK {
-					tester.tap(&button("‹ Add entry")).unwrap();
+					tester.tap(&button("Back to Add entry")).unwrap();
 					assert_eq!(
 						navigation.current().href().as_str(),
 						"/budgets/studio/books/journals/new"

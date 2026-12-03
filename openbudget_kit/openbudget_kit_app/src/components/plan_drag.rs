@@ -42,7 +42,7 @@ pub(crate) fn token() -> Element {
 		.class(tone_class("text", BALLPOINT))
 		.child(layer(&drawing))
 		.child(Icon::Move.draw("size-4 shrink-0", BALLPOINT))
-		.child(Text("Drag onto a category").class(HAND).class("min-w-0 shrink text-xs min-[600px]:text-sm"))
+		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-xs min-[600px]:text-sm"))
 }
 
 pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
@@ -163,7 +163,7 @@ function start(source, event) {
 	Object.assign(hint.style, {
 		position:'fixed', pointerEvents:'none', zIndex:'3001',
 		color:'var(--budget-focus)', background:'var(--budget-focus-gap)',
-		fontSize:'.8rem', padding:'.12rem .3rem',
+		fontFamily:'var(--figures)', fontSize:'.8rem', padding:'.12rem .3rem',
 	});
 	document.body.append(ink, hint, ghost);
 	drag = {

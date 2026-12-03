@@ -383,7 +383,7 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 			View()
 				.class("gap-0.5")
 				.child(Text(label).class("text-sm font-semibold"))
-				.child(Text(keys).class(HAND).class("text-sm"))
+				.child(Text(keys).class(BODY).class("text-sm"))
 		}));
 	let close = selection.clone();
 	sheet(

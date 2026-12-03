@@ -299,7 +299,7 @@ pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 		// A long label wraps on a narrow screen rather than running off it.
 		.child(
 			Text(label.to_owned())
-				.class(HAND)
+				.class(BODY)
 				.class("min-w-0 shrink text-base"),
 		)
 }

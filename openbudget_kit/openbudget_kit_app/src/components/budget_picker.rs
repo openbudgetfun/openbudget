@@ -174,7 +174,7 @@ pub(crate) fn page(
 			.label("New budget")
 			.theme(OPENBUDGET)
 			.variant(leptoskit_skribble::ButtonVariant::Primary)
-			.class(format!("{HAND} min-h-11 md:px-8"))
+			.class(format!("{BODY} min-h-11 md:px-8"))
 			.on_press(move || navigation.navigate(Create::new()))
 			.build()
 			.test_id("primary-action")

@@ -147,7 +147,7 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 				)
 				.child(
 					Text(format!("What we could not verify ({})", caveats.len()))
-						.class(crate::theme::HAND)
+						.class(crate::theme::BODY)
 						.class("min-w-0 shrink text-base"),
 				),
 		)

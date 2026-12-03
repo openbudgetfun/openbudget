@@ -55,14 +55,16 @@ pub(crate) fn frame(
 	back: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	let label = if title == "Edit book entry" {
-		"‹ Book entry"
+		"Book entry"
 	} else {
-		"‹ Add entry"
+		"Add entry"
 	};
 	frame_with_back(
 		title,
 		body,
-		calm::action(label).enabled(back_enabled).on_press(back),
+		calm::back_action(label)
+			.enabled(back_enabled)
+			.on_press(back),
 	)
 }
 
@@ -87,15 +89,15 @@ fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
 pub(super) fn render(screen: &Screen, title: &str) -> Element {
 	let enabled = screen.exit_enabled();
 	let label = if screen.journal_id.is_some() {
-		"‹ Book entry"
+		"Book entry"
 	} else {
-		"‹ Add entry"
+		"Add entry"
 	};
 	let leave = screen.clone();
 	let header = View()
 		.class("gap-1")
 		.child(
-			calm::action(label)
+			calm::back_action(label)
 				.unavailable((!enabled).then_some("Wait until the entry is saved."))
 				.on_press(move || leave.request_exit()),
 		)

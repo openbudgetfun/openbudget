@@ -49,13 +49,13 @@ pub(super) fn render(screen: &Screen) -> Element {
 		};
 		let exit = screen.clone();
 		let back_label = if state.step != Step::Choose {
-			"‹ Receipt"
+			"Receipt"
 		} else if attach {
-			"‹ Book entry"
+			"Book entry"
 		} else {
-			"‹ Add entry"
+			"Add entry"
 		};
-		let back = calm::action(back_label)
+		let back = calm::back_action(back_label)
 			.unavailable((state.busy == Busy::Saving).then_some("Wait until the receipt is saved."))
 			.on_press(move || {
 				if exit
@@ -218,7 +218,7 @@ fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Elem
 				)
 				.child(Text("Server reading uploads the original to OpenBudget."))
 				.child(
-					calm::action("Attach to a book entry instead ›")
+					calm::forward_action("Attach to a book entry instead")
 						.on_press(move || existing.find_journals(false)),
 				);
 		}
@@ -294,7 +294,7 @@ fn local_reading(screen: &Screen, state: &State, mime: &str) -> Element {
 					model_gb % 10,
 					MODEL.file_name
 				)))
-				.child(calm::action("Open model page ›").on_press(|| {
+				.child(calm::forward_action("Open model page").on_press(|| {
 					crate::services::tasks::spawn(async {
 						let _ = files::open_download(MODEL.source_url).await;
 					});
@@ -355,7 +355,7 @@ fn existing(screen: &Screen, state: &State) -> Element {
 						)))
 						.child(Text(journal_status(journal))),
 				)
-				.child(Text("›").aria_hidden(true))
+				.child(crate::components::calm::chevron())
 				.on_press(move || {
 					select
 						.state

@@ -32,7 +32,12 @@ pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 		.child(Text(label.to_owned()).class("min-w-0 text-base"))
 		// The value drops under its label rather than clipping when the text is
 		// large or the screen is narrow.
-		.child(Text(format!("{value} ›")).class("min-w-0 grow text-end text-base"))
+		.child(
+			View()
+				.class("min-w-0 grow flex-row items-center justify-end gap-0.5")
+				.child(Text(value.to_owned()).class("min-w-0 shrink text-end text-base"))
+				.child(crate::components::calm::chevron()),
+		)
 }
 
 /// A date picker using the same ruled row as other pickers.
@@ -393,8 +398,10 @@ pub(crate) fn account_row(
 			crate::components::calm::Rule::Light,
 		))
 		.child(
+			// The name claims room before the amount does, so a two-word
+			// name stays on one line beside a short balance.
 			View()
-				.class("min-w-0 flex-1 gap-0.5")
+				.class("min-w-0 grow basis-[10rem] gap-0.5")
 				.child(Text(label.to_owned()).class("font-semibold"))
 				.children(metadata.map(|text| {
 					Text(text)
@@ -455,7 +462,7 @@ mod tests {
 		.unwrap();
 		let label = tester.find(&Finder::text("Account")).unwrap().frame;
 		let value = tester
-			.find(&Finder::text("Everyday spending (GBP) ›"))
+			.find(&Finder::text("Everyday spending (GBP)"))
 			.unwrap()
 			.frame;
 		assert!(value.x + value.width <= 160.5, "{value:?}");

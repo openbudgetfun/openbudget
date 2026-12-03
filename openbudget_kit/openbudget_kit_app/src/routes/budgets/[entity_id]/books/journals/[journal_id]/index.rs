@@ -895,7 +895,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 					.label("Sign in")
 					.theme(OPENBUDGET)
 					.variant(leptoskit_skribble::ButtonVariant::Primary)
-					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.class(format!("{BODY} min-h-11 px-3 py-2"))
 					.on_press(move || navigation.replace(Login))
 					.build(),
 			);
