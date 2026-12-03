@@ -250,11 +250,10 @@ abstract final class AgentService {
   }) async {
     final attemptId = provider.metered ? const Uuid().v4obj() : null;
     if (attemptId != null) {
-      await AgentUsageService.reserve(
+      await AgentUsageService.reserveChat(
         session,
         attemptId: attemptId,
         userId: userId,
-        purpose: AgentUsagePurpose.chat,
       );
     }
 

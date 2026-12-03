@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/entitlement_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
+import 'package:openbudget_server/src/money_guide/context_budget.dart';
 import 'package:serverpod/serverpod.dart';
 
 /// Refusals specific to the reservation lifecycle or provider selection.
@@ -11,6 +14,10 @@ enum AgentUsageReservationFailure implements Exception {
   attemptConflict,
   reservationMissing,
   reservationExpired,
+}
+
+class _ChatInFlight implements Exception {
+  const _ChatInFlight();
 }
 
 /// Records model usage and answers how much of the allowance it consumed.
@@ -25,6 +32,14 @@ abstract final class AgentUsageService {
   /// Uncached input and maximum output give the most this reader can report.
   static final int readerReservationMicroUsd = AgentPricing.costMicroUsd(
     promptTokens: maxZenPromptTokens,
+    cachedTokens: 0,
+    completionTokens: maxZenCompletionTokens,
+  );
+
+  /// The context estimator works in characters per token. Four times its
+  /// ceiling leaves room for a byte-heavy prompt and provider tokenization.
+  static final int chatReservationMicroUsd = AgentPricing.costMicroUsd(
+    promptTokens: ContextBudget.ceilingTokens * 4,
     cachedTokens: 0,
     completionTokens: maxZenCompletionTokens,
   );
@@ -117,13 +132,34 @@ abstract final class AgentUsageService {
     UuidValue userId,
     DateTime periodStart,
   ) async {
-    final available = await _available(
+    final spent = await _meteredMicroUsd(
       session,
       userId: userId,
       periodStart: periodStart,
-      at: DateTime.now().toUtc(),
     );
-    _reservationAmount(AgentUsagePurpose.chat, available);
+    _remainingAfterSpend(spent);
+  }
+
+  /// Waits for an earlier chat dispatch from this owner to finish or expire.
+  /// Reader holds never block chat. After waiting we check actual spend again.
+  static Future<void> reserveChat(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+  }) async {
+    while (true) {
+      try {
+        await reserve(
+          session,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.chat,
+        );
+        return;
+      } on _ChatInFlight {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
   }
 
   /// Holds allowance before dispatch. Replaying an attempt returns its state.
@@ -178,14 +214,40 @@ abstract final class AgentUsageService {
       now: at,
       transaction: transaction,
     );
-    final available = await _available(
+    final spent = await _meteredMicroUsd(
       session,
       userId: userId,
       periodStart: entitlement.currentPeriodStart,
-      at: at,
       transaction: transaction,
     );
-    final reserved = _reservationAmount(purpose, available);
+    final balance = _remainingAfterSpend(spent);
+    final holds = await AgentUsageReservation.db.find(
+      session,
+      where: (t) =>
+          t.userId.equals(userId) &
+          t.state.equals(AgentUsageReservationState.reserved) &
+          (t.expiresAt > at),
+      transaction: transaction,
+    );
+    final int reserved;
+    if (purpose == AgentUsagePurpose.chat) {
+      if (holds.any((row) => row.purpose == AgentUsagePurpose.chat)) {
+        throw const _ChatInFlight();
+      }
+      reserved = math.min(balance, chatReservationMicroUsd);
+    } else {
+      final periodHolds = holds.where(
+        (row) => row.periodStart == entitlement.currentPeriodStart,
+      );
+      final remaining =
+          balance -
+          periodHolds.fold<int>(0, (sum, row) => sum + row.reservedMicroUsd);
+      if (remaining <= 0 ||
+          (remaining < readerReservationMicroUsd && periodHolds.isNotEmpty)) {
+        throw AgentAllowanceExhaustedException();
+      }
+      reserved = math.min(remaining, readerReservationMicroUsd);
+    }
 
     return AgentUsageReservation.db.insertRow(
       session,
@@ -340,50 +402,10 @@ abstract final class AgentUsageService {
     );
   }
 
-  static Future<({int spent, int held})> _available(
-    Session session, {
-    required UuidValue userId,
-    required DateTime periodStart,
-    required DateTime at,
-    Transaction? transaction,
-  }) async {
-    final spent = await _meteredMicroUsd(
-      session,
-      userId: userId,
-      periodStart: periodStart,
-      transaction: transaction,
-    );
-    final holds = await AgentUsageReservation.db.find(
-      session,
-      where: (t) =>
-          t.userId.equals(userId) &
-          t.state.equals(AgentUsageReservationState.reserved) &
-          t.periodStart.equals(periodStart) &
-          (t.expiresAt > at),
-      transaction: transaction,
-    );
-    final held = holds.fold(0, (total, row) => total + row.reservedMicroUsd);
-    return (spent: spent, held: held);
-  }
-
-  static int _reservationAmount(
-    AgentUsagePurpose purpose,
-    ({int spent, int held}) budget,
-  ) {
-    final remaining =
-        BillingPlan.includedAgentUsageMicroUsd - budget.spent - budget.held;
-    if (remaining >= readerReservationMicroUsd) {
-      return readerReservationMicroUsd;
-    }
-
-    // A chat call has historically been able to use the final positive
-    // balance. Only let it do this if no other call already holds funds.
-    if (purpose == AgentUsagePurpose.chat &&
-        budget.held == 0 &&
-        remaining > 0) {
-      return remaining;
-    }
-    throw AgentAllowanceExhaustedException();
+  static int _remainingAfterSpend(int spent) {
+    final remaining = BillingPlan.includedAgentUsageMicroUsd - spent;
+    if (remaining <= 0) throw AgentAllowanceExhaustedException();
+    return remaining;
   }
 
   /// The total metered cost of each of the user's most recent conversations,

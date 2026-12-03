@@ -125,12 +125,13 @@ void main() {
       },
     );
 
-    test('refuses a reader hold larger than the positive balance', () async {
+    test('uses the final positive balance for one reader attempt', () async {
       await subscribe();
-      await leave(ceiling - 1);
+      await leave(1);
+      expect((await reserve()).reservedMicroUsd, 1);
 
       await expectLater(
-        reserve(),
+        reserve(id: const Uuid().v4obj()),
         throwsA(isA<AgentAllowanceExhaustedException>()),
       );
     });
@@ -162,28 +163,117 @@ void main() {
 
     test('counts both reader and chat holds against one balance', () async {
       await subscribe();
-      await leave(ceiling * 2 - 1);
+      await leave(ceiling);
       final other = sessionBuilder.build();
       addTearDown(other.close);
-      final chat = await reserve(purpose: AgentUsagePurpose.chat);
-      expect(chat.reservedMicroUsd, ceiling);
+      await reserve();
+      final chatId = const Uuid().v4obj();
+      final chat = await reserve(id: chatId, purpose: AgentUsagePurpose.chat);
+      expect(chat.reservedMicroUsd, 67661);
       await expectLater(
         reserve(id: const Uuid().v4obj(), caller: other),
         throwsA(isA<AgentAllowanceExhaustedException>()),
       );
       await AgentUsageService.release(
         session,
-        attemptId: attemptId,
+        attemptId: chatId,
         userId: userId,
         purpose: AgentUsagePurpose.chat,
       );
-      final reader = await reserve(id: const Uuid().v4obj(), caller: other);
-      expect(reader.state, AgentUsageReservationState.reserved);
-      await expectLater(
-        reserve(id: const Uuid().v4obj(), purpose: AgentUsagePurpose.chat),
-        throwsA(isA<AgentAllowanceExhaustedException>()),
-      );
+      expect((await reserve()).state, AgentUsageReservationState.reserved);
     });
+
+    test(
+      'chat can finish a tool turn while reader holds the positive balance',
+      () async {
+        await subscribe();
+        await leave(ceiling);
+        await reserve();
+        final entity = await endpoints.entity.create(
+          authenticated,
+          'Tool turn',
+          EntityKind.individual,
+          'GB',
+          'GBP',
+          'Europe/London',
+        );
+        session.passwords['opencodeZenApiKey'] = 'fixture-chat-provider-key';
+        addTearDown(() {
+          AgentService.chatClientOverride = null;
+          session.passwords.remove('opencodeZenApiKey');
+        });
+        var calls = 0;
+        AgentService.chatClientOverride = ChatCompletionsClient(
+          httpClient: MockClient((request) async {
+            final body = jsonDecode(request.body) as Map<String, Object?>;
+            expect(body['max_tokens'], 16384);
+            final first = ++calls == 1;
+            return http.Response(
+              jsonEncode({
+                'choices': [
+                  {
+                    'message': {
+                      'content': first ? null : 'Finished.',
+                      if (first)
+                        'tool_calls': [
+                          {
+                            'id': 'test',
+                            'function': {
+                              'name': 'list_entities',
+                              'arguments': '{}',
+                            },
+                          },
+                        ],
+                    },
+                  },
+                ],
+                'usage': {'prompt_tokens': 1000, 'completion_tokens': 100},
+              }),
+              200,
+            );
+          }),
+        );
+        final events = await AgentService.chat(
+          session,
+          entityId: entity.id!,
+          message: 'Review my accounts.',
+        ).toList();
+        expect(calls, 2);
+        expect(
+          events.where((event) => event.kind == AgentEventKind.usage),
+          hasLength(2),
+        );
+        expect(events.last.kind, AgentEventKind.done);
+      },
+    );
+
+    test(
+      'a second chat waits for the first hold and checks the actual balance',
+      () async {
+        await subscribe();
+        await leave(1);
+        final other = sessionBuilder.build();
+        addTearDown(other.close);
+        await reserve(purpose: AgentUsagePurpose.chat);
+        final secondId = const Uuid().v4obj();
+        var dispatched = false;
+        final second = AgentUsageService.reserveChat(
+          other,
+          attemptId: secondId,
+          userId: userId,
+        ).then((_) => dispatched = true);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(dispatched, isFalse);
+        await AgentUsageService.release(
+          session,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.chat,
+        );
+        await second.timeout(const Duration(seconds: 5));
+        expect(dispatched, isTrue);
+      },
+    );
 
     test('an in-flight Zen chat blocks the reader and bills a malformed reply once', () async {
       await subscribe();
