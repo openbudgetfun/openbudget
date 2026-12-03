@@ -1,3 +1,4 @@
+use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_money::CURRENCIES;
 use openbudget_money::MAX_SAFE_MINOR;
@@ -32,6 +33,9 @@ pub struct Intake {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub rows: Vec<Row>,
 	pub actions: Vec<Action>,
+	/// An optional destination name for a single transaction.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub category_hint: Option<String>,
 	/// A single question when a missing or ambiguous fact prevents a safe proposal.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub question: Option<String>,
@@ -96,6 +100,13 @@ pub enum PartyRole {
 #[serde(transparent)]
 pub struct Date(NaiveDate);
 
+impl Date {
+	pub fn previous_day(self) -> Option<Self> {
+		let date = self.0.pred_opt()?;
+		(date.year() > 0).then_some(Self(date))
+	}
+}
+
 impl<'de> Deserialize<'de> for Date {
 	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
 		let text = String::deserialize(deserializer)?;
@@ -114,6 +125,12 @@ impl<'de> Deserialize<'de> for Date {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct CurrencyCode(#[schemars(with = "String", regex(pattern = "^[A-Z]{3}$"))] &'static str);
+
+impl CurrencyCode {
+	pub const fn as_str(self) -> &'static str {
+		self.0
+	}
+}
 
 impl<'de> Deserialize<'de> for CurrencyCode {
 	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -242,7 +259,8 @@ pub enum Change {
 		label: String,
 		account_kind: AccountKind,
 	},
-	Nothing,
+	// An empty struct makes Serde enforce deny_unknown_fields on this variant.
+	Nothing {},
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -286,9 +304,22 @@ impl Intake {
 			&& self
 				.actions
 				.iter()
-				.any(|action| action.change == Change::Nothing)
+				.any(|action| matches!(action.change, Change::Nothing {}))
 		{
 			return Err("nothing must be the only action");
+		}
+
+		if self.category_hint.is_some()
+			&& !self.actions.iter().any(|action| {
+				matches!(
+					action.change,
+					Change::AddTransactions {
+						source: TransactionSource::DocumentTotal | TransactionSource::RefundTotal,
+						..
+					}
+				)
+			}) {
+			return Err("a category hint requires a single-transaction proposal");
 		}
 
 		if self.question.as_ref().is_some_and(|question| {

@@ -187,18 +187,22 @@ jobs:
 
       - name: test SSR route registration
         working-directory: openbudget_kit
-        run: cargo test --locked -p openbudget_kit --bin openbudget_kit
+        run: cargo test --locked -p openbudget_kit
+
+      - name: test reader and intake
+        working-directory: openbudget_kit
+        run: cargo test --locked -p openbudget_kit_backend -p openbudget-reader-client -p openbudget-intake
 
       - name: test agent views
         run: cargo test --locked --manifest-path "${{ steps.agent-views.outputs.manifest }}"
 
       - name: check browser WASM
         working-directory: openbudget_kit
-        run: cargo check --locked -p openbudget_kit_app --target wasm32-unknown-unknown --features hydrate
+        run: cargo check --locked -p openbudget_kit_app -p openbudget-reader-client --target wasm32-unknown-unknown --features openbudget_kit_app/hydrate
 
       - name: check native guest WASM
         working-directory: openbudget_kit
-        run: cargo check --locked -p openbudget_kit_app --target wasm32-unknown-unknown --features native
+        run: cargo check --locked -p openbudget_kit_app -p openbudget-reader-client --target wasm32-unknown-unknown --features openbudget_kit_app/native,openbudget-reader-client/leptoskit-guest
 
   changesets:
     runs-on: ubuntu-24.04

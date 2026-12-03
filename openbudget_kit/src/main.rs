@@ -9,13 +9,24 @@ use std::path::Path;
 
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
+use leptoskit::server::axum::Router;
 use leptoskit::server::leptos_axum::LeptosRoutes;
 use leptoskit::server::tokio;
 use openbudget_kit_app::routes;
 use openbudget_kit_app::shell;
+use openbudget_kit_backend::DOCUMENT_WORKER_ARGUMENT;
+use openbudget_kit_backend::Reader;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+	if std::env::args_os().nth(1).as_deref() == Some(DOCUMENT_WORKER_ARGUMENT.as_ref()) {
+		return Ok(openbudget_kit_backend::run_document_worker()?);
+	}
+	serve()
+}
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+	let reader = Reader::from_env()?;
 	let mut options = leptoskit::leptos::config::get_configuration(None)?.leptos_options;
 	options.output_name = "openbudget_kit_app".into();
 
@@ -28,7 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
-	let app = app_router(options, &readiness);
+	let app = app_router(options, &readiness, reader.router());
 	let listener = tokio::net::TcpListener::bind(address).await?;
 
 	println!("listening on http://{address}");
@@ -44,6 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn app_router(
 	options: leptoskit::leptos::config::LeptosOptions,
 	readiness: &Readiness,
+	backend: Router<leptoskit::leptos::config::LeptosOptions>,
 ) -> leptoskit::server::axum::Router {
 	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
 	let assets_dir = format!("{}/assets", options.site_root);
@@ -55,7 +67,7 @@ fn app_router(
 	let app_options = options.clone();
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
-	openbudget_kit_backend::router()
+	backend
 		.route_service(
 			"/leptoskit-fonts.css",
 			leptoskit::server::static_files(Path::new(options.site_root.as_ref())),
@@ -130,8 +142,11 @@ mod tests {
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let server = tokio::spawn(
-			leptoskit::server::axum::serve(listener, app_router(options, &Readiness::new()))
-				.into_future(),
+			leptoskit::server::axum::serve(
+				listener,
+				app_router(options, &Readiness::new(), Router::new()),
+			)
+			.into_future(),
 		);
 		let mut browser = tokio::net::TcpStream::connect(address).await.unwrap();
 		browser

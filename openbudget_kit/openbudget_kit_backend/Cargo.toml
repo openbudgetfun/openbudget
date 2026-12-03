@@ -5,4 +5,30 @@ edition = "2024"
 publish = false
 
 [dependencies]
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false, features = ["server", "rpc-ssr"] }
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+lopdf = { version = "0.47", default-features = false }
+openbudget-intake = { path = "../crates/intake" }
+openbudget-money = { path = "../crates/money" }
+openbudget-reader-client = { path = "../crates/reader-client" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["process", "io-util", "rt", "sync", "time"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rlimit = "0.11"
+
+[dev-dependencies]
+hmac = "0.12"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"

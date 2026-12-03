@@ -1,0 +1,518 @@
+mod authority;
+mod meter;
+mod prepare;
+mod provider;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use ProblemCode::*;
+use authority::Authority;
+use axum::Json;
+use axum::Router;
+use axum::body::Body;
+use axum::body::to_bytes;
+use axum::extract::Path;
+use axum::extract::Request;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header::AUTHORIZATION;
+use axum::http::header::CACHE_CONTROL;
+use axum::http::header::CONTENT_TYPE;
+use axum::http::header::WWW_AUTHENTICATE;
+use axum::middleware::Next;
+use axum::middleware::{self};
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::routing::get;
+use axum::routing::post;
+use meter::Attempt;
+use meter::Meter;
+use meter::NoAllowanceSource;
+use openbudget_reader_client::Accepted;
+use openbudget_reader_client::Context;
+use openbudget_reader_client::Destination;
+use openbudget_reader_client::Input;
+use openbudget_reader_client::MAX_REQUEST_BYTES;
+use openbudget_reader_client::Problem;
+use openbudget_reader_client::ProblemCode;
+use openbudget_reader_client::Progress;
+use openbudget_reader_client::Submission;
+pub use prepare::DOCUMENT_WORKER_ARGUMENT;
+use prepare::parse_sentence;
+use prepare::prepare;
+pub use prepare::run_document_worker;
+use provider::Prompt;
+use provider::Provider;
+use provider::Zen;
+use provider::validated;
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
+use tokio::time::sleep_until;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+const OPENCODE_KEY: &str = "opencodeZenApiKey";
+const SERVERPOD_ORIGIN: &str = "OPENBUDGET_API_URL";
+const DEFAULT_SERVERPOD_ORIGIN: &str = "https://api.openbudget.app";
+const JOB_TTL: Duration = Duration::from_secs(10 * 60);
+const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
+const BODY_TIMEOUT: Duration = Duration::from_secs(15);
+const COMPLETION_TIMEOUT: Duration = Duration::from_secs(210);
+const JOBS_PATH: &str = "/api/reader/v1/budgets/{entity}/jobs";
+const JOB_PATH: &str = "/api/reader/v1/budgets/{entity}/jobs/{job}";
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartupError {
+	#[error("missing or empty reader secret {0}")]
+	MissingSecret(&'static str),
+	#[error("invalid reader configuration {0}")]
+	InvalidConfiguration(&'static str),
+	#[error("could not initialize reader HTTP transport")]
+	Http,
+	#[error("could not locate the reader document worker")]
+	DocumentWorker,
+}
+
+#[derive(Clone)]
+pub struct Reader(Arc<Service>);
+
+struct Service {
+	auth: Authority,
+	provider: Arc<dyn Provider>,
+	meter: Arc<dyn Meter>,
+	document_executable: PathBuf,
+	requests: Semaphore,
+	jobs: Mutex<HashMap<Uuid, Job>>,
+	limits: JobLimits,
+}
+
+struct JobLimits {
+	active: usize,
+	retained: usize,
+	retained_per_user: usize,
+	ttl: Duration,
+}
+
+impl Default for JobLimits {
+	fn default() -> Self {
+		Self {
+			active: 4,
+			retained: 64,
+			retained_per_user: 8,
+			ttl: JOB_TTL,
+		}
+	}
+}
+
+struct Job {
+	owner: Uuid,
+	entity: Uuid,
+	expires: Instant,
+	progress: Progress,
+}
+
+impl Reader {
+	/// Load the Kit reader's deployment configuration. Only Monosecret's injected
+	/// environment supplies the Zen key. Metering fails closed until wired to Dart.
+	pub fn from_env() -> Result<Self, StartupError> {
+		let key = std::env::var(OPENCODE_KEY)
+			.ok()
+			.filter(|key| !key.trim().is_empty())
+			.ok_or(StartupError::MissingSecret(OPENCODE_KEY))?;
+		let origin = match std::env::var(SERVERPOD_ORIGIN) {
+			Ok(origin) => origin,
+			Err(std::env::VarError::NotPresent) => DEFAULT_SERVERPOD_ORIGIN.into(),
+			Err(_) => return Err(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN)),
+		};
+		let auth = Authority::new(http(AUTH_TIMEOUT)?, &origin)
+			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
+		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.trim().to_owned());
+		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
+		Ok(Self::new(
+			auth,
+			Arc::new(zen),
+			Arc::new(NoAllowanceSource),
+			executable,
+			JobLimits::default(),
+		))
+	}
+
+	fn new(
+		auth: Authority,
+		provider: Arc<dyn Provider>,
+		meter: Arc<dyn Meter>,
+		document_executable: PathBuf,
+		limits: JobLimits,
+	) -> Self {
+		Self(Arc::new(Service {
+			auth,
+			provider,
+			meter,
+			document_executable,
+			requests: Semaphore::new(16),
+			jobs: Mutex::new(HashMap::new()),
+			limits,
+		}))
+	}
+
+	/// Mounts the versioned reader routes without taking over the host's state.
+	pub fn router<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+		Router::new()
+			.route(JOBS_PATH, post(submit))
+			.route(JOB_PATH, get(poll))
+			.layer(middleware::from_fn(no_store))
+			.with_state(self)
+	}
+}
+
+fn http(timeout: Duration) -> Result<reqwest::Client, StartupError> {
+	reqwest::Client::builder()
+		.redirect(reqwest::redirect::Policy::none())
+		.no_proxy()
+		.connect_timeout(AUTH_TIMEOUT)
+		.timeout(timeout)
+		.build()
+		.map_err(|_| StartupError::Http)
+}
+
+async fn no_store(request: Request, next: Next) -> Response {
+	let mut response = next.run(request).await;
+	response
+		.headers_mut()
+		.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+	response
+}
+
+async fn submit(
+	State(reader): State<Reader>,
+	Path(entity): Path<String>,
+	request: Request,
+) -> Result<impl IntoResponse, ApiError> {
+	let service = &reader.0;
+	let (token, entity) = caller(request.headers(), &entity)?;
+	let _request_slot = service.requests.try_acquire().map_err(|_| Busy)?;
+	let budget = service.auth.check(token, entity).await?;
+	let (parts, body) = request.into_parts();
+	let submission = read_submission(&parts.headers, body).await?;
+	validate_context(&submission.context)?;
+	if submission.context.currency != budget.base_currency_code {
+		return Err(InvalidRequest.into());
+	}
+
+	let progress = match &submission.input {
+		Input::Text { text } => {
+			parse_sentence(text.trim(), &submission.context).map_or(Progress::Preparing, |result| {
+				Progress::Complete {
+					result: Box::new(result),
+				}
+			})
+		}
+		Input::File { .. } => Progress::Preparing,
+	};
+	let job_id = Uuid::new_v4();
+	let expires = Instant::now() + service.limits.ttl;
+	service.admit(
+		job_id,
+		Job {
+			owner: budget.owner_id,
+			entity,
+			expires,
+			progress: progress.clone(),
+		},
+	)?;
+
+	let service = Arc::clone(service);
+	let preparing = matches!(&progress, Progress::Preparing);
+	tokio::spawn(async move {
+		if preparing {
+			let outcome = service.process(job_id, budget.owner_id, submission).await;
+			match outcome {
+				Ok(result) => {
+					service.update(
+						job_id,
+						Progress::Complete {
+							result: Box::new(result),
+						},
+					)
+				}
+				Err(code) => {
+					service.update(
+						job_id,
+						Progress::Failed {
+							problem: problem(code),
+						},
+					)
+				}
+			}
+		}
+		sleep_until(expires).await;
+		service.erase(job_id);
+	});
+	Ok((
+		StatusCode::ACCEPTED,
+		Json(Accepted {
+			job_id,
+			expires_in_seconds: reader.0.limits.ttl.as_secs(),
+			progress,
+		}),
+	))
+}
+
+async fn poll(
+	State(reader): State<Reader>,
+	Path((entity, job)): Path<(String, String)>,
+	headers: HeaderMap,
+) -> Result<Json<Progress>, ApiError> {
+	let service = &reader.0;
+	let (token, entity) = caller(&headers, &entity)?;
+	let _request_slot = service.requests.try_acquire().map_err(|_| Busy)?;
+	let budget = service.auth.check(token, entity).await?;
+	let job = Uuid::parse_str(&job).map_err(|_| JobUnavailable)?;
+	let jobs = service.jobs.lock().map_err(|_| ServiceUnavailable)?;
+	let job = jobs
+		.get(&job)
+		.filter(|job| {
+			job.owner == budget.owner_id && job.entity == entity && Instant::now() < job.expires
+		})
+		.ok_or(JobUnavailable)?;
+	Ok(Json(job.progress.clone()))
+}
+
+fn caller<'a>(headers: &'a HeaderMap, entity: &str) -> Result<(&'a str, Uuid), ProblemCode> {
+	let mut auth = headers.get_all(AUTHORIZATION).iter();
+	let token = auth
+		.next()
+		.and_then(|value| value.to_str().ok())
+		.and_then(|value| value.split_once(' '))
+		.filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+		.map(|(_, token)| token)
+		.filter(|token| {
+			!token.is_empty()
+				&& token.len() <= 8192
+				&& token.bytes().all(|byte| byte.is_ascii_graphic())
+		})
+		.ok_or(AuthenticationRequired)?;
+	if auth.next().is_some() {
+		return Err(AuthenticationRequired);
+	}
+	let entity = Uuid::parse_str(entity).map_err(|_| InvalidRequest)?;
+	Ok((token, entity))
+}
+
+async fn read_submission(headers: &HeaderMap, body: Body) -> Result<Submission, ProblemCode> {
+	let content_type = headers
+		.get(CONTENT_TYPE)
+		.and_then(|value| value.to_str().ok());
+	if !content_type.is_some_and(|value| {
+		value
+			.split(';')
+			.next()
+			.is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+	}) {
+		return Err(InvalidRequest);
+	}
+	let body = timeout(BODY_TIMEOUT, to_bytes(body, MAX_REQUEST_BYTES))
+		.await
+		.map_err(|_| TimedOut)?
+		.map_err(|error| {
+			if std::error::Error::source(&error)
+				.is_some_and(|error| error.is::<http_body_util::LengthLimitError>())
+			{
+				InputTooLarge
+			} else {
+				InvalidRequest
+			}
+		})?;
+	serde_json::from_slice(&body).map_err(|_| InvalidRequest)
+}
+
+fn validate_context(context: &Context) -> Result<(), ProblemCode> {
+	const MAX_DESTINATIONS: usize = 128;
+
+	let locale = &context.locale;
+	let mut tags = locale.split('-');
+	let valid_locale = locale.len() <= 35
+		&& tags.next().is_some_and(|tag| {
+			(2..=8).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphabetic())
+		})
+		&& tags.all(|tag| {
+			(1..=8).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric())
+		});
+
+	if !valid_locale || context.accounts.len() + context.categories.len() > MAX_DESTINATIONS {
+		return Err(InvalidRequest);
+	}
+	for destinations in [&context.accounts, &context.categories] {
+		let mut ids = HashSet::with_capacity(destinations.len());
+		for Destination { id, name } in destinations {
+			if id.is_nil()
+				|| !ids.insert(id)
+				|| name.is_empty()
+				|| name.len() > 120
+				|| name.trim() != name
+				|| name.chars().any(char::is_control)
+			{
+				return Err(InvalidRequest);
+			}
+		}
+	}
+	Ok(())
+}
+
+impl Service {
+	fn admit(&self, id: Uuid, job: Job) -> Result<(), ProblemCode> {
+		let mut jobs = self.jobs.lock().map_err(|_| ServiceUnavailable)?;
+		let now = Instant::now();
+		jobs.retain(|_, job| now < job.expires || job.active());
+		if jobs.len() >= self.limits.retained
+			|| jobs
+				.values()
+				.filter(|entry| entry.owner == job.owner)
+				.count()
+				>= self.limits.retained_per_user
+			|| job.active()
+				&& (jobs
+					.values()
+					.any(|entry| entry.owner == job.owner && entry.active())
+					|| jobs.values().filter(|entry| entry.active()).count() >= self.limits.active)
+		{
+			return Err(Busy);
+		}
+		jobs.insert(id, job);
+		Ok(())
+	}
+
+	fn update(&self, id: Uuid, progress: Progress) {
+		if let Ok(mut jobs) = self.jobs.lock()
+			&& let Some(job) = jobs.get_mut(&id)
+		{
+			job.progress = progress;
+		}
+	}
+
+	fn erase(&self, id: Uuid) {
+		if let Ok(mut jobs) = self.jobs.lock() {
+			jobs.remove(&id);
+		}
+	}
+
+	async fn process(
+		&self,
+		job: Uuid,
+		owner: Uuid,
+		submission: Submission,
+	) -> Result<openbudget_intake::Intake, ProblemCode> {
+		let evidence = prepare(submission.input, self.document_executable.clone()).await?;
+		// The submit path already handled short deterministic sentences.
+		let prompt = Prompt::new(&submission.context, evidence);
+		self.update(job, Progress::Reading);
+
+		let mut correction = None;
+		for _ in 0..2 {
+			let attempt = Attempt {
+				owner,
+				id: Uuid::new_v4(),
+			};
+			self.meter.reserve(attempt).await?;
+			let completion = timeout(
+				COMPLETION_TIMEOUT,
+				self.provider.complete(&prompt, correction.as_deref()),
+			)
+			.await
+			.unwrap_or(Err(TimedOut));
+			let usage = completion.as_ref().ok().map(|response| response.usage);
+			self.meter.settle(attempt, usage).await?;
+			match validated(&completion?.content, &submission.context) {
+				Ok(result) => return Ok(result),
+				Err(error) => correction = Some(error),
+			}
+		}
+		Err(InvalidModelOutput)
+	}
+}
+
+impl Job {
+	fn active(&self) -> bool {
+		matches!(self.progress, Progress::Preparing | Progress::Reading)
+	}
+}
+
+async fn read_body(mut response: reqwest::Response, limit: usize) -> Option<Vec<u8>> {
+	let mut body = Vec::new();
+	while let Some(chunk) = response.chunk().await.ok()? {
+		if chunk.len() > limit - body.len() {
+			return None;
+		}
+		body.extend_from_slice(&chunk);
+	}
+	Some(body)
+}
+
+struct ApiError(ProblemCode);
+
+impl From<ProblemCode> for ApiError {
+	fn from(code: ProblemCode) -> Self {
+		Self(code)
+	}
+}
+
+impl IntoResponse for ApiError {
+	fn into_response(self) -> Response {
+		let status = match self.0 {
+			AuthenticationRequired => StatusCode::UNAUTHORIZED,
+			BudgetUnavailable => StatusCode::FORBIDDEN,
+			JobUnavailable => StatusCode::NOT_FOUND,
+			InputTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+			Busy | AllowanceExhausted => StatusCode::TOO_MANY_REQUESTS,
+			ServiceUnavailable | MeteringUnavailable | ProviderUnavailable => {
+				StatusCode::SERVICE_UNAVAILABLE
+			}
+			TimedOut => StatusCode::REQUEST_TIMEOUT,
+			_ => StatusCode::BAD_REQUEST,
+		};
+		let mut response = (status, Json(problem(self.0))).into_response();
+		if self.0 == AuthenticationRequired {
+			response
+				.headers_mut()
+				.insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+		}
+		response
+	}
+}
+
+fn problem(code: ProblemCode) -> Problem {
+	let message = match code {
+		AuthenticationRequired => "Sign in again to use the reader.",
+		BudgetUnavailable => "You cannot use this budget with the reader.",
+		JobUnavailable => "This reader job is unavailable or has expired.",
+		InvalidRequest => "The reader request or budget context is invalid.",
+		TypeMismatch => "The file contents do not match a supported declared type.",
+		InputTooLarge => "The input exceeds the reader's size limit.",
+		TooManyPages => "The reader accepts PDFs up to 20 pages.",
+		BlankInput => "Add a sentence or upload a nonblank document.",
+		UnreadableDocument => {
+			"The reader could not read this file. For a scanned PDF, try uploading an image."
+		}
+		Busy => "The reader is busy. Try again shortly.",
+		AllowanceExhausted => "Your AI allowance limit has been reached.",
+		MeteringUnavailable => "AI reading is unavailable because allowance cannot be checked.",
+		ProviderUnavailable => "The AI reader is temporarily unavailable.",
+		InvalidModelOutput => "The reader could not produce a valid result for review.",
+		TimedOut => "The reader took too long. Try a shorter input.",
+		ServiceUnavailable => "The reader service is temporarily unavailable.",
+	};
+	Problem {
+		code,
+		message: message.into(),
+	}
+}
