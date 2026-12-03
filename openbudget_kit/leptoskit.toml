@@ -35,6 +35,26 @@ split = true
 wasm_opt = true
 precompress = true
 
+# These exact faces and their OFL come from openbudget_ui/assets/fonts.
+# Mirror the web declarations in assets/app.css for generated extension pages.
+[theme.fonts.hand]
+family = "Skribble Linear Playful"
+faces = [
+  { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
+
+[theme.fonts.display]
+family = "Skribble"
+faces = [{ file = "fonts/Skribble-Black.ttf", weight = 900 }]
+
+[theme.fonts.figures]
+family = "Skribble Linear Playful"
+faces = [
+  { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
+
 [native]
 update_contract = "mobile-v1"
 package_id = "com.openbudget.app"

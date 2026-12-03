@@ -5,6 +5,8 @@
 //! `axum`, `tokio`, and `leptos_axum` are re-exported there, so this package
 //! depends on `leptoskit` alone.
 
+use std::path::Path;
+
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
 use leptoskit::server::leptos_axum::LeptosRoutes;
@@ -37,6 +39,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
 	let app = openbudget_kit_backend::router()
+		.route_service(
+			"/leptoskit-fonts.css",
+			leptoskit::server::static_files(Path::new(options.site_root.as_ref())),
+		)
 		.nest_service(
 			"/pkg",
 			leptoskit::server::static_files(package_dir.as_ref()),

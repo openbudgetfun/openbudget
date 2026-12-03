@@ -1,3 +1,32 @@
+/* LeptosKit 0.3.0 links this sheet from extension pages in place of its
+   generated font sheet. Keep the faces and aliases in leptoskit.toml in sync. */
+@font-face {
+	font-family: "Skribble Linear Playful";
+	src: url("fonts/SkribbleLinearPlayful-Regular.ttf") format("truetype");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Skribble Linear Playful";
+	src: url("fonts/SkribbleLinearPlayful-Bold.ttf") format("truetype");
+	font-weight: 700;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Skribble";
+	src: url("fonts/Skribble-Black.ttf") format("truetype");
+	font-weight: 900;
+	font-display: swap;
+}
+
+:root {
+	--hand: "Skribble Linear Playful", ui-sans-serif, system-ui, sans-serif;
+	--display: "Skribble", ui-sans-serif, system-ui, sans-serif;
+	--figures: "Skribble Linear Playful", ui-sans-serif, system-ui, sans-serif;
+}
+
 body {
 	margin: 0;
 }

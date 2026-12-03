@@ -3620,6 +3620,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_skribble"
+version = "0.3.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
+dependencies = [
+ "leptoskit",
+ "skribble_core",
+]
+
+[[package]]
 name = "leptoskit_testing"
 version = "0.3.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
@@ -4295,6 +4304,7 @@ dependencies = [
  "leptoskit_build",
  "leptoskit_l10n",
  "leptoskit_router",
+ "leptoskit_skribble",
  "leptoskit_testing",
  "markdown",
  "openbudget-agent-views",
@@ -5755,6 +5765,21 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "skribble_core"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d262f06b4b9030dbff6913ff5e0e56de3307f9ae4d58d2a1ae4781cf5e0b87d1"
+dependencies = [
+ "skribble_rough",
+]
+
+[[package]]
+name = "skribble_rough"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f450e46eecf05d9f7c1dc4c672b8e6ed27f3f9d4877e225c2aff31883020e8b"
 
 [[package]]
 name = "slab"
