@@ -2,21 +2,18 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_l10n::Translations;
-use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
-use leptoskit_skribble::WiredRadio;
 use openbudget_serverpod_client::BudgetMonth;
 
+use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::sketch_editor;
 use crate::routes::Navigation;
 use crate::routes::Plan;
 use crate::routes::Route;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
-use crate::theme::OPENBUDGET;
 
 pub fn panel(
 	session: session::Session,
@@ -52,16 +49,9 @@ pub fn panel(
 			let id = id.clone();
 			let selected = source.get() == id;
 			let test_id = format!("source-{}", id.as_deref().unwrap_or("ready"));
-			WiredRadio(
-				name.clone(),
-				selected,
-				move || source.set(id.clone()),
-				false,
-				1,
-				OPENBUDGET,
-				Some("w-full".into()),
-			)
-			.test_id(test_id)
+			calm_forms::choice(name, selected)
+				.on_press(move || source.set(id.clone()))
+				.test_id(test_id)
 		})
 		.collect();
 	let destination_buttons: Vec<_> = choices
@@ -70,16 +60,9 @@ pub fn panel(
 			let id = id.clone();
 			let selected = destination.get() == id;
 			let test_id = format!("destination-{}", id.as_deref().unwrap_or("ready"));
-			WiredRadio(
-				name.clone(),
-				selected,
-				move || destination.set(id.clone()),
-				false,
-				2,
-				OPENBUDGET,
-				Some("w-full".into()),
-			)
-			.test_id(test_id)
+			calm_forms::choice(name, selected)
+				.on_press(move || destination.set(id.clone()))
+				.test_id(test_id)
 		})
 		.collect();
 	let currency = plan.currency_code.clone();
@@ -89,7 +72,7 @@ pub fn panel(
 	View()
 		.class("gap-4")
 		.class(HAND)
-		.child(Heading(2, messages.move_money_title()).class(DISPLAY))
+		.child(calm::section_heading(messages.move_money_title()))
 		.child(Text(messages.move_money_from()))
 		.child(
 			View()
@@ -117,86 +100,78 @@ pub fn panel(
 		))
 		.children((!feedback.is_empty()).then(|| Text(feedback).role(Role::Status)))
 		.child(
-			WiredButton(
+			calm::action(if busy.get() {
+				"Working…"
+			} else {
+				messages.move_money_button()
+			})
+			.enabled(!busy.get())
+			.on_press(move || {
 				if busy.get() {
-					"Working…"
-				} else {
-					messages.move_money_button()
+					return;
 				}
-				.into(),
-				move || {
-					if busy.get() {
-						return;
-					}
-					let from = source.get();
-					let to = destination.get();
-					if from == to {
-						message.set(messages.move_money_same_error().to_string());
-						return;
-					}
-					let decimals = openbudget_money::currency_decimals_for_code(&currency);
-					let Some(value) = openbudget_money::parse_minor_units(&amount.get(), decimals)
-						.filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
-					else {
-						message
-							.set("Enter a positive amount with valid currency precision.".into());
-						return;
-					};
-					if month.get().parse::<i32>() != Ok(key_month) {
-						message.set("Load this month before moving money.".into());
-						return;
-					}
-					busy.set(true);
-					message.set(String::new());
-					let session = session.clone();
-					let navigation = navigation.clone();
-					let entity = entity.clone();
-					tasks::spawn(async move {
-						let request_entity = entity.clone();
-						let result = session
-							.request(move |client, token| {
-								let entity = request_entity.clone();
-								let from = from.clone();
-								let to = to.clone();
-								async move {
-									client
-										.move_money(
-											&token,
-											&entity,
-											key_month,
-											from.as_deref(),
-											to.as_deref(),
-											value,
-										)
-										.await
-								}
-							})
-							.await;
-						busy.set(false);
-						if navigation.current()
-							!= Route::Plan(Plan {
-								entity_id: entity.clone(),
-							})
-							|| month.get().parse::<i32>() != Ok(key_month)
-						{
-							return;
-						}
-						match result {
-							Ok(plan) if plan.entity_id == entity && plan.month == key_month => {
-								snapshot.set(Some(plan));
-								amount.set(String::new());
-								message.set(messages.move_money_success().to_string());
+				let from = source.get();
+				let to = destination.get();
+				if from == to {
+					message.set(messages.move_money_same_error().to_string());
+					return;
+				}
+				let decimals = openbudget_money::currency_decimals_for_code(&currency);
+				let Some(value) = openbudget_money::parse_minor_units(&amount.get(), decimals)
+					.filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
+				else {
+					message.set("Enter a positive amount with valid currency precision.".into());
+					return;
+				};
+				if month.get().parse::<i32>() != Ok(key_month) {
+					message.set("Load this month before moving money.".into());
+					return;
+				}
+				busy.set(true);
+				message.set(String::new());
+				let session = session.clone();
+				let navigation = navigation.clone();
+				let entity = entity.clone();
+				tasks::spawn(async move {
+					let request_entity = entity.clone();
+					let result = session
+						.request(move |client, token| {
+							let entity = request_entity.clone();
+							let from = from.clone();
+							let to = to.clone();
+							async move {
+								client
+									.move_money(
+										&token,
+										&entity,
+										key_month,
+										from.as_deref(),
+										to.as_deref(),
+										value,
+									)
+									.await
 							}
-							_ => message.set(messages.move_money_error().to_string()),
+						})
+						.await;
+					busy.set(false);
+					if navigation.current()
+						!= Route::Plan(Plan {
+							entity_id: entity.clone(),
+						})
+						|| month.get().parse::<i32>() != Ok(key_month)
+					{
+						return;
+					}
+					match result {
+						Ok(plan) if plan.entity_id == entity && plan.month == key_month => {
+							snapshot.set(Some(plan));
+							amount.set(String::new());
+							message.set(messages.move_money_success().to_string());
 						}
-					});
-				},
-				ButtonVariant::Primary,
-				busy.get(),
-				4,
-				OPENBUDGET,
-				Some("w-full".into()),
-			)
+						_ => message.set(messages.move_money_error().to_string()),
+					}
+				});
+			})
 			.test_id("submit-move"),
 		)
 }

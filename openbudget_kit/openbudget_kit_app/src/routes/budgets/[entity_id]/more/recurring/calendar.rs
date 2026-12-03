@@ -13,7 +13,6 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
@@ -24,8 +23,7 @@ use openbudget_serverpod_client::RecurringTransaction;
 
 use super::index::frequency_label;
 use super::index::schedule_amount;
-use crate::components::sketch::SketchButton;
-use crate::components::sketch::sketch_card;
+use crate::components::calm;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -294,23 +292,18 @@ fn month_button(
 	target: Option<NaiveDate>,
 	label: &str,
 	name: &str,
-	seed: i64,
+	_seed: i64,
 ) -> Element {
 	let target = target.filter(|date| supported_month(*date));
 	let screen = screen.clone();
-	WiredButton::builder()
-		.theme(theme::OPENBUDGET)
-		.label(label)
-		.seed(seed)
-		.variant(ButtonVariant::Secondary)
-		.class("shrink-0 min-w-11 px-3 py-2")
-		.disabled(target.is_none())
+	calm::action(label)
+		.class("shrink-0 min-w-11 items-center")
+		.enabled(target.is_some())
 		.on_press(move || {
 			if let Some(target) = target {
 				screen.change_date(month, target);
 			}
 		})
-		.build()
 		.aria_label(name)
 }
 
@@ -337,7 +330,7 @@ fn day_button(
 	let screen = screen.clone();
 
 	Pressable(label)
-		.class("flex-1 min-w-0 h-12 items-center justify-center")
+		.class("flex-1 min-w-11 h-12 items-center justify-center")
 		.class(tone_class("text", ink.content_tone()))
 		.aria_pressed(selected)
 		.children(
@@ -352,10 +345,11 @@ fn day_button(
 }
 
 fn detail(data: &CalendarData, day: NaiveDate, schedules: &[&Schedule]) -> Element {
-	let heading = Heading(2, day.format("%A, %B %-d, %Y").to_string())
-		.class("text-xl")
-		.class(theme::DISPLAY);
-	let mut detail = View().class("gap-2 px-3").child(heading);
+	let heading = calm::section_heading(&day.format("%-d %b %Y").to_string());
+	let mut detail = View()
+		.class("gap-2 px-3")
+		.child(heading)
+		.child(Text(day.format("%A").to_string()));
 
 	if schedules.is_empty() {
 		return detail.child(Text("No projected occurrences on this day.").role(Role::Status));
@@ -364,31 +358,20 @@ fn detail(data: &CalendarData, day: NaiveDate, schedules: &[&Schedule]) -> Eleme
 	detail = detail.children(schedules.iter().map(|schedule| {
 		let row = &schedule.row;
 		let account = data.accounts.get(&row.account_id);
-		let account_label = account.map_or_else(
-			|| "Account unavailable".to_owned(),
-			|account| format!("{} · {}", account.name, account.currency_code),
-		);
-		sketch_card(
-			View()
-				.class("gap-1")
-				.child(
-					View()
-						.class("flex-row flex-wrap justify-between gap-x-2")
-						.child(
-							Heading(3, &row.description)
-								.class("text-lg")
-								.class(theme::DISPLAY),
-						)
-						.child(
-							Text(schedule_amount(row, account))
-								.class("text-lg")
-								.class(theme::FIGURES),
-						),
-				)
-				.child(Text(format!(
-					"{account_label} · {}",
-					frequency_label(row.frequency)
-				))),
+		let account_label = account.map_or("Account unavailable", |account| account.name.as_str());
+		calm::data_row(
+			if row.description.trim().is_empty() {
+				"No description"
+			} else {
+				&row.description
+			},
+			Some(
+				View()
+					.child(Text(account_label.to_owned()))
+					.children(account.map(|account| Text(account.currency_code.clone())))
+					.child(Text(frequency_label(row.frequency))),
+			),
+			&schedule_amount(row, account),
 		)
 	}));
 
@@ -435,6 +418,7 @@ fn calendar(
 			}),
 	);
 	let grid = View()
+		.class("-mx-6")
 		.role(Role::Group)
 		.aria_label("Projected occurrences by date")
 		.child(weekdays)
@@ -508,7 +492,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 			View()
 				.class("gap-3 px-3")
 				.child(Text("Could not load the recurring calendar.").role(Role::Alert))
-				.child(SketchButton("Retry loading calendar").on_press(move || {
+				.child(calm::action("Retry loading calendar").on_press(move || {
 					if screen.active() && matches!(screen.stage.get_untracked(), Stage::Unavailable)
 					{
 						screen.stage.set(Stage::Loading);
@@ -522,7 +506,7 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 			selected,
 		} => calendar(&screen, &data, month, selected),
 	};
-	let back = SketchButton("‹ Recurring list")
+	let back = calm::action("‹ Recurring list")
 		.aria_label("Back to recurring transactions")
 		.on_press(move || {
 			if !screen.active() {
@@ -535,26 +519,17 @@ pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
 			crate::navigation::return_to(&screen.navigation, list);
 		});
 
-	ScrollView()
-		.class("h-screen w-full shrink-0 items-center px-1 pt-3 pb-6")
-		.child(
-			View()
-				.class("w-full max-w-2xl shrink-0 gap-4")
-				.child(
-					View()
-						.class("gap-3 px-3")
-						.child(back)
-						.child(
-							Heading(1, "Recurring calendar")
-								.class("text-2xl")
-								.class(theme::DISPLAY),
-						)
-						.child(Text(
-							"Projected occurrences. See Accounts for posted transactions.",
-						)),
-				)
-				.child(body),
-		)
+	calm::page(
+		Some(back),
+		None,
+		"Calendar",
+		View()
+			.class("gap-4")
+			.child(Text(
+				"Projected occurrences. See Accounts for posted transactions.",
+			))
+			.child(body),
+	)
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ pub(crate) mod budget_navigation;
 pub(crate) mod budget_picker;
 pub(crate) mod calendar;
 pub(crate) mod calm;
+pub(crate) mod calm_forms;
 pub(crate) mod calm_ledger;
 
 pub mod move_money;

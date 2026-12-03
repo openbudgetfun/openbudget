@@ -382,16 +382,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.build(),
 				)
 				.child(
-					button("Load", 29, busy, "px-3 py-2", move || {
-						let Some(key) = parse_month(&draft.get()) else {
-							date_error.set(true);
-							return;
-						};
+					calm::action("Load")
+						.enabled(!busy)
+						.on_press(move || {
+							let Some(key) = parse_month(&draft.get()) else {
+								date_error.set(true);
+								return;
+							};
 
-						editing.set(false);
-						submit_month(key);
-					})
-					.aria_label("Load month"),
+							editing.set(false);
+							submit_month(key);
+						})
+						.aria_label("Load month"),
 				),
 		);
 
@@ -503,7 +505,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	ScrollView()
 		.class(HAND)
-		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
+		.class("h-screen w-full shrink-0 items-center px-6 py-8")
 		.child(content)
 }
 

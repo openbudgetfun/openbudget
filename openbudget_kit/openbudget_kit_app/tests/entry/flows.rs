@@ -531,11 +531,16 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				.unwrap();
 			assert!(tester.find_all(&button("Books")).is_empty());
 			tester.tap(&button("Add spending")).unwrap();
-			wait_for(&mut tester, &button("Travel card · JPY")).await;
-			assert!(tester.find_all(&button("Unrelated · JPY")).is_empty());
-			tester.tap(&button("Travel card · JPY")).unwrap();
+			let travel = Finder::aria_role(Role::Radio, "Travel card");
+			wait_for(&mut tester, &travel).await;
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::Radio, "Unrelated"))
+					.is_empty()
+			);
+			tester.tap(&travel).unwrap();
 			let date_button =
-				|date: NaiveDate| button(&format!("Date · {}", date.format("%-d %B %Y")));
+				|date: NaiveDate| button(&format!("Date: {}", date.format("%-d %b %Y")));
 			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %B %Y")));
 			tester.get(&date_button(today)).unwrap();
 			assert!(
@@ -564,10 +569,13 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.enter_text(&Finder::label("Amount (JPY)"), "1200")
 				.unwrap();
+			tester.tap(&button("More details")).unwrap();
 			tester
 				.enter_text(&Finder::label("Description (optional)"), "Market")
 				.unwrap();
-			tester.tap(&button("Choose a category")).unwrap();
+			tester
+				.tap(&button("Category (optional): Choose a category"))
+				.unwrap();
 			tester.tap(&button("Groceries")).unwrap();
 
 			let pick_previous_month = |tester: &mut WidgetTester, current, target: NaiveDate| {
@@ -603,8 +611,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			pick_previous_month(&mut tester, recent, older);
 			tester.tap(&use_date(older)).unwrap();
 			tester.get(&date_button(older)).unwrap();
-			tester.get(&button("Travel card · JPY")).unwrap();
-			tester.get(&button("Groceries")).unwrap();
+			tester.get(&button("Account: Travel card (JPY)")).unwrap();
+			tester
+				.get(&button("Category (optional): Groceries"))
+				.unwrap();
 			assert_eq!(
 				tester
 					.get_by_label("Amount (JPY)")

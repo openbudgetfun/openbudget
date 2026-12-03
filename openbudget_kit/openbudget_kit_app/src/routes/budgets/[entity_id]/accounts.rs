@@ -1,21 +1,21 @@
 //! On-budget accounts and their transaction register.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_l10n::Translations;
 use leptoskit_router::Route;
-use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
 
-use crate::components::budget_navigation::budget_navigation;
+use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::sketch_card;
-use crate::components::sketch::sketch_input;
+use crate::components::sketch::labeled_editor;
 use crate::routes::Import;
 use crate::routes::Login;
+use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Transfer;
 use crate::services::register;
@@ -189,6 +189,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	let envelopes = remember_keyed(key, Vec::<(String, String)>::new);
 	let expense = remember_keyed(key, || true);
 	let confirmation = remember_keyed(key, String::new);
+	let adding_account = remember_keyed(key, || false);
+	let adding_transaction = remember_keyed(key, || false);
+	let more_details = remember_keyed(key, || false);
+	let envelope_open = remember_keyed(key, || false);
 	let entity = route.entity_id.clone();
 	let start_session = session.clone();
 	let start_nav = navigation.clone();
@@ -226,56 +230,54 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			);
 		});
 	}
-	let mut list = View().class("gap-3");
+	let mut list = View().role(Role::List);
 	for account in accounts.get() {
-		let label = format!(
-			"{} — {}",
-			account.name,
-			openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code)
-		);
+		let balance =
+			openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
+		let is_selected = account.id.is_some() && selected.get().and_then(|a| a.id) == account.id;
 		let session = session.clone();
 		let nav = navigation.clone();
 		let entity = entity.clone();
 		list = list.child(
-			SketchButton(label)
-				.class(crate::theme::FIGURES)
-				.on_press(move || {
-					if working.get() || loading.get() {
-						return;
-					}
-					selected.set(Some(account.clone()));
-					splits.set(Vec::new());
-					envelope.set(String::new());
-					rows.set(Vec::new());
-					cursor.set(None);
-					status.set(String::new());
-					confirmation.set(String::new());
-					load_register(
-						session.clone(),
-						nav.clone(),
-						entity.clone(),
-						account.clone(),
-						rows,
-						cursor,
-						status,
-						loading,
-						false,
-						selected,
-					);
-				}),
+			calm_forms::account_row(&account.name, &balance, is_selected).on_press(move || {
+				if working.get() || loading.get() {
+					return;
+				}
+				selected.set(Some(account.clone()));
+				adding_transaction.set(false);
+				splits.set(Vec::new());
+				envelope.set(String::new());
+				rows.set(Vec::new());
+				cursor.set(None);
+				status.set(String::new());
+				confirmation.set(String::new());
+				load_register(
+					session.clone(),
+					nav.clone(),
+					entity.clone(),
+					account.clone(),
+					rows,
+					cursor,
+					status,
+					loading,
+					false,
+					selected,
+				);
+			}),
 		);
 	}
 	let mut register = View().class("gap-3");
+	let mut transactions = View().class("gap-3");
 	if let Some(account) = selected.get() {
-		register = register.child(Heading(2, account.name.clone()).class(crate::theme::DISPLAY));
+		register = register.child(calm::section_heading(&account.name));
 		if rows.get().is_empty() && !loading.get() && status.get().is_empty() {
-			register = register.child(Text(messages.transaction_empty()));
+			transactions = transactions.child(Text(messages.transaction_empty()));
 		}
 		for row in rows.get() {
 			let title = row
 				.transaction
 				.description
-				.filter(|description| !description.is_empty())
+				.filter(|description| !description.trim().is_empty())
 				.or_else(|| {
 					row.transfer_peer.map(|peer| {
 						let direction = if row.transaction.amount_minor < 0 {
@@ -287,21 +289,14 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					})
 				})
 				.or(row.payee_name)
-				.unwrap_or_default();
-			register = register.child(sketch_card(
-				Text(format!(
-					"{} · {} · {}",
-					row.transaction
-						.date
-						.get(..10)
-						.unwrap_or(&row.transaction.date),
-					title,
-					openbudget_money::format_minor_for_code(
-						row.transaction.amount_minor,
-						&row.account_currency_code
-					)
-				))
-				.class(crate::theme::FIGURES),
+				.unwrap_or_else(|| "No description".into());
+			transactions = transactions.child(calm::data_row(
+				&title,
+				Some(Text(calm_forms::display_date(&row.transaction.date)).class("text-sm")),
+				&openbudget_money::format_minor_for_code(
+					row.transaction.amount_minor,
+					&row.account_currency_code,
+				),
 			));
 		}
 		if cursor.get().is_some() {
@@ -309,7 +304,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			let nav = navigation.clone();
 			let entity = entity.clone();
 			let account = account.clone();
-			register = register.child(SketchButton("Load more").on_press(move || {
+			transactions = transactions.child(calm::action("Load more").on_press(move || {
 				load_register(
 					session.clone(),
 					nav.clone(),
@@ -328,29 +323,47 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 		let retry_nav = navigation.clone();
 		let retry_entity = entity.clone();
 		let retry_account = account.clone();
-		register = register.child(SketchButton("Reload transactions").on_press(move || {
-			load_register(
-				retry_session.clone(),
-				retry_nav.clone(),
-				retry_entity.clone(),
-				retry_account.clone(),
-				rows,
-				cursor,
-				status,
-				loading,
-				false,
-				selected,
-			)
+		if status.get().starts_with("Could not load transactions") {
+			transactions =
+				transactions
+					.child(Text(status.get()))
+					.child(calm::action("Retry").on_press(move || {
+						load_register(
+							retry_session.clone(),
+							retry_nav.clone(),
+							retry_entity.clone(),
+							retry_account.clone(),
+							rows,
+							cursor,
+							status,
+							loading,
+							false,
+							selected,
+						)
+					}));
+		}
+	}
+	if selected.get().is_some_and(|account| account.on_budget)
+		&& !adding_transaction.get()
+		&& !adding_account.get()
+	{
+		register = register.child(SketchPrimary("Add transaction").on_press(move || {
+			adding_account.set(false);
+			adding_transaction.set(true);
 		}));
 	}
-	if let Some(account) = selected.get().filter(|account| account.on_budget) {
+	if let Some(account) = selected
+		.get()
+		.filter(|account| account.on_budget && adding_transaction.get())
+	{
 		let category_session = session.clone();
 		let category_nav = navigation.clone();
 		let category_entity = entity.clone();
 		let mut categories = View().class("gap-3");
 		for (id, label) in envelopes.get() {
-			categories = categories.child(SketchButton(label).on_press(move || {
+			categories = categories.child(calm::action(label).on_press(move || {
 				envelope.set(id.clone());
+				envelope_open.set(false);
 				confirmation.set(String::new());
 			}));
 		}
@@ -363,7 +376,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			let lines = splits.get();
 			if lines.is_empty() {
 				split_editor = split_editor.child(
-					SketchButton(messages.lines_editor_split()).on_press(move || {
+					calm::action(messages.lines_editor_split()).on_press(move || {
 						if let Some(value) =
 							openbudget_money::parse_minor_units(&amount.get(), decimals)
 								.filter(|v| *v > 0)
@@ -395,10 +408,11 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}
 				for (index, line) in lines.iter().enumerate() {
 					let label = messages.lines_editor_line_amount((index + 1) as i64);
-					split_editor = split_editor.child(sketch_input(
+					split_editor = split_editor.child(labeled_editor(
+						&label,
 						TextInput()
 							.placeholder(label.clone())
-							.aria_label(label)
+							.aria_label(label.clone())
 							.value(line.amount.clone())
 							.on_change(move |v| {
 								splits.update(|lines| {
@@ -408,6 +422,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								});
 								confirmation.set(String::new());
 							}),
+						1,
 					));
 					let category = envelopes
 						.get()
@@ -419,7 +434,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						split_editor.child(Text(format!("Line {}: {category}", index + 1)));
 					for (id, name) in envelopes.get() {
 						split_editor = split_editor.child(
-							SketchButton(format!("Line {}: {name}", index + 1)).on_press(
+							calm::action(format!("Line {}: {name}", index + 1)).on_press(
 								move || {
 									splits.update(|lines| {
 										if let Some(line) = lines.get_mut(index) {
@@ -433,7 +448,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 					split_editor = split_editor
 						.child(
-							SketchButton(format!("Uncategorize line {}", index + 1)).on_press(
+							calm::action(format!("Uncategorize line {}", index + 1)).on_press(
 								move || {
 									splits.update(|lines| {
 										if let Some(line) = lines.get_mut(index) {
@@ -444,7 +459,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 								},
 							),
 						)
-						.child(SketchButton(format!("Remove line {}", index + 1)).on_press(
+						.child(calm::action(format!("Remove line {}", index + 1)).on_press(
 							move || {
 								splits.update(|lines| {
 									if index < lines.len() {
@@ -456,7 +471,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						));
 				}
 				split_editor = split_editor.child(
-					SketchButton(messages.lines_editor_add_line()).on_press(move || {
+					calm::action(messages.lines_editor_add_line()).on_press(move || {
 						splits.update(|lines| {
 							lines.push(SplitLine {
 								amount: "0".into(),
@@ -469,18 +484,28 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 			}
 		}
 		register = register
+			.child(Text("Type").class("font-semibold"))
 			.child(
-				SketchButton(if expense.get() {
-					messages.transaction_filter_expense()
-				} else {
-					messages.transaction_filter_income()
-				})
-				.on_press(move || {
-					expense.set(!expense.get());
-					confirmation.set(String::new());
-				}),
+				View()
+					.role(Role::RadioGroup)
+					.aria_label("Type")
+					.child(
+						calm_forms::choice(messages.transaction_filter_expense(), expense.get())
+							.on_press(move || {
+								expense.set(true);
+								confirmation.set(String::new());
+							}),
+					)
+					.child(
+						calm_forms::choice(messages.transaction_filter_income(), !expense.get())
+							.on_press(move || {
+								expense.set(false);
+								confirmation.set(String::new());
+							}),
+					),
 			)
-			.child(sketch_input(
+			.child(labeled_editor(
+				messages.transaction_description_label(),
 				TextInput()
 					.placeholder(messages.transaction_description_label())
 					.aria_label(messages.transaction_description_label())
@@ -489,8 +514,10 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						description.set(v.to_owned());
 						confirmation.set(String::new());
 					}),
+				1,
 			))
-			.child(sketch_input(
+			.child(labeled_editor(
+				messages.transaction_amount_label(),
 				TextInput()
 					.placeholder(messages.transaction_amount_label())
 					.aria_label(messages.transaction_amount_label())
@@ -499,18 +526,28 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						amount.set(v.to_owned());
 						confirmation.set(String::new());
 					}),
+				1,
 			))
-			.child(sketch_input(
-				TextInput()
-					.placeholder("Exchange rate (optional)")
-					.aria_label("Exchange rate")
-					.value(fx_rate.get())
-					.on_change(move |v| {
-						fx_rate.set(v.to_owned());
-						confirmation.set(String::new());
-					}),
-			))
-			.child(sketch_input(
+			.child(
+				calm_forms::disclosure("More details", more_details.get())
+					.on_press(move || more_details.set(!more_details.get())),
+			)
+			.children(more_details.get().then(|| {
+				labeled_editor(
+					"Exchange rate (optional)",
+					TextInput()
+						.placeholder("Exchange rate (optional)")
+						.aria_label("Exchange rate")
+						.value(fx_rate.get())
+						.on_change(move |v| {
+							fx_rate.set(v.to_owned());
+							confirmation.set(String::new());
+						}),
+					1,
+				)
+			}))
+			.child(labeled_editor(
+				messages.transaction_date_label(),
 				TextInput()
 					.placeholder("YYYY-MM-DD")
 					.aria_label(messages.transaction_date_label())
@@ -526,8 +563,9 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 						});
 						confirmation.set(String::new());
 					}),
+				1,
 			))
-			.child(SketchButton("Load envelopes for date").on_press(move || {
+			.child(calm::action("Load envelopes for date").on_press(move || {
 				if working.get() {
 					return;
 				}
@@ -573,20 +611,30 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 				});
 			}))
-			.child(SketchButton("Uncategorized").on_press(move || {
-				envelope.set(String::new());
-				confirmation.set(String::new());
-			}))
-			.child(Text(
-				envelopes
-					.get()
-					.iter()
-					.find(|(id, _)| *id == envelope.get())
-					.map(|(_, name)| format!("Envelope: {name}"))
-					.unwrap_or_else(|| "Uncategorized".into()),
-			))
-			.child(categories)
+			.child(
+				calm_forms::picker_row(
+					"Envelope",
+					&envelopes
+						.get()
+						.iter()
+						.find(|(id, _)| *id == envelope.get())
+						.map(|(_, name)| name.clone())
+						.unwrap_or_else(|| "Uncategorized".into()),
+				)
+				.aria_expanded(envelope_open.get())
+				.on_press(move || envelope_open.set(!envelope_open.get())),
+			)
+			.children(
+				(envelope_open.get() && !envelope.get().is_empty()).then(|| {
+					calm::action("Uncategorize").on_press(move || {
+						envelope.set(String::new());
+						confirmation.set(String::new());
+					})
+				}),
+			)
+			.children(envelope_open.get().then_some(categories))
 			.child(split_editor)
+			.child(calm::action("Cancel").on_press(move || adding_transaction.set(false)))
 			.child(
 				SketchPrimary(if working.get() {
 					messages.transaction_submitting()
@@ -768,6 +816,7 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 				}),
 			);
 	}
+	register = register.child(transactions);
 	let create_session = session.clone();
 	let create_nav = navigation.clone();
 	let retry_nav = navigation.clone();
@@ -782,55 +831,102 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 	};
 	let retry_session = session;
 	let retry_entity = entity;
-	ScrollView().class("flex-1").child(
-		View()
-			.class("gap-4 p-6")
-			.child(
-				Heading(1, messages.account_list_title())
-					.class("text-3xl")
-					.class(crate::theme::DISPLAY),
-			)
-			.child(budget_navigation(navigation, &retry_entity))
-			.child(Text(account_status.get()))
-			.child(Text(status.get()))
-			.child(
-				if accounts.get().is_empty()
-					&& !account_loading.get()
-					&& account_status.get().is_empty()
-				{
-					Text(messages.account_empty_title())
-				} else {
-					View()
-				},
-			)
-			.child(list)
-			.child(
-				SketchButton("Import transactions")
-					.enabled(!working.get() && !account_loading.get() && !loading.get())
-					.on_press(move || {
-						if !working.get() && !account_loading.get() && !loading.get() {
-							import_nav.navigate(import.clone());
-						}
-					}),
-			)
-			.child(
-				WiredButton::builder()
-					.label("Transfer")
-					.variant(ButtonVariant::Secondary)
-					.theme(crate::theme::OPENBUDGET)
-					.class("w-full")
-					.disabled(working.get() || account_loading.get() || loading.get())
-					.on_press(move || {
-						if !working.get() && !account_loading.get() && !loading.get() {
-							transfer_nav.navigate(transfer.clone());
-						}
-					})
-					.build(),
-			)
-			.child(SketchButton("Refresh accounts").on_press(move || {
-				if working.get() {
+	let mut account_form = View()
+		.class("gap-3")
+		.child(calm::section_heading(messages.account_add_title()))
+		.child(labeled_editor(
+			messages.account_name_label(),
+			TextInput()
+				.placeholder(messages.account_name_label())
+				.aria_label(messages.account_name_label())
+				.value(name.get())
+				.on_change(move |v| name.set(v.to_owned())),
+			1,
+		))
+		.child(labeled_editor(
+			"Currency code",
+			TextInput()
+				.placeholder("Currency code")
+				.aria_label("Currency code")
+				.value(currency.get())
+				.on_change(move |v| currency.set(v.to_owned())),
+			1,
+		))
+		.child(Text("Account type").class("font-semibold"));
+	let mut kinds = View().role(Role::RadioGroup).aria_label("Account type");
+	for (value, label) in [
+		("checking", "Checking"),
+		("savings", "Savings"),
+		("cash", "Cash"),
+		("creditCard", "Credit card"),
+	] {
+		kinds = kinds.child(
+			calm_forms::choice(label, kind.get() == value).on_press(move || kind.set(value.into())),
+		);
+	}
+	account_form = account_form
+		.child(kinds)
+		.child(
+			SketchPrimary(if working.get() { "Creating…" } else { "Save" }).on_press(move || {
+				if working.get() || account_loading.get() {
 					return;
 				}
+				let name_value = name.get().trim().to_owned();
+				let code = openbudget_money::normalize_currency_code(&currency.get());
+				let kind = kind.get();
+				if name_value.is_empty() || openbudget_money::currency_for_code(&code).is_none() {
+					status.set("Enter an account name and supported currency code.".into());
+					return;
+				}
+				let session = create_session.clone();
+				let nav = create_nav.clone();
+				let entity = create_entity.clone();
+				let expected_route = nav.current();
+				working.set(true);
+				tasks::spawn(async move {
+					let result = session
+						.request(move |client, token| {
+							let (entity, name_value, code, kind) = (
+								entity.clone(),
+								name_value.clone(),
+								code.clone(),
+								kind.clone(),
+							);
+							async move {
+								client
+									.create_on_budget_account(
+										&token,
+										&entity,
+										&name_value,
+										&kind,
+										&code,
+									)
+									.await
+							}
+						})
+						.await;
+					if nav.current() != expected_route {
+						return;
+					}
+					working.set(false);
+					match result {
+						Ok(account) => {
+							accounts.update(|a| a.push(account));
+							name.set(String::new());
+							adding_account.set(false);
+							status.set(String::new());
+						}
+						Err(_) => status.set("Could not create account. Please try again.".into()),
+					}
+				});
+			}),
+		)
+		.child(calm::action("Cancel").on_press(move || adding_account.set(false)));
+	let mut content = View().class("gap-4");
+	if !account_status.get().is_empty() {
+		content = content
+			.child(Text(account_status.get()))
+			.child(calm::action("Retry").on_press(move || {
 				load_accounts(
 					retry_session.clone(),
 					retry_nav.clone(),
@@ -839,98 +935,56 @@ pub fn Page(route: &Accounts, navigation: &Navigation) -> Element {
 					account_status,
 					account_loading,
 				)
-			}))
-			.child(Heading(2, messages.account_add_title()).class(crate::theme::DISPLAY))
-			.child(sketch_input(
-				TextInput()
-					.placeholder(messages.account_name_label())
-					.aria_label(messages.account_name_label())
-					.value(name.get())
-					.on_change(move |v| name.set(v.to_owned())),
-			))
-			.child(sketch_input(
-				TextInput()
-					.placeholder("Currency code")
-					.aria_label("Currency code")
-					.value(currency.get())
-					.on_change(move |v| currency.set(v.to_owned())),
-			))
-			.child(
-				SketchButton(format!("Account type: {}", kind.get())).on_press(move || {
-					kind.set(
-						match kind.get().as_str() {
-							"checking" => "savings",
-							"savings" => "cash",
-							"cash" => "creditCard",
-							_ => "checking",
-						}
-						.into(),
-					)
-				}),
-			)
-			.child(
-				SketchPrimary(if working.get() {
-					"Creating…"
-				} else {
-					messages.account_add_button()
-				})
+			}));
+	}
+	if !status.get().is_empty() && !status.get().starts_with("Could not load transactions") {
+		content = content.child(Text(status.get()));
+	}
+	if accounts.get().is_empty() && !account_loading.get() && account_status.get().is_empty() {
+		content = content.child(Text(messages.account_empty_title()));
+	}
+	let mut actions = View();
+	actions = actions
+		.child(
+			calm::action("Transfer ›")
+				.aria_label("Transfer")
+				.enabled(!working.get() && !account_loading.get() && !loading.get())
 				.on_press(move || {
-					if working.get() || account_loading.get() {
-						return;
+					if !working.get() && !account_loading.get() && !loading.get() {
+						transfer_nav.navigate(transfer.clone());
 					}
-					let name_value = name.get().trim().to_owned();
-					let code = openbudget_money::normalize_currency_code(&currency.get());
-					let kind = kind.get();
-					if name_value.is_empty() || openbudget_money::currency_for_code(&code).is_none()
-					{
-						status.set("Enter an account name and supported currency code.".into());
-						return;
-					}
-					let session = create_session.clone();
-					let nav = create_nav.clone();
-					let entity = create_entity.clone();
-					let expected_route = nav.current();
-					working.set(true);
-					tasks::spawn(async move {
-						let result = session
-							.request(move |client, token| {
-								let (entity, name_value, code, kind) = (
-									entity.clone(),
-									name_value.clone(),
-									code.clone(),
-									kind.clone(),
-								);
-								async move {
-									client
-										.create_on_budget_account(
-											&token,
-											&entity,
-											&name_value,
-											&kind,
-											&code,
-										)
-										.await
-								}
-							})
-							.await;
-						if nav.current() != expected_route {
-							return;
-						}
-						working.set(false);
-						match result {
-							Ok(account) => {
-								accounts.update(|a| a.push(account));
-								name.set(String::new());
-								status.set(String::new());
-							}
-							Err(_) => {
-								status.set("Could not create account. Please try again.".into())
-							}
-						}
-					});
 				}),
-			)
-			.child(register),
+		)
+		.child(
+			calm::action("Import transactions ›")
+				.aria_label("Import transactions")
+				.enabled(!working.get() && !account_loading.get() && !loading.get())
+				.on_press(move || {
+					if !working.get() && !account_loading.get() && !loading.get() {
+						import_nav.navigate(import.clone());
+					}
+				}),
+		);
+	if adding_account.get() {
+		actions = actions.child(account_form);
+	} else {
+		actions = actions.child(calm::action("Add account").on_press(move || {
+			adding_transaction.set(false);
+			adding_account.set(true);
+		}));
+	}
+	content = content.child(list).child(actions).child(register);
+	calm::page(
+		Some(calm::back(
+			navigation,
+			"More",
+			More {
+				entity_id: route.entity_id.clone(),
+			},
+		)),
+		None,
+		messages.account_list_title(),
+		content,
 	)
 }
 
@@ -982,6 +1036,9 @@ mod tests {
                         let path = header.lines().next().unwrap();
                         let account = serde_json::json!({"id":"a", "entityId":"e", "name":"Bank", "kind":"checking", "currencyCode":"JPY", "balanceSource":"transactions", "balanceMinor":500, "onBudget":true});
                         let row = serde_json::json!({"transaction":{"id":"t", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch"}, "accountCurrencyCode":"JPY", "accountName":"Bank"});
+                        let outgoing = serde_json::json!({"transaction":{"id":"out", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-1}, "accountCurrencyCode":"JPY", "accountName":"Bank", "transferPeer":{"accountName":"Savings"}});
+                        let incoming = serde_json::json!({"transaction":{"id":"in", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":1}, "accountCurrencyCode":"JPY", "accountName":"Bank", "transferPeer":{"accountName":"Wallet"}});
+                        let payee = serde_json::json!({"transaction":{"id":"payee", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-2}, "accountCurrencyCode":"JPY", "accountName":"Bank", "payeeName":"Market"});
                         let response = if path.starts_with("POST /account/list ") { serde_json::json!([account]) } else if path.starts_with("POST /account/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["onBudget"], true);
@@ -990,7 +1047,7 @@ mod tests {
                         } else if path.starts_with("POST /budget/getMonth ") {
                             let envelope = |id, name| serde_json::json!({"envelope":{"id":id,"entityId":"e","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"2026-01-01","updatedAt":"2026-01-01"},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0});
                             serde_json::json!({"entityId":"e","month":202601,"currencyCode":"JPY","summary":{"month":202601,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},"categories":[],"envelopes":[envelope("food", "Food"),envelope("travel", "Travel")]})
-                        } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":[]}) } else { serde_json::json!({"items":[row]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
+                        } else if path.starts_with("POST /transaction/list ") { if pages.fetch_add(1, Ordering::SeqCst) == 0 { serde_json::json!({"items":"invalid"}) } else { serde_json::json!({"items":[row, outgoing, incoming, payee]}) } } else if path.starts_with("POST /transaction/findDuplicates ") { serde_json::json!([]) } else if path.starts_with("POST /transaction/create ") {
                             let body: serde_json::Value = serde_json::from_slice(&data[header_end..header_end + length]).unwrap();
                             assert_eq!(body["input"]["amountMinor"], -123);
                             assert_eq!(body["input"]["lines"][0]["amountMinor"], -100);
@@ -1014,22 +1071,37 @@ mod tests {
             let screen = owner.with(|| { let screen = leptoskit::native::remember::ScreenState::new(); screen.provide(); screen });
             let navigation = Navigation::new(crate::routes::Route::Accounts(Accounts { entity_id: "e".into(), initial_account_id: None }));
             let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
-            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Bank — ¥500").unwrap().is_some() { break; } }
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Bank").unwrap().is_some() { break; } }
+            assert!(tester.query_by_text("Refresh accounts").unwrap().is_none());
+            assert!(tester.query_by_text("Retry").unwrap().is_none());
+            assert!(tester.query_by_text("Currency code").unwrap().is_none());
+            tester.tap(&Finder::text("Add account")).unwrap();
             tester.enter_text(&Finder::label("Account Name"), "New").unwrap();
             tester.enter_text(&Finder::label("Currency code"), "GBP").unwrap();
-            tester.tap(&Finder::aria_role(Role::Button, "Add Account")).unwrap();
-            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("New — £0.00").unwrap().is_some() { break; } }
-            tester.get_by_text("New — £0.00").unwrap();
-            tester.tap(&Finder::text("Bank — ¥500")).unwrap();
-            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("No transactions yet").unwrap().is_some() { break; } }
-            tester.get_by_text("No transactions yet").unwrap();
-            tester.tap(&Finder::text("Reload transactions")).unwrap();
-            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("2026-01-01 · Lunch · -¥123").unwrap().is_some() { break; } }
-            tester.get_by_text("2026-01-01 · Lunch · -¥123").unwrap();
+            tester.tap(&Finder::aria_role(Role::Button, "Save")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("New").unwrap().is_some() { break; } }
+            tester.get_by_text("New").unwrap();
+            tester.tap(&Finder::aria_role(Role::Button, "Bank")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load transactions. Please try again.").unwrap().is_some() { break; } }
+            tester.get_by_text("Could not load transactions. Please try again.").unwrap();
+            tester.tap(&Finder::text("Retry")).unwrap();
+            for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Lunch").unwrap().is_some() { break; } }
+            tester.get_by_text("Transfer to Savings").unwrap();
+            tester.get_by_text("Transfer from Wallet").unwrap();
+            tester.get_by_text("Market").unwrap();
+            assert_eq!(tester.find_all(&Finder::text("1 Jan 2026")).len(), 4);
+            assert!(tester.query_by_text("Retry").unwrap().is_none());
+            assert!(tester.semantics().contains("button \"Bank\" [pressed=true]"));
+            assert!(tester.query_by_text("Reload transactions").unwrap().is_none());
+            assert!(tester.query_by_text("Description").unwrap().is_none());
+            tester.tap(&Finder::text("Add transaction")).unwrap();
+            assert!(tester.query_by_text("Add transaction").unwrap().is_none());
+            tester.get_by_text("Save Transaction").unwrap();
             tester.enter_text(&Finder::label("Description"), "Lunch").unwrap();
             tester.enter_text(&Finder::label("Amount"), "123").unwrap();
             tester.enter_text(&Finder::label("Date"), "2026-01-01").unwrap();
             tester.tap(&Finder::text("Load envelopes for date")).unwrap();
+            tester.tap(&Finder::aria_role(Role::Button, "Envelope: Uncategorized")).unwrap();
             for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Food").unwrap().is_some() { break; } }
             tester.tap(&Finder::text("Split into lines")).unwrap();
             tester.enter_text(&Finder::label("Line 1 amount"), "100").unwrap();
@@ -1074,6 +1146,7 @@ mod tests {
 			let mut tester = WidgetTester::new(move || owner.with(|| { session::install(Ok(session.clone())); screen.build(|| navigation.render()) }), 390.0, 3000.0).unwrap();
 			for _ in 0..40 { tokio::time::sleep(std::time::Duration::from_millis(10)).await; tester.pump(); if tester.query_by_text("Could not load accounts. Please try again.").unwrap().is_some() { break; } }
 			tester.get_by_text("Could not load accounts. Please try again.").unwrap();
+			tester.get_by_text("Retry").unwrap();
 			assert!(tester.query_by_text("No transactions yet").unwrap().is_none());
 		}).await;
 	}

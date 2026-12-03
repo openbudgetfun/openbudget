@@ -7,7 +7,6 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
-use leptoskit_skribble::WiredRadio;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::FxQuoteView;
@@ -15,13 +14,14 @@ use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::TransferInput;
 use openbudget_serverpod_client::TransferReceipt;
 
+use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Accounts;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
@@ -277,7 +277,7 @@ fn field(
 fn picker(label: &str, choices: impl Iterator<Item = Element>) -> Element {
 	View()
 		.class("gap-2")
-		.child(Heading(2, label).class(DISPLAY))
+		.child(calm::section_heading(label))
 		.child(
 			View()
 				.class("gap-2")
@@ -293,15 +293,9 @@ fn radio(
 	enabled: bool,
 	on_select: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredRadio(
-		label,
-		selected,
-		on_select,
-		!enabled,
-		2,
-		OPENBUDGET,
-		Some("w-full".into()),
-	)
+	calm_forms::choice(&label, selected)
+		.enabled(enabled)
+		.on_press(on_select)
 }
 
 fn button(
@@ -310,6 +304,9 @@ fn button(
 	enabled: bool,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+	if variant == ButtonVariant::Secondary {
+		return calm::action(label).enabled(enabled).on_press(on_press);
+	}
 	WiredButton(
 		label.into(),
 		on_press,
@@ -382,17 +379,20 @@ fn transfer_quote(
 
 	let preview = openbudget_money::format_minor_for_code(converted, to_code);
 	let rate = quote.rate;
-	let rate_date = rate_day.format("%b %-d, %Y");
-	let stale = if quote.is_stale { " · Stale" } else { "" };
+	let rate_date = rate_day.format("%-d %b %Y");
 	let revision = current.quote_revision;
 	let received = openbudget_money::format_minor_units(converted, to_decimals);
 	Some(
 		View()
 			.class("gap-2")
-			.child(Heading(2, format!("≈ {preview}")).class(DISPLAY))
-			.child(Text(format!(
-				"1 {from_code} = {rate} {to_code} · {rate_date} · market rate{stale}"
-			)))
+			.child(calm::data_row(
+				"Estimated received",
+				None,
+				&format!("≈ {preview}"),
+			))
+			.child(Text(format!("1 {from_code} = {rate} {to_code}")))
+			.child(Text(format!("Market rate: {rate_date}")))
+			.children(quote.is_stale.then(|| Text("Stale")))
 			.child(button(
 				"Use rate for transfer date",
 				ButtonVariant::Secondary,
@@ -586,7 +586,9 @@ fn transfer_form(
 	draft: RwSignal<Draft>,
 	work: RwSignal<Work>,
 	feedback: RwSignal<String>,
+	controls: (RwSignal<bool>, RwSignal<Option<bool>>),
 ) -> Element {
+	let (details, chooser) = controls;
 	let current = draft.get();
 	let from = accounts
 		.iter()
@@ -605,61 +607,71 @@ fn transfer_form(
 	let account_radio = |item: &AccountChoice, source: bool| {
 		let selected = if source { from } else { to };
 		let id = item.id.clone();
-		let label = format!(
-			"{} · {} · {}",
-			item.account.name, item.account.currency_code, item.entity_name
-		);
-		radio(
-			label,
+		calm_forms::choice_detail(
+			&item.account.name,
+			&format!("{} · {}", item.account.currency_code, item.entity_name),
 			selected.is_some_and(|choice| choice.id == id),
-			enabled,
-			move || {
-				if work.get() != Work::Idle {
-					return;
-				}
-
-				draft.update(|draft| {
-					let selection = if source {
-						&mut draft.from
-					} else {
-						&mut draft.to
-					};
-
-					if selection.as_ref() != Some(&id) {
-						*selection = Some(id.clone());
-						if source {
-							draft.sent.clear();
-						}
-						draft.received.clear();
-						draft.rate_inputs_changed();
-						draft.clear_envelope();
-					}
-				});
-				feedback.set(String::new());
-			},
 		)
+		.enabled(enabled)
+		.on_press(move || {
+			if work.get() != Work::Idle {
+				return;
+			}
+
+			draft.update(|draft| {
+				let selection = if source {
+					&mut draft.from
+				} else {
+					&mut draft.to
+				};
+
+				if selection.as_ref() != Some(&id) {
+					*selection = Some(id.clone());
+					if source {
+						draft.sent.clear();
+					}
+					draft.received.clear();
+					draft.rate_inputs_changed();
+					draft.clear_envelope();
+				}
+			});
+			feedback.set(String::new());
+			chooser.set(None);
+		})
 		.test_id(format!(
 			"{}-{}",
 			if source { "from" } else { "to" },
 			item.id
 		))
 	};
-	let mut content = View()
-		.class("gap-4")
-		.child(picker(
-			"From account",
-			accounts
-				.iter()
-				.filter(|item| to.is_none_or(|to| can_pair(entity_id, item, to)))
-				.map(|item| account_radio(item, true)),
-		))
-		.child(picker(
-			"To account",
-			accounts
-				.iter()
-				.filter(|item| from.is_none_or(|from| can_pair(entity_id, from, item)))
-				.map(|item| account_radio(item, false)),
-		));
+	let mut content = View().class("gap-4");
+	for (source, label, selected) in [(true, "From", from), (false, "To", to)] {
+		let open = chooser.get() == Some(source);
+		content = content.child(
+			calm_forms::picker_row(
+				label,
+				selected.map_or("Choose account", |item| item.account.name.as_str()),
+			)
+			.aria_expanded(open)
+			.enabled(enabled)
+			.on_press(move || chooser.set((!open).then_some(source))),
+		);
+		if open {
+			content = content.child(picker(
+				if source { "From account" } else { "To account" },
+				accounts
+					.iter()
+					.filter(|item| {
+						if source {
+							to.is_none_or(|to| can_pair(entity_id, item, to))
+						} else {
+							from.is_none_or(|from| can_pair(entity_id, from, item))
+						}
+					})
+					.map(|item| account_radio(item, source)),
+			));
+		}
+	}
 	let pair = from.zip(to);
 
 	if let Some(from) = from {
@@ -730,20 +742,26 @@ fn transfer_form(
 		},
 	));
 
-	if let Some((from, _)) = pair.filter(|(from, to)| leaves_plan(from, to)) {
-		content = content.child(envelope_picker(scope.clone(), draft, from, work, feedback));
+	content = content.child(
+		calm_forms::disclosure("More details", details.get())
+			.enabled(enabled)
+			.on_press(move || details.set(!details.get())),
+	);
+	if details.get() {
+		if let Some((from, _)) = pair.filter(|(from, to)| leaves_plan(from, to)) {
+			content = content.child(envelope_picker(scope.clone(), draft, from, work, feedback));
+		}
+		content = content.child(field(
+			"Memo (optional)".into(),
+			"",
+			current.memo.clone(),
+			enabled,
+			HAND,
+			move |value| {
+				draft.update(|draft| draft.memo = value.to_owned());
+			},
+		));
 	}
-
-	content = content.child(field(
-		"Memo (optional)".into(),
-		"",
-		current.memo.clone(),
-		enabled,
-		HAND,
-		move |value| {
-			draft.update(|draft| draft.memo = value.to_owned());
-		},
-	));
 
 	let selected = pair.map(|(from, to)| (from.clone(), to.clone()));
 	let label = if work.get() == Work::Saving {
@@ -801,6 +819,8 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	let draft = remember_keyed(&key, Draft::default);
 	let work = remember_keyed(&key, || Work::Idle);
 	let feedback = remember_keyed(&key, String::new);
+	let details = remember_keyed(&key, || false);
+	let chooser = remember_keyed(&key, || None::<bool>);
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
@@ -816,34 +836,36 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 					}
 				}))
 		}
-		Choices::Ready(accounts) => transfer_form(scope.clone(), &accounts, draft, work, feedback),
+		Choices::Ready(accounts) => {
+			transfer_form(
+				scope.clone(),
+				&accounts,
+				draft,
+				work,
+				feedback,
+				(details, chooser),
+			)
+		}
 	};
 	let message = feedback.get();
 
-	ScrollView()
-		.class(HAND)
-		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
-		.child(
-			View()
-				.class("w-full max-w-xl shrink-0 gap-4")
-				.child(button(
-					"Back to accounts",
-					ButtonVariant::Secondary,
-					work.get() != Work::Saving,
-					move || {
-						if work.get() != Work::Saving {
-							crate::navigation::return_to(&scope.navigation, scope.accounts());
-						}
-					},
-				))
-				.child(
-					Heading(1, "Account transfer")
-						.class(DISPLAY)
-						.class("text-3xl"),
-				)
-				.child(form)
-				.children((!message.is_empty()).then(|| Text(message).role(Role::Alert))),
-		)
+	let back = calm::action("‹ Accounts")
+		.aria_label("Back to accounts")
+		.enabled(work.get() != Work::Saving)
+		.on_press(move || {
+			if work.get() != Work::Saving {
+				crate::navigation::return_to(&scope.navigation, scope.accounts());
+			}
+		});
+	calm::page(
+		Some(back),
+		None,
+		"Account transfer",
+		View()
+			.class("gap-4")
+			.child(form)
+			.children((!message.is_empty()).then(|| Text(message).role(Role::Alert))),
+	)
 }
 
 #[cfg(test)]
@@ -1155,18 +1177,30 @@ mod tests {
 				)
 				.unwrap();
 
-				wait_for(&mut tester, "Bank — ¥500").await;
+				wait_for(&mut tester, "¥500").await;
 				tester
 					.tap(&Finder::aria_role(Role::Button, "Transfer"))
 					.unwrap();
-				wait_for(&mut tester, "From account").await;
+				wait_for(&mut tester, "From").await;
+				tester
+					.tap(&Finder::aria_role(Role::Button, "From: Choose account"))
+					.unwrap();
 
 				for id in ["from-foreign", "from-closed", "from-valuation"] {
 					assert!(tester.tap(&Finder::test_id(id)).is_err());
 				}
 				tester.tap(&Finder::test_id("from-third")).unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "To: Choose account"))
+					.unwrap();
 				assert!(tester.tap(&Finder::test_id("to-target")).is_err());
+				tester
+					.tap(&Finder::aria_role(Role::Button, "From: Other"))
+					.unwrap();
 				tester.tap(&Finder::test_id("from-source")).unwrap();
+				tester
+					.tap(&Finder::aria_role(Role::Button, "To: Choose account"))
+					.unwrap();
 				assert!(tester.tap(&Finder::test_id("to-source")).is_err());
 				tester.tap(&Finder::test_id("to-target")).unwrap();
 
@@ -1207,9 +1241,9 @@ mod tests {
 					.enter_text(&Finder::label("Date"), "2026-11-30")
 					.unwrap();
 				wait_for(&mut tester, "≈ KWD 2.522").await;
-				tester
-					.get_by_text("1 JPY = 0.0205 KWD · Nov 27, 2026 · market rate · Stale")
-					.unwrap();
+				tester.get_by_text("1 JPY = 0.0205 KWD").unwrap();
+				tester.get_by_text("Market rate: 27 Nov 2026").unwrap();
+				tester.get_by_text("Stale").unwrap();
 
 				let received = Finder::label("Received (KWD)");
 				let received_value = |tester: &WidgetTester| {
@@ -1243,6 +1277,9 @@ mod tests {
 				tester.enter_text(&received, "").unwrap();
 
 				tester
+					.tap(&Finder::aria_role(Role::Button, "More details"))
+					.unwrap();
+				tester
 					.tap(&Finder::aria_role(
 						Role::Button,
 						"Choose an envelope (optional)",
@@ -1271,9 +1308,13 @@ mod tests {
 						.tap(&Finder::aria_role(Role::Button, "Saving transfer…"))
 						.is_err()
 				);
-				wait_for(&mut tester, "Bank — ¥377").await;
-				tester.tap(&Finder::text("Bank — ¥377")).unwrap();
-				wait_for(&mut tester, "2026-11-30 · Transfer to Savings · -¥123").await;
+				wait_for(&mut tester, "¥377").await;
+				tester
+					.tap(&Finder::aria_role(Role::Button, "Bank"))
+					.unwrap();
+				wait_for(&mut tester, "30 Nov 2026").await;
+				tester.get_by_text("Transfer to Savings").unwrap();
+				tester.get_by_text("-¥123").unwrap();
 			})
 			.await;
 		fixture.join().unwrap();

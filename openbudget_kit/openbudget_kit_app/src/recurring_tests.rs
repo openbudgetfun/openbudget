@@ -253,7 +253,7 @@ async fn live_route_formats_account_amounts_and_confirms_each_occurrence_action_
 			fixture.list(json!([rent, pay]), 1, accounts.clone()).await;
 			shown(&mut tester, "-£123.45").await;
 			shown(&mut tester, "¥987,654").await;
-			shown(&mut tester, "Monthly · Next 2026-01-31").await;
+			shown(&mut tester, "Next 31 Jan 2026").await;
 			shown(&mut tester, "1 schedule due").await;
 			assert!(
 				tester
@@ -285,7 +285,7 @@ async fn live_route_formats_account_amounts_and_confirms_each_occurrence_action_
 				.unwrap();
 			shown(
 				&mut tester,
-				"Skip the next occurrence of Rent (shown for 2026-02-28)?",
+				"Skip the next occurrence of Rent (shown for 28 Feb 2026)?",
 			)
 			.await;
 			fixture.quiet().await;
@@ -305,7 +305,7 @@ async fn live_route_formats_account_amounts_and_confirms_each_occurrence_action_
 			reply(skip, 200, rent.clone()).await;
 			fixture.list(json!([rent, pay]), 0, accounts).await;
 			shown(&mut tester, "Next occurrence skipped.").await;
-			shown(&mut tester, "Monthly · Next 2026-03-28").await;
+			shown(&mut tester, "Next 28 Mar 2026").await;
 			assert_eq!(navigation.current().href().as_str(), PATH);
 			fixture.quiet().await;
 		})
@@ -414,7 +414,7 @@ async fn stale_skip_requires_refresh_and_a_new_confirmation() {
 					accounts.clone(),
 				)
 				.await;
-			shown(&mut tester, "Monthly · Next 2026-01-31").await;
+			shown(&mut tester, "Next 31 Jan 2026").await;
 			tester
 				.tap(&button("Skip next occurrence for Rent"))
 				.unwrap();
@@ -453,7 +453,7 @@ async fn stale_skip_requires_refresh_and_a_new_confirmation() {
 					accounts,
 				)
 				.await;
-			shown(&mut tester, "Monthly · Next 2026-02-28").await;
+			shown(&mut tester, "Next 28 Feb 2026").await;
 			assert!(tester.find(&button("Confirm skip")).is_err());
 			assert!(
 				tester
@@ -562,6 +562,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 		.run_until(async {
 			let fixture = Fixture::new().await;
 			let (mut tester, navigation) = mount(fixture.session.clone());
+			tester.resize(390.0, 2000.0).unwrap();
 			let mut closed = account("closed", "Closed", "GBP");
 			closed["closedAt"] = json!("2026-01-01T00:00:00.000Z");
 			let mut foreign = account("foreign", "Other entity", "KWD");
@@ -577,7 +578,11 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			]);
 			fixture.list(json!([]), 0, accounts.clone()).await;
 			shown(&mut tester, "No recurring transactions yet").await;
+			assert!(tester.find(&button("Save schedule")).is_err());
+			assert!(tester.find(&button("Refresh schedules")).is_err());
 			tester.tap(&button("Add schedule")).unwrap();
+			assert!(tester.find(&button("Add schedule")).is_err());
+			tester.find(&button("Save schedule")).unwrap();
 			fixture
 				.references(
 					json!([
@@ -587,7 +592,8 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 					json!([{"id": "savings", "entityId": "home", "name": "Savings envelope"}]),
 				)
 				.await;
-			shown(&mut tester, "Choose Payee").await;
+			shown(&mut tester, "No payee ›").await;
+			tester.tap(&button("Account: Choose account")).unwrap();
 			for label in ["Closed (GBP)", "Other entity (KWD)", "Snapshot (GBP)"] {
 				assert!(tester.find(&radio(label)).is_err());
 			}
@@ -605,6 +611,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			)
 			.await;
 			fixture.quiet().await;
+			tester.tap(&button("Account: Cash")).unwrap();
 			tester.tap(&radio("Savings (KWD)")).unwrap();
 			tester.tap(&button("Save schedule")).unwrap();
 			shown(
@@ -623,6 +630,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			tester
 				.enter_text(&Finder::label("Start date"), "2028-02-29")
 				.unwrap();
+			tester.tap(&button("More details")).unwrap();
 			tester
 				.enter_text(&Finder::label("End date (optional)"), "2028-01-31")
 				.unwrap();
@@ -641,10 +649,10 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 				.unwrap();
 			tester.tap(&radio("Income")).unwrap();
 			tester.tap(&radio("Every two weeks")).unwrap();
-			tester.tap(&button("Choose Payee")).unwrap();
+			tester.tap(&button("Payee: No payee")).unwrap();
 			assert!(tester.find(&radio("Other payee")).is_err());
 			tester.tap(&radio("Partner")).unwrap();
-			tester.tap(&button("Choose Envelope")).unwrap();
+			tester.tap(&button("Envelope: No envelope")).unwrap();
 			tester.tap(&radio("Savings envelope")).unwrap();
 			tester.tap(&button("Save schedule")).unwrap();
 			assert!(tester.tap(&button("Save schedule")).is_err());
@@ -666,7 +674,7 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			reply(create, 200, created.clone()).await;
 			fixture.list(json!([created]), 0, accounts).await;
 			shown(&mut tester, "Schedule added.").await;
-			shown(&mut tester, "Every two weeks · Next 2028-02-29").await;
+			shown(&mut tester, "Next 29 Feb 2028").await;
 			assert_eq!(navigation.current().href().as_str(), PATH);
 			fixture.quiet().await;
 		})
@@ -686,7 +694,7 @@ async fn edit_preserves_direction_and_leaves_advanced_date_untouched_while_clear
 			original["payeeId"] = json!("vendor");
 			original["envelopeId"] = json!("housing");
 			fixture.list(json!([original]), 1, accounts.clone()).await;
-			shown(&mut tester, "Monthly · Next 2027-01-31").await;
+			shown(&mut tester, "Next 31 Jan 2027").await;
 			tester.tap(&button("Edit schedule for Rent")).unwrap();
 			fixture
 				.references(
@@ -694,9 +702,9 @@ async fn edit_preserves_direction_and_leaves_advanced_date_untouched_while_clear
 					json!([{"id": "housing", "entityId": "home", "name": "Housing"}]),
 				)
 				.await;
-			shown(&mut tester, "Payee · Landlord").await;
-			shown(&mut tester, "Envelope · Housing").await;
-			shown(&mut tester, "Current · Expense").await;
+			shown(&mut tester, "Landlord ›").await;
+			shown(&mut tester, "Housing ›").await;
+			shown(&mut tester, "Expense").await;
 			assert!(tester.find(&radio("Income")).is_err());
 			tester.tap(&button("Save schedule")).unwrap();
 			shown(&mut tester, "Change a field before saving.").await;
@@ -707,15 +715,16 @@ async fn edit_preserves_direction_and_leaves_advanced_date_untouched_while_clear
 			tester
 				.enter_text(&Finder::label("Amount (KWD)"), "98.765")
 				.unwrap();
+			tester.tap(&button("More details")).unwrap();
 			tester
 				.enter_text(&Finder::label("End date (optional)"), "")
 				.unwrap();
 			tester
 				.enter_text(&Finder::label("Memo (optional)"), " ")
 				.unwrap();
-			tester.tap(&button("Choose Payee")).unwrap();
+			tester.tap(&button("Payee: Landlord")).unwrap();
 			tester.tap(&radio("No payee")).unwrap();
-			tester.tap(&button("Choose Envelope")).unwrap();
+			tester.tap(&button("Envelope: Housing")).unwrap();
 			tester.tap(&radio("No envelope")).unwrap();
 			tester.tap(&button("Save schedule")).unwrap();
 			let update = fixture
@@ -732,7 +741,7 @@ async fn edit_preserves_direction_and_leaves_advanced_date_untouched_while_clear
 			reply(update, 200, updated.clone()).await;
 			fixture.list(json!([updated]), 0, accounts).await;
 			shown(&mut tester, "Schedule updated.").await;
-			shown(&mut tester, "Monthly · Next 2027-02-28").await;
+			shown(&mut tester, "Next 28 Feb 2027").await;
 			shown(&mut tester, "Rent renewal").await;
 			fixture.quiet().await;
 		})
@@ -750,7 +759,8 @@ async fn failed_create_requires_reading_current_schedules_before_another_save() 
 			shown(&mut tester, "No recurring transactions yet").await;
 			tester.tap(&button("Add schedule")).unwrap();
 			fixture.references(json!([]), json!([])).await;
-			shown(&mut tester, "Choose Payee").await;
+			shown(&mut tester, "No payee ›").await;
+			tester.tap(&button("Account: Choose account")).unwrap();
 			tester.tap(&radio("Cash (JPY)")).unwrap();
 			tester
 				.enter_text(&Finder::label("Description"), "Insurance")
@@ -809,10 +819,10 @@ async fn late_update_does_not_refresh_or_replace_the_other_entity() {
 					json!([account("rent", "Current", "GBP")]),
 				)
 				.await;
-			shown(&mut tester, "Monthly · Next 2028-01-31").await;
+			shown(&mut tester, "Next 31 Jan 2028").await;
 			tester.tap(&button("Edit schedule for Rent")).unwrap();
 			fixture.references(json!([]), json!([])).await;
-			shown(&mut tester, "Choose Payee").await;
+			shown(&mut tester, "No payee ›").await;
 			tester
 				.enter_text(&Finder::label("Next date"), "2028-02-29")
 				.unwrap();
@@ -902,7 +912,7 @@ async fn calendar_opens_from_the_list_and_selects_projected_days_on_a_narrow_pho
 				Some(Tristate::True)
 			);
 			for text in [
-				"Saturday, February 28, 2026",
+				"28 Feb 2026",
 				"Studio rent",
 				"-KWD 12.345",
 				"Contract income",

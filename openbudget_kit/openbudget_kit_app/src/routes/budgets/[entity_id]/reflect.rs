@@ -19,6 +19,8 @@ use openbudget_serverpod_client::ReportGrouping;
 use openbudget_serverpod_client::SpendingRow;
 
 use crate::components::budget_navigation::budget_navigation;
+use crate::components::calm;
+use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::routes::Login;
@@ -27,7 +29,6 @@ use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
-use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -272,7 +273,7 @@ fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
 		)
 }
 
-fn spending(report: &Report) -> Element {
+fn spending(report: &Report, filters: Element) -> Element {
 	let outflow = |row: &SpendingRow| -i128::from(row.outflow_minor);
 	let spending: i128 = report.spending.iter().map(outflow).sum();
 	let income: i128 = report
@@ -284,11 +285,7 @@ fn spending(report: &Report) -> Element {
 	let overview = sketch_card(
 		View()
 			.class("gap-2")
-			.child(
-				Heading(2, report.period.label())
-					.class(DISPLAY)
-					.class("text-xl"),
-			)
+			.child(filters)
 			.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
 			.child(
 				View()
@@ -399,46 +396,39 @@ fn monthly_summaries(report: &Report) -> Element {
 fn period_controls(
 	key: &(&str, u64),
 	ending_month: RwSignal<String>,
+	period_label: Option<&str>,
 	apply: impl Fn(Option<Period>) + Send + Sync + 'static,
 ) -> Element {
 	let expanded = remember_keyed(key, || false);
 	let count = remember_keyed(key, || 1);
 	let invalid = remember_keyed(key, || false);
 	let editing = expanded.get();
-	let toggle = button(
-		if editing {
-			"Hide period filters"
-		} else {
-			"Change period"
-		},
-		63,
-		ButtonVariant::Secondary,
-		move || expanded.set(!editing),
-	)
+	let toggle = calm::action(if editing {
+		"Hide period filters"
+	} else {
+		"Change period"
+	})
+	.on_press(move || expanded.set(!editing))
 	.aria_expanded(editing)
 	.class("self-start");
+	let mut header = View().class("flex-row flex-wrap items-center justify-between gap-2");
+	if let Some(label) = period_label {
+		header = header.child(calm::section_heading(label));
+	}
+	header = header.child(toggle);
 
 	if !editing {
-		return toggle;
+		return header;
 	}
 
 	let selected = count.get();
-	let presets = PRESETS
-		.into_iter()
-		.enumerate()
-		.map(|(index, (months, label))| {
-			let active = selected == months;
-			let variant = if active {
-				ButtonVariant::Primary
-			} else {
-				ButtonVariant::Secondary
-			};
-			button(label, 56 + index as i64, variant, move || {
-				count.set(months);
-				invalid.set(false);
-			})
-			.aria_pressed(active)
-		});
+	let presets = PRESETS.into_iter().map(|(months, label)| {
+		let active = selected == months;
+		calm_forms::choice(label, active).on_press(move || {
+			count.set(months);
+			invalid.set(false);
+		})
+	});
 	let input = TextInput()
 		.placeholder("YYYY-MM")
 		.value(ending_month.get())
@@ -455,9 +445,15 @@ fn period_controls(
 		.role(Role::Group)
 		.aria_label("Report period")
 		.class("gap-2")
-		.child(toggle)
+		.child(header)
 		.child(labeled_editor("Ending month (YYYY-MM)", input, 60))
-		.child(View().class("flex-row flex-wrap gap-2").children(presets));
+		.child(
+			View()
+				.role(Role::RadioGroup)
+				.aria_label("Period length")
+				.class("gap-1")
+				.children(presets),
+		);
 
 	if invalid.get() {
 		filters = filters.child(
@@ -465,7 +461,7 @@ fn period_controls(
 		);
 	}
 
-	sketch_card(filters.child(button(
+	filters.child(button(
 		"Apply period",
 		61,
 		ButtonVariant::Primary,
@@ -481,7 +477,7 @@ fn period_controls(
 			expanded.set(false);
 			apply(Some(period));
 		},
-	)))
+	))
 }
 
 #[component]
@@ -517,7 +513,18 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let initial_load = reload.clone();
 	remember_keyed(&key, move || initial_load(None));
 
-	let filters = period_controls(&key, state.ending_month, reload.clone());
+	let period_label = state.report.with(|current| {
+		match current {
+			LoadState::Ready(report) => Some(report.period.label()),
+			_ => None,
+		}
+	});
+	let filters = period_controls(
+		&key,
+		state.ending_month,
+		period_label.as_deref(),
+		reload.clone(),
+	);
 	let report = state.report.with(|current| {
 		match current {
 			LoadState::Loading(period) => {
@@ -544,21 +551,22 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			LoadState::Ready(report) => {
 				View()
 					.class("gap-4")
-					.child(spending(report))
+					.child(spending(report, filters.clone()))
 					.child(monthly_summaries(report))
 			}
 		}
 	});
 
-	ScrollView()
-		.class(HAND)
-		.class("h-screen w-full shrink-0 items-center px-4 pt-3 pb-6")
-		.child(
-			View()
-				.class("w-full max-w-[640px] shrink-0 gap-4")
-				.child(Heading(1, "Reflect").class(DISPLAY).class("text-3xl"))
-				.child(budget_navigation(navigation, &route.entity_id))
-				.child(filters)
-				.child(report),
-		)
+	let show_filters = state
+		.report
+		.with(|state| !matches!(state, LoadState::Ready(_)));
+	calm::page(
+		Some(budget_navigation(navigation, &route.entity_id)),
+		None,
+		"Reflect",
+		View()
+			.class("gap-4")
+			.children(show_filters.then_some(filters))
+			.child(report),
+	)
 }
