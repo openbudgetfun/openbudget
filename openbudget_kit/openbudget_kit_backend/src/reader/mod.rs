@@ -128,6 +128,18 @@ struct Job {
 	progress: Progress,
 }
 
+// Constructed before spawning so dropping an unpolled task also returns its slot.
+struct JobLease {
+	service: Arc<Service>,
+	id: Uuid,
+}
+
+impl Drop for JobLease {
+	fn drop(&mut self) {
+		self.service.erase(self.id);
+	}
+}
+
 impl Reader {
 	/// Load the Kit reader's deployment configuration. Only Monosecret's injected
 	/// environment supplies the Zen key. Metering fails closed until wired to Dart.
@@ -246,24 +258,11 @@ async fn submit(
 		},
 	)?;
 
-	let service = Arc::clone(service);
-	tokio::spawn(async move {
-		let progress = match service.process(job_id, budget.owner_id, submission).await {
-			Ok(result) => {
-				Progress::Complete {
-					result: Box::new(result),
-				}
-			}
-			Err(code) => {
-				Progress::Failed {
-					problem: problem(code),
-				}
-			}
-		};
-		service.update(job_id, progress);
-		sleep_until(expires).await;
-		service.erase(job_id);
-	});
+	let lease = JobLease {
+		service: Arc::clone(service),
+		id: job_id,
+	};
+	tokio::spawn(run_job(lease, budget.owner_id, submission, expires));
 	Ok((
 		StatusCode::ACCEPTED,
 		Json(Accepted {
@@ -272,6 +271,25 @@ async fn submit(
 			progress: Progress::Preparing,
 		}),
 	))
+}
+
+async fn run_job(lease: JobLease, owner: Uuid, submission: Submission, expires: Instant) {
+	let progress = match lease.service.process(lease.id, owner, submission).await {
+		Ok(result) => {
+			Progress::Complete {
+				result: Box::new(result),
+			}
+		}
+		Err(code) => {
+			Progress::Failed {
+				problem: problem(code),
+			}
+		}
+	};
+	lease.service.update(lease.id, progress);
+	sleep_until(expires).await;
+	// The lease owns the store entry through preparation, inference and retention.
+	drop(lease);
 }
 
 async fn poll(

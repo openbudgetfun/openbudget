@@ -889,3 +889,42 @@ async fn retention_evicts_finished_jobs_per_owner_and_globally() {
 	assert!(jobs.contains_key(&two));
 	assert!(jobs.contains_key(&four));
 }
+
+#[tokio::test]
+async fn abandoned_job_task_releases_its_store_entry() {
+	let limits = JobLimits {
+		active: 1,
+		..JobLimits::default()
+	};
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(NoAllowanceSource),
+		limits,
+	)
+	.await;
+	let service = &harness.reader.0;
+	let id = Uuid::new_v4();
+	let expires = Instant::now() + JOB_TTL;
+	service
+		.admit(
+			id,
+			Job {
+				owner: USER,
+				entity: BUDGET,
+				expires,
+				progress: Progress::Preparing,
+			},
+		)
+		.unwrap();
+	let abandoned = run_job(
+		JobLease {
+			service: Arc::clone(service),
+			id,
+		},
+		USER,
+		document(DOCUMENT),
+		expires,
+	);
+	drop(abandoned);
+	assert!(service.jobs.lock().unwrap().is_empty());
+}
