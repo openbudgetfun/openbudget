@@ -4,6 +4,7 @@ use openbudget_intake::score::compare;
 fn fixture(id: &str) -> Intake {
 	include_str!("../fixtures/statements.jsonl")
 		.lines()
+		.chain(include_str!("../fixtures/receipts.jsonl").lines())
 		.map(|line| serde_json::from_str::<serde_json::Value>(line).expect("valid fixture"))
 		.find(|fixture| fixture["id"] == id)
 		.map(|fixture| serde_json::from_value(fixture["expected"].clone()).expect("valid answer"))
@@ -114,4 +115,65 @@ fn invalid_currency_date_and_noninteger_money_are_rejected() {
 			"{property}"
 		);
 	}
+}
+
+#[test]
+fn result_validation_bounds_review_collections() {
+	let row = serde_json::json!({"description":"Coffee","direction":"outflow","status":"posted"});
+	let action = serde_json::json!({"summary":"Review","change":{"type":"add_account_or_wallet","label":"Current","account_kind":"bank"}});
+	let party = serde_json::json!({"role":"merchant","name":"Cafe"});
+	let balance = serde_json::json!({"basis":"funds"});
+	let line = serde_json::json!({"description":"Coffee"});
+	for (field, value, limit) in [
+		("rows", row, 1000),
+		("actions", action, 16),
+		("parties", party, 32),
+		("balances", balance, 32),
+		("line_items", line, 200),
+	] {
+		for count in [limit, limit + 1] {
+			let mut intake = serde_json::json!({"kind":"receipt","confidence":"high","actions":[{"summary":"Review","change":{"type":"nothing"}}]});
+			if field == "line_items" {
+				intake["receipt"] =
+					serde_json::json!({"merchant":"Cafe","line_items":vec![value.clone();count]});
+			} else {
+				intake[field] = serde_json::json!(vec![value.clone(); count]);
+			}
+			let result: Intake = serde_json::from_value(intake).unwrap();
+			assert_eq!(result.validate().is_ok(), count == limit, "{field}");
+		}
+	}
+}
+
+#[test]
+fn review_fields_reject_oversized_blank_and_invisible_control_text() {
+	let mut intake = fixture("gb-refund");
+	for text in [
+		" ".into(),
+		"a".repeat(513),
+		"Receipt\0".into(),
+		"Amount\u{202e} 42".into(),
+		"Shop\u{2067} Name".into(),
+	] {
+		intake.actions[0].summary = text;
+		assert!(intake.validate().is_err());
+	}
+}
+
+#[test]
+fn proposal_evidence_and_amounts_must_support_the_action() {
+	let mut intake = fixture("gb-refund");
+	assert!(intake.validate().is_ok());
+	let total = intake.total.take().unwrap();
+	assert!(intake.validate().is_err());
+	intake.total = Some(openbudget_intake::Money { minor: -5, ..total });
+	assert!(intake.validate().is_err());
+	intake.total = Some(total);
+	let parsed = serde_json::json!({"summary":"Review","change":{"type":"create_recurring_bill","payee":"Cafe","amount":{"minor":0,"currency":"GBP"},"cadence":"monthly"}});
+	intake.actions = vec![serde_json::from_value(parsed).unwrap()];
+	assert!(intake.validate().is_err());
+	let mut statement = fixture("gb-swapped");
+	assert!(statement.validate().is_ok());
+	statement.rows.clear();
+	assert!(statement.validate().is_err());
 }
