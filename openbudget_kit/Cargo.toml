@@ -29,8 +29,8 @@ default = ["ssr"]
 ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]
 
 [dependencies]
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false, features = ["server", "rpc-ssr"] }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false, features = ["server", "rpc-ssr"] }
+leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false }
 openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
 

@@ -5,11 +5,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
-leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8" }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8" }
+leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19" }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19" }
 
 serde_json = "1"
 
 [dev-dependencies]
-leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8" }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19" }
 reactive_graph = "0.3.0-rc0"

@@ -9,15 +9,15 @@ name = "leptoskit_app"
 crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false, features = ["async-host"] }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false, features = ["wasm", "rive", "windows", "codepush-http"] }
-leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false, features = ["async-host"] }
-leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false }
-leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false, features = ["async-host"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false, features = ["wasm", "rive", "windows", "codepush-http"] }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false, features = ["async-host"] }
+leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false }
+leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
-leptoskit_config = { git = "https://github.com/leptoskit/leptoskit", rev = "cd06268f140fe48cb0991705ebd50388277fbeb8", default-features = false }
+leptoskit_config = { git = "https://github.com/leptoskit/leptoskit", rev = "8939ccd90c17120cc96f82f24b9ebeb4d27bee19", default-features = false }
 serde_json = "1"
 
 [[bin]]
