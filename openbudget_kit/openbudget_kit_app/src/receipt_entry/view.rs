@@ -1,3 +1,4 @@
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -206,7 +207,11 @@ fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Elem
 			let existing = screen.clone();
 			body = body.child(local_reading(screen, state, file.mime));
 			body = body
-				.child(SketchPrimary("Enter details").on_press(move || enter.review()))
+				.child(
+					SketchPrimary("Enter details")
+						.focus_on(calm::on_show())
+						.on_press(move || enter.review()),
+				)
 				.child(
 					calm::action("Read with OpenBudget server")
 						.on_press(move || action.read_server()),
@@ -405,7 +410,11 @@ fn review(screen: &Screen, state: &State) -> Element {
 	let mut fields =
 		View()
 			.class("gap-4")
-			.child(Heading(2, "Review receipt details").class(theme::DISPLAY))
+			.child(
+				Heading(2, "Review receipt details")
+					.class(theme::DISPLAY)
+					.focus_on(calm::on_show()),
+			)
 			.child(field(screen, review, "Supplier", "", |r| &mut r.supplier))
 			.children(date.map(|date| {
 				crate::components::calm_forms::date_picker(screen.calendar, "Date", date)
@@ -537,12 +546,18 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 		.map(|a| a.name.as_str())
 		.unwrap_or("Choose an account");
 	let toggle = screen.clone();
+	// Focus comes back here once a choice is made, as the list it was in
+	// goes away.
+	let opener = FocusRequest::new();
+	let open = state.picking_account == Some(payment);
 	let mut fields = View()
 		.class("gap-2")
 		.child(Text(label).class("font-semibold"))
 		.child(
 			calm::navigation_row(selected_label)
 				.aria_label(label)
+				.aria_expanded(open)
+				.focus_on(opener)
 				.on_press(move || {
 					toggle.state.update(|state| {
 						state.picking_account =
@@ -550,7 +565,7 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 					});
 				}),
 		);
-	if state.picking_account == Some(payment) {
+	if open {
 		let mut found = false;
 		for account in chart
 			.accounts
@@ -574,6 +589,7 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 							state.picking_account = None;
 							state.message = None;
 						});
+						opener.request();
 					},
 				),
 			);
