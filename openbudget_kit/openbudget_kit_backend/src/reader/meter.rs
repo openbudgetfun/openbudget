@@ -36,6 +36,8 @@ impl Usage {
 
 #[async_trait]
 pub(super) trait Meter: Send + Sync {
+	async fn check_allowance(&self, owner: Uuid) -> Result<(), ProblemCode>;
+
 	async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode>;
 
 	/// Idempotently charge a provider response with usage, or release a failed call.
@@ -46,6 +48,10 @@ pub(super) struct NoAllowanceSource;
 
 #[async_trait]
 impl Meter for NoAllowanceSource {
+	async fn check_allowance(&self, _: Uuid) -> Result<(), ProblemCode> {
+		Err(ProblemCode::MeteringUnavailable)
+	}
+
 	async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode> {
 		let _ = (attempt.owner, attempt.id);
 		Err(ProblemCode::MeteringUnavailable)
@@ -94,6 +100,17 @@ pub(super) mod memory {
 
 	#[async_trait]
 	impl Meter for MemoryMeter {
+		async fn check_allowance(&self, owner: Uuid) -> Result<(), ProblemCode> {
+			let accounts = self
+				.accounts
+				.lock()
+				.map_err(|_| ProblemCode::MeteringUnavailable)?;
+			if accounts.get(&owner).map_or(0, |account| account.spend) >= self.allowance {
+				return Err(ProblemCode::AllowanceExhausted);
+			}
+			Ok(())
+		}
+
 		async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode> {
 			let mut accounts = self
 				.accounts

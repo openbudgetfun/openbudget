@@ -16,8 +16,6 @@ use image::Rgb;
 use image::RgbImage;
 use image::imageops::FilterType;
 use image::imageops::{self};
-use lopdf::Document;
-use lopdf::LoadOptions;
 use openbudget_intake::Action;
 use openbudget_intake::Change;
 use openbudget_intake::Confidence;
@@ -41,10 +39,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-const MAX_TEXT_BYTES: usize = 64 * 1024;
+use super::pdf::extract_pdf;
+
+pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
 const MAX_PROMPT_BYTES: usize = 4096;
-const MAX_PDF_PAGES: usize = 20;
-const MAX_PDF_STREAM_BYTES: usize = 1024 * 1024;
 const MAX_IMAGE_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 12_000_000;
 const MAX_IMAGE_SIDE: u32 = 6000;
@@ -123,7 +121,7 @@ fn is_text_char(character: char) -> bool {
 	!character.is_control() || matches!(character, '\n' | '\r' | '\t' | '\x0c')
 }
 
-fn read_text(bytes: &[u8]) -> Result<String, ProblemCode> {
+pub(super) fn read_text(bytes: &[u8]) -> Result<String, ProblemCode> {
 	if bytes.len() > MAX_TEXT_BYTES {
 		return Err(InputTooLarge);
 	}
@@ -281,16 +279,27 @@ async fn read_in_worker(
 	}
 }
 
+#[cfg(unix)]
+fn apply_worker_limits() -> std::io::Result<()> {
+	use rlimit::Resource;
+	let limits = [
+		(Resource::CPU, 6, 8),
+		(Resource::CORE, 0, 0),
+		(Resource::NOFILE, 32, 32),
+		#[cfg(target_os = "linux")]
+		(Resource::AS, 384 * 1024 * 1024, 384 * 1024 * 1024),
+	];
+	for (resource, soft_cap, hard_cap) in limits {
+		let (soft, hard) = resource.get()?;
+		resource.set(soft.min(soft_cap), hard.min(hard_cap))?;
+	}
+	Ok(())
+}
+
 /// Internal parser process. Its standard input and output are private pipes.
 pub fn run_document_worker() -> std::io::Result<()> {
-	#[cfg(target_os = "linux")]
-	{
-		use rlimit::Resource;
-		let memory_limit = 384 * 1024 * 1024;
-		Resource::AS.set(memory_limit, memory_limit)?;
-		Resource::CPU.set(6, 8)?;
-		Resource::CORE.set(0, 0)?;
-	}
+	#[cfg(unix)]
+	apply_worker_limits()?;
 
 	let mut bytes = Vec::new();
 	std::io::stdin()
@@ -313,60 +322,6 @@ pub fn run_document_worker() -> std::io::Result<()> {
 		}
 	}
 	stdout.flush()
-}
-
-fn extract_pdf(bytes: &[u8]) -> Result<String, ProblemCode> {
-	if bytes.len() > MAX_FILE_BYTES {
-		return Err(InputTooLarge);
-	}
-	let end = bytes.trim_ascii_end();
-	if !bytes.starts_with(b"%PDF-") || !end.ends_with(b"%%EOF") {
-		return Err(UnreadableDocument);
-	}
-	let document = Document::load_mem_with_options(
-		bytes,
-		LoadOptions {
-			strict: true,
-			max_decompressed_size: Some(MAX_PDF_STREAM_BYTES),
-			..LoadOptions::default()
-		},
-	)
-	.map_err(pdf_error)?;
-	if document.was_encrypted() || document.is_encrypted() {
-		return Err(UnreadableDocument);
-	}
-	let pages = document.page_iter().take(MAX_PDF_PAGES + 1).count();
-	if pages > MAX_PDF_PAGES {
-		return Err(TooManyPages);
-	}
-	if pages == 0 {
-		return Err(UnreadableDocument);
-	}
-	let mut text = String::new();
-	for page in 1..=pages as u32 {
-		let page = document
-			.extract_text_with_limit(&[page], MAX_PDF_STREAM_BYTES)
-			.map_err(pdf_error)?;
-		let page = match read_text(page.as_bytes()) {
-			Err(BlankInput) => return Err(UnreadableDocument),
-			other => other?,
-		};
-		if text.len() + page.len() + 1 > MAX_TEXT_BYTES {
-			return Err(InputTooLarge);
-		}
-		text.push_str(&page);
-		text.push('\n');
-	}
-	Ok(text)
-}
-
-fn pdf_error(error: lopdf::Error) -> ProblemCode {
-	match error {
-		lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. }) => {
-			InputTooLarge
-		}
-		_ => UnreadableDocument,
-	}
 }
 
 /// Recognizes a deliberately narrow shorthand for one outflow.
@@ -499,11 +454,14 @@ fn is_label(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+	use lopdf::Document;
 	use lopdf::Object;
 	use lopdf::Stream;
 	use lopdf::dictionary;
 	use serde_json::json;
 
+	use super::super::pdf::MAX_PDF_PAGES;
+	use super::super::pdf::MAX_PDF_STREAM_BYTES;
 	use super::*;
 
 	fn context(currency: &str) -> Context {
@@ -511,6 +469,38 @@ mod tests {
 			"currency": currency, "locale": "en-GB", "today": "2026-01-01"
 		}))
 		.unwrap()
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn worker_limits_are_installed_in_a_child() {
+		use rlimit::Resource;
+		const CHILD: &str = "OPENBUDGET_TEST_WORKER_LIMITS";
+		if std::env::var_os(CHILD).is_some() {
+			apply_worker_limits().unwrap();
+			let (soft, hard) = Resource::CPU.get().unwrap();
+			assert!(soft <= 6 && hard <= 8);
+			assert_eq!(Resource::CORE.get().unwrap(), (0, 0));
+			assert!(Resource::NOFILE.get_hard().unwrap() <= 32);
+			#[cfg(target_os = "linux")]
+			assert!(Resource::AS.get_hard().unwrap() <= 384 * 1024 * 1024);
+			return;
+		}
+		let output = std::process::Command::new(std::env::current_exe().unwrap())
+			.env_clear()
+			.env(CHILD, "1")
+			.args([
+				"--exact",
+				"reader::prepare::tests::worker_limits_are_installed_in_a_child",
+			])
+			.output()
+			.unwrap();
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stdout)
+		);
+		assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
 	}
 
 	#[test]

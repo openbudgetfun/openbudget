@@ -928,3 +928,26 @@ async fn abandoned_job_task_releases_its_store_entry() {
 	drop(abandoned);
 	assert!(service.jobs.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn binary_work_requires_allowance_even_when_the_worker_is_unavailable() {
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(MemoryMeter::new(0)),
+		JobLimits::default(),
+	)
+	.await;
+	let submission = Submission {
+		context: context(),
+		input: Input::file(openbudget_reader_client::MediaType::Pdf, b"%PDF-1.4\n%%EOF").unwrap(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert_eq!(
+		failed_code(harness.terminal(accepted.job_id.unwrap()).await),
+		AllowanceExhausted
+	);
+}

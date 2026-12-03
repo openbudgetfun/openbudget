@@ -1,6 +1,7 @@
 mod admission;
 mod authority;
 mod meter;
+mod pdf;
 mod prepare;
 mod provider;
 
@@ -47,6 +48,7 @@ use openbudget_reader_client::Context;
 use openbudget_reader_client::Destination;
 use openbudget_reader_client::Input;
 use openbudget_reader_client::MAX_REQUEST_BYTES;
+use openbudget_reader_client::MediaType;
 use openbudget_reader_client::Problem;
 use openbudget_reader_client::ProblemCode;
 use openbudget_reader_client::Progress;
@@ -455,6 +457,15 @@ impl Service {
 		owner: Uuid,
 		submission: Submission,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
+		if matches!(
+			submission.input,
+			Input::File {
+				mime: MediaType::Png | MediaType::Jpeg | MediaType::Pdf,
+				..
+			}
+		) {
+			self.meter.check_allowance(owner).await?;
+		}
 		let evidence = {
 			let _slot = self
 				.preparation
