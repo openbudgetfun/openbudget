@@ -62,7 +62,8 @@
     "pubspec.lock",
     "**/pubspec.lock",
     ".monochange/local/**",
-    ".monochange/releases/**"
+    ".monochange/releases/**",
+    "docs/agent-views/reference.md"
   ],
   "plugins": [
     "https://plugins.dprint.dev/typescript-0.95.15.wasm",
