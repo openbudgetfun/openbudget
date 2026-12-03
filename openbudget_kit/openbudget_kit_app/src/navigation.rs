@@ -145,6 +145,14 @@ pub(crate) async fn restore_session(session: session::Session, navigation: Navig
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
+	let screen = render_route(navigation);
+	// The Mac runner's menu follows what applies on the screen just built.
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	crate::commands::report(navigation);
+	screen
+}
+
+fn render_route(navigation: &Navigation) -> Element {
 	if session::current().is_some_and(|session| session.restoring()) {
 		return View()
 			.class("h-screen w-screen items-center justify-center")
@@ -155,6 +163,7 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	{
 		SYSTEM_BACK.set(None);
 		SHEET_BACK.set(None);
+		UNDO.set(None);
 	}
 	let route = navigation.current();
 
@@ -218,6 +227,50 @@ pub(crate) fn on_system_back(handle: impl Fn() -> bool + 'static) {
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn on_sheet_back(close: impl Fn() + 'static) {
 	SHEET_BACK.set(Some(Rc::new(close)));
+}
+
+/// The screen's own Undo and, where it has one, Redo, for a host's Edit
+/// menu: what the Undo in its notice does.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+type Undo = (Rc<dyn Fn()>, Option<Rc<dyn Fn()>>);
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+thread_local! {
+	static UNDO: RefCell<Option<Undo>> = const { RefCell::new(None) };
+}
+
+/// Lets the screen being built offer its Undo, and its Redo where it has
+/// one, to a host's Edit menu.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_undo(undo: impl Fn() + 'static, redo: Option<Rc<dyn Fn()>>) {
+	UNDO.set(Some((Rc::new(undo), redo)));
+}
+
+/// Whether the screen offers an Undo, and a Redo.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn undo_offered() -> (bool, bool) {
+	UNDO.with_borrow(|undo| {
+		undo.as_ref()
+			.map_or((false, false), |(_, redo)| (true, redo.is_some()))
+	})
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn undo() -> bool {
+	let undo = UNDO.with_borrow(|undo| undo.as_ref().map(|(undo, _)| undo.clone()));
+	undo.map(|undo| undo()).is_some()
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn redo() -> bool {
+	let redo = UNDO.with_borrow(|undo| undo.as_ref().and_then(|(_, redo)| redo.clone()));
+	redo.map(|redo| redo()).is_some()
+}
+
+/// Whether a sheet is open for Back to close.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn sheet_open() -> bool {
+	SHEET_BACK.with_borrow(Option::is_some)
 }
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]

@@ -482,6 +482,12 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				.navigate(importer.route.clone().with_sheet("import"));
 		}
 	});
+	// The Edit menu's Undo is the notice's.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	if writable {
+		let undo = ledger.clone();
+		crate::navigation::on_undo(move || undo.undo(), None);
+	}
 	let categoriser = ledger.clone();
 	use_shortcut(Shortcut::key("r").unless_typing(), move || {
 		if writable && categoriser.ctx.route.sheet.is_none() {

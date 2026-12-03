@@ -2590,6 +2590,12 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let toast = screen.toast.get().map(|toast| {
 		let undo = toast.undo.clone().map(|undo| {
 			let screen = screen.clone();
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			if busy.is_none() {
+				let screen = screen.clone();
+				let undo = undo.clone();
+				crate::navigation::on_undo(move || screen.undo(undo.clone()), None);
+			}
 			calm::action("Undo")
 				.unavailable(busy)
 				.on_press(move || screen.undo(undo.clone()))

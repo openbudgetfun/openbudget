@@ -953,6 +953,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.children(docked)
 		.children(sheet)
 		.children(action_sheet);
+	// The Edit menu's Undo and Redo are the notice's, as ⌘Z and ⇧⌘Z are.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	if let Some((money, _)) = &money_controls
+		&& !money.read_only
+	{
+		let undo = money.clone();
+		let redo = money.clone();
+		crate::navigation::on_undo(
+			move || undo.undo(),
+			Some(std::rc::Rc::new(move || redo.redo())),
+		);
+	}
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()

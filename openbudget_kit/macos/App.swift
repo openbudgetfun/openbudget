@@ -9,9 +9,11 @@ import LeptosKitBridge
 
 @main
 @MainActor
-final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var window: NSWindow?
     private var controller: LeptosKitMacViewController?
+    private let commands = CommandsPlugin()
+    private var keyMonitor: Any?
     private static let initialWindowSize = NSSize(width: 1280, height: 800)
     private static let minimumWindowSize = NSSize(width: 380, height: 560)
 
@@ -54,6 +56,7 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         installMenu()
+        watchKeys()
     }
 
     private func installController(in window: NSWindow) {
@@ -62,8 +65,13 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 throw CocoaError(.fileNoSuchFile)
             }
 
+            let commands = commands
             let controller = try LeptosKitMacViewController(
-                wasm: Data(contentsOf: url), register: GeneratedPlugins.register
+                wasm: Data(contentsOf: url),
+                register: { bridge, dispatcher, context in
+                    try GeneratedPlugins.register(bridge, dispatcher, context)
+                    try dispatcher.register(commands, on: bridge)
+                }
             )
             controller.view.frame = window.contentLayoutRect
             self.controller = controller
@@ -77,6 +85,11 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// The menu bar is the Mac's keyboard surface. The pinned framework
+    /// delivers no key to the guest and gives the runner no call into it, so
+    /// each app command goes through the `openbudget-commands` plugin, which
+    /// the guest asks for the next command. An item is enabled only where the
+    /// guest says its command applies (see `validateMenuItem`).
     private func installMenu() {
         let menu = NSMenu()
         func addMenu(_ title: String) -> NSMenu {
@@ -86,23 +99,40 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(item)
             return submenu
         }
+        func command(
+            _ menu: NSMenu, _ title: String, _ command: String, _ key: String,
+            _ modifiers: NSEvent.ModifierFlags = .command
+        ) {
+            let item = menu.addItem(withTitle: title, action: #selector(runCommand(_:)), keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.representedObject = command
+            item.target = self
+        }
 
         let application = addMenu("OpenBudget")
         application.addItem(withTitle: "About OpenBudget", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         application.addItem(.separator())
-        let settings = application.addItem(withTitle: "Settings…", action: nil, keyEquivalent: ",")
-        settings.isEnabled = false
+        command(application, "Settings…", "settings", ",")
         application.addItem(.separator())
         application.addItem(withTitle: "Hide OpenBudget", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        application.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+            .keyEquivalentModifierMask = [.option, .command]
+        application.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         application.addItem(.separator())
         application.addItem(withTitle: "Quit OpenBudget", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = addMenu("File")
+        command(file, "New Transaction", "new-transaction", "n")
+        command(file, "New Entry", "new-entry", "N")
+        file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
+        // Undo and Redo travel the responder chain: a text field being edited
+        // undoes its typing; otherwise they reach this delegate, which hands
+        // them to the screen's own Undo, the one in its notice.
         let edit = addMenu("Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Undo", action: #selector(undo(_:)), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: #selector(redo(_:)), keyEquivalent: "Z")
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -110,11 +140,16 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let view = addMenu("View")
+        for (index, (title, section)) in Self.sections.enumerated() {
+            command(view, title, "show:\(section)", "\(index + 1)")
+        }
+        view.addItem(.separator())
+        command(view, "Toggle Sidebar", "toggle-sidebar", "s", [.control, .command])
         view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
 
         let go = addMenu("Go")
-        let back = go.addItem(withTitle: "Back", action: nil, keyEquivalent: "[")
-        back.isEnabled = false
+        command(go, "Back", "back", "[")
+        command(go, "Search…", "key:m:k", "k")
 
         let windows = addMenu("Window")
         windows.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -125,6 +160,78 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.helpMenu = addMenu("Help")
         NSApp.mainMenu = menu
     }
+
+    /// The View menu's screens, ⌘1 to ⌘7, by the guest's section names.
+    private static let sections = [
+        ("Plan", "plan"), ("Accounts", "accounts"), ("Reflect", "reflect"),
+        ("Recurring", "recurring"), ("Books", "books"), ("Taxes", "taxes"),
+        ("Money Guide", "guide"),
+    ]
+
+    @objc private func runCommand(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        commands.send(command)
+    }
+
+    @objc func undo(_: Any?) { commands.send("undo") }
+
+    @objc func redo(_: Any?) { commands.send("redo") }
+
+    /// Enables an item only where the guest says its command applies.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)): return commands.applies("undo")
+        case #selector(redo(_:)): return commands.applies("redo")
+        case #selector(runCommand(_:)):
+            guard let command = item.representedObject as? String else { return false }
+            return commands.applies(Self.requirement(of: command))
+        default: return true
+        }
+    }
+
+    /// The word in the guest's report that a command needs.
+    private static func requirement(of command: String) -> String {
+        switch command {
+        case "back": return "back"
+        case "new-entry", "show:books": return "books"
+        case "toggle-sidebar": return "sidebar"
+        default: return "budget"
+        }
+    }
+
+    /// Escape, and the app's single-key shortcuts while no text is being
+    /// typed, go to the guest: the framework delivers no key to it. Escape
+    /// closes the open sheet, then the selection, as it does on the web.
+    private func watchKeys() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // Local monitors run on the main thread.
+            let used = MainActor.assumeIsolated { self?.forward(event) ?? false }
+            return used ? nil : event
+        }
+    }
+
+    /// Sends a watched key to the guest, and says whether it is used up.
+    private func forward(_ event: NSEvent) -> Bool {
+        guard event.window === window else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        let typing = event.window?.firstResponder is NSText
+        if event.keyCode == Self.escapeKeyCode, modifiers.isEmpty {
+            commands.send("close")
+            return !typing
+        }
+        guard modifiers.isEmpty, !typing,
+              let key = event.charactersIgnoringModifiers,
+              Self.shortcutKeys.contains(key) else { return false }
+        let shift = event.modifierFlags.contains(.shift) ? "s" : ""
+        commands.send("key:\(shift):\(key)")
+        return true
+    }
+
+    private static let escapeKeyCode: UInt16 = 53
+
+    /// The app's own single-key shortcuts (interaction.md §8): add spending,
+    /// the shortcut sheet, import and recategorise.
+    private static let shortcutKeys: Set<String> = ["n", "?", "i", "r"]
 
     func applicationDockMenu(_: NSApplication) -> NSMenu? {
         #if canImport(LeptosKitAppShortcuts)
@@ -193,6 +300,8 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_: Notification) {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
         controller?.close()
         controller = nil
     }
@@ -203,5 +312,58 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_: Notification) {
         controller?.close()
+    }
+}
+
+/// Carries the menu bar's commands to the guest, which asks for the next
+/// one (method 0) and reports which apply (method 1). The pinned framework
+/// offers no host-to-guest call on the Mac, so the guest's pending request
+/// is the channel: it is answered when a command is chosen.
+@MainActor
+final class CommandsPlugin: NativePlugin {
+    let name = "openbudget-commands"
+    let methods: [UInt32] = [0, 1]
+
+    private var waiting: CheckedContinuation<Data, any Error>?
+    private var queued: [String] = []
+    private var available: Set<String> = []
+
+    /// Commands chosen while the guest was busy wait for it, a few at most:
+    /// a held key must not replay long after it was let go.
+    private static let maxQueued = 4
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        switch method {
+        case 0:
+            guard waiting == nil else { throw PluginError.busy }
+            if !queued.isEmpty { return Data(queued.removeFirst().utf8) }
+            return try await withCheckedThrowingContinuation { waiting = $0 }
+        case 1:
+            let words = try payload.utf8()
+            available = Set(words.split(separator: ",").map(String.init))
+            NSApp.mainMenu?.update()
+            return Data()
+        default:
+            throw PluginError.unavailable
+        }
+    }
+
+    func applies(_ word: String) -> Bool { available.contains(word) }
+
+    func send(_ command: String) {
+        if let waiting {
+            self.waiting = nil
+            waiting.resume(returning: Data(command.utf8))
+            return
+        }
+        queued.append(command)
+        if queued.count > Self.maxQueued { queued.removeFirst() }
+    }
+
+    func close() {
+        waiting?.resume(throwing: PluginError.cancelled)
+        waiting = nil
+        queued.removeAll()
+        available.removeAll()
     }
 }

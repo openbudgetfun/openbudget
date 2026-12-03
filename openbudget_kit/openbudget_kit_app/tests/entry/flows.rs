@@ -1910,6 +1910,165 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 	server.join().unwrap();
 }
 
+/// Back, from the system on Android and from Go > Back on the Mac, closes
+/// the open sheet, then the selection, then leaves the screen; Escape closes
+/// the same things in the same order and never leaves. The Mac menu offers
+/// Back only while there is something for it to do.
+#[tokio::test(flavor = "current_thread")]
+async fn back_closes_the_sheet_then_the_selection_then_the_screen() {
+	use crate::commands::Command;
+	use crate::commands::available;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let list = ok(
+		"transaction/list",
+		json!({"query":{
+			"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+			"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+			"uncategorizedOnly":false,"limit":5
+		}}),
+		json!({"items":[],"nextCursor":null}),
+	);
+	// The sheet remembers the category's activity for the month, so
+	// opening it again asks for nothing more.
+	let (session, server) = plan_fixture(&initial, [list]);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let plan = "/budgets/home/plan";
+			let selected = "/budgets/home/plan?cat=groceries";
+			let filling = "/budgets/home/plan?cat=groceries&sheet=fill";
+			let navigation = Navigation::new(Route::parse(plan).unwrap());
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			assert!(
+				!available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "back")
+			);
+			assert!(
+				available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "budget")
+			);
+			navigation.navigate(Route::parse(selected).unwrap());
+			navigation.navigate(Route::parse(filling).unwrap());
+			wait_for(&mut tester, &Finder::test_id("plan-sheet-panel")).await;
+			assert!(
+				available(&navigation, Some(&session))
+					.split(',')
+					.any(|word| word == "back")
+			);
+
+			// Escape closes the sheet, then the selection, then nothing.
+			assert!(run(Command::Close, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), selected);
+			wait_for(&mut tester, &button("Close category")).await;
+			assert!(run(Command::Close, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), plan);
+			assert!(!run(Command::Close, &navigation, Some(&session)));
+			assert_eq!(navigation.current().href().as_str(), plan);
+
+			// Back does the same, then leaves the screen; with nowhere left
+			// to go, it says so, and Android leaves the app.
+			navigation.navigate(Route::parse(selected).unwrap());
+			navigation.navigate(Route::parse(filling).unwrap());
+			wait_for(&mut tester, &Finder::test_id("plan-sheet-panel")).await;
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), selected);
+			wait_for(&mut tester, &button("Close category")).await;
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			assert_eq!(navigation.current().href().as_str(), plan);
+			// Then the screen the app opened on, which has since written its
+			// month into the address.
+			assert!(run(Command::Back, &navigation, Some(&session)));
+			tester.pump();
+			let opened = navigation.current().href();
+			assert!(
+				opened.as_str().starts_with(plan) && !opened.as_str().contains("cat="),
+				"{opened:?}"
+			);
+			assert!(!run(Command::Back, &navigation, Some(&session)));
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// The Mac menu's commands go where the sidebar and shortcuts go, and say
+/// when they do nothing, so the menu can be honest about them.
+#[tokio::test(flavor = "current_thread")]
+async fn menu_commands_open_screens_and_offer_only_what_applies() {
+	use crate::commands::Command;
+	use crate::commands::Section;
+	use crate::commands::available;
+	use crate::commands::run;
+
+	let initial = plan_month("home");
+	let (session, server) = plan_fixture(&initial, []);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session.clone());
+			wait_for(&mut tester, &button("More actions for Groceries")).await;
+			let words = available(&navigation, Some(&session));
+			let words: Vec<_> = words.split(',').collect();
+			// A household keeps no books; the Plan offers its Undo and Redo;
+			// a 390-point window has no full sidebar to toggle.
+			assert_eq!(words, ["budget", "undo", "redo"]);
+
+			assert!(!run(
+				Command::Show(Section::Books),
+				&navigation,
+				Some(&session)
+			));
+			assert!(!run(Command::NewEntry, &navigation, Some(&session)));
+			assert!(!run(Command::ToggleSidebar, &navigation, Some(&session)));
+			assert!(
+				!run(Command::Show(Section::Plan), &navigation, Some(&session)),
+				"already there"
+			);
+			assert!(run(Command::Settings, &navigation, Some(&session)));
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/more");
+			assert!(run(
+				Command::Show(Section::Taxes),
+				&navigation,
+				Some(&session)
+			));
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/tax");
+			assert!(run(Command::NewTransaction, &navigation, Some(&session)));
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/budgets/home/accounts?sheet=add"
+			);
+			assert!(run(Command::Back, &navigation, Some(&session)));
+
+			assert_eq!(
+				Command::parse("key:m:k"),
+				Some(Command::Key(leptoskit::native::KeyPress::new("k").meta()))
+			);
+			assert_eq!(
+				Command::parse("show:guide"),
+				Some(Command::Show(Section::Guide))
+			);
+			assert_eq!(Command::parse("show:elsewhere"), None);
+			assert_eq!(Command::parse("key:q:k"), None);
+			assert_eq!(Command::parse("key:m:"), None);
+		})
+		.await;
+	server.join().unwrap();
+}
+
 /// A change made in an open sheet reports itself in that sheet: the page's
 /// notice would sit behind the sheet, its Undo out of sight and reach. This
 /// holds where the host presents the sheet and where the app draws it.
