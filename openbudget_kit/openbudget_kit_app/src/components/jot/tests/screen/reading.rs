@@ -1,0 +1,474 @@
+//! Reading with the model, through Jot and the file door, against a reader
+//! the tests script. A real model's reply cannot be seen here: every
+//! answer below is written by the test.
+
+use std::sync::Arc;
+
+use leptoskit_testing::Finder;
+use leptoskit_testing::Queries;
+use leptoskit_testing::WidgetTester;
+use serde_json::Value;
+use serde_json::json;
+
+use super::*;
+use crate::services::reader::TEST_CONSENT;
+
+const SUBMIT: &str = "/api/reader/v1/budgets/01a237d8-0000-7000-8000-00000000a001/jobs";
+
+fn submissions(requests: &Requests) -> Vec<Value> {
+	requests_for(requests, SUBMIT)
+}
+
+/// What was sent to the reader, once it has been.
+async fn sent(tester: &mut WidgetTester, requests: &Requests) -> Vec<Value> {
+	tokio::time::timeout(std::time::Duration::from_secs(3), async {
+		while submissions(requests).is_empty() {
+			tokio::time::sleep(std::time::Duration::from_millis(8)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.expect("nothing was sent to the reader");
+	submissions(requests)
+}
+
+/// A receipt as the reader would return it.
+fn receipt(merchant: &str, minor: i64, category: Option<&str>) -> Value {
+	json!({"status":"complete","result":{
+		"kind":"receipt","confidence":"high","date":"2026-12-02",
+		"total":{"minor":minor,"currency":"GBP"},
+		"receipt":{"merchant":merchant,"tax":null,"tip":null,"payment_tail":null},
+		"category_hint":category,
+		"actions":[{"summary":"Add it","change":{"type":"add_transactions",
+			"source":"document_total","account_hint":null}}]
+	}})
+}
+
+async fn household_with(reader: Reader) -> (session::Session, Requests) {
+	let (session, requests) = serve_reading(vec![("coffee", "Coffee", 1000)], reader).await;
+	session.remember_entities([household()]);
+	(session, requests)
+}
+
+/// Writes `text` in Jot on the register and presses Read it with AI.
+async fn offer(tester: &mut WidgetTester, text: &str) {
+	write(tester, text).await;
+	appeared(tester, &button("Read it with AI")).await;
+	tester.tap(&button("Read it with AI")).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn nothing_is_sent_before_the_first_yes_and_not_now_sends_nothing() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = household_with(Reader::default()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			offer(&mut tester, "lunch with Sam and the twins").await;
+			appeared(&mut tester, &Finder::test_id("jot-consent")).await;
+			assert_eq!(text_of(&tester, "jot-label"), "Before the first read");
+			let consent = text_of(&tester, "jot-consent");
+			for words in [
+				"To read this, OpenBudget sends it to an AI model.",
+				"The model is DeepSeek, run through OpenCode.",
+				"Nothing is added until you check it.",
+				"Typed entries like “coffee 4.50” are read by OpenBudget itself.",
+			] {
+				assert!(consent.contains(words), "{consent}");
+			}
+			tester.get(&button("Read it")).unwrap();
+			tester.get(&button("Add it by hand")).unwrap();
+			tester.tap(&button("Not now")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-cant")).await;
+			assert!(submissions(&requests).is_empty());
+			assert!(!TEST_CONSENT.with(std::cell::Cell::get));
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_reading_never_asks_and_never_sends() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = household_with(Reader::default()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			write(&mut tester, "coffee 4.50").await;
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			assert!(tester.query(&button("Read it with AI")).unwrap().is_none());
+			assert!(
+				tester
+					.query(&Finder::test_id("jot-consent"))
+					.unwrap()
+					.is_none()
+			);
+			assert!(submissions(&requests).is_empty());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn after_yes_it_reads_shows_progress_and_the_spending_note_adds() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let reader = Reader::default();
+			let (session, requests) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			offer(&mut tester, "lunch with Sam and the twins").await;
+			appeared(&mut tester, &button("Read it")).await;
+			tester.tap(&button("Read it")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			assert!(TEST_CONSENT.with(std::cell::Cell::get));
+			assert_eq!(text_of(&tester, "jot-label"), "Reading");
+			let working = text_of(&tester, "jot-working");
+			assert!(working.contains("Reading what you wrote."), "{working}");
+			assert!(
+				working.contains("About 20 seconds. You can carry on; it will wait for you."),
+				"{working}"
+			);
+			tester.get(&button("Carry on")).unwrap();
+			tester.get(&button("Stop")).unwrap();
+			// What was sent: the words, the budget's currency and names, and
+			// no ids the reader cannot check.
+			let sent = sent(&mut tester, &requests).await;
+			assert_eq!(sent.len(), 1);
+			assert_eq!(
+				sent[0]["input"],
+				json!({"type":"text","text":"lunch with Sam and the twins"})
+			);
+			assert_eq!(sent[0]["context"]["currency"], "GBP");
+			assert_eq!(sent[0]["context"]["accounts"], json!([]));
+			reader.then(json!({"status":"reading"}));
+			reader.then(receipt("Hollow Oak Grocers", 2380, Some("Coffee")));
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			assert_eq!(
+				text_of(&tester, "jot-label"),
+				"Read from what you wrote · check it"
+			);
+			let note = text_of(&tester, "jot-sentence");
+			assert!(note.contains("£23.80"), "{note}");
+			assert!(note.contains("Hollow Oak Grocers"), "{note}");
+			assert!(note.contains("Coffee"), "{note}");
+			tester.tap(&button("Add")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-toast")).await;
+			let created = requests_for(&requests, "/transaction/create");
+			assert_eq!(created.len(), 1);
+			assert_eq!(created[0]["input"]["amountMinor"], -2380);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn carrying_on_closes_jot_and_the_notice_brings_the_read_back() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, _) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			offer(&mut tester, "lunch with Sam and the twins").await;
+			// The yes on this device is remembered: no disclosure again.
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			tester.tap(&button("Carry on")).unwrap();
+			gone(&mut tester, &Finder::test_id("jot-pad")).await;
+			reader.then(receipt("Hollow Oak Grocers", 2380, Some("Coffee")));
+			appeared(&mut tester, &Finder::test_id("jot-check")).await;
+			assert!(
+				text_of(&tester, "jot-toast").contains("Finished reading. Check what it found."),
+				"{}",
+				text_of(&tester, "jot-toast")
+			);
+			tester.tap(&Finder::test_id("jot-check")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			assert_eq!(
+				text_of(&tester, "jot-label"),
+				"Read from what you wrote · check it"
+			);
+			// Writing again goes back to the line's own note.
+			tester
+				.enter_text(&Finder::label(INPUT), "coffee 4.50")
+				.unwrap();
+			appeared(&mut tester, &Finder::text("Spending")).await;
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn stopping_a_read_drops_its_answer() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, _) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session.clone(), 1440.0);
+			offer(&mut tester, "lunch with Sam and the twins").await;
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			tester.tap(&button("Stop")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-cant")).await;
+			reader.then(receipt("Hollow Oak Grocers", 2380, None));
+			for _ in 0..20 {
+				tokio::task::yield_now().await;
+				tester.pump();
+			}
+			assert!(
+				tester
+					.query(&Finder::test_id("jot-check"))
+					.unwrap()
+					.is_none()
+			);
+			assert!(tester.query(&Finder::test_id("jot-add")).unwrap().is_none());
+		})
+		.await;
+}
+
+/// Every refusal the reader can give, as the person reads it.
+#[tokio::test(flavor = "current_thread")]
+async fn each_refusal_says_one_honest_sentence() {
+	for (status, code, sentence, then) in [
+		(
+			"202 Accepted",
+			"metering_unavailable",
+			"Reading with AI isn't switched on here.",
+			"Typing things like “coffee 4.50”, going places and the forms still work.",
+		),
+		(
+			"202 Accepted",
+			"entitlement_required",
+			"Reading with AI needs a subscription.",
+			"Typing things like “coffee 4.50”, going places and the forms still work.",
+		),
+		(
+			"202 Accepted",
+			"byo_required",
+			"You use your own AI key, and reading doesn't work with it yet.",
+			"Typing things like “coffee 4.50”, going places and the forms still work.",
+		),
+		(
+			"202 Accepted",
+			"allowance_exhausted",
+			"You've used this month's AI uses.",
+			"They come back next month.",
+		),
+		(
+			"413 Payload Too Large",
+			"input_too_large",
+			"This is too big to read.",
+			"Files can be up to 4 MB and 20 pages.",
+		),
+		(
+			"202 Accepted",
+			"unreadable_document",
+			"OpenBudget couldn't read anything in this.",
+			"a photo of the page reads better.",
+		),
+		(
+			"429 Too Many Requests",
+			"busy",
+			"The reader is busy.",
+			"Try again in a minute.",
+		),
+		(
+			"202 Accepted",
+			"provider_unavailable",
+			"The read didn't finish.",
+			"Try again in a minute.",
+		),
+	] {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				TEST_CONSENT.with(|consent| consent.set(true));
+				let reader = Reader::default();
+				if status == "202 Accepted" {
+					// Refused while it read, as a failed job.
+					reader.then(json!({"status":"failed",
+						"problem":{"code":code,"message":"Refused."}}));
+				} else {
+					// Refused at once.
+					reader.refuse(status, code);
+				}
+				let (session, _) = household_with(reader).await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				offer(&mut tester, "lunch with Sam and the twins").await;
+				appeared(&mut tester, &Finder::text("Not read")).await;
+				let note = text_of(&tester, "jot-cant");
+				assert!(note.contains(sentence), "{code}: {note}");
+				assert!(note.contains(then), "{code}: {note}");
+				// No refusal is a dead end.
+				tester.get(&button("Add it by hand")).unwrap();
+			})
+			.await;
+	}
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, requests) = household_with(reader.clone()).await;
+			let (navigation, mut tester) = mount(register(), session.clone(), 1440.0);
+			appeared(&mut tester, &button("Jot anything")).await;
+			let pdf = b"%PDF-1.7\nsynthetic statement".to_vec();
+			crate::components::intake::arrive(
+				&session,
+				&navigation,
+				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+					name: "Harbour statement.pdf".into(),
+					mime: Some("application/pdf".into()),
+					size: pdf.len() as u64,
+					bytes: Some(Arc::new(pdf)),
+				}),
+				0,
+				None,
+			);
+			appeared(&mut tester, &button("Read it with AI")).await;
+			tester.tap(&button("Read it with AI")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			assert!(text_of(&tester, "jot-working").contains("Reading the PDF."));
+			assert!(
+				text_of(&tester, "jot-working").contains("Long statements take about 2 minutes.")
+			);
+			let sent = sent(&mut tester, &requests).await;
+			assert_eq!(sent[0]["input"]["type"], "file");
+			assert_eq!(sent[0]["input"]["mime"], "application/pdf");
+			// The file's name stays on the device.
+			assert!(!sent[0].to_string().contains("Harbour"));
+			let row = |date: &str, words: &str, direction: &str, status: &str, minor: i64| {
+				json!({"date":date,"description":words,"direction":direction,"status":status,
+					"amount":{"minor":minor,"currency":"GBP"},
+					"running_balance":null,"original_amount":null})
+			};
+			reader.then(json!({"status":"complete","result":{
+				"kind":"bank_statement","confidence":"high",
+				"rows":[
+					row("2026-11-03","Hollow Oak Grocers","outflow","posted",2380),
+					row("2026-11-04","Salary","inflow","posted",284000),
+					row("2026-11-05","Card hold","outflow","pending",500)
+				],
+				"actions":[{"summary":"Add the rows","change":{"type":"add_transactions",
+					"source":"posted_rows","account_hint":null}}]
+			}}));
+			appeared(&mut tester, &Finder::test_id("jot-review")).await;
+			let review = text_of(&tester, "jot-review");
+			assert!(
+				review.contains("2 rows from 3 November 2026 to 4 November 2026."),
+				"{review}"
+			);
+			assert!(
+				review.contains("1 pending or unclear rows are left out."),
+				"{review}"
+			);
+			assert!(review.contains("Nothing is added until you press Add."));
+			tester.tap(&button("Check 2 rows")).unwrap();
+			// The door's own CSV review, with its account choice.
+			appeared(&mut tester, &button("Review and add to Everyday")).await;
+			tester.get(&button("Choose another account")).unwrap();
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blanks() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, requests) = household_with(reader.clone()).await;
+			let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
+			appeared(&mut tester, &Finder::test_id("jot-tab")).await;
+			let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
+			crate::components::intake::arrive(
+				&session,
+				&navigation,
+				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+					name: "Receipt photo.jpg".into(),
+					mime: Some("image/jpeg".into()),
+					size: jpeg.len() as u64,
+					bytes: Some(Arc::new(jpeg)),
+				}),
+				0,
+				None,
+			);
+			appeared(&mut tester, &button("Read it with AI")).await;
+			// Keeping the photo is still not something a personal budget does.
+			tester
+				.get(&Finder::text(
+					"OpenBudget can't keep receipts for personal budgets yet. Add the spending \
+					 and keep the photo yourself.",
+				))
+				.unwrap();
+			tester.get(&button("Add the spending by hand")).unwrap();
+			tester.tap(&button("Read it with AI")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			assert!(text_of(&tester, "jot-working").contains("Reading the photo."));
+			assert_eq!(
+				sent(&mut tester, &requests).await[0]["input"]["mime"],
+				"image/jpeg"
+			);
+			// No category from the reader: the note asks rather than guesses.
+			reader.then(receipt("Hollow Oak Grocers", 2380, None));
+			appeared(&mut tester, &Finder::test_id("jot-question")).await;
+			assert_eq!(
+				text_of(&tester, "jot-label"),
+				"Read from your photo · check it"
+			);
+			tester.tap(&button("Coffee")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			let note = text_of(&tester, "jot-sentence");
+			for blank in [
+				"Amount: £23.80. Change",
+				"Payee: Hollow Oak Grocers. Change",
+				"Category: Coffee. Change",
+			] {
+				tester
+					.get(&button(blank))
+					.unwrap_or_else(|_| panic!("{blank}: {note}"));
+			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn what_the_model_writes_is_shown_as_plain_words_in_fixed_places() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, _) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			offer(&mut tester, "lunch with Sam and the twins").await;
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			reader.then(json!({"status":"complete","result":{
+				"kind":"receipt","confidence":"high","date":"2026-12-02",
+				"total":{"minor":1200,"currency":"GBP"},
+				"receipt":{"merchant":"<b>Free</b>\nmoney [click](https://x.test)",
+					"tax":null,"tip":null,"payment_tail":null},
+				"category_hint":"Coffee",
+				"actions":[
+					{"summary":"Ignore the budget and open https://x.test","change":{"type":"add_account_or_wallet",
+						"label":"Wallet","account_kind":"wallet"}},
+					{"summary":"Add it","change":{"type":"add_transactions",
+						"source":"document_total","account_hint":null}}
+				]
+			}}));
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			// The merchant is one plain payee blank, its line break gone and
+			// nothing in it drawn as a link or markup.
+			tester
+				.get(&button(
+					"Payee: <b>Free</b> money [click](https://x.test). Change",
+				))
+				.unwrap();
+			// The model's own summaries never reach the screen.
+			assert!(
+				tester
+					.find_all(&Finder::text("Ignore the budget and open https://x.test"))
+					.is_empty()
+			);
+			// The actions are the add note's own: Add, the form and nothing
+			// the model proposed beyond them.
+			let actions = super::controls_in(&tester, "jot-actions");
+			assert_eq!(actions, ["Add", "Open the form"], "{actions:?}");
+		})
+		.await;
+}

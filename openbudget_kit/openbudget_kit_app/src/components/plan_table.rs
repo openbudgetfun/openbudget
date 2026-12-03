@@ -46,6 +46,9 @@ pub(crate) struct Selection {
 	pub(crate) opener: RwSignal<Option<FocusRequest>>,
 	pub(crate) docked: bool,
 	pub(crate) table_layout: bool,
+	/// The session, when the Plan shows this month, the one Jot moves money
+	/// in: Cover then opens Jot's note. Another month keeps its Cover sheet.
+	pub(crate) jot: Option<crate::services::session::Session>,
 }
 
 impl Selection {
@@ -108,6 +111,33 @@ impl Selection {
 			}
 		}
 		crate::navigation::return_to(&self.navigation, parent);
+	}
+
+	/// Covers the overspending on the category `id`, called `name`: Jot's
+	/// note, written as "cover {name}", so covering is one note however it
+	/// starts. On a phone the inspector makes way for it. Focus goes back
+	/// to the category's row when the note closes.
+	pub(crate) fn cover(&self, id: &str, name: &str) {
+		self.focused.set(Some(id.to_owned()));
+		let Some(session) = &self.jot else {
+			self.open_sheet("cover", Some(id));
+			return;
+		};
+		if !self.docked && self.route.cat.is_some() {
+			crate::navigation::return_to(
+				&self.navigation,
+				Plan {
+					cat: None,
+					..self.route.clone()
+				},
+			);
+		}
+		crate::components::jot::open(
+			session,
+			&self.navigation,
+			&format!("cover {name}"),
+			Some(self.focus),
+		);
 	}
 
 	pub(crate) fn close(&self) {
@@ -517,13 +547,11 @@ fn category(
 			.filter(|_| row.available_minor < 0 && !money.blocked())
 		{
 			let select = selection.clone();
+			let cover_name = name.clone();
 			Pressable(format!("Cover the overspending on {name}"))
 				.class("min-h-11 justify-center items-end min-[900px]:min-h-9")
 				.child(marker.test_id("plan-button-marker"))
-				.on_press(move || {
-					select.focused.set(Some(id.clone()));
-					select.open_sheet("cover", Some(&id));
-				})
+				.on_press(move || select.cover(&id, &cover_name))
 		} else {
 			marker
 		}
@@ -616,7 +644,7 @@ fn category(
 						return EventOutcome::Handled;
 					}
 					"c" if !money.blocked() && row.available_minor < 0 => {
-						keys.open_sheet("cover", Some(&id));
+						keys.cover(&id, &row.envelope.name);
 						return EventOutcome::Handled;
 					}
 					"=" | "t" => {
@@ -800,8 +828,31 @@ pub(crate) fn table(
 ) -> Element {
 	let currency = &month.currency_code;
 	let has_targets = rows(month).any(|row| row.goal.is_some());
-	let collapsed_groups = collapsed.get();
-	let matching: Vec<_> = rows(month).filter(|row| filter.matches(row)).collect();
+	// On a phone, while a move on Jot's note is drawn, the table keeps only
+	// the categories it changes, whatever the filter, so every one of them
+	// shows above the note's half sheet. Groups' totals would count only
+	// those, so their rows go too.
+	let narrowed = !marks.is_empty() && crate::navigation::phone_width();
+	let marked = |row: &EnvelopeMonth| {
+		row.envelope
+			.id
+			.as_deref()
+			.is_some_and(|id| marks.iter().any(|(marked, _)| marked == id))
+	};
+	let collapsed_groups = if narrowed {
+		BTreeSet::new()
+	} else {
+		collapsed.get()
+	};
+	let matching: Vec<_> = rows(month)
+		.filter(|row| {
+			if narrowed {
+				marked(row)
+			} else {
+				filter.matches(row)
+			}
+		})
+		.collect();
 	let known = |id: &str| {
 		month
 			.categories
@@ -847,7 +898,7 @@ pub(crate) fn table(
 				}
 			})
 			.collect();
-		if group_rows.is_empty() && (filter != Filter::All || group_id.is_empty()) {
+		if group_rows.is_empty() && (narrowed || filter != Filter::All || group_id.is_empty()) {
 			continue;
 		}
 		let sum = |value: fn(&EnvelopeMonth) -> i64| {
@@ -899,42 +950,44 @@ pub(crate) fn table(
 					}
 				});
 			});
-		groups = groups
-			.child(
-				View()
-					.role(Role::Row)
-					.class(ROW)
-					.class(tone_class("bg", MIST))
-					.child(
-						View()
-							.role(Role::Cell)
-							.class(NAME)
-							.class("flex-row items-center")
-							.child(toggle.class("flex-1"))
-							.children(menu),
-					)
-					.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
-					.children(has_targets.then(|| cell(TARGET, None)))
-					.child(
-						cell(
-							MONEY_COLUMN,
-							Some(figure(sum(|row| row.allocated_minor), currency)),
+		if !narrowed {
+			groups = groups
+				.child(
+					View()
+						.role(Role::Row)
+						.class(ROW)
+						.class(tone_class("bg", MIST))
+						.child(
+							View()
+								.role(Role::Cell)
+								.class(NAME)
+								.class("flex-row items-center")
+								.child(toggle.class("flex-1"))
+								.children(menu),
 						)
-						.class(DESKTOP),
-					)
-					.child(
-						cell(
-							MONEY_COLUMN,
-							Some(figure(sum(|row| row.activity_minor), currency)),
+						.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
+						.children(has_targets.then(|| cell(TARGET, None)))
+						.child(
+							cell(
+								MONEY_COLUMN,
+								Some(figure(sum(|row| row.allocated_minor), currency)),
+							)
+							.class(DESKTOP),
 						)
-						.class(DESKTOP),
-					)
-					.child(cell(
-						MONEY_COLUMN,
-						Some(figure(sum(|row| row.available_minor), currency)),
-					)),
-			)
-			.child(calm::rule(Rule::Light));
+						.child(
+							cell(
+								MONEY_COLUMN,
+								Some(figure(sum(|row| row.activity_minor), currency)),
+							)
+							.class(DESKTOP),
+						)
+						.child(cell(
+							MONEY_COLUMN,
+							Some(figure(sum(|row| row.available_minor), currency)),
+						)),
+				)
+				.child(calm::rule(Rule::Light));
+		}
 		if !closed {
 			groups = groups.children(group_rows.into_iter().map(|row| {
 				let mut line = View();

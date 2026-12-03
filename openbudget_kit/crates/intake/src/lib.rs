@@ -3,5 +3,6 @@
 mod schema;
 pub mod score;
 pub mod sentence;
+pub mod shorthand;
 
 pub use schema::*;

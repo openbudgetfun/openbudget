@@ -21,6 +21,7 @@ use openbudget_messages::Messages;
 use openbudget_serverpod_client::Account;
 use reactive_graph::traits::UpdateUntracked;
 
+use super::Jot;
 use super::Load;
 use super::Marks;
 use super::Pad;
@@ -266,8 +267,14 @@ pub(crate) fn pad(
 		plan: matches!(route, Route::Plan(plan)
 			if month.as_ref().is_some_and(|month| plan.m.is_none() || plan.m == plan_month(month.month))),
 	};
-	let mut note = note::note(&pad.text, &pad.edits, &budget);
-	jot.mark(note.marks().filter(|_| !pad.capture).map(|(month, rows)| {
+	let read = jot.read.get().filter(|read| {
+		pad.reading && read.generation == pad.generation && read.entity_id == entity_id
+	});
+	let mut note = match &read {
+		Some(read) => note::read_note(&read.material, &read.state, &pad.edits, &budget),
+		None => note::note(&pad.text, &pad.edits, &budget),
+	};
+	jot.mark(note.marks().map(|(month, rows)| {
 		Marks {
 			generation: pad.generation,
 			entity_id: entity_id.to_owned(),
@@ -284,9 +291,9 @@ pub(crate) fn pad(
 		let navigation = navigation.clone();
 		move |act: Act| act::run(&session, &navigation, accounts, act)
 	};
-	if phone && pad.capture {
-		return Some(Shown::Sheet(capture_sheet(session, run)));
-	}
+	// Opened from the phone's tab, the sheet offers the camera and a file
+	// until something is written.
+	let capturing = phone && pad.capture && pad.text.trim().is_empty();
 	let input_focus = FocusRequest::new();
 	if pad.focus_input {
 		jot.pad.update_untracked(|pad| {
@@ -297,7 +304,14 @@ pub(crate) fn pad(
 		input_focus.request();
 	}
 	let input = input_row(session, &pad, &note, input_focus, run.clone());
-	let body = body(session, &pad, &note, &budget, run.clone());
+	let body = if capturing {
+		View()
+			.id("jot-note")
+			.test_id("jot-note")
+			.child(capture_actions(session, run.clone()))
+	} else {
+		body(session, &pad, &note, &budget, run.clone())
+	};
 	let live = Text(if pad.settled == pad.typed {
 		note.spoken()
 	} else {
@@ -318,19 +332,22 @@ pub(crate) fn pad(
 		// A move is drawn on the Plan, so its sheet stops near halfway and
 		// the first category it changes stays in sight above it.
 		let half = note.kind == Kind::Move;
+		// The tab's sheet is short, so the Plan stays in sight behind it.
+		let short = half || capturing;
 		let mut parts = ledger_layout::Parts::new(
 			ledger_layout::pane(body.child(live))
 				.class(if half { "max-h-[28vh]" } else { "" })
 				.on_key(keys.clone()),
 		)
-		.header(input.on_key(keys));
+		.header(input.on_key(keys))
+		.back(back_out(&jot));
 		if let Some(footer) = footer {
 			parts = parts.footer(footer.class("px-4 pb-2"));
 		}
 		let sheet = ledger_layout::sheet(
 			En.jot_name(),
 			PAD,
-			if half {
+			if short {
 				ledger_layout::Form::Fit
 			} else {
 				ledger_layout::Form::Full
@@ -373,145 +390,44 @@ pub(crate) fn pad(
 	))
 }
 
-/// The phone's capture sheet: the camera first, then a file, then the line
-/// to write in, then the form. Nothing here reads anything until a photo or
-/// a file arrives at the file door.
-fn capture_sheet(session: &Session, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
-	let jot = session.jot.clone();
+/// What the phone's tab offers while nothing is written: the camera and a
+/// file, drawn side by side, then the form. The line above takes focus,
+/// because the keyboard is the fastest way to "coffee 4.50". Nothing here
+/// pretends to be a camera: Take a photo opens the device's own.
+fn capture_actions(
+	session: &Session,
+	run: impl Fn(Act) + Clone + Send + Sync + 'static,
+) -> Element {
 	// Tests stand in for a phone with a camera, as the file door's picked
 	// file stands in for the picker.
 	let camera = cfg!(test) || crate::receipt_entry::can_take_photo();
-	let corner = |seed: i64, place: &'static str| {
-		let mark = Ink::outline(
+	let tile = |id: &'static str, label: String, icon: Icon, act: Act, seed: i64| {
+		let run = run.clone();
+		let edge = Ink::outline(
 			InkShape::Rectangle,
-			Canvas::new(34.0, 34.0),
+			Canvas::new(170.0, 76.0),
 			seed,
 			OPENBUDGET,
 		)
-		.outlined(VIEWFINDER_MARK);
-		// Each corner shows one quarter of a small drawn square.
-		View()
-			.aria_hidden(true)
-			.class("absolute size-[17px] overflow-hidden")
-			.class(place)
-			.child(
-				View()
-					.class("absolute size-[34px]")
-					.class(if place.contains("right") {
-						"right-0"
-					} else {
-						"left-0"
-					})
-					.class(if place.contains("bottom") {
-						"bottom-0"
-					} else {
-						"top-0"
-					})
-					.child(layer(&mark.drawing())),
-			)
-	};
-	let viewfinder = View()
-		.test_id("jot-viewfinder")
-		.aria_hidden(true)
-		.class(
-			"relative min-h-[12rem] flex-1 items-center justify-center gap-3 rounded-[16px] px-6",
-		)
-		.class(tone_class("bg", VIEWFINDER))
-		.child(
-			Text(En.jot_capture_prompt())
-				.class("absolute top-3 left-4 right-4 text-center text-[0.8125rem]")
-				.class(tone_class("text", ON_VIEWFINDER)),
-		)
-		.child(corner(91, "top-10 left-4"))
-		.child(corner(92, "top-10 right-4"))
-		.child(corner(93, "bottom-4 left-4"))
-		.child(corner(94, "bottom-4 right-4"))
-		.child(Icon::Camera.draw("size-12", ON_VIEWFINDER));
-	let shutter = {
-		let run = run.clone();
-		let ring =
-			Ink::outline(InkShape::Ellipse, Canvas::new(72.0, 72.0), 95, OPENBUDGET).outlined(INK);
-		let disc = Ink::outline(InkShape::Ellipse, Canvas::new(54.0, 54.0), 96, OPENBUDGET)
-			.outlined(BRAND)
-			.filled(FillStyle::Solid, BRAND);
-		let control = Pressable(En.jot_take_photo())
-			.test_id("jot-shutter")
-			.class("relative size-[72px] items-center justify-center")
-			.child(
-				View()
-					.aria_hidden(true)
-					.class("absolute inset-0")
-					.child(layer(&ring.drawing())),
-			)
-			.child(
-				View()
-					.aria_hidden(true)
-					.class("size-[54px]")
-					.child(layer(&disc.drawing())),
-			)
-			.on_press(move || run(Act::Photo));
-		draws_focus(session, "jot-shutter", control, InkShape::Ellipse, 97)
-	};
-	let file = {
-		let run = run.clone();
-		let control = Pressable(En.jot_file())
-			.test_id("jot-capture-file")
-			.class("relative min-h-14 min-w-14 items-center justify-center gap-1 px-2")
-			.child(Icon::Paperclip.draw("size-[22px]", INK))
-			.child(Text(En.jot_file()).class("text-sm font-bold"))
-			.on_press(move || run(Act::File));
-		draws_focus(
-			session,
-			"jot-capture-file",
-			control,
-			InkShape::Rectangle,
-			98,
-		)
-	};
-	let controls = if camera {
-		View()
-			.class("relative min-h-[5.5rem] shrink-0 flex-row items-center justify-center")
-			// The camera comes first to a screen reader too.
-			.child(shutter)
-			.child(file.class("absolute left-6"))
-	} else {
-		View()
-			.class("relative min-h-[5.5rem] shrink-0 flex-row items-center justify-center")
-			.child(file)
-	};
-	let write = {
-		let jot = jot.clone();
-		let edge = Ink::outline(
-			InkShape::Rectangle,
-			Canvas::new(360.0, 52.0),
-			99,
-			OPENBUDGET,
-		)
 		.outlined(INK);
-		let control = Pressable(En.jot_write_it())
-			.test_id("jot-write-it")
-			.class("relative min-h-[3.25rem] shrink-0 flex-row items-center gap-2.5 px-3.5")
+		let control = Pressable(label.clone())
+			.test_id(id)
+			.class(
+				"relative min-h-[4.75rem] min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2",
+			)
 			.child(
 				View()
 					.aria_hidden(true)
 					.class("absolute inset-0")
 					.child(layer(&edge.drawing())),
 			)
-			.child(Icon::Pen.draw("size-[18px]", INK_2))
-			.child(
-				Text(En.jot_write_it())
-					.class("min-w-0 flex-1 text-[0.9375rem]")
-					.class(tone_class("text", INK_3)),
-			)
-			.on_press(move || {
-				jot.change(|pad| {
-					pad.capture = false;
-					pad.focus_input = true;
-				});
-			});
-		draws_focus(session, "jot-write-it", control, InkShape::Rectangle, 100)
+			.child(icon.draw("size-[22px]", INK))
+			.child(Text(label).class("text-center text-[0.9375rem] font-bold"))
+			.on_press(move || run(act.clone()));
+		draws_focus(session, id, control, InkShape::Rectangle, seed + 1)
 	};
 	let by_hand = {
+		let run = run.clone();
 		let rule = Ink::outline(
 			InkShape::Underline,
 			Canvas::new(220.0, 8.0),
@@ -546,41 +462,50 @@ fn capture_sheet(session: &Session, run: impl Fn(Act) + Clone + Send + Sync + 's
 			101,
 		)
 	};
-	let closing = jot.clone();
-	let close = jot.clone();
-	ledger_layout::sheet(
-		En.jot_name(),
-		CAPTURE,
-		ledger_layout::Form::Full,
-		ledger_layout::Parts::new(
+	View()
+		.test_id(CAPTURE)
+		.class("gap-2 pt-2")
+		.child(
 			View()
-				.class("min-h-0 flex-1 gap-2 px-4 pb-safe-offset-3")
-				.children(camera.then_some(viewfinder))
-				.child(controls)
-				.child(write)
-				.child(by_hand),
-		)
-		.header(
-			View()
-				.class("flex-row items-center gap-2 px-4 pt-2 pb-1")
-				.child(calm::sheet_title(En.jot_name()))
-				.child(draws_focus(
-					session,
-					"jot-capture-close",
-					ledger_layout::icon_button(En.jot_close(), Icon::Close)
-						.test_id("jot-capture-close")
-						.class("relative")
-						.on_press(move || close.close()),
-					InkShape::Ellipse,
-					102,
+				.class("flex-row gap-3")
+				.children(camera.then(|| {
+					tile(
+						"jot-capture-photo",
+						En.jot_take_photo().into(),
+						Icon::Camera,
+						Act::Photo,
+						95,
+					)
+				}))
+				.child(tile(
+					"jot-capture-file",
+					En.jot_choose_file().into(),
+					Icon::Paperclip,
+					Act::File,
+					98,
 				)),
-		),
-		move || closing.close(),
-	)
+		)
+		.child(by_hand)
 }
 
-/// The test id of the phone's capture sheet.
+/// The test id of what the phone's tab offers before anything is written.
 pub(crate) const CAPTURE: &str = "jot-capture";
+
+/// Closes the open chooser, giving focus back to its blank, and says
+/// whether one was open. On a phone the sheet's Escape asks this first, so a
+/// browser's modal steps back one level too, wherever focus is in it.
+fn back_out(jot: &Jot) -> impl Fn() -> bool + Send + Sync + 'static {
+	let jot = jot.clone();
+	move || {
+		let choosing = jot
+			.pad
+			.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.choosing.is_some()));
+		if choosing {
+			jot.change(|pad| pad.refocus = pad.choosing.take());
+		}
+		choosing
+	}
+}
 
 /// The keys that work anywhere in the pad: Escape closes the chooser, then
 /// Jot; `⌘Enter` opens the form filled from the note; the arrows move
@@ -837,6 +762,9 @@ fn slip(
 	}
 	if note.kind == Kind::Waiting {
 		slip = slip.child(calm::status(note.spoken()).test_id("jot-sentence"));
+	} else if note.kind == Kind::Working {
+		// The ballpoint's stroke moves while the model reads.
+		slip = slip.child(calm::status(note.sentence_text()).test_id("jot-sentence"));
 	} else {
 		slip = slip.child(sentence(session, pad, note));
 	}
@@ -1478,6 +1406,13 @@ pub(crate) fn toast(
 						navigation.navigate(route.clone());
 					})
 			});
+			let check = toast.check.map(|label| {
+				let session = session.clone();
+				let navigation = navigation.clone();
+				calm::action(label)
+					.test_id("jot-check")
+					.on_press(move || super::check_read(&session, &navigation))
+			});
 			let dismiss = jot.clone();
 			View()
 				.test_id("jot-toast")
@@ -1491,6 +1426,7 @@ pub(crate) fn toast(
 				.children(undo)
 				.children(show)
 				.children(other)
+				.children(check)
 				.child(
 					ledger_layout::icon_button(En.jot_dismiss(), Icon::Close)
 						.on_press(move || dismiss.toast.set(None)),

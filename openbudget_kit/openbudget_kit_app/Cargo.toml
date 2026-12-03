@@ -14,6 +14,7 @@ native = [
   "leptoskit/guest",
   "leptoskit/query",
   "openbudget-serverpod-client/leptoskit-guest",
+  "openbudget-reader-client/leptoskit-guest",
   "dep:leptoskit_plugin_linking",
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
@@ -43,12 +44,14 @@ serde_json = "1"
 sha2 = "0.10"
 sha3 = "0.10"
 thiserror = "2"
+uuid = "1"
 
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
 jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
 leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62" }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
+openbudget-reader-client = { path = "../crates/reader-client" }
 openbudget-serverpod-client = { path = "../crates/serverpod-client" }
 openbudget_messages = { path = "../crates/messages" }
 

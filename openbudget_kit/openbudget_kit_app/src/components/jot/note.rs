@@ -7,6 +7,7 @@
 //! is plain data, so every intent's states are tested without a screen.
 
 mod moving;
+mod reading;
 
 use std::collections::BTreeSet;
 
@@ -31,6 +32,7 @@ use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::BudgetMonth;
 
 pub(crate) use self::moving::sources;
+pub(crate) use self::reading::note as read_note;
 use crate::components::account_register::HandOver;
 use crate::components::ledger_icons::Icon;
 use crate::components::plan_money::Transfer;
@@ -184,6 +186,12 @@ pub(crate) enum Kind {
 	Wallet,
 	/// Money moving between categories, marked on the Plan.
 	Move,
+	/// The disclosure before the first read by the model.
+	Consent,
+	/// A read by the model under way.
+	Working,
+	/// A statement's rows, read by the model, to check in the import review.
+	Review,
 }
 
 impl Kind {
@@ -197,6 +205,9 @@ impl Kind {
 			Self::Waiting => "waiting",
 			Self::Wallet => "wallet",
 			Self::Move => "move",
+			Self::Consent => "consent",
+			Self::Working => "working",
+			Self::Review => "review",
 		}
 	}
 }
@@ -263,6 +274,16 @@ pub(crate) enum Act {
 	},
 	/// Ticks or unticks an overspent category on a cover note.
 	Tick(String),
+	/// Reads what is on the line with the model.
+	Read,
+	/// Says yes to reading with the model on this device, and reads.
+	Consent,
+	/// Puts the read by the model away, or stops it.
+	StopRead,
+	/// Reads the same thing again after the reader could not.
+	ReadAgain,
+	/// Opens the import review with a statement's rows, as a CSV.
+	Review(String),
 	/// Closes Jot without doing anything.
 	Close,
 }
@@ -364,6 +385,24 @@ impl Note {
 		self
 	}
 
+	fn primary(mut self, button: Button) -> Self {
+		self.primary = Some(button);
+		self
+	}
+
+	/// The sentence alone, its blanks as their values.
+	pub(crate) fn sentence_text(&self) -> String {
+		self.sentence
+			.iter()
+			.map(|piece| {
+				match piece {
+					Piece::Words(words) => words.as_str(),
+					Piece::Blank(_, value) => value.as_str(),
+				}
+			})
+			.collect()
+	}
+
 	/// The sentence as it is read aloud.
 	pub(crate) fn spoken(&self) -> String {
 		let mut text: String = self
@@ -435,8 +474,10 @@ pub(crate) fn note(text: &str, edits: &Edits, budget: &Budget<'_>) -> Note {
 		payees: budget.payees,
 	};
 	if text.trim().chars().count() > sentence::MAX_CHARS {
+		// Pasted email text, say: the model may read what the line cannot.
 		return Note::new(Kind::Cant, En.jot_label_cant_read())
-			.words(En.jot_long_text(sentence::MAX_CHARS as i64));
+			.words(En.jot_long_text(sentence::MAX_CHARS as i64))
+			.primary(Button::new(En.jot_read_offer(), Act::Read));
 	}
 	let reading = sentence::read(text, &context);
 	match reading.clone() {
@@ -500,6 +541,7 @@ fn unknown(text: &str) -> Note {
 	Note::new(Kind::Cant, En.jot_label_cant_read())
 		.words(En.jot_cant_read(text.trim()))
 		.line(En.jot_cant_read_then())
+		.primary(Button::new(En.jot_read_offer(), Act::Read))
 		.quiet(Button::new(En.jot_open_form(), Act::Form(None)))
 }
 

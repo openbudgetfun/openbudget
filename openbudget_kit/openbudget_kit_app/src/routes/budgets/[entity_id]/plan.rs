@@ -13,6 +13,8 @@ use leptoskit_skribble::WiredBox;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
@@ -581,6 +583,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	);
 	let filter = Filter::from_query(route.f.as_deref());
 	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
+	let this_month = state.current.get();
+	let current_month = route.m.as_deref().and_then(parse_month).or(this_month);
 	let selection = Selection {
 		navigation: navigation.clone(),
 		route: route.clone(),
@@ -589,6 +593,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		opener: remember_keyed(&scope, || None::<FocusRequest>),
 		docked: crate::navigation::inspector_docks(),
 		table_layout: table_layout(),
+		// Jot moves money in this month, so it covers there.
+		jot: (this_month.is_some() && current_month == this_month).then(|| session.clone()),
 	};
 	let previous_route = remember_keyed(&scope, || route.clone());
 	let previous = previous_route.get_untracked();
@@ -614,8 +620,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		true
 	});
 
-	let this_month = state.current.get();
-	let current_month = route.m.as_deref().and_then(parse_month).or(this_month);
 	if let (Some(_), Some(key)) = (this_month, current_month)
 		&& state.month.get_untracked().parse::<i32>() != Ok(key)
 	{
@@ -864,17 +868,29 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		};
 		let has_categories = plan_table::rows(&month).next().is_some();
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
-		content = content
-			.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
-			.children(plan_coach::first_payday(&month, &selection))
-			.children((month.summary.uncategorized_minor < 0).then(|| {
-				Text(format!(
-					"Spending without a category: {}",
-					budget_amount(month.summary.uncategorized_minor, &month.currency_code)
-				))
-				.class("text-sm")
-			}))
-			.children(is_editing.then_some(month_tools));
+		// On a phone, a move on Jot's note covers the lower half of the Plan,
+		// so the header folds away and the table keeps only the categories
+		// the move changes, all of them in sight above the sheet.
+		let folded = !marks.is_empty() && crate::navigation::phone_width();
+		if folded {
+			content = content.child(
+				Text(En.plan_only_changes())
+					.test_id("plan-only-changes")
+					.class("text-sm"),
+			);
+		} else {
+			content = content
+				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
+				.children(plan_coach::first_payday(&month, &selection))
+				.children((month.summary.uncategorized_minor < 0).then(|| {
+					Text(format!(
+						"Spending without a category: {}",
+						budget_amount(month.summary.uncategorized_minor, &month.currency_code)
+					))
+					.class("text-sm")
+				}))
+				.children(is_editing.then_some(month_tools));
+		}
 		if has_groups || has_categories {
 			let add = selection.clone();
 			let hidden = selection.clone();
@@ -882,7 +898,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let hidden_opener = FocusRequest::new();
 			content = content
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
-			content = content.child(
+			content = content.children((!folded).then(|| {
 				View()
 					.role(Role::Toolbar)
 					.aria_label("Show and manage categories")
@@ -911,8 +927,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 										hidden.open_sheet_from("hidden", None, hidden_opener)
 									})
 							}),
-					),
-			);
+					)
+			}));
 			content = content.child(plan_table::table(
 				&month, filter, collapsed, &selection, &money, &marks,
 			));

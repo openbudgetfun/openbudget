@@ -1529,10 +1529,13 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 				0,
 				None,
 			);
+			// The device cannot read a statement PDF; the model may, and only
+			// when the person asks.
 			appeared(
 				&mut tester,
 				&Finder::text(
-					"OpenBudget can't read bank statements in PDF yet. Export a CSV from your bank instead.",
+					"This looks like a bank statement. OpenBudget can read it with AI, or you can \
+					 export a CSV from your bank.",
 				),
 			)
 			.await;
@@ -1542,6 +1545,7 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 					.unwrap()
 					.is_some()
 			);
+			tester.get(&button("Read it with AI")).unwrap();
 			intake::arrive(
 				&session,
 				&nav,
@@ -1552,10 +1556,12 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 			appeared(
 				&mut tester,
 				&Finder::text(
-					"That text isn't a bank CSV or a wallet address, so there's nothing to add.",
+					"That text isn't a bank CSV or a wallet address. OpenBudget can read it with AI \
+					 and show you what it finds.",
 				),
 			)
 			.await;
+			tester.get(&button("Read it with AI")).unwrap();
 			for write in [
 				"/transaction/importRows",
 				"/transaction/create",

@@ -102,15 +102,6 @@ pub const NOTE_SHADOW: Tone = Tone {
 	dark: Rgba::new(0, 0, 0, 166),
 };
 
-/// The camera's window in Jot's capture sheet: dark in both appearances, as
-/// a camera's is, a step lighter than the paper in dark.
-pub const VIEWFINDER: Tone = tone(0x1b_1d_24, 0x1f_24_33);
-/// Words and marks on [`VIEWFINDER`].
-pub const ON_VIEWFINDER: Tone = tone(0xe9_e9_ef, 0xe9_e9_ef);
-/// The viewfinder's corner marks: the dark ballpoint, which reads on it in
-/// both appearances.
-pub const VIEWFINDER_MARK: Tone = tone(0x93_a6_ff, 0x93_a6_ff);
-
 /// The wash over the window while a file is held over it: the page stays
 /// faintly visible beneath the drop frame.
 pub const DROP_WASH: Tone = Tone {

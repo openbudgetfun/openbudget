@@ -1,5 +1,7 @@
 //! What Jot does: reading the budget's names, typing, and the note's acts.
 
+use std::sync::Arc;
+
 use chrono::Datelike;
 use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
@@ -10,6 +12,8 @@ use openbudget_serverpod_client::BudgetMonth;
 use super::Facts;
 use super::Jot;
 use super::Load;
+use super::ModelRead;
+use super::ReadState;
 use super::Request;
 use super::Toast;
 use super::Undo;
@@ -25,6 +29,11 @@ use crate::routes::Route;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
+use crate::services::intake::IncomingFile;
+use crate::services::reader;
+use crate::services::reader::Material;
+use crate::services::reader::Refusal;
+use crate::services::reader::Step;
 use crate::services::register;
 use crate::services::session::Session;
 use crate::services::tasks;
@@ -159,6 +168,9 @@ pub(super) fn type_text(jot: &Jot, text: &str) {
 		}
 		pad.text = text.to_owned();
 		pad.edits = Default::default();
+		// Writing again goes back to the line's own note; a read by the
+		// model goes on, and says when it is done.
+		pad.reading = false;
 		pad.choosing = None;
 		pad.highlight = 0;
 		pad.error = None;
@@ -214,6 +226,7 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 					undo: None,
 					show: None,
 					other,
+					check: None,
 				}));
 			}
 		}
@@ -278,6 +291,237 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			});
 		}
 		Act::Close => jot.close(),
+		Act::Read => {
+			let text = jot
+				.pad
+				.with_untracked(|pad| pad.as_ref().map(|pad| pad.text.trim().to_owned()))
+				.filter(|text| !text.is_empty());
+			if let Some(text) = text {
+				begin_read(session, accounts, Material::Text(text));
+			}
+		}
+		Act::Consent => {
+			let session = session.clone();
+			tasks::spawn(async move {
+				reader::remember_consent().await;
+				send(&session, accounts, None);
+			});
+		}
+		Act::ReadAgain => send(session, accounts, None),
+		Act::StopRead => {
+			jot.read.set(None);
+			jot.change(|pad| {
+				pad.reading = false;
+				pad.edits = Default::default();
+				pad.focus_input = true;
+			});
+		}
+		Act::Review(csv) => {
+			let opener = take_opener(&jot);
+			jot.read.set(None);
+			intake::arrive(
+				session,
+				navigation,
+				Incoming::File(IncomingFile {
+					name: En.jot_read_statement_name().into(),
+					mime: Some("text/csv".into()),
+					size: csv.len() as u64,
+					bytes: Some(Arc::new(csv.into_bytes())),
+				}),
+				0,
+				opener,
+			);
+		}
+	}
+}
+
+/// Reads `material` with the model in the open pad's budget, after the
+/// person's yes on this device. The pad shows the read until something is
+/// typed; closing it leaves the read going.
+pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: Material) {
+	let jot = session.jot.clone();
+	let Some(entity_id) = jot
+		.pad
+		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
+	else {
+		return;
+	};
+	let serial = jot
+		.read
+		.with_untracked(|read| read.as_ref().map_or(0, |read| read.serial))
+		+ 1;
+	jot.read.set(Some(ModelRead {
+		generation: session.generation(),
+		entity_id,
+		serial,
+		material,
+		state: ReadState::Checking,
+	}));
+	jot.change(|pad| {
+		pad.reading = true;
+		pad.edits = Default::default();
+		pad.choosing = None;
+	});
+	let session = session.clone();
+	tasks::spawn(async move {
+		// Nothing is sent before the person said yes on this device.
+		if reader::consented().await {
+			send(&session, accounts, Some(serial));
+		} else {
+			settle_read(&session, serial, ReadState::Asking);
+		}
+	});
+}
+
+/// Sends the current read, and asks how it goes until it is done. With
+/// `serial`, only that read is sent.
+fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
+	let jot = session.jot.clone();
+	let generation = session.generation();
+	let Some(read) = jot.read.with_untracked(|read| {
+		read.clone().filter(|read| {
+			read.generation == generation && serial.is_none_or(|serial| read.serial == serial)
+		})
+	}) else {
+		return;
+	};
+	let serial = read.serial;
+	settle_read(session, serial, ReadState::Reading);
+	jot.change(|pad| pad.edits = Default::default());
+	let context = read_context(session, &read.entity_id, accounts);
+	let session = session.clone();
+	tasks::spawn(async move {
+		let Some((currency, today, account_names, category_names)) = context else {
+			settle_read(&session, serial, ReadState::Refused(Refusal::Failed));
+			return;
+		};
+		let facts = reader::Facts {
+			currency: &currency,
+			today,
+			accounts: account_names
+				.iter()
+				.map(|(id, name)| (id.as_str(), name.as_str()))
+				.collect(),
+			categories: category_names
+				.iter()
+				.map(|(id, name)| (id.as_str(), name.as_str()))
+				.collect(),
+		};
+		let mut step = reader::submit(&session, &read.entity_id, &read.material, &facts).await;
+		loop {
+			match step {
+				Step::Reading(job) => {
+					reader::wait(reader::POLL_MS).await;
+					if !current_read(&session, serial) {
+						return;
+					}
+					step = reader::poll(&session, &read.entity_id, job).await;
+				}
+				Step::Read(intake) => {
+					return finish_read(&session, serial, ReadState::Read(intake));
+				}
+				Step::Refused(refusal) => {
+					return finish_read(&session, serial, ReadState::Refused(refusal));
+				}
+			}
+		}
+	});
+}
+
+/// What the reader is told about the budget: its currency and today, and
+/// the names of its accounts and categories.
+type ReadContext = (
+	String,
+	chrono::NaiveDate,
+	Vec<(String, String)>,
+	Vec<(String, String)>,
+);
+
+fn read_context(
+	session: &Session,
+	entity_id: &str,
+	accounts: BudgetAccounts,
+) -> Option<ReadContext> {
+	let entity = session.budget_entity(entity_id)?;
+	let today = crate::services::entity_today(&entity.time_zone)
+		.or_else(|| crate::services::entity_today("UTC"))?;
+	let account_names = match accounts.state() {
+		AccountsState::Ready(list) => {
+			list.into_iter()
+				.filter(|account| register::is_writable(account, entity_id))
+				.filter_map(|account| Some((account.id?, account.name)))
+				.collect()
+		}
+		_ => Vec::new(),
+	};
+	let category_names = session
+		.jot
+		.facts
+		.with_untracked(|facts| {
+			facts
+				.as_ref()
+				.filter(|facts| facts.entity_id == entity_id)
+				.and_then(|facts| facts.month.as_ref().map(categories))
+		})
+		.unwrap_or_default()
+		.into_iter()
+		.map(|name| (name.id, name.name))
+		.collect();
+	Some((
+		entity.base_currency_code,
+		today,
+		account_names,
+		category_names,
+	))
+}
+
+fn current_read(session: &Session, serial: u64) -> bool {
+	session.jot.read.with_untracked(|read| {
+		read.as_ref()
+			.is_some_and(|read| read.serial == serial && read.generation == session.generation())
+	})
+}
+
+fn settle_read(session: &Session, serial: u64, state: ReadState) {
+	if !current_read(session, serial) {
+		return;
+	}
+	session.jot.read.update(|read| {
+		if let Some(read) = read {
+			read.state = state;
+		}
+	});
+}
+
+/// Shows what the read found, or why it could not, and says so when Jot
+/// was closed or moved on while it read.
+fn finish_read(session: &Session, serial: u64, state: ReadState) {
+	if !current_read(session, serial) {
+		return;
+	}
+	let read = matches!(state, ReadState::Read(_));
+	settle_read(session, serial, state);
+	let watching = session
+		.jot
+		.pad
+		.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.reading));
+	if !watching {
+		session.jot.toast.set(Some(Toast {
+			message: if read {
+				En.jot_read_ready()
+			} else {
+				En.jot_read_refused()
+			}
+			.into(),
+			undo: None,
+			show: None,
+			other: None,
+			check: Some(if read {
+				En.jot_check_it()
+			} else {
+				En.jot_see_why()
+			}),
+		}));
 	}
 }
 
@@ -428,12 +672,20 @@ fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, ent
 						amount: amount.clone(),
 					}
 				});
+				// What the model read is added: it is done with.
+				if jot
+					.pad
+					.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.reading))
+				{
+					jot.read.set(None);
+				}
 				jot.close();
 				jot.toast.set(Some(Toast {
 					message,
 					undo,
 					show,
 					other: None,
+					check: None,
 				}));
 				changed(&session, &entity_id, accounts);
 			}
@@ -480,6 +732,7 @@ pub(super) fn undo(
 					undo: None,
 					show: None,
 					other: None,
+					check: None,
 				}));
 				changed(&session, &entity_id, accounts);
 			});
