@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,6 +42,53 @@ void main() {
     await origin.close(force: true);
     await redirectTarget.close(force: true);
   });
+
+  test(
+    'the provider timeout includes a response body that stalls after headers',
+    () async {
+      final headSent = Completer<void>();
+      final finish = Completer<void>();
+      origin.listen((request) async {
+        await request.drain<void>();
+        request.response
+          ..bufferOutput = false
+          ..write('{');
+        await request.response.flush();
+        headSent.complete();
+        await finish.future;
+        await request.response.close();
+      });
+
+      final client = ChatCompletionsClient(
+        timeout: const Duration(milliseconds: 300),
+      );
+      final failure = expectLater(
+        client.complete(
+          endpoint: Uri.http(
+            '127.0.0.1:${origin.port}',
+            '/v1/chat/completions',
+          ),
+          apiKey: 'test-key',
+          model: 'test-model',
+          messages: const [],
+          tools: const [],
+        ),
+        throwsA(
+          isA<AgentProviderException>().having(
+            (error) => error.message,
+            'message',
+            contains('in time'),
+          ),
+        ),
+      );
+      try {
+        await headSent.future.timeout(const Duration(seconds: 5));
+        await failure;
+      } finally {
+        finish.complete();
+      }
+    },
+  );
 
   for (final status in [HttpStatus.found, HttpStatus.temporaryRedirect]) {
     test('when the provider answers $status then the redirect is not '

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
+import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/agent_provider_resolver.dart';
 import 'package:openbudget_server/src/agent/agent_tool_registry.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
@@ -269,7 +270,19 @@ abstract final class AgentService {
         maxCompletionTokens: provider.metered
             ? AgentUsageService.maxZenCompletionTokens
             : null,
-        onReportedUsage: (usage) => reportedUsage = usage,
+        onReportedUsage: provider.metered
+            ? (usage) {
+                if (usage.promptTokens > AgentPricing.maxReportedPromptTokens ||
+                    usage.cachedTokens > AgentPricing.maxReportedPromptTokens ||
+                    usage.completionTokens >
+                        AgentPricing.maxReportedCompletionTokens) {
+                  throw AgentProviderException(
+                    message: 'The provider reported invalid usage.',
+                  );
+                }
+                reportedUsage = usage;
+              }
+            : null,
       );
     } finally {
       if (attemptId != null) {

@@ -3,6 +3,25 @@ import 'package:test/test.dart';
 
 void main() {
   group('Given AgentPricing', () {
+    test('prices large intermediate products without signed overflow', () {
+      expect(
+        AgentPricing.costMicroUsd(
+          promptTokens: 0,
+          cachedTokens: 0,
+          completionTokens: 8000000000000,
+        ),
+        9600000000000,
+      );
+      expect(
+        () => AgentPricing.costMicroUsd(
+          promptTokens: 0,
+          cachedTokens: 0,
+          completionTokens: 0x7fffffffffffffff,
+        ),
+        throwsRangeError,
+      );
+    });
+
     test('then uncached input, cached input and output are priced apart', () {
       // 800 x 300000 + 200 x 6000 + 500 x 1200000 = 841200000, rounded up.
       expect(

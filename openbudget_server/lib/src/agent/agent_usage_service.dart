@@ -24,8 +24,6 @@ abstract final class AgentUsageService {
   /// Provider request estimates. Settlement accepts separately bounded usage.
   static const int maxZenPromptTokens = 1000000;
   static const int maxZenCompletionTokens = 16384;
-  static const int maxReportedPromptTokens = 2000000;
-  static const int maxReportedCompletionTokens = 131072;
 
   /// Caps active reader jobs across a renewal as well as within one period.
   static final int _maxReaderHolds =
@@ -193,7 +191,10 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     required AgentUsagePurpose purpose,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
-    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    await lockOwner(session, userId, transaction);
+    if (!await _lockExistingOwner(session, transaction, userId)) {
+      throw EntitlementRequiredException();
+    }
     // An attempt ID is global, including between different owners' locks.
     await _lock(session, transaction, 'agent-usage-attempt:$attemptId');
     final at = (now ?? DateTime.now()).toUtc();
@@ -314,7 +315,10 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
     UuidValue? conversationId,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
-    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    await lockOwner(session, userId, transaction);
+    if (!await _lockExistingOwner(session, transaction, userId)) {
+      throw AgentUsageReservationFailure.reservationMissing;
+    }
     final at = (now ?? DateTime.now()).toUtc();
     final reservation = await _findAttempt(
       session,
@@ -390,7 +394,10 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
     required AgentUsagePurpose purpose,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
-    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    await lockOwner(session, userId, transaction);
+    if (!await _lockExistingOwner(session, transaction, userId)) {
+      throw AgentUsageReservationFailure.reservationMissing;
+    }
     final reservation = await _findAttempt(
       session,
       transaction,
@@ -445,6 +452,28 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
       parameters: QueryParameters.named({'key': key}),
       transaction: transaction,
     );
+  }
+
+  /// Serializes metering with account deletion before either locks child rows.
+  static Future<void> lockOwner(
+    Session session,
+    UuidValue userId,
+    Transaction transaction,
+  ) => _lock(session, transaction, 'agent-usage-owner:$userId');
+
+  static Future<bool> _lockExistingOwner(
+    Session session,
+    Transaction transaction,
+    UuidValue userId,
+  ) async {
+    // Account deletion takes an incompatible lock on the actual FK parent,
+    // including deletes outside the account settings endpoint.
+    final rows = await session.db.unsafeQuery(
+      'SELECT 1 FROM serverpod_auth_core_user WHERE id = @owner::uuid FOR KEY SHARE',
+      parameters: QueryParameters.named({'owner': userId.uuid}),
+      transaction: transaction,
+    );
+    return rows.isNotEmpty;
   }
 
   static int _remainingAfterSpend(int spent) {

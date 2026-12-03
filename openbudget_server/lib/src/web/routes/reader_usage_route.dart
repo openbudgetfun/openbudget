@@ -4,6 +4,7 @@ import 'dart:io' show InternetAddress;
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/helpers.dart';
+import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
 import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
@@ -206,13 +207,13 @@ class _ReaderUsageCommand {
     final completion = json['completionTokens'];
     if (prompt is! int ||
         prompt < 0 ||
-        prompt > AgentUsageService.maxReportedPromptTokens ||
+        prompt > AgentPricing.maxReportedPromptTokens ||
         cached is! int ||
         cached < 0 ||
-        cached > AgentUsageService.maxReportedPromptTokens ||
+        cached > AgentPricing.maxReportedPromptTokens ||
         completion is! int ||
         completion < 0 ||
-        completion > AgentUsageService.maxReportedCompletionTokens) {
+        completion > AgentPricing.maxReportedCompletionTokens) {
       throw const FormatException();
     }
 

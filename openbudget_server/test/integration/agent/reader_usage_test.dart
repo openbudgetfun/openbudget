@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Socket;
+import 'dart:io' show Socket, WebSocket;
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -108,6 +108,26 @@ void main() {
       purpose: AgentUsagePurpose.reader,
       now: now,
     );
+
+    Future<Entity> chatEntity() => endpoints.entity.create(
+      authenticated,
+      'Reader test',
+      EntityKind.individual,
+      'GB',
+      'GBP',
+      'Europe/London',
+    );
+
+    void useChatClient(MockClient client) {
+      session.passwords['opencodeZenApiKey'] = 'fixture-chat-provider-key';
+      AgentService.chatClientOverride = ChatCompletionsClient(
+        httpClient: client,
+      );
+      addTearDown(() {
+        AgentService.chatClientOverride = null;
+        session.passwords.remove('opencodeZenApiKey');
+      });
+    }
 
     test(
       'reserves a server-priced ceiling and replays the same lease',
@@ -431,6 +451,403 @@ void main() {
       await expectLater(
         reserve(purpose: AgentUsagePurpose.chat),
         throwsA(AgentUsageReservationFailure.attemptConflict),
+      );
+    });
+
+    test('concurrent owners cannot both claim the same attempt UUID', () async {
+      await subscribe();
+      final other = await createAuthenticatedUser(sessionBuilder);
+      final caller = other.session.build();
+      addTearDown(caller.close);
+      await _subscribe(
+        caller,
+        other.userId,
+        periodStart,
+        now.add(const Duration(days: 30)),
+      );
+
+      Future<Object> claim(Future<AgentUsageReservation> attempt) async {
+        try {
+          return await attempt;
+        } on AgentUsageReservationFailure catch (error) {
+          return error;
+        }
+      }
+
+      final outcomes = await Future.wait([
+        claim(reserve()),
+        claim(reserve(owner: other.userId, caller: caller)),
+      ]);
+      expect(
+        outcomes,
+        unorderedEquals([
+          isA<AgentUsageReservation>(),
+          AgentUsageReservationFailure.attemptConflict,
+        ]),
+      );
+      expect(
+        await AgentUsageReservation.db.count(
+          session,
+          where: (t) => t.attemptId.equals(attemptId),
+        ),
+        1,
+      );
+    });
+
+    test('concurrent reserve replay, settle and release leave one terminal outcome', () async {
+      await subscribe();
+      await reserve();
+      final settleSession = sessionBuilder.build();
+      final releaseSession = sessionBuilder.build();
+      addTearDown(settleSession.close);
+      addTearDown(releaseSession.close);
+      Future<Object> trySettle() async {
+        try {
+          return await settle(caller: settleSession);
+        } on AgentUsageReservationFailure catch (error) {
+          return error;
+        }
+      }
+
+      final results = await Future.wait<Object>([
+        trySettle(),
+        AgentUsageService.release(
+          releaseSession,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.reader,
+        ),
+        reserve(),
+      ]);
+      final terminal = await reserve();
+      expect((results[1] as AgentUsageReservation).state, terminal.state);
+      final count = await AgentUsageRecord.db.count(
+        session,
+        where: (t) => t.userId.equals(userId),
+      );
+      if (terminal.state == AgentUsageReservationState.settled) {
+        expect(
+          (results.first as AgentUsageReservation).usageRecordId,
+          terminal.usageRecordId,
+        );
+        expect(count, 1);
+      } else {
+        expect(terminal.state, AgentUsageReservationState.released);
+        expect(results.first, AgentUsageReservationFailure.attemptConflict);
+        expect(count, 0);
+      }
+    });
+
+    test('deleting an account cascades holds and a racing reserve is refused cleanly', () async {
+      await subscribe();
+      await reserve();
+      final deleting = sessionBuilder.build();
+      addTearDown(deleting.close);
+      final deletionOpen = Completer<void>();
+      final commitDeletion = Completer<void>();
+      final deletion = deleting.db.transaction((tx) async {
+        await deleting.db.unsafeExecute(
+          'DELETE FROM serverpod_auth_core_user WHERE id = @id::uuid',
+          parameters: QueryParameters.named({'id': userId.uuid}),
+          transaction: tx,
+        );
+        deletionOpen.complete();
+        await commitDeletion.future;
+      });
+      await deletionOpen.future;
+      final refusal = expectLater(
+        reserve(id: const Uuid().v4obj()),
+        throwsA(isA<EntitlementRequiredException>()),
+      );
+      try {
+        final observer = sessionBuilder.build();
+        addTearDown(observer.close);
+        await Stream<void>.periodic(const Duration(milliseconds: 25))
+            .asyncMap(
+              (_) => observer.db.unsafeQuery('''
+SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+'''),
+            )
+            .firstWhere((rows) => rows.isNotEmpty)
+            .timeout(const Duration(seconds: 5));
+      } finally {
+        commitDeletion.complete();
+      }
+      await Future.wait([deletion, refusal]);
+      expect(
+        await AgentUsageReservation.db.count(
+          session,
+          where: (t) => t.userId.equals(userId),
+        ),
+        0,
+      );
+    });
+
+    test(
+      'provider failure releases the chat hold without creating a charge',
+      () async {
+        await subscribe();
+        await leave(1);
+        final entity = await chatEntity();
+        useChatClient(MockClient((_) async => http.Response('', 502)));
+        await expectLater(
+          AgentService.chat(
+            session,
+            entityId: entity.id!,
+            message: 'Try chat.',
+          ).toList(),
+          throwsA(
+            isA<AgentProviderException>().having(
+              (error) => error.message,
+              'message',
+              contains('502'),
+            ),
+          ),
+        );
+        final hold = await AgentUsageReservation.db.findFirstRow(
+          session,
+          where: (t) => t.userId.equals(userId),
+        );
+        expect(hold?.state, AgentUsageReservationState.released);
+        expect((await reserve()).reservedMicroUsd, 1);
+        expect(
+          (await AgentUsageService.view(
+            session,
+            userId,
+            now: now,
+          )).usedMicroUsd,
+          _allowance - 1,
+        );
+      },
+    );
+
+    for (final expired in [false, true]) {
+      test(
+        'chat rechecks ${expired ? 'entitlement' : 'settled balance'} before the next tool completion',
+        () async {
+          await subscribe();
+          if (!expired) await leave(1);
+          final entity = await chatEntity();
+          var calls = 0;
+          useChatClient(
+            MockClient((_) async {
+              calls++;
+              if (expired) {
+                await EntitlementService.record(
+                  session,
+                  userId: userId,
+                  source: EntitlementSource.stripe,
+                  externalId: 'reader-usage-$userId',
+                  status: EntitlementStatus.expired,
+                  currentPeriodStart: periodStart,
+                  currentPeriodEnd: now.add(const Duration(days: 30)),
+                );
+              }
+              return _providerToolReply();
+            }),
+          );
+          await expectLater(
+            AgentService.chat(
+              session,
+              entityId: entity.id!,
+              message: 'Check chat.',
+            ).toList(),
+            throwsA(
+              expired
+                  ? isA<EntitlementRequiredException>()
+                  : isA<AgentAllowanceExhaustedException>(),
+            ),
+          );
+          expect(calls, 1);
+        },
+      );
+    }
+
+    test(
+      'malformed assistant content still records its managed provider usage',
+      () async {
+        await subscribe();
+        final entity = await chatEntity();
+        useChatClient(MockClient((_) async => _providerReply(12)));
+        await expectLater(
+          AgentService.chat(
+            session,
+            entityId: entity.id!,
+            message: 'Check chat.',
+          ).toList(),
+          throwsA(isA<AgentProviderException>()),
+        );
+        expect(
+          (await AgentUsageService.view(
+            session,
+            userId,
+            now: now,
+          )).usedMicroUsd,
+          393,
+        );
+      },
+    );
+
+    test(
+      'a numerically impossible provider report does not credit the allowance',
+      () async {
+        await subscribe();
+        final entity = await chatEntity();
+        useChatClient(
+          MockClient(
+            (_) async => http.Response(
+              '{"choices":[{"message":{"content":"Done"}}],"usage":{"prompt_tokens":1000,"completion_tokens":8000000000000}}',
+              200,
+            ),
+          ),
+        );
+        await expectLater(
+          AgentService.chat(
+            session,
+            entityId: entity.id!,
+            message: 'Check chat.',
+          ).toList(),
+          throwsA(isA<AgentProviderException>()),
+        );
+        expect(
+          (await AgentUsageService.view(
+            session,
+            userId,
+            now: now,
+          )).usedMicroUsd,
+          0,
+        );
+        final hold = await AgentUsageReservation.db.findFirstRow(
+          session,
+          where: (t) => t.userId.equals(userId),
+        );
+        expect(hold?.state, AgentUsageReservationState.released);
+      },
+    );
+
+    for (final successfulReply in [false, true]) {
+      test(
+        'missing chat hold during cleanup preserves a typed error after ${successfulReply ? 'success' : 'provider failure'}',
+        () async {
+          await subscribe();
+          final entity = await chatEntity();
+          useChatClient(
+            MockClient((_) async {
+              await AgentUsageReservation.db.deleteWhere(
+                session,
+                where: (t) => t.userId.equals(userId),
+              );
+              return successfulReply
+                  ? _providerReply('Done.')
+                  : http.Response('', 502);
+            }),
+          );
+          await expectLater(
+            AgentService.chat(
+              session,
+              entityId: entity.id!,
+              message: 'Try chat.',
+            ).toList(),
+            throwsA(
+              isA<AgentProviderException>().having(
+                (error) => error.message,
+                'message',
+                contains(
+                  successfulReply ? 'usage could not be recorded' : '502',
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    test('WebSocket cancellation closes the RPC and still settles the in-flight bill', () async {
+      await subscribe();
+      final entity = await chatEntity();
+      final dispatched = Completer<void>();
+      final reply = Completer<http.Response>();
+      final rpcClosed = Completer<void>();
+      useChatClient(
+        MockClient((_) {
+          dispatched.complete();
+          return reply.future;
+        }),
+      );
+      final server = session.server;
+      final original = server.authenticationHandler;
+      await server.shutdown();
+      addTearDown(() async {
+        await server.shutdown();
+        await server.start(authenticationHandler: original);
+      });
+      expect(
+        await server.start(
+          authenticationHandler: (rpc, key) async {
+            if (key != _userBearer) return null;
+            rpc.addWillCloseListener((_) => rpcClosed.complete());
+            return AuthenticationInfo(
+              userId.uuid,
+              const {},
+              authId: 'fixture-stream',
+            );
+          },
+        ),
+        isTrue,
+      );
+      final socket = await WebSocket.connect(
+        'ws://127.0.0.1:${server.port}/v1/websocket',
+      );
+      final drained = socket.drain<void>();
+      addTearDown(() async {
+        await socket.close();
+        await drained;
+      });
+      final connectionId = const Uuid().v4obj();
+      socket.add(
+        OpenMethodStreamCommand.buildMessage(
+          endpoint: 'agent',
+          method: 'chat',
+          connectionId: connectionId,
+          inputStreams: const [],
+          args: {
+            'entityId': entity.id!.uuid,
+            'conversationId': null,
+            'message': 'Check chat.',
+          },
+          authentication: 'Bearer $_userBearer',
+        ),
+      );
+      try {
+        await dispatched.future.timeout(const Duration(seconds: 5));
+        socket.add(
+          CloseMethodStreamCommand.buildMessage(
+            endpoint: 'agent',
+            method: 'chat',
+            connectionId: connectionId,
+            reason: CloseReason.done,
+          ),
+        );
+        await rpcClosed.future.timeout(const Duration(seconds: 5));
+      } finally {
+        reply.complete(_providerReply('Done.'));
+      }
+      final terminal =
+          await Stream<void>.periodic(const Duration(milliseconds: 25))
+              .asyncMap(
+                (_) => AgentUsageReservation.db.findFirstRow(
+                  session,
+                  where: (t) => t.userId.equals(userId),
+                ),
+              )
+              .firstWhere(
+                (row) => row?.state == AgentUsageReservationState.settled,
+              )
+              .timeout(const Duration(seconds: 5));
+      expect(terminal?.usageRecordId, isNotNull);
+      expect(
+        (await AgentUsageService.view(session, userId, now: now)).usedMicroUsd,
+        393,
       );
     });
 
@@ -850,6 +1267,79 @@ void main() {
       expect(response, contains('"code":"unsupported_media_type"'));
     });
 
+    test('bounds streaming input and rejects invalid UTF-8 and duplicate credentials', () async {
+      final chunked = await _rawPost(
+        port: listener.port,
+        path: ReaderUsageRoute.routePath,
+        body: List<int>.filled(1200, 32),
+        chunked: true,
+      );
+      expect(chunked, startsWith('HTTP/1.1 413'));
+      expect(chunked, contains('"code":"request_too_large"'));
+      final malformedUtf8 = await _rawPost(
+        port: listener.port,
+        path: ReaderUsageRoute.routePath,
+        body: [0xc3, 0x28],
+      );
+      expect(malformedUtf8, startsWith('HTTP/1.1 400'));
+      final duplicate = await _rawPost(
+        port: listener.port,
+        path: ReaderUsageRoute.routePath,
+        additionalHeaders: ['X-Reader-Usage-Key: $_serviceKey'],
+      );
+      expect(duplicate, startsWith('HTTP/1.1 401'));
+      final malformedBearer = await _rawPost(
+        port: listener.port,
+        path: ReaderUsageRoute.routePath,
+        additionalHeaders: ['Authorization: !!!'],
+      );
+      expect(malformedBearer, startsWith('HTTP/1.1 401'));
+    });
+
+    test(
+      'BYO over HTTP refuses managed usage with or without entitlement',
+      () async {
+        await AgentProviderSettings.db.insertRow(
+          session,
+          AgentProviderSettings(
+            userId: userId,
+            baseUrl: 'https://example.invalid',
+            model: 'test-model',
+            encryptedApiKey: 'unused',
+            nonce: 'unused',
+            keyHint: 'used',
+          ),
+        );
+        expectError(await post(), 403, 'byo_required');
+        await subscribe();
+        expectError(await post(), 403, 'byo_required');
+      },
+    );
+
+    test(
+      'settle accepts a provider cache count above the prompt count',
+      () async {
+        await subscribe();
+        expect((await post()).statusCode, 200);
+        final response = await post(
+          body: jsonEncode({
+            ...input,
+            'operation': 'settle',
+            'promptTokens': 1000,
+            'cachedTokens': 1500,
+            'completionTokens': 200,
+          }),
+        );
+        expect(response.statusCode, 200);
+        final record = await AgentUsageRecord.db.findFirstRow(
+          session,
+          where: (t) => t.userId.equals(userId),
+        );
+        expect(record?.cachedTokens, 1500);
+        expect(record?.costMicroUsd, 246);
+      },
+    );
+
     test(
       'settles and replays over HTTP, with fixed codes for lifecycle failures',
       () async {
@@ -874,7 +1364,12 @@ void main() {
         });
         expect((await post(body: settlement)).body, settled.body);
         expectError(
-          await post(body: settlement.replaceFirst('1000', '1001')),
+          await post(
+            body: jsonEncode({
+              ...(jsonDecode(settlement) as Map<String, Object?>),
+              'promptTokens': 1001,
+            }),
+          ),
           409,
           'attempt_conflict',
         );
@@ -994,7 +1489,7 @@ void main() {
     );
 
     test(
-      'omits credentials and request values from application logs and errors',
+      'omits request values from application and persistent Serverpod logs',
       () async {
         const bodyMarker = 'fixture-sensitive-reader-body-value';
         const wrongKey = 'fixture-rejected-reader-service-credential';
@@ -1008,6 +1503,31 @@ void main() {
           await subscription.cancel();
           root.level = priorLevel;
         });
+        final pod = session.serverpod;
+        final original = pod.runtimeSettings;
+        addTearDown(() => pod.updateRuntimeSettings(original));
+        await pod.updateRuntimeSettings(
+          original.copyWith(
+            logSettings: original.logSettings.copyWith(
+              logAllSessions: true,
+              logAllQueries: true,
+            ),
+          ),
+        );
+        const control = 'reader_usage_query_log_control';
+        await pod.withSession((logged) async {
+          await logged.db.unsafeQuery('SELECT 1 AS $control');
+        });
+        Future<String> persisted() async {
+          final entries = await session.db.unsafeQuery('''
+SELECT to_jsonb(s)::text FROM serverpod_session_log AS s
+UNION ALL
+SELECT to_jsonb(q)::text FROM serverpod_query_log AS q
+''');
+          return entries.map((row) => row.first as String).join('\n');
+        }
+
+        expect(await persisted(), contains(control));
         await subscribe();
         expect((await post()).statusCode, 200);
         final replies = [
@@ -1027,6 +1547,7 @@ void main() {
         final observed = [
           for (final log in logs) '${log.message} ${log.error}',
           for (final response in replies) response.body,
+          await persisted(),
         ].join('\n');
         for (final sensitive in [
           _serviceKey,
@@ -1034,6 +1555,8 @@ void main() {
           bodyMarker,
           wrongKey,
           tokenCount,
+          attemptId.uuid,
+          userId.uuid,
         ]) {
           expect(observed, isNot(contains(sensitive)));
         }
@@ -1051,14 +1574,36 @@ Future<String> _rawPost({
   required int port,
   required String path,
   String contentType = 'application/json',
+  List<int>? body,
+  bool chunked = false,
+  List<String> additionalHeaders = const [],
 }) async {
+  final content = body ?? utf8.encode('{}');
   final socket = await Socket.connect('127.0.0.1', port);
   socket.write(
     'POST $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n'
     'Connection: close\r\nContent-Type: $contentType\r\n'
-    'X-Reader-Usage-Key: $_serviceKey\r\nContent-Length: 2\r\n\r\n{}',
+    'X-Reader-Usage-Key: $_serviceKey\r\n',
   );
+  for (final header in additionalHeaders) {
+    socket.write('$header\r\n');
+  }
   try {
+    if (chunked) {
+      socket.write('Transfer-Encoding: chunked\r\n\r\n');
+      final mid = content.length ~/ 2;
+      for (final chunk in [content.sublist(0, mid), content.sublist(mid)]) {
+        socket
+          ..write('${chunk.length.toRadixString(16)}\r\n')
+          ..add(chunk)
+          ..write('\r\n');
+      }
+      socket.write('0\r\n\r\n');
+    } else {
+      socket
+        ..write('Content-Length: ${content.length}\r\n\r\n')
+        ..add(content);
+    }
     return await utf8.decoder
         .bind(socket)
         .join()
@@ -1067,6 +1612,41 @@ Future<String> _rawPost({
     socket.destroy();
   }
 }
+
+http.Response _providerReply(Object message) => http.Response(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {'content': message},
+      },
+    ],
+    'usage': {
+      'prompt_tokens': _usage.promptTokens,
+      'prompt_tokens_details': {'cached_tokens': _usage.cachedTokens},
+      'completion_tokens': _usage.completionTokens,
+    },
+  }),
+  200,
+);
+
+http.Response _providerToolReply() => http.Response(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {
+          'tool_calls': [
+            {
+              'id': 'test',
+              'function': {'name': 'list_entities', 'arguments': '{}'},
+            },
+          ],
+        },
+      },
+    ],
+    'usage': {'prompt_tokens': 1000, 'completion_tokens': 100},
+  }),
+  200,
+);
 
 Future<void> _subscribe(
   Session session,

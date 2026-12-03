@@ -1,4 +1,5 @@
 import 'package:openbudget_core/openbudget_core.dart';
+import 'package:openbudget_server/src/agent/agent_usage_service.dart';
 import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
@@ -46,6 +47,7 @@ abstract final class AccountDeletionService {
     // Plaid tokens are read while the rows still exist; the revoke calls run
     // only after the commit, so a rolled-back delete never breaks a link.
     await session.db.transaction((tx) async {
+      await AgentUsageService.lockOwner(session, userId, tx);
       final renewing = await Entitlement.db.count(
         session,
         where: (t) =>

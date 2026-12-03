@@ -126,12 +126,15 @@ class ChatCompletionResult {
 /// `stream: false`. No user identity is sent, and the API key only ever goes
 /// in the `Authorization` header of the provider that issued it.
 class ChatCompletionsClient {
-  ChatCompletionsClient({http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client();
+  ChatCompletionsClient({
+    http.Client? httpClient,
+    this.timeout = requestTimeout,
+  }) : _httpClient = httpClient ?? http.Client();
 
   static const Duration requestTimeout = Duration(seconds: 90);
 
   final http.Client _httpClient;
+  final Duration timeout;
 
   Future<ChatCompletionResult> complete({
     required Uri endpoint,
@@ -169,7 +172,7 @@ class ChatCompletionsClient {
       response = await _httpClient
           .send(request)
           .then(http.Response.fromStream)
-          .timeout(requestTimeout);
+          .timeout(timeout);
     } on TimeoutException {
       throw AgentProviderException(
         message: 'The provider did not answer in time.',
