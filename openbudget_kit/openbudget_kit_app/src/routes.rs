@@ -5,6 +5,8 @@
 pub mod budgets {
     #[path = "[entity_id]"]
     pub mod entity_id {
+        #[path = "accounts.rs"]
+        pub mod accounts;
         #[path = "assistant.rs"]
         pub mod assistant;
         #[path = "plan.rs"]
@@ -30,6 +32,7 @@ pub use index::Home;
 pub use login::Login;
 pub use register::Register;
 pub use entities::create::Create;
+pub use budgets::entity_id::accounts::Accounts;
 pub use budgets::entity_id::assistant::Assistant;
 pub use budgets::entity_id::plan::Plan;
 /// Every route in the app, one variant per route file. Parse a URL with
@@ -45,6 +48,8 @@ pub enum Route {
     Register,
     /// `/entities/create`
     Create,
+    /// `/budgets/:entity_id/accounts`
+    Accounts(Accounts),
     /// `/budgets/:entity_id/assistant`
     Assistant(Assistant),
     /// `/budgets/:entity_id/plan`
@@ -72,6 +77,11 @@ impl ::core::convert::From<Create> for Route {
         Self::Create
     }
 }
+impl ::core::convert::From<Accounts> for Route {
+    fn from(route: Accounts) -> Self {
+        Self::Accounts(route)
+    }
+}
 impl ::core::convert::From<Assistant> for Route {
     fn from(route: Assistant) -> Self {
         Self::Assistant(route)
@@ -82,6 +92,11 @@ impl ::core::convert::From<Plan> for Route {
         Self::Plan(route)
     }
 }
+const _: () = ::leptoskit_router::__private::require_field(
+    <Accounts as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`Accounts` needs a field named `entity_id`",
+);
 const _: () = ::leptoskit_router::__private::require_field(
     <Assistant as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
@@ -94,7 +109,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 7] = [
+const PATTERNS: [::leptoskit_router::Pattern; 8] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("login")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("register")]),
@@ -102,6 +117,13 @@ const PATTERNS: [::leptoskit_router::Pattern; 7] = [
         &[
             ::leptoskit_router::Segment::Static("entities"),
             ::leptoskit_router::Segment::Static("create"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("accounts"),
         ],
     ),
     ::leptoskit_router::Pattern::new(
@@ -128,7 +150,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 7] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 7] = [
+); 8] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -156,6 +178,21 @@ const ROUTES: [(
             &[],
         ),
         |_, _| ::core::option::Option::Some(Route::Create),
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("accounts"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::Accounts)
+        },
     ),
     (
         ::leptoskit_router::__private::Shape::new(
@@ -212,9 +249,10 @@ impl ::leptoskit_router::Routable for Route {
             Self::Login => PATTERNS[1].static_href(),
             Self::Register => PATTERNS[2].static_href(),
             Self::Create => PATTERNS[3].static_href(),
-            Self::Assistant(route) => PATTERNS[4].href(route),
-            Self::Plan(route) => PATTERNS[5].href(route),
-            Self::NotFound(route) => PATTERNS[6].href(route),
+            Self::Accounts(route) => PATTERNS[4].href(route),
+            Self::Assistant(route) => PATTERNS[5].href(route),
+            Self::Plan(route) => PATTERNS[6].href(route),
+            Self::NotFound(route) => PATTERNS[7].href(route),
         }
     }
 }
@@ -230,6 +268,10 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("entities"),
         ::leptoskit_router::Segment::Static("create")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("accounts")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
@@ -281,6 +323,16 @@ impl ::leptoskit_router::Render for Route {
             Self::Create => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     entities::create::Page(navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::Accounts(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::accounts::Page(route, navigation),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(

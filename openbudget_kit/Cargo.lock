@@ -4287,10 +4287,12 @@ dependencies = [
 name = "openbudget_kit_app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "futures",
  "leptos",
  "leptoskit",
  "leptoskit_build",
+ "leptoskit_l10n",
  "leptoskit_router",
  "leptoskit_testing",
  "markdown",

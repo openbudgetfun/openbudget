@@ -322,3 +322,50 @@ async fn assistant_uses_authenticated_existing_agent_endpoints() {
 	assert!(headers.starts_with("POST /api/agent/getMessages HTTP/1.1"));
 	assert_eq!(body, json!({"conversationId":"conversation-1"}));
 }
+
+#[tokio::test]
+async fn register_uses_generated_serverpod_shapes() {
+	use openbudget_serverpod_client::TransactionInput;
+	use openbudget_serverpod_client::TransactionLineInput;
+	let account = json!({"id":"a", "entityId":"e", "name":"Bank", "kind":"checking", "currencyCode":"JPY", "balanceSource":"transactions", "balanceMinor":500, "onBudget":true});
+	let (url, handle) = server(200, &json!([account]).to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let accounts = client.list_accounts("token", "e").await.unwrap();
+	assert_eq!(accounts[0].currency_code, "JPY");
+	let (headers, body) = handle.await.unwrap();
+	assert!(headers.starts_with("POST /api/account/list "));
+	assert_eq!(body, json!({"entityId":"e"}));
+
+	let response = json!({"items":[{"transaction":{"id":"t", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch"}, "accountCurrencyCode":"JPY", "accountName":"Bank"}], "nextCursor":"next"});
+	let (url, handle) = server(200, &response.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let page = client
+		.transaction_page("token", "e", "a", None)
+		.await
+		.unwrap();
+	assert_eq!(page.items[0].transaction.amount_minor, -123);
+	assert_eq!(page.items[0].account_currency_code, "JPY");
+	assert_eq!(page.next_cursor.as_deref(), Some("next"));
+	let (_, body) = handle.await.unwrap();
+	assert_eq!(
+		body,
+		json!({"query":{"__className__":"TransactionQuery", "entityId":"e", "accountId":"a", "uncategorizedOnly":false, "limit":50}})
+	);
+
+	let input = TransactionInput::new(
+		"a".into(),
+		"2026-01-01T00:00:00.000Z".into(),
+		-123,
+		"Lunch".into(),
+		vec![TransactionLineInput::new(-123, Some("envelope".into()))],
+	);
+	let (url, handle) = server(200, &response["items"][0].to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client.create_transaction("token", &input).await.unwrap();
+	let (headers, body) = handle.await.unwrap();
+	assert!(headers.starts_with("POST /api/transaction/create "));
+	assert_eq!(
+		body,
+		json!({"input":{"__className__":"TransactionInput", "accountId":"a", "date":"2026-01-01T00:00:00.000Z", "amountMinor":-123, "description":"Lunch", "status":"uncleared", "lines":[{"__className__":"TransactionLineInput", "amountMinor":-123, "envelopeId":"envelope"}]}})
+	);
+}
