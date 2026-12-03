@@ -1,3 +1,5 @@
+use leptoskit::native::Role;
+use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_kit_app::components::balances::BalanceList;
@@ -6,7 +8,11 @@ use openbudget_serverpod_client::BudgetMonth;
 
 fn month(envelopes: serde_json::Value) -> BudgetMonth {
 	serde_json::from_value(serde_json::json!({
-		"entityId": "entity", "month": 202611, "currencyCode": "USD", "categories": [],
+		"entityId": "entity", "month": 202611, "currencyCode": "GBP",
+		"categories": [
+			{"id":"c","entityId":"entity","name":"Everyday","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+			{"id":"empty","entityId":"entity","name":"Empty group","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"}
+		],
 		"summary": {"month": 202611, "incomeMinor": 0, "uncategorizedMinor": 0,
 			"fxDifferenceMinor": 0, "allocatedMinor": 0, "activityMinor": 0,
 			"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0,
@@ -39,7 +45,61 @@ fn renders_available_amount_in_entity_currency() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn renders_empty_and_error_states() -> Result<(), Box<dyn std::error::Error>> {
+fn wraps_long_envelope_details_at_extension_width() -> Result<(), Box<dyn std::error::Error>> {
+	let name = "Household repairs, annual replacements and emergency maintenance";
+	let tester = WidgetTester::new(
+		move || {
+			let plan = month(serde_json::json!([
+				{
+					"envelope": {"id":"long","entityId":"entity","categoryId":"c","name":name,"sortOrder":0,
+						"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":i64::MAX,"activityMinor":i64::MIN,
+					"availableMinor":-1,"goalUnderfundedMinor":0
+				},
+				{
+					"envelope": {"id":"hidden","entityId":"entity","categoryId":"c","name":"Hidden envelope","sortOrder":1,
+						"isHidden":true,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0
+				},
+				{
+					"envelope": {"id":"orphan","entityId":"entity","categoryId":"missing","name":"Unsorted envelope","sortOrder":2,
+						"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":42,"goalUnderfundedMinor":0
+				}
+			]));
+			BalanceList(BalanceState::Ready {
+				month: &plan,
+				currency_code: &plan.currency_code,
+			})
+		},
+		320.0,
+		800.0,
+	)?;
+	tester.find(&Finder::aria_role(Role::Heading, "Everyday"))?;
+	tester.find(&Finder::aria_role(Role::Heading, "Uncategorized"))?;
+	tester.get_by_text("Unsorted envelope")?;
+	assert!(tester.query_all_by_text("Empty group").is_empty());
+	assert!(tester.query_all_by_text("Hidden envelope").is_empty());
+	assert!(tester.get_by_text(name)?.frame.height > 24.0);
+
+	for content in [
+		name,
+		"£92,233,720,368,547,758.07",
+		"-£92,233,720,368,547,758.08",
+		"-£0.01",
+	] {
+		let frame = tester.get_by_text(content)?.frame;
+		assert!(
+			frame.x >= 0.0 && frame.x + frame.width <= 320.0,
+			"{content}: {frame:?}"
+		);
+	}
+
+	Ok(())
+}
+
+#[test]
+fn renders_empty_loading_and_error_states() -> Result<(), Box<dyn std::error::Error>> {
 	let empty = WidgetTester::new(
 		|| {
 			BalanceList(BalanceState::Ready {
@@ -51,7 +111,12 @@ fn renders_empty_and_error_states() -> Result<(), Box<dyn std::error::Error>> {
 		844.0,
 	)?;
 	empty.get_by_text("No envelopes for this month yet.")?;
+	let loading = WidgetTester::new(|| BalanceList(BalanceState::Loading), 390.0, 844.0)?;
+	loading.find(&Finder::aria_role(Role::Status, "Loading balances…"))?;
 	let failed = WidgetTester::new(|| BalanceList(BalanceState::Failed), 390.0, 844.0)?;
-	failed.get_by_text("Could not load balances. Please try again.")?;
+	failed.find(&Finder::aria_role(
+		Role::Alert,
+		"Could not load balances. Please try again.",
+	))?;
 	Ok(())
 }
