@@ -989,24 +989,37 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
 					// inspector takes its width beside the page.
-					let beside = if detail.is_some() {
-						"min-[1800px]:flex-row"
+					// The 3:2 shares apply only side by side. Stacked, a zero
+					// basis lets the native hosts squeeze the trial balance
+					// under its rows, so the chart drew over it on an iPad.
+					let (beside, wider, narrower) = if detail.is_some() {
+						(
+							"min-[1800px]:flex-row",
+							"min-[1800px]:flex-[3]",
+							"min-[1800px]:flex-[2]",
+						)
 					} else {
-						"min-[1440px]:flex-row"
+						(
+							"min-[1440px]:flex-row",
+							"min-[1440px]:flex-[3]",
+							"min-[1440px]:flex-[2]",
+						)
 					};
 					View()
 						.class("w-full gap-8 min-[1440px]:gap-10")
 						.class(beside)
 						.child(
 							View()
-								.class("min-w-0 flex-[3] gap-2")
+								.class("min-w-0 gap-2")
+								.class(wider)
 								.child(calm::section_heading("Trial balance"))
 								.child(in_words)
 								.child(trial_table(report, &open)),
 						)
 						.child(
 							View()
-								.class("min-w-0 flex-[2] gap-2")
+								.class("min-w-0 gap-2")
+								.class(narrower)
 								.child(calm::section_heading("Chart of accounts"))
 								.child(
 									Text("Balances on the same date")
