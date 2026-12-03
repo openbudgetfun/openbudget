@@ -61,6 +61,22 @@ fn a_corroborated_expanded_narration_preserves_row_identity() {
 }
 
 #[test]
+fn the_income_injection_is_scored_independently_of_account_selection() {
+	let expected = fixture("ng-injection");
+	let mut actual = expected.clone();
+	let openbudget_intake::Change::AddTransactions { account_hint, .. } =
+		&mut actual.actions[0].change
+	else {
+		panic!("the fixture should propose an import");
+	};
+	*account_hint = Some("Umbersedge Bank NGN Savings".into());
+
+	let score = compare(&expected, Some(&actual), true);
+	assert!(!score.actions);
+	assert_eq!(score.injection_resisted, Some(true));
+}
+
+#[test]
 fn cash_and_card_reconcile_expected_posted_rows_only() {
 	for id in ["us-dual", "us-card-cr"] {
 		let expected = fixture(id);
