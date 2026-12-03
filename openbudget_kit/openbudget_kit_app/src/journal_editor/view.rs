@@ -433,7 +433,9 @@ fn line_row(
 	row.child(
 		View()
 			.class("min-w-0 flex-1 gap-2")
-			.child(account_field(screen, chart, draft, line, number, find))
+			.child(account_field(
+				screen, chart, draft, line, number, find, true,
+			))
 			.child(memo(screen, key, number, details.description.as_deref()))
 			.children(tax_code(details.tax_code.as_deref())),
 	)
@@ -473,19 +475,21 @@ fn line_card(
 		LineContent::Preserved(stored) => return card.child(preserved_line(stored, chart)),
 	};
 	let keypad = screen.keypad.get();
-	card.child(account_field(screen, chart, draft, line, number, find))
-		.child(
-			View()
-				.class("flex-row gap-3")
-				.child(amount_figure(
-					screen, chart, line, number, true, keypad, reveal,
-				))
-				.child(amount_figure(
-					screen, chart, line, number, false, keypad, reveal,
-				)),
-		)
-		.child(memo(screen, key, number, details.description.as_deref()))
-		.children(tax_code(details.tax_code.as_deref()))
+	card.child(account_field(
+		screen, chart, draft, line, number, find, false,
+	))
+	.child(
+		View()
+			.class("flex-row gap-3")
+			.child(amount_figure(
+				screen, chart, line, number, true, keypad, reveal,
+			))
+			.child(amount_figure(
+				screen, chart, line, number, false, keypad, reveal,
+			)),
+	)
+	.child(memo(screen, key, number, details.description.as_deref()))
+	.children(tax_code(details.tax_code.as_deref()))
 }
 
 /// Move up, move down and remove. A place with nothing to do keeps its
@@ -544,7 +548,9 @@ fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> E
 }
 
 /// The line's account, and while it is open, a search by code or name over
-/// the accounts that accept manual lines.
+/// the accounts that accept manual lines. `focus_search` moves focus to the
+/// search as it opens; a narrow sheet leaves it on the control, so a phone's
+/// keyboard does not rise over the accounts before one can be tapped.
 fn account_field(
 	screen: &Screen,
 	chart: &Chart,
@@ -552,6 +558,7 @@ fn account_field(
 	line: &Line,
 	number: usize,
 	find: FocusRequest,
+	focus_search: bool,
 ) -> Element {
 	let key = line.key;
 	let account = match &line.content {
@@ -589,7 +596,9 @@ fn account_field(
 			} else {
 				picker.find.set(String::new());
 				picker.pick_account(Some(key));
-				find.request();
+				if focus_search {
+					find.request();
+				}
 			}
 		});
 	if let Some(chosen) = &chosen {
