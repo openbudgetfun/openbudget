@@ -8,3 +8,4 @@ openbudget_app: fix
 - `openbudget_kit/macos/App.swift` registers an app-owned `openbudget-commands` plugin. The guest long-polls it for menu and key commands and reports which commands apply, so menu items are validated against it. The runner forwards Escape and the single-key shortcuts when no text field has focus, and turns off automatic window tabbing.
 - `openbudget_kit_app` adds `commands.rs`, `navigation::on_undo` for screens that offer Undo, a notice slot under each sheet's header that the budget shell moves page notices into, and a Done key on the phone's amount keypad.
 - `MainActivity` turns off the navigation bar contrast scrim, so the page's own ground shows behind three-button navigation. `res/values-night/styles.xml` opens a dark-mode launch on the app's dark ground.
+- Both runner themes set `textColorHint` to `INK_3`, because the host sets a field's hint text but not its colour.
