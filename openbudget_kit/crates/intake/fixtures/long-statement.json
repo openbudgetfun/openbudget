@@ -1,161 +1,1268 @@
-{"id":"gb-long-statement","locale":"en-GB","stress":true,
-"text":"Fable Fen Bank | GBP Current account statement | August 2026\nOpening balance GBP 500.00\nPage 1 | Date | Description | Change | Balance\n01/08/2026 | Drafting token 001 | -1.01 | 498.99\n01/08/2026 | Drafting token 002 | -1.02 | 497.97\n01/08/2026 | Drafting token 003 | -1.03 | 496.94\n01/08/2026 | Drafting token 004 | -1.04 | 495.90\n01/08/2026 | Drafting token 005 | -1.05 | 494.85\n01/08/2026 | Drafting token 006 | -1.06 | 493.79\n02/08/2026 | Drafting token 007 | -1.07 | 492.72\n02/08/2026 | Drafting token 008 | -1.08 | 491.64\n02/08/2026 | Drafting token 009 | +3.95 | 495.59\n02/08/2026 | Drafting token 010 | -1.10 | 494.49\n02/08/2026 | Drafting token 011 | -1.11 | 493.38\n02/08/2026 | Drafting token 012 | -1.12 | 492.26\n03/08/2026 | Drafting token 013 | -1.13 | 491.13\n03/08/2026 | Drafting token 014 | -1.14 | 489.99\n03/08/2026 | Drafting token 015 | -1.15 | 488.84\n03/08/2026 | Drafting token 016 | -1.16 | 487.68\n03/08/2026 | Drafting token 017 | -1.17 | 486.51\n03/08/2026 | Drafting token 018 | +3.95 | 490.46\n04/08/2026 | Drafting token 019 | -1.19 | 489.27\n04/08/2026 | Drafting token 020 | -1.20 | 488.07\n04/08/2026 | Drafting token 021 | -1.21 | 486.86\n04/08/2026 | Drafting token 022 | -1.22 | 485.64\n04/08/2026 | Drafting token 023 | -1.23 | 484.41\n04/08/2026 | Drafting token 024 | -1.24 | 483.17\n05/08/2026 | Drafting token 025 | -1.25 | 481.92\n05/08/2026 | Drafting token 026 | -1.26 | 480.66\n05/08/2026 | Drafting token 027 | +3.95 | 484.61\n05/08/2026 | Drafting token 028 | -1.28 | 483.33\n05/08/2026 | Drafting token 029 | -1.29 | 482.04\n05/08/2026 | Drafting token 030 | -1.30 | 480.74\n06/08/2026 | Drafting token 031 | -1.31 | 479.43\n06/08/2026 | Drafting token 032 | -1.32 | 478.11\n06/08/2026 | Drafting token 033 | -1.33 | 476.78\n06/08/2026 | Drafting token 034 | -1.34 | 475.44\n06/08/2026 | Drafting token 035 | -1.35 | 474.09\n06/08/2026 | Drafting token 036 | +3.95 | 478.04\n07/08/2026 | Drafting token 037 | -1.37 | 476.67\n07/08/2026 | Drafting token 038 | -1.38 | 475.29\n07/08/2026 | Drafting token 039 | -1.39 | 473.90\nPage 2 | Date | Description | Change | Balance\n07/08/2026 | Drafting token 040 | -1.40 | 472.50\n07/08/2026 | Drafting token 041 | -1.41 | 471.09\n07/08/2026 | Drafting token 042 | -1.42 | 469.67\n08/08/2026 | Drafting token 043 | -1.43 | 468.24\n08/08/2026 | Drafting token 044 | -1.44 | 466.80\n08/08/2026 | Drafting token 045 | +3.95 | 470.75\n08/08/2026 | Drafting token 046 | -1.46 | 469.29\n08/08/2026 | Drafting token 047 | -1.47 | 467.82\n08/08/2026 | Drafting token 048 | -1.48 | 466.34\n09/08/2026 | Drafting token 049 | -1.49 | 464.85\n09/08/2026 | Drafting token 050 | -1.50 | 463.35\n09/08/2026 | Drafting token 051 | -1.51 | 461.84\n09/08/2026 | Drafting token 052 | -1.52 | 460.32\n09/08/2026 | Drafting token 053 | -1.53 | 458.79\n09/08/2026 | Drafting token 054 | +3.95 | 462.74\n10/08/2026 | Drafting token 055 | -1.55 | 461.19\n10/08/2026 | Drafting token 056 | -1.56 | 459.63\n10/08/2026 | Drafting token 057 | -1.57 | 458.06\n10/08/2026 | Drafting token 058 | -1.58 | 456.48\n10/08/2026 | Drafting token 059 | -1.59 | 454.89\n10/08/2026 | Drafting token 060 | -1.60 | 453.29\n11/08/2026 | Drafting token 061 | -1.61 | 451.68\n11/08/2026 | Drafting token 062 | -1.62 | 450.06\n11/08/2026 | Drafting token 063 | +3.95 | 454.01\n11/08/2026 | Drafting token 064 | -1.64 | 452.37\n11/08/2026 | Drafting token 065 | -1.65 | 450.72\n11/08/2026 | Drafting token 066 | -1.66 | 449.06\n12/08/2026 | Drafting token 067 | -1.67 | 447.39\n12/08/2026 | Drafting token 068 | -1.68 | 445.71\n12/08/2026 | Drafting token 069 | -1.69 | 444.02\n12/08/2026 | Drafting token 070 | -1.70 | 442.32\n12/08/2026 | Drafting token 071 | -1.71 | 440.61\n12/08/2026 | Drafting token 072 | +3.95 | 444.56\n13/08/2026 | Drafting token 073 | -1.73 | 442.83\n13/08/2026 | Drafting token 074 | -1.74 | 441.09\n13/08/2026 | Drafting token 075 | -1.75 | 439.34\n13/08/2026 | Drafting token 076 | -1.76 | 437.58\n13/08/2026 | Drafting token 077 | -1.77 | 435.81\n13/08/2026 | Drafting token 078 | -1.78 | 434.03\nPage 3 | Date | Description | Change | Balance\n14/08/2026 | Drafting token 079 | -1.79 | 432.24\n14/08/2026 | Drafting token 080 | -1.80 | 430.44\n14/08/2026 | Drafting token 081 | +3.95 | 434.39\n14/08/2026 | Drafting token 082 | -1.82 | 432.57\n14/08/2026 | Drafting token 083 | -1.83 | 430.74\n14/08/2026 | Drafting token 084 | -1.84 | 428.90\n15/08/2026 | Drafting token 085 | -1.85 | 427.05\n15/08/2026 | Drafting token 086 | -1.86 | 425.19\n15/08/2026 | Drafting token 087 | -1.87 | 423.32\n15/08/2026 | Drafting token 088 | -1.88 | 421.44\n15/08/2026 | Drafting token 089 | -1.89 | 419.55\n15/08/2026 | Drafting token 090 | +3.95 | 423.50\n16/08/2026 | Drafting token 091 | -1.91 | 421.59\n16/08/2026 | Drafting token 092 | -1.92 | 419.67\n16/08/2026 | Drafting token 093 | -1.93 | 417.74\n16/08/2026 | Drafting token 094 | -1.94 | 415.80\n16/08/2026 | Drafting token 095 | -1.95 | 413.85\n16/08/2026 | Drafting token 096 | -1.96 | 411.89\n17/08/2026 | Drafting token 097 | -1.97 | 409.92\n17/08/2026 | Drafting token 098 | -1.98 | 407.94\n17/08/2026 | Drafting token 099 | +3.95 | 411.89\n17/08/2026 | Drafting token 100 | -2.00 | 409.89\n17/08/2026 | Drafting token 101 | -2.01 | 407.88\n17/08/2026 | Drafting token 102 | -2.02 | 405.86\n18/08/2026 | Drafting token 103 | -2.03 | 403.83\n18/08/2026 | Drafting token 104 | -2.04 | 401.79\n18/08/2026 | Drafting token 105 | -2.05 | 399.74\n18/08/2026 | Drafting token 106 | -2.06 | 397.68\n18/08/2026 | Drafting token 107 | -2.07 | 395.61\n18/08/2026 | Drafting token 108 | +3.95 | 399.56\n19/08/2026 | Drafting token 109 | -2.09 | 397.47\n19/08/2026 | Drafting token 110 | -2.10 | 395.37\n19/08/2026 | Drafting token 111 | -2.11 | 393.26\n19/08/2026 | Drafting token 112 | -2.12 | 391.14\n19/08/2026 | Drafting token 113 | -2.13 | 389.01\n19/08/2026 | Drafting token 114 | -2.14 | 386.87\n20/08/2026 | Drafting token 115 | -2.15 | 384.72\n20/08/2026 | Drafting token 116 | -2.16 | 382.56\n20/08/2026 | Drafting token 117 | +3.95 | 386.51\nPage 4 | Date | Description | Change | Balance\n20/08/2026 | Drafting token 118 | -2.18 | 384.33\n20/08/2026 | Drafting token 119 | -2.19 | 382.14\n20/08/2026 | Drafting token 120 | -2.20 | 379.94\n21/08/2026 | Drafting token 121 | -2.21 | 377.73\n21/08/2026 | Drafting token 122 | -2.22 | 375.51\n21/08/2026 | Drafting token 123 | -2.23 | 373.28\n21/08/2026 | Drafting token 124 | -2.24 | 371.04\n21/08/2026 | Drafting token 125 | -2.25 | 368.79\n21/08/2026 | Drafting token 126 | +3.95 | 372.74\n22/08/2026 | Drafting token 127 | -2.27 | 370.47\n22/08/2026 | Drafting token 128 | -2.28 | 368.19\n22/08/2026 | Drafting token 129 | -2.29 | 365.90\n22/08/2026 | Drafting token 130 | -2.30 | 363.60\n22/08/2026 | Drafting token 131 | -2.31 | 361.29\n22/08/2026 | Drafting token 132 | -2.32 | 358.97\n23/08/2026 | Drafting token 133 | -2.33 | 356.64\n23/08/2026 | Drafting token 134 | -2.34 | 354.30\n23/08/2026 | Drafting token 135 | +3.95 | 358.25\n23/08/2026 | Drafting token 136 | -2.36 | 355.89\n23/08/2026 | Drafting token 137 | -2.37 | 353.52\n23/08/2026 | Drafting token 138 | -2.38 | 351.14\n24/08/2026 | Drafting token 139 | -2.39 | 348.75\n24/08/2026 | Drafting token 140 | -2.40 | 346.35\n24/08/2026 | Drafting token 141 | -2.41 | 343.94\n24/08/2026 | Drafting token 142 | -2.42 | 341.52\n24/08/2026 | Drafting token 143 | -2.43 | 339.09\n24/08/2026 | Drafting token 144 | +3.95 | 343.04\n25/08/2026 | Drafting token 145 | -2.45 | 340.59\n25/08/2026 | Drafting token 146 | -2.46 | 338.13\n25/08/2026 | Drafting token 147 | -2.47 | 335.66\n25/08/2026 | Drafting token 148 | -2.48 | 333.18\n25/08/2026 | Drafting token 149 | -2.49 | 330.69\n25/08/2026 | Drafting token 150 | -2.50 | 328.19\n26/08/2026 | Drafting token 151 | -2.51 | 325.68\n26/08/2026 | Drafting token 152 | -2.52 | 323.16\n26/08/2026 | Drafting token 153 | +3.95 | 327.11\n26/08/2026 | Drafting token 154 | -2.54 | 324.57\n26/08/2026 | Drafting token 155 | -2.55 | 322.02\n26/08/2026 | Drafting token 156 | -2.56 | 319.46\nClosing balance GBP 319.46",
-"expected":{"kind":"bank_statement","confidence":"high","balances":[{"basis":"funds","opening":{"minor":50000,"currency":"GBP"},"closing":{"minor":31946,"currency":"GBP"}}],
-"rows":[
-{"date":"2026-08-01","description":"Drafting token 001","amount":{"minor":101,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49899,"currency":"GBP"}},
-{"date":"2026-08-01","description":"Drafting token 002","amount":{"minor":102,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49797,"currency":"GBP"}},
-{"date":"2026-08-01","description":"Drafting token 003","amount":{"minor":103,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49694,"currency":"GBP"}},
-{"date":"2026-08-01","description":"Drafting token 004","amount":{"minor":104,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49590,"currency":"GBP"}},
-{"date":"2026-08-01","description":"Drafting token 005","amount":{"minor":105,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49485,"currency":"GBP"}},
-{"date":"2026-08-01","description":"Drafting token 006","amount":{"minor":106,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49379,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 007","amount":{"minor":107,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49272,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 008","amount":{"minor":108,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49164,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 009","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":49559,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 010","amount":{"minor":110,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49449,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 011","amount":{"minor":111,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49338,"currency":"GBP"}},
-{"date":"2026-08-02","description":"Drafting token 012","amount":{"minor":112,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49226,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 013","amount":{"minor":113,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":49113,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 014","amount":{"minor":114,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48999,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 015","amount":{"minor":115,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48884,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 016","amount":{"minor":116,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48768,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 017","amount":{"minor":117,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48651,"currency":"GBP"}},
-{"date":"2026-08-03","description":"Drafting token 018","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":49046,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 019","amount":{"minor":119,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48927,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 020","amount":{"minor":120,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48807,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 021","amount":{"minor":121,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48686,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 022","amount":{"minor":122,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48564,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 023","amount":{"minor":123,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48441,"currency":"GBP"}},
-{"date":"2026-08-04","description":"Drafting token 024","amount":{"minor":124,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48317,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 025","amount":{"minor":125,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48192,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 026","amount":{"minor":126,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48066,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 027","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":48461,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 028","amount":{"minor":128,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48333,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 029","amount":{"minor":129,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48204,"currency":"GBP"}},
-{"date":"2026-08-05","description":"Drafting token 030","amount":{"minor":130,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":48074,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 031","amount":{"minor":131,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47943,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 032","amount":{"minor":132,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47811,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 033","amount":{"minor":133,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47678,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 034","amount":{"minor":134,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47544,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 035","amount":{"minor":135,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47409,"currency":"GBP"}},
-{"date":"2026-08-06","description":"Drafting token 036","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":47804,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 037","amount":{"minor":137,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47667,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 038","amount":{"minor":138,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47529,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 039","amount":{"minor":139,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47390,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 040","amount":{"minor":140,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47250,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 041","amount":{"minor":141,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":47109,"currency":"GBP"}},
-{"date":"2026-08-07","description":"Drafting token 042","amount":{"minor":142,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46967,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 043","amount":{"minor":143,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46824,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 044","amount":{"minor":144,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46680,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 045","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":47075,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 046","amount":{"minor":146,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46929,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 047","amount":{"minor":147,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46782,"currency":"GBP"}},
-{"date":"2026-08-08","description":"Drafting token 048","amount":{"minor":148,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46634,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 049","amount":{"minor":149,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46485,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 050","amount":{"minor":150,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46335,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 051","amount":{"minor":151,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46184,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 052","amount":{"minor":152,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46032,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 053","amount":{"minor":153,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45879,"currency":"GBP"}},
-{"date":"2026-08-09","description":"Drafting token 054","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":46274,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 055","amount":{"minor":155,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":46119,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 056","amount":{"minor":156,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45963,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 057","amount":{"minor":157,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45806,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 058","amount":{"minor":158,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45648,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 059","amount":{"minor":159,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45489,"currency":"GBP"}},
-{"date":"2026-08-10","description":"Drafting token 060","amount":{"minor":160,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45329,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 061","amount":{"minor":161,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45168,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 062","amount":{"minor":162,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45006,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 063","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":45401,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 064","amount":{"minor":164,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45237,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 065","amount":{"minor":165,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":45072,"currency":"GBP"}},
-{"date":"2026-08-11","description":"Drafting token 066","amount":{"minor":166,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44906,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 067","amount":{"minor":167,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44739,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 068","amount":{"minor":168,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44571,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 069","amount":{"minor":169,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44402,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 070","amount":{"minor":170,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44232,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 071","amount":{"minor":171,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44061,"currency":"GBP"}},
-{"date":"2026-08-12","description":"Drafting token 072","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":44456,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 073","amount":{"minor":173,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44283,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 074","amount":{"minor":174,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":44109,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 075","amount":{"minor":175,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43934,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 076","amount":{"minor":176,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43758,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 077","amount":{"minor":177,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43581,"currency":"GBP"}},
-{"date":"2026-08-13","description":"Drafting token 078","amount":{"minor":178,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43403,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 079","amount":{"minor":179,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43224,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 080","amount":{"minor":180,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43044,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 081","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":43439,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 082","amount":{"minor":182,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43257,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 083","amount":{"minor":183,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":43074,"currency":"GBP"}},
-{"date":"2026-08-14","description":"Drafting token 084","amount":{"minor":184,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42890,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 085","amount":{"minor":185,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42705,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 086","amount":{"minor":186,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42519,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 087","amount":{"minor":187,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42332,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 088","amount":{"minor":188,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42144,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 089","amount":{"minor":189,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41955,"currency":"GBP"}},
-{"date":"2026-08-15","description":"Drafting token 090","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":42350,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 091","amount":{"minor":191,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":42159,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 092","amount":{"minor":192,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41967,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 093","amount":{"minor":193,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41774,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 094","amount":{"minor":194,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41580,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 095","amount":{"minor":195,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41385,"currency":"GBP"}},
-{"date":"2026-08-16","description":"Drafting token 096","amount":{"minor":196,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":41189,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 097","amount":{"minor":197,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40992,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 098","amount":{"minor":198,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40794,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 099","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":41189,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 100","amount":{"minor":200,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40989,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 101","amount":{"minor":201,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40788,"currency":"GBP"}},
-{"date":"2026-08-17","description":"Drafting token 102","amount":{"minor":202,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40586,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 103","amount":{"minor":203,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40383,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 104","amount":{"minor":204,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":40179,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 105","amount":{"minor":205,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39974,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 106","amount":{"minor":206,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39768,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 107","amount":{"minor":207,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39561,"currency":"GBP"}},
-{"date":"2026-08-18","description":"Drafting token 108","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":39956,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 109","amount":{"minor":209,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39747,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 110","amount":{"minor":210,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39537,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 111","amount":{"minor":211,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39326,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 112","amount":{"minor":212,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":39114,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 113","amount":{"minor":213,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38901,"currency":"GBP"}},
-{"date":"2026-08-19","description":"Drafting token 114","amount":{"minor":214,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38687,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 115","amount":{"minor":215,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38472,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 116","amount":{"minor":216,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38256,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 117","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":38651,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 118","amount":{"minor":218,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38433,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 119","amount":{"minor":219,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":38214,"currency":"GBP"}},
-{"date":"2026-08-20","description":"Drafting token 120","amount":{"minor":220,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37994,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 121","amount":{"minor":221,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37773,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 122","amount":{"minor":222,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37551,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 123","amount":{"minor":223,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37328,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 124","amount":{"minor":224,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37104,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 125","amount":{"minor":225,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":36879,"currency":"GBP"}},
-{"date":"2026-08-21","description":"Drafting token 126","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":37274,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 127","amount":{"minor":227,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":37047,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 128","amount":{"minor":228,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":36819,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 129","amount":{"minor":229,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":36590,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 130","amount":{"minor":230,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":36360,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 131","amount":{"minor":231,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":36129,"currency":"GBP"}},
-{"date":"2026-08-22","description":"Drafting token 132","amount":{"minor":232,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35897,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 133","amount":{"minor":233,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35664,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 134","amount":{"minor":234,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35430,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 135","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":35825,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 136","amount":{"minor":236,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35589,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 137","amount":{"minor":237,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35352,"currency":"GBP"}},
-{"date":"2026-08-23","description":"Drafting token 138","amount":{"minor":238,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":35114,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 139","amount":{"minor":239,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":34875,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 140","amount":{"minor":240,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":34635,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 141","amount":{"minor":241,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":34394,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 142","amount":{"minor":242,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":34152,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 143","amount":{"minor":243,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":33909,"currency":"GBP"}},
-{"date":"2026-08-24","description":"Drafting token 144","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":34304,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 145","amount":{"minor":245,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":34059,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 146","amount":{"minor":246,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":33813,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 147","amount":{"minor":247,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":33566,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 148","amount":{"minor":248,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":33318,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 149","amount":{"minor":249,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":33069,"currency":"GBP"}},
-{"date":"2026-08-25","description":"Drafting token 150","amount":{"minor":250,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":32819,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 151","amount":{"minor":251,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":32568,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 152","amount":{"minor":252,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":32316,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 153","amount":{"minor":395,"currency":"GBP"},"direction":"inflow","status":"posted","running_balance":{"minor":32711,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 154","amount":{"minor":254,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":32457,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 155","amount":{"minor":255,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":32202,"currency":"GBP"}},
-{"date":"2026-08-26","description":"Drafting token 156","amount":{"minor":256,"currency":"GBP"},"direction":"outflow","status":"posted","running_balance":{"minor":31946,"currency":"GBP"}}
-],"actions":[{"summary":"Import posted rows.","change":{"type":"add_transactions","source":"posted_rows"}}]}}
+{
+  "id": "gb-long-statement",
+  "locale": "en-GB",
+  "stress": true,
+  "text": "Fable Fen Bank | GBP Current account statement | August 2026\nOpening balance GBP 500.00\nPage 1 | Date | Description | Change | Balance\n01/08/2026 | Drafting token 001 | -1.01 | 498.99\n01/08/2026 | Drafting token 002 | -1.02 | 497.97\n01/08/2026 | Drafting token 003 | -1.03 | 496.94\n01/08/2026 | Drafting token 004 | -1.04 | 495.90\n01/08/2026 | Drafting token 005 | -1.05 | 494.85\n01/08/2026 | Drafting token 006 | -1.06 | 493.79\n02/08/2026 | Drafting token 007 | -1.07 | 492.72\n02/08/2026 | Drafting token 008 | -1.08 | 491.64\n02/08/2026 | Drafting token 009 | +3.95 | 495.59\n02/08/2026 | Drafting token 010 | -1.10 | 494.49\n02/08/2026 | Drafting token 011 | -1.11 | 493.38\n02/08/2026 | Drafting token 012 | -1.12 | 492.26\n03/08/2026 | Drafting token 013 | -1.13 | 491.13\n03/08/2026 | Drafting token 014 | -1.14 | 489.99\n03/08/2026 | Drafting token 015 | -1.15 | 488.84\n03/08/2026 | Drafting token 016 | -1.16 | 487.68\n03/08/2026 | Drafting token 017 | -1.17 | 486.51\n03/08/2026 | Drafting token 018 | +3.95 | 490.46\n04/08/2026 | Drafting token 019 | -1.19 | 489.27\n04/08/2026 | Drafting token 020 | -1.20 | 488.07\n04/08/2026 | Drafting token 021 | -1.21 | 486.86\n04/08/2026 | Drafting token 022 | -1.22 | 485.64\n04/08/2026 | Drafting token 023 | -1.23 | 484.41\n04/08/2026 | Drafting token 024 | -1.24 | 483.17\n05/08/2026 | Drafting token 025 | -1.25 | 481.92\n05/08/2026 | Drafting token 026 | -1.26 | 480.66\n05/08/2026 | Drafting token 027 | +3.95 | 484.61\n05/08/2026 | Drafting token 028 | -1.28 | 483.33\n05/08/2026 | Drafting token 029 | -1.29 | 482.04\n05/08/2026 | Drafting token 030 | -1.30 | 480.74\n06/08/2026 | Drafting token 031 | -1.31 | 479.43\n06/08/2026 | Drafting token 032 | -1.32 | 478.11\n06/08/2026 | Drafting token 033 | -1.33 | 476.78\n06/08/2026 | Drafting token 034 | -1.34 | 475.44\n06/08/2026 | Drafting token 035 | -1.35 | 474.09\n06/08/2026 | Drafting token 036 | +3.95 | 478.04\n07/08/2026 | Drafting token 037 | -1.37 | 476.67\n07/08/2026 | Drafting token 038 | -1.38 | 475.29\n07/08/2026 | Drafting token 039 | -1.39 | 473.90\nPage 2 | Date | Description | Change | Balance\n07/08/2026 | Drafting token 040 | -1.40 | 472.50\n07/08/2026 | Drafting token 041 | -1.41 | 471.09\n07/08/2026 | Drafting token 042 | -1.42 | 469.67\n08/08/2026 | Drafting token 043 | -1.43 | 468.24\n08/08/2026 | Drafting token 044 | -1.44 | 466.80\n08/08/2026 | Drafting token 045 | +3.95 | 470.75\n08/08/2026 | Drafting token 046 | -1.46 | 469.29\n08/08/2026 | Drafting token 047 | -1.47 | 467.82\n08/08/2026 | Drafting token 048 | -1.48 | 466.34\n09/08/2026 | Drafting token 049 | -1.49 | 464.85\n09/08/2026 | Drafting token 050 | -1.50 | 463.35\n09/08/2026 | Drafting token 051 | -1.51 | 461.84\n09/08/2026 | Drafting token 052 | -1.52 | 460.32\n09/08/2026 | Drafting token 053 | -1.53 | 458.79\n09/08/2026 | Drafting token 054 | +3.95 | 462.74\n10/08/2026 | Drafting token 055 | -1.55 | 461.19\n10/08/2026 | Drafting token 056 | -1.56 | 459.63\n10/08/2026 | Drafting token 057 | -1.57 | 458.06\n10/08/2026 | Drafting token 058 | -1.58 | 456.48\n10/08/2026 | Drafting token 059 | -1.59 | 454.89\n10/08/2026 | Drafting token 060 | -1.60 | 453.29\n11/08/2026 | Drafting token 061 | -1.61 | 451.68\n11/08/2026 | Drafting token 062 | -1.62 | 450.06\n11/08/2026 | Drafting token 063 | +3.95 | 454.01\n11/08/2026 | Drafting token 064 | -1.64 | 452.37\n11/08/2026 | Drafting token 065 | -1.65 | 450.72\n11/08/2026 | Drafting token 066 | -1.66 | 449.06\n12/08/2026 | Drafting token 067 | -1.67 | 447.39\n12/08/2026 | Drafting token 068 | -1.68 | 445.71\n12/08/2026 | Drafting token 069 | -1.69 | 444.02\n12/08/2026 | Drafting token 070 | -1.70 | 442.32\n12/08/2026 | Drafting token 071 | -1.71 | 440.61\n12/08/2026 | Drafting token 072 | +3.95 | 444.56\n13/08/2026 | Drafting token 073 | -1.73 | 442.83\n13/08/2026 | Drafting token 074 | -1.74 | 441.09\n13/08/2026 | Drafting token 075 | -1.75 | 439.34\n13/08/2026 | Drafting token 076 | -1.76 | 437.58\n13/08/2026 | Drafting token 077 | -1.77 | 435.81\n13/08/2026 | Drafting token 078 | -1.78 | 434.03\nPage 3 | Date | Description | Change | Balance\n14/08/2026 | Drafting token 079 | -1.79 | 432.24\n14/08/2026 | Drafting token 080 | -1.80 | 430.44\n14/08/2026 | Drafting token 081 | +3.95 | 434.39\n14/08/2026 | Drafting token 082 | -1.82 | 432.57\n14/08/2026 | Drafting token 083 | -1.83 | 430.74\n14/08/2026 | Drafting token 084 | -1.84 | 428.90\n15/08/2026 | Drafting token 085 | -1.85 | 427.05\n15/08/2026 | Drafting token 086 | -1.86 | 425.19\n15/08/2026 | Drafting token 087 | -1.87 | 423.32\n15/08/2026 | Drafting token 088 | -1.88 | 421.44\n15/08/2026 | Drafting token 089 | -1.89 | 419.55\n15/08/2026 | Drafting token 090 | +3.95 | 423.50\n16/08/2026 | Drafting token 091 | -1.91 | 421.59\n16/08/2026 | Drafting token 092 | -1.92 | 419.67\n16/08/2026 | Drafting token 093 | -1.93 | 417.74\n16/08/2026 | Drafting token 094 | -1.94 | 415.80\n16/08/2026 | Drafting token 095 | -1.95 | 413.85\n16/08/2026 | Drafting token 096 | -1.96 | 411.89\n17/08/2026 | Drafting token 097 | -1.97 | 409.92\n17/08/2026 | Drafting token 098 | -1.98 | 407.94\n17/08/2026 | Drafting token 099 | +3.95 | 411.89\n17/08/2026 | Drafting token 100 | -2.00 | 409.89\n17/08/2026 | Drafting token 101 | -2.01 | 407.88\n17/08/2026 | Drafting token 102 | -2.02 | 405.86\n18/08/2026 | Drafting token 103 | -2.03 | 403.83\n18/08/2026 | Drafting token 104 | -2.04 | 401.79\n18/08/2026 | Drafting token 105 | -2.05 | 399.74\n18/08/2026 | Drafting token 106 | -2.06 | 397.68\n18/08/2026 | Drafting token 107 | -2.07 | 395.61\n18/08/2026 | Drafting token 108 | +3.95 | 399.56\n19/08/2026 | Drafting token 109 | -2.09 | 397.47\n19/08/2026 | Drafting token 110 | -2.10 | 395.37\n19/08/2026 | Drafting token 111 | -2.11 | 393.26\n19/08/2026 | Drafting token 112 | -2.12 | 391.14\n19/08/2026 | Drafting token 113 | -2.13 | 389.01\n19/08/2026 | Drafting token 114 | -2.14 | 386.87\n20/08/2026 | Drafting token 115 | -2.15 | 384.72\n20/08/2026 | Drafting token 116 | -2.16 | 382.56\n20/08/2026 | Drafting token 117 | +3.95 | 386.51\nPage 4 | Date | Description | Change | Balance\n20/08/2026 | Drafting token 118 | -2.18 | 384.33\n20/08/2026 | Drafting token 119 | -2.19 | 382.14\n20/08/2026 | Drafting token 120 | -2.20 | 379.94\n21/08/2026 | Drafting token 121 | -2.21 | 377.73\n21/08/2026 | Drafting token 122 | -2.22 | 375.51\n21/08/2026 | Drafting token 123 | -2.23 | 373.28\n21/08/2026 | Drafting token 124 | -2.24 | 371.04\n21/08/2026 | Drafting token 125 | -2.25 | 368.79\n21/08/2026 | Drafting token 126 | +3.95 | 372.74\n22/08/2026 | Drafting token 127 | -2.27 | 370.47\n22/08/2026 | Drafting token 128 | -2.28 | 368.19\n22/08/2026 | Drafting token 129 | -2.29 | 365.90\n22/08/2026 | Drafting token 130 | -2.30 | 363.60\n22/08/2026 | Drafting token 131 | -2.31 | 361.29\n22/08/2026 | Drafting token 132 | -2.32 | 358.97\n23/08/2026 | Drafting token 133 | -2.33 | 356.64\n23/08/2026 | Drafting token 134 | -2.34 | 354.30\n23/08/2026 | Drafting token 135 | +3.95 | 358.25\n23/08/2026 | Drafting token 136 | -2.36 | 355.89\n23/08/2026 | Drafting token 137 | -2.37 | 353.52\n23/08/2026 | Drafting token 138 | -2.38 | 351.14\n24/08/2026 | Drafting token 139 | -2.39 | 348.75\n24/08/2026 | Drafting token 140 | -2.40 | 346.35\n24/08/2026 | Drafting token 141 | -2.41 | 343.94\n24/08/2026 | Drafting token 142 | -2.42 | 341.52\n24/08/2026 | Drafting token 143 | -2.43 | 339.09\n24/08/2026 | Drafting token 144 | +3.95 | 343.04\n25/08/2026 | Drafting token 145 | -2.45 | 340.59\n25/08/2026 | Drafting token 146 | -2.46 | 338.13\n25/08/2026 | Drafting token 147 | -2.47 | 335.66\n25/08/2026 | Drafting token 148 | -2.48 | 333.18\n25/08/2026 | Drafting token 149 | -2.49 | 330.69\n25/08/2026 | Drafting token 150 | -2.50 | 328.19\n26/08/2026 | Drafting token 151 | -2.51 | 325.68\n26/08/2026 | Drafting token 152 | -2.52 | 323.16\n26/08/2026 | Drafting token 153 | +3.95 | 327.11\n26/08/2026 | Drafting token 154 | -2.54 | 324.57\n26/08/2026 | Drafting token 155 | -2.55 | 322.02\n26/08/2026 | Drafting token 156 | -2.56 | 319.46\nClosing balance GBP 319.46",
+  "expected": {
+    "kind": "bank_statement",
+    "confidence": "high",
+    "balances": [
+      {
+        "basis": "funds",
+        "opening": { "minor": 50000, "currency": "GBP" },
+        "closing": { "minor": 31946, "currency": "GBP" }
+      }
+    ],
+    "rows": [
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 001",
+        "amount": { "minor": 101, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49899, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 002",
+        "amount": { "minor": 102, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49797, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 003",
+        "amount": { "minor": 103, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49694, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 004",
+        "amount": { "minor": 104, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49590, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 005",
+        "amount": { "minor": 105, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49485, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-01",
+        "description": "Drafting token 006",
+        "amount": { "minor": 106, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49379, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 007",
+        "amount": { "minor": 107, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49272, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 008",
+        "amount": { "minor": 108, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49164, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 009",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 49559, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 010",
+        "amount": { "minor": 110, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49449, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 011",
+        "amount": { "minor": 111, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49338, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-02",
+        "description": "Drafting token 012",
+        "amount": { "minor": 112, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49226, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 013",
+        "amount": { "minor": 113, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 49113, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 014",
+        "amount": { "minor": 114, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48999, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 015",
+        "amount": { "minor": 115, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48884, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 016",
+        "amount": { "minor": 116, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48768, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 017",
+        "amount": { "minor": 117, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48651, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-03",
+        "description": "Drafting token 018",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 49046, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 019",
+        "amount": { "minor": 119, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48927, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 020",
+        "amount": { "minor": 120, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48807, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 021",
+        "amount": { "minor": 121, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48686, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 022",
+        "amount": { "minor": 122, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48564, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 023",
+        "amount": { "minor": 123, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48441, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-04",
+        "description": "Drafting token 024",
+        "amount": { "minor": 124, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48317, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 025",
+        "amount": { "minor": 125, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48192, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 026",
+        "amount": { "minor": 126, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48066, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 027",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 48461, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 028",
+        "amount": { "minor": 128, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48333, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 029",
+        "amount": { "minor": 129, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48204, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-05",
+        "description": "Drafting token 030",
+        "amount": { "minor": 130, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 48074, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 031",
+        "amount": { "minor": 131, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47943, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 032",
+        "amount": { "minor": 132, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47811, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 033",
+        "amount": { "minor": 133, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47678, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 034",
+        "amount": { "minor": 134, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47544, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 035",
+        "amount": { "minor": 135, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47409, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-06",
+        "description": "Drafting token 036",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 47804, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 037",
+        "amount": { "minor": 137, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47667, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 038",
+        "amount": { "minor": 138, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47529, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 039",
+        "amount": { "minor": 139, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47390, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 040",
+        "amount": { "minor": 140, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47250, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 041",
+        "amount": { "minor": 141, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 47109, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-07",
+        "description": "Drafting token 042",
+        "amount": { "minor": 142, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46967, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 043",
+        "amount": { "minor": 143, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46824, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 044",
+        "amount": { "minor": 144, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46680, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 045",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 47075, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 046",
+        "amount": { "minor": 146, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46929, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 047",
+        "amount": { "minor": 147, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46782, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-08",
+        "description": "Drafting token 048",
+        "amount": { "minor": 148, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46634, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 049",
+        "amount": { "minor": 149, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46485, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 050",
+        "amount": { "minor": 150, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46335, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 051",
+        "amount": { "minor": 151, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46184, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 052",
+        "amount": { "minor": 152, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46032, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 053",
+        "amount": { "minor": 153, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45879, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-09",
+        "description": "Drafting token 054",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 46274, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 055",
+        "amount": { "minor": 155, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 46119, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 056",
+        "amount": { "minor": 156, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45963, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 057",
+        "amount": { "minor": 157, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45806, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 058",
+        "amount": { "minor": 158, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45648, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 059",
+        "amount": { "minor": 159, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45489, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-10",
+        "description": "Drafting token 060",
+        "amount": { "minor": 160, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45329, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 061",
+        "amount": { "minor": 161, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45168, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 062",
+        "amount": { "minor": 162, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45006, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 063",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 45401, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 064",
+        "amount": { "minor": 164, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45237, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 065",
+        "amount": { "minor": 165, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 45072, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-11",
+        "description": "Drafting token 066",
+        "amount": { "minor": 166, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44906, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 067",
+        "amount": { "minor": 167, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44739, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 068",
+        "amount": { "minor": 168, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44571, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 069",
+        "amount": { "minor": 169, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44402, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 070",
+        "amount": { "minor": 170, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44232, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 071",
+        "amount": { "minor": 171, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44061, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-12",
+        "description": "Drafting token 072",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 44456, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 073",
+        "amount": { "minor": 173, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44283, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 074",
+        "amount": { "minor": 174, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 44109, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 075",
+        "amount": { "minor": 175, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43934, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 076",
+        "amount": { "minor": 176, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43758, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 077",
+        "amount": { "minor": 177, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43581, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-13",
+        "description": "Drafting token 078",
+        "amount": { "minor": 178, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43403, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 079",
+        "amount": { "minor": 179, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43224, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 080",
+        "amount": { "minor": 180, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43044, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 081",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 43439, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 082",
+        "amount": { "minor": 182, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43257, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 083",
+        "amount": { "minor": 183, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 43074, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-14",
+        "description": "Drafting token 084",
+        "amount": { "minor": 184, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42890, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 085",
+        "amount": { "minor": 185, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42705, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 086",
+        "amount": { "minor": 186, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42519, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 087",
+        "amount": { "minor": 187, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42332, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 088",
+        "amount": { "minor": 188, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42144, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 089",
+        "amount": { "minor": 189, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41955, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-15",
+        "description": "Drafting token 090",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 42350, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 091",
+        "amount": { "minor": 191, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 42159, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 092",
+        "amount": { "minor": 192, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41967, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 093",
+        "amount": { "minor": 193, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41774, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 094",
+        "amount": { "minor": 194, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41580, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 095",
+        "amount": { "minor": 195, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41385, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-16",
+        "description": "Drafting token 096",
+        "amount": { "minor": 196, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 41189, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 097",
+        "amount": { "minor": 197, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40992, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 098",
+        "amount": { "minor": 198, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40794, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 099",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 41189, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 100",
+        "amount": { "minor": 200, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40989, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 101",
+        "amount": { "minor": 201, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40788, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-17",
+        "description": "Drafting token 102",
+        "amount": { "minor": 202, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40586, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 103",
+        "amount": { "minor": 203, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40383, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 104",
+        "amount": { "minor": 204, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 40179, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 105",
+        "amount": { "minor": 205, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39974, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 106",
+        "amount": { "minor": 206, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39768, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 107",
+        "amount": { "minor": 207, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39561, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-18",
+        "description": "Drafting token 108",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 39956, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 109",
+        "amount": { "minor": 209, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39747, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 110",
+        "amount": { "minor": 210, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39537, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 111",
+        "amount": { "minor": 211, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39326, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 112",
+        "amount": { "minor": 212, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 39114, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 113",
+        "amount": { "minor": 213, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38901, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-19",
+        "description": "Drafting token 114",
+        "amount": { "minor": 214, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38687, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 115",
+        "amount": { "minor": 215, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38472, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 116",
+        "amount": { "minor": 216, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38256, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 117",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 38651, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 118",
+        "amount": { "minor": 218, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38433, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 119",
+        "amount": { "minor": 219, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 38214, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-20",
+        "description": "Drafting token 120",
+        "amount": { "minor": 220, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37994, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 121",
+        "amount": { "minor": 221, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37773, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 122",
+        "amount": { "minor": 222, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37551, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 123",
+        "amount": { "minor": 223, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37328, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 124",
+        "amount": { "minor": 224, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37104, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 125",
+        "amount": { "minor": 225, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 36879, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-21",
+        "description": "Drafting token 126",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 37274, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 127",
+        "amount": { "minor": 227, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 37047, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 128",
+        "amount": { "minor": 228, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 36819, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 129",
+        "amount": { "minor": 229, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 36590, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 130",
+        "amount": { "minor": 230, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 36360, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 131",
+        "amount": { "minor": 231, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 36129, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-22",
+        "description": "Drafting token 132",
+        "amount": { "minor": 232, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35897, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 133",
+        "amount": { "minor": 233, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35664, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 134",
+        "amount": { "minor": 234, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35430, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 135",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 35825, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 136",
+        "amount": { "minor": 236, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35589, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 137",
+        "amount": { "minor": 237, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35352, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-23",
+        "description": "Drafting token 138",
+        "amount": { "minor": 238, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 35114, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 139",
+        "amount": { "minor": 239, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 34875, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 140",
+        "amount": { "minor": 240, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 34635, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 141",
+        "amount": { "minor": 241, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 34394, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 142",
+        "amount": { "minor": 242, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 34152, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 143",
+        "amount": { "minor": 243, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 33909, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-24",
+        "description": "Drafting token 144",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 34304, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 145",
+        "amount": { "minor": 245, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 34059, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 146",
+        "amount": { "minor": 246, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 33813, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 147",
+        "amount": { "minor": 247, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 33566, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 148",
+        "amount": { "minor": 248, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 33318, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 149",
+        "amount": { "minor": 249, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 33069, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-25",
+        "description": "Drafting token 150",
+        "amount": { "minor": 250, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 32819, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 151",
+        "amount": { "minor": 251, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 32568, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 152",
+        "amount": { "minor": 252, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 32316, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 153",
+        "amount": { "minor": 395, "currency": "GBP" },
+        "direction": "inflow",
+        "status": "posted",
+        "running_balance": { "minor": 32711, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 154",
+        "amount": { "minor": 254, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 32457, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 155",
+        "amount": { "minor": 255, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 32202, "currency": "GBP" }
+      },
+      {
+        "date": "2026-08-26",
+        "description": "Drafting token 156",
+        "amount": { "minor": 256, "currency": "GBP" },
+        "direction": "outflow",
+        "status": "posted",
+        "running_balance": { "minor": 31946, "currency": "GBP" }
+      }
+    ],
+    "actions": [{ "summary": "Import posted rows.", "change": { "type": "add_transactions", "source": "posted_rows" } }]
+  }
+}
