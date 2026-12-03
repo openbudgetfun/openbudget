@@ -15,6 +15,9 @@ use openbudget_serverpod_client::ledger::JournalLine;
 use openbudget_serverpod_client::ledger::JournalLineInput;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 
+use crate::services::books::stored_date;
+use crate::services::books::wire_date;
+
 pub(super) struct Chart {
 	pub currency: &'static Currency,
 	pub accounts: Vec<LedgerAccount>,
@@ -28,16 +31,6 @@ pub(super) fn usable(account: &LedgerAccount) -> bool {
 			account.system_role.as_deref(),
 			Some("accountsReceivable" | "accountsPayable" | "vatControl" | "payrollLiabilities")
 		)
-}
-
-pub(super) fn stored_date(text: &str) -> Option<NaiveDate> {
-	let time = chrono::DateTime::parse_from_rfc3339(text).ok()?;
-	(time.offset().local_minus_utc() == 0 && time.time() == chrono::NaiveTime::MIN)
-		.then_some(time.date_naive())
-}
-
-pub(super) fn wire_date(day: NaiveDate) -> String {
-	format!("{day}T00:00:00.000Z")
 }
 
 pub(super) fn source(journal: &Journal) -> Option<DraftJournalSource> {

@@ -453,7 +453,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 	]);
 	let before = month("home", Some(5000), 0);
 	let after = month("home", Some(4380), 0);
-	let trial_day = format!("{}T00:00:00.000Z", crate::services::initial_date());
+	let trial_day = wire_date();
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", list.clone(), mixed.clone()),

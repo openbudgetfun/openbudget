@@ -1,18 +1,28 @@
 //! Chart of accounts and trial balance for an entity.
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::TrialBalance;
 
 use crate::components::budget_navigation::books_available;
+use crate::components::calendar::DatePicker;
+use crate::components::calendar::date_label;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_card;
-use crate::components::sketch::sketch_input;
+use crate::journal_editor::frame_with_back_label;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
+use crate::services::books::stored_date;
+use crate::services::books::wire_date;
+use crate::services::entity_today;
 use crate::services::session;
 use crate::services::tasks;
 
@@ -24,6 +34,10 @@ pub struct Books {
 /// Render the same overview for live and synthetic data.
 #[component]
 pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
+	overview(&accounts, &report)
+}
+
+fn overview(accounts: &[LedgerAccount], report: &TrialBalance) -> Element {
 	let mut content = View()
 		.class("gap-4")
 		.child(Heading(2, "Chart of accounts").class(crate::theme::DISPLAY));
@@ -50,7 +64,7 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 	if report.rows.is_empty() {
 		content = content.child(Text("No posted balances for this period."));
 	}
-	for row in report.rows {
+	for row in &report.rows {
 		content = content.child(sketch_card(
 			Text(format!(
 				"{} · {} · Debit {} · Credit {}",
@@ -78,68 +92,161 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 	))
 }
 
-fn load(
-	session: session::Session,
+struct Snapshot {
+	accounts: Arc<[LedgerAccount]>,
+	report: TrialBalance,
+	date: NaiveDate,
+}
+
+#[derive(Clone, Copy)]
+enum ReportRequest {
+	Current,
+	Loading,
+	Failed(NaiveDate),
+}
+
+#[derive(Clone)]
+enum State {
+	Loading,
+	Unavailable,
+	Failed,
+	Ready(Arc<Snapshot>, ReportRequest),
+}
+
+#[derive(Clone)]
+struct Screen {
+	route: Books,
 	navigation: Navigation,
-	entity_id: String,
-	date: String,
-	accounts: RwSignal<Option<Vec<LedgerAccount>>>,
-	report: RwSignal<Option<TrialBalance>>,
-	status: RwSignal<String>,
-	busy: RwSignal<bool>,
-) {
-	if busy.get_untracked() {
-		return;
+	session: session::Session,
+	generation: u64,
+	state: RwSignal<State>,
+	calendar: DatePicker,
+}
+
+impl Screen {
+	fn current(&self) -> bool {
+		self.navigation.current() == self.route.clone().into()
+			&& self.state.try_get_untracked().is_some()
 	}
-	if chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err() {
-		status.set("Enter a valid date as YYYY-MM-DD.".into());
-		return;
+
+	fn active(&self) -> bool {
+		self.current() && self.session.generation() == self.generation
 	}
-	busy.set(true);
-	status.set("Loading books…".into());
-	accounts.set(None);
-	report.set(None);
-	let generation = session.generation();
-	tasks::spawn(async move {
-		let expected = entity_id.clone();
-		let wire_date = format!("{date}T00:00:00.000Z");
-		let result = session
-			.request(move |client, token| {
-				let entity_id = entity_id.clone();
-				let wire_date = wire_date.clone();
-				async move {
-					let accounts = client.ledger_accounts(&token, &entity_id).await?;
-					let report = client.trial_balance(&token, &entity_id, &wire_date).await?;
-					Ok((accounts, report))
-				}
-			})
-			.await;
-		let route = Books {
-			entity_id: expected.clone(),
-		};
-		if navigation.current() != route.clone().into() || busy.try_get_untracked().is_none() {
+
+	fn load(&self, change: Option<(Arc<Snapshot>, NaiveDate)>) {
+		if !self.active() {
 			return;
 		}
-		if !session.is_signed_in() {
-			navigation.replace(route);
-			return;
-		}
-		if session.generation() != generation {
-			return;
-		}
-		busy.set(false);
-		match result {
-			Ok((chart, balance))
-				if balance.entity_id == expected
-					&& chart.iter().all(|account| account.entity_id == expected) =>
-			{
-				accounts.set(Some(chart));
-				report.set(Some(balance));
-				status.set(String::new());
+		self.state.set(match &change {
+			Some((previous, _)) => State::Ready(previous.clone(), ReportRequest::Loading),
+			None => State::Loading,
+		});
+		let screen = self.clone();
+		tasks::spawn(async move {
+			if !screen.active() {
+				return;
 			}
-			_ => status.set("Could not load books. Try again.".into()),
+			let result = screen
+				.session
+				.request(|client, token| screen.read(client, token, change.as_ref()))
+				.await;
+			if screen.current() && !screen.session.is_signed_in() {
+				screen.navigation.replace(screen.route.clone());
+			} else if screen.active() {
+				screen.state.set(match (result, change) {
+					(Ok(state), _) => state,
+					(Err(_), Some((previous, date))) => {
+						State::Ready(previous, ReportRequest::Failed(date))
+					}
+					(Err(_), None) => State::Failed,
+				});
+			}
+		});
+	}
+
+	async fn read(
+		&self,
+		client: Client,
+		token: String,
+		change: Option<&(Arc<Snapshot>, NaiveDate)>,
+	) -> Result<State, Error> {
+		let id = &self.route.entity_id;
+		let (accounts, date) = if let Some((previous, date)) = change {
+			(previous.accounts.clone(), *date)
+		} else {
+			let entity = client.entity(&token, id).await?;
+			if entity.id.as_ref() != Some(id) {
+				return Err(Error::InvalidPayload);
+			}
+			if !books_available(&entity) {
+				return Ok(State::Unavailable);
+			}
+			let accounts = client.ledger_accounts(&token, id).await?;
+			if accounts.iter().any(|account| &account.entity_id != id) {
+				return Err(Error::InvalidPayload);
+			}
+			let date = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
+			(accounts.into(), date)
+		};
+		let report = client.trial_balance(&token, id, &wire_date(date)).await?;
+		if &report.entity_id != id || stored_date(&report.as_of) != Some(date) {
+			return Err(Error::InvalidPayload);
 		}
-	});
+		Ok(State::Ready(
+			Arc::new(Snapshot {
+				accounts,
+				report,
+				date,
+			}),
+			ReportRequest::Current,
+		))
+	}
+
+	fn change_date(&self, date: NaiveDate) {
+		if let Some(State::Ready(previous, request)) = self.state.try_get_untracked()
+			&& !matches!(request, ReportRequest::Loading)
+			&& previous.date != date
+		{
+			self.load(Some((previous, date)));
+		}
+	}
+
+	fn ready(&self, snapshot: &Snapshot, request: ReportRequest) -> Element {
+		let change = self.clone();
+		if let Some(calendar) =
+			self.calendar
+				.render("Choose trial balance date", snapshot.date, move |date| {
+					change.change_date(date)
+				}) {
+			return calendar;
+		}
+		let mut body = View().class("gap-4").child(
+			self.calendar
+				.button(
+					format!("Trial balance through · {}", date_label(snapshot.date)),
+					snapshot.date,
+				)
+				.enabled(!matches!(request, ReportRequest::Loading)),
+		);
+		match request {
+			ReportRequest::Current => {}
+			ReportRequest::Loading => {
+				body = body.child(Text("Loading trial balance…").role(Role::Status))
+			}
+			ReportRequest::Failed(date) => {
+				let retry = self.clone();
+				body = body
+					.child(
+						Text("Could not load the trial balance for that date.").role(Role::Status),
+					)
+					.child(
+						SketchButton("Retry trial balance")
+							.on_press(move || retry.change_date(date)),
+					);
+			}
+		}
+		body.child(overview(&snapshot.accounts, &snapshot.report))
+	}
 }
 
 #[component]
@@ -153,127 +260,66 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see your books."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let scope = (session.generation(), &route.entity_id);
-	let access = remember_keyed(&scope, || None::<Result<bool, ()>>);
-	let access_session = session.clone();
-	let access_nav = navigation.clone();
-	let expected = route.clone();
-	let _access_started = remember_keyed(&scope, move || {
-		let generation = access_session.generation();
-
-		tasks::spawn(async move {
-			let entity_id = expected.entity_id.clone();
-			let result = access_session
-				.request(move |client, token| {
-					let entity_id = entity_id.clone();
-					async move { client.entity(&token, &entity_id).await }
-				})
-				.await;
-
-			if access_nav.current() != expected.clone().into()
-				|| access.try_get_untracked().is_none()
-			{
-				return;
-			}
-			if !access_session.is_signed_in() {
-				access_nav.replace(expected);
-				return;
-			}
-			if access_session.generation() == generation {
-				access.set(Some(
-					result
-						.map(|entity| books_available(&entity))
-						.map_err(|_| ()),
-				));
-			}
-		});
-		true
-	});
-
-	let more = || {
-		let navigation = navigation.clone();
-		let parent = More {
-			entity_id: route.entity_id.clone(),
-		};
-		SketchButton("Back to more")
-			.on_press(move || crate::navigation::return_to(&navigation, parent.clone()))
+	let generation = session.generation();
+	let key = (&route.entity_id, generation);
+	let screen = Screen {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session,
+		generation,
+		state: remember_keyed(&key, || State::Loading),
+		calendar: DatePicker::new(&key),
 	};
-	match access.get() {
-		None => return Status("Loading…").class("p-6"),
-		Some(Ok(false)) => {
-			return View()
-				.class("gap-4 p-6")
-				.child(Text("Books are unavailable for this budget."))
-				.child(more());
-		}
-		Some(Err(())) => {
-			return View()
-				.class("gap-4 p-6")
-				.child(Alert("Could not open Books."))
-				.child(more());
-		}
-		Some(Ok(true)) => {}
+	let initial = screen.clone();
+	remember_keyed(&key, move || initial.load(None));
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let back = screen.clone();
+		crate::navigation::on_system_back(move || back.active() && back.calendar.dismiss());
 	}
-
-	let date = remember_keyed(&scope, crate::services::initial_date);
-	let accounts = remember_keyed(&scope, || None::<Vec<LedgerAccount>>);
-	let report = remember_keyed(&scope, || None::<TrialBalance>);
-	let status = remember_keyed(&scope, String::new);
-	let busy = remember_keyed(&scope, || false);
-	let initial_session = session.clone();
-	let initial_nav = navigation.clone();
-	let initial_entity = route.entity_id.clone();
-	let _started = remember_keyed(&scope, move || {
-		load(
-			initial_session,
-			initial_nav,
-			initial_entity,
-			date.get(),
-			accounts,
-			report,
-			status,
-			busy,
-		);
-		true
-	});
-	let nav = navigation.clone();
-	let entity = route.entity_id.clone();
-	let journals = navigation.clone();
-	let journal_entity = route.entity_id.clone();
-	let mut content = ScrollView()
-		.class("gap-4 p-6")
-		.child(
-			Heading(1, "Books")
-				.class("text-3xl")
-				.class(crate::theme::DISPLAY),
-		)
-		.child(SketchButton("Book entries").on_press(move || {
-			journals.navigate(Journals {
-				entity_id: journal_entity.clone(),
-			})
-		}))
-		.child(Text("Trial balance through (YYYY-MM-DD)"))
-		.child(sketch_input(
-			TextInput()
-				.aria_label("Trial balance date")
-				.value(date.get())
-				.on_change(move |value| date.set(value.to_owned())),
-		))
-		.child(SketchPrimary("Load books").on_press(move || {
-			load(
-				session.clone(),
-				nav.clone(),
-				entity.clone(),
-				date.get(),
-				accounts,
-				report,
-				status,
-				busy,
-			)
-		}))
-		.child(Text(status.get()));
-	if let (Some(chart), Some(balance)) = (accounts.get(), report.get()) {
-		content = content.child(Overview(chart, balance));
-	}
-	content.child(more())
+	let body = match screen.state.get() {
+		State::Loading => Text("Loading books…").role(Role::Status),
+		State::Unavailable => Text("Books are unavailable for this budget."),
+		State::Failed => {
+			let retry = screen.clone();
+			View()
+				.class("gap-3")
+				.child(Text("Could not load books. Try again.").role(Role::Status))
+				.child(SketchButton("Retry").on_press(move || {
+					if matches!(retry.state.try_get_untracked(), Some(State::Failed)) {
+						retry.load(None);
+					}
+				}))
+		}
+		State::Ready(snapshot, request) => {
+			let body = screen.ready(&snapshot, request);
+			if screen.calendar.is_open() {
+				body
+			} else {
+				let journals = navigation.clone();
+				let entity_id = route.entity_id.clone();
+				View()
+					.class("gap-4")
+					.child(SketchButton("Book entries").on_press(move || {
+						journals.navigate(Journals {
+							entity_id: entity_id.clone(),
+						});
+					}))
+					.child(body)
+			}
+		}
+	};
+	let parent = More {
+		entity_id: route.entity_id.clone(),
+	};
+	let label = if screen.calendar.is_open() {
+		"Close calendar"
+	} else {
+		"Back to more"
+	};
+	frame_with_back_label("Books", body, label, true, move || {
+		if !screen.calendar.dismiss() {
+			crate::navigation::return_to(&screen.navigation, parent.clone());
+		}
+	})
 }

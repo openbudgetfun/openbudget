@@ -131,7 +131,6 @@ pub extern "C" fn leptoskit_main() {
 	navigation.bind_system_back();
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
-		journal_editor::clear_system_back();
 		crate::navigation::render(&navigation)
 	});
 }
@@ -141,7 +140,7 @@ pub extern "C" fn leptoskit_main() {
 #[cfg(all(target_arch = "wasm32", feature = "native"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_system_back() -> i32 {
-	if journal_editor::handle_system_back() {
+	if navigation::handle_system_back() {
 		return 1;
 	}
 

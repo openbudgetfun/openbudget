@@ -1,14 +1,10 @@
 //! Shared create/edit screen and the two-step journal posting lifecycle.
 
-mod calendar;
 mod model;
 mod view;
 
-#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-use std::cell::RefCell;
 use std::sync::Arc;
 
-use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::EntityKind;
@@ -17,11 +13,9 @@ use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::ledger::JournalDraftConfirmation;
 use openbudget_serverpod_client::ledger::SaveDraftJournal;
 
-use self::calendar::DatePicker;
 use self::model::Chart;
 use self::model::Draft;
-use self::model::stored_date;
-use self::model::wire_date;
+use crate::components::calendar::DatePicker;
 use crate::components::sketch::SketchButton;
 use crate::routes::JournalDetail;
 use crate::routes::JournalEdit;
@@ -31,6 +25,8 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::services::books::find_journal;
+use crate::services::books::stored_date;
+use crate::services::books::wire_date;
 use crate::services::entity_today;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -68,8 +64,7 @@ struct Screen {
 	generation: u64,
 	stage: RwSignal<Stage>,
 	draft: RwSignal<Option<Draft>>,
-	date_picker: RwSignal<Option<DatePicker>>,
-	date_focus: FocusRequest,
+	date_picker: DatePicker,
 	show_details: RwSignal<bool>,
 	message: RwSignal<Option<&'static str>>,
 	dirty: RwSignal<bool>,
@@ -239,12 +234,7 @@ impl Screen {
 	}
 
 	fn dismiss_date_picker(&self) -> bool {
-		if !self.editing() || self.date_picker.get_untracked().is_none() {
-			return false;
-		}
-		self.date_picker.set(None);
-		self.date_focus.request();
-		true
+		self.editing() && self.date_picker.dismiss()
 	}
 
 	fn exit_enabled(&self) -> bool {
@@ -568,22 +558,6 @@ fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&st
 	crate::navigation::return_to(navigation, parent);
 }
 
-#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-thread_local! {
-	static SYSTEM_BACK_EDITOR: RefCell<Option<Screen>> = const { RefCell::new(None) };
-}
-
-#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-pub(super) fn clear_system_back() {
-	SYSTEM_BACK_EDITOR.set(None);
-}
-
-#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-pub(super) fn handle_system_back() -> bool {
-	let editor = SYSTEM_BACK_EDITOR.with_borrow(Clone::clone);
-	editor.is_some_and(|screen| screen.handle_system_back())
-}
-
 // Serverpod returns 400 for a serialized validation failure and 401/403
 // before endpoint dispatch. A transport failure, 5xx or malformed success
 // can happen after the write and must never reopen the submit controls.
@@ -657,8 +631,7 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),
 		draft: remember_keyed(&key, || None),
-		date_picker: remember_keyed(&key, || None),
-		date_focus: FocusRequest::new(),
+		date_picker: DatePicker::new(&key),
 		show_details: remember_keyed(&key, || false),
 		message: remember_keyed(&key, || None),
 		dirty: remember_keyed(&key, || false),
@@ -671,12 +644,16 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 	});
 
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-	SYSTEM_BACK_EDITOR.set(Some(screen.clone()));
+	{
+		let screen = screen.clone();
+		crate::navigation::on_system_back(move || screen.handle_system_back());
+	}
 
 	view::render(&screen, title)
 }
 
 pub(crate) use view::frame;
+pub(crate) use view::frame_with_back_label;
 
 #[cfg(test)]
 mod tests;
