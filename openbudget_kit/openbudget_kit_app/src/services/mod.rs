@@ -1,0 +1,50 @@
+//! Configuration for the future Serverpod transport.
+
+/// The production Serverpod origin used by the existing app.
+pub const PRODUCTION_API_URL: &str = "https://api.openbudget.app/";
+/// The development Serverpod origin used by the existing app.
+pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
+
+/// Resolves the same URL precedence as the Flutter client. Overrides are
+/// trimmed and normalized with a trailing slash. No network calls are made.
+pub fn serverpod_api_url(api_override: &str, environment_url: &str) -> String {
+	let override_url = api_override.trim();
+	let url = if override_url.is_empty() {
+		environment_url.trim()
+	} else {
+		override_url
+	};
+	if url.is_empty() || url.ends_with('/') {
+		url.to_owned()
+	} else {
+		format!("{url}/")
+	}
+}
+
+/// Compile-time configuration for the future Serverpod client. Set
+/// `OPENBUDGET_API_URL` or `API_URL` when building; the former wins, matching
+/// the Flutter client. Without an override, the production URL is used.
+pub fn configured_serverpod_api_url() -> String {
+	let environment_url = option_env!("API_URL").unwrap_or(PRODUCTION_API_URL);
+	serverpod_api_url(
+		option_env!("OPENBUDGET_API_URL").unwrap_or(""),
+		environment_url,
+	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn override_takes_precedence_and_is_normalized() {
+		assert_eq!(
+			serverpod_api_url(" https://example.test/api ", STAGING_API_URL),
+			"https://example.test/api/"
+		);
+		assert_eq!(
+			serverpod_api_url("  ", PRODUCTION_API_URL),
+			PRODUCTION_API_URL
+		);
+	}
+}

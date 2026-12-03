@@ -1,0 +1,8 @@
+[package]
+name = "openbudget_kit_backend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["server", "rpc-ssr"] }

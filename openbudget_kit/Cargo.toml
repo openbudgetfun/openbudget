@@ -1,0 +1,38 @@
+[package]
+name = "openbudget_kit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+members = [
+  "android",
+  "ios",
+  "linux",
+  "macos",
+  "openbudget_kit_app",
+  "openbudget_kit_backend",
+  "openbudget_kit_shared",
+  "tui",
+  "windows",
+]
+default-members = ["."]
+
+[features]
+default = ["ssr"]
+ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]
+
+[dependencies]
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["server", "rpc-ssr"] }
+leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false }
+openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
+openbudget_kit_backend = { path = "openbudget_kit_backend" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Keep host proc-macros loadable on macOS 27 (rust-lang/rust#157750).
+[profile.release.build-override]
+strip = "none"
