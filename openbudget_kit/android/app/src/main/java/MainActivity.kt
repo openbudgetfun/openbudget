@@ -3,6 +3,7 @@ package com.openbudget.app
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
@@ -54,6 +55,7 @@ class MainActivity :
             // would lay a light strip over a dark page.
             window.isNavigationBarContrastEnforced = false
         }
+        paintWindowGround()
         content = applicationView(this).also { view ->
             setContentView(view)
             startInSystemAppearance(view)
@@ -93,6 +95,21 @@ class MainActivity :
                 }
             },
         )
+    }
+
+    override fun onConfigurationChanged(configuration: Configuration) {
+        super.onConfigurationChanged(configuration)
+        paintWindowGround()
+    }
+
+    /**
+     * Paints the window in the app's ground for the current appearance. It
+     * shows behind the navigation buttons, where the scrim is off, and the
+     * activity outlives a light or dark switch, so the theme's window
+     * background from launch would otherwise stay in the old appearance.
+     */
+    private fun paintWindowGround() {
+        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.openbudget_ground)))
     }
 
     @Deprecated("Android 12 and earlier deliver Back here; later versions use the callback registered in onCreate")

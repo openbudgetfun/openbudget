@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PAPER.dark in openbudget_kit_app/src/theme.rs. -->
+    <color name="openbudget_ground">#0F121C</color>
+</resources>

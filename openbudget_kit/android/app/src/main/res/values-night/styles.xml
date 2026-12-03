@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window before the app's first frame, in dark mode: the app's
-         dark ground (PAPER.dark in openbudget_kit_app/src/theme.rs), so a
-         dark launch does not flash white. -->
+    <!-- The window before the app's first frame, in dark mode, on the
+         app's dark ground, so a dark launch does not flash white. -->
     <style name="LeptosKitTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/openbudget_ground</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -12,5 +11,4 @@
         <!-- INK_3 in dark, from theme.rs: the placeholder ink. -->
         <item name="android:textColorHint">#9EA2B1</item>
     </style>
-    <color name="openbudget_ground">#0F121C</color>
 </resources>
