@@ -68,8 +68,18 @@ fn overview_displays_totals_and_only_foreign_account_currency()
 		390.0,
 		844.0,
 	)?;
-	assert_eq!(tester.find_all(&Finder::text("100 Cash")).len(), 2);
-	tester.get_by_text("200 Foreign bank")?;
+	// On a phone the code sits under the name, in the trial balance and
+	// the chart, and each row still reads the code first.
+	assert_eq!(tester.find_all(&Finder::text("Cash")).len(), 2);
+	assert_eq!(tester.find_all(&Finder::text("100")).len(), 2);
+	assert_eq!(
+		tester
+			.find_all(&Finder::label("100 Cash, debit £123.45"))
+			.len(),
+		1
+	);
+	tester.get_by_text("Foreign bank")?;
+	tester.get_by_text("200")?;
 	// The chart groups accounts by type, so the type is the group's heading
 	// and a row names only a currency that is not the books' own.
 	tester.get_by_text("Assets")?;
@@ -158,19 +168,14 @@ fn trial_balance_keeps_the_credit_column_on_screen_at_double_text()
 		}
 		Ok(())
 	};
-	for text in [
-		"Credit",
-		"Debit",
-		"£12,345.67",
-		"2100 Director's loan account",
-	] {
+	for text in ["Credit", "Debit", "£12,345.67", "Director's loan account"] {
 		assert!(
 			!tester.find_all(&Finder::text(text)).is_empty(),
 			"{text} is missing"
 		);
 		on_screen(text)?;
 	}
-	for name in tester.find_all(&Finder::text("2100 Director's loan account")) {
+	for name in tester.find_all(&Finder::text("Director's loan account")) {
 		assert!(
 			name.frame.width >= DOUBLE_TEXT_WIDTH * 0.7,
 			"the account name keeps a readable measure: {:?}",
@@ -378,7 +383,7 @@ fn the_chart_groups_accounts_by_type_with_group_balances() -> Result<(), Box<dyn
 		.map(|heading| top(heading).unwrap());
 	assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
 	// Inside a group, accounts follow their codes.
-	assert!(top("1000 Bank")? < top("1010 Savings")?);
+	assert!(top("Bank")? < top("Savings")?);
 	// Assets hold £700 + £300; each other group shows its own normal side.
 	tester.get_by_text("£1,000.00")?;
 	assert!(!tester.find_all(&Finder::text("£800.00")).is_empty());

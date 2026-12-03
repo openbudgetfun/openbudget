@@ -45,8 +45,17 @@ fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Err
 	tester.get_by_text("30 Nov 2026")?;
 	tester.get_by_text("Posted")?;
 	tester.get_by_text("Period locked through 30 Nov 2026 · This entry date is locked")?;
-	tester.get_by_text("100 Cash")?;
-	tester.get_by_text("200 Bank")?;
+	// The name, with its code under it; the row reads the code first.
+	tester.get_by_text("Cash")?;
+	tester.get_by_text("100")?;
+	tester.get_by_text("Bank")?;
+	tester.get_by_text("200")?;
+	assert_eq!(
+		tester
+			.find_all(&leptoskit_testing::Finder::label("100 Cash, debit £123.45"))
+			.len(),
+		1
+	);
 	tester.get_by_text("Totals")?;
 	assert_eq!(
 		tester
@@ -77,7 +86,8 @@ fn foreign_currency_line_displays_transaction_and_base_amounts()
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("100 Cash")?;
+	tester.get_by_text("Cash")?;
+	tester.get_by_text("100")?;
 	tester.get_by_text("¥123")?;
 	tester.get_by_text("Base GBP")?;
 	assert_eq!(

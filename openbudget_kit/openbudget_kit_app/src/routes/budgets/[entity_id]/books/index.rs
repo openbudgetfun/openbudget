@@ -276,11 +276,11 @@ fn trial_list(report: &TrialBalance) -> Element {
 		return content.child(calm::empty("No posted balances for this period.", None));
 	}
 	for row in &report.rows {
-		content = content.child(calm_ledger::table_row(
-			format!("{} {}", row.account_code, row.account_name),
+		content = content.child(calm_ledger::account_row(
+			&row.account_code,
+			&row.account_name,
 			side(row.debit_minor, currency),
 			side(row.credit_minor, currency),
-			false,
 		));
 	}
 	let (debit, credit) = shown_totals(report);
@@ -315,10 +315,9 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 						.class(tone_class("text", INK_2))
 				}));
 			let rows = group.accounts.into_iter().map(|account| {
-				let name = format!("{} {}", account.code, account.name);
 				let figure = row_of(report, account)
 					.map(|row| amount(normal_balance(&account.account_type, row), currency));
-				let mut phrase = name.clone();
+				let mut phrase = format!("{} {}", account.code, account.name);
 				if let Some(code) = foreign(account, report) {
 					phrase.push_str(&format!(", in {code}"));
 				}
@@ -331,7 +330,11 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 					.child(
 						View()
 							.class("min-w-0 grow basis-[9rem] gap-0.5")
-							.child(Text(name).class("text-base"))
+							.child(calm_ledger::account_name(
+								&account.code,
+								&account.name,
+								"text-base",
+							))
 							.children(foreign(account, report).map(|code| {
 								Text(code.to_owned())
 									.class("text-sm")

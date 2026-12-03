@@ -186,8 +186,9 @@ pub fn Detail(data: DetailData) -> Element {
 			.iter()
 			.find(|a| a.id.as_deref() == Some(&line.ledger_account_id));
 		let label = account
-			.map(|a| format!("{} {}", a.code, a.name))
+			.map(|a| a.name.clone())
 			.unwrap_or_else(|| "Unknown account".into());
+		let code = account.map(|a| a.code.as_str());
 		let amount = |value| {
 			if value == 0 {
 				String::new()
@@ -206,6 +207,7 @@ pub fn Detail(data: DetailData) -> Element {
 			});
 		let mut entry = View().class("gap-0").child(calm_ledger::line_row(
 			label,
+			code,
 			note,
 			amount(line.debit_minor),
 			amount(line.credit_minor),
@@ -223,6 +225,7 @@ pub fn Detail(data: DetailData) -> Element {
 				.child(calm_ledger::line_row(
 					format!("Base {}", data.base_currency),
 					None,
+					None,
 					base_amount(line.base_debit_minor),
 					base_amount(line.base_credit_minor),
 					false,
@@ -233,6 +236,7 @@ pub fn Detail(data: DetailData) -> Element {
 	}
 	view.child(table).child(calm_ledger::line_row(
 		"Totals".into(),
+		None,
 		None,
 		openbudget_money::format_minor_total_for_code(total_debit, &data.base_currency),
 		openbudget_money::format_minor_total_for_code(total_credit, &data.base_currency),
