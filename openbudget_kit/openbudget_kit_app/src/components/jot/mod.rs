@@ -114,8 +114,8 @@ struct Pad {
 	focus_chooser: bool,
 	/// The blank focus goes back to in the next build, its chooser closed.
 	refocus: Option<Field>,
-	/// Whether the phone's capture sheet shows, camera first, rather than
-	/// the line.
+	/// Whether the phone's tab opened it: until something is written, the
+	/// sheet offers the camera and a file under the line.
 	capture: bool,
 	/// Whether the phone's tab opened it. Focus goes back to the tab the
 	/// way it does from the Add sheet, through the shell, which asks for it
@@ -264,8 +264,8 @@ pub(crate) fn open(
 	start(session, navigation, text, opener, false);
 }
 
-/// Opens Jot from the phone's tab: the capture sheet, camera first, with
-/// the line one tap below it.
+/// Opens Jot from the phone's tab: a short sheet with the line focused, and
+/// the camera and a file under it.
 pub(crate) fn capture(session: &Session, navigation: &Navigation, opener: FocusRequest) {
 	let capture = crate::navigation::phone_width();
 	start(session, navigation, "", Some(opener), capture);
@@ -305,7 +305,7 @@ fn start(
 		error: None,
 		typed: 0,
 		settled: 0,
-		focus_input: !capture,
+		focus_input: true,
 		focus_chooser: false,
 		refocus: None,
 		capture,

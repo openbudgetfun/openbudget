@@ -1447,7 +1447,7 @@ mod screen {
 		})
 	}
 
-	/// The controls in the capture sheet, in the order they are reached.
+	/// The controls under an element, in the order they are reached.
 	fn controls_in(tester: &WidgetTester, id: &str) -> Vec<String> {
 		let surface = tester.surface();
 		let mut pending = vec![node(tester, id)];
@@ -1466,7 +1466,7 @@ mod screen {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
-	async fn a_phone_opens_jot_camera_first_and_writing_is_one_tap_away() {
+	async fn a_phone_opens_jot_on_the_line_with_the_camera_and_a_file_under_it() {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let (session, _) = server().await;
@@ -1477,39 +1477,42 @@ mod screen {
 				tester.tap(&tab).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
 				assert_eq!(tester.get(&tab).unwrap().props.aria().expanded, Some(true));
-				// The camera, a file, the line, then the form. Nothing to
-				// speak into: no device takes speech yet.
+				// The line comes first and takes focus: the keyboard is the
+				// fastest way to "coffee 4.50".
+				tester.get(&Finder::test_id("jot-pad")).unwrap();
+				assert!(focus_serial(&tester, &Finder::label(INPUT)).is_some());
+				let line = tester.get(&Finder::label(INPUT)).unwrap().frame;
+				let photo = tester.get(&button("Take a photo")).unwrap().frame;
+				assert!(line.y < photo.y, "{line:?} {photo:?}");
+				// Then the camera, a file and the form, and nothing that
+				// pretends to be a camera. Nothing to speak into: no device
+				// takes speech yet.
 				let controls = controls_in(&tester, "jot-capture");
-				let wanted = [
-					"Take photo",
-					"File",
-					"Or write it: coffee 4.50",
-					"Add a transaction by hand",
-				];
-				let order: Vec<_> = wanted
-					.iter()
-					.map(|label| controls.iter().position(|found| found == label))
-					.collect();
-				assert!(order.iter().all(Option::is_some), "{controls:?}");
-				assert!(order.is_sorted(), "{controls:?}");
-				assert!(!controls.iter().any(|label| label.contains("Speak")));
-				tester
-					.get_by_text("Point at a receipt, a bill or a statement")
-					.unwrap();
-				// The line: the sheet becomes Jot's line, which takes focus.
-				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
-				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				assert_eq!(
+					controls,
+					["Take a photo", "Choose a file", "Add a transaction by hand"],
+				);
 				assert!(
 					tester
-						.query(&Finder::test_id("jot-capture"))
+						.query(&Finder::test_id("jot-viewfinder"))
 						.unwrap()
 						.is_none()
 				);
-				assert!(focus_serial(&tester, &Finder::label(INPUT)).is_some());
+				assert!(
+					tester
+						.query(&Finder::text("Point at a receipt, a bill or a statement"))
+						.unwrap()
+						.is_none()
+				);
+				// Writing replaces the offers with the note, and clearing the
+				// line brings them back.
 				tester
 					.enter_text(&Finder::label(INPUT), "coffee 4.50")
 					.unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				gone(&mut tester, &Finder::test_id("jot-capture")).await;
+				tester.enter_text(&Finder::label(INPUT), "").unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
 				tester.tap(&button("Close Jot")).unwrap();
 				gone(&mut tester, &Finder::test_id("jot-pad")).await;
 				assert!(focus_serial(&tester, &tab).is_some());
@@ -1529,7 +1532,7 @@ mod screen {
 				tester.tap(&tab).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
 				tester
-					.press_key(&button("Take photo"), KeyPress::new("Escape"))
+					.press_key(&button("Take a photo"), KeyPress::new("Escape"))
 					.unwrap();
 				gone(&mut tester, &Finder::test_id("jot-capture")).await;
 				let after = focus_serial(&tester, &tab);
@@ -1560,7 +1563,7 @@ mod screen {
 						},
 					),
 				))));
-				tester.tap(&button("Take photo")).unwrap();
+				tester.tap(&button("Take a photo")).unwrap();
 				appeared(
 					&mut tester,
 					&Finder::text(
@@ -1593,8 +1596,6 @@ mod screen {
 				let tab = Finder::test_id("jot-tab");
 				appeared(&mut tester, &tab).await;
 				tester.tap(&tab).unwrap();
-				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
-				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
 				// Nothing written: a file, and the form, with no Enter mark on
 				// a phone.
@@ -1792,8 +1793,6 @@ mod screen {
 				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
 				let tab = Finder::test_id("jot-tab");
 				tester.tap(&tab).unwrap();
-				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
-				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
 				tester
 					.enter_text(&Finder::label(INPUT), "cover coffee from groceries")
