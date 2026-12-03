@@ -1,4 +1,5 @@
 //! UK tax profile editor; the entity owns its identity and accounting period.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::Entity;
@@ -8,7 +9,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::components::calm;
-use crate::components::calm_ledger;
+use crate::components::calm_forms;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
@@ -154,19 +155,12 @@ impl Form {
 		serde_json::to_string(&data).map_err(|_| "Could not prepare the profile.")
 	}
 }
-fn next_answer(v: Option<bool>) -> Option<bool> {
-	match v {
-		None => Some(true),
-		Some(true) => Some(false),
-		Some(false) => None,
-	}
-}
-fn answer(v: Option<bool>) -> &'static str {
-	match v {
-		None => "Not answered",
-		Some(true) => "Yes",
-		Some(false) => "No",
-	}
+fn choices(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
+	View()
+		.role(Role::RadioGroup)
+		.aria_label(label.to_owned())
+		.child(Text(label.to_owned()))
+		.children(options)
 }
 #[component]
 pub fn Fields(form: RwSignal<Form>) -> Element {
@@ -182,56 +176,71 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				} else {
 					"Entity kind: Individual"
 				}))
-				.child(
-					calm_ledger::picker_row("VAT", if f.sales { "Yes" } else { "No" })
-						.on_press(move || form.update(|f| f.sales = !f.sales)),
-				)
-				.child(
-					calm_ledger::picker_row("Tax resident", answer(f.resident))
-						.on_press(move || form.update(|f| f.resident = next_answer(f.resident))),
-				)
-				.child(
-					calm_ledger::picker_row("US person", answer(f.us))
-						.on_press(move || form.update(|f| f.us = next_answer(f.us))),
-				)
-				.child(
-					calm_ledger::picker_row(
-						"Scottish taxpayer",
-						if f.scottish { "Yes" } else { "No" },
-					)
-					.on_press(move || form.update(|f| f.scottish = !f.scottish)),
-				)
-				.child(
-					calm_ledger::picker_row(
-						"Student loan",
-						match f.plan.as_deref() {
-							Some("plan1") => "Plan 1",
-							Some("plan2") => "Plan 2",
-							Some("plan4") => "Plan 4",
-							Some("plan5") => "Plan 5",
-							_ => "No student loan",
-						},
-					)
-					.on_press(move || {
-						form.update(|f| {
-							f.plan = match f.plan.as_deref() {
-								None => Some("plan1"),
-								Some("plan1") => Some("plan2"),
-								Some("plan2") => Some("plan4"),
-								Some("plan4") => Some("plan5"),
-								_ => None,
-							}
-							.map(str::to_owned);
-						})
+				.child(choices(
+					"VAT",
+					[("Yes", true), ("No", false)].map(|(label, value)| {
+						calm_forms::choice(label, f.sales == value)
+							.aria_label(format!("VAT: {label}"))
+							.on_press(move || form.update(|f| f.sales = value))
 					}),
-				)
-				.child(
-					calm_ledger::picker_row(
-						"Postgraduate loan",
-						if f.postgraduate { "Yes" } else { "No" },
-					)
-					.on_press(move || form.update(|f| f.postgraduate = !f.postgraduate)),
-				);
+				))
+				.child(choices(
+					"Tax resident",
+					[
+						("Not answered", None),
+						("Yes", Some(true)),
+						("No", Some(false)),
+					]
+					.map(|(label, value)| {
+						calm_forms::choice(label, f.resident == value)
+							.aria_label(format!("Tax resident: {label}"))
+							.on_press(move || form.update(|f| f.resident = value))
+					}),
+				))
+				.child(choices(
+					"US person",
+					[
+						("Not answered", None),
+						("Yes", Some(true)),
+						("No", Some(false)),
+					]
+					.map(|(label, value)| {
+						calm_forms::choice(label, f.us == value)
+							.aria_label(format!("US person: {label}"))
+							.on_press(move || form.update(|f| f.us = value))
+					}),
+				))
+				.child(choices(
+					"Scottish taxpayer",
+					[("Yes", true), ("No", false)].map(|(label, value)| {
+						calm_forms::choice(label, f.scottish == value)
+							.aria_label(format!("Scottish taxpayer: {label}"))
+							.on_press(move || form.update(|f| f.scottish = value))
+					}),
+				))
+				.child(choices(
+					"Student loan",
+					[
+						("No student loan", None),
+						("Plan 1", Some("plan1")),
+						("Plan 2", Some("plan2")),
+						("Plan 4", Some("plan4")),
+						("Plan 5", Some("plan5")),
+					]
+					.map(|(label, value)| {
+						calm_forms::choice(label, f.plan.as_deref() == value)
+							.aria_label(format!("Student loan: {label}"))
+							.on_press(move || form.update(|f| f.plan = value.map(str::to_owned)))
+					}),
+				))
+				.child(choices(
+					"Postgraduate loan",
+					[("Yes", true), ("No", false)].map(|(label, value)| {
+						calm_forms::choice(label, f.postgraduate == value)
+							.aria_label(format!("Postgraduate loan: {label}"))
+							.on_press(move || form.update(|f| f.postgraduate = value))
+					}),
+				));
 			if f.company {
 				view = view
 					.child(Text(format!(
@@ -606,9 +615,17 @@ mod route_tests {
 								break;
 							}
 						}
-						tester.find(&Finder::label(expected)).unwrap();
+						assert_eq!(
+							tester
+								.find(&Finder::label(expected))
+								.unwrap()
+								.props
+								.aria()
+								.checked,
+							Some(true.into())
+						);
 						if !reload {
-							tester.tap(&Finder::label(expected)).unwrap();
+							tester.tap(&Finder::label("Tax resident: Yes")).unwrap();
 							tester.tap(&Finder::text("Save")).unwrap();
 							for _ in 0..200 {
 								tokio::time::sleep(Duration::from_millis(10)).await;

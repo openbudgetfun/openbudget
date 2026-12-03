@@ -83,8 +83,13 @@ fn overview(accounts: &[LedgerAccount], report: &TrialBalance) -> Element {
 			.as_deref()
 			.filter(|code| *code != report.currency_code)
 		{
-			Some(currency) => format!("{} · {currency}", account.account_type),
-			None => account.account_type.clone(),
+			Some(currency) => {
+				format!(
+					"{} · {currency}",
+					calm_ledger::display_kind(&account.account_type)
+				)
+			}
+			None => calm_ledger::display_kind(&account.account_type).to_owned(),
 		};
 		content = content.child(calm::data_row(
 			&format!("{} {}", account.code, account.name),
@@ -227,7 +232,7 @@ impl Screen {
 			.class("gap-4")
 			.child(calm::section_heading("Trial balance"))
 			.child(
-				calm_ledger::date_picker(self.calendar, "As of", snapshot.date)
+				crate::components::calm_forms::date_picker(self.calendar, "As of", snapshot.date)
 					.enabled(!matches!(request, ReportRequest::Loading)),
 			);
 		match request {

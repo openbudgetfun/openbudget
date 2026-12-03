@@ -40,6 +40,15 @@ enum ReceiptLoad {
 	Ready(Vec<ReceiptSummary>),
 	Failed,
 }
+
+fn detail_row(label: &str, value: &str, figures: bool) -> Element {
+	let value = Text(value.to_owned()).class("text-base");
+	View()
+		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 border-b border-[#72668138] py-2")
+		.child(Text(label.to_owned()).class(crate::theme::HAND).class("text-base"))
+		.child(if figures { value.class(crate::theme::FIGURES) } else { value.class(crate::theme::HAND) })
+}
+
 #[component]
 pub fn Detail(data: DetailData) -> Element {
 	let date = data.journal.date.get(..10).unwrap_or(&data.journal.date);
@@ -47,14 +56,22 @@ pub fn Detail(data: DetailData) -> Element {
 	let note = data.journal.narration.as_deref().map(str::trim);
 	let mut view = View()
 		.class("gap-4")
-		.child(calm::data_row("Date", None, &calm_ledger::date(date)))
-		.child(calm::data_row("Status", None, &data.journal.status))
-		.child(calm::data_row(
-			"Note",
-			None,
-			note.filter(|note| !note.is_empty()).unwrap_or("No note"),
+		.child(detail_row(
+			"Date",
+			&crate::components::calm_forms::display_date(date),
+			true,
 		))
-		.children((!reference.is_empty()).then(|| calm::data_row("Reference", None, reference)))
+		.child(detail_row(
+			"Status",
+			calm_ledger::display_kind(&data.journal.status),
+			false,
+		))
+		.child(detail_row(
+			"Note",
+			note.filter(|note| !note.is_empty()).unwrap_or("No note"),
+			false,
+		))
+		.children((!reference.is_empty()).then(|| detail_row("Reference", reference, false)))
 		.children(
 			data.lock
 				.as_ref()
@@ -62,7 +79,7 @@ pub fn Detail(data: DetailData) -> Element {
 				.map(|lock| {
 					Text(format!(
 						"Period locked through {} · This entry date is locked",
-						calm_ledger::date(&lock.lock_date)
+						crate::components::calm_forms::display_date(&lock.lock_date)
 					))
 				}),
 		)
@@ -87,7 +104,7 @@ pub fn Detail(data: DetailData) -> Element {
 			.iter()
 			.find(|a| a.id.as_deref() == Some(&line.ledger_account_id));
 		let label = account
-			.map(|a| format!("{} · {}", a.code, a.name))
+			.map(|a| format!("{} {}", a.code, a.name))
 			.unwrap_or_else(|| "Unknown account".into());
 		let amount = |value| {
 			if value == 0 {

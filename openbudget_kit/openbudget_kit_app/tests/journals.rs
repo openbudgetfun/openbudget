@@ -43,10 +43,10 @@ fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Err
 		844.0,
 	)?;
 	tester.get_by_text("30 Nov 2026")?;
-	tester.get_by_text("posted")?;
+	tester.get_by_text("Posted")?;
 	tester.get_by_text("Period locked through 30 Nov 2026 · This entry date is locked")?;
-	tester.get_by_text("100 · Cash")?;
-	tester.get_by_text("200 · Bank")?;
+	tester.get_by_text("100 Cash")?;
+	tester.get_by_text("200 Bank")?;
 	tester.get_by_text("Totals")?;
 	assert_eq!(
 		tester
@@ -77,7 +77,7 @@ fn foreign_currency_line_displays_transaction_and_base_amounts()
 		390.0,
 		844.0,
 	)?;
-	tester.get_by_text("100 · Cash")?;
+	tester.get_by_text("100 Cash")?;
 	tester.get_by_text("¥123")?;
 	tester.get_by_text("Base GBP")?;
 	assert_eq!(
@@ -167,7 +167,7 @@ fn entry_without_optional_details_has_a_title_and_date() -> Result<(), Box<dyn s
 			.len(),
 		2
 	);
-	tester.get_by_text("30 Nov 2026 · posted")?;
+	tester.get_by_text("30 Nov 2026 · Posted")?;
 	tester.get_by_text("30 Nov 2026")?;
 	assert!(tester.query_by_text("Reference: ")?.is_none());
 	assert!(tester.query_by_text("Note: ")?.is_none());

@@ -1,27 +1,19 @@
 //! Compact ledger presentation shared by books screens.
 use leptoskit::prelude::*;
 
-use crate::components::calendar::DatePicker;
 use crate::theme::FIGURES;
 
-pub(crate) fn date_picker(picker: DatePicker, label: &str, value: chrono::NaiveDate) -> Element {
-	let name = format!("{label} {}", value.format("%-d %b %Y"));
-	Pressable(name)
-		.focus_on(picker.focus())
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()))
-		.child(Text(format!("{} ›", value.format("%-d %b %Y"))))
-		.on_press(move || picker.open(value))
-}
-
-pub(crate) fn picker_row(label: &str, value: &str) -> Element {
-	Pressable(format!("{label}: {value}"))
-		.class(
-			"min-h-11 flex-row items-center justify-between gap-2 border-b border-[#72668138] py-2",
-		)
-		.child(Text(label.to_owned()).class("flex-1"))
-		.child(Text(value.to_owned()))
-		.child(Text("›").aria_hidden(true))
+pub(crate) fn display_kind(value: &str) -> &str {
+	match value {
+		"draft" => "Draft",
+		"posted" => "Posted",
+		"asset" => "Asset",
+		"liability" => "Liability",
+		"equity" => "Equity",
+		"income" => "Income",
+		"expense" => "Expense",
+		_ => value,
+	}
 }
 
 pub(crate) fn navigation_description(label: &str, description: &str) -> Element {
@@ -85,11 +77,4 @@ pub(crate) fn table_row(label: String, debit: String, credit: String, total: boo
 	} else {
 		row
 	}
-}
-
-pub(crate) fn date(value: &str) -> String {
-	crate::services::books::stored_date(value)
-		.or_else(|| chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
-		.map(|date| date.format("%-d %b %Y").to_string())
-		.unwrap_or_else(|| value.to_owned())
 }

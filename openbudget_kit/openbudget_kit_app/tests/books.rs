@@ -58,9 +58,9 @@ fn overview_displays_totals_and_only_foreign_account_currency()
 	)?;
 	assert_eq!(tester.find_all(&Finder::text("100 Cash")).len(), 2);
 	tester.get_by_text("200 Foreign bank")?;
-	tester.get_by_text("asset · EUR")?;
-	tester.get_by_text("asset")?;
-	assert!(tester.query_by_text("asset · GBP")?.is_none());
+	tester.get_by_text("Asset · EUR")?;
+	tester.get_by_text("Asset")?;
+	assert!(tester.query_by_text("Asset · GBP")?.is_none());
 	tester.get_by_text("Totals")?;
 	assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 3);
 	assert!(tester.query_by_text("£0.00")?.is_none());

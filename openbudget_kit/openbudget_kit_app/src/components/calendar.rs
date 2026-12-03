@@ -11,7 +11,6 @@ use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
@@ -32,12 +31,6 @@ impl DatePicker {
 			selection: remember_keyed(key, || None),
 			focus: FocusRequest::new(),
 		}
-	}
-
-	pub(crate) fn button(self, label: String, date: NaiveDate) -> Element {
-		SketchButton(label).focus_on(self.focus).on_press(move || {
-			self.open(date);
-		})
 	}
 
 	pub(crate) fn open(self, date: NaiveDate) {
@@ -67,38 +60,23 @@ impl DatePicker {
 		self.selection.get().is_some()
 	}
 
-	pub(crate) fn render(
-		self,
-		label: &str,
-		current_date: NaiveDate,
-		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
-	) -> Option<Element> {
-		let selection = self.selection.get()?;
-		Some(picker(
-			self,
-			selection,
-			label,
-			current_date,
-			on_change,
-			false,
-		))
-	}
-
 	pub(crate) fn render_calm(
 		self,
 		label: &str,
 		current_date: NaiveDate,
 		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
 	) -> Option<Element> {
+		self.render_optional(label, Some(current_date), on_change)
+	}
+
+	pub(crate) fn render_optional(
+		self,
+		label: &str,
+		current_date: Option<NaiveDate>,
+		on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
+	) -> Option<Element> {
 		let selection = self.selection.get()?;
-		Some(picker(
-			self,
-			selection,
-			label,
-			current_date,
-			on_change,
-			true,
-		))
+		Some(picker(self, selection, label, current_date, on_change))
 	}
 }
 
@@ -129,9 +107,8 @@ fn picker(
 	picker: DatePicker,
 	selection: Selection,
 	label: &str,
-	current_date: NaiveDate,
+	current_date: Option<NaiveDate>,
 	on_change: impl Fn(NaiveDate) + Send + Sync + 'static,
-	quiet: bool,
 ) -> Element {
 	let month = selection.month;
 	let previous = month.checked_sub_months(Months::new(1));
@@ -160,7 +137,7 @@ fn picker(
 					.checked_sub(offset)
 					.and_then(|slot| month.with_day(slot + 1))
 				{
-					Some(date) => day_button(picker, date, selection.selected == date, quiet),
+					Some(date) => day_button(picker, date, selection.selected == date),
 					None => View().class("flex-1 min-w-11").aria_hidden(true),
 				}
 			}))
@@ -173,14 +150,14 @@ fn picker(
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-2")
-				.child(month_button(picker, previous, "‹", "Previous month", quiet))
+				.child(month_button(picker, previous, "‹", "Previous month"))
 				.child(
 					Heading(2, month.format("%B %Y").to_string())
 						.class("text-xl text-center")
 						.aria_live(Live::Polite)
 						.class(theme::DISPLAY),
 				)
-				.child(month_button(picker, next, "›", "Next month", quiet)),
+				.child(month_button(picker, next, "›", "Next month")),
 		)
 		.child(View().class("-mx-5").child(weekdays).children(days))
 		.child(
@@ -197,7 +174,7 @@ fn picker(
 					.and_then(Selection::chosen)
 				{
 					picker.dismiss();
-					if chosen != current_date {
+					if Some(chosen) != current_date {
 						on_change(chosen);
 					}
 				}
@@ -208,34 +185,11 @@ fn picker(
 		}))
 }
 
-fn month_button(
-	picker: DatePicker,
-	target: Option<NaiveDate>,
-	icon: &str,
-	name: &str,
-	quiet: bool,
-) -> Element {
+fn month_button(picker: DatePicker, target: Option<NaiveDate>, icon: &str, name: &str) -> Element {
 	let target = target.filter(|date| (0..=9999).contains(&date.year()));
-	if quiet {
-		return crate::components::calm::action(icon)
-			.aria_label(name)
-			.enabled(target.is_some())
-			.on_press(move || {
-				if let Some(target) = target {
-					picker.selection.try_update(|selection| {
-						if let Some(selection) = selection {
-							selection.month = target;
-						}
-					});
-				}
-			});
-	}
-	WiredButton::builder()
-		.theme(theme::OPENBUDGET)
-		.variant(ButtonVariant::Secondary)
-		.label(icon)
-		.class("shrink-0 min-w-11 px-3 py-2")
-		.disabled(target.is_none())
+	crate::components::calm::action(icon)
+		.aria_label(name)
+		.enabled(target.is_some())
 		.on_press(move || {
 			if let Some(target) = target {
 				picker.selection.try_update(|selection| {
@@ -245,17 +199,14 @@ fn month_button(
 				});
 			}
 		})
-		.build()
-		.aria_label(name)
 }
 
-fn day_button(picker: DatePicker, date: NaiveDate, selected: bool, quiet: bool) -> Element {
-	let variant = if selected && !quiet {
-		ButtonVariant::Primary
-	} else {
-		ButtonVariant::Secondary
-	};
-	let ink = components::button(variant, i64::from(date.day()), theme::OPENBUDGET);
+fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
+	let ink = components::button(
+		ButtonVariant::Secondary,
+		i64::from(date.day()),
+		theme::OPENBUDGET,
+	);
 	let mut button = Pressable(date.format("%A, %-d %B %Y").to_string())
 		.class("flex-1 min-w-11 h-12 items-center justify-center")
 		.class(tone_class("text", ink.content_tone()))
@@ -274,4 +225,40 @@ fn day_button(picker: DatePicker, date: NaiveDate, selected: bool, quiet: bool) 
 			}
 		});
 	})
+}
+
+#[cfg(test)]
+pub(crate) fn select_date_for_test(
+	tester: &mut leptoskit_testing::WidgetTester,
+	label: &str,
+	previous: Option<NaiveDate>,
+	target: NaiveDate,
+) {
+	use leptoskit_testing::Finder;
+	let today = crate::services::entity_today("UTC").unwrap();
+	let current = previous.unwrap_or(today);
+	let value = previous.map_or_else(
+		|| "Choose date".to_owned(),
+		|day| super::calm_forms::display_date(&day.to_string()),
+	);
+	tester
+		.tap(&Finder::label(format!("{label}: {value}")))
+		.unwrap();
+	let difference =
+		(target.year() - current.year()) * 12 + target.month() as i32 - current.month() as i32;
+	for _ in 0..difference.unsigned_abs() {
+		tester
+			.tap(&Finder::label(if difference < 0 {
+				"Previous month"
+			} else {
+				"Next month"
+			}))
+			.unwrap();
+	}
+	tester
+		.tap(&Finder::label(target.format("%A, %-d %B %Y").to_string()))
+		.unwrap();
+	tester
+		.tap(&Finder::label(format!("Use {}", date_label(target))))
+		.unwrap();
 }

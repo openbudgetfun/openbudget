@@ -4,7 +4,6 @@ use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::Journal;
 
 use crate::components::calm;
-use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Books;
@@ -37,7 +36,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 		if let Some(id) = journal.id {
 			let nav = navigation.clone();
 			let entity = entity_id.clone();
-			let date = calm_ledger::date(&journal.date);
+			let date = crate::components::calm_forms::display_date(&journal.date);
 			let title = journal
 				.narration
 				.as_deref()
@@ -54,7 +53,13 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 						View()
 							.class("gap-1")
 							.child(Text(title).class("text-base"))
-							.child(Text(format!("{date} · {}", journal.status)).class("text-sm")),
+							.child(
+								Text(format!(
+									"{date} · {}",
+									crate::components::calm_ledger::display_kind(&journal.status)
+								))
+								.class("text-sm"),
+							),
 					)
 					.child(Text("›").aria_hidden(true).class("text-xl"))
 					.on_press(move || {

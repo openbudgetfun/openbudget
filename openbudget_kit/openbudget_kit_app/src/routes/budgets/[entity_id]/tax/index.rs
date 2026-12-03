@@ -213,10 +213,12 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					let end = crate::services::books::stored_date(&report.year_end)
 						.and_then(|date| date.pred_opt())
 						.map(|date| date.format("%-d %b %Y").to_string())
-						.unwrap_or_else(|| calm_ledger::date(&report.year_end));
+						.unwrap_or_else(|| {
+							crate::components::calm_forms::display_date(&report.year_end)
+						});
 					body = body.child(stepper).child(Text(format!(
 						"{} to {end}",
-						calm_ledger::date(&report.year_start)
+						crate::components::calm_forms::display_date(&report.year_start)
 					)));
 					body = body.children((report.maturity == "preview").then(preview_disclaimer));
 					let money = |amount| {

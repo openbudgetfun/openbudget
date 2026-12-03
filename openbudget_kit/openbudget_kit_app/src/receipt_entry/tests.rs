@@ -57,9 +57,9 @@ async fn corrects_a_suggestion_before_saving_a_draft_with_the_selected_original(
 		ui.resize(390.0, 1700.0).unwrap();
 		ui.enter_text(&Finder::label("Total paid"), "29.00").unwrap();
 		press(&mut ui, "Paid from");
-		press(&mut ui, "Cash · 100");
+		press(&mut ui, "100 Cash");
 		press(&mut ui, "Spending category");
-		press(&mut ui, "Supplies · 200");
+		press(&mut ui, "200 Supplies");
 		press(&mut ui, "Save draft with receipt");
 		let line = |id, debit, credit| json!({
 			"__className__":"JournalLineInput", "ledgerAccountId":id, "debitMinor":debit, "creditMinor":credit,

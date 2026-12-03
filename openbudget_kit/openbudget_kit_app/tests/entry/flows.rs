@@ -238,6 +238,143 @@ fn month_request(id: &str, response: Value) -> (&'static str, Value, &'static st
 	)
 }
 
+#[tokio::test]
+async fn resting_routes_keep_actions_quiet() {
+	use leptoskit::native::NativeKind;
+
+	let company = company("company", "Studio");
+	let as_of = wire_date();
+	let cases = [
+		(
+			"/budgets/company/plan",
+			"Groceries",
+			None,
+			vec![
+				ok("entity/listSummaries", json!({}), summary(&company)),
+				month_request("company", month("company", Some(5000), 0)),
+			],
+		),
+		(
+			"/budgets/company/more",
+			"Books",
+			Some("‹ Budget"),
+			vec![ok(
+				"entity/get",
+				json!({"entityId":"company"}),
+				company.clone(),
+			)],
+		),
+		(
+			"/budgets/company/books",
+			"No posted balances for this period.",
+			Some("‹ More"),
+			vec![
+				ok("entity/get", json!({"entityId":"company"}), company.clone()),
+				ok(
+					"ledger/listAccounts",
+					json!({"entityId":"company", "includeArchived":false}),
+					json!([]),
+				),
+				ok(
+					"ledger/trialBalance",
+					json!({"entityId":"company", "asOf":as_of}),
+					json!({
+						"entityId":"company", "currencyCode":"GBP", "asOf":as_of,
+						"rows":[], "totalDebitMinor":0, "totalCreditMinor":0
+					}),
+				),
+			],
+		),
+	];
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (path, loaded, back, exchanges) in cases {
+				let (session, server) = fixture(exchanges);
+				session.sign_in(serde_json::from_value(credentials()).unwrap());
+				let navigation = Navigation::new(Route::parse(path).unwrap());
+				let mut tester = mount(navigation, session);
+				wait_for(&mut tester, &Finder::text(loaded)).await;
+				let surface = tester.surface();
+				let mut pending = vec![surface.root().unwrap()];
+				let mut buttons = Vec::new();
+				while let Some(id) = pending.pop() {
+					let kind = surface.kind(id);
+					let props = surface.props(id);
+					if props.aria().effective_role(kind) == Some(Role::Button) {
+						let name = props.accessible_name().unwrap_or_default().to_owned();
+						assert!(
+							!["retry", "refresh", "reload"]
+								.iter()
+								.any(|word| name.to_lowercase().contains(word)),
+							"{path}: {name}"
+						);
+						let mut descendants = surface.children(id).to_vec();
+						let mut framed = false;
+						let mut filled = false;
+						while let Some(child) = descendants.pop() {
+							if surface.kind(child) == NativeKind::Vector {
+								framed = true;
+								filled |=
+									surface
+										.props(child)
+										.drawing
+										.as_ref()
+										.is_some_and(|drawing| {
+											drawing
+												.paths()
+												.iter()
+												.any(|path| path.fill_color().is_some())
+										});
+							}
+							descendants.extend_from_slice(surface.children(child));
+						}
+						buttons.push((name, framed, filled));
+					}
+					pending.extend(surface.children(id).iter().rev().copied());
+				}
+				if let Some(back) = back {
+					assert_eq!(
+						buttons.first().map(|button| button.0.as_str()),
+						Some(back),
+						"{path}"
+					);
+				}
+				if path.ends_with("/plan") {
+					assert!(
+						buttons.iter().any(|(name, framed, filled)| {
+							name == "Add spending" && *framed && *filled
+						}),
+						"{path}: {buttons:?}"
+					);
+					assert!(
+						buttons.iter().any(|(name, framed, filled)| {
+							name == "Move money" && *framed && !*filled
+						}),
+						"{path}: {buttons:?}"
+					);
+				}
+				assert!(
+					buttons
+						.iter()
+						.filter(|(_, framed, filled)| *framed && *filled)
+						.count()
+						<= 1,
+					"{path}: {buttons:?}"
+				);
+				assert!(
+					buttons
+						.iter()
+						.filter(|(_, framed, filled)| *framed && !*filled)
+						.count()
+						<= 2,
+					"{path}: {buttons:?}"
+				);
+				server.join().unwrap();
+			}
+		})
+		.await;
+}
+
 fn account(id: &str, entity_id: &str, name: &str, code: &str) -> Value {
 	json!({
 		"id": id, "entityId": entity_id, "name": name, "kind": "checking",

@@ -11,7 +11,6 @@ use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 
 use crate::components::calm;
-use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::journal_editor::frame;
@@ -321,7 +320,7 @@ fn title(row: &TransactionView) -> &str {
 }
 
 fn date(row: &TransactionView) -> String {
-	calm_ledger::date(&row.transaction.date)
+	crate::components::calm_forms::display_date(&row.transaction.date)
 }
 
 fn amount(row: &TransactionView) -> String {

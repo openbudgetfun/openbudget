@@ -622,14 +622,12 @@ async fn add_from_empty_rejects_invalid_amounts_and_dates_then_refreshes_once() 
 			tester
 				.enter_text(&Finder::label("Amount (KWD)"), "12.345")
 				.unwrap();
-			tester
-				.enter_text(&Finder::label("Start date"), "2027-02-29")
-				.unwrap();
-			tester.tap(&button("Save schedule")).unwrap();
-			shown(&mut tester, "Enter a valid schedule date as YYYY-MM-DD.").await;
-			tester
-				.enter_text(&Finder::label("Start date"), "2028-02-29")
-				.unwrap();
+			crate::components::calendar::select_date_for_test(
+				&mut tester,
+				"Start date",
+				crate::services::entity_today("UTC"),
+				chrono::NaiveDate::from_ymd_opt(2028, 2, 29).unwrap(),
+			);
 			tester.tap(&button("More details")).unwrap();
 			tester
 				.enter_text(&Finder::label("End date (optional)"), "2028-01-31")
@@ -768,9 +766,12 @@ async fn failed_create_requires_reading_current_schedules_before_another_save() 
 			tester
 				.enter_text(&Finder::label("Amount (JPY)"), "125")
 				.unwrap();
-			tester
-				.enter_text(&Finder::label("Start date"), "2027-12-31")
-				.unwrap();
+			crate::components::calendar::select_date_for_test(
+				&mut tester,
+				"Start date",
+				crate::services::entity_today("UTC"),
+				chrono::NaiveDate::from_ymd_opt(2027, 12, 31).unwrap(),
+			);
 			tester.tap(&button("Save schedule")).unwrap();
 			reply(
 				fixture
@@ -823,9 +824,12 @@ async fn late_update_does_not_refresh_or_replace_the_other_entity() {
 			tester.tap(&button("Edit schedule for Rent")).unwrap();
 			fixture.references(json!([]), json!([])).await;
 			shown(&mut tester, "No payee ›").await;
-			tester
-				.enter_text(&Finder::label("Next date"), "2028-02-29")
-				.unwrap();
+			crate::components::calendar::select_date_for_test(
+				&mut tester,
+				"Next date",
+				Some(chrono::NaiveDate::from_ymd_opt(2028, 1, 31).unwrap()),
+				chrono::NaiveDate::from_ymd_opt(2028, 2, 29).unwrap(),
+			);
 			tester.tap(&button("Save schedule")).unwrap();
 			let update = fixture
 				.recurring(

@@ -411,20 +411,20 @@ async fn fill_accounts(tester: &mut WidgetTester) {
 	press(tester, "Account for line 1");
 	assert!(
 		tester
-			.find(&Finder::aria_role(Role::Radio, "300 · VAT"))
+			.find(&Finder::aria_role(Role::Radio, "300 VAT"))
 			.is_err()
 	);
 	assert!(
 		tester
-			.find(&Finder::aria_role(Role::Radio, "400 · Old"))
+			.find(&Finder::aria_role(Role::Radio, "400 Old"))
 			.is_err()
 	);
 	tester
-		.tap(&Finder::aria_role(Role::Radio, "100 · Cash"))
+		.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 		.unwrap();
 	press(tester, "Account for line 2");
 	tester
-		.tap(&Finder::aria_role(Role::Radio, "200 · Sales"))
+		.tap(&Finder::aria_role(Role::Radio, "200 Sales"))
 		.unwrap();
 	enter(tester, "Amount for line 1 (GBP)", "123.45");
 	enter(tester, "Amount for line 2 (GBP)", "123.45");
@@ -548,7 +548,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			enter(&mut tester, "Reference", "J1");
 			press(&mut tester, "Account for line 1");
 			tester
-				.tap(&Finder::aria_role(Role::Radio, "100 · Cash"))
+				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 				.unwrap();
 			enter(&mut tester, "Amount for line 1 (GBP)", "3.75");
 			press(&mut tester, "Account for line 2");
@@ -557,23 +557,23 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				"New book entry",
 				"‹ Add entry",
 				&[
-					(Some(Role::Radio), "100 · Cash"),
+					(Some(Role::Radio), "100 Cash"),
 					(Some(Role::Button), "Add line"),
 					(Some(Role::Button), "Save draft"),
 					(Some(Role::Button), "Post entry"),
-					(Some(Role::Radio), "200 · Sales"),
+					(Some(Role::Radio), "200 Sales"),
 				],
 				true,
 			);
 
 			tester
-				.tap(&Finder::aria_role(Role::Radio, "200 · Sales"))
+				.tap(&Finder::aria_role(Role::Radio, "200 Sales"))
 				.unwrap();
 			enter(&mut tester, "Amount for line 2 (GBP)", "5.00");
 			press(&mut tester, "Add line");
 			press(&mut tester, "Account for line 3");
 			tester
-				.tap(&Finder::aria_role(Role::Radio, "100 · Cash"))
+				.tap(&Finder::aria_role(Role::Radio, "100 Cash"))
 				.unwrap();
 			enter(&mut tester, "Amount for line 3 (GBP)", "1.25");
 			shown(&mut tester, "Balanced").await;
@@ -693,7 +693,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			press(&mut tester, "Account for line 1");
-			let account = Finder::aria_role(Role::Radio, "100 · Cash");
+			let account = Finder::aria_role(Role::Radio, "100 Cash");
 			tester.find(&account).unwrap();
 			assert!(handle_system_back());
 			tester.pump();

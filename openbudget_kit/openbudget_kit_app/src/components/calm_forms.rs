@@ -10,36 +10,78 @@ pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class(HAND)
 		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class("text-base font-semibold"))
+		.child(Text(label.to_owned()).class("text-base"))
 		.child(Text(format!("{value} ›")).class("text-base"))
+}
+
+/// A date picker using the same ruled row as other pickers.
+pub(crate) fn date_picker(
+	picker: super::calendar::DatePicker,
+	label: &str,
+	value: chrono::NaiveDate,
+) -> Element {
+	picker_row(label, &display_date(&value.to_string()))
+		.aria_label(format!("{label} {}", display_date(&value.to_string())))
+		.focus_on(picker.focus())
+		.on_press(move || picker.open(value))
+}
+
+pub(crate) fn required_date_picker(
+	picker: super::calendar::DatePicker,
+	label: &str,
+	value: Option<chrono::NaiveDate>,
+) -> Element {
+	let initial = value.or_else(|| crate::services::entity_today("UTC"));
+	let text = value.map_or_else(
+		|| "Choose date".to_owned(),
+		|day| display_date(&day.to_string()),
+	);
+	picker_row(label, &text)
+		.enabled(initial.is_some())
+		.focus_on(picker.focus())
+		.on_press(move || {
+			if let Some(day) = initial {
+				picker.open(day);
+			}
+		})
 }
 
 /// An unboxed option which announces its selection.
 pub(crate) fn choice(label: &str, selected: bool) -> Element {
-	Pressable(label.to_owned())
-		.role(Role::Radio)
-		.aria_checked(selected)
-		.class(HAND)
-		.class("min-h-11 flex-row items-center gap-2")
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true))
-		.child(Text(label.to_owned()))
+	choice_disabled(label, selected, false)
+}
+
+pub(crate) fn choice_disabled(label: &str, selected: bool, disabled: bool) -> Element {
+	choice_control(label, None, selected, disabled)
 }
 
 /// An option with separate context beneath its name.
 pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Element {
-	Pressable(label.to_owned())
+	choice_control(label, Some(detail), selected, false)
+}
+
+fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Element {
+	let control = Pressable(label.to_owned())
+		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
-		.aria_description(detail.to_owned())
 		.class(HAND)
-		.class("min-h-11 flex-row items-start gap-2 py-2")
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true))
-		.child(
-			View()
-				.class("min-w-0 grow gap-1")
-				.child(Text(label.to_owned()).class("text-base"))
-				.child(Text(detail.to_owned()).class("text-sm")),
-		)
+		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true));
+	if let Some(detail) = detail {
+		control
+			.aria_description(detail.to_owned())
+			.class("min-h-11 flex-row items-start gap-2 py-2")
+			.child(
+				View()
+					.class("min-w-0 grow gap-1")
+					.child(Text(label.to_owned()).class("text-base"))
+					.child(Text(detail.to_owned()).class("text-sm")),
+			)
+	} else {
+		control
+			.class("min-h-11 flex-row items-center gap-2")
+			.child(Text(label.to_owned()))
+	}
 }
 
 /// A quiet disclosure control.

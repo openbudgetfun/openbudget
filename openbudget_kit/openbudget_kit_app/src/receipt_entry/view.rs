@@ -13,7 +13,6 @@ use super::files::{self};
 use super::review::Review;
 use super::review::eligible;
 use crate::components::calm;
-use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
@@ -207,7 +206,9 @@ fn existing(screen: &Screen, state: &State) -> Element {
 		return view
 			.child(Heading(2, "Attach to this entry?").class(theme::DISPLAY))
 			.child(Text(journal_label(journal)))
-			.child(Text(calm_ledger::date(&journal.date)))
+			.child(Text(crate::components::calm_forms::display_date(
+				&journal.date,
+			)))
 			.child(Text(journal_status(journal)))
 			.child(SketchPrimary("Attach receipt").on_press(move || attach.save()))
 			.child(
@@ -232,7 +233,9 @@ fn existing(screen: &Screen, state: &State) -> Element {
 					View()
 						.class("gap-1")
 						.child(Text(label))
-						.child(Text(calm_ledger::date(&journal.date)))
+						.child(Text(crate::components::calm_forms::display_date(
+							&journal.date,
+						)))
 						.child(Text(journal_status(journal))),
 				)
 				.child(Text("›").aria_hidden(true))
@@ -262,10 +265,10 @@ fn journal_label(journal: &openbudget_serverpod_client::ledger::Journal) -> Stri
 }
 
 fn journal_status(journal: &openbudget_serverpod_client::ledger::Journal) -> &'static str {
-	if journal.status == "draft" {
-		"Draft"
-	} else {
-		"Recorded"
+	match journal.status.as_str() {
+		"draft" => "Draft",
+		"posted" => "Posted",
+		_ => "Recorded",
 	}
 }
 
@@ -287,31 +290,34 @@ fn review(screen: &Screen, state: &State) -> Element {
 		return calendar;
 	}
 
-	let mut fields = View()
-		.class("gap-4")
-		.child(Heading(2, "Review receipt details").class(theme::DISPLAY))
-		.child(field(screen, review, "Supplier", "Optional", |r| {
-			&mut r.supplier
-		}))
-		.children(date.map(|date| calm_ledger::date_picker(screen.calendar, "Date", date)))
-		.child(amount(screen, review, "Total paid", |r| &mut r.total))
-		.child(account(screen, state, true, "Paid from", &review.payment))
-		.child(account(
-			screen,
-			state,
-			false,
-			"Spending category",
-			&review.category,
-		))
-		.child(
-			calm::action("Optional details")
-				.aria_expanded(state.show_details)
-				.on_press(move || {
-					details
-						.state
-						.update(|state| state.show_details = !state.show_details);
-				}),
-		);
+	let mut fields =
+		View()
+			.class("gap-4")
+			.child(Heading(2, "Review receipt details").class(theme::DISPLAY))
+			.child(field(screen, review, "Supplier", "Optional", |r| {
+				&mut r.supplier
+			}))
+			.children(date.map(|date| {
+				crate::components::calm_forms::date_picker(screen.calendar, "Date", date)
+			}))
+			.child(amount(screen, review, "Total paid", |r| &mut r.total))
+			.child(account(screen, state, true, "Paid from", &review.payment))
+			.child(account(
+				screen,
+				state,
+				false,
+				"Spending category",
+				&review.category,
+			))
+			.child(
+				calm::action("Optional details")
+					.aria_expanded(state.show_details)
+					.on_press(move || {
+						details
+							.state
+							.update(|state| state.show_details = !state.show_details);
+					}),
+			);
 	if state.show_details {
 		let update_notes = screen.clone();
 		let currency = state
@@ -438,7 +444,7 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 			found = true;
 			let pick = screen.clone();
 			fields = fields.child(
-				calm::navigation_row(format!("{} · {}", account.name, account.code)).on_press(
+				calm::navigation_row(format!("{} {}", account.code, account.name)).on_press(
 					move || {
 						pick.state.update(|state| {
 							if payment {
