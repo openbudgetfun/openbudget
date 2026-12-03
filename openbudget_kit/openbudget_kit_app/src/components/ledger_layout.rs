@@ -284,13 +284,14 @@ pub(crate) fn icon_button(label: &str, icon: Icon) -> Element {
 
 pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
-		.class("min-h-11 flex-row items-center gap-1 rounded-lg px-1")
+		.class("min-h-11 max-w-full flex-row items-center gap-1 rounded-lg px-1")
 		.class(tone_class("hover:bg", MIST))
 		.child(
 			icon.draw("size-4 shrink-0", BALLPOINT)
 				.test_id("plan-button-icon"),
 		)
-		.child(Text(label.to_owned()).class(HAND).class("text-base"))
+		// A long label wraps on a narrow screen rather than running off it.
+		.child(Text(label.to_owned()).class(HAND).class("min-w-0 shrink text-base"))
 }
 
 pub(crate) fn column(label: &str, class: &str, right: bool) -> Element {

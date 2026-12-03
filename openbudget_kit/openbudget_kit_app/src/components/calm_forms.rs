@@ -334,7 +334,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			.class("min-h-11 flex-row items-start gap-2 py-2")
 			.child(
 				View()
-					.class("min-w-0 grow gap-1")
+					.class("min-w-0 shrink grow gap-1")
 					.child(Text(label.to_owned()).class("text-base"))
 					.child(Text(detail.to_owned()).class("text-sm")),
 			)
