@@ -1,6 +1,7 @@
 //! One application shared by the browser, server, and native runners.
 
 pub mod components;
+mod journal_editor;
 pub mod routes;
 pub mod services;
 pub mod theme;

@@ -67,6 +67,37 @@ pub struct JournalLineInput {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub tax_code: Option<String>,
 }
+
+/// The journal sources the ledger endpoint accepts from callers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DraftJournalSource {
+	Manual,
+	Opening,
+	Imported,
+}
+
+impl DraftJournalSource {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Manual => "manual",
+			Self::Opening => "opening",
+			Self::Imported => "imported",
+		}
+	}
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDraftJournal<'a> {
+	pub entity_id: &'a str,
+	pub date: &'a str,
+	pub lines: &'a [JournalLineInput],
+	pub journal_id: Option<&'a str>,
+	pub reference: &'a str,
+	pub narration: Option<&'a str>,
+	pub source: DraftJournalSource,
+}
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerPeriodLock {
@@ -185,14 +216,10 @@ impl Client {
 	pub async fn save_journal(
 		&self,
 		token: &str,
-		entity_id: &str,
-		date: &str,
-		lines: &[JournalLineInput],
-		journal_id: Option<&str>,
-		reference: &str,
-		narration: Option<&str>,
+		draft: &SaveDraftJournal<'_>,
 	) -> Result<Journal, Error> {
-		self.call("ledger", "saveDraftJournal", &serde_json::json!({"entityId": entity_id, "date": date, "lines": lines, "journalId": journal_id, "reference": reference, "narration": narration, "source": "manual"}), Some(token)).await
+		self.call("ledger", "saveDraftJournal", draft, Some(token))
+			.await
 	}
 
 	pub async fn post_journal(&self, token: &str, journal_id: &str) -> Result<Journal, Error> {

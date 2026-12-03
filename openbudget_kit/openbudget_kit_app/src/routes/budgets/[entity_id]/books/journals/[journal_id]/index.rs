@@ -8,11 +8,12 @@ use openbudget_serverpod_client::ledger::LedgerPeriodLock;
 
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::sketch_card;
+use crate::routes::JournalEdit;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::budgets::entity_id::books::journals::index::JournalStatus;
-use crate::routes::budgets::entity_id::books::journals::index::cursor;
+use crate::services::books::find_journal;
 use crate::services::session;
 use crate::services::tasks;
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -114,6 +115,7 @@ fn load(
 	busy.set(true);
 	data.set(None);
 	status.set("Loading journal…".into());
+	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = route.clone();
 		let result = session
@@ -121,32 +123,9 @@ fn load(
 				let route = route.clone();
 				async move {
 					// Locate the journal in this entity before requesting its lines.
-					let mut next = None;
-					let journal = loop {
-						let page = client
-							.journals(&token, &route.entity_id, next.as_deref())
-							.await?;
-						if page.iter().any(|j| j.entity_id != route.entity_id) {
-							return Err(openbudget_serverpod_client::Error::InvalidPayload);
-						}
-						if let Some(j) = page
-							.iter()
-							.find(|j| j.id.as_deref() == Some(&route.journal_id))
-						{
-							break Some(j.clone());
-						}
-						if page.len() < 100 {
-							break None;
-						}
-						let Some(after) = page.last().and_then(cursor) else {
-							return Err(openbudget_serverpod_client::Error::InvalidPayload);
-						};
-						if next.as_ref() == Some(&after) {
-							return Err(openbudget_serverpod_client::Error::InvalidPayload);
-						}
-						next = Some(after);
-					};
-					let Some(journal) = journal else {
+					let Some(journal) =
+						find_journal(&client, &token, &route.entity_id, &route.journal_id).await?
+					else {
 						return Ok(None);
 					};
 					let accounts = client
@@ -181,7 +160,15 @@ fn load(
 				}
 			})
 			.await;
-		if navigation.current() != crate::routes::Route::JournalDetail(expected) {
+		if busy.try_get_untracked().is_none()
+			|| navigation.current() != crate::routes::Route::JournalDetail(expected)
+		{
+			return;
+		}
+		if session.generation() != generation {
+			if !session.is_signed_in() {
+				navigation.replace(Login);
+			}
 			return;
 		}
 		busy.set(false);
@@ -206,7 +193,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see this journal."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let key = (route.entity_id.clone(), route.journal_id.clone());
+	let key = (&route.entity_id, &route.journal_id, session.generation());
 	let data = remember_keyed(&key, || None::<DetailData>);
 	let status = remember_keyed(&key, String::new);
 	let busy = remember_keyed(&key, || false);
@@ -230,6 +217,16 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		)
 		.child(JournalStatus(status.get()));
 	if let Some(value) = data.get() {
+		if value.journal.status == "draft" {
+			let navigation = navigation.clone();
+			let edit = JournalEdit {
+				entity_id: route.entity_id.clone(),
+				journal_id: route.journal_id.clone(),
+			};
+			view = view.child(
+				SketchButton("Edit draft").on_press(move || navigation.navigate(edit.clone())),
+			);
+		}
 		view = view.child(Detail(value));
 	}
 	view.child(SketchButton("Retry").on_press(move || {

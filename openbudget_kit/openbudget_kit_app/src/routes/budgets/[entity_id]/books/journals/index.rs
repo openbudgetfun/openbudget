@@ -1,5 +1,4 @@
 //! Read-only journal list.
-use base64::Engine;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::Journal;
@@ -7,20 +6,17 @@ use openbudget_serverpod_client::ledger::Journal;
 use crate::components::sketch::SketchButton;
 use crate::routes::Books;
 use crate::routes::JournalDetail;
+use crate::routes::JournalNew;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::books::JOURNAL_PAGE_SIZE;
+use crate::services::books::cursor;
 use crate::services::session;
 use crate::services::tasks;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Journals {
 	pub entity_id: String,
-}
-
-pub fn cursor(journal: &Journal) -> Option<String> {
-	let date = journal.date.get(..10)?;
-	let id = journal.id.as_ref()?;
-	Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(format!("{date}|{id}")))
 }
 
 #[component]
@@ -91,6 +87,7 @@ fn load(
 	}
 	busy.set(true);
 	status.set("Loading journals…".into());
+	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = entity_id.clone();
 		let result = session
@@ -100,10 +97,17 @@ fn load(
 				async move { client.journals(&token, &entity_id, next.as_deref()).await }
 			})
 			.await;
-		if navigation.current()
-			!= crate::routes::Route::Journals(Journals {
-				entity_id: expected.clone(),
-			}) {
+		if busy.try_get_untracked().is_none()
+			|| navigation.current()
+				!= crate::routes::Route::Journals(Journals {
+					entity_id: expected.clone(),
+				}) {
+			return;
+		}
+		if session.generation() != generation {
+			if !session.is_signed_in() {
+				navigation.replace(Login);
+			}
 			return;
 		}
 		busy.set(false);
@@ -113,7 +117,7 @@ fn load(
 					.iter()
 					.all(|j| j.entity_id == expected && j.id.is_some()) =>
 			{
-				more.set(page.len() == 100);
+				more.set(page.len() == JOURNAL_PAGE_SIZE);
 				let mut all = if append { items.get() } else { Vec::new() };
 				all.extend(page);
 				items.set(all);
@@ -135,14 +139,15 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			.child(Text("Sign in to see journals."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
-	let items = remember_keyed(&route.entity_id, Vec::<Journal>::new);
-	let status = remember_keyed(&route.entity_id, String::new);
-	let busy = remember_keyed(&route.entity_id, || false);
-	let more = remember_keyed(&route.entity_id, || false);
+	let key = (&route.entity_id, session.generation());
+	let items = remember_keyed(&key, Vec::<Journal>::new);
+	let status = remember_keyed(&key, String::new);
+	let busy = remember_keyed(&key, || false);
+	let more = remember_keyed(&key, || false);
 	let init_session = session.clone();
 	let init_nav = navigation.clone();
 	let init_entity = route.entity_id.clone();
-	let _started = remember_keyed(&route.entity_id, move || {
+	let _started = remember_keyed(&key, move || {
 		load(
 			init_session,
 			init_nav,
@@ -162,6 +167,10 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let next_entity = route.entity_id.clone();
 	let back = navigation.clone();
 	let back_entity = route.entity_id.clone();
+	let new = JournalNew {
+		entity_id: route.entity_id.clone(),
+	};
+	let create = navigation.clone();
 	let mut view = ScrollView()
 		.class("gap-4 p-6")
 		.child(
@@ -169,6 +178,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 				.class("text-3xl")
 				.class(crate::theme::DISPLAY),
 		)
+		.child(SketchButton("New journal").on_press(move || create.navigate(new.clone())))
 		.child(JournalStatus(status.get()));
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
