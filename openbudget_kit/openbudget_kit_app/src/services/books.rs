@@ -202,3 +202,65 @@ pub(crate) async fn find_journal_keeping(
 		next = Some(after);
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn journal(id: &str, status: &str, date: &str, reference: &str, note: Option<&str>) -> Journal {
+		Journal {
+			id: Some(id.to_owned()),
+			entity_id: "book".to_owned(),
+			date: format!("{date}T00:00:00.000Z"),
+			reference: reference.to_owned(),
+			narration: note.map(str::to_owned),
+			status: status.to_owned(),
+			source: "manual".to_owned(),
+			reversal_of_journal_id: None,
+		}
+	}
+
+	fn shown(query: &str, filter: StatusFilter) -> Vec<String> {
+		let state = BooksState {
+			journals: vec![
+				journal("a", "posted", "2026-11-30", "INV-7", Some("Client fee")),
+				journal("b", "draft", "2026-11-15", "", Some("New laptop")),
+				journal("c", "posted", "2026-10-01", "RENT-10", None),
+			],
+			loaded: true,
+			query: query.to_owned(),
+			filter,
+			..BooksState::default()
+		};
+		state
+			.shown()
+			.into_iter()
+			.filter_map(|journal| journal.id)
+			.collect()
+	}
+
+	#[test]
+	fn the_filter_keeps_drafts_or_posted_entries_in_server_order() {
+		assert_eq!(shown("", StatusFilter::All), ["a", "b", "c"]);
+		assert_eq!(shown("", StatusFilter::Drafts), ["b"]);
+		assert_eq!(shown("", StatusFilter::Posted), ["a", "c"]);
+	}
+
+	#[test]
+	fn the_search_reads_reference_note_and_day_in_any_case_and_trims_its_words() {
+		for (query, expected) in [
+			("inv-7", &["a"][..]),
+			("  LAPTOP ", &["b"][..]),
+			("rent", &["c"][..]),
+			("2026-1", &["a", "b", "c"][..]),
+			("2026-11-15", &["b"][..]),
+			// The stored time is not part of the day.
+			("00:00", &[][..]),
+			("nothing", &[][..]),
+		] {
+			assert_eq!(shown(query, StatusFilter::All), expected, "{query:?}");
+		}
+		assert_eq!(shown("2026-1", StatusFilter::Posted), ["a", "c"]);
+		assert!(shown("laptop", StatusFilter::Posted).is_empty());
+	}
+}

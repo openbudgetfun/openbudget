@@ -1749,3 +1749,155 @@ async fn a_new_entry_kept_for_later_comes_back_until_it_is_discarded() {
 		})
 		.await;
 }
+
+fn entry(id: &str, status: &str, date: &str, reference: &str, note: &str) -> Value {
+	json!({
+		"id":id, "entityId":"book", "date":date, "status":status,
+		"source":"manual", "reference":reference, "narration":note,
+	})
+}
+
+/// The register's rows on screen, by their notes.
+fn notes_shown(tester: &WidgetTester) -> Vec<&'static str> {
+	["Client fee", "New laptop", "October rent"]
+		.into_iter()
+		.filter(|note| tester.query(&Finder::text(*note)).unwrap().is_some())
+		.collect()
+}
+
+#[tokio::test]
+async fn the_register_searches_note_reference_and_date_and_filters_by_status() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone(), LIST);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			fixture
+				.lookup(json!([
+					entry(
+						"a",
+						"posted",
+						"2026-11-30T00:00:00.000Z",
+						"INV-7",
+						"Client fee"
+					),
+					entry("b", "draft", "2026-11-15T00:00:00.000Z", "", "New laptop"),
+					entry(
+						"c",
+						"posted",
+						"2026-10-01T00:00:00.000Z",
+						"RENT-10",
+						"October rent"
+					),
+				]))
+				.await;
+			shown(&mut tester, "Client fee").await;
+			assert_eq!(
+				notes_shown(&tester),
+				["Client fee", "New laptop", "October rent"]
+			);
+
+			// The search reads the note, the reference and the date, in any case.
+			for (words, kept) in [
+				("LAPTOP", &["New laptop"][..]),
+				("inv-7", &["Client fee"][..]),
+				("2026-10", &["October rent"][..]),
+			] {
+				enter(&mut tester, "Search book entries", words);
+				tester.pump();
+				assert_eq!(notes_shown(&tester), kept, "searching {words}");
+				tester.find(&Finder::text("1 of 3 entries match.")).unwrap();
+			}
+			enter(&mut tester, "Search book entries", "");
+			tester.pump();
+			assert_eq!(
+				notes_shown(&tester),
+				["Client fee", "New laptop", "October rent"]
+			);
+			assert!(
+				tester
+					.query(&Finder::text("3 of 3 entries match."))
+					.unwrap()
+					.is_none()
+			);
+
+			press(&mut tester, "Show drafts");
+			assert_eq!(notes_shown(&tester), ["New laptop"]);
+			tester.find(&Finder::text("1 of 3 entries match.")).unwrap();
+			press(&mut tester, "Show posted");
+			assert_eq!(notes_shown(&tester), ["Client fee", "October rent"]);
+			tester.find(&Finder::text("2 of 3 entries match.")).unwrap();
+
+			// Search and filter narrow together, and an empty result says
+			// how to widen it.
+			enter(&mut tester, "Search book entries", "laptop");
+			tester.pump();
+			assert!(notes_shown(&tester).is_empty());
+			tester
+				.find(&Finder::text(
+					"No entries match. Clear the search or show all.",
+				))
+				.unwrap();
+			press(&mut tester, "Show all");
+			assert_eq!(notes_shown(&tester), ["New laptop"]);
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reversing_asks_first_then_sends_the_entry_and_the_budget_date_and_opens_the_reversal() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), DETAIL);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			let lines = json!([
+				stored(&input("cash", 12345, 0), 0),
+				stored(&input("sales", 0, 12345), 1),
+			]);
+			fixture
+				.detail(journal("posted", "manual", DATE, "J1"), lines)
+				.await;
+			shown(&mut tester, "2 Dec 2026").await;
+
+			// Asking, and stepping back, sends nothing.
+			press(&mut tester, "Reverse entry");
+			shown(&mut tester, "Reverse this entry?").await;
+			press(&mut tester, "Cancel");
+			fixture.quiet().await;
+			tester.find(&button("Reverse entry")).unwrap();
+
+			press(&mut tester, "Reverse entry");
+			press(&mut tester, "Confirm reversal");
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			let socket = fixture
+				.ledger(
+					"reverseJournal",
+					json!({"journalId":"saved", "date":wire_date(today)}),
+				)
+				.await;
+			shown(&mut tester, "Reversing…").await;
+			reply(
+				socket,
+				200,
+				json!({
+					"id":"reversal", "entityId":"book", "date":wire_date(today),
+					"status":"posted", "source":"manual", "reference":"J1",
+					"narration":"First payment", "reversalOfJournalId":"saved",
+				}),
+			)
+			.await;
+			timeout(WAIT, async {
+				while navigation.current().href().as_str()
+					!= "/budgets/book/books/journals/reversal"
+				{
+					sleep(Duration::from_millis(5)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap_or_else(|_| panic!("the reversal did not open\n{}", tester.describe()));
+		})
+		.await;
+}

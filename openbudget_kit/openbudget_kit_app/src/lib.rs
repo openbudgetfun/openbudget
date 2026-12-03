@@ -11,6 +11,8 @@ pub mod theme;
 mod web_security;
 
 #[cfg(test)]
+mod business_tests;
+#[cfg(test)]
 mod entry_tests;
 #[cfg(test)]
 mod guide_tests;
