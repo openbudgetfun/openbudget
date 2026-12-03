@@ -12,7 +12,7 @@ default = []
 web = ["leptoskit/web", "leptoskit_router/web", "dep:leptos", "dep:wasm-bindgen", "dep:web-sys"]
 native = ["leptoskit/guest", "leptoskit/query", "openbudget-serverpod-client/leptoskit-guest"]
 ios = ["native", "leptoskit/ios"]
-android = ["native", "leptoskit/android"]
+android = ["native", "leptoskit/android", "leptoskit_plugin_gemma/guest"]
 macos = ["native", "leptoskit/macos"]
 windows = ["native", "leptoskit/windows"]
 linux = ["native", "leptoskit/linux"]
@@ -42,6 +42,7 @@ openbudget_messages = { path = "../crates/messages" }
 
 leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["svg"] }
+leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false }
 leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", version = "0.3.0" }
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.

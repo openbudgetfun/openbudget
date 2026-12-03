@@ -9,5 +9,6 @@ name = "leptoskit_app"
 crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
+leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false, features = ["app"] }
 leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "079db770dcbb47974e5db910e32aa2af74b312bb", default-features = false }

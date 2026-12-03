@@ -61,7 +61,8 @@ update_contract = "mobile-v1"
 package_id = "com.openbudget.app"
 viewport_width = 390.0
 viewport_height = 844.0
-plugins = ["http"]
+plugins = ["http", "gemma"]
+optional-plugins = ["gemma"]
 
 [native.plugin-options.http]
 origins = ["https://api.openbudget.app", "https://api-staging.openbudget.app"]
