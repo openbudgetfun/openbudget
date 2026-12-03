@@ -1,11 +1,14 @@
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::CreateEntity;
+use openbudget_serverpod_client::CreateRecurring;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::Environment;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ImportRow;
 use openbudget_serverpod_client::RecurrenceFrequency;
+use openbudget_serverpod_client::RecurringField;
 use openbudget_serverpod_client::ServerException;
+use openbudget_serverpod_client::UpdateRecurring;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -62,6 +65,92 @@ async fn recurring_requests_use_serverpod_method_names_and_identifiers() {
 		json!({
 			"recurringTransactionId": "schedule",
 			"expectedOccurrenceDate": "2027-01-31T00:00:00.000Z",
+		}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn recurring_create_and_update_encode_calendar_dates_and_optional_changes() {
+	let schedule = json!({
+		"id": "schedule", "entityId": "entity", "accountId": "account",
+		"description": "Rent", "amountMinor": -123456, "frequency": "monthly",
+		"nextDate": "2028-01-31T00:00:00.000Z", "isActive": true,
+		"payeeId": "landlord", "envelopeId": "rent", "memo": "Old memo",
+		"endDate": "2028-03-31T00:00:00.000Z"
+	});
+	let (url, capture) = server(200, &schedule.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let created = client
+		.create_recurring(
+			"test-token",
+			&CreateRecurring {
+				account_id: "account".into(),
+				description: "Rent".into(),
+				amount_minor: -123456,
+				frequency: RecurrenceFrequency::Monthly,
+				next_date: "2028-01-31T00:00:00.000Z".into(),
+				payee_id: Some("landlord".into()),
+				envelope_id: Some("rent".into()),
+				memo: Some("Old memo".into()),
+				end_date: Some("2028-03-31T00:00:00.000Z".into()),
+			},
+		)
+		.await
+		.unwrap();
+	assert_eq!(created.payee_id.as_deref(), Some("landlord"));
+	assert_eq!(created.envelope_id.as_deref(), Some("rent"));
+	assert_eq!(created.memo.as_deref(), Some("Old memo"));
+	assert_eq!(
+		created.end_date.as_deref(),
+		Some("2028-03-31T00:00:00.000Z")
+	);
+	assert_recurring_request(
+		capture,
+		"create",
+		json!({
+			"accountId": "account", "description": "Rent", "amountMinor": -123456,
+			"frequency": "monthly", "nextDate": "2028-01-31T00:00:00.000Z",
+			"payeeId": "landlord", "envelopeId": "rent", "memo": "Old memo",
+			"endDate": "2028-03-31T00:00:00.000Z"
+		}),
+	)
+	.await;
+
+	let mut updated = schedule;
+	updated["nextDate"] = json!("2028-02-29T00:00:00.000Z");
+	updated["payeeId"] = Value::Null;
+	updated["envelopeId"] = json!("housing");
+	updated["memo"] = Value::Null;
+	let (url, capture) = server(200, &updated.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let updated = client
+		.update_recurring(
+			"test-token",
+			"schedule",
+			&UpdateRecurring {
+				next_date: Some("2028-02-29T00:00:00.000Z".into()),
+				payee: RecurringField::Clear,
+				envelope: RecurringField::Set("housing".into()),
+				memo: Some(String::new()),
+				..Default::default()
+			},
+		)
+		.await
+		.unwrap();
+	assert_eq!(updated.next_date, "2028-02-29T00:00:00.000Z");
+	assert_eq!(updated.payee_id, None);
+	assert_eq!(updated.envelope_id.as_deref(), Some("housing"));
+	assert_eq!(updated.memo, None);
+	assert_eq!(updated.end_date, created.end_date);
+	assert_recurring_request(
+		capture,
+		"update",
+		json!({
+			"recurringTransactionId": "schedule", "description": null, "amountMinor": null,
+			"frequency": null, "nextDate": "2028-02-29T00:00:00.000Z", "payeeId": null,
+			"clearPayee": true, "envelopeId": "housing", "clearEnvelope": null,
+			"memo": "", "endDate": null, "clearEndDate": null
 		}),
 	)
 	.await;

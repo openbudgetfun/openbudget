@@ -8,8 +8,7 @@ mod recurring;
 mod register;
 use std::fmt;
 
-pub use recurring::RecurrenceFrequency;
-pub use recurring::RecurringTransaction;
+pub use recurring::*;
 pub use register::*;
 use serde::Deserialize;
 use serde::Serialize;

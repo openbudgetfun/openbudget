@@ -1,25 +1,37 @@
-//! Review recurring transactions and act on their occurrences.
+//! Manage recurring schedules and act on their occurrences.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::WiredRadio;
+use openbudget_money::Currency;
+use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_for_code;
+use openbudget_money::format_minor_units;
+use openbudget_money::parse_minor_units;
 use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::CreateRecurring;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::RecurrenceFrequency;
+use openbudget_serverpod_client::RecurringField;
+use openbudget_serverpod_client::RecurringReference;
 use openbudget_serverpod_client::RecurringTransaction;
+use openbudget_serverpod_client::UpdateRecurring;
 
 use crate::components::budget_navigation::budget_navigation;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::initial_date;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
@@ -37,6 +49,209 @@ struct Snapshot {
 	due: usize,
 }
 
+#[derive(Clone, Copy)]
+enum FormMode {
+	Add,
+	Edit(usize),
+}
+
+impl FormMode {
+	fn original(self, snapshot: &Snapshot) -> Option<&RecurringTransaction> {
+		match self {
+			Self::Add => None,
+			Self::Edit(index) => Some(&snapshot.schedules[index]),
+		}
+	}
+}
+
+#[derive(Clone)]
+struct Draft {
+	account_id: Option<String>,
+	description: String,
+	amount: String,
+	expense: bool,
+	frequency: RecurrenceFrequency,
+	next_date: String,
+	end_date: String,
+	payee_id: Option<String>,
+	envelope_id: Option<String>,
+	memo: String,
+	error: Option<&'static str>,
+	open_picker: Option<ReferenceKind>,
+}
+
+impl Draft {
+	fn new() -> Self {
+		Self {
+			account_id: None,
+			description: String::new(),
+			amount: String::new(),
+			expense: true,
+			frequency: RecurrenceFrequency::Monthly,
+			next_date: initial_date(),
+			end_date: String::new(),
+			payee_id: None,
+			envelope_id: None,
+			memo: String::new(),
+			error: None,
+			open_picker: None,
+		}
+	}
+
+	fn edit(original: &RecurringTransaction, currency: &Currency) -> Self {
+		Self {
+			account_id: Some(original.account_id.clone()),
+			description: original.description.clone(),
+			amount: format_minor_units(original.amount_minor, currency.decimals)
+				.trim_start_matches('-')
+				.to_owned(),
+			expense: original.amount_minor < 0,
+			frequency: original.frequency,
+			next_date: date_label(&original.next_date).to_owned(),
+			end_date: original
+				.end_date
+				.as_deref()
+				.map_or("", date_label)
+				.to_owned(),
+			payee_id: original.payee_id.clone(),
+			envelope_id: original.envelope_id.clone(),
+			memo: original.memo.clone().unwrap_or_default(),
+			error: None,
+			open_picker: None,
+		}
+	}
+
+	fn prepare(&self, snapshot: &Snapshot, mode: FormMode) -> Result<Save, &'static str> {
+		let account_id = self.account_id.as_deref().ok_or("Choose an account.")?;
+		let currency = snapshot
+			.accounts
+			.get(account_id)
+			.and_then(schedule_currency)
+			.ok_or("Choose an open transactions account with a supported currency.")?;
+		let description = self.description.trim();
+		if description.is_empty() {
+			return Err("Enter a description.");
+		}
+
+		let amount = parse_minor_units(&self.amount, currency.decimals)
+			.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
+			.ok_or("Enter a positive amount within the currency’s precision and allowed range.")?;
+		let amount_minor = if self.expense { -amount } else { amount };
+		let next_date =
+			civil_date(&self.next_date).ok_or("Enter a valid schedule date as YYYY-MM-DD.")?;
+		let end_date = if self.end_date.trim().is_empty() {
+			None
+		} else {
+			Some(civil_date(&self.end_date).ok_or("Enter a valid end date as YYYY-MM-DD.")?)
+		};
+		if end_date.is_some_and(|end| end < next_date) {
+			return Err("The end date must be on or after the schedule date.");
+		}
+
+		let memo = self.memo.trim();
+		if let Some(original) = mode.original(snapshot) {
+			let id = original.id.clone().ok_or("This schedule is unavailable.")?;
+			let original_end = original.end_date.as_deref().map(date_label);
+			let end_change = match end_date {
+				Some(date) if Some(date) != original_end => RecurringField::Set(utc_midnight(date)),
+				None if original_end.is_some() => RecurringField::Clear,
+				_ => RecurringField::Keep,
+			};
+			let input = UpdateRecurring {
+				description: (description != original.description).then(|| description.to_owned()),
+				amount_minor: (amount_minor != original.amount_minor).then_some(amount_minor),
+				frequency: (self.frequency != original.frequency).then_some(self.frequency),
+				// A background posting may have advanced the date since the form opened.
+				next_date: (next_date != date_label(&original.next_date))
+					.then(|| utc_midnight(next_date)),
+				payee: reference_change(&self.payee_id, &original.payee_id),
+				envelope: reference_change(&self.envelope_id, &original.envelope_id),
+				memo: (memo != original.memo.as_deref().unwrap_or_default())
+					.then(|| memo.to_owned()),
+				end_date: end_change,
+			};
+			if input == UpdateRecurring::default() {
+				return Err("Change a field before saving.");
+			}
+
+			return Ok(Save::Edit {
+				id,
+				account_id: account_id.to_owned(),
+				input,
+			});
+		}
+
+		Ok(Save::Add(CreateRecurring {
+			account_id: account_id.to_owned(),
+			description: description.to_owned(),
+			amount_minor,
+			frequency: self.frequency,
+			next_date: utc_midnight(next_date),
+			payee_id: self.payee_id.clone(),
+			envelope_id: self.envelope_id.clone(),
+			memo: (!memo.is_empty()).then(|| memo.to_owned()),
+			end_date: end_date.map(utc_midnight),
+		}))
+	}
+}
+
+fn schedule_currency(account: &Account) -> Option<&'static Currency> {
+	if account.balance_source != "transactions" || account.closed_at.is_some() {
+		return None;
+	}
+
+	currency_for_code(&account.currency_code)
+}
+
+fn reference_change(value: &Option<String>, original: &Option<String>) -> RecurringField<String> {
+	match value {
+		_ if value == original => RecurringField::Keep,
+		Some(id) => RecurringField::Set(id.clone()),
+		None => RecurringField::Clear,
+	}
+}
+
+fn date_label(date: &str) -> &str {
+	date.split_once('T').map_or(date, |(day, _)| day)
+}
+
+fn civil_date(text: &str) -> Option<&str> {
+	let text = text.trim();
+	let day = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
+	(text.len() == 10 && text >= "1900-01-01" && day.to_string() == text).then_some(text)
+}
+
+fn utc_midnight(date: &str) -> String {
+	format!("{date}T00:00:00.000Z")
+}
+
+enum Save {
+	Add(CreateRecurring),
+	Edit {
+		id: String,
+		account_id: String,
+		input: UpdateRecurring,
+	},
+}
+
+struct References {
+	payees: Vec<RecurringReference>,
+	envelopes: Vec<RecurringReference>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReferenceKind {
+	Payee,
+	Envelope,
+}
+
+#[derive(Clone)]
+enum ReferenceLoad {
+	Loading,
+	Ready(Arc<References>),
+	Unavailable,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 enum Action {
 	PostDue,
@@ -47,6 +262,8 @@ enum Action {
 enum Outcome {
 	Posted(usize),
 	Skipped,
+	Added,
+	Edited,
 }
 
 #[derive(Clone)]
@@ -55,6 +272,7 @@ enum Stage {
 	Unavailable,
 	Ready(Arc<Snapshot>),
 	Confirming(Arc<Snapshot>, Arc<Action>),
+	Editing(Arc<Snapshot>, Arc<FormMode>),
 	Submitting,
 	RecoveryRequired,
 }
@@ -84,6 +302,8 @@ struct Screen {
 	generation: u64,
 	stage: RwSignal<Stage>,
 	outcome: RwSignal<Option<Outcome>>,
+	draft: RwSignal<Draft>,
+	references: RwSignal<ReferenceLoad>,
 }
 
 impl Screen {
@@ -120,20 +340,16 @@ impl Screen {
 							return Err(Error::Transport);
 						}
 						let due = client.count_recurring_due(&token, entity).await?;
-						let accounts = if schedules.is_empty() {
-							HashMap::new()
-						} else {
-							if !screen.active() {
-								return Err(Error::Transport);
-							}
-							client
-								.list_accounts(&token, entity)
-								.await?
-								.into_iter()
-								.filter(|account| account.entity_id == *entity)
-								.filter_map(|account| Some((account.id.clone()?, account)))
-								.collect()
-						};
+						if !screen.active() {
+							return Err(Error::Transport);
+						}
+						let accounts = client
+							.list_accounts(&token, entity)
+							.await?
+							.into_iter()
+							.filter(|account| account.entity_id == *entity)
+							.filter_map(|account| Some((account.id.clone()?, account)))
+							.collect();
 						Ok(Snapshot {
 							schedules,
 							accounts,
@@ -167,6 +383,171 @@ impl Screen {
 				screen.load();
 			}
 		})
+	}
+
+	fn edit_button(&self, snapshot: &Arc<Snapshot>, mode: FormMode, label: String) -> Element {
+		let screen = self.clone();
+		let snapshot = snapshot.clone();
+		SketchButton(label).on_press(move || {
+			if !screen.active()
+				|| !matches!(screen.stage.get_untracked(), Stage::Ready(current)
+					if Arc::ptr_eq(&current, &snapshot))
+			{
+				return;
+			}
+
+			let draft = match mode.original(&snapshot) {
+				Some(original) => {
+					let Some(currency) = snapshot
+						.accounts
+						.get(&original.account_id)
+						.and_then(schedule_currency)
+					else {
+						return;
+					};
+					Draft::edit(original, currency)
+				}
+				None => Draft::new(),
+			};
+			let mode = Arc::new(mode);
+			screen.draft.set(draft);
+			screen
+				.stage
+				.set(Stage::Editing(snapshot.clone(), mode.clone()));
+			screen.load_references(&mode);
+		})
+	}
+
+	fn is_editing(&self, mode: &Arc<FormMode>) -> bool {
+		self.active()
+			&& matches!(self.stage.get_untracked(), Stage::Editing(_, current)
+				if Arc::ptr_eq(&current, mode))
+	}
+
+	fn load_references(&self, mode: &Arc<FormMode>) {
+		self.references.set(ReferenceLoad::Loading);
+		let screen = self.clone();
+		let mode = mode.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request(|client, token| {
+					let screen = &screen;
+					let mode = &mode;
+					async move {
+						let entity = &screen.route.entity_id;
+						if !screen.is_editing(mode) {
+							return Err(Error::Transport);
+						}
+						let mut payees = client.list_payees(&token, entity).await?;
+						if !screen.is_editing(mode) {
+							return Err(Error::Transport);
+						}
+						let mut envelopes = client.list_envelopes(&token, entity).await?;
+						for options in [&mut payees, &mut envelopes] {
+							options.retain(|item| item.entity_id == *entity && item.id.is_some());
+						}
+						Ok(References { payees, envelopes })
+					}
+				})
+				.await;
+			if screen.is_editing(&mode) {
+				screen.references.set(match result {
+					Ok(options) => ReferenceLoad::Ready(Arc::new(options)),
+					Err(_) => ReferenceLoad::Unavailable,
+				});
+			} else if screen.is_current()
+				&& matches!(result, Err(SessionError::SignedOut))
+				&& !screen.session.is_signed_in()
+			{
+				screen.navigation.replace(Login);
+			}
+		});
+	}
+
+	fn change(&self, mode: &Arc<FormMode>, action: impl FnOnce(&mut Draft)) {
+		if self.is_editing(mode) {
+			self.draft.update(|draft| {
+				action(draft);
+				draft.error = None;
+			});
+		}
+	}
+
+	fn save(&self, mode: &Arc<FormMode>) {
+		if !self.is_editing(mode) {
+			return;
+		}
+		let Stage::Editing(snapshot, _) = self.stage.get_untracked() else {
+			return;
+		};
+		let save = match self.draft.get_untracked().prepare(&snapshot, **mode) {
+			Ok(save) => save,
+			Err(error) => {
+				self.draft.update(|draft| draft.error = Some(error));
+				return;
+			}
+		};
+		let entity = self.route.entity_id.clone();
+		self.mutate(move |client, token| {
+			async move {
+				let (schedule, outcome) = match save {
+					Save::Add(input) => {
+						let created = client.create_recurring(&token, &input).await?;
+						if created.account_id != input.account_id
+							|| created.id.as_deref().is_none_or(str::is_empty)
+						{
+							return Err(Error::InvalidPayload);
+						}
+						(created, Outcome::Added)
+					}
+					Save::Edit {
+						id,
+						account_id,
+						input,
+					} => {
+						let updated = client.update_recurring(&token, &id, &input).await?;
+						if updated.id.as_ref() != Some(&id) || updated.account_id != account_id {
+							return Err(Error::InvalidPayload);
+						}
+						(updated, Outcome::Edited)
+					}
+				};
+				if schedule.entity_id != entity {
+					return Err(Error::InvalidPayload);
+				}
+				Ok(outcome)
+			}
+		});
+	}
+
+	fn mutate<F, Fut>(&self, operation: F)
+	where
+		F: FnOnce(Client, String) -> Fut + 'static,
+		Fut: std::future::Future<Output = Result<Outcome, Error>>,
+	{
+		self.stage.set(Stage::Submitting);
+		self.outcome.set(None);
+		let screen = self.clone();
+		tasks::spawn(async move {
+			if !screen.active() {
+				return;
+			}
+			let result = screen
+				.session
+				.request_once(screen.generation, operation)
+				.await;
+			if !screen.active() {
+				return;
+			}
+			match result {
+				Ok(outcome) => {
+					screen.outcome.set(Some(outcome));
+					screen.load();
+				}
+				Err(_) => screen.stage.set(Stage::RecoveryRequired),
+			}
+		});
 	}
 
 	fn offer(&self, snapshot: &Arc<Snapshot>, action: Action, label: String) -> Element {
@@ -212,47 +593,25 @@ impl Screen {
 		{
 			return;
 		}
-		self.stage.set(Stage::Submitting);
-		self.outcome.set(None);
-		let screen = self.clone();
+		let entity = self.route.entity_id.clone();
 		let action = action.clone();
-		tasks::spawn(async move {
-			if !screen.active() {
-				return;
-			}
-			let entity = &screen.route.entity_id;
-			let result = screen
-				.session
-				.request_once(screen.generation, |client, token| {
-					async move {
-						match action.as_ref() {
-							Action::PostDue => {
-								client
-									.post_recurring_due(&token, entity)
-									.await
-									.map(Outcome::Posted)
-							}
-							Action::Skip { id, date } => {
-								let updated =
-									client.skip_recurring_occurrence(&token, id, date).await?;
-								if updated.id.as_ref() != Some(id) || updated.entity_id != *entity {
-									return Err(Error::InvalidPayload);
-								}
-								Ok(Outcome::Skipped)
-							}
-						}
+		self.mutate(move |client, token| {
+			async move {
+				match action.as_ref() {
+					Action::PostDue => {
+						client
+							.post_recurring_due(&token, &entity)
+							.await
+							.map(Outcome::Posted)
 					}
-				})
-				.await;
-			if !screen.active() {
-				return;
-			}
-			match result {
-				Ok(outcome) => {
-					screen.outcome.set(Some(outcome));
-					screen.load();
+					Action::Skip { id, date } => {
+						let updated = client.skip_recurring_occurrence(&token, id, date).await?;
+						if updated.id.as_ref() != Some(id) || updated.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
+						Ok(Outcome::Skipped)
+					}
 				}
-				Err(_) => screen.stage.set(Stage::RecoveryRequired),
 			}
 		});
 	}
@@ -268,12 +627,336 @@ fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
 	}
 }
 
+fn editor_field(
+	screen: &Screen,
+	mode: &Arc<FormMode>,
+	label: &str,
+	value: &str,
+	placeholder: &str,
+	field: fn(&mut Draft) -> &mut String,
+) -> Element {
+	let screen = screen.clone();
+	let mode = mode.clone();
+	labeled_editor(
+		label,
+		TextInput()
+			.placeholder(placeholder)
+			.value(value)
+			.on_change(move |value| {
+				screen.change(&mode, |draft| *field(draft) = value.to_owned());
+			}),
+		3,
+	)
+}
+
+fn editor_radio(
+	screen: &Screen,
+	mode: &Arc<FormMode>,
+	label: String,
+	selected: bool,
+	change: impl Fn(&mut Draft) + Send + Sync + 'static,
+) -> Element {
+	let screen = screen.clone();
+	let mode = mode.clone();
+	WiredRadio(
+		label,
+		selected,
+		move || screen.change(&mode, &change),
+		false,
+		2,
+		theme::OPENBUDGET,
+		None,
+	)
+}
+
+fn radio_group(label: &str, choices: impl IntoIterator<Item = Element>) -> Element {
+	View()
+		.class("gap-1")
+		.child(Text(label).class("text-base font-semibold"))
+		.child(
+			View()
+				.role(Role::RadioGroup)
+				.aria_label(label)
+				.class("flex-row flex-wrap gap-2")
+				.children(choices),
+		)
+}
+
+fn reference_picker(
+	screen: &Screen,
+	mode: &Arc<FormMode>,
+	draft: &Draft,
+	kind: ReferenceKind,
+	options: &[RecurringReference],
+) -> Element {
+	let (label, empty, unavailable, selected, field): (
+		_,
+		_,
+		_,
+		_,
+		fn(&mut Draft) -> &mut Option<String>,
+	) = match kind {
+		ReferenceKind::Payee => {
+			(
+				"Payee",
+				"No payee",
+				"Current payee unavailable",
+				&draft.payee_id,
+				|draft| &mut draft.payee_id,
+			)
+		}
+		ReferenceKind::Envelope => {
+			(
+				"Envelope",
+				"No envelope",
+				"Current envelope unavailable",
+				&draft.envelope_id,
+				|draft| &mut draft.envelope_id,
+			)
+		}
+	};
+	let current = selected.as_ref().map_or(empty, |id| {
+		options
+			.iter()
+			.find(|option| option.id.as_ref() == Some(id))
+			.map_or(unavailable, |option| option.name.as_str())
+	});
+	let sc = screen.clone();
+	let editor = mode.clone();
+	let open = draft.open_picker == Some(kind);
+	let mut picker = View()
+		.class("gap-1")
+		.child(Text(format!("{label} · {current}")))
+		.child(
+			SketchButton(if open {
+				format!("Close {label} choices")
+			} else {
+				format!("Choose {label}")
+			})
+			.on_press(move || {
+				sc.change(&editor, |draft| draft.open_picker = (!open).then_some(kind))
+			}),
+		);
+	if open {
+		let choices = std::iter::once((empty, None)).chain(
+			options
+				.iter()
+				.map(|option| (option.name.as_str(), option.id.clone())),
+		);
+		picker = picker.child(radio_group(
+			label,
+			choices.map(|(name, id)| {
+				editor_radio(
+					screen,
+					mode,
+					name.to_owned(),
+					*selected == id,
+					move |draft| {
+						*field(draft) = id.clone();
+						draft.open_picker = None;
+					},
+				)
+			}),
+		));
+	}
+	picker
+}
+
+fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>) -> Element {
+	let draft = screen.draft.get();
+	let editing = matches!(**mode, FormMode::Edit(_));
+	let heading = if editing {
+		"Edit schedule"
+	} else {
+		"Add schedule"
+	};
+	let mut form = View()
+		.role(Role::Group)
+		.aria_label(heading)
+		.class("gap-3")
+		.child(Heading(2, heading).class(theme::DISPLAY));
+	let account = draft
+		.account_id
+		.as_ref()
+		.and_then(|id| snapshot.accounts.get(id));
+	if editing {
+		if let Some(account) = account {
+			let direction = if draft.expense { "Expense" } else { "Income" };
+			form = form.child(Text(format!("{} · {direction}", account.name)));
+		}
+	} else {
+		let mut accounts: Vec<_> = snapshot
+			.accounts
+			.iter()
+			.filter_map(|(id, account)| Some((id, account, schedule_currency(account)?)))
+			.collect();
+		accounts.sort_by(|(id, account, _), (other_id, other, _)| {
+			(&account.name, id).cmp(&(&other.name, other_id))
+		});
+		if accounts.is_empty() {
+			form = form.child(
+				Text("No open transactions accounts with a supported currency.").role(Role::Status),
+			);
+		} else {
+			form = form.child(radio_group(
+				"Account",
+				accounts.into_iter().map(|(id, account, currency)| {
+					let id = id.clone();
+					editor_radio(
+						screen,
+						mode,
+						format!("{} ({})", account.name, currency.code),
+						draft.account_id.as_ref() == Some(&id),
+						move |draft| {
+							if draft.account_id.as_ref() != Some(&id) {
+								draft.account_id = Some(id.clone());
+								draft.amount.clear();
+							}
+						},
+					)
+				}),
+			));
+		}
+	}
+	form = form.child(editor_field(
+		screen,
+		mode,
+		"Description",
+		&draft.description,
+		"",
+		|draft| &mut draft.description,
+	));
+	if let Some(currency) = account.and_then(schedule_currency) {
+		form = form.child(editor_field(
+			screen,
+			mode,
+			&format!("Amount ({})", currency.code),
+			&draft.amount,
+			"",
+			|draft| &mut draft.amount,
+		));
+	}
+	if !editing {
+		form = form.child(radio_group(
+			"Direction",
+			[("Expense", true), ("Income", false)].map(|(label, expense)| {
+				editor_radio(
+					screen,
+					mode,
+					label.into(),
+					draft.expense == expense,
+					move |draft| draft.expense = expense,
+				)
+			}),
+		));
+	}
+	let frequency = [
+		RecurrenceFrequency::Daily,
+		RecurrenceFrequency::Weekly,
+		RecurrenceFrequency::Biweekly,
+		RecurrenceFrequency::Monthly,
+		RecurrenceFrequency::Yearly,
+	];
+	form = form.child(radio_group(
+		"Frequency",
+		frequency.map(|choice| {
+			editor_radio(
+				screen,
+				mode,
+				frequency_label(choice).into(),
+				draft.frequency == choice,
+				move |draft| draft.frequency = choice,
+			)
+		}),
+	));
+	let date_label = if editing { "Next date" } else { "Start date" };
+	form = form
+		.child(editor_field(
+			screen,
+			mode,
+			date_label,
+			&draft.next_date,
+			"YYYY-MM-DD",
+			|draft| &mut draft.next_date,
+		))
+		.child(editor_field(
+			screen,
+			mode,
+			"End date (optional)",
+			&draft.end_date,
+			"YYYY-MM-DD",
+			|draft| &mut draft.end_date,
+		))
+		.child(editor_field(
+			screen,
+			mode,
+			"Memo (optional)",
+			&draft.memo,
+			"",
+			|draft| &mut draft.memo,
+		));
+	form = match screen.references.get() {
+		ReferenceLoad::Ready(options) => {
+			form.child(reference_picker(
+				screen,
+				mode,
+				&draft,
+				ReferenceKind::Payee,
+				&options.payees,
+			))
+			.child(reference_picker(
+				screen,
+				mode,
+				&draft,
+				ReferenceKind::Envelope,
+				&options.envelopes,
+			))
+		}
+		ReferenceLoad::Loading => {
+			form.child(Text("Loading payees and envelopes…").role(Role::Status))
+		}
+		ReferenceLoad::Unavailable => {
+			let screen = screen.clone();
+			let mode = mode.clone();
+			form.child(Text("Could not load payees and envelopes.").role(Role::Alert))
+				.child(
+					SketchButton("Retry payees and envelopes").on_press(move || {
+						if screen.is_editing(&mode)
+							&& matches!(
+								screen.references.get_untracked(),
+								ReferenceLoad::Unavailable
+							) {
+							screen.load_references(&mode);
+						}
+					}),
+				)
+		}
+	};
+	if let Some(error) = draft.error {
+		form = form.child(Text(error).role(Role::Alert));
+	}
+	let save = screen.clone();
+	let save_mode = mode.clone();
+	let cancel = screen.clone();
+	let cancel_mode = mode.clone();
+	let snapshot = snapshot.clone();
+	sketch_card(
+		form.child(SketchPrimary("Save schedule").on_press(move || save.save(&save_mode)))
+			.child(SketchButton("Cancel").on_press(move || {
+				if cancel.is_editing(&cancel_mode) {
+					cancel.stage.set(Stage::Ready(snapshot.clone()));
+				}
+			})),
+	)
+}
+
 fn schedule_card(
 	screen: &Screen,
 	snapshot: &Arc<Snapshot>,
-	schedule: &RecurringTransaction,
+	index: usize,
 	confirmation: Option<&Arc<Action>>,
 ) -> Element {
+	let schedule = &snapshot.schedules[index];
 	let account = snapshot.accounts.get(&schedule.account_id);
 	let account_name = account.map_or("Account unavailable", |account| &account.name);
 	let amount = account.map_or_else(
@@ -289,7 +972,7 @@ fn schedule_card(
 			}
 		},
 	);
-	let date = schedule.next_date.split('T').next().unwrap_or_default();
+	let date = date_label(&schedule.next_date);
 	let cadence = frequency_label(schedule.frequency);
 	let mut card = View()
 		.class("gap-2")
@@ -333,6 +1016,16 @@ fn schedule_card(
 	} else {
 		card = card.child(Text(format!("{cadence} · Inactive")));
 	}
+	if confirmation.is_none()
+		&& schedule.id.is_some()
+		&& account.and_then(schedule_currency).is_some()
+	{
+		card = card.child(screen.edit_button(
+			snapshot,
+			FormMode::Edit(index),
+			format!("Edit schedule for {}", schedule.description),
+		));
+	}
 	sketch_card(card)
 }
 
@@ -359,6 +1052,8 @@ fn schedules(
 			));
 		}
 		None => {
+			summary =
+				summary.child(screen.edit_button(snapshot, FormMode::Add, "Add schedule".into()));
 			if snapshot.due > 0 {
 				summary = summary.child(screen.offer(snapshot, Action::PostDue, "Post due".into()));
 			}
@@ -405,12 +1100,15 @@ fn schedules(
 	let mut matching = snapshot
 		.schedules
 		.iter()
-		.filter(|item| selected.includes(item))
+		.enumerate()
+		.filter(|(_, item)| selected.includes(item))
 		.peekable();
 	if matching.peek().is_none() {
 		content.child(Text("No recurring transactions match this filter.").role(Role::Status))
 	} else {
-		content.children(matching.map(|item| schedule_card(screen, snapshot, item, confirmation)))
+		content.children(
+			matching.map(|(index, _)| schedule_card(screen, snapshot, index, confirmation)),
+		)
 	}
 }
 
@@ -420,6 +1118,8 @@ fn outcome_label(outcome: Outcome) -> String {
 		Outcome::Posted(1) => "Posted 1 transaction.".into(),
 		Outcome::Posted(count) => format!("Posted {count} transactions."),
 		Outcome::Skipped => "Next occurrence skipped.".into(),
+		Outcome::Added => "Schedule added.".into(),
+		Outcome::Edited => "Schedule updated.".into(),
 	}
 }
 
@@ -441,6 +1141,8 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),
 		outcome: remember_keyed(&key, || None),
+		draft: remember_keyed(&key, Draft::new),
+		references: remember_keyed(&key, || ReferenceLoad::Loading),
 	};
 	let filter = remember_keyed(&key, || Filter::All);
 	let initial = screen.clone();
@@ -458,6 +1160,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		}
 		Stage::Ready(data) => schedules(&screen, &data, filter, None),
 		Stage::Confirming(data, action) => schedules(&screen, &data, filter, Some(&action)),
+		Stage::Editing(data, mode) => schedule_form(&screen, &data, &mode),
 		Stage::Submitting => Text("Updating recurring transactions…").role(Role::Status),
 		Stage::RecoveryRequired => {
 			sketch_card(
