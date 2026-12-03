@@ -122,6 +122,7 @@ pub enum ProblemCode {
 	Busy,
 	AllowanceExhausted,
 	MeteringUnavailable,
+	MeteringAnomaly,
 	ProviderUnavailable,
 	InvalidModelOutput,
 	TimedOut,

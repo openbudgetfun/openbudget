@@ -78,7 +78,7 @@ impl Provider for Fake {
 		&self,
 		prompt: &Prompt,
 		correction: Option<&str>,
-	) -> Result<Completion, ProblemCode> {
+	) -> Result<Completion, CallFailure> {
 		self.requests
 			.lock()
 			.unwrap()
@@ -99,7 +99,7 @@ impl Provider for Fake {
 					usage: USAGE,
 				})
 			}
-			Err(error) => Err(error),
+			Err(error) => Err(error.into()),
 		}
 	}
 }
@@ -187,7 +187,11 @@ struct Harness {
 }
 
 impl Harness {
-	async fn new(fake: Arc<Fake>, meter: Arc<dyn Meter>, limits: JobLimits) -> Self {
+	async fn new<P: Provider + 'static>(
+		fake: Arc<P>,
+		meter: Arc<dyn Meter>,
+		limits: JobLimits,
+	) -> Self {
 		let (origin, dart) = bind(Router::new().route("/entity/get", post(serverpod_entity))).await;
 		let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
 		let reader = Reader::new(auth, fake, meter, PathBuf::new(), limits);
@@ -950,4 +954,32 @@ async fn binary_work_requires_allowance_even_when_the_worker_is_unavailable() {
 		failed_code(harness.terminal(accepted.job_id.unwrap()).await),
 		AllowanceExhausted
 	);
+}
+
+#[tokio::test]
+async fn accepted_provider_replies_record_usage_or_an_anomaly_and_stop() {
+	let usage = json!({"prompt_tokens":120, "completion_tokens":10, "prompt_tokens_details":{"cached_tokens":20}});
+	let choices = json!([{"message":{"content":GOOD}}]);
+	for (reply, code, spend, anomalies) in [
+		(json!({"choices": [], "usage": usage}).to_string(), ProviderUnavailable, COST, 0),
+		(json!({"choices": choices, "usage": {"prompt_tokens":10,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":11}}}).to_string(), MeteringAnomaly, 0, 1),
+		(" ".repeat(super::provider::MAX_PROVIDER_REPLY_BYTES + 1), MeteringAnomaly, 0, 1),
+	] {
+		let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+		let observed = Arc::clone(&calls);
+		let (url, stub) = bind(Router::new().route("/", post(move || {
+			observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+			let reply = reply.clone();
+			async move { reply }
+		}))).await;
+		let zen = Arc::new(Zen::new(http(AUTH_TIMEOUT).unwrap(), "synthetic-stub-key".into()).at_stub(url));
+		let meter = Arc::new(MemoryMeter::new(1000));
+		let harness = Harness::new(zen, meter.clone(), JobLimits::default()).await;
+		let job: Accepted = decode(harness.submit(USER, BUDGET, document(DOCUMENT)).await, StatusCode::ACCEPTED).await;
+		assert_eq!(failed_code(harness.terminal(job.job_id.unwrap()).await), code);
+		assert_eq!(meter.spent(USER), spend);
+		assert_eq!(meter.anomalies(USER), anomalies);
+		assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+		stub.abort();
+	}
 }

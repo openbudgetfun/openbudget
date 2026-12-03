@@ -12,6 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::meter::Settlement;
 use super::meter::Usage;
 use super::prepare::Evidence;
 use super::read_body;
@@ -19,12 +20,36 @@ use super::read_body;
 const ZEN_ENDPOINT: &str = "https://opencode.ai/inference/openai/v1/chat/completions";
 const ZEN_MODEL: &str = "deepseek-v4.1-flash";
 const SKILL: &str = include_str!("../../../.opencode/skills/money-intake/SKILL.md");
-const MAX_PROVIDER_REPLY_BYTES: usize = 512 * 1024;
+pub(super) const MAX_PROVIDER_REPLY_BYTES: usize = 512 * 1024;
 pub(super) const MAX_COMPLETION_TOKENS: u32 = 16_384;
 
 pub(super) struct Completion {
 	pub(super) content: String,
 	pub(super) usage: Usage,
+}
+
+#[derive(Debug)]
+pub(super) struct CallFailure {
+	pub(super) code: ProblemCode,
+	pub(super) settlement: Settlement,
+}
+
+impl From<ProblemCode> for CallFailure {
+	fn from(code: ProblemCode) -> Self {
+		Self {
+			code,
+			settlement: Settlement::Released,
+		}
+	}
+}
+
+impl CallFailure {
+	pub(super) fn unreported() -> Self {
+		Self {
+			code: ProblemCode::MeteringAnomaly,
+			settlement: Settlement::UnreportedUsage,
+		}
+	}
 }
 
 #[async_trait]
@@ -33,17 +58,30 @@ pub(super) trait Provider: Send + Sync {
 		&self,
 		prompt: &Prompt,
 		correction: Option<&str>,
-	) -> Result<Completion, ProblemCode>;
+	) -> Result<Completion, CallFailure>;
 }
 
 pub(super) struct Zen {
 	http: reqwest::Client,
 	key: String,
+	endpoint: String,
 }
 
 impl Zen {
 	pub(super) fn new(http: reqwest::Client, key: String) -> Self {
-		Self { http, key }
+		Self {
+			http,
+			key,
+			endpoint: ZEN_ENDPOINT.into(),
+		}
+	}
+}
+
+#[cfg(test)]
+impl Zen {
+	pub(super) fn at_stub(mut self, endpoint: String) -> Self {
+		self.endpoint = endpoint;
+		self
 	}
 }
 
@@ -53,10 +91,10 @@ impl Provider for Zen {
 		&self,
 		prompt: &Prompt,
 		correction: Option<&str>,
-	) -> Result<Completion, ProblemCode> {
+	) -> Result<Completion, CallFailure> {
 		let response = self
 			.http
-			.post(ZEN_ENDPOINT)
+			.post(&self.endpoint)
 			.bearer_auth(&self.key)
 			.json(&prompt.payload(correction))
 			.send()
@@ -69,32 +107,40 @@ impl Provider for Zen {
 				}
 			})?;
 		if !response.status().is_success() {
-			return Err(ProblemCode::ProviderUnavailable);
+			return Err(ProblemCode::ProviderUnavailable.into());
 		}
 		let body = read_body(response, MAX_PROVIDER_REPLY_BYTES)
 			.await
-			.ok_or(ProblemCode::ProviderUnavailable)?;
-		let reply: Reply =
-			serde_json::from_slice(&body).map_err(|_| ProblemCode::ProviderUnavailable)?;
-		Ok(Completion {
-			content: reply
-				.choices
-				.pointer("/0/message/content")
-				.and_then(Value::as_str)
-				.unwrap_or_default()
-				.to_owned(),
-			usage: Usage {
-				prompt_tokens: reply.usage.prompt_tokens,
-				cached_tokens: reply
-					.usage
-					.prompt_tokens_details
-					.map_or(0, |details| details.cached_tokens),
-				completion_tokens: reply.usage.completion_tokens,
-			}
-			.checked()
-			.ok_or(ProblemCode::ProviderUnavailable)?,
-		})
+			.ok_or_else(CallFailure::unreported)?;
+		decode_completion(&body)
 	}
+}
+
+fn decode_completion(body: &[u8]) -> Result<Completion, CallFailure> {
+	let reply: Reply = serde_json::from_slice(body).map_err(|_| CallFailure::unreported())?;
+	let usage = Usage {
+		prompt_tokens: reply.usage.prompt_tokens,
+		cached_tokens: reply
+			.usage
+			.prompt_tokens_details
+			.map_or(0, |details| details.cached_tokens),
+		completion_tokens: reply.usage.completion_tokens,
+	}
+	.checked()
+	.ok_or_else(CallFailure::unreported)?;
+	let content = reply
+		.choices
+		.pointer("/0/message/content")
+		.and_then(Value::as_str)
+		.filter(|content| !content.trim().is_empty())
+		.ok_or(CallFailure {
+			code: ProblemCode::ProviderUnavailable,
+			settlement: Settlement::Charged(usage),
+		})?;
+	Ok(Completion {
+		content: content.to_owned(),
+		usage,
+	})
 }
 
 #[derive(Deserialize)]

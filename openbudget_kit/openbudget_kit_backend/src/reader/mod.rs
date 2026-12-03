@@ -43,6 +43,7 @@ use axum::routing::post;
 use meter::Attempt;
 use meter::Meter;
 use meter::NoAllowanceSource;
+use meter::Settlement;
 use openbudget_reader_client::Accepted;
 use openbudget_reader_client::Context;
 use openbudget_reader_client::Destination;
@@ -57,6 +58,7 @@ pub use prepare::DOCUMENT_WORKER_ARGUMENT;
 use prepare::parse_sentence;
 use prepare::prepare;
 pub use prepare::run_document_worker;
+use provider::CallFailure;
 use provider::Prompt;
 use provider::Provider;
 use provider::Zen;
@@ -495,10 +497,23 @@ impl Service {
 				self.provider.complete(&prompt, correction.as_deref()),
 			)
 			.await
-			.unwrap_or(Err(TimedOut));
-			let usage = completion.as_ref().ok().map(|response| response.usage);
-			self.meter.settle(attempt, usage).await?;
-			match validated(&completion?.content, &submission.context) {
+			.unwrap_or_else(|_| Err(CallFailure::unreported()));
+			let settlement = completion.as_ref().map_or_else(
+				|failure| failure.settlement,
+				|response| Settlement::Charged(response.usage),
+			);
+			let settlement = match settlement {
+				Settlement::Charged(usage) if usage.checked().is_none() => {
+					Settlement::UnreportedUsage
+				}
+				valid => valid,
+			};
+			self.meter.settle(attempt, settlement).await?;
+			if matches!(settlement, Settlement::UnreportedUsage) {
+				return Err(MeteringAnomaly);
+			}
+			let completion = completion.map_err(|failure| failure.code)?;
+			match validated(&completion.content, &submission.context) {
 				Ok(result) => return Ok(result),
 				Err(error) => correction = Some(error),
 			}
@@ -554,7 +569,7 @@ impl IntoResponse for ApiError {
 			JobUnavailable => StatusCode::NOT_FOUND,
 			InputTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
 			Busy | AllowanceExhausted => StatusCode::TOO_MANY_REQUESTS,
-			ServiceUnavailable | MeteringUnavailable | ProviderUnavailable => {
+			ServiceUnavailable | MeteringUnavailable | MeteringAnomaly | ProviderUnavailable => {
 				StatusCode::SERVICE_UNAVAILABLE
 			}
 			TimedOut => StatusCode::REQUEST_TIMEOUT,
@@ -586,6 +601,9 @@ fn problem(code: ProblemCode) -> Problem {
 		Busy => "The reader is busy. Try again shortly.",
 		AllowanceExhausted => "Your AI allowance limit has been reached.",
 		MeteringUnavailable => "AI reading is unavailable because allowance cannot be checked.",
+		MeteringAnomaly => {
+			"The provider did not report usable billing information for this attempt."
+		}
 		ProviderUnavailable => "The AI reader is temporarily unavailable.",
 		InvalidModelOutput => "The reader could not produce a valid result for review.",
 		TimedOut => "The reader took too long. Try a shorter input.",

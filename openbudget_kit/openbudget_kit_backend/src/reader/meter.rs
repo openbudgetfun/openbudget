@@ -8,7 +8,7 @@ pub(super) struct Attempt {
 	pub(super) id: Uuid,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Usage {
 	pub(super) prompt_tokens: u32,
 	pub(super) cached_tokens: u32,
@@ -20,7 +20,7 @@ impl Usage {
 		(self.cached_tokens <= self.prompt_tokens
 			&& self.prompt_tokens > 0
 			&& self.prompt_tokens <= 1_000_000
-			&& self.completion_tokens <= super::provider::MAX_COMPLETION_TOKENS)
+			&& self.completion_tokens <= 1_000_000)
 			.then_some(self)
 	}
 
@@ -34,14 +34,22 @@ impl Usage {
 	}
 }
 
+/// Outcome of one reserved attempt. Missing usage after acceptance needs reconciliation.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Settlement {
+	Released,
+	Charged(Usage),
+	UnreportedUsage,
+}
+
 #[async_trait]
 pub(super) trait Meter: Send + Sync {
 	async fn check_allowance(&self, owner: Uuid) -> Result<(), ProblemCode>;
 
 	async fn reserve(&self, attempt: Attempt) -> Result<(), ProblemCode>;
 
-	/// Idempotently charge a provider response with usage, or release a failed call.
-	async fn settle(&self, attempt: Attempt, usage: Option<Usage>) -> Result<(), ProblemCode>;
+	/// Idempotently record trusted usage, a release, or an unresolved metering anomaly.
+	async fn settle(&self, attempt: Attempt, settlement: Settlement) -> Result<(), ProblemCode>;
 }
 
 pub(super) struct NoAllowanceSource;
@@ -57,7 +65,7 @@ impl Meter for NoAllowanceSource {
 		Err(ProblemCode::MeteringUnavailable)
 	}
 
-	async fn settle(&self, _: Attempt, _: Option<Usage>) -> Result<(), ProblemCode> {
+	async fn settle(&self, _: Attempt, _: Settlement) -> Result<(), ProblemCode> {
 		Err(ProblemCode::MeteringUnavailable)
 	}
 }
@@ -78,6 +86,7 @@ pub(super) mod memory {
 	#[derive(Default)]
 	struct Account {
 		spend: u64,
+		anomalies: usize,
 		active: Option<Uuid>,
 	}
 
@@ -95,6 +104,14 @@ pub(super) mod memory {
 				.unwrap()
 				.get(&owner)
 				.map_or(0, |account| account.spend)
+		}
+
+		pub(in crate::reader) fn anomalies(&self, owner: Uuid) -> usize {
+			self.accounts
+				.lock()
+				.unwrap()
+				.get(&owner)
+				.map_or(0, |account| account.anomalies)
 		}
 	}
 
@@ -128,7 +145,11 @@ pub(super) mod memory {
 			Ok(())
 		}
 
-		async fn settle(&self, attempt: Attempt, usage: Option<Usage>) -> Result<(), ProblemCode> {
+		async fn settle(
+			&self,
+			attempt: Attempt,
+			settlement: Settlement,
+		) -> Result<(), ProblemCode> {
 			let mut accounts = self
 				.accounts
 				.lock()
@@ -136,7 +157,11 @@ pub(super) mod memory {
 			if let Some(account) = accounts.get_mut(&attempt.owner)
 				&& account.active == Some(attempt.id)
 			{
-				account.spend += usage.map_or(0, Usage::cost);
+				match settlement {
+					Settlement::Released => {}
+					Settlement::Charged(usage) => account.spend += usage.cost(),
+					Settlement::UnreportedUsage => account.anomalies += 1,
+				}
 				account.active = None;
 			}
 			Ok(())
