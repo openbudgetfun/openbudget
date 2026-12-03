@@ -6,6 +6,10 @@
 //! consequence line, and one primary action with at most two quiet ones. It
 //! is plain data, so every intent's states are tested without a screen.
 
+mod moving;
+
+use std::collections::BTreeSet;
+
 use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_intake::sentence;
@@ -17,6 +21,7 @@ use openbudget_intake::sentence::Name;
 use openbudget_intake::sentence::Payee;
 use openbudget_intake::sentence::Place;
 use openbudget_intake::sentence::Reading;
+use openbudget_intake::sentence::Source;
 use openbudget_intake::sentence::Unclear;
 use openbudget_intake::sentence::Unsure;
 use openbudget_messages::En;
@@ -25,8 +30,10 @@ use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::BudgetMonth;
 
+pub(crate) use self::moving::sources;
 use crate::components::account_register::HandOver;
 use crate::components::ledger_icons::Icon;
+use crate::components::plan_money::Transfer;
 use crate::routes;
 use crate::routes::Route;
 use crate::services::wallet_address;
@@ -42,6 +49,8 @@ pub(crate) enum Field {
 	Category,
 	Account,
 	Date,
+	/// Where moved money comes from.
+	Source,
 }
 
 impl Field {
@@ -52,6 +61,7 @@ impl Field {
 			Self::Category => En.jot_field_category(),
 			Self::Account => En.jot_field_account(),
 			Self::Date => En.jot_field_date(),
+			Self::Source => En.jot_field_source(),
 		}
 	}
 }
@@ -66,6 +76,10 @@ pub(crate) struct Edits {
 	pub(crate) account: Option<String>,
 	pub(crate) date: Option<NaiveDate>,
 	pub(crate) inflow: Option<bool>,
+	/// Where moved money comes from.
+	pub(crate) source: Option<Source>,
+	/// The overspent categories unticked on a cover note.
+	pub(crate) skipped: BTreeSet<String>,
 }
 
 /// What the budget holds that a note reads from.
@@ -90,6 +104,8 @@ pub(crate) struct Budget<'a> {
 	pub(crate) ready: bool,
 	/// Whether the window is a phone's.
 	pub(crate) phone: bool,
+	/// Whether the Plan for `month` is on screen, behind the note.
+	pub(crate) plan: bool,
 }
 
 impl Budget<'_> {
@@ -166,6 +182,8 @@ pub(crate) enum Kind {
 	Waiting,
 	/// A wallet address, which the file door looks up.
 	Wallet,
+	/// Money moving between categories, marked on the Plan.
+	Move,
 }
 
 impl Kind {
@@ -178,6 +196,7 @@ impl Kind {
 			Self::Cant => "cant",
 			Self::Waiting => "waiting",
 			Self::Wallet => "wallet",
+			Self::Move => "move",
 		}
 	}
 }
@@ -236,6 +255,16 @@ pub(crate) enum Act {
 	Wallet(String),
 	/// Watches a wallet: the door's address line.
 	WatchWallet,
+	/// Moves money between categories in `month`, on the Plan.
+	Move {
+		month: i32,
+		label: String,
+		moves: Vec<Transfer>,
+	},
+	/// Ticks or unticks an overspent category on a cover note.
+	Tick(String),
+	/// Closes Jot without doing anything.
+	Close,
 }
 
 /// A row in a list of ways in or places to go.
@@ -266,6 +295,23 @@ impl Button {
 	}
 }
 
+/// A category, or Ready to assign, that a move changes: what it has, what
+/// it will have, and the words the Plan draws beside it until the move is
+/// made or put away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Affected {
+	/// The category's id, or `None` for Ready to assign.
+	pub(crate) id: Option<String>,
+	pub(crate) name: String,
+	pub(crate) before: String,
+	pub(crate) before_state: MoneyState,
+	pub(crate) after: String,
+	/// What the Plan says beside the category, when it changes.
+	pub(crate) mark: Option<String>,
+	/// Whether a covered category is ticked, when it can be unticked.
+	pub(crate) ticked: Option<bool>,
+}
+
 /// One note: what Jot shows for what was typed.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -273,6 +319,10 @@ pub(crate) struct Note {
 	pub(crate) label: String,
 	pub(crate) sentence: Vec<Piece>,
 	pub(crate) consequence: Option<Consequence>,
+	/// What a move changes, before and after.
+	pub(crate) affected: Vec<Affected>,
+	/// Where a move's money comes from.
+	pub(crate) source: Option<Source>,
 	/// Lines under the sentence that explain, never more than two.
 	pub(crate) lines: Vec<String>,
 	pub(crate) answers: Vec<Button>,
@@ -289,6 +339,8 @@ impl Note {
 			label: label.into(),
 			sentence: Vec::new(),
 			consequence: None,
+			affected: Vec::new(),
+			source: None,
 			lines: Vec::new(),
 			answers: Vec::new(),
 			rows: Vec::new(),
@@ -346,6 +398,20 @@ impl Note {
 			.map(|button| &button.act)
 	}
 
+	/// The month a move would change, and the words the Plan draws beside
+	/// each category it changes.
+	pub(crate) fn marks(&self) -> Option<(i32, Vec<(String, String)>)> {
+		let Some(Act::Move { month, .. }) = self.primary.as_ref().map(|button| &button.act) else {
+			return None;
+		};
+		let marks = self
+			.affected
+			.iter()
+			.filter_map(|row| Some((row.id.clone()?, row.mark.clone()?)))
+			.collect();
+		Some((*month, marks))
+	}
+
 	/// The entry the note would add, which ⌘Enter hands to the form.
 	pub(crate) fn entry(&self) -> Option<&HandOver> {
 		match self.primary.as_ref().map(|button| &button.act) {
@@ -372,7 +438,8 @@ pub(crate) fn note(text: &str, edits: &Edits, budget: &Budget<'_>) -> Note {
 		return Note::new(Kind::Cant, En.jot_label_cant_read())
 			.words(En.jot_long_text(sentence::MAX_CHARS as i64));
 	}
-	match sentence::read(text, &context) {
+	let reading = sentence::read(text, &context);
+	match reading.clone() {
 		Reading::Empty => suggestions(budget),
 		Reading::Entry(entry) if !budget.ready => waiting(&entry),
 		Reading::Entry(entry) => self::entry(&entry, edits, budget),
@@ -390,8 +457,8 @@ pub(crate) fn note(text: &str, edits: &Edits, budget: &Budget<'_>) -> Note {
 				.quiet(Button::new(En.jot_open_guide(), Act::Guide))
 		}
 		Reading::Unclear(unclear) => self::unclear(unclear),
-		// Moving money from a sentence comes with the Plan's marks.
-		Reading::Cover(_) | Reading::Move(_) | Reading::Unknown => unknown(text),
+		Reading::Cover(_) | Reading::Move(_) => moving::note(&reading, edits, budget),
+		Reading::Unknown => unknown(text),
 	}
 }
 

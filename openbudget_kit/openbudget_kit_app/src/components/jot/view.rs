@@ -9,6 +9,7 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::FillStyle;
+use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
@@ -21,6 +22,7 @@ use openbudget_serverpod_client::Account;
 use reactive_graph::traits::UpdateUntracked;
 
 use super::Load;
+use super::Marks;
 use super::Pad;
 use super::act;
 use super::note;
@@ -36,7 +38,6 @@ use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
-use crate::components::sketch::SketchPrimary;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::services::budget_accounts::AccountsState;
@@ -195,9 +196,14 @@ pub(crate) fn pad(
 	route: &Route,
 ) -> Option<Shown> {
 	let jot = session.jot.clone();
-	let pad = jot.pad.get()?;
+	let Some(pad) = jot.pad.get() else {
+		// Closed, however it closed: the Plan's marks go with the note.
+		jot.mark(None);
+		return None;
+	};
 	if pad.generation != session.generation() || pad.entity_id != entity_id {
 		jot.pad.try_update(|pad| *pad = None);
+		jot.mark(None);
 		return None;
 	}
 	accounts.ensure(session, navigation, entity_id);
@@ -257,8 +263,18 @@ pub(crate) fn pad(
 		books: entity.as_ref().is_some_and(books_available),
 		ready: load == Load::Ready && accounts_ready && today.is_some(),
 		phone,
+		plan: matches!(route, Route::Plan(plan)
+			if month.as_ref().is_some_and(|month| plan.m.is_none() || plan.m == plan_month(month.month))),
 	};
 	let mut note = note::note(&pad.text, &pad.edits, &budget);
+	jot.mark(note.marks().filter(|_| !pad.capture).map(|(month, rows)| {
+		Marks {
+			generation: pad.generation,
+			entity_id: entity_id.to_owned(),
+			month,
+			rows,
+		}
+	}));
 	if note.kind == Kind::Waiting && load == Load::Failed {
 		note.sentence = vec![Piece::Words(En.jot_names_failed().into())];
 	}
@@ -290,16 +306,36 @@ pub(crate) fn pad(
 	.test_id("jot-live")
 	.aria_live(Live::Polite)
 	.class("absolute size-px overflow-hidden");
+	// A move's actions stay pinned under its half sheet, in reach however
+	// far its list scrolls.
+	let footer = (phone && note.kind == Kind::Move)
+		.then(|| actions(session, &pad, &note, run.clone()))
+		.flatten();
 	let keys = keys(session, &note, &pad, run);
 
 	if phone {
 		let closing = jot.clone();
+		// A move is drawn on the Plan, so its sheet stops near halfway and
+		// the first category it changes stays in sight above it.
+		let half = note.kind == Kind::Move;
+		let mut parts = ledger_layout::Parts::new(
+			ledger_layout::pane(body.child(live))
+				.class(if half { "max-h-[28vh]" } else { "" })
+				.on_key(keys.clone()),
+		)
+		.header(input.on_key(keys));
+		if let Some(footer) = footer {
+			parts = parts.footer(footer.class("px-4 pb-2"));
+		}
 		let sheet = ledger_layout::sheet(
 			En.jot_name(),
 			PAD,
-			ledger_layout::Form::Full,
-			ledger_layout::Parts::new(ledger_layout::pane(body.child(live)).on_key(keys.clone()))
-				.header(input.on_key(keys)),
+			if half {
+				ledger_layout::Form::Fit
+			} else {
+				ledger_layout::Form::Full
+			},
+			parts,
 			move || closing.close(),
 		)
 		.initial_focus("jot-input");
@@ -807,6 +843,9 @@ fn slip(
 	if let Some(field) = pad.choosing {
 		slip = slip.child(chooser(session, pad, note, budget, field));
 	}
+	if !note.affected.is_empty() {
+		slip = slip.child(affected(session, note, run.clone()));
+	}
 	if let Some(consequence) = &note.consequence {
 		slip = slip.child(
 			View()
@@ -841,6 +880,10 @@ fn slip(
 	}
 	if !note.answers.is_empty() {
 		slip = slip.child(answers(session, note, run.clone()));
+	}
+	// A phone's move sheet pins them under the sheet instead.
+	if budget.phone && note.kind == Kind::Move {
+		return slip;
 	}
 	slip.children(actions(session, pad, note, run))
 }
@@ -946,13 +989,106 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 	draws_focus(session, id, blank, InkShape::Rectangle, 71 + field as i64)
 }
 
-const BLANK_IDS: [&str; 5] = [
+const BLANK_IDS: [&str; 6] = [
 	"jot-blank-amount",
 	"jot-blank-payee",
 	"jot-blank-category",
 	"jot-blank-account",
 	"jot-blank-date",
+	"jot-blank-source",
 ];
+
+/// What a move changes, a category to a line: a tick box on each covered
+/// category, its name, what it has, and in ballpoint what it will have.
+fn affected(
+	session: &Session,
+	note: &Note,
+	run: impl Fn(Act) + Clone + Send + Sync + 'static,
+) -> Element {
+	const TICKS: [&str; 8] = [
+		"jot-tick-0",
+		"jot-tick-1",
+		"jot-tick-2",
+		"jot-tick-3",
+		"jot-tick-4",
+		"jot-tick-5",
+		"jot-tick-6",
+		"jot-tick-7",
+	];
+	let ticks = note.affected.iter().any(|row| row.ticked.is_some());
+	View()
+		.test_id("jot-affected")
+		.role(Role::List)
+		.aria_label(En.jot_affected())
+		.class("pt-1")
+		.children(note.affected.iter().enumerate().map(|(index, row)| {
+			let tick = row.ticked.zip(row.id.clone()).map(|(on, id)| {
+				let run = run.clone();
+				let id_key = TICKS[index.min(TICKS.len() - 1)];
+				let mut ink = Ink::outline(
+					InkShape::Rectangle,
+					Canvas::new(18.0, 18.0),
+					111 + index as i64,
+					OPENBUDGET,
+				)
+				.outlined(if on { BALLPOINT } else { INK_2 });
+				if on {
+					ink = ink.filled(FillStyle::Solid, BALLPOINT);
+				}
+				let control = Pressable(En.jot_cover_category(&row.name))
+					.test_id(id_key)
+					.role(Role::Checkbox)
+					.aria_checked(on)
+					.class("relative size-6 items-center justify-center")
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("absolute inset-0.5")
+							.child(layer(&ink.drawing())),
+					)
+					.children(on.then(|| Icon::Check.draw("size-3.5", PAPER)))
+					.on_press(move || run(Act::Tick(id.clone())));
+				draws_focus(
+					session,
+					id_key,
+					control,
+					InkShape::Rectangle,
+					121 + index as i64,
+				)
+			});
+			let figure = |text: &str, tone: Tone, bold: bool| {
+				Text(text.to_owned())
+					.aria_hidden(true)
+					.class("text-[0.9375rem]")
+					.class(FIGURES)
+					.class(if bold { "font-bold" } else { "" })
+					.class(tone_class("text", tone))
+			};
+			let before_tone = match row.before_state {
+				MoneyState::Overspent => OVERSPENT_PEN,
+				_ => INK,
+			};
+			View()
+				.test_id(format!("jot-affected-{index}"))
+				.role(Role::ListItem)
+				.aria_label(En.jot_affected_row(&row.name, &row.before, &row.after))
+				.class("relative min-h-10 flex-row items-center gap-2")
+				.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
+				.children(tick.or_else(|| ticks.then(|| View().class("size-6"))))
+				.child(
+					Text(row.name.clone())
+						.aria_hidden(true)
+						.class("min-w-0 flex-1 text-[0.9375rem]"),
+				)
+				.child(figure(&row.before, before_tone, true))
+				.child(
+					View()
+						.aria_hidden(true)
+						.child(Icon::ArrowRight.draw("size-3.5", BALLPOINT)),
+				)
+				.child(figure(&row.after, BALLPOINT, true))
+		}))
+}
 
 /// The small chooser a blank opens, under the sentence.
 fn chooser(
@@ -1041,6 +1177,28 @@ fn chooser(
 				}),
 			));
 			group.children(chips)
+		}
+		Field::Source => {
+			let current = note.source.clone();
+			let options = budget.month.map(note::sources).unwrap_or_default();
+			group.children(options.into_iter().take(CHIPS.len()).enumerate().map(
+				|(index, (source, name))| {
+					let jot = jot.clone();
+					let chosen = current.as_ref() == Some(&source);
+					chip(
+						CHIPS[index],
+						name,
+						chosen,
+						Box::new(move || {
+							let source = source.clone();
+							jot.change(move |pad| {
+								pad.edits.source = Some(source);
+								pad.refocus = pad.choosing.take();
+							});
+						}),
+					)
+				},
+			))
 		}
 		Field::Account => {
 			let currency = entry.map_or(budget.currency, |entry| entry.currency.as_str());
@@ -1227,9 +1385,8 @@ fn actions(
 		} else {
 			button.reason.clone()
 		};
-		let element = SketchPrimary(label)
+		let element = primary_button(label)
 			.test_id("jot-primary")
-			.class("self-start w-auto px-6")
 			.unavailable(reason)
 			.on_press(move || run(act.clone()));
 		draws_focus(session, "jot-primary", element, InkShape::Rectangle, 97)
@@ -1339,4 +1496,26 @@ pub(crate) fn toast(
 						.on_press(move || dismiss.toast.set(None)),
 				)
 		}))
+}
+
+/// The Plan route's month for a month key, as "2026-12".
+fn plan_month(key: i32) -> Option<String> {
+	crate::routes::budgets::entity_id::plan::month_date(key)
+		.map(|month| month.format("%Y-%m").to_string())
+}
+
+/// The note's one primary button, as wide as its words, so the quiet
+/// actions sit beside it rather than under it.
+fn primary_button(label: String) -> Element {
+	let ink = leptoskit_skribble::skribble_core::components::button(
+		leptoskit_skribble::skribble_core::components::ButtonVariant::Primary,
+		97,
+		OPENBUDGET,
+	);
+	Pressable(label.clone())
+		.class("relative min-h-11 items-center justify-center self-start px-6 py-2")
+		.class(BODY)
+		.class(tone_class("text", ink.content_tone()))
+		.child(layer(&ink.drawing()))
+		.child(Text(label).class("text-[1.0625rem] font-semibold text-center"))
 }

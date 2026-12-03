@@ -10,6 +10,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use super::Facts;
 use super::Jot;
 use super::Load;
+use super::Request;
 use super::Toast;
 use super::Undo;
 use super::note::Act;
@@ -17,6 +18,7 @@ use super::note::amount_name;
 use crate::components::account_register::HandOver;
 use crate::components::account_register::hand_over_input;
 use crate::components::intake;
+use crate::components::plan_money::Change;
 use crate::routes;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -263,6 +265,51 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			let opener = take_opener(&jot);
 			intake::watch_wallet(session, navigation, opener);
 		}
+		Act::Move {
+			month,
+			label,
+			moves,
+		} => make_move(session, navigation, month, Change { label, moves }),
+		Act::Tick(id) => {
+			jot.change(|pad| {
+				if !pad.edits.skipped.remove(&id) {
+					pad.edits.skipped.insert(id);
+				}
+			});
+		}
+		Act::Close => jot.close(),
+	}
+}
+
+/// Hands a move to the Plan, which makes it with its own calls and says so
+/// with its own notice and Undo. The Plan for that month opens when it is
+/// not on screen.
+fn make_move(session: &Session, navigation: &Navigation, month: i32, change: Change) {
+	let jot = session.jot.clone();
+	let Some(entity_id) = jot
+		.pad
+		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
+	else {
+		return;
+	};
+	let key = crate::routes::budgets::entity_id::plan::month_date(month)
+		.map(|month| month.format("%Y-%m").to_string());
+	let on_plan = matches!(
+		navigation.current(),
+		Route::Plan(plan) if plan.entity_id == entity_id && (plan.m.is_none() || plan.m == key)
+	);
+	jot.request.set(Some(Request {
+		generation: session.generation(),
+		entity_id: entity_id.clone(),
+		month,
+		change,
+	}));
+	jot.close();
+	if !on_plan {
+		navigation.navigate(routes::Plan {
+			m: key,
+			..routes::Plan::new(entity_id)
+		});
 	}
 }
 

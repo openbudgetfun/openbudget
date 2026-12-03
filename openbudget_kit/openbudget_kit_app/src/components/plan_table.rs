@@ -6,12 +6,18 @@ use std::sync::Arc;
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::NativeKind;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Canvas;
+use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkScaling;
+use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
@@ -301,7 +307,21 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 		.children(value)
 }
 
-fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
+/// The target bar and what the category needs, or, while a note on Jot
+/// would move money here, what the move does to it, in ballpoint.
+fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>) -> Element {
+	let (words, pen) = match mark {
+		Some(mark) => (mark.to_owned(), BALLPOINT),
+		None => {
+			(
+				status(row, currency),
+				match state(row) {
+					MoneyState::Funded | MoneyState::NothingLeft => INK_3,
+					other => other.pen(),
+				},
+			)
+		}
+	};
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
@@ -317,19 +337,19 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 		)
 		.child(
 			calm::one_line(
-				status(row, currency),
+				words,
 				Line::Small,
 				&format!(
-					"text-end {}",
-					tone_class(
-						"text",
-						match state(row) {
-							MoneyState::Funded | MoneyState::NothingLeft => INK_3,
-							other => other.pen(),
-						},
-					)
+					"text-end {}{}",
+					tone_class("text", pen),
+					if mark.is_some() { " font-bold" } else { "" }
 				),
 			)
+			.test_id(if mark.is_some() {
+				"plan-mark"
+			} else {
+				"plan-status"
+			})
 			.class("items-end"),
 		)
 }
@@ -459,6 +479,7 @@ fn category(
 	selection: &Selection,
 	order: &Arc<[EnvelopeMonth]>,
 	money: &Money,
+	mark: Option<&str>,
 ) -> Element {
 	let currency = &month.currency_code;
 	let name = &row.envelope.name;
@@ -468,20 +489,27 @@ fn category(
 		MoneyState::NothingLeft => "nothing left".to_owned(),
 		_ => status(row, currency).to_lowercase(),
 	};
-	let phrase = format!(
+	let mut phrase = format!(
 		"{name}, {} available, {spoken_state}, assigned {}, activity {}",
 		calm::spoken_amount(&available),
 		calm::spoken_amount(&budget_amount(row.allocated_minor, currency)),
 		calm::spoken_amount(&budget_amount(row.activity_minor, currency))
 	);
+	if let Some(mark) = mark {
+		phrase.push_str(", ");
+		phrase.push_str(mark);
+	}
 	let category_marker = || {
-		let marker = calm::money_marker(
+		let mut marker = calm::money_marker(
 			state(row),
 			&available,
 			"text-sm",
 			"size-3.5",
 			60 + i64::from(row.envelope.sort_order),
 		);
+		if mark.is_some() {
+			marker = pending(marker, i64::from(row.envelope.sort_order));
+		}
 		if let Some(id) = row
 			.envelope
 			.id
@@ -712,7 +740,7 @@ fn category(
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
 		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
-		.child(progress(row, currency, PROGRESS))
+		.child(progress(row, currency, PROGRESS, mark))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))
@@ -737,12 +765,38 @@ fn category(
 		.children(row_error)
 }
 
+/// A figure a note on Jot would change, hatched and boxed in ballpoint the
+/// way a pending drag is, until the move is made or put away.
+fn pending(marker: Element, seed: i64) -> Element {
+	let ink = Ink::outline(
+		InkShape::Rectangle,
+		Canvas::new(110.0, 32.0),
+		170 + seed,
+		OPENBUDGET,
+	)
+	.outlined(BALLPOINT)
+	.filled(FillStyle::Hachure, BALLPOINT);
+	View()
+		.test_id("plan-pending")
+		.class("relative py-0.5 pr-1 pl-3")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute inset-0")
+				.child(layer(&ink.drawing())),
+		)
+		.child(marker)
+}
+
+/// The Plan's table. `marks` are the words a note on Jot draws beside the
+/// categories its move would change, by category id.
 pub(crate) fn table(
 	month: &BudgetMonth,
 	filter: Filter,
 	collapsed: RwSignal<BTreeSet<String>>,
 	selection: &Selection,
 	money: &Money,
+	marks: &[(String, String)],
 ) -> Element {
 	let currency = &month.currency_code;
 	let has_targets = rows(month).any(|row| row.goal.is_some());
@@ -759,6 +813,21 @@ pub(crate) fn table(
 		.filter(|row| !collapsed_groups.contains(&row.envelope.category_id))
 		.map(|row| (*row).clone())
 		.collect();
+	// On a phone, a note's half sheet covers the lower half of the Plan, so
+	// the first category its move changes is scrolled to the top, once for
+	// each new move.
+	let reveal = Reveal::new();
+	let first_marked = order
+		.iter()
+		.filter_map(|row| row.envelope.id.clone())
+		.find(|id| marks.iter().any(|(marked, _)| marked == id));
+	let revealed = remember(|| None::<String>);
+	if crate::navigation::phone_width() && revealed.get_untracked() != first_marked {
+		revealed.set(first_marked.clone());
+		if first_marked.is_some() {
+			reveal.request();
+		}
+	}
 	let mut groups = View().role(Role::RowGroup).class("min-w-0");
 	for (group_id, name) in month
 		.categories
@@ -868,9 +937,27 @@ pub(crate) fn table(
 			.child(calm::rule(Rule::Light));
 		if !closed {
 			groups = groups.children(group_rows.into_iter().map(|row| {
-				View()
-					.child(category(row, month, has_targets, selection, &order, money))
-					.child(calm::rule(Rule::Light))
+				let mut line = View();
+				if first_marked.is_some() && row.envelope.id == first_marked {
+					line = line
+						.test_id("plan-revealed")
+						.reveal_on(reveal, ScrollAlign::Start);
+				}
+				line.child(category(
+					row,
+					month,
+					has_targets,
+					selection,
+					&order,
+					money,
+					row.envelope.id.as_deref().and_then(|id| {
+						marks
+							.iter()
+							.find(|(mark_id, _)| mark_id == id)
+							.map(|(_, mark)| mark.as_str())
+					}),
+				))
+				.child(calm::rule(Rule::Light))
 			}));
 		}
 	}

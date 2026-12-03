@@ -4302,5 +4302,210 @@
   "jotTakePhoto": "Take photo",
   "jotFile": "File",
   "jotWriteIt": "Or write it: coffee 4.50",
-  "jotReceiptPersonal": "OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep the photo yourself."
+  "jotReceiptPersonal": "OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep the photo yourself.",
+  "jotLabelMove": "Move money",
+  "jotCoverAll": "Cover {count} overspent categories from {source}: {total} in all.",
+  "@jotCoverAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoverOne": "Cover {category}'s {amount} from {source}.",
+  "@jotCoverOne": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveSentence": "Move {amount} from {source} to {category}.",
+  "@jotMoveSentence": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotReadyToAssign": "Ready to assign",
+  "jotMarkedOnPlan": "The changes are marked in blue on your plan, behind this note.",
+  "jotMarkedOnPlanPhone": "The changes are marked in blue on your plan.",
+  "jotShownOnPlan": "Your plan opens to show the changes.",
+  "jotSourceNeeds": "{source} will then need {amount} more to meet its target.",
+  "@jotSourceNeeds": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSourceShort": "{source} only has {amount}. Choose another source.",
+  "@jotSourceShort": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSourceKeeps": "{source} keeps {amount}.",
+  "@jotSourceKeeps": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNothingOverspent": "Nothing is overspent right now.",
+  "jotNothingOverspentThen": "Each category has what it needs this month.",
+  "jotNotOverspent": "{category} isn't overspent: it has {amount}.",
+  "@jotNotOverspent": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveHowMuch": "Say how much to move, as in “move 20 from Clothes to Eating out”.",
+  "jotMoveWhere": "Say which category it goes to, as in “move 20 from Clothes to Eating out”.",
+  "jotMoveSame": "The money would go from {category} back to itself.",
+  "@jotMoveSame": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveButton": "Move {amount}",
+  "@jotMoveButton": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotTickOne": "Tick a category to cover.",
+  "jotNotNow": "Not now",
+  "jotCoverCategory": "Cover {category}",
+  "@jotCoverCategory": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAffected": "What changes",
+  "jotAffectedRow": "{category}: {before} goes to {after}",
+  "@jotAffectedRow": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoveredLabel": "Covered {count} categories from {source}",
+  "@jotCoveredLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoveredOneLabel": "Covered {amount} on {category} from {source}",
+  "@jotCoveredOneLabel": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMovedLabel": "Moved {amount} from {source} to {category}",
+  "@jotMovedLabel": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkCovered": "Covered, goes to {amount}",
+  "@jotMarkCovered": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkGives": "Gives {total}, keeps {amount}",
+  "@jotMarkGives": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkGets": "Gets {total}, goes to {amount}",
+  "@jotMarkGets": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  }
 }

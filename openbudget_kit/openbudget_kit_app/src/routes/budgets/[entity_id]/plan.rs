@@ -819,6 +819,16 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			state.snapshot,
 			this_month.is_some_and(|now| month.month < now),
 		);
+		// A move pressed on Jot's note is made here, as the Plan's own.
+		if !money.blocked()
+			&& let Some(change) =
+				session
+					.jot
+					.take_request(session.generation(), &month.entity_id, month.month)
+		{
+			money.apply(change);
+		}
+		let marks = crate::components::jot::marks(&session, &month);
 		let month = money.display(month);
 		#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 		crate::components::plan_drag::configure(&month, &money);
@@ -904,7 +914,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					),
 			);
 			content = content.child(plan_table::table(
-				&month, filter, collapsed, &selection, &money,
+				&month, filter, collapsed, &selection, &money, &marks,
 			));
 			detail = Some(plan_inspector::inspector(
 				&month, &selection, &session, &money,

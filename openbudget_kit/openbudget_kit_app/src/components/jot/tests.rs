@@ -4,6 +4,7 @@
 
 use chrono::NaiveDate;
 use openbudget_intake::sentence::Name;
+use openbudget_intake::sentence::Source;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::BudgetMonth;
 use serde_json::json;
@@ -17,6 +18,7 @@ use super::note::Note;
 use super::note::Piece;
 use super::note::note;
 use crate::components::account_register::HandOver;
+use crate::components::plan_money::Transfer;
 use crate::routes;
 use crate::routes::Route;
 use crate::theme::MoneyState;
@@ -91,6 +93,7 @@ struct Household {
 	ready: bool,
 	phone: bool,
 	books: bool,
+	plan: bool,
 }
 
 impl Household {
@@ -103,6 +106,7 @@ impl Household {
 			ready: true,
 			phone: false,
 			books: false,
+			plan: false,
 		}
 	}
 
@@ -119,6 +123,7 @@ impl Household {
 			books: self.books,
 			ready: self.ready,
 			phone: self.phone,
+			plan: self.plan,
 		}
 	}
 
@@ -338,6 +343,7 @@ fn corrections_replace_what_was_read() {
 		account: Some("everyday".into()),
 		date: NaiveDate::from_ymd_opt(2026, 11, 20),
 		inflow: None,
+		..Edits::default()
 	};
 	let note = household.edited("coffee 4.50", &edits);
 	assert_eq!(
@@ -577,18 +583,6 @@ fn what_openbudget_does_not_do_is_said_plainly() {
 }
 
 #[test]
-fn moving_money_waits_for_its_own_slice() {
-	let household = Household::new();
-	for text in ["cover coffee", "move 20 from coffee to rent"] {
-		assert_eq!(
-			household.note(text).label,
-			"Not something OpenBudget can read",
-			"{text}"
-		);
-	}
-}
-
-#[test]
 fn the_form_is_a_row() {
 	let household = Household::new();
 	let note = household.note("add transaction");
@@ -623,11 +617,274 @@ fn a_wallet_address_is_looked_up_and_a_secret_never_kept() {
 
 // ------------------------------------------------------------- on screen
 
+/// Eating out, Transport and Coffee are overspent by £47.11 in all;
+/// Groceries has £281.04 and Rent £10.00; nothing is ready to assign.
+fn overspent() -> BudgetMonth {
+	let mut month = month();
+	let row = |id: &str, name: &str, available: i64| {
+		serde_json::from_value(json!({
+			"envelope": {"id": id, "entityId": "home", "categoryId": "daily", "name": name,
+				"sortOrder": 0, "isHidden": false, "createdAt": "now", "updatedAt": "now"},
+			"carryoverMinor": 0, "allocatedMinor": 0, "activityMinor": available.min(0),
+			"availableMinor": available, "goalUnderfundedMinor": 0
+		}))
+		.unwrap()
+	};
+	month.envelopes = vec![
+		row("groceries", "Groceries", 28104),
+		row("eating", "Eating out", -2650),
+		row("transport", "Transport", -1240),
+		row("coffee", "Coffee", -821),
+		row("rent", "Rent", 1000),
+	];
+	month
+}
+
+fn moving_household() -> Household {
+	Household {
+		month: overspent(),
+		plan: true,
+		..Household::new()
+	}
+}
+
+fn moves(note: &Note) -> Vec<Transfer> {
+	match note.primary.as_ref().map(|button| &button.act) {
+		Some(Act::Move { moves, .. }) => moves.clone(),
+		other => panic!("not a move: {other:?}"),
+	}
+}
+
+fn affected(note: &Note) -> Vec<(String, String, String)> {
+	note.affected
+		.iter()
+		.map(|row| (row.name.clone(), row.before.clone(), row.after.clone()))
+		.collect()
+}
+
+fn transfer(from: Option<&str>, to: &str, minor: i64) -> Transfer {
+	Transfer {
+		from: from.map(str::to_owned),
+		to: Some(to.to_owned()),
+		minor,
+	}
+}
+
+#[test]
+fn covering_overspending_from_a_category_lists_every_change_and_marks_the_plan() {
+	let note = moving_household().note("cover my overspending from groceries");
+	assert_eq!(note.kind, Kind::Move);
+	assert_eq!(note.label, "Move money");
+	assert_eq!(
+		note.spoken(),
+		"Cover 3 overspent categories from Groceries: £47.11 in all. \
+		 The changes are marked in blue on your plan, behind this note."
+	);
+	assert_eq!(blanks(&note), [(Field::Source, "Groceries".into())]);
+	assert_eq!(
+		affected(&note),
+		[
+			("Eating out".into(), "-£26.50".into(), "£0.00".into()),
+			("Transport".into(), "-£12.40".into(), "£0.00".into()),
+			("Coffee".into(), "-£8.21".into(), "£0.00".into()),
+			("Groceries".into(), "£281.04".into(), "£233.93".into()),
+		]
+	);
+	assert_eq!(
+		moves(&note),
+		[
+			transfer(Some("groceries"), "eating", 2650),
+			transfer(Some("groceries"), "transport", 1240),
+			transfer(Some("groceries"), "coffee", 821),
+		]
+	);
+	let primary = note.primary.as_ref().unwrap();
+	assert_eq!(primary.label, "Move £47.11");
+	assert_eq!(primary.reason, None);
+	assert_eq!(
+		note.marks(),
+		Some((
+			202612,
+			vec![
+				("eating".into(), "Covered, goes to £0.00".into()),
+				("transport".into(), "Covered, goes to £0.00".into()),
+				("coffee".into(), "Covered, goes to £0.00".into()),
+				("groceries".into(), "Gives £47.11, keeps £233.93".into()),
+			]
+		))
+	);
+	assert_eq!(note.quiet[0].label, "Not now");
+	assert_eq!(note.quiet[0].act, Act::Close);
+}
+
+#[test]
+fn covering_without_a_source_takes_it_from_where_there_is_enough() {
+	// Nothing is ready to assign, so the category with most to spare pays.
+	let note = moving_household().note("cover my overspending");
+	assert_eq!(note.source, Some(Source::Category("groceries".into())));
+	let mut household = moving_household();
+	household.month.summary.ready_to_assign_minor = 10_000;
+	let note = household.note("cover my overspending");
+	assert_eq!(note.source, Some(Source::ReadyToAssign));
+	assert_eq!(moves(&note)[0], transfer(None, "eating", 2650));
+	assert_eq!(
+		note.affected.last().unwrap().mark.as_deref(),
+		Some("Gives £47.11, keeps £52.89")
+	);
+}
+
+#[test]
+fn an_unticked_category_is_left_overspent_and_unmarked() {
+	let household = moving_household();
+	let mut edits = Edits::default();
+	edits.skipped.insert("coffee".into());
+	let note = household.edited("cover my overspending from groceries", &edits);
+	assert_eq!(
+		note.affected
+			.iter()
+			.map(|row| row.ticked)
+			.collect::<Vec<_>>(),
+		[Some(true), Some(true), Some(false), None]
+	);
+	assert_eq!(note.affected[2].after, "-£8.21");
+	assert_eq!(note.primary.as_ref().unwrap().label, "Move £38.90");
+	assert_eq!(moves(&note).len(), 2);
+	let (_, marks) = note.marks().unwrap();
+	assert!(!marks.iter().any(|(id, _)| id == "coffee"));
+
+	edits.skipped.extend(["eating".into(), "transport".into()]);
+	let note = household.edited("cover my overspending from groceries", &edits);
+	assert_eq!(
+		note.primary.as_ref().unwrap().reason.as_deref(),
+		Some("Tick a category to cover.")
+	);
+}
+
+#[test]
+fn covering_one_category_names_it() {
+	let note = moving_household().note("cover coffee from groceries");
+	assert_eq!(
+		note.spoken(),
+		"Cover Coffee's £8.21 from Groceries. \
+		 The changes are marked in blue on your plan, behind this note."
+	);
+	assert_eq!(note.affected[0].ticked, None);
+	assert_eq!(moves(&note), [transfer(Some("groceries"), "coffee", 821)]);
+	match &note.primary.as_ref().unwrap().act {
+		Act::Move { label, .. } => assert_eq!(label, "Covered £8.21 on Coffee from Groceries"),
+		other => panic!("not a move: {other:?}"),
+	}
+}
+
+#[test]
+fn a_short_source_is_named_and_the_move_waits_for_another() {
+	let note = moving_household().note("cover my overspending from rent");
+	assert_eq!(
+		note.lines[0],
+		"Rent only has £10.00. Choose another source."
+	);
+	assert_eq!(
+		note.primary.as_ref().unwrap().reason.as_deref(),
+		Some("Rent only has £10.00. Choose another source.")
+	);
+	// Choosing Groceries on the source's blank puts it right.
+	let edits = Edits {
+		source: Some(Source::Category("groceries".into())),
+		..Edits::default()
+	};
+	let note = moving_household().edited("cover my overspending from rent", &edits);
+	assert_eq!(note.primary.as_ref().unwrap().reason, None);
+	assert_eq!(blanks(&note), [(Field::Source, "Groceries".into())]);
+}
+
+#[test]
+fn nothing_to_cover_says_so() {
+	let note = Household::new().note("cover my overspending");
+	assert_eq!(note.kind, Kind::Cant);
+	assert_eq!(note.label, "Move money");
+	assert_eq!(
+		note.spoken(),
+		"Nothing is overspent right now. Each category has what it needs this month."
+	);
+	assert_eq!(note.marks(), None);
+	let note = moving_household().note("cover groceries");
+	assert_eq!(note.spoken(), "Groceries isn't overspent: it has £281.04.");
+}
+
+#[test]
+fn moving_an_amount_marks_both_ends() {
+	let note = moving_household().note("move 20 from groceries to eating out");
+	assert_eq!(
+		note.spoken(),
+		"Move £20.00 from Groceries to Eating out. \
+		 The changes are marked in blue on your plan, behind this note."
+	);
+	assert_eq!(
+		affected(&note),
+		[
+			("Groceries".into(), "£281.04".into(), "£261.04".into()),
+			("Eating out".into(), "-£26.50".into(), "-£6.50".into()),
+		]
+	);
+	assert_eq!(moves(&note), [transfer(Some("groceries"), "eating", 2000)]);
+	assert_eq!(
+		note.marks().unwrap().1,
+		[
+			("groceries".into(), "Gives £20.00, keeps £261.04".into()),
+			("eating".into(), "Gets £20.00, goes to -£6.50".into()),
+		]
+	);
+	assert_eq!(note.primary.as_ref().unwrap().label, "Move £20.00");
+}
+
+#[test]
+fn a_move_missing_its_amount_or_place_asks_for_it() {
+	let household = moving_household();
+	assert_eq!(
+		household.note("move from groceries to eating out").spoken(),
+		"Say how much to move, as in “move 20 from Clothes to Eating out”."
+	);
+	assert_eq!(
+		household.note("move 20 from groceries").spoken(),
+		"Say which category it goes to, as in “move 20 from Clothes to Eating out”."
+	);
+	assert_eq!(
+		household
+			.note("move 20 from groceries to groceries")
+			.spoken(),
+		"The money would go from Groceries back to itself."
+	);
+}
+
+#[test]
+fn off_the_plan_the_note_says_the_plan_opens_and_a_phone_says_it_shorter() {
+	let mut household = moving_household();
+	household.plan = false;
+	let note = household.note("move 20 from groceries to eating out");
+	assert_eq!(note.lines, ["Your plan opens to show the changes."]);
+	household.plan = true;
+	household.phone = true;
+	let note = household.note("move 20 from groceries to eating out");
+	assert_eq!(note.lines, ["The changes are marked in blue on your plan."]);
+}
+
+#[test]
+fn the_source_chooser_offers_ready_to_assign_then_what_can_spare_most() {
+	assert_eq!(
+		crate::components::jot::note::sources(&overspent())
+			.into_iter()
+			.map(|(_, name)| name)
+			.collect::<Vec<_>>(),
+		["Ready to assign", "Groceries", "Rent"]
+	);
+}
+
 mod screen {
 	use std::sync::Arc;
 	use std::sync::Mutex;
 	use std::time::Duration;
 
+	use chrono::Datelike;
 	use leptoskit::native::KeyPress;
 	use leptoskit::native::Role;
 	use leptoskit::remember::ScreenState;
@@ -658,6 +915,33 @@ mod screen {
 	/// A household with one pound account and a Coffee category holding
 	/// £10.00, served as the API would.
 	async fn server() -> (session::Session, Requests) {
+		serve(vec![("coffee", "Coffee", 1000)]).await
+	}
+
+	/// The household overspent: Eating out, Transport and Coffee by £47.11
+	/// in all, with £281.04 in Groceries and nothing ready to assign.
+	async fn overspent_server() -> (session::Session, Requests) {
+		serve(vec![
+			("groceries", "Groceries", 28104),
+			("eating", "Eating out", -2650),
+			("transport", "Transport", -1240),
+			("coffee", "Coffee", -821),
+		])
+		.await
+	}
+
+	/// This month's key, as the API gives it.
+	fn this_month() -> i32 {
+		let today = chrono::Utc::now().date_naive();
+		today.year() * 100 + today.month() as i32
+	}
+
+	/// Serves the household with `envelopes` (id, name, available), moving
+	/// money between them as the API does.
+	async fn serve(
+		envelopes: Vec<(&'static str, &'static str, i64)>,
+	) -> (session::Session, Requests) {
+		let state = Arc::new(Mutex::new((0_i64, envelopes)));
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}", listener.local_addr().unwrap());
 		let requests: Requests = Arc::default();
@@ -707,22 +991,33 @@ mod screen {
 							"balanceMinor":12_000,"clearedMinor":12_000,"unclearedMinor":0}),
 						)
 					}
-					"/budget/getMonth" => {
+					"/budget/getMonth" => ("200 OK", month_json(&state, &body["month"])),
+					"/budget/moveMoney" => {
+						{
+							let mut state = state.lock().unwrap();
+							let minor = body["amountMinor"].as_i64().unwrap();
+							for (end, delta) in
+								[("fromEnvelopeId", -minor), ("toEnvelopeId", minor)]
+							{
+								match body[end].as_str() {
+									Some(id) => {
+										if let Some(row) =
+											state.1.iter_mut().find(|row| row.0 == id)
+										{
+											row.2 += delta;
+										}
+									}
+									None => state.0 += delta,
+								}
+							}
+						}
+						("200 OK", month_json(&state, &body["month"]))
+					}
+					"/entity/listSummaries" => {
 						(
 							"200 OK",
-							json!({
-								"entityId":"home","month":body["month"],"currencyCode":"GBP",
-								"summary":{"month":body["month"],"incomeMinor":0,"uncategorizedMinor":0,
-									"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,
-									"overspentLastMonthMinor":0,"assignedInFutureMinor":0,
-									"readyToAssignMinor":0,"availableMinor":1000},
-								"categories":[],
-								"envelopes":[{"envelope":{"id":"coffee","entityId":"home",
-									"categoryId":"daily","name":"Coffee","sortOrder":0,"isHidden":false,
-									"createdAt":"now","updatedAt":"now"},
-									"carryoverMinor":0,"allocatedMinor":1000,"activityMinor":0,
-									"availableMinor":1000,"goalUnderfundedMinor":0}]
-							}),
+							json!([{"entity": serde_json::to_value(household_json()).unwrap(),
+								"month": this_month()}]),
 						)
 					}
 					"/envelope/list" => {
@@ -862,6 +1157,7 @@ mod screen {
 			.replace(" ,", ",")
 			.replace(" .", ".")
 			.replace(" ?", "?")
+			.replace(" :", ":")
 	}
 
 	/// Opens Jot from the sidebar line and writes `text`.
@@ -1110,13 +1406,45 @@ mod screen {
 	}
 
 	fn household() -> openbudget_serverpod_client::Entity {
-		serde_json::from_value(json!({
+		serde_json::from_value(household_json()).unwrap()
+	}
+
+	fn household_json() -> Value {
+		json!({
 			"id":"home","ownerId":"user","name":"Household","kind":"individual",
 			"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London",
 			"accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,
 			"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"
-		}))
-		.unwrap()
+		})
+	}
+
+	type State = Arc<Mutex<(i64, Vec<(&'static str, &'static str, i64)>)>>;
+
+	/// The month as the API gives it, from what the server holds now.
+	fn month_json(state: &State, month: &Value) -> Value {
+		let state = state.lock().unwrap();
+		let envelopes: Vec<Value> = state
+			.1
+			.iter()
+			.enumerate()
+			.map(|(order, (id, name, available))| {
+				json!({"envelope":{"id":id,"entityId":"home","categoryId":"daily","name":name,
+					"sortOrder":order,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":available.max(&0),
+					"activityMinor":available.min(&0),"availableMinor":available,
+					"goalUnderfundedMinor":0})
+			})
+			.collect();
+		json!({
+			"entityId":"home","month":month,"currencyCode":"GBP",
+			"summary":{"month":month,"incomeMinor":0,"uncategorizedMinor":0,
+				"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,
+				"overspentLastMonthMinor":0,"assignedInFutureMinor":0,
+				"readyToAssignMinor":state.0,"availableMinor":0},
+			"categories":[{"id":"daily","entityId":"home","name":"Everyday","sortOrder":0,
+				"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+			"envelopes":envelopes
+		})
 	}
 
 	/// The controls in the capture sheet, in the order they are reached.
@@ -1276,6 +1604,230 @@ mod screen {
 				tester.tap(&button("Close Jot")).unwrap();
 				gone(&mut tester, &Finder::test_id("jot-pad")).await;
 				assert!(focus_serial(&tester, &tab).is_some());
+			})
+			.await;
+	}
+
+	/// Waits, pumping, until `done` holds.
+	async fn until(tester: &mut WidgetTester, what: &str, done: impl Fn(&WidgetTester) -> bool) {
+		tokio::time::timeout(Duration::from_secs(3), async {
+			while !done(tester) {
+				tokio::time::sleep(Duration::from_millis(8)).await;
+				tester.pump();
+			}
+		})
+		.await
+		.unwrap_or_else(|_| panic!("{what}"));
+	}
+
+	fn count(tester: &WidgetTester, id: &str) -> usize {
+		tester.find_all(&Finder::test_id(id)).len()
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn covering_from_a_sentence_marks_the_plan_then_moves_with_one_enter_and_undoes() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, requests) = overspent_server().await;
+				let (navigation, mut tester) =
+					mount(crate::routes::Plan::new("home").into(), session, 1440.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				assert_eq!(count(&tester, "plan-mark"), 0);
+				write(&mut tester, "cover my overspending from groceries").await;
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				assert_eq!(
+					text_of(&tester, "jot-sentence"),
+					"Cover 3 overspent categories from Groceries: £47.11 in all."
+				);
+				// Every change is listed, and read out as a sentence each.
+				tester
+					.get(&Finder::aria_role(
+						Role::ListItem,
+						"Eating out: -£26.50 goes to £0.00",
+					))
+					.unwrap();
+				tester
+					.get(&Finder::aria_role(
+						Role::ListItem,
+						"Groceries: £281.04 goes to £233.93",
+					))
+					.unwrap();
+				// The same changes are drawn on the Plan behind the note.
+				until(&mut tester, "the plan is marked", |tester| {
+					count(tester, "plan-mark") == 4
+				})
+				.await;
+				assert!(text_of(&tester, "plan-row-eating").contains("Covered, goes to £0.00"));
+				assert!(
+					text_of(&tester, "plan-row-groceries").contains("Gives £47.11, keeps £233.93")
+				);
+				assert!(requests_for(&requests, "/budget/moveMoney").is_empty());
+
+				assert_eq!(
+					crate::components::calm_forms::press_enter_in(&mut tester, INPUT),
+					leptoskit::native::EventOutcome::Handled
+				);
+				until(&mut tester, "the moves are made", |_| {
+					requests_for(&requests, "/budget/moveMoney").len() == 3
+				})
+				.await;
+				assert!(tester.query(&Finder::test_id("jot-pad")).unwrap().is_none());
+				let moves = requests_for(&requests, "/budget/moveMoney");
+				assert_eq!(moves[0]["fromEnvelopeId"], json!("groceries"));
+				assert_eq!(moves[0]["toEnvelopeId"], json!("eating"));
+				assert_eq!(moves[0]["amountMinor"], json!(2650));
+				until(&mut tester, "the plan says what it did", |tester| {
+					text_of(tester, "plan-live")
+						== "Covered 3 categories from Groceries. £0.00 ready to assign."
+				})
+				.await;
+				// The ballpoint turned into ink: the marks are gone and the
+				// figures are the new ones.
+				until(&mut tester, "the marks go", |tester| {
+					count(tester, "plan-mark") == 0
+				})
+				.await;
+				assert!(text_of(&tester, "plan-row-groceries").contains("£233.93"));
+				assert!(matches!(navigation.current(), Route::Plan(_)));
+
+				tester.tap(&button("Undo")).unwrap();
+				until(&mut tester, "the moves are taken back", |_| {
+					requests_for(&requests, "/budget/moveMoney").len() == 6
+				})
+				.await;
+				let back = &requests_for(&requests, "/budget/moveMoney")[3];
+				assert_eq!(back["toEnvelopeId"], json!("groceries"));
+				until(&mut tester, "the figure comes back", |tester| {
+					text_of(tester, "plan-row-groceries").contains("£281.04")
+				})
+				.await;
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn unticking_a_category_updates_the_note_and_the_plan_and_escape_puts_it_all_away() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, requests) = overspent_server().await;
+				let (_navigation, mut tester) =
+					mount(crate::routes::Plan::new("home").into(), session, 1440.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				write(&mut tester, "cover my overspending from groceries").await;
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				let coffee = Finder::aria_role(Role::Checkbox, "Cover Coffee");
+				assert_eq!(
+					tester.get(&coffee).unwrap().props.aria().checked,
+					Some(true.into())
+				);
+				tester.tap(&coffee).unwrap();
+				appeared(&mut tester, &button("Move £38.90")).await;
+				assert_eq!(
+					tester.get(&coffee).unwrap().props.aria().checked,
+					Some(false.into())
+				);
+				until(&mut tester, "coffee's mark goes", |tester| {
+					count(tester, "plan-mark") == 3
+				})
+				.await;
+				assert!(!text_of(&tester, "plan-row-coffee").contains("Covered"));
+
+				// The source is a blank: Ready to assign has nothing, and
+				// the note says so and waits.
+				tester.tap(&button("From: Groceries. Change")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-chooser")).await;
+				tester.tap(&button("Ready to assign")).unwrap();
+				appeared(&mut tester, &button("From: Ready to assign. Change")).await;
+				assert!(
+					text_of(&tester, "jot-note")
+						.contains("Ready to assign only has £0.00. Choose another source.")
+				);
+
+				tester
+					.press_key(&Finder::label(INPUT), KeyPress::new("Escape"))
+					.unwrap();
+				gone(&mut tester, &Finder::test_id("jot-pad")).await;
+				until(&mut tester, "the marks go with the note", |tester| {
+					count(tester, "plan-mark") == 0
+				})
+				.await;
+				assert!(requests_for(&requests, "/budget/moveMoney").is_empty());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_move_written_elsewhere_opens_the_plan_and_is_made_there() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, requests) = overspent_server().await;
+				let (navigation, mut tester) = mount(register(), session, 1440.0);
+				write(&mut tester, "move 20 from groceries to eating out").await;
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				assert!(
+					text_of(&tester, "jot-note").contains("Your plan opens to show the changes.")
+				);
+				tester.tap(&button("Move £20.00")).unwrap();
+				until(&mut tester, "the move is made", |_| {
+					requests_for(&requests, "/budget/moveMoney").len() == 1
+				})
+				.await;
+				assert!(matches!(navigation.current(), Route::Plan(_)));
+				until(&mut tester, "the plan says what it did", |tester| {
+					text_of(tester, "plan-live")
+						== "Moved £20.00 from Groceries to Eating out. £0.00 ready to assign."
+				})
+				.await;
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_phone_covers_from_a_half_sheet_with_the_plan_marked_above_it() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _requests) = overspent_server().await;
+				let (_navigation, mut tester) =
+					mount(crate::routes::Plan::new("home").into(), session, 390.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				let tab = Finder::test_id("jot-tab");
+				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				tester
+					.enter_text(&Finder::label(INPUT), "cover coffee from groceries")
+					.unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				assert!(
+					text_of(&tester, "jot-note")
+						.contains("The changes are marked in blue on your plan.")
+				);
+				until(&mut tester, "the plan is marked", |tester| {
+					count(tester, "plan-mark") == 2
+				})
+				.await;
+				assert!(text_of(&tester, "plan-row-coffee").contains("Covered, goes to £0.00"));
+				// The sheet stops near half the screen, so the Plan shows
+				// above it.
+				let input = tester.get(&Finder::test_id("jot-input")).unwrap().frame;
+				assert!(input.y > 360.0, "the sheet starts halfway: {input:?}");
+				// Its action is pinned under the list, in reach.
+				let primary = tester.get(&button("Move £8.21")).unwrap().frame;
+				assert!(primary.y + primary.height <= 900.0, "{primary:?}");
+				// The first category it changes is asked to scroll to the top,
+				// above the sheet. The test host does not scroll, so the
+				// request is what is checked here.
+				let revealed = tester.get(&Finder::test_id("plan-revealed")).unwrap();
+				assert_eq!(
+					revealed.props.reveal.map(|reveal| reveal.align),
+					Some(leptoskit::native::ScrollAlign::Start)
+				);
+				let revealed = text_of(&tester, "plan-revealed");
+				assert!(
+					revealed.contains("Groceries Gives £8.21, keeps £272.83"),
+					"{revealed}"
+				);
 			})
 			.await;
 	}

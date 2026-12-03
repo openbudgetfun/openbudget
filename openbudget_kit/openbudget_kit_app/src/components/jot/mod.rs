@@ -32,6 +32,7 @@ pub(crate) use self::view::draws_focus;
 pub(crate) use self::view::line;
 pub(crate) use self::view::pad;
 pub(crate) use self::view::toast;
+use crate::components::plan_money::Change;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::services::session::Session;
@@ -48,6 +49,29 @@ pub(crate) struct Jot {
 	/// Counts the changes Jot made to the budget's money, so the screens
 	/// that show it read it again.
 	revision: ArcRwSignal<u64>,
+	/// A move pressed on a note, which the Plan makes with its own calls,
+	/// notice and Undo.
+	request: ArcRwSignal<Option<Request>>,
+	/// What the open note's move draws on the Plan. The pad sets it as it
+	/// builds, only when it changes, so the Plan is drawn again only then.
+	marks: ArcRwSignal<Option<Marks>>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Marks {
+	generation: u64,
+	entity_id: String,
+	month: i32,
+	rows: Vec<(String, String)>,
+}
+
+/// A move for the Plan to make.
+#[derive(Clone)]
+struct Request {
+	generation: u64,
+	entity_id: String,
+	month: i32,
+	change: Change,
 }
 
 impl Default for Jot {
@@ -58,6 +82,8 @@ impl Default for Jot {
 			toast: ArcRwSignal::new(None),
 			focus: ArcRwSignal::new(None),
 			revision: ArcRwSignal::new(0),
+			request: ArcRwSignal::new(None),
+			marks: ArcRwSignal::new(None),
 		}
 	}
 }
@@ -142,6 +168,40 @@ impl Jot {
 		self.facts.set(None);
 		self.toast.set(None);
 		self.focus.set(None);
+		self.request.set(None);
+		self.marks.set(None);
+	}
+
+	/// Keeps what the Plan draws in step with the note.
+	fn mark(&self, marks: Option<Marks>) {
+		let same = self.marks.with_untracked(|now| *now == marks);
+		if !same {
+			self.marks.try_set(marks);
+		}
+	}
+
+	/// Takes the move pressed on a note for `month` in this budget, when
+	/// there is one. The Plan makes it.
+	pub(crate) fn take_request(
+		&self,
+		generation: u64,
+		entity_id: &str,
+		month: i32,
+	) -> Option<Change> {
+		let matches = self.request.with(|request| {
+			request.as_ref().is_some_and(|request| {
+				request.generation == generation
+					&& request.entity_id == entity_id
+					&& request.month == month
+			})
+		});
+		if !matches {
+			return None;
+		}
+		self.request
+			.try_update(Option::take)
+			.flatten()
+			.map(|request| request.change)
 	}
 
 	/// Counts the changes Jot made to money, read by screens that show it.
@@ -222,6 +282,16 @@ fn start(
 	let Some(entity_id) = crate::navigation::entity_id(&navigation.current()) else {
 		return;
 	};
+	// The month may have changed since it was read, on the Plan above all,
+	// and a move is worked out from it.
+	let read = session.jot.facts.with_untracked(|facts| {
+		facts.as_ref().is_some_and(|facts| {
+			facts.generation == session.generation() && facts.entity_id == entity_id
+		})
+	});
+	if read {
+		act::reload_facts(session, &entity_id);
+	}
 	session.jot.toast.set(None);
 	session.jot.pad.set(Some(Pad {
 		generation: session.generation(),
@@ -250,4 +320,21 @@ pub(crate) fn toggle(session: &Session, navigation: &Navigation) {
 	} else {
 		open(session, navigation, "", None);
 	}
+}
+
+/// The words a move on Jot's note draws beside each category it changes on
+/// `month`'s Plan, until the move is made or put away. Empty when the note
+/// does not move money in that month.
+pub(crate) fn marks(session: &Session, month: &BudgetMonth) -> Vec<(String, String)> {
+	session.jot.marks.with(|marks| {
+		marks
+			.as_ref()
+			.filter(|marks| {
+				marks.generation == session.generation()
+					&& marks.entity_id == month.entity_id
+					&& marks.month == month.month
+			})
+			.map(|marks| marks.rows.clone())
+			.unwrap_or_default()
+	})
 }
