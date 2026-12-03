@@ -1,18 +1,39 @@
-//! Tax overview for an entity. All calculations are supplied by Serverpod.
+//! Taxes for an entity, laid out as a report: the year, the one figure that
+//! matters (Balance due), the notes that travel with every figure, and the
+//! ruled calculation behind it. All calculations are supplied by Serverpod;
+//! this screen only sets them out.
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::tax::Caveat;
 use openbudget_serverpod_client::tax::Report;
 
+use crate::components::budget_navigation::back_to_more;
 use crate::components::calm;
+use crate::components::calm::Rule;
 use crate::components::calm_ledger;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::sketch::SketchButton;
+use crate::navigation;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::TaxProfile;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BALLPOINT;
+use crate::theme::BODY;
+use crate::theme::DISPLAY;
+use crate::theme::FIGURES;
+use crate::theme::INK;
+use crate::theme::INK_2;
+use crate::theme::LARGE_LEADING;
+use crate::theme::MIST;
+use crate::theme::NEEDS_MONEY_PEN;
+use crate::theme::PAPER;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Tax {
@@ -28,34 +49,253 @@ enum State {
 	Error(Option<i32>),
 }
 
-fn preview_disclaimer() -> Element {
-	Text("Preview: these figures have not yet been checked by a tax professional.")
+/// The tax year a report covers, kept while the next one loads so the year
+/// bar, and the focus on its buttons, stay put.
+#[derive(Clone, Debug, PartialEq)]
+struct Year {
+	start: i32,
+	label: String,
+	period: String,
 }
 
-fn guardrails(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
-	let mut view = View().class("gap-4");
-	if !caveats.is_empty() {
-		view = view.child(
-			calm::action(format!("What we could not verify ({})", caveats.len()))
-				.aria_expanded(open.get())
-				.on_press(move || open.update(|value| *value = !*value)),
-		);
-		if open.get() {
-			for caveat in caveats {
-				view = view.child(Text(format!(
-					"{}{}",
-					if caveat.announced { "Announced: " } else { "" },
-					caveat.text
-				)));
-			}
+impl Year {
+	fn of(report: &Report) -> Self {
+		Self {
+			start: report.start_year,
+			label: report.year_label.clone(),
+			period: period(report),
 		}
 	}
-	view.child(Text(
-		"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
-	))
-	.child(Text(
-		"OpenBudget prepares figures; it does not file a return.",
-	))
+}
+
+/// The three lines that travel with every tax figure. Their wording is
+/// fixed: change none of it.
+const PREVIEW: &str = "Preview: these figures have not yet been checked by a tax professional.";
+const GUIDANCE: &str =
+	"Guidance only, not tax advice. Check figures with a qualified adviser before filing.";
+const NOT_FILED: &str = "OpenBudget prepares figures; it does not file a return.";
+
+/// The year's dates in words: "6 April 2025 to 5 April 2026". The report's
+/// end is the first day after the year.
+fn period(report: &Report) -> String {
+	let words = |date: chrono::NaiveDate| date.format("%-d %B %Y").to_string();
+	let start = crate::services::books::stored_date(&report.year_start)
+		.map(words)
+		.unwrap_or_else(|| crate::components::calm_forms::display_date(&report.year_start));
+	let end = crate::services::books::stored_date(&report.year_end)
+		.and_then(|date| date.pred_opt())
+		.map(words)
+		.unwrap_or_else(|| crate::components::calm_forms::display_date(&report.year_end));
+	format!("{start} to {end}")
+}
+
+/// The notes every report carries, set out in full and never behind a
+/// control. Each line is a block the width of the note, so no host can
+/// squeeze one shorter than its lines.
+fn notices(preview: bool) -> Element {
+	View()
+		.role(Role::Note)
+		.aria_label("About these figures")
+		.test_id("tax-notices")
+		.class("relative w-full gap-2 overflow-hidden rounded-xl py-3 pr-4 pl-5")
+		.class(tone_class("bg", MIST))
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute top-0 bottom-0 left-0 w-1")
+				.class(tone_class("bg", BALLPOINT)),
+		)
+		.children(preview.then(|| {
+			Text(PREVIEW)
+				.test_id("tax-notice-preview")
+				.class("w-full text-base font-semibold")
+				.class(tone_class("text", INK))
+		}))
+		.child(
+			Text(GUIDANCE)
+				.test_id("tax-notice-guidance")
+				.class("w-full text-sm")
+				.class(tone_class("text", INK_2)),
+		)
+		.child(
+			Text(NOT_FILED)
+				.test_id("tax-notice-filing")
+				.class("w-full text-sm")
+				.class(tone_class("text", INK_2)),
+		)
+}
+
+/// What the rules could not check for this year, closed until asked for.
+fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
+	if caveats.is_empty() {
+		return View();
+	}
+	let shown = open.get();
+	View()
+		.test_id("tax-caveats")
+		.class("w-full gap-2")
+		.child(
+			Pressable(format!("What we could not verify ({})", caveats.len()))
+				.aria_expanded(shown)
+				.class("min-h-11 flex-row items-center gap-2 self-start rounded-lg pr-2")
+				.class(tone_class("hover:bg", MIST))
+				.on_press(move || open.update(|value| *value = !*value))
+				.child(
+					if shown { Icon::Up } else { Icon::Down }
+						.draw("size-4 shrink-0", BALLPOINT)
+						.test_id("plan-button-icon"),
+				)
+				.child(
+					Text(format!("What we could not verify ({})", caveats.len()))
+						.class(crate::theme::HAND)
+						.class("min-w-0 shrink text-base"),
+				),
+		)
+		.children(shown.then(|| {
+			View()
+				.role(Role::List)
+				.class("w-full gap-3 pl-6")
+				.children(caveats.iter().map(|caveat| {
+					Text(format!(
+						"{}{}",
+						if caveat.announced { "Announced: " } else { "" },
+						caveat.text
+					))
+					.role(Role::ListItem)
+					.class("w-full text-sm")
+				}))
+		}))
+}
+
+/// One line of the calculation. A wide window sets the reference in its own
+/// column; a phone sets it under the label, and the figure stays on the
+/// right either way.
+fn line(label: &str, reference: Option<&str>, value: &str, wide: bool, total: bool) -> Element {
+	if !wide && !total {
+		return calm_ledger::report_row(label, reference, value);
+	}
+	let phrase = [Some(label), reference, Some(&calm::spoken_amount(value))]
+		.into_iter()
+		.flatten()
+		.collect::<Vec<_>>()
+		.join(", ");
+	let weight = if total { "font-bold" } else { "" };
+	let row = View()
+		.class("min-h-11 w-full flex-row items-center gap-4 py-2")
+		.child(calm::row_rule(if total {
+			Rule::Strong
+		} else {
+			Rule::Light
+		}))
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-1")
+				.child(Text(label.to_owned()).class("text-base").class(weight))
+				.children(
+					(!wide)
+						.then_some(reference)
+						.flatten()
+						.map(|text| Text(text.to_owned()).class("text-sm")),
+				),
+		)
+		.children(wide.then(|| {
+			Text(reference.unwrap_or_default().to_owned())
+				.class("w-44 shrink-0 text-sm")
+				.class(tone_class("text", INK_2))
+		}))
+		.child(
+			Text(value.to_owned())
+				.class(FIGURES)
+				.class("shrink-0 text-end text-lg min-[900px]:w-40")
+				.class(LARGE_LEADING),
+		);
+	calm::spoken(row.role(Role::Group), phrase)
+}
+
+/// The ruled calculation: the report's lines with their box references,
+/// the liabilities they come to, and the totals the server worked out.
+fn calculation(report: &Report, wide: bool) -> Element {
+	let money = |amount| openbudget_money::format_minor_for_code(amount, &report.currency_code);
+	let mut view = View().test_id("tax-calculation").class("w-full gap-6");
+	if !report.lines.is_empty() {
+		let mut lines = View()
+			.class("w-full")
+			.child(calm::section_heading("Report lines"));
+		if wide {
+			lines = lines.child(
+				View()
+					.aria_hidden(true)
+					.class("mt-2 flex-row gap-4 pb-1")
+					.child(ledger_layout::column("Line", "min-w-0 flex-1", false))
+					.child(ledger_layout::column("Box reference", "w-44", false))
+					.child(ledger_layout::column("Amount", "w-40", true)),
+			);
+		}
+		for item in &report.lines {
+			lines = lines.child(line(
+				&item.label,
+				item.report_reference.as_deref(),
+				&money(item.amount_minor),
+				wide,
+				false,
+			));
+		}
+		view = view.child(lines);
+	}
+	if !report.liabilities.is_empty() {
+		let mut liabilities = View()
+			.class("w-full")
+			.child(calm::section_heading("Liabilities"));
+		for liability in &report.liabilities {
+			liabilities = liabilities.child(line(
+				&liability.label,
+				None,
+				&money(liability.amount_minor),
+				wide,
+				false,
+			));
+		}
+		view = view.child(liabilities);
+	}
+	view.child(
+		View()
+			.class("w-full")
+			.child(line(
+				"Total liability",
+				None,
+				&money(report.total_liability_minor),
+				wide,
+				true,
+			))
+			.child(line(
+				"Already paid",
+				None,
+				&money(report.already_paid_minor),
+				wide,
+				true,
+			))
+			.child(line(
+				"Balance due",
+				None,
+				&money(report.balance_due_minor),
+				wide,
+				true,
+			)),
+	)
+	.child(uncategorised(report.uncategorized_count))
+}
+
+/// How many entries the report could not place. Any at all is marked, since
+/// each one may change the figures.
+fn uncategorised(count: i64) -> Element {
+	let text = Text(format!("Uncategorised entries: {count}")).class("min-w-0 shrink text-base");
+	if count == 0 {
+		return text.class(tone_class("text", INK_2));
+	}
+	View()
+		.class("flex-row items-center gap-2")
+		.child(Icon::Alert.draw("size-5 shrink-0", NEEDS_MONEY_PEN))
+		.child(text.class("font-semibold"))
 }
 
 fn load(
@@ -65,6 +305,7 @@ fn load(
 	year: Option<i32>,
 	state: RwSignal<State>,
 	generation: RwSignal<u64>,
+	shown: RwSignal<Option<Year>>,
 ) {
 	let session_generation = session.generation();
 	let next = generation.get_untracked().wrapping_add(1);
@@ -99,7 +340,11 @@ fn load(
 		{
 			return;
 		}
-		state.set(result.unwrap_or(State::Error(year)));
+		let result = result.unwrap_or(State::Error(year));
+		if let State::Ready(_, report) = &result {
+			shown.set(Some(Year::of(report)));
+		}
+		state.set(result);
 	});
 }
 
@@ -117,13 +362,176 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	let state = remember_keyed(&route.entity_id, || State::Loading);
 	let generation = remember_keyed(&route.entity_id, || 0_u64);
 	let caveats_open = remember_keyed(&route.entity_id, || false);
+	let shown = remember_keyed(&route.entity_id, || None::<Year>);
+	// The year last asked for, which a failed read leaves unreached.
+	let asked = remember_keyed(&route.entity_id, || None::<i32>);
 	let init_session = session.clone();
 	let init_nav = navigation.clone();
 	let init_id = route.entity_id.clone();
 	let _started = remember_keyed(&route.entity_id, move || {
-		load(init_session, init_nav, init_id, None, state, generation);
+		load(
+			init_session,
+			init_nav,
+			init_id,
+			None,
+			state,
+			generation,
+			shown,
+		);
 		true
 	});
+	let wide = navigation::table_width();
+	// The summary sits beside the calculation only where both keep room:
+	// the width that docks an inspector elsewhere.
+	let beside = navigation::inspector_docks();
+
+	let step = {
+		let session = session.clone();
+		let navigation = navigation.clone();
+		let id = route.entity_id.clone();
+		move |offset: i32| {
+			let last = shown.get_untracked().map(|year| year.start);
+			// Step from the year on screen, or from one still loading or
+			// that failed to load.
+			let from = match state.get_untracked() {
+				State::Ready(..) => last,
+				_ => asked.get_untracked().or(last),
+			};
+			let Some(year) = from.and_then(|year| year.checked_add(offset)) else {
+				return;
+			};
+			asked.set(Some(year));
+			load(
+				session.clone(),
+				navigation.clone(),
+				id.clone(),
+				Some(year),
+				state,
+				generation,
+				shown,
+			);
+		}
+	};
+
+	// Built once a year has arrived, then kept: stepping years changes its
+	// words, not its buttons, so focus stays on the button pressed.
+	let year_bar = For(
+		move || vec![shown.with(Option::is_some)],
+		|has| *has,
+		move |has| {
+			if !has {
+				return View();
+			}
+			let earlier = step.clone();
+			let later = step.clone();
+			let label = move || {
+				shown.with(|year| {
+					year.as_ref()
+						.map(|year| year.label.clone())
+						.unwrap_or_default()
+				})
+			};
+			let period = move || {
+				shown.with(|year| {
+					year.as_ref()
+						.map(|year| year.period.clone())
+						.unwrap_or_default()
+				})
+			};
+			View()
+				.role(Role::Group)
+				.aria_label("Tax year")
+				.test_id("tax-year")
+				.class("gap-1")
+				.class(if wide { "items-end" } else { "w-full" })
+				.child(
+					View()
+						.class("flex-row items-center gap-2")
+						.class(if wide { "" } else { "w-full" })
+						.child(
+							ledger_layout::icon_button("Previous year", Icon::Left)
+								.on_press(move || earlier(-1)),
+						)
+						.child(
+							Text(label)
+								.class(FIGURES)
+								.class("text-center text-2xl")
+								.class(if wide {
+									"min-w-[6rem]"
+								} else {
+									"min-w-0 flex-1"
+								})
+								.class(LARGE_LEADING),
+						)
+						.child(
+							ledger_layout::icon_button("Next year", Icon::Right)
+								.on_press(move || later(1)),
+						),
+				)
+				.child(
+					Text(period)
+						.class("text-sm")
+						.class(if wide {
+							"text-end"
+						} else {
+							"w-full text-center"
+						})
+						.class(tone_class("text", INK_2)),
+				)
+		},
+	);
+	let profile_nav = navigation.clone();
+	let profile_id = route.entity_id.clone();
+	let profile = For(
+		move || vec![shown.with(Option::is_some)],
+		|has| *has,
+		move |has| {
+			if !has {
+				return View();
+			}
+			let nav = profile_nav.clone();
+			let id = profile_id.clone();
+			let open_profile = move || {
+				nav.navigate(TaxProfile {
+					entity_id: id.clone(),
+				})
+			};
+			if wide {
+				ledger_layout::quiet_action("Tax profile", Icon::Settings).on_press(open_profile)
+			} else {
+				ledger_layout::icon_button("Tax profile", Icon::Settings).on_press(open_profile)
+			}
+		},
+	);
+
+	let title = Heading(1, "Taxes")
+		.class(DISPLAY)
+		.class("text-3xl")
+		.class(LARGE_LEADING)
+		.focus_on(calm::on_arrival("Taxes", FocusRequest::new()));
+	let header = if wide {
+		View()
+			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
+			.child(title)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-6 gap-y-2")
+					.child(year_bar)
+					.child(profile),
+			)
+	} else {
+		View()
+			.class("w-full gap-2")
+			.child(back_to_more(navigation, &route.entity_id))
+			.child(
+				View()
+					.class("w-full flex-row items-center justify-between gap-3")
+					.child(title)
+					.child(profile),
+			)
+			.child(year_bar)
+	};
+
 	let render_nav = navigation.clone();
 	let render_id = route.entity_id.clone();
 	let body = For(
@@ -139,23 +547,29 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 		move |current_state| {
 			let navigation = render_nav.clone();
-			let route = Tax {
-				entity_id: render_id.clone(),
-			};
-			let mut body = View().class("gap-4");
+			let entity_id = render_id.clone();
 			match current_state {
-				State::Loading => body = body.child(calm::status("Loading taxes…")),
+				State::Loading => calm::status("Loading taxes…"),
 				State::Error(year) => {
-					let nav = navigation.clone();
-					let id = route.entity_id.clone();
 					let s = session.clone();
-					body = body.child(calm::error_retry(
+					calm::error_retry(
 						"Could not load taxes. Retry, or choose another year.",
-						move || load(s.clone(), nav.clone(), id.clone(), year, state, generation),
-					));
+						move || {
+							load(
+								s.clone(),
+								navigation.clone(),
+								entity_id.clone(),
+								year,
+								state,
+								generation,
+								shown,
+							)
+						},
+					)
 				}
 				State::Unsupported(entity) => {
-					body = body
+					View()
+						.class("w-full max-w-[36rem] gap-3")
 						.child(Text(format!("{} · {}", entity.name, entity.country_code)))
 						.child(Text(
 							"Tax preparation is available here for UK individual and company entities.",
@@ -163,121 +577,74 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				}
 				State::Missing(entity) => {
 					let nav = navigation.clone();
-					let id = route.entity_id.clone();
-					body = body.child(Text(format!("{} · {}", entity.name, entity.country_code)))
-                .child(Heading(2, "Set up taxes").class(crate::theme::DISPLAY))
-                .child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
-                .child(calm::navigation_row("Set up taxes").on_press(move || nav.navigate(TaxProfile { entity_id: id.clone() })));
+					View()
+						.class("w-full max-w-[36rem] gap-3")
+						.child(Text(format!("{} · {}", entity.name, entity.country_code)).class("text-sm").class(tone_class("text", INK_2)))
+						.child(Heading(2, "Set up taxes").class(DISPLAY).class("text-2xl"))
+						.child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
+						.child(calm::navigation_row("Set up taxes").on_press(move || {
+							nav.navigate(TaxProfile {
+								entity_id: entity_id.clone(),
+							})
+						}))
 				}
 				State::Ready(entity, report) => {
-					let profile_nav = navigation.clone();
-					let profile_id = route.entity_id.clone();
-					body = body.child(calm::navigation_row("Tax profile").on_press(move || {
-						profile_nav.navigate(TaxProfile {
-							entity_id: profile_id.clone(),
+					let money = openbudget_money::format_minor_for_code(
+						report.balance_due_minor,
+						&report.currency_code,
+					);
+					let summary = View()
+						.test_id("tax-summary")
+						.class("gap-5")
+						.class(if beside {
+							"w-[24rem] shrink-0"
+						} else {
+							"w-full max-w-[40rem]"
 						})
-					}));
-					let _ = entity;
-					let mut stepper = View().class("flex-row items-center justify-between");
-					for (label, offset) in [("Previous year", -1), ("Next year", 1)] {
-						let nav = navigation.clone();
-						let id = route.entity_id.clone();
-						let s = session.clone();
-						let year = report.start_year.checked_add(offset);
-						if offset == 1 {
-							stepper =
-								stepper.child(Text(report.year_label.clone()).class("text-lg"));
-						}
-						stepper = stepper.child(
-							calm::action(if offset == -1 { "‹" } else { "›" })
-								.class("shrink-0 items-center")
-								.aria_label(label)
-								.on_press(move || {
-									if let Some(year) = year {
-										load(
-											s.clone(),
-											nav.clone(),
-											id.clone(),
-											Some(year),
-											state,
-											generation,
-										);
-									}
-								}),
-						);
-					}
-					let end = crate::services::books::stored_date(&report.year_end)
-						.and_then(|date| date.pred_opt())
-						.map(|date| date.format("%-d %b %Y").to_string())
-						.unwrap_or_else(|| {
-							crate::components::calm_forms::display_date(&report.year_end)
-						});
-					body = body.child(stepper).child(Text(format!(
-						"{} to {end}",
-						crate::components::calm_forms::display_date(&report.year_start)
-					)));
-					body = body.children((report.maturity == "preview").then(preview_disclaimer));
-					let money = |amount| {
-						openbudget_money::format_minor_for_code(amount, &report.currency_code)
-					};
-					body = body
 						.child(
 							View()
-								.class("gap-2")
-								.child(calm::headline(
-									"Balance due",
-									&money(report.balance_due_minor),
-								))
-								.child(calm::data_row(
-									"Total liability",
-									None,
-									&money(report.total_liability_minor),
-								))
-								.child(calm::data_row(
-									"Already paid",
-									None,
-									&money(report.already_paid_minor),
-								)),
+								.class("w-full gap-1")
+								.child(
+									Text(entity.name.clone())
+										.class("w-full text-sm")
+										.class(tone_class("text", INK_2)),
+								)
+								.child(calm::headline("Balance due", &money)),
 						)
-						.child(Text(format!(
-							"Uncategorised entries: {}",
-							report.uncategorized_count
-						)));
-					if !report.liabilities.is_empty() {
-						body = body.child(calm::section_heading("Liabilities"));
+						.child(notices(report.maturity == "preview"))
+						.child(caveats(&report.caveats, caveats_open));
+					if beside {
+						View()
+							.class("w-full flex-row items-start gap-12")
+							.child(summary)
+							.child(
+								View()
+									.class("min-w-0 flex-1")
+									.child(calculation(&report, true)),
+							)
+					} else {
+						View()
+							.class("w-full gap-8")
+							.child(summary)
+							.child(calculation(&report, wide))
 					}
-					for liability in &report.liabilities {
-						body = body.child(calm_ledger::report_row(
-							&liability.label,
-							None,
-							&money(liability.amount_minor),
-						));
-					}
-					if !report.lines.is_empty() {
-						body = body.child(calm::section_heading("Report lines"));
-					}
-					for line in &report.lines {
-						body = body.child(calm_ledger::report_row(
-							&line.label,
-							line.report_reference.as_deref(),
-							&money(line.amount_minor),
-						));
-					}
-					body = body.child(guardrails(&report.caveats, caveats_open));
 				}
 			}
-			body
 		},
 	);
-	calm::page(
-		Some(crate::components::budget_navigation::back_to_more(
-			navigation,
-			&route.entity_id,
-		)),
-		None,
-		"Taxes",
-		body,
-	)
+
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(
+			ScrollView().class("min-h-0 min-w-0 flex-1").child(
+				View()
+					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:px-8 min-[900px]:py-6")
+					.child(header)
+					.child(body),
+			),
+		)
 }
 
 #[cfg(test)]
@@ -298,7 +665,7 @@ mod tests {
 					move || vec![open.get()],
 					|value| *value,
 					move |_| {
-						View().child(preview_disclaimer()).child(guardrails(
+						View().child(notices(true)).child(caveats(
 							&[Caveat {
 								text: "An unverified fact".into(),
 								announced: false,

@@ -19,6 +19,8 @@ mod reflect_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
+mod tax_tests;
+#[cfg(test)]
 mod test_api;
 
 #[cfg(feature = "extension")]

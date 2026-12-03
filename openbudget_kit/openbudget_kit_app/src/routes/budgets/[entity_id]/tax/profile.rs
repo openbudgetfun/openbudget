@@ -2,6 +2,7 @@
 use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 use serde_json::Map;
@@ -18,6 +19,10 @@ use crate::routes::Navigation;
 use crate::routes::Tax;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BODY;
+use crate::theme::DISPLAY;
+use crate::theme::INK_2;
+use crate::theme::PAPER;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct TaxProfile {
@@ -163,7 +168,8 @@ impl Form {
 #[track_caller]
 fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
-		.child(Text(label.to_owned()))
+		.class("w-full gap-1")
+		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
 		.child(calm_forms::choice_group(label, options))
 }
 #[component]
@@ -173,13 +179,21 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 		|f| format!("{f:?}"),
 		move |f| {
 			let mut view = View()
-				.class("gap-4")
-				.child(Text("United Kingdom"))
-				.child(Text(if f.company {
-					"Entity kind: Company"
-				} else {
-					"Entity kind: Individual"
-				}))
+				.class("w-full gap-6")
+				.child(
+					View()
+						.class("w-full gap-1")
+						.child(Text("United Kingdom").class(DISPLAY).class("text-xl"))
+						.child(
+							Text(if f.company {
+								"Entity kind: Company"
+							} else {
+								"Entity kind: Individual"
+							})
+							.class("text-sm")
+							.class(tone_class("text", INK_2)),
+						),
+				)
 				.child(choices(
 					"VAT",
 					[("Yes", true), ("No", false)].map(|(label, value)| {
@@ -251,19 +265,36 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 						"Accounting period end: {} (set on the entity)",
 						day_month(f.day, f.month)
 					)))
-					.child(Text("Associated companies"))
-					.child(Text("Other companies under common control."))
-					.child(sketch_input(
-						TextInput()
-							.aria_label("Associated companies")
-							.keyboard(Keyboard::Number)
-							.value(f.associated)
-							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
-					));
+					.child(
+						View()
+							.class("w-full gap-1")
+							.child(
+								Text("Associated companies")
+									.class("w-full text-base font-semibold"),
+							)
+							.child(
+								Text("Other companies under common control.")
+									.class("w-full text-sm")
+									.class(tone_class("text", INK_2)),
+							)
+							.child(sketch_input(
+								TextInput()
+									.aria_label("Associated companies")
+									.keyboard(Keyboard::Number)
+									.value(f.associated)
+									.on_change(move |v| {
+										form.update(|f| f.associated = v.to_owned())
+									}),
+							)),
+					);
 			}
-			view.child(Text(
-				"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
-			))
+			view.child(
+				Text(
+					"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
+				)
+				.class("w-full text-sm")
+				.class(tone_class("text", INK_2)),
+			)
 		},
 	)
 }
@@ -273,8 +304,13 @@ enum State {
 	Ready(Entity, Form),
 	Unsupported,
 	Error,
-	Saving,
-	Saved,
+}
+/// Where saving stands. The form stays on screen through all of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Save {
+	Idle,
+	Pending,
+	Done,
 }
 fn current(nav: &Navigation, id: &str) -> bool {
 	nav.current()
@@ -282,12 +318,23 @@ fn current(nav: &Navigation, id: &str) -> bool {
 			entity_id: id.to_owned(),
 		})
 }
+fn kind(entity: &Entity) -> &'static str {
+	if matches!(entity.kind, EntityKind::Company) {
+		"company"
+	} else {
+		"individual"
+	}
+}
+/// Reads the entity and its profile. `saved` keeps what the server holds,
+/// so the page can say when answers have changed since; it stays empty
+/// until a profile exists.
 fn load(
 	session: session::Session,
 	nav: Navigation,
 	id: String,
 	state: RwSignal<State>,
 	form: RwSignal<Form>,
+	saved: RwSignal<Option<String>>,
 	request_generation: RwSignal<u64>,
 ) {
 	let request_id = request_generation.get_untracked().wrapping_add(1);
@@ -304,7 +351,7 @@ fn load(
 					if entity.country_code != "GB"
 						|| !matches!(entity.kind, EntityKind::Individual | EntityKind::Company)
 					{
-						return Ok(State::Unsupported);
+						return Ok((State::Unsupported, false));
 					}
 					let profile = client.tax_profile(&token, &id).await?;
 					let data = Form::from_json(
@@ -314,8 +361,8 @@ fn load(
 						profile.as_ref().map(|p| p.profile_json.as_str()),
 					);
 					Ok(match data {
-						Ok(data) => State::Ready(entity, data),
-						Err(_) => State::Error,
+						Ok(data) => (State::Ready(entity, data), profile.is_some()),
+						Err(_) => (State::Error, false),
 					})
 				}
 			})
@@ -324,9 +371,10 @@ fn load(
 			&& session.generation() == generation
 			&& request_generation.get() == request_id
 		{
-			let result = result.unwrap_or(State::Error);
-			if let State::Ready(_, ref data) = result {
+			let (result, exists) = result.unwrap_or((State::Error, false));
+			if let State::Ready(ref entity, ref data) = result {
 				form.set(data.clone());
+				saved.set(exists.then(|| data.payload(kind(entity)).ok()).flatten());
 			}
 			state.set(result);
 		}
@@ -348,6 +396,8 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		Form::from_json(false, 3, 31, None).unwrap()
 	});
 	let error = remember_keyed(&route.entity_id, String::new);
+	let saving = remember_keyed(&route.entity_id, || Save::Idle);
+	let saved = remember_keyed(&route.entity_id, || None::<String>);
 	let request_generation = remember_keyed(&route.entity_id, || 0_u64);
 	let init_session = session.clone();
 	let init_nav = navigation.clone();
@@ -359,12 +409,14 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			init_id,
 			state,
 			form,
+			saved,
 			request_generation,
 		);
 		true
 	});
 	let render_nav = navigation.clone();
 	let render_id = route.entity_id.clone();
+	let render_session = session.clone();
 	let content = For(
 		move || vec![state.get()],
 		|s| {
@@ -373,119 +425,167 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				State::Ready(..) => 1,
 				State::Unsupported => 2,
 				State::Error => 3,
-				State::Saving => 4,
-				State::Saved => 5,
 			}
 		},
 		move |current_state| {
-			let mut view = View().class("gap-4");
 			match current_state {
-				State::Loading => view = view.child(calm::status("Loading tax profile…")),
+				State::Loading => calm::status("Loading tax profile…"),
 				State::Unsupported => {
-					view = view.child(Text(
+					Text(
 						"Tax profile editing is available here for UK individual and company entities.",
-					))
+					)
 				}
 				State::Error => {
-					let s = session.clone();
+					let s = render_session.clone();
 					let nav = render_nav.clone();
 					let id = render_id.clone();
-					view = view.child(calm::error_retry(
-						"Could not load the tax profile.",
-						move || {
-							load(
-								s.clone(),
-								nav.clone(),
-								id.clone(),
-								state,
-								form,
-								request_generation,
-							)
-						},
-					));
+					calm::error_retry("Could not load the tax profile.", move || {
+						load(
+							s.clone(),
+							nav.clone(),
+							id.clone(),
+							state,
+							form,
+							saved,
+							request_generation,
+						)
+					})
 				}
-				State::Ready(entity, _) => {
-					let nav = render_nav.clone();
-					let id = render_id.clone();
-					let s = session.clone();
-					view = view
-						.child(Fields(form))
-						.child(Text(move || error.get()))
-						.child(SketchPrimary("Save").on_press(move || {
-							if !matches!(state.get(), State::Ready(_, _)) {
-								return;
-							}
-							let kind = if matches!(entity.kind, EntityKind::Company) {
-								"company"
-							} else {
-								"individual"
-							};
-							let data = form.get();
-							let payload = match data.payload(kind) {
-								Ok(p) => p,
-								Err(e) => {
-									error.set(e.into());
-									return;
-								}
-							};
-							error.set(String::new());
-							let request_id = request_generation.get().wrapping_add(1);
-							request_generation.set(request_id);
-							state.set(State::Saving);
-							let nav = nav.clone();
-							let id = id.clone();
-							let session = s.clone();
-							let generation = session.generation();
-							let entity = entity.clone();
-							tasks::spawn(async move {
-								let entity_id = id.clone();
-								let result = session
-									.request(move |client, token| {
-										let id = entity_id.clone();
-										let payload = payload.clone();
-										async move {
-											client
-												.save_tax_profile(&token, &id, "GB", kind, &payload)
-												.await
-										}
-									})
-									.await;
-								if !current(&nav, &id)
-									|| session.generation() != generation
-									|| request_generation.get() != request_id
-								{
-									return;
-								}
-								match result {
-									Ok(_) => state.set(State::Saved),
-									Err(_) => {
-										error.set(
-											"Could not save the tax profile. Try again.".into(),
-										);
-										state.set(State::Ready(entity, data));
-									}
-								}
-							});
-						}));
-				}
-				State::Saving => view = view.child(Text("Saving tax profile…")),
-				State::Saved => view = view.child(Text("Tax profile saved.")),
+				State::Ready(..) => Fields(form),
 			}
-			view
 		},
 	);
-	calm::page(
-		Some(calm::back(
-			navigation,
-			"Taxes",
-			Tax {
-				entity_id: route.entity_id.clone(),
-			},
-		)),
-		None,
-		"Tax profile",
-		content,
-	)
+	let footer_nav = navigation.clone();
+	let footer_id = route.entity_id.clone();
+	let footer = For(
+		move || vec![matches!(state.get(), State::Ready(..))],
+		|ready| *ready,
+		move |ready| {
+			let State::Ready(entity, _) = state.get_untracked() else {
+				return View();
+			};
+			if !ready {
+				return View();
+			}
+			let nav = footer_nav.clone();
+			let id = footer_id.clone();
+			let s = session.clone();
+			let entity_kind = kind(&entity);
+			// What the bar says: saving, a problem, saved, or changes waiting.
+			let words = move || {
+				let problem = error.get();
+				if !problem.is_empty() {
+					return problem;
+				}
+				let changed = form.with(|data| data.payload(entity_kind).ok()) != saved.get();
+				match saving.get() {
+					Save::Pending => "Saving tax profile…".to_owned(),
+					Save::Done if !changed => "Tax profile saved.".to_owned(),
+					_ if changed => "Changes not saved yet.".to_owned(),
+					_ => String::new(),
+				}
+			};
+			let save = SketchPrimary("Save")
+				.class("w-full min-[600px]:w-auto")
+				// Kept enabled so focus stays on it; a press while saving waits.
+				.on_press(move || {
+					if saving.get_untracked() == Save::Pending
+						|| !matches!(state.get_untracked(), State::Ready(..))
+					{
+						return;
+					}
+					let data = form.get_untracked();
+					let payload = match data.payload(entity_kind) {
+						Ok(p) => p,
+						Err(e) => {
+							error.set(e.into());
+							return;
+						}
+					};
+					error.set(String::new());
+					let request_id = request_generation.get_untracked().wrapping_add(1);
+					request_generation.set(request_id);
+					saving.set(Save::Pending);
+					let nav = nav.clone();
+					let id = id.clone();
+					let session = s.clone();
+					let generation = session.generation();
+					tasks::spawn(async move {
+						let entity_id = id.clone();
+						let sent = payload.clone();
+						let result = session
+							.request(move |client, token| {
+								let id = entity_id.clone();
+								let payload = sent.clone();
+								async move {
+									client
+										.save_tax_profile(&token, &id, "GB", entity_kind, &payload)
+										.await
+								}
+							})
+							.await;
+						if !current(&nav, &id)
+							|| session.generation() != generation
+							|| request_generation.get() != request_id
+						{
+							return;
+						}
+						match result {
+							Ok(_) => {
+								saved.set(Some(payload));
+								saving.set(Save::Done);
+							}
+							Err(_) => {
+								error.set("Could not save the tax profile. Try again.".into());
+								saving.set(Save::Idle);
+							}
+						}
+					});
+				});
+			View()
+				.test_id("tax-profile-save")
+				.class("relative w-full shrink-0 py-3")
+				.class(tone_class("bg", PAPER))
+				.child(calm::rule(calm::Rule::Light).class("absolute top-0 left-0"))
+				// The bar keeps to the form's column, so Save sits under it.
+				.child(
+					View()
+						.class("w-full max-w-[36rem] gap-2 self-center min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
+						.class(crate::theme::GUTTER)
+						.child(
+							Status(words)
+								.class("w-full text-sm min-[600px]:w-auto min-[600px]:min-w-0 min-[600px]:shrink")
+								.class(tone_class("text", INK_2)),
+						)
+						.child(save),
+				)
+		},
+	);
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(
+			ScrollView().class("min-h-0 min-w-0 flex-1").child(
+				calm::column("max-w-[36rem]")
+					.class("gap-4")
+					.child(calm::back(
+						navigation,
+						"Taxes",
+						Tax {
+							entity_id: route.entity_id.clone(),
+						},
+					))
+					.child(calm::title("Tax profile"))
+					.child(
+						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
+							.class("text-sm")
+							.class(tone_class("text", INK_2)),
+					)
+					.child(content),
+			),
+		)
+		.child(footer)
 }
 
 /// A day and month as "31 Mar", the app's date style.
