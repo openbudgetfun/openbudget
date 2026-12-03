@@ -36,6 +36,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     func applicationDidFinishLaunching(_: Notification) {
+        // One window, one budget: the system's tab bar items would offer
+        // tabs that can only ever hold this window.
+        NSWindow.allowsAutomaticWindowTabbing = false
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.initialWindowSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
