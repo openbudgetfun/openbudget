@@ -15,6 +15,7 @@ use serde_json::Value;
 use serde_json::json;
 use sha2::Sha512;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
@@ -168,7 +169,14 @@ async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Respon
 async fn bind(router: Router) -> (String, JoinHandle<()>) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let address = listener.local_addr().unwrap();
-	let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+	let server = tokio::spawn(async move {
+		axum::serve(
+			listener,
+			router.into_make_service_with_connect_info::<SocketAddr>(),
+		)
+		.await
+		.unwrap()
+	});
 	(format!("http://{address}"), server)
 }
 
@@ -200,7 +208,12 @@ impl Harness {
 		}
 		self.router
 			.clone()
-			.oneshot(request.body(payload).unwrap())
+			.oneshot(
+				request
+					.extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
+					.body(payload)
+					.unwrap(),
+			)
 			.await
 			.unwrap()
 	}
@@ -693,4 +706,96 @@ async fn success_and_failure_do_not_log_input_token_or_provider_details() {
 	] {
 		assert!(!output.contains(secret), "sensitive value logged");
 	}
+}
+
+#[tokio::test]
+async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
+	let (checked, mut count) = tokio::sync::mpsc::unbounded_channel();
+	let (origin, dart) = bind(Router::new().route(
+		"/entity/get",
+		post(move |headers, args| {
+			let checked = checked.clone();
+			async move {
+				checked.send(()).unwrap();
+				serverpod_entity(headers, args).await
+			}
+		}),
+	))
+	.await;
+	let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
+	let router: Router = Reader::new(
+		auth,
+		Arc::new(Fake::default()),
+		Arc::new(NoAllowanceSource),
+		PathBuf::new(),
+		JobLimits::default(),
+	)
+	.router();
+
+	let request = |method, path: &str, peer, token: &str| {
+		Request::builder()
+			.method(method)
+			.uri(path)
+			.header(AUTHORIZATION, format!("Bearer {token}"))
+			.header(CONTENT_TYPE, "application/json")
+			.extension(ConnectInfo(SocketAddr::from(([127, 0, 0, peer], 1234))))
+	};
+	let token = test_token(USER);
+	for _ in 0..2 {
+		let (signalled, entered) = tokio::sync::oneshot::channel();
+		let mut signalled = Some(signalled);
+		let body = Body::from_stream(futures_util::stream::poll_fn(move |_cx| {
+			if let Some(signalled) = signalled.take() {
+				let _ = signalled.send(());
+			}
+			std::task::Poll::<Option<Result<axum::body::Bytes, std::io::Error>>>::Pending
+		}));
+		let request = request("POST", SUBMIT, 1, &token).body(body).unwrap();
+		let router = router.clone();
+		tokio::spawn(router.oneshot(request));
+		timeout(Duration::from_secs(2), entered)
+			.await
+			.unwrap()
+			.unwrap();
+		count.recv().await.unwrap();
+	}
+	let malformed = request("POST", SUBMIT, 5, "junk")
+		.body(Body::empty())
+		.unwrap();
+	assert_eq!(
+		router.clone().oneshot(malformed).await.unwrap().status(),
+		StatusCode::UNAUTHORIZED
+	);
+	let limited_peer = request("POST", SUBMIT, 1, &test_token(OTHER))
+		.body(Body::empty())
+		.unwrap();
+	assert_eq!(
+		router.clone().oneshot(limited_peer).await.unwrap().status(),
+		StatusCode::TOO_MANY_REQUESTS
+	);
+	assert!(count.try_recv().is_err());
+
+	let limited_owner = request("POST", SUBMIT, 2, &token)
+		.body(Body::empty())
+		.unwrap();
+	assert_eq!(
+		router
+			.clone()
+			.oneshot(limited_owner)
+			.await
+			.unwrap()
+			.status(),
+		StatusCode::TOO_MANY_REQUESTS
+	);
+	count.recv().await.unwrap();
+
+	let unknown = request("GET", &format!("{SUBMIT}/{}", Uuid::nil()), 1, &token)
+		.body(Body::empty())
+		.unwrap();
+	assert_eq!(
+		router.oneshot(unknown).await.unwrap().status(),
+		StatusCode::NOT_FOUND
+	);
+	count.recv().await.unwrap();
+	dart.abort();
 }

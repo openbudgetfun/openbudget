@@ -4651,6 +4651,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "futures-util",
  "hmac 0.12.1",
  "http-body-util",
  "image",

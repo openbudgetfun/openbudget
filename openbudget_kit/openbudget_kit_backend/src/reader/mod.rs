@@ -1,3 +1,4 @@
+mod admission;
 mod authority;
 mod meter;
 mod prepare;
@@ -8,17 +9,20 @@ mod tests;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use ProblemCode::*;
+use admission::Lane;
 use authority::Authority;
 use axum::Json;
 use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
+use axum::extract::ConnectInfo;
 use axum::extract::Path;
 use axum::extract::Request;
 use axum::extract::State;
@@ -55,7 +59,6 @@ use provider::Prompt;
 use provider::Provider;
 use provider::Zen;
 use provider::validated;
-use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio::time::sleep_until;
 use tokio::time::timeout;
@@ -91,7 +94,8 @@ struct Service {
 	provider: Arc<dyn Provider>,
 	meter: Arc<dyn Meter>,
 	document_executable: PathBuf,
-	requests: Semaphore,
+	uploads: Lane,
+	polls: Lane,
 	jobs: Mutex<HashMap<Uuid, Job>>,
 	limits: JobLimits,
 }
@@ -159,7 +163,8 @@ impl Reader {
 			provider,
 			meter,
 			document_executable,
-			requests: Semaphore::new(16),
+			uploads: Lane::upload(),
+			polls: Lane::poll(),
 			jobs: Mutex::new(HashMap::new()),
 			limits,
 		}))
@@ -200,8 +205,9 @@ async fn submit(
 ) -> Result<impl IntoResponse, ApiError> {
 	let service = &reader.0;
 	let (token, entity) = caller(request.headers(), &entity)?;
-	let _request_slot = service.requests.try_acquire().map_err(|_| Busy)?;
+	let _peer_slot = service.uploads.peer(peer(&request)?.ip())?;
 	let budget = service.auth.check(token, entity).await?;
+	let _owner_slot = service.uploads.owner(budget.owner_id)?;
 	let (parts, body) = request.into_parts();
 	let submission = read_submission(&parts.headers, body).await?;
 	validate_context(&submission.context)?;
@@ -271,12 +277,13 @@ async fn submit(
 async fn poll(
 	State(reader): State<Reader>,
 	Path((entity, job)): Path<(String, String)>,
-	headers: HeaderMap,
+	request: Request,
 ) -> Result<Json<Progress>, ApiError> {
 	let service = &reader.0;
-	let (token, entity) = caller(&headers, &entity)?;
-	let _request_slot = service.requests.try_acquire().map_err(|_| Busy)?;
+	let (token, entity) = caller(request.headers(), &entity)?;
+	let _peer_slot = service.polls.peer(peer(&request)?.ip())?;
 	let budget = service.auth.check(token, entity).await?;
+	let _owner_slot = service.polls.owner(budget.owner_id)?;
 	let job = Uuid::parse_str(&job).map_err(|_| JobUnavailable)?;
 	let jobs = service.jobs.lock().map_err(|_| ServiceUnavailable)?;
 	let job = jobs
@@ -286,6 +293,14 @@ async fn poll(
 		})
 		.ok_or(JobUnavailable)?;
 	Ok(Json(job.progress.clone()))
+}
+
+fn peer(request: &Request) -> Result<SocketAddr, ProblemCode> {
+	request
+		.extensions()
+		.get::<ConnectInfo<SocketAddr>>()
+		.map(|ConnectInfo(peer)| *peer)
+		.ok_or(ServiceUnavailable)
 }
 
 fn caller<'a>(headers: &'a HeaderMap, entity: &str) -> Result<(&'a str, Uuid), ProblemCode> {
@@ -299,7 +314,13 @@ fn caller<'a>(headers: &'a HeaderMap, entity: &str) -> Result<(&'a str, Uuid), P
 		.filter(|token| {
 			!token.is_empty()
 				&& token.len() <= 8192
-				&& token.bytes().all(|byte| byte.is_ascii_graphic())
+				&& token.split('.').count() == 3
+				&& token.split('.').all(|part| {
+					!part.is_empty()
+						&& part
+							.bytes()
+							.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+				})
 		})
 		.ok_or(AuthenticationRequired)?;
 	if auth.next().is_some() {

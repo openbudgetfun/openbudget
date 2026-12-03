@@ -32,7 +32,9 @@ Progress has a `status` of `preparing`, `reading`, `complete`, or `failed`. Comp
 
 ## Job lifecycle and preparation
 
-Polling keeps the submit request short and lets a resumed app retrieve the result using a refreshed access token. One Kit process retains at most 64 jobs and eight per owner for up to ten minutes from submission. There is one active preparation or inference job per owner, four globally, and a separate cap of 16 concurrent HTTP handlers. Admission returns HTTP 429 with `busy` at a cap. Job state is in memory and disappears on process restart. Multi-replica deployments need routing affinity or a shared job store and shared admission limits.
+Polling keeps the submit request short and lets a resumed app retrieve the result using a refreshed access token. One Kit process retains at most 64 jobs and eight per owner for up to ten minutes from submission. There is one active preparation or inference job per owner, four globally. Admission returns HTTP 429 with `busy` at a cap. Job state is in memory and disappears on process restart. Multi-replica deployments need routing affinity or a shared job store and shared admission limits.
+
+Uploads and polls have independent global admission limits (16 and 32). Each checks rate and concurrency against the connected peer before sending a syntactically valid JWT to Serverpod, then checks the authenticated owner before reading an upload body. Forwarded IP headers carry no authority. Apply equivalent per-client admission at a reverse proxy when it shares one peer address across users.
 
 The shorthand recognizer handles one outflow with an amount and optional “today” or “yesterday.” It uses the base currency, checks its symbol and decimal precision, and defaults to the supplied date. It sends neither document bytes nor text to an external service. Ambiguous grouping, currency, date, direction and multi-entry phrases fall through. Blank text and uniform images are rejected locally.
 
