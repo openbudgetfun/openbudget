@@ -209,7 +209,7 @@ fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Elem
 			body = body
 				.child(
 					SketchPrimary("Enter details")
-						.focus_on(calm::on_show())
+						.focus_on(screen.next)
 						.on_press(move || enter.review()),
 				)
 				.child(
@@ -413,7 +413,7 @@ fn review(screen: &Screen, state: &State) -> Element {
 			.child(
 				Heading(2, "Review receipt details")
 					.class(theme::DISPLAY)
-					.focus_on(calm::on_show()),
+					.focus_on(screen.next),
 			)
 			.child(field(screen, review, "Supplier", "", |r| &mut r.supplier))
 			.children(date.map(|date| {

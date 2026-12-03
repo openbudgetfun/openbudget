@@ -11,6 +11,7 @@ pub(crate) use files::open_download;
 use futures::future::AbortHandle;
 use futures::future::AbortRegistration;
 use futures::future::Abortable;
+use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma as gemma;
 use leptoskit_plugin_gemma::Availability;
@@ -87,6 +88,10 @@ struct Screen {
 	generation: u64,
 	state: RwSignal<State>,
 	calendar: DatePicker,
+	/// Focus for the step the page moves to: Enter details once a file is
+	/// chosen, the review once it opens. Requested by the change itself, so
+	/// keyboard and screen-reader users follow it.
+	next: FocusRequest,
 }
 
 pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
@@ -108,6 +113,7 @@ pub(crate) fn page(route: &JournalReceipt, nav: &Navigation) -> Element {
 		generation,
 		state: remember_keyed(&key, State::default),
 		calendar: DatePicker::new(&key),
+		next: FocusRequest::new(),
 	};
 	let initial = screen.clone();
 	let _loaded = remember_keyed(&key, move || {
@@ -225,6 +231,7 @@ impl Screen {
 					state.show_model = false;
 					state.show_details = false;
 				});
+				self.next.request();
 			}
 			Ok(None) => self.finish(None),
 			Err(message) => self.finish(Some(message)),
@@ -305,6 +312,7 @@ impl Screen {
 		if let Some(abort) = abort.flatten() {
 			abort.abort();
 		}
+		self.next.request();
 	}
 
 	fn discard_current(&self) {
@@ -524,6 +532,7 @@ impl Screen {
 			state.step = Step::Review;
 			state.review = Review::suggested(suggestions);
 		});
+		self.next.request();
 	}
 
 	fn find_journals(&self, more: bool) {
