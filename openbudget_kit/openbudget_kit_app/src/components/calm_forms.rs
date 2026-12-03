@@ -8,10 +8,12 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::FocusOutline;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::FIGURES;
 use crate::theme::MIST_2;
@@ -287,12 +289,15 @@ fn roving_target(
 /// The choice mark: a hand-drawn ring, with a dot when chosen, at a fixed
 /// size in `rem`. A text glyph would take its size from whichever font the
 /// host falls back to for "●", which is far smaller on Android than on the web.
-fn choice_mark(selected: bool) -> Element {
+/// The ring is redrawn heavier in the ballpoint while its row has keyboard
+/// focus.
+fn choice_mark(selected: bool, focus: &FocusOutline) -> Element {
 	let ink = components::radio(selected, 3, OPENBUDGET);
 	View()
 		.aria_hidden(true)
 		.class("h-5 w-5 shrink-0")
 		.child(layer(&ink.ring.drawing()))
+		.child(focus.indicator())
 		.children(ink.dot.map(|dot| layer(&dot.drawing())))
 }
 
@@ -304,23 +309,42 @@ pub(crate) fn check(
 	checked: bool,
 	toggle: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
+	let name = name.into();
 	let ink = components::checkbox(checked, 5, OPENBUDGET);
-	Pressable(name.into())
-		.role(Role::Checkbox)
-		.aria_checked(checked)
-		.class("size-11 shrink-0 items-center justify-center rounded-lg")
-		.class(tone_class("hover:bg", MIST_2))
-		.on_press(move || toggle(!checked))
-		.child(
-			View()
-				.aria_hidden(true)
-				.class("h-5 w-5")
-				.child(layer(&ink.square.drawing()))
-				.children(ink.tick.map(|tick| layer(&tick.drawing()))),
-		)
+	// The square is redrawn heavier in the ballpoint while the box has
+	// keyboard focus.
+	let focus = FocusOutline::new(
+		&ink.square,
+		BALLPOINT,
+		FocusIndicator::WhileFocusVisible,
+		("check", &name),
+	);
+	focus.control(
+		Pressable(name)
+			.role(Role::Checkbox)
+			.aria_checked(checked)
+			.class("size-11 shrink-0 items-center justify-center rounded-lg")
+			.class(tone_class("hover:bg", MIST_2))
+			.on_press(move || toggle(!checked))
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("h-5 w-5")
+					.child(layer(&ink.square.drawing()))
+					.child(focus.indicator())
+					.children(ink.tick.map(|tick| layer(&tick.drawing()))),
+			),
+	)
 }
 
 fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Choice {
+	let ring = components::radio(selected, 3, OPENBUDGET).ring;
+	let focus = FocusOutline::new(
+		&ring,
+		BALLPOINT,
+		FocusIndicator::WhileFocusVisible,
+		("choice", label),
+	);
 	let control = Pressable(label.to_owned())
 		.enabled(!disabled)
 		.role(Role::Radio)
@@ -332,7 +356,8 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		} else {
 			String::new()
 		})
-		.child(choice_mark(selected));
+		.child(choice_mark(selected, &focus));
+	let control = focus.control(control);
 	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())

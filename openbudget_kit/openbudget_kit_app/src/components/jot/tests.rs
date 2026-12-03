@@ -1759,6 +1759,11 @@ mod screen {
 				assert!(text_of(&tester, "plan-row-groceries").contains("£233.93"));
 				assert!(matches!(navigation.current(), Route::Plan(_)));
 
+				// Undo is offered once the last move is saved.
+				until(&mut tester, "Undo is offered", |tester| {
+					tester.query(&button("Undo")).unwrap().is_some()
+				})
+				.await;
 				tester.tap(&button("Undo")).unwrap();
 				until(&mut tester, "the moves are taken back", |_| {
 					requests_for(&requests, "/budget/moveMoney").len() == 6

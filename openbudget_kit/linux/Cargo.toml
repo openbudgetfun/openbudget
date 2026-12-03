@@ -9,15 +9,15 @@ name = "leptoskit_app"
 crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
-leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false, features = ["app"] }
-leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
-leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
-leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false, features = ["app"] }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
+leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
+leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false, features = ["wasm", "rive", "gtk", "codepush-http"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false, features = ["wasm", "rive", "gtk", "codepush-http"] }
 
-leptoskit_plugin_document_picker = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
-leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
+leptoskit_plugin_document_picker = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
+leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
 
 [[bin]]
 name = "openbudget-kit-linux"

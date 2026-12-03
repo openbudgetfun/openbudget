@@ -330,10 +330,11 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 		);
 		// The prominent Add tab is filled with the brand blue in both
 		// appearances, never an ink or paper-white slab.
-		let primary = frame(OPENBUDGET.ink(), Some(BRAND), 3).resolved(&StyleContext {
-			dark,
-			..StyleContext::default()
-		});
+		let primary =
+			layer(&frame_ink(OPENBUDGET.ink(), Some(BRAND), 3).drawing()).resolved(&StyleContext {
+				dark,
+				..StyleContext::default()
+			});
 		let fill = primary
 			.children
 			.first()
@@ -383,7 +384,14 @@ fn the_tab_bar_jot_keeps_the_row_rhythm() {
 			let props = surface.props(id);
 			// Jot, the centre tab, is a button: it opens rather than goes.
 			if props.href().is_some() || props.test_id() == Some("jot-tab") {
-				let children = surface.children(id);
+				// A tab's drawn focus outline covers it and is not part of
+				// its row.
+				let children: Vec<_> = surface
+					.children(id)
+					.iter()
+					.copied()
+					.filter(|&child| surface.props(child).focus_indicator().is_none())
+					.collect();
 				let mark = on_screen(children[0]);
 				let label = on_screen(*children.last().unwrap());
 				let link = on_screen(id);

@@ -11,7 +11,6 @@ use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
@@ -225,10 +224,17 @@ fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
 		} else {
 			String::new()
 		})
-		.children(selected.then(|| layer(&ink.drawing())))
 		.child(Text(date.day().to_string()).class(theme::FIGURES));
 	if selected {
-		button = button.focus_on(picker.focus);
+		// The chosen day is framed by hand, so its focus is too; the other
+		// days keep the app's ring.
+		button = crate::components::sketch::drawn_control(
+			button,
+			&ink,
+			FocusIndicator::WhileFocusVisible,
+			("day", date),
+		)
+		.focus_on(picker.focus);
 	}
 	button.on_press(move || {
 		picker.selection.try_update(|selection| {

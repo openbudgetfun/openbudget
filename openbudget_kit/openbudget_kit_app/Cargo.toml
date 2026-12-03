@@ -48,7 +48,7 @@ uuid = "1"
 
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
 jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
-leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62" }
+leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b" }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-client = { path = "../crates/reader-client" }
@@ -56,10 +56,10 @@ openbudget-serverpod-client = { path = "../crates/serverpod-client" }
 openbudget_messages = { path = "../crates/messages" }
 
 leptos = { version = "0.9.0-rc0", default-features = false, optional = true }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false, features = ["svg"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false, features = ["svg"] }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
-leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", version = "0.4.0" }
+leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
+leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", version = "0.4.0" }
 url = { version = "2", optional = true }
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.
 wasm-bindgen = { version = "=0.2.129", optional = true }
@@ -72,36 +72,36 @@ js-sys = { version = "0.3", optional = true }
 tokio = { version = "1", features = ["rt"] }
 
 [build-dependencies]
-leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62", default-features = false }
+leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
 
 [dev-dependencies]
-leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62" }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_bridge]
 git = "https://github.com/leptoskit/leptoskit"
-rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_document_picker]
 git = "https://github.com/leptoskit/leptoskit"
-rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_secure_store]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
-rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
-rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_linking]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
-rev = "a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]

@@ -9,6 +9,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_money::convert_minor_units;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_serverpod_client::Account;
@@ -34,6 +35,7 @@ use crate::components::intake::failure;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::focus_drawn;
 use crate::routes::Accounts;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -139,7 +141,14 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 			View()
 				.class("flex-row flex-wrap items-center gap-x-3")
 				.child(Alert(load_failure(failure)).class("min-w-0 shrink text-base"))
-				.child(calm::action("Try again").on_press(move || load(&retry, &account, state)))
+				.child(focus_drawn(
+					calm::action("Try again")
+						.class("relative")
+						.on_press(move || load(&retry, &account, state)),
+					InkShape::Rectangle,
+					201,
+					"wallet-try-again",
+				))
 		}
 		Loaded::Unwatched => {
 			calm::empty(
@@ -155,13 +164,18 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 	let picker = ctx.route.clone().with_sheet("accounts");
 	let header = View()
 		.class("gap-2")
-		.child(
+		.child(focus_drawn(
 			Pressable("Back to accounts")
-				.class("min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden")
+				.class(
+					"relative min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden",
+				)
 				.child(Icon::Left.draw("size-4", BALLPOINT))
 				.child(Text("Accounts").class(BODY))
 				.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
-		)
+			InkShape::Rectangle,
+			202,
+			"wallet-back",
+		))
 		.child(
 			View()
 				.class("min-w-0 flex-row flex-wrap items-center gap-2")
@@ -173,11 +187,14 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 						.child(Icon::Wallet.draw("size-4", INK_2))
 						.child(Text("Watched wallet").class("text-xs font-bold")),
 				)
-				.child(
+				.child(focus_drawn(
 					ledger_layout::icon_button("Choose account", Icon::Down)
-						.class("hidden min-[900px]:flex")
+						.class("relative hidden min-[900px]:flex")
 						.on_press(move || picker_nav.navigate(picker.clone())),
-				),
+					InkShape::Ellipse,
+					203,
+					"wallet-choose-account",
+				)),
 		);
 	let mut page = View()
 		.test_id("wallet-account")
@@ -586,14 +603,14 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.class("text-sm font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
-		.child(
+		.child(focus_drawn(
 			Pressable(if full {
 				format!("Address {address}, show it shortened")
 			} else {
 				format!("Address {}, show it in full", short(&address))
 			})
 			.test_id("wallet-address")
-			.class("min-h-11 min-w-0 shrink justify-center rounded-md px-1")
+			.class("relative min-h-11 min-w-0 shrink justify-center rounded-md px-1")
 			.class(tone_class("hover:bg", MIST))
 			.child(
 				Text(if full {
@@ -607,24 +624,39 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.class(tone_class("text", INK_2)),
 			)
 			.on_press(move || toggle.update(|full| *full = !*full)),
-		)
+			InkShape::Rectangle,
+			204,
+			"wallet-address",
+		))
 		.children(copy_button(&address));
 	let reading = state.read.get();
 	let read_ctx = ctx.clone();
 	let read_account = account.clone();
 	let wallet = shown.wallet.clone();
-	let read_again = ledger_layout::quiet_action("Read again", Icon::Refresh)
-		.test_id("wallet-read-again")
-		.unavailable((reading == Read::Reading).then_some("Reading this wallet now."))
-		.on_press(move || read_again(&read_ctx, &read_account, &wallet, state));
+	let read_again = focus_drawn(
+		ledger_layout::quiet_action("Read again", Icon::Refresh)
+			.test_id("wallet-read-again")
+			.class("relative")
+			.unavailable((reading == Read::Reading).then_some("Reading this wallet now."))
+			.on_press(move || read_again(&read_ctx, &read_account, &wallet, state)),
+		InkShape::Rectangle,
+		206,
+		"wallet-read-again",
+	);
 	let stop_focus = FocusRequest::new();
 	let stop_ctx = ctx.clone();
 	let stop_route = ctx.route.clone().with_sheet(STOP_SHEET);
-	let stop = ledger_layout::quiet_action("Stop watching", Icon::Close)
-		.focus_on(stop_focus)
-		.on_press(move || {
-			stop_ctx.open_sheet(stop_route.clone(), stop_focus);
-		});
+	let stop = focus_drawn(
+		ledger_layout::quiet_action("Stop watching", Icon::Close)
+			.class("relative")
+			.focus_on(stop_focus)
+			.on_press(move || {
+				stop_ctx.open_sheet(stop_route.clone(), stop_focus);
+			}),
+		InkShape::Rectangle,
+		207,
+		"wallet-stop-watching",
+	);
 	let read_line = match reading {
 		Read::Idle => None,
 		Read::Reading => Some(calm::status("Reading this wallet…")),
@@ -745,10 +777,14 @@ fn copy_button(address: &str) -> Option<Element> {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
 		let address = address.to_owned();
-		Some(
+		Some(focus_drawn(
 			ledger_layout::icon_button("Copy the full address", Icon::Copy)
+				.class("relative")
 				.on_press(move || crate::components::intake::copy_text(&address)),
-		)
+			InkShape::Ellipse,
+			205,
+			"wallet-copy",
+		))
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 	{
@@ -829,11 +865,15 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 						.class(DISPLAY)
 						.class("min-w-0 flex-1 text-xl"),
 				)
-				.child(
+				.child(focus_drawn(
 					ledger_layout::icon_button("Close", Icon::Close)
+						.class("relative")
 						.unavailable(busy.then_some("Stopping now."))
 						.on_press(move || close.close_sheet()),
-				),
+					InkShape::Ellipse,
+					208,
+					"wallet-stop-close",
+				)),
 		)
 		.child(Text(format!(
 			"OpenBudget will stop reading {} and remove the {} account, with its holdings and the values it recorded.",
@@ -865,11 +905,15 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 				stop_watching(&flow, &wallet_id, &name, state);
 			}
 		});
-	let footer = View().class("gap-1").child(primary).child(
+	let footer = View().class("gap-1").child(primary).child(focus_drawn(
 		calm::action("Keep watching")
+			.class("relative")
 			.unavailable(busy.then_some("Stopping now."))
 			.on_press(move || keep.close_sheet()),
-	);
+		InkShape::Rectangle,
+		209,
+		"wallet-keep-watching",
+	));
 	let closing = ctx.clone();
 	ledger_layout::sheet(
 		"Stop watching this wallet?",

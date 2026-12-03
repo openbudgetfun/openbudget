@@ -9,7 +9,9 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::FillStyle;
+use leptoskit_skribble::FocusOutline;
 use leptoskit_skribble::Tone;
+use leptoskit_skribble::focus::focus_drawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
@@ -57,39 +59,39 @@ pub(crate) enum Line {
 	Sidebar,
 }
 
-/// Draws `control`'s own outline in the focus colour while it has focus,
-/// instead of the host's rectangular ring, which the theme turns off for
-/// every control whose test id starts with `jot-`.
+/// Draws focus by hand on a Jot control with no outline of its own: a
+/// hand-drawn `shape` around it, in the ballpoint at the heavier focus
+/// stroke, after the keyboard brings focus there. The host draws no ring.
+/// A control with its own drawn outline redraws that instead, through
+/// [`own_focus`].
 pub(crate) fn draws_focus(
-	session: &Session,
 	id: &'static str,
 	control: Element,
 	shape: InkShape,
 	seed: i64,
 ) -> Element {
-	let jot = session.jot.clone();
-	let focused = jot.focused(id);
-	let on = jot.clone();
-	control
-		.on(NativeEventSlot::Focus, move |_| {
-			on.set_focus(id, true);
-			EventOutcome::Unhandled
-		})
-		.on(NativeEventSlot::Blur, move |_| {
-			jot.set_focus(id, false);
-			EventOutcome::Unhandled
-		})
-		.children(focused.then(|| outline(shape, seed)))
+	let ink = Ink::outline(shape, Canvas::new(120.0, 40.0), seed, OPENBUDGET).outlined(BALLPOINT);
+	let focus = own_focus(id, &ink);
+	let shown = focus.is_focused();
+	focus.control(control.children(shown.then(|| {
+		View()
+			.test_id("jot-focus")
+			.aria_hidden(true)
+			.class("absolute -inset-1")
+			.child(focus.indicator())
+	})))
 }
 
-/// A drawn outline in the focus colour, around its parent.
-fn outline(shape: InkShape, seed: i64) -> Element {
-	let ink = Ink::outline(shape, Canvas::new(120.0, 40.0), seed, OPENBUDGET).outlined(BALLPOINT);
-	View()
-		.test_id("jot-focus")
-		.aria_hidden(true)
-		.class("absolute -inset-1")
-		.child(layer(&ink.drawing()))
+/// The focus outline of the Jot control `id`, whose own outline is `ink`:
+/// its indicator goes beside the outline's layer, and the control passes
+/// through [`FocusOutline::control`].
+fn own_focus(id: &'static str, ink: &Ink) -> FocusOutline {
+	FocusOutline::new(
+		ink,
+		BALLPOINT,
+		FocusIndicator::WhileFocusVisible,
+		("jot", id),
+	)
 }
 
 /// The line at rest: a pen, "Jot anything" on a drawn hairline, `⌘K`, and a
@@ -109,6 +111,7 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 		OPENBUDGET,
 	)
 	.outlined(RULE);
+	let line_focus = own_focus("jot-line", &rule);
 	let write = Pressable(En.jot_rest())
 		.test_id("jot-line")
 		.focus_on(opener)
@@ -127,7 +130,8 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 					View()
 						.aria_hidden(true)
 						.class("absolute left-0 right-0 bottom-0 h-2")
-						.child(layer(&rule.drawing())),
+						.child(layer(&rule.drawing()))
+						.child(line_focus.indicator()),
 				),
 		)
 		.child(kbd("⌘K"))
@@ -137,7 +141,6 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 		let navigation = navigation.clone();
 		let opener = FocusRequest::new();
 		draws_focus(
-			&session.clone(),
 			"jot-attach",
 			ledger_layout::icon_button(En.jot_attach(), Icon::Paperclip)
 				.test_id("jot-attach")
@@ -156,13 +159,7 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 	};
 	View()
 		.class("flex-row items-center gap-1")
-		.child(draws_focus(
-			session,
-			"jot-line",
-			write,
-			InkShape::Rectangle,
-			29,
-		))
+		.child(line_focus.control(write))
 		.child(attach)
 }
 
@@ -308,7 +305,7 @@ pub(crate) fn pad(
 		View()
 			.id("jot-note")
 			.test_id("jot-note")
-			.child(capture_actions(session, run.clone()))
+			.child(capture_actions(run.clone()))
 	} else {
 		body(session, &pad, &note, &budget, run.clone())
 	};
@@ -323,7 +320,7 @@ pub(crate) fn pad(
 	// A move's actions stay pinned under its half sheet, in reach however
 	// far its list scrolls.
 	let footer = (phone && note.kind == Kind::Move)
-		.then(|| actions(session, &pad, &note, run.clone()))
+		.then(|| actions(&pad, &note, run.clone()))
 		.flatten();
 	let keys = keys(session, &note, &pad, run);
 
@@ -394,10 +391,7 @@ pub(crate) fn pad(
 /// file, drawn side by side, then the form. The line above takes focus,
 /// because the keyboard is the fastest way to "coffee 4.50". Nothing here
 /// pretends to be a camera: Take a photo opens the device's own.
-fn capture_actions(
-	session: &Session,
-	run: impl Fn(Act) + Clone + Send + Sync + 'static,
-) -> Element {
+fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
 	// Tests stand in for a phone with a camera, as the file door's picked
 	// file stands in for the picker.
 	let camera = cfg!(test) || crate::receipt_entry::can_take_photo();
@@ -410,6 +404,7 @@ fn capture_actions(
 			OPENBUDGET,
 		)
 		.outlined(INK);
+		let focus = own_focus(id, &edge);
 		let control = Pressable(label.clone())
 			.test_id(id)
 			.class(
@@ -419,12 +414,13 @@ fn capture_actions(
 				View()
 					.aria_hidden(true)
 					.class("absolute inset-0")
-					.child(layer(&edge.drawing())),
+					.child(layer(&edge.drawing()))
+					.child(focus.indicator()),
 			)
 			.child(icon.draw("size-[22px]", INK))
 			.child(Text(label).class("text-center text-[0.9375rem] font-bold"))
 			.on_press(move || run(act.clone()));
-		draws_focus(session, id, control, InkShape::Rectangle, seed + 1)
+		focus.control(control)
 	};
 	let by_hand = {
 		let run = run.clone();
@@ -435,6 +431,7 @@ fn capture_actions(
 			OPENBUDGET,
 		)
 		.outlined(INK);
+		let focus = own_focus("jot-capture-by-hand", &rule);
 		let control = Pressable(En.jot_by_hand())
 			.test_id("jot-capture-by-hand")
 			.class("relative min-h-11 shrink-0 items-center justify-center self-center px-2")
@@ -450,17 +447,12 @@ fn capture_actions(
 						View()
 							.aria_hidden(true)
 							.class("absolute left-0 right-0 bottom-0 h-1.5")
-							.child(layer(&rule.drawing())),
+							.child(layer(&rule.drawing()))
+							.child(focus.indicator()),
 					),
 			)
 			.on_press(move || run(Act::Form(None)));
-		draws_focus(
-			session,
-			"jot-capture-by-hand",
-			control,
-			InkShape::Underline,
-			101,
-		)
+		focus.control(control)
 	};
 	View()
 		.test_id(CAPTURE)
@@ -564,14 +556,23 @@ fn input_row(
 	let typing = jot.clone();
 	let enter = note.enter(pad.highlight).cloned();
 	let focused = jot.focused("jot-input");
+	// The field's own underline is its outline: the same line redrawn
+	// heavier in the ballpoint while the field holds focus, pointer or
+	// keyboard.
 	let underline = Ink::outline(
 		InkShape::Underline,
 		Canvas::new(400.0, 12.0),
-		if focused { 13 } else { 12 },
+		12,
 		OPENBUDGET,
 	)
-	.outlined(if focused { BALLPOINT } else { RULE });
+	.outlined(RULE);
+	let underline = if focused {
+		focus_drawing(&underline, BALLPOINT)
+	} else {
+		underline.drawing()
+	};
 	let field = TextInput()
+		.draws_own_focus()
 		.id("jot-input")
 		.test_id("jot-input")
 		.role(Role::ComboBox)
@@ -609,7 +610,6 @@ fn input_row(
 		.child(Icon::Pen.draw("size-5", BALLPOINT))
 		.child(field)
 		.child(draws_focus(
-			session,
 			"jot-close",
 			ledger_layout::icon_button(En.jot_close(), Icon::Close)
 				.test_id("jot-close")
@@ -622,7 +622,7 @@ fn input_row(
 			View()
 				.aria_hidden(true)
 				.class("absolute left-3.5 right-3.5 bottom-1 h-2.5")
-				.child(layer(&underline.drawing())),
+				.child(layer(&underline)),
 		)
 }
 
@@ -673,7 +673,7 @@ fn body(
 	if !note.rows.is_empty() {
 		// A phone's keyboard has no Enter that picks a row.
 		let highlight = (!budget.phone).then_some(pad.highlight);
-		body = body.child(rows(session, note, highlight, run.clone()));
+		body = body.child(rows(note, highlight, run.clone()));
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
@@ -682,7 +682,6 @@ fn body(
 }
 
 fn rows(
-	session: &Session,
 	note: &Note,
 	highlight: Option<usize>,
 	run: impl Fn(Act) + Clone + Send + Sync + 'static,
@@ -717,13 +716,7 @@ fn rows(
 						.children(row.key.map(kbd))
 						.children(lit.then(|| kbd("↵")))
 						.on_press(move || run(act.clone()));
-					draws_focus(
-						session,
-						IDS[index],
-						item,
-						InkShape::Rectangle,
-						43 + index as i64,
-					)
+					draws_focus(IDS[index], item, InkShape::Rectangle, 43 + index as i64)
 				}),
 		)
 }
@@ -772,7 +765,7 @@ fn slip(
 		slip = slip.child(chooser(session, pad, note, budget, field));
 	}
 	if !note.affected.is_empty() {
-		slip = slip.child(affected(session, note, run.clone()));
+		slip = slip.child(affected(note, run.clone()));
 	}
 	if let Some(consequence) = &note.consequence {
 		slip = slip.child(
@@ -807,13 +800,13 @@ fn slip(
 		);
 	}
 	if !note.answers.is_empty() {
-		slip = slip.child(answers(session, note, run.clone()));
+		slip = slip.child(answers(note, run.clone()));
 	}
 	// A phone's move sheet pins them under the sheet instead.
 	if budget.phone && note.kind == Kind::Move {
 		return slip;
 	}
-	slip.children(actions(session, pad, note, run))
+	slip.children(actions(pad, note, run))
 }
 
 /// The sentence, word by word so it wraps, with each fact a blank: bold,
@@ -881,6 +874,7 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 	)
 	.outlined(BALLPOINT);
 	let id = BLANK_IDS[field as usize];
+	let outline = own_focus(id, &underline);
 	let blank = Pressable(En.jot_blank_label(field.name(), value))
 		.test_id(id)
 		.focus_on(focus)
@@ -902,7 +896,8 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 			View()
 				.aria_hidden(true)
 				.class("absolute left-0 right-0 -bottom-0.5 h-2")
-				.child(layer(&underline.drawing())),
+				.child(layer(&underline.drawing()))
+				.child(outline.indicator()),
 		)
 		.on_press(move || {
 			jot.change(|pad| {
@@ -914,7 +909,7 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 				pad.focus_chooser = matches!(field, Field::Amount | Field::Payee);
 			});
 		});
-	draws_focus(session, id, blank, InkShape::Rectangle, 71 + field as i64)
+	outline.control(blank)
 }
 
 const BLANK_IDS: [&str; 6] = [
@@ -928,11 +923,7 @@ const BLANK_IDS: [&str; 6] = [
 
 /// What a move changes, a category to a line: a tick box on each covered
 /// category, its name, what it has, and in ballpoint what it will have.
-fn affected(
-	session: &Session,
-	note: &Note,
-	run: impl Fn(Act) + Clone + Send + Sync + 'static,
-) -> Element {
+fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
 	const TICKS: [&str; 8] = [
 		"jot-tick-0",
 		"jot-tick-1",
@@ -963,6 +954,7 @@ fn affected(
 				if on {
 					ink = ink.filled(FillStyle::Solid, BALLPOINT);
 				}
+				let focus = own_focus(id_key, &ink);
 				let control = Pressable(En.jot_cover_category(&row.name))
 					.test_id(id_key)
 					.role(Role::Checkbox)
@@ -972,17 +964,12 @@ fn affected(
 						View()
 							.aria_hidden(true)
 							.class("absolute inset-0.5")
-							.child(layer(&ink.drawing())),
+							.child(layer(&ink.drawing()))
+							.child(focus.indicator()),
 					)
 					.children(on.then(|| Icon::Check.draw("size-3.5", PAPER)))
 					.on_press(move || run(Act::Tick(id.clone())));
-				draws_focus(
-					session,
-					id_key,
-					control,
-					InkShape::Rectangle,
-					121 + index as i64,
-				)
+				focus.control(control)
 			});
 			let figure = |text: &str, tone: Tone, bold: bool| {
 				Text(text.to_owned())
@@ -1050,7 +1037,7 @@ fn chooser(
 				})
 				.child(Text(label).class("text-[0.8125rem] font-bold"))
 				.on_press(pick);
-			draws_focus(session, id, element, InkShape::Capsule, 83)
+			draws_focus(id, element, InkShape::Capsule, 83)
 		};
 	const CHIPS: [&str; 12] = [
 		"jot-choice-0",
@@ -1203,9 +1190,9 @@ fn chooser(
 				.aria_label(label)
 				.value(value)
 				.focus_on(focus)
-				.class("min-h-9 w-40 rounded-lg border px-2 text-base")
-				.class(tone_class("border", CONTROL))
-				.class(tone_class("bg", PAPER))
+				.class("min-h-9 w-40 border-0 px-2 text-base")
+				.class(tone_class("bg", TRANSPARENT))
+				.class(tone_class("text", INK))
 				.on_change(move |text| {
 					let text = text.to_owned();
 					let currency = currency.clone();
@@ -1226,33 +1213,20 @@ fn chooser(
 				done.change(|pad| pad.refocus = pad.choosing.take());
 			});
 			let finish = jot.clone();
-			group
-				.child(draws_focus(
-					session,
-					"jot-chooser-input",
-					View().class("relative").child(input),
-					InkShape::Rectangle,
-					87,
-				))
-				.child(draws_focus(
-					session,
-					"jot-chooser-done",
-					calm::action(En.jot_done())
-						.test_id("jot-chooser-done")
-						.class("relative px-1")
-						.on_press(move || finish.change(|pad| pad.refocus = pad.choosing.take())),
-					InkShape::Rectangle,
-					89,
-				))
+			group.child(chooser_field(input)).child(draws_focus(
+				"jot-chooser-done",
+				calm::action(En.jot_done())
+					.test_id("jot-chooser-done")
+					.class("relative px-1")
+					.on_press(move || finish.change(|pad| pad.refocus = pad.choosing.take())),
+				InkShape::Rectangle,
+				89,
+			))
 		}
 	}
 }
 
-fn answers(
-	session: &Session,
-	note: &Note,
-	run: impl Fn(Act) + Clone + Send + Sync + 'static,
-) -> Element {
+fn answers(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
 	const IDS: [&str; 6] = [
 		"jot-answer-0",
 		"jot-answer-1",
@@ -1279,20 +1253,13 @@ fn answers(
 						.class(tone_class("hover:bg", MIST_2))
 						.child(Text(answer.label.clone()).class("text-sm font-bold"))
 						.on_press(move || run(act.clone()));
-					draws_focus(
-						session,
-						IDS[index],
-						element,
-						InkShape::Capsule,
-						91 + index as i64,
-					)
+					draws_focus(IDS[index], element, InkShape::Capsule, 91 + index as i64)
 				}),
 		)
 }
 
 /// One primary and at most two quiet actions, in a row.
 fn actions(
-	session: &Session,
 	pad: &Pad,
 	note: &Note,
 	run: impl Fn(Act) + Clone + Send + Sync + 'static,
@@ -1313,11 +1280,10 @@ fn actions(
 		} else {
 			button.reason.clone()
 		};
-		let element = primary_button(label)
+		primary_button(label)
 			.test_id("jot-primary")
 			.unavailable(reason)
-			.on_press(move || run(act.clone()));
-		draws_focus(session, "jot-primary", element, InkShape::Rectangle, 97)
+			.on_press(move || run(act.clone()))
 	});
 	const QUIET: [&str; 2] = ["jot-quiet-0", "jot-quiet-1"];
 	let quiet = note.quiet.iter().take(QUIET.len()).enumerate().map(
@@ -1330,7 +1296,6 @@ fn actions(
 				.class(tone_class("text", INK_2))
 				.on_press(move || run(act.clone()));
 			draws_focus(
-				session,
 				QUIET[index],
 				element,
 				InkShape::Rectangle,
@@ -1382,29 +1347,47 @@ pub(crate) fn toast(
 			let undo = toast.undo.clone().map(|undo| {
 				let session = session.clone();
 				let navigation = navigation.clone();
-				calm::action(En.jot_undo())
-					.test_id("jot-undo")
-					.on_press(move || act::undo(&session, &navigation, accounts, undo.clone()))
+				draws_focus(
+					"jot-undo",
+					calm::action(En.jot_undo())
+						.test_id("jot-undo")
+						.class("relative px-1")
+						.on_press(move || act::undo(&session, &navigation, accounts, undo.clone())),
+					InkShape::Rectangle,
+					131,
+				)
 			});
 			let show = toast.show.clone().map(|route| {
 				let navigation = navigation.clone();
 				let jot = jot.clone();
-				calm::action(En.jot_show())
-					.test_id("jot-show")
-					.on_press(move || {
-						jot.toast.set(None);
-						navigation.navigate(route.clone());
-					})
+				draws_focus(
+					"jot-show",
+					calm::action(En.jot_show())
+						.test_id("jot-show")
+						.class("relative px-1")
+						.on_press(move || {
+							jot.toast.set(None);
+							navigation.navigate(route.clone());
+						}),
+					InkShape::Rectangle,
+					132,
+				)
 			});
 			let other = toast.other.clone().map(|(route, name)| {
 				let navigation = navigation.clone();
 				let jot = jot.clone();
-				calm::action(En.jot_instead(&name))
-					.test_id("jot-instead")
-					.on_press(move || {
-						jot.toast.set(None);
-						navigation.navigate(route.clone());
-					})
+				draws_focus(
+					"jot-instead",
+					calm::action(En.jot_instead(&name))
+						.test_id("jot-instead")
+						.class("relative px-1")
+						.on_press(move || {
+							jot.toast.set(None);
+							navigation.navigate(route.clone());
+						}),
+					InkShape::Rectangle,
+					133,
+				)
 			});
 			let check = toast.check.map(|label| {
 				let session = session.clone();
@@ -1427,11 +1410,39 @@ pub(crate) fn toast(
 				.children(show)
 				.children(other)
 				.children(check)
-				.child(
+				.child(draws_focus(
+					"jot-dismiss",
 					ledger_layout::icon_button(En.jot_dismiss(), Icon::Close)
+						.class("relative")
 						.on_press(move || dismiss.toast.set(None)),
-				)
+					InkShape::Ellipse,
+					134,
+				))
 		}))
+}
+
+/// The chooser's field in a drawn frame, which turns heavier and blue while
+/// the field holds focus, pointer or keyboard.
+fn chooser_field(input: Element) -> Element {
+	let frame = Ink::outline(
+		InkShape::Rectangle,
+		Canvas::new(160.0, 36.0),
+		87,
+		OPENBUDGET,
+	)
+	.outlined(CONTROL)
+	.filled(FillStyle::Solid, PAPER);
+	let focus = FocusOutline::new(
+		&frame,
+		BALLPOINT,
+		FocusIndicator::WhileFocused,
+		("jot", "jot-chooser-input"),
+	);
+	View()
+		.class("relative")
+		.child(layer(&frame.drawing()))
+		.child(focus.indicator())
+		.child(focus.control(input))
 }
 
 /// The Plan route's month for a month key, as "2026-12".
@@ -1448,10 +1459,14 @@ fn primary_button(label: String) -> Element {
 		97,
 		OPENBUDGET,
 	);
-	Pressable(label.clone())
-		.class("relative min-h-11 items-center justify-center self-start px-6 py-2")
-		.class(BODY)
-		.class(tone_class("text", ink.content_tone()))
-		.child(layer(&ink.drawing()))
-		.child(Text(label).class("text-[1.0625rem] font-semibold text-center"))
+	crate::components::sketch::drawn_control(
+		Pressable(label.clone())
+			.class("relative min-h-11 items-center justify-center self-start px-6 py-2")
+			.class(BODY)
+			.class(tone_class("text", ink.content_tone())),
+		&ink,
+		FocusIndicator::WhileFocusVisible,
+		("jot", "jot-primary"),
+	)
+	.child(Text(label).class("text-[1.0625rem] font-semibold text-center"))
 }
