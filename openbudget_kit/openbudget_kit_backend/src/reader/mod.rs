@@ -154,10 +154,15 @@ impl Reader {
 	/// Load the Kit reader's deployment configuration. Only Monosecret's injected
 	/// environment supplies the Zen key. Metering fails closed until wired to Dart.
 	pub fn from_env() -> Result<Self, StartupError> {
-		let key = std::env::var(OPENCODE_KEY)
-			.ok()
-			.filter(|key| !key.trim().is_empty())
-			.ok_or(StartupError::MissingSecret(OPENCODE_KEY))?;
+		let key = match std::env::var(OPENCODE_KEY) {
+			Ok(key) => key,
+			Err(std::env::VarError::NotPresent) => {
+				return Err(StartupError::MissingSecret(OPENCODE_KEY));
+			}
+			Err(_) => return Err(StartupError::InvalidConfiguration(OPENCODE_KEY)),
+		};
+		let key = checked_zen_key(&key)?;
+
 		let origin = match std::env::var(SERVERPOD_ORIGIN) {
 			Ok(origin) => origin,
 			Err(std::env::VarError::NotPresent) => DEFAULT_SERVERPOD_ORIGIN.into(),
@@ -165,7 +170,7 @@ impl Reader {
 		};
 		let auth = Authority::new(http(AUTH_TIMEOUT)?, &origin)
 			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
-		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.trim().to_owned());
+		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.to_owned());
 		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
 		Ok(Self::new(
 			auth,
@@ -205,6 +210,17 @@ impl Reader {
 			.layer(middleware::from_fn(no_store))
 			.with_state(self)
 	}
+}
+
+fn checked_zen_key(key: &str) -> Result<&str, StartupError> {
+	let key = key.trim();
+	if key.is_empty() {
+		return Err(StartupError::MissingSecret(OPENCODE_KEY));
+	}
+	if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+		return Err(StartupError::InvalidConfiguration(OPENCODE_KEY));
+	}
+	Ok(key)
 }
 
 fn http(timeout: Duration) -> Result<reqwest::Client, StartupError> {

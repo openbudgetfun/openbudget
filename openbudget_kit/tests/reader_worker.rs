@@ -53,3 +53,17 @@ fn pdf_worker_reads_text_without_the_web_server_environment() {
 	assert_eq!(output.stdout, b"\x00Synthetic receipt 4.50\n");
 	assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn serving_rejects_a_malformed_key_without_echoing_it() {
+	let output = Command::new(EXE)
+		.env_clear()
+		.env("opencodeZenApiKey", "synthetic-invalid\nkey-material")
+		.output()
+		.unwrap();
+	assert!(!output.status.success());
+	let error = String::from_utf8_lossy(&output.stderr);
+	assert!(error.contains("InvalidConfiguration(\"opencodeZenApiKey\")"));
+	assert!(!error.contains("key-material"));
+	assert!(output.stdout.is_empty());
+}

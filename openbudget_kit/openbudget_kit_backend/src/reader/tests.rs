@@ -1089,3 +1089,26 @@ async fn submission_parsing_agrees_on_both_sides_of_the_offload_threshold() {
 		assert!(matches!(submission.input, Input::Text { text } if text == "coffee 4.50"));
 	}
 }
+
+#[test]
+fn startup_requires_a_header_safe_zen_key() {
+	assert!(matches!(
+		checked_zen_key("  "),
+		Err(StartupError::MissingSecret(OPENCODE_KEY))
+	));
+	for key in [
+		"synthetic\nkey",
+		"synthetic key",
+		"synthetic\u{007f}key",
+		"synthétic",
+	] {
+		assert!(matches!(
+			checked_zen_key(key),
+			Err(StartupError::InvalidConfiguration(OPENCODE_KEY))
+		));
+	}
+	assert_eq!(
+		checked_zen_key(" synthetic-key\n").unwrap(),
+		"synthetic-key"
+	);
+}
