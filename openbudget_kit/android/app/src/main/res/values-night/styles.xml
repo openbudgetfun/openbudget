@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window before the app's first frame, in dark mode: the app's
+         dark ground (PAPER.dark in openbudget_kit_app/src/theme.rs), so a
+         dark launch does not flash white. -->
+    <style name="LeptosKitTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/openbudget_ground</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/openbudget_ground</item>
+        <item name="android:navigationBarColor">@color/openbudget_ground</item>
+    </style>
+    <color name="openbudget_ground">#0F121C</color>
+</resources>

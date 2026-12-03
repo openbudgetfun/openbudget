@@ -48,6 +48,12 @@ class MainActivity :
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         requests.restoreState(state)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // The view paints the page's own ground behind the bars and picks
+            // contrasting bar icons for it; the system's three-button scrim
+            // would lay a light strip over a dark page.
+            window.isNavigationBarContrastEnforced = false
+        }
         content = applicationView(this).also { view ->
             setContentView(view)
             startInSystemAppearance(view)
