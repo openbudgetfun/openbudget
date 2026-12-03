@@ -8,7 +8,6 @@ use openbudget_serverpod_client::tax::Report;
 use crate::components::calm;
 use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
@@ -146,18 +145,15 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			};
 			let mut body = View().class("gap-4");
 			match current_state {
-				State::Loading => body = body.child(Text("Loading taxes…")),
+				State::Loading => body = body.child(calm::status("Loading taxes…")),
 				State::Error(year) => {
 					let nav = navigation.clone();
 					let id = route.entity_id.clone();
 					let s = session.clone();
-					body = body
-						.child(Text(
-							"Could not load taxes. Try again or choose another year.",
-						))
-						.child(SketchButton("Retry").on_press(move || {
-							load(s.clone(), nav.clone(), id.clone(), year, state, generation)
-						}));
+					body = body.child(calm::error_retry(
+						"Could not load taxes. Retry, or choose another year.",
+						move || load(s.clone(), nav.clone(), id.clone(), year, state, generation),
+					));
 				}
 				State::Unsupported(entity) => {
 					body = body
@@ -195,6 +191,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						}
 						stepper = stepper.child(
 							calm::action(if offset == -1 { "‹" } else { "›" })
+								.class("shrink-0 items-center")
 								.aria_label(label)
 								.on_press(move || {
 									if let Some(year) = year {
@@ -225,15 +222,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						openbudget_money::format_minor_for_code(amount, &report.currency_code)
 					};
 					body = body
-						.child(sketch_card(
+						.child(
 							View()
 								.class("gap-2")
-								.child(Text("Balance due"))
-								.child(
-									Text(money(report.balance_due_minor))
-										.class(crate::theme::FIGURES)
-										.class("text-3xl"),
-								)
+								.child(calm::headline(
+									"Balance due",
+									&money(report.balance_due_minor),
+								))
 								.child(calm::data_row(
 									"Total liability",
 									None,
@@ -244,7 +239,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 									None,
 									&money(report.already_paid_minor),
 								)),
-						))
+						)
 						.child(Text(format!(
 							"Uncategorised entries: {}",
 							report.uncategorized_count

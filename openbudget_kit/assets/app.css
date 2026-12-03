@@ -30,3 +30,39 @@
 body {
 	margin: 0;
 }
+
+/* Keyboard focus. LeptosKit's Tailwind subset has no focus variants and no
+   outline or ring utilities (leptoskit_native tailwind/mod.rs knows only the
+   hover: and active: variants), and its own default is the browser's
+   Highlight ring, so this is the one rule the framework gives no other way to
+   draw. Ink #1a1233 is 16.3:1 on the cream paper and 6.2:1 on the coral
+   primary. */
+[data-lk-root] :focus-visible {
+	outline: 2px solid #1a1233;
+	outline-offset: 3px;
+}
+
+/* A text field sits inside its sketched frame: ring the frame, never the
+   bare input inside it. */
+[data-lk-root] :is(input, textarea):focus-visible {
+	outline: none;
+}
+
+[data-lk-root] :has(> :is(input, textarea):focus-visible) {
+	outline: 2px solid #1a1233;
+	outline-offset: 3px;
+}
+
+/* A page title takes focus only so a new page starts there; it is not a
+   control, so it draws no ring. */
+[data-lk-root] :is(h1, h2, h3, h4, h5, h6):focus-visible {
+	outline: none;
+}
+
+/* Placeholders. Browsers draw them in their own grey (#757575, 4.2:1 on the
+   paper), and the Tailwind subset has no placeholder: variant, so sample text
+   takes the muted ink here: #5b4f7a, 6.8:1. */
+[data-lk-root] ::placeholder {
+	color: #5b4f7a;
+	opacity: 1;
+}

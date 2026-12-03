@@ -1,12 +1,11 @@
 //! Record a purchase using the budget's existing account register.
 use chrono::Datelike;
 use chrono::NaiveDate;
-use leptoskit::native::Keyboard;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
 use openbudget_money::parse_minor_units;
@@ -21,6 +20,7 @@ use crate::components::budget_navigation::destination;
 use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation::return_to;
 use crate::routes::Login;
@@ -113,9 +113,36 @@ struct Form {
 	busy: RwSignal<bool>,
 	message: RwSignal<String>,
 	details: RwSignal<bool>,
+	/// Focus returns to these rows when Escape closes their chooser.
+	account_opener: FocusRequest,
+	category_opener: FocusRequest,
 }
 
 impl Form {
+	fn opener(self, field: Field) -> FocusRequest {
+		match field {
+			Field::Account => self.account_opener,
+			Field::Category => self.category_opener,
+		}
+	}
+
+	/// Closes `field`'s chooser, saying whether it was open.
+	fn collapse(self, field: Field) -> bool {
+		if self.expanded.try_get_untracked().flatten() != Some(field) {
+			return false;
+		}
+		self.expanded.set(None);
+		true
+	}
+
+	/// Closes `field`'s chooser after a choice and puts focus back on the
+	/// row that opened it, which now names the choice, so a keyboard user
+	/// is not dropped at the top of the page.
+	fn chosen(self, field: Field) {
+		self.expanded.set(None);
+		self.opener(field).request();
+	}
+
 	fn change(self) {
 		self.confirmed.set(false);
 		self.message.set(String::new());
@@ -278,7 +305,7 @@ fn action(
 	busy: bool,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredButton::builder()
+	HandButton::builder()
 		.label(label.into())
 		.theme(OPENBUDGET)
 		.variant(if primary {
@@ -298,6 +325,7 @@ fn toggle(form: Form, field: Field, label: &str, value: &str) -> Element {
 		.enabled(!form.busy.get())
 		.on_press(move || form.expanded.set((!open).then_some(field)))
 		.aria_expanded(open)
+		.focus_on(form.opener(field))
 }
 
 fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) -> Element {
@@ -322,33 +350,34 @@ fn account_picker(form: Form, data: &SpendingData, account: Option<&Account>) ->
 		if account.is_none() {
 			content = content.child(Text("Account").class("font-semibold"));
 		}
-		content = content.child(
-			View()
-				.role(Role::RadioGroup)
-				.aria_label("Account")
-				.children(data.accounts.iter().filter_map(|account| {
-					let id = account.id.clone()?;
-					Some(
-						calm_forms::choice_detail(
-							&account.name,
-							&account.currency_code,
-							form.account.get().as_deref() == Some(&id),
-						)
-						.enabled(!form.busy.get())
-						.on_press(move || {
-							if form.account.get_untracked().as_deref() != Some(id.as_str()) {
-								form.amount.set(String::new());
-								form.account.set(Some(id.clone()));
-							}
-							form.expanded.set(None);
-							form.change();
-						}),
+		content = content.child(calm_forms::radio_group(
+			"Account",
+			"",
+			data.accounts.iter().filter_map(|account| {
+				let id = account.id.clone()?;
+				Some(
+					calm_forms::choice_detail(
+						&account.name,
+						&account.currency_code,
+						form.account.get().as_deref() == Some(&id),
 					)
-				})),
-		);
+					.enabled(!form.busy.get())
+					.on_press(move || {
+						if form.account.get_untracked().as_deref() != Some(id.as_str()) {
+							form.amount.set(String::new());
+							form.account.set(Some(id.clone()));
+						}
+						form.chosen(Field::Account);
+						form.change();
+					}),
+				)
+			}),
+		));
 	}
 
-	content
+	calm::closes_on_escape(content, Some(form.opener(Field::Account)), move || {
+		form.collapse(Field::Account)
+	})
 }
 
 fn category_picker(form: Form, data: &SpendingData) -> Element {
@@ -373,7 +402,7 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 					.enabled(!form.busy.get())
 					.on_press(move || {
 						form.category.set(None);
-						form.expanded.set(None);
+						form.chosen(Field::Category);
 						form.change();
 					}),
 			)
@@ -383,13 +412,15 @@ fn category_picker(form: Form, data: &SpendingData) -> Element {
 					.enabled(!form.busy.get())
 					.on_press(move || {
 						form.category.set(Some(id.clone()));
-						form.expanded.set(None);
+						form.chosen(Field::Category);
 						form.change();
 					})
 			}));
 	}
 
-	content
+	calm::closes_on_escape(content, Some(form.opener(Field::Category)), move || {
+		form.collapse(Field::Category)
+	})
 }
 
 fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
@@ -420,24 +451,25 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 
 	if let Some(account) = account.cloned() {
 		let busy = form.busy.get();
-		let keyboard =
-			if currency_for_code(&account.currency_code).is_some_and(|code| code.decimals == 0) {
-				Keyboard::Number
-			} else {
-				Keyboard::Decimal
-			};
+		let keyboard = calm_forms::amount_keyboard(&account.currency_code);
 
 		content = content
 			.child(labeled_editor(
 				&format!("Amount ({})", account.currency_code),
-				TextInput()
-					.value(form.amount.get())
-					.keyboard(keyboard)
-					.enabled(!busy)
-					.on_change(move |value| {
-						form.amount.set(value.to_owned());
-						form.change();
-					}),
+				calm_forms::submits(
+					TextInput()
+						.value(form.amount.get())
+						.keyboard(keyboard)
+						.enabled(!busy)
+						.on_change(move |value| {
+							form.amount.set(value.to_owned());
+							form.change();
+						}),
+					{
+						let (visit, account) = (visit.clone(), account.clone());
+						move || visit.clone().save(form, account.clone(), date)
+					},
+				),
 				2,
 			))
 			.child(
@@ -448,13 +480,19 @@ fn purchase_form(visit: Visit, form: Form, data: SpendingData) -> Element {
 			.children(form.details.get().then(|| {
 				labeled_editor(
 					"Description (optional)",
-					TextInput()
-						.value(form.description.get())
-						.enabled(!busy)
-						.on_change(move |value| {
-							form.description.set(value.to_owned());
-							form.change();
-						}),
+					calm_forms::submits(
+						TextInput()
+							.value(form.description.get())
+							.enabled(!busy)
+							.on_change(move |value| {
+								form.description.set(value.to_owned());
+								form.change();
+							}),
+						{
+							let (visit, account) = (visit.clone(), account.clone());
+							move || visit.clone().save(form, account.clone(), date)
+						},
+					),
 					3,
 				)
 			}))
@@ -623,6 +661,8 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		busy: remember_keyed(&scope, || false),
 		message: remember_keyed(&scope, String::new),
 		details: remember_keyed(&scope, || false),
+		account_opener: FocusRequest::new(),
+		category_opener: FocusRequest::new(),
 	};
 	let initial = visit.clone();
 	let _started = remember_keyed(&scope, move || {
@@ -639,14 +679,11 @@ pub fn Page(route: &Spending, navigation: &Navigation) -> Element {
 		});
 	}
 	let contents = match form.data.get() {
-		Load::Loading => Status("Loading spending form…"),
+		Load::Loading => calm::status("Loading spending form…"),
 		Load::Failed => {
-			View()
-				.class("gap-2")
-				.child(Alert("Could not load your accounts and categories."))
-				.child(action("Retry", false, false, move || {
-					visit.clone().load(form)
-				}))
+			calm::error_retry("Could not load your accounts and categories.", move || {
+				visit.clone().load(form)
+			})
 		}
 		Load::Ready(data) if data.accounts.is_empty() => add_account(visit, form, data),
 		Load::Ready(data) => purchase_form(visit, form, data),

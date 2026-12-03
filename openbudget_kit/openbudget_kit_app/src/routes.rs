@@ -1382,7 +1382,7 @@ impl ::leptoskit_router::Render for Route {
             }
             Self::NotFound(_) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
-                    not_found::Page(),
+                    not_found::Page(navigation),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(

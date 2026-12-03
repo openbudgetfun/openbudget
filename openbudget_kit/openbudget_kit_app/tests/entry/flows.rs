@@ -176,6 +176,41 @@ async fn login_reports_failure_and_accepts_retry() {
 	server.join().unwrap();
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn enter_in_the_password_field_signs_in() {
+	let (session, server) = fixture(vec![
+		login_request(),
+		(
+			"entity/list",
+			json!({"includeArchived":null}),
+			"200 OK",
+			json!([]),
+		),
+	]);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut tester = mount(Navigation::new(Route::Login), session);
+			tester
+				.enter_text(&Finder::label("Email"), "kit@example.test")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label("Password"), "fixture-password")
+				.unwrap();
+			assert_eq!(
+				crate::components::calm_forms::press_enter_in(&mut tester, "Password"),
+				leptoskit::native::EventOutcome::Handled
+			);
+			assert_pending(&mut tester, "Signing in…");
+			wait_for(
+				&mut tester,
+				&Finder::text("You don’t have a personal budget yet."),
+			)
+			.await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
 fn ok(
 	path: &'static str,
 	request: Value,
@@ -305,7 +340,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/more",
 			"Books",
-			Some("‹ Budget"),
+			Some("‹ Plan"),
 			vec![ok(
 				"entity/get",
 				json!({"entityId":"company"}),
@@ -343,7 +378,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/assistant",
 			"Fixture conversation",
-			Some("‹ Plan"),
+			Some("‹ More"),
 			vec![
 				ok(
 					"entity/list",
@@ -892,7 +927,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
 			tester.get_by_role(Role::Heading, "OpenBudget").unwrap();
-			tester.tap(&button("Log In")).unwrap();
+			tester.tap(&button("Sign in")).unwrap();
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Household budget")).await;
 			tester.get(&button("Personal budget")).unwrap();
@@ -916,9 +951,17 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 					.is_empty()
 			);
 			tester.tap(&travel).unwrap();
+			// The chooser closes and focus lands on the row that now names
+			// the choice, not at the top of the page.
+			let chosen = tester.find(&button("Account: Travel card (JPY)")).unwrap();
+			assert!(
+				chosen.props.focus_request.is_some_and(|serial| serial > 0),
+				"{:?}",
+				chosen.props.focus_request
+			);
 			let date_button =
 				|date: NaiveDate| button(&format!("Date: {}", date.format("%-d %b %Y")));
-			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %B %Y")));
+			let use_date = |date: NaiveDate| button(&format!("Use {}", date.format("%-d %b %Y")));
 			tester.get(&date_button(today)).unwrap();
 			assert!(
 				tester
@@ -1090,7 +1133,7 @@ async fn sole_personal_budget_opens_even_with_a_business_budget() {
 		.run_until(async {
 			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
-			tester.tap(&button("Log In")).unwrap();
+			tester.tap(&button("Sign in")).unwrap();
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Add spending")).await;
 			tester.get_by_text("Household budget").unwrap();

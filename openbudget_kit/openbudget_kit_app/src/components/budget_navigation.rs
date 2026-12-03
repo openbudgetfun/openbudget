@@ -2,11 +2,11 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
 use crate::components::calm;
+use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Navigation;
@@ -30,7 +30,7 @@ pub(crate) fn destination(
 	let nav = navigation.clone();
 	let route = route.into();
 
-	let control = WiredButton::builder()
+	let control = HandButton::builder()
 		.label(label.into())
 		.theme(OPENBUDGET)
 		.variant(if primary {

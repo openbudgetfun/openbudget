@@ -76,7 +76,7 @@ fn wraps_long_envelope_details_at_extension_width() -> Result<(), Box<dyn std::e
 		800.0,
 	)?;
 	tester.find(&Finder::aria_role(Role::Heading, "Everyday"))?;
-	tester.find(&Finder::aria_role(Role::Heading, "Uncategorized"))?;
+	tester.find(&Finder::aria_role(Role::Heading, "Uncategorised"))?;
 	tester.get_by_text("Unsorted envelope")?;
 	assert!(tester.query_all_by_text("Empty group").is_empty());
 	assert!(tester.query_all_by_text("Hidden envelope").is_empty());
@@ -139,5 +139,29 @@ fn disambiguates_shared_currency_symbols() -> Result<(), Box<dyn std::error::Err
 		620.0,
 	)?;
 	tester.get_by_text("SEK kr 12.34")?;
+	Ok(())
+}
+
+#[test]
+fn an_envelope_row_is_read_as_one_phrase() -> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			BalanceList(BalanceState::Ready {
+				month: &month(serde_json::json!([{
+					"envelope": {"id": "groceries", "entityId": "entity", "categoryId": "c", "name": "Groceries", "sortOrder": 0,
+						"isHidden": false, "createdAt": "now", "updatedAt": "now"},
+					"carryoverMinor": 0, "allocatedMinor": 0, "activityMinor": -600,
+					"availableMinor": 39_400, "goalUnderfundedMinor": 0
+				}])),
+				currency_code: "GBP",
+			})
+		},
+		390.0,
+		844.0,
+	)?;
+	tester.get_by_role(
+		Role::ListItem,
+		"Groceries, available £394.00, assigned £0.00, activity minus £6.00",
+	)?;
 	Ok(())
 }

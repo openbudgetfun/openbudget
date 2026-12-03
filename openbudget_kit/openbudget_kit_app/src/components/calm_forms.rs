@@ -1,17 +1,35 @@
 //! Quiet controls and display formatting for forms.
+use std::sync::Arc;
+
+use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
+use leptoskit::native::KeyPress;
+use leptoskit::native::Keyboard;
+use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::FIGURES;
 use crate::theme::HAND;
+use crate::theme::OPENBUDGET;
+
+/// A ruled row whose value wraps under its label instead of colliding with it.
+const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2";
 
 /// A ruled picker row showing its current value.
 pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class(HAND)
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class("text-base"))
-		.child(Text(format!("{value} ›")).class("text-base"))
+		.class(WRAPPING_ROW)
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
+		.child(Text(label.to_owned()).class("min-w-0 text-base"))
+		// The value drops under its label rather than clipping when the text is
+		// large or the screen is narrow.
+		.child(Text(format!("{value} ›")).class("min-w-0 grow text-end text-base"))
 }
 
 /// A date picker using the same ruled row as other pickers.
@@ -46,27 +64,123 @@ pub(crate) fn required_date_picker(
 		})
 }
 
+/// The keyboard for an amount in `currency_code`: digits alone when the
+/// currency has no minor unit, otherwise digits with a decimal separator.
+pub(crate) fn amount_keyboard(currency_code: &str) -> Keyboard {
+	if openbudget_money::currency_decimals_for_code(currency_code) == 0 {
+		Keyboard::Number
+	} else {
+		Keyboard::Decimal
+	}
+}
+
+/// The last field of a form: Enter in it does what the form's primary
+/// button does, so a keyboard user need not leave the field to save.
+pub(crate) fn submits(field: Element, submit: impl Fn() + Send + Sync + 'static) -> Element {
+	field.on(NativeEventSlot::Submit, move |_| {
+		submit();
+		EventOutcome::Handled
+	})
+}
+
+/// Presses Enter in the text field labelled `label`, as a keyboard does.
+/// `WidgetTester` has no Enter helper, so this sends the field's `Submit`
+/// event the way the web and native hosts do.
+#[cfg(test)]
+pub(crate) fn press_enter_in(
+	tester: &mut leptoskit_testing::WidgetTester,
+	label: &str,
+) -> EventOutcome {
+	use leptoskit::native::NativeEvent;
+	use leptoskit::native::NativeKind;
+
+	let surface = tester.surface();
+	let mut pending: Vec<_> = surface.root().into_iter().collect();
+	let mut field = None;
+	while let Some(id) = pending.pop() {
+		let typed = matches!(
+			surface.kind(id),
+			NativeKind::TextInput | NativeKind::PasswordInput
+		);
+		if typed && surface.props(id).accessibility_label.as_deref() == Some(label) {
+			field = Some(id);
+			break;
+		}
+		pending.extend(surface.children(id).iter().copied());
+	}
+	let field = field.unwrap_or_else(|| panic!("no text field labelled {label}"));
+	let outcome = surface.dispatch_event(
+		field,
+		&NativeEvent::Submit {
+			value: surface.props(field).value.clone().unwrap_or_default(),
+		},
+	);
+	tester.pump();
+	outcome
+}
+
+/// One option in a radio group: its row, and what choosing it does.
+///
+/// The group, not the row, owns the callback, so the arrow keys can choose
+/// a neighbour the same way a press does.
+pub(crate) struct Choice {
+	row: Element,
+	selected: bool,
+	enabled: bool,
+	on_select: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Choice {
+	/// Runs when this option is chosen by a press or an arrow key.
+	pub(crate) fn on_press(mut self, on_select: impl Fn() + Send + Sync + 'static) -> Self {
+		self.on_select = Some(Arc::new(on_select));
+		self
+	}
+
+	/// Shows the option but ignores presses and arrow keys.
+	pub(crate) fn enabled(mut self, enabled: bool) -> Self {
+		self.row = self.row.enabled(enabled);
+		self.enabled = enabled;
+		self
+	}
+
+	/// Names the option for assistive technology when its visible label needs
+	/// its question to make sense.
+	pub(crate) fn aria_label(mut self, label: impl Into<String>) -> Self {
+		self.row = self.row.aria_label(label.into());
+		self
+	}
+
+	/// A stable identifier for tests.
+	pub(crate) fn test_id(mut self, id: impl Into<String>) -> Self {
+		self.row = self.row.test_id(id);
+		self
+	}
+}
+
 /// An unboxed option which announces its selection.
-pub(crate) fn choice(label: &str, selected: bool) -> Element {
+pub(crate) fn choice(label: &str, selected: bool) -> Choice {
 	choice_disabled(label, selected, false)
 }
 
-pub(crate) fn choice_disabled(label: &str, selected: bool, disabled: bool) -> Element {
+pub(crate) fn choice_disabled(label: &str, selected: bool, disabled: bool) -> Choice {
 	choice_control(label, None, selected, disabled)
 }
 
 /// An option with separate context beneath its name.
-pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Element {
+pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Choice {
 	choice_control(label, Some(detail), selected, false)
 }
 
 /// Lay out short choices together when they fit comfortably on a phone.
-pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
+#[track_caller]
+pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Choice>) -> Element {
 	let options: Vec<_> = options.into_iter().collect();
 	let lengths: Option<Vec<_>> = options
 		.iter()
 		.map(|option| {
 			option
+				.row
 				.children
 				.last()?
 				.props
@@ -81,21 +195,114 @@ pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Elemen
 			&& lengths.iter().all(|length| *length <= 12)
 			&& lengths.iter().sum::<usize>() <= 16
 	});
-	View()
-		.role(Role::RadioGroup)
-		.aria_label(label.to_owned())
-		.class(if inline { "flex-row gap-4" } else { "gap-0" })
-		.children(options)
+	radio_group(
+		label,
+		if inline { "flex-row gap-4" } else { "gap-0" },
+		options,
+	)
 }
 
-fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Element {
+/// A radio group with one tab stop: Tab reaches the chosen option (or the
+/// first one that can be chosen), and the arrow keys, Home and End choose
+/// another and move focus to it, wrapping at the ends.
+#[track_caller]
+pub(crate) fn radio_group(
+	label: impl Into<String>,
+	class: &str,
+	options: impl IntoIterator<Item = Choice>,
+) -> Element {
+	let focus = FocusRequest::new();
+	let options: Vec<_> = options.into_iter().collect();
+	let selected = options.iter().position(|option| option.selected);
+	let stop = selected
+		.or_else(|| options.iter().position(|option| option.enabled))
+		.unwrap_or(0);
+	let choose: Vec<_> = options
+		.iter()
+		.map(|option| option.enabled.then(|| option.on_select.clone()).flatten())
+		.collect();
+	let rows = options.into_iter().enumerate().map(|(index, option)| {
+		let row = option.row.tab_index(if index == stop { 0 } else { -1 });
+		let row = match option.on_select {
+			Some(on_select) => row.on_press(move || on_select()),
+			None => row,
+		};
+		if option.selected {
+			// Apple hosts do not pass the checked state to VoiceOver, so the
+			// name says it.
+			let name = row.props.accessibility_label.clone().unwrap_or_default();
+			row.aria_label(format!("{name}, selected")).focus_on(focus)
+		} else {
+			row
+		}
+	});
+	View()
+		.role(Role::RadioGroup)
+		.aria_label(label.into())
+		.class(class)
+		.children(rows)
+		.on_key(move |key| {
+			let Some(next) = roving_target(key, stop, &choose) else {
+				return EventOutcome::Unhandled;
+			};
+			if selected != Some(next)
+				&& let Some(on_select) = &choose[next]
+			{
+				// Focus follows the choice, unless choosing moves it
+				// somewhere else, as a chooser that closes does: the newest
+				// request wins.
+				focus.request();
+				on_select();
+			}
+			EventOutcome::Handled
+		})
+}
+
+/// The option an arrow, Home or End key moves to from `current`, skipping
+/// options that cannot be chosen.
+fn roving_target(
+	key: &KeyPress,
+	current: usize,
+	choose: &[Option<Arc<dyn Fn() + Send + Sync>>],
+) -> Option<usize> {
+	let count = choose.len();
+	if count == 0 || key.ctrl || key.alt || key.meta || key.shift {
+		return None;
+	}
+	let open = |index: &usize| choose[*index].is_some();
+	match key.key.as_str() {
+		"ArrowDown" | "ArrowRight" => (1..=count).map(|step| (current + step) % count).find(open),
+		"ArrowUp" | "ArrowLeft" => {
+			(1..=count)
+				.map(|step| (current + count - step) % count)
+				.find(open)
+		}
+		"Home" => (0..count).find(open),
+		"End" => (0..count).rev().find(open),
+		_ => None,
+	}
+}
+
+/// The choice mark: a hand-drawn ring, with a dot when chosen, at a fixed
+/// size in `rem`. A text glyph would take its size from whichever font the
+/// host falls back to for "●", which is far smaller on Android than on the web.
+fn choice_mark(selected: bool) -> Element {
+	let ink = components::radio(selected, 3, OPENBUDGET);
+	View()
+		.aria_hidden(true)
+		.class("h-5 w-5 shrink-0")
+		.child(layer(&ink.ring.drawing()))
+		.children(ink.dot.map(|dot| layer(&dot.drawing())))
+}
+
+fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Choice {
 	let control = Pressable(label.to_owned())
 		.enabled(!disabled)
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(HAND)
-		.child(Text(if selected { "●" } else { "○" }).aria_hidden(true));
-	if let Some(detail) = detail {
+		.child(choice_mark(selected));
+	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 py-2")
@@ -109,6 +316,12 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		control
 			.class("min-h-11 flex-row items-center gap-2")
 			.child(Text(label.to_owned()))
+	};
+	Choice {
+		row,
+		selected,
+		enabled: !disabled,
+		on_select: None,
 	}
 }
 
@@ -130,18 +343,310 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 	Pressable(label.to_owned())
 		.aria_pressed(selected)
 		.class(HAND)
-		.class("min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2")
-		.child(Text(if selected {
-			format!("{label} ✓")
-		} else {
-			label.to_owned()
-		}))
-		.child(Text(value.to_owned()).class(FIGURES).class("text-lg"))
+		.class(WRAPPING_ROW)
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
+		.child(
+			Text(if selected {
+				format!("{label} ✓")
+			} else {
+				label.to_owned()
+			})
+			.class("min-w-0 text-base"),
+		)
+		.child(
+			Text(value.to_owned())
+				.class(FIGURES)
+				.class("min-w-0 grow text-end text-lg")
+				.class(crate::theme::LARGE_LEADING),
+		)
 }
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::native::Role;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+
 	use super::display_date;
+	use super::picker_row;
+
+	#[test]
+	fn picker_values_wrap_under_their_labels_instead_of_clipping() {
+		// 160 points at 100% text is the room a 320-point phone gives at 200%.
+		let tester = WidgetTester::new(
+			|| picker_row("Account", "Everyday spending (GBP)"),
+			160.0,
+			400.0,
+		)
+		.unwrap();
+		let label = tester.find(&Finder::text("Account")).unwrap().frame;
+		let value = tester
+			.find(&Finder::text("Everyday spending (GBP) ›"))
+			.unwrap()
+			.frame;
+		assert!(value.x + value.width <= 160.5, "{value:?}");
+		assert!(value.y >= label.y + label.height, "{label:?} {value:?}");
+	}
+
+	/// The mark is a fixed-size drawing, not a glyph whose size depends on
+	/// the host's fallback font, and the whole row stays a 44-point target.
+	#[test]
+	fn enter_in_a_form_field_does_what_its_primary_button_does() {
+		use std::sync::Arc;
+		use std::sync::atomic::AtomicUsize;
+		use std::sync::atomic::Ordering;
+
+		use leptoskit::native::EventOutcome;
+		use leptoskit::prelude::*;
+
+		let saves = Arc::new(AtomicUsize::new(0));
+		let counter = saves.clone();
+		let mut tester = WidgetTester::new(
+			move || {
+				let counter = counter.clone();
+				View()
+					.child(TextInput().aria_label("Notes"))
+					.child(super::submits(
+						TextInput().aria_label("Amount"),
+						move || {
+							counter.fetch_add(1, Ordering::SeqCst);
+						},
+					))
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+
+		assert_eq!(
+			super::press_enter_in(&mut tester, "Amount"),
+			EventOutcome::Handled
+		);
+		assert_eq!(saves.load(Ordering::SeqCst), 1);
+		// A field that does not submit leaves Enter alone.
+		assert_eq!(
+			super::press_enter_in(&mut tester, "Notes"),
+			EventOutcome::Unhandled
+		);
+		assert_eq!(saves.load(Ordering::SeqCst), 1);
+	}
+
+	#[test]
+	fn choice_marks_are_fixed_size_drawings_in_44_point_rows() {
+		let tester = WidgetTester::new(
+			|| {
+				super::choice_group(
+					"Type",
+					[
+						super::choice("Expense", true),
+						super::choice("Income", false),
+					],
+				)
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		let surface = tester.surface();
+		for name in ["Expense, selected", "Income"] {
+			let row = tester.find(&Finder::aria_role(Role::Radio, name)).unwrap();
+			assert!(row.frame.height >= 44.0, "{row:?}");
+			let id = surface
+				.children(surface.root().unwrap())
+				.iter()
+				.copied()
+				.find(|&id| surface.props(id).accessible_name() == Some(name))
+				.unwrap();
+			let mark = surface.children(id)[0];
+			let props = surface.props(mark);
+			assert_eq!(props.text, None, "the mark is drawn, not typed");
+			assert_eq!(props.aria().hidden, Some(true));
+			let frame = surface.frame(mark).unwrap();
+			assert_eq!((frame.width, frame.height), (20.0, 20.0), "{frame:?}");
+			assert!(
+				!surface.children(mark).is_empty(),
+				"the ring is drawn inside the mark"
+			);
+		}
+	}
+
+	/// A radio group is one tab stop; the arrows, Home and End choose another
+	/// option, skip one that cannot be chosen, wrap at the ends, and move
+	/// focus to the new choice.
+	#[test]
+	fn a_radio_group_is_one_tab_stop_and_arrows_choose_and_move_focus() {
+		use leptoskit::native::KeyPress;
+		use leptoskit::remember::ScreenState;
+		use reactive_graph::owner::Owner;
+		use reactive_graph::signal::RwSignal;
+		use reactive_graph::traits::Get;
+		use reactive_graph::traits::GetUntracked;
+		use reactive_graph::traits::Set;
+
+		let owner = Owner::new();
+		let screen = owner.with(ScreenState::new);
+		let chosen = owner.with(|| RwSignal::new(1_usize));
+		let labels = ["Expense", "Income", "Transfer", "Refund"];
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					screen.provide();
+					screen.build(|| {
+						super::radio_group(
+							"Type",
+							"gap-0",
+							labels.into_iter().enumerate().map(|(index, label)| {
+								super::choice_disabled(
+									label,
+									chosen.get() == index,
+									label == "Transfer",
+								)
+								.on_press(move || chosen.set(index))
+							}),
+						)
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		// The chosen option says so in its name.
+		let option = |label: &str| {
+			if labels[chosen.get_untracked()] == label {
+				Finder::aria_role(Role::Radio, format!("{label}, selected"))
+			} else {
+				Finder::aria_role(Role::Radio, label)
+			}
+		};
+		let tab_stops = |tester: &WidgetTester| {
+			labels.map(|label| tester.find(&option(label)).unwrap().props.aria().tab_index)
+		};
+		assert_eq!(tab_stops(&tester), [Some(-1), Some(0), Some(-1), Some(-1)]);
+
+		// Down skips the option that cannot be chosen.
+		tester
+			.press_key(&option("Income"), KeyPress::new("ArrowDown"))
+			.unwrap();
+		assert_eq!(chosen.get_untracked(), 3);
+		assert_eq!(tab_stops(&tester), [Some(-1), Some(-1), Some(-1), Some(0)]);
+		let refund = tester.find(&option("Refund")).unwrap();
+		assert_eq!(
+			refund.props.aria().checked,
+			Some(leptoskit::native::Tristate::True)
+		);
+		assert!(
+			refund.props.focus_request.is_some_and(|serial| serial > 0),
+			"focus follows the choice: {:?}",
+			refund.props.focus_request
+		);
+
+		// Right wraps from the last option to the first; Up wraps back.
+		tester
+			.press_key(&option("Refund"), KeyPress::new("ArrowRight"))
+			.unwrap();
+		assert_eq!(chosen.get_untracked(), 0);
+		tester
+			.press_key(&option("Expense"), KeyPress::new("ArrowUp"))
+			.unwrap();
+		assert_eq!(chosen.get_untracked(), 3);
+		tester
+			.press_key(&option("Refund"), KeyPress::new("Home"))
+			.unwrap();
+		assert_eq!(chosen.get_untracked(), 0);
+		tester
+			.press_key(&option("Expense"), KeyPress::new("End"))
+			.unwrap();
+		assert_eq!(chosen.get_untracked(), 3);
+
+		// Other keys are left for the page.
+		assert!(
+			tester
+				.press_key(&option("Refund"), KeyPress::new("a"))
+				.is_err()
+		);
+		tester.tap(&option("Income")).unwrap();
+		assert_eq!(chosen.get_untracked(), 1);
+	}
+
+	/// A choice that sends focus elsewhere, as a chooser that closes does,
+	/// keeps it there: the radio group's own move to the new choice comes
+	/// first, so the choice's request is the newer one and wins.
+	#[test]
+	fn a_choice_that_moves_focus_elsewhere_keeps_it_there() {
+		use leptoskit::native::KeyPress;
+		use leptoskit::remember::ScreenState;
+		use reactive_graph::owner::Owner;
+		use reactive_graph::signal::RwSignal;
+		use reactive_graph::traits::Get;
+		use reactive_graph::traits::Set;
+
+		let owner = Owner::new();
+		let screen = owner.with(ScreenState::new);
+		let chosen = owner.with(|| RwSignal::new(0_usize));
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					screen.provide();
+					screen.build(|| {
+						let opener = leptoskit::native::FocusRequest::new();
+						leptoskit::prelude::View()
+							.child(
+								leptoskit::prelude::Pressable("Account")
+									.test_id("opener")
+									.class("min-h-11")
+									.focus_on(opener),
+							)
+							.child(super::radio_group(
+								"Account",
+								"",
+								["Everyday", "Savings"].into_iter().enumerate().map(
+									|(index, label)| {
+										super::choice(label, chosen.get() == index).on_press(
+											move || {
+												chosen.set(index);
+												opener.request();
+											},
+										)
+									},
+								),
+							))
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		tester
+			.press_key(
+				&Finder::aria_role(Role::Radio, "Everyday, selected"),
+				KeyPress::new("ArrowDown"),
+			)
+			.unwrap();
+		let row = tester.find(&Finder::test_id("opener")).unwrap();
+		let option = tester
+			.find(&Finder::aria_role(Role::Radio, "Savings, selected"))
+			.unwrap();
+		assert!(
+			row.props.focus_request > option.props.focus_request,
+			"{:?} {:?}",
+			row.props.focus_request,
+			option.props.focus_request
+		);
+	}
+
+	/// Amounts open the number pad: with a decimal separator where the
+	/// currency has minor units, digits alone where it has none.
+	#[test]
+	fn amounts_ask_for_the_number_pad() {
+		use leptoskit::native::Keyboard;
+		assert_eq!(super::amount_keyboard("GBP"), Keyboard::Decimal);
+		assert_eq!(super::amount_keyboard("JPY"), Keyboard::Number);
+		assert_eq!(super::amount_keyboard("XXX"), Keyboard::Decimal);
+	}
 
 	#[test]
 	fn formats_wire_dates_for_display() {

@@ -2,11 +2,11 @@
 
 use chrono::Datelike;
 use chrono::NaiveDate;
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::FxQuoteView;
@@ -17,6 +17,7 @@ use openbudget_serverpod_client::TransferReceipt;
 use crate::components::calendar::DatePicker;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Accounts;
 use crate::routes::Login;
@@ -260,32 +261,36 @@ fn field(
 	placeholder: &str,
 	value: String,
 	enabled: bool,
-	style: &str,
+	// The currency of an amount field, which takes figures and the number
+	// pad; `None` for words.
+	currency: Option<&str>,
 	on_change: impl Fn(&str) + Send + Sync + 'static,
+	submit: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	labeled_editor(
 		&label,
-		TextInput()
-			.class(style)
-			.placeholder(placeholder)
-			.value(value)
-			.enabled(enabled)
-			.on_change(on_change),
+		calm_forms::submits(
+			TextInput()
+				.class(if currency.is_some() { FIGURES } else { HAND })
+				.keyboard(currency.map_or(Keyboard::Text, calm_forms::amount_keyboard))
+				.placeholder(placeholder)
+				.value(value)
+				.enabled(enabled)
+				.on_change(on_change),
+			submit,
+		),
 		3,
 	)
 }
 
-fn picker(label: &str, choices: impl Iterator<Item = Element>) -> Element {
+#[track_caller]
+fn picker(label: &str, choices: impl Iterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.class("gap-2")
 		.child(calm::section_heading(label))
-		.child(
-			View()
-				.class("gap-2")
-				.role(Role::RadioGroup)
-				.aria_label(label)
-				.children(choices),
-		)
+		.child(crate::components::calm_forms::radio_group(
+			label, "gap-2", choices,
+		))
 }
 
 fn radio(
@@ -293,7 +298,7 @@ fn radio(
 	selected: bool,
 	enabled: bool,
 	on_select: impl Fn() + Send + Sync + 'static,
-) -> Element {
+) -> calm_forms::Choice {
 	calm_forms::choice(&label, selected)
 		.enabled(enabled)
 		.on_press(on_select)
@@ -308,7 +313,7 @@ fn button(
 	if variant == ButtonVariant::Secondary {
 		return calm::action(label).enabled(enabled).on_press(on_press);
 	}
-	WiredButton(
+	HandButton(
 		label.into(),
 		on_press,
 		variant,
@@ -659,17 +664,20 @@ fn transfer_form(
 	let mut content = View().class("gap-4");
 	for (source, label, selected) in [(true, "From", from), (false, "To", to)] {
 		let open = chooser.get() == Some(source);
-		content = content.child(
+		// Focus returns to this row when Escape closes its chooser.
+		let opener = FocusRequest::new();
+		let mut choosing = View().class("gap-4").child(
 			calm_forms::picker_row(
 				label,
 				selected.map_or("Choose account", |item| item.account.name.as_str()),
 			)
 			.aria_expanded(open)
 			.enabled(enabled)
+			.focus_on(opener)
 			.on_press(move || chooser.set((!open).then_some(source))),
 		);
 		if open {
-			content = content.child(picker(
+			choosing = choosing.child(picker(
 				if source { "From account" } else { "To account" },
 				accounts
 					.iter()
@@ -683,8 +691,38 @@ fn transfer_form(
 					.map(|item| account_radio(item, source)),
 			));
 		}
+		content = content.child(calm::closes_on_escape(choosing, Some(opener), move || {
+			if chooser.try_get_untracked() != Some(Some(source)) {
+				return false;
+			}
+			chooser.set(None);
+			true
+		}));
 	}
 	let pair = from.zip(to);
+	let selected = pair.map(|(from, to)| (from.clone(), to.clone()));
+	let can_save = selected.is_some();
+	let save_scope = scope.clone();
+	let save_transfer = std::sync::Arc::new(move || {
+		let scope = &save_scope;
+		if !scope.active() || work.get() != Work::Idle {
+			return;
+		}
+
+		if let Some((from, to)) = &selected {
+			let current = draft.get();
+
+			// The native tap may arrive before a rebuild has replaced its callbacks.
+			if current.from.as_ref() != Some(&from.id) || current.to.as_ref() != Some(&to.id) {
+				return;
+			}
+
+			match prepare_transfer(&current, from, to, &scope.route.entity_id) {
+				Ok(input) => save(scope.clone(), input, work, feedback),
+				Err(message) => feedback.set(message.into()),
+			}
+		}
+	});
 
 	if let Some(from) = from {
 		let currency = &from.account.currency_code;
@@ -695,7 +733,7 @@ fn transfer_form(
 			"",
 			current.sent.clone(),
 			enabled,
-			FIGURES,
+			Some(currency),
 			move |value| {
 				draft.update(|draft| {
 					if draft.sent != value {
@@ -703,6 +741,10 @@ fn transfer_form(
 						draft.rate_inputs_changed();
 					}
 				});
+			},
+			{
+				let save_transfer = save_transfer.clone();
+				move || save_transfer()
 			},
 		));
 	}
@@ -716,13 +758,17 @@ fn transfer_form(
 				"",
 				current.received.clone(),
 				enabled,
-				FIGURES,
+				Some(&to.account.currency_code),
 				move |value| {
 					draft.update(|draft| {
 						draft.received = value.to_owned();
 						draft.received_from_quote = false;
 						draft.quote_revision = draft.quote_revision.wrapping_add(1);
 					});
+				},
+				{
+					let save_transfer = save_transfer.clone();
+					move || save_transfer()
 				},
 			))
 			.children(transfer_quote(
@@ -754,43 +800,34 @@ fn transfer_form(
 			"",
 			current.memo.clone(),
 			enabled,
-			HAND,
+			None,
 			move |value| {
 				draft.update(|draft| draft.memo = value.to_owned());
+			},
+			{
+				let save_transfer = save_transfer.clone();
+				move || save_transfer()
 			},
 		));
 	}
 
-	let selected = pair.map(|(from, to)| (from.clone(), to.clone()));
 	let label = if work.get() == Work::Saving {
 		"Saving transfer…"
 	} else {
 		"Save transfer"
 	};
-	content.child(button(
-		label,
-		ButtonVariant::Primary,
-		enabled && selected.is_some(),
-		move || {
-			if !scope.active() || work.get() != Work::Idle {
-				return;
-			}
-
-			if let Some((from, to)) = &selected {
-				let current = draft.get();
-
-				// The native tap may arrive before a rebuild has replaced its callbacks.
-				if current.from.as_ref() != Some(&from.id) || current.to.as_ref() != Some(&to.id) {
-					return;
-				}
-
-				match prepare_transfer(&current, from, to, &scope.route.entity_id) {
-					Ok(input) => save(scope.clone(), input, work, feedback),
-					Err(message) => feedback.set(message.into()),
-				}
-			}
-		},
-	))
+	let reason = match (from, to) {
+		_ if !enabled => None,
+		(None, None) => Some("Choose the accounts to move money from and to."),
+		(None, Some(_)) => Some("Choose the account to move money from."),
+		(Some(_), None) => Some("Choose the account to move money to."),
+		(Some(_), Some(_)) => None,
+	};
+	let save = button(label, ButtonVariant::Primary, enabled && can_save, {
+		let save_transfer = save_transfer.clone();
+		move || save_transfer()
+	});
+	content.child(calm::primary_with_reason(save, reason.map(str::to_owned)))
 }
 
 #[component]
@@ -823,17 +860,14 @@ pub fn Page(route: &Transfer, navigation: &Navigation) -> Element {
 	remember_keyed(&key, || scope.load_accounts(choices));
 
 	let form = match choices.get() {
-		Choices::Loading => Text("Loading accounts…").role(Role::Status),
+		Choices::Loading => calm::status("Loading accounts…"),
 		Choices::Unavailable => {
 			let scope = scope.clone();
-			View()
-				.class("gap-3")
-				.child(Text("Could not load accounts for this entity.").role(Role::Alert))
-				.child(button("Retry", ButtonVariant::Secondary, true, move || {
-					if matches!(choices.get(), Choices::Unavailable) {
-						scope.load_accounts(choices);
-					}
-				}))
+			calm::error_retry("Could not load accounts for this entity.", move || {
+				if matches!(choices.get(), Choices::Unavailable) {
+					scope.load_accounts(choices);
+				}
+			})
 		}
 		Choices::Ready(accounts) => {
 			transfer_form(

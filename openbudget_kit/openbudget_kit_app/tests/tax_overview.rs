@@ -22,7 +22,7 @@ fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error:
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Individual")?;
-	tester.find(&Finder::label("Tax resident: Not answered"))?;
+	tester.find(&Finder::label("Tax resident: Not answered, selected"))?;
 	tester.tap(&Finder::label("Tax resident: Yes"))?;
 	assert_eq!(form.get().resident, Some(true));
 	tester.tap(&Finder::label("Student loan: Plan 1"))?;
@@ -38,7 +38,7 @@ fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error
 	});
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Company")?;
-	tester.get_by_text("Accounting period end: 31/12 (set on the entity)")?;
+	tester.get_by_text("Accounting period end: 31 Dec (set on the entity)")?;
 	tester.get_by_text("Associated companies")?;
 	tester.enter_text(&Finder::label("Associated companies"), "4")?;
 	assert_eq!(form.get().associated, "4");
@@ -92,4 +92,19 @@ fn profile_defaults_and_calendar_match_server_contract() {
 	assert!(Form::from_json(true, 2, 29, None).is_ok());
 	assert!(Form::from_json(true, 2, 30, None).is_err());
 	assert!(Form::from_json(true, 13, 1, None).is_err());
+}
+
+/// Native text fields show no placeholder, so the count starts as the
+/// field's value and both hosts show 0; saving 0 still omits the key.
+#[test]
+fn associated_companies_start_at_zero_as_a_value() -> Result<(), Box<dyn std::error::Error>> {
+	let owner = reactive_graph::owner::Owner::new();
+	let form = owner.with(|| RwSignal::new(Form::from_json(true, 12, 31, None).unwrap()));
+	let tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
+	let field = tester.find(&Finder::label("Associated companies"))?;
+	assert_eq!(field.props.value.as_deref(), Some("0"));
+	assert_eq!(field.props.placeholder, None);
+	let payload: serde_json::Value = serde_json::from_str(&form.get().payload("company")?)?;
+	assert!(payload.get("associatedCompanies").is_none());
+	Ok(())
 }

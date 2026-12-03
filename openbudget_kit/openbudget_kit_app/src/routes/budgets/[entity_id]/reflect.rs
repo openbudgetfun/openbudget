@@ -9,7 +9,6 @@ use leptoskit::prelude::*;
 use leptoskit::yoga::Dimension;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::WiredButton;
 use leptoskit_skribble::WiredProgress;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::BudgetSummary;
@@ -21,8 +20,8 @@ use openbudget_serverpod_client::SpendingRow;
 use crate::components::budget_navigation::budget_navigation;
 use crate::components::calm;
 use crate::components::calm_forms;
+use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
-use crate::components::sketch::sketch_card;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
@@ -252,7 +251,7 @@ fn button(
 	variant: ButtonVariant,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	WiredButton::builder()
+	HandButton::builder()
 		.theme(OPENBUDGET)
 		.label(label)
 		.seed(seed)
@@ -264,7 +263,7 @@ fn button(
 
 fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
 	View()
-		.class("min-w-[104px] max-w-full gap-0.5")
+		.class("min-w-[6.5rem] max-w-full gap-0.5")
 		.child(Text(label).class("text-sm"))
 		.child(
 			Text(format_minor_total_for_code(amount.into(), currency))
@@ -273,7 +272,7 @@ fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
 		)
 }
 
-fn spending(report: &Report, filters: Element) -> Element {
+fn spending(report: &Report) -> Element {
 	let outflow = |row: &SpendingRow| -i128::from(row.outflow_minor);
 	let spending: i128 = report.spending.iter().map(outflow).sum();
 	let income: i128 = report
@@ -282,21 +281,23 @@ fn spending(report: &Report, filters: Element) -> Element {
 		.map(|month| i128::from(month.income_minor))
 		.sum();
 	let currency = &report.currency;
-	let overview = sketch_card(
-		View()
-			.class("gap-2")
-			.child(filters)
-			.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
-			.child(
-				View()
-					.class("flex-row flex-wrap gap-x-5 gap-y-2")
-					.children([
-						measure("Income", income, currency),
-						measure("Spending", spending, currency),
-						measure("Net income", income - spending, currency),
-					]),
-			),
-	);
+	// A summary cannot be pressed, so it is not boxed: Spending is the one
+	// headline figure, with income and net income set quietly beside it.
+	let overview = View()
+		.class("gap-2")
+		.child(calm::headline(
+			"Spending",
+			&format_minor_total_for_code(spending, currency),
+		))
+		.child(Text(format!("{} · {}", report.entity_name, currency)).class("text-sm"))
+		.child(
+			View()
+				.class("flex-row flex-wrap gap-x-5 gap-y-2")
+				.children([
+					measure("Income", income, currency),
+					measure("Net income", income - spending, currency),
+				]),
+		);
 
 	let mut section = View().class("gap-2").child(overview).child(
 		Heading(2, "Spending by category")
@@ -318,7 +319,10 @@ fn spending(report: &Report, filters: Element) -> Element {
 		let amount = outflow(row);
 		let mut item = View()
 			.role(Role::ListItem)
-			.class("gap-1 border-b border-[#72668138] py-2")
+			.class("gap-1 py-2")
+			.child(crate::components::calm::row_rule(
+				crate::components::calm::Rule::Light,
+			))
 			.child(Text(name).class("text-base font-semibold"))
 			.child(Text(format_minor_total_for_code(amount, currency)).class(FIGURES));
 
@@ -368,7 +372,10 @@ fn monthly_summaries(report: &Report) -> Element {
 
 			View()
 				.role(Role::ListItem)
-				.class("gap-2 border-b border-[#72668138] py-3")
+				.class("gap-2 py-3")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(
 					Heading(3, date.format("%B %Y").to_string())
 						.class(DISPLAY)
@@ -447,13 +454,11 @@ fn period_controls(
 		.class("gap-2")
 		.child(header)
 		.child(labeled_editor("Ending month (YYYY-MM)", input, 60))
-		.child(
-			View()
-				.role(Role::RadioGroup)
-				.aria_label("Period length")
-				.class("gap-1")
-				.children(presets),
-		);
+		.child(crate::components::calm_forms::radio_group(
+			"Period length",
+			"gap-1",
+			presets,
+		));
 
 	if invalid.get() {
 		filters = filters.child(
@@ -490,7 +495,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(Heading(1, "Reflect").class(DISPLAY).class("text-3xl"))
+			.child(calm::title("Reflect"))
 			.child(Text("Sign in to see your reports."))
 			.child(button("Sign in", 55, ButtonVariant::Primary, move || {
 				navigation.replace(Login)
@@ -532,7 +537,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					|| "Loading current report…".into(),
 					|period| format!("Loading {}…", period.label()),
 				);
-				Text(message).role(Role::Status)
+				calm::status(message)
 			}
 			LoadState::Failed(period) => {
 				let period = *period;
@@ -541,32 +546,21 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					|period| format!("Could not load {}.", period.label()),
 				);
 
-				View()
-					.class("gap-2")
-					.child(Text(message).role(Role::Alert))
-					.child(button("Retry", 62, ButtonVariant::Secondary, move || {
-						reload(period)
-					}))
+				calm::error_retry(message, move || reload(period))
 			}
 			LoadState::Ready(report) => {
 				View()
 					.class("gap-4")
-					.child(spending(report, filters.clone()))
+					.child(spending(report))
 					.child(monthly_summaries(report))
 			}
 		}
 	});
 
-	let show_filters = state
-		.report
-		.with(|state| !matches!(state, LoadState::Ready(_)));
 	calm::page(
 		Some(budget_navigation(navigation, &route.entity_id)),
 		None,
 		"Reflect",
-		View()
-			.class("gap-4")
-			.children(show_filters.then_some(filters))
-			.child(report),
+		View().class("gap-4").child(filters).child(report),
 	)
 }

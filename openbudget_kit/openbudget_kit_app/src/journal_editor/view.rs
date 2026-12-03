@@ -51,18 +51,20 @@ pub(crate) fn frame_with_back_label(
 		.class("h-screen w-full shrink-0")
 		.child(
 			View()
-				.class("w-full max-w-md self-center shrink-0 gap-4 px-6 pt-8 pb-4")
+				.class("w-full max-w-md self-center shrink-0 gap-4 pt-8 pb-4")
+				.class(crate::theme::GUTTER)
 				.child(
 					calm::action(back_label)
 						.enabled(back_enabled)
 						.on_press(back),
 				)
-				.child(Heading(1, title).class(theme::DISPLAY).class("text-4xl")),
+				.child(calm::title(title)),
 		)
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
 				View()
-					.class("w-full max-w-md self-center shrink-0 px-6 pb-8")
+					.class("w-full max-w-md self-center shrink-0 pb-8")
+					.class(crate::theme::GUTTER)
 					.child(body),
 			),
 		)
@@ -84,17 +86,14 @@ fn content(screen: &Screen) -> Element {
 	let mut can_open = false;
 
 	let body = match &screen.stage.get() {
-		Stage::Loading => status("Loading journal editor…"),
+		Stage::Loading => crate::components::calm::status("Loading journal editor…"),
 		Stage::LoadFailed => {
 			let retry = screen.clone();
-			View()
-				.class("gap-3")
-				.child(status("Could not load the journal editor."))
-				.child(SketchButton("Retry").on_press(move || {
-					if retry.active() && matches!(retry.stage.get_untracked(), Stage::LoadFailed) {
-						retry.load();
-					}
-				}))
+			crate::components::calm::error_retry("Could not load the journal editor.", move || {
+				if retry.active() && matches!(retry.stage.get_untracked(), Stage::LoadFailed) {
+					retry.load();
+				}
+			})
 		}
 		Stage::ReadOnly(message) => {
 			can_open = true;
@@ -102,7 +101,7 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Editing(chart) => {
 			let Some(draft) = &draft else {
-				return status("Loading journal editor…");
+				return crate::components::calm::status("Loading journal editor…");
 			};
 			let form = form(screen, chart, draft);
 			if let Some(message) = screen.message.get() {
@@ -114,12 +113,12 @@ fn content(screen: &Screen) -> Element {
 		}
 		Stage::Confirming(chart) => {
 			let Some(draft) = &draft else {
-				return status("Loading journal editor…");
+				return crate::components::calm::status("Loading journal editor…");
 			};
 			confirmation(screen, chart, draft)
 		}
-		Stage::Saving => status("Saving draft…"),
-		Stage::Posting => status("Posting journal…"),
+		Stage::Saving => crate::components::calm::status("Saving draft…"),
+		Stage::Posting => crate::components::calm::status("Posting book entry…"),
 		Stage::Recovery(message) => {
 			can_open = true;
 			status(*message)
@@ -292,7 +291,10 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 
 fn total(label: &str, amount: i128, chart: &Chart) -> Element {
 	View()
-		.class("flex-row flex-wrap justify-between gap-x-4 border-b border-[#72668138] py-2")
+		.class("flex-row flex-wrap justify-between gap-x-4 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(Text(label))
 		.child(Text(format_minor_total_for_code(amount, chart.currency.code)).class(theme::FIGURES))
 }
@@ -348,9 +350,12 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 		account_label(chart, account)
 	};
 	let picker = screen.clone();
-	let mut fields = View().class("gap-3").child(heading).child(
+	// Focus returns to the account row when Escape closes its choices.
+	let opener = FocusRequest::new();
+	let mut choosing = View().class("gap-3").child(
 		calm::navigation_row(label)
 			.aria_label(format!("Account for line {index}"))
+			.focus_on(opener)
 			.on_press(move || picker.pick_account((!picking).then_some(key))),
 	);
 
@@ -373,25 +378,34 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 					}),
 				)
 			});
-		fields = fields.child(
-			View()
-				.class("gap-2")
-				.role(Role::RadioGroup)
-				.aria_label("Ledger accounts")
-				.children(choices),
-		);
+		choosing = choosing.child(crate::components::calm_forms::radio_group(
+			"Ledger accounts",
+			"gap-2",
+			choices,
+		));
 	}
+	let close = screen.clone();
+	let mut fields = View()
+		.class("gap-3")
+		.child(heading)
+		.child(calm::closes_on_escape(choosing, Some(opener), move || {
+			if !picking {
+				return false;
+			}
+			close.pick_account(None);
+			true
+		}));
 
 	let edit = screen.clone();
 	fields = fields
-		.child(
-			View()
-				.class("flex-row gap-4")
-				.role(Role::RadioGroup)
-				.aria_label(format!("Side for line {index}"))
-				.child(side("Debit", *debit, true, key, screen))
-				.child(side("Credit", !debit, false, key, screen)),
-		)
+		.child(crate::components::calm_forms::radio_group(
+			format!("Side for line {index}"),
+			"flex-row gap-4",
+			[
+				side("Debit", *debit, true, key, screen),
+				side("Credit", !debit, false, key, screen),
+			],
+		))
 		.child(labeled_editor(
 			&format!("Amount for line {index} ({})", chart.currency.code),
 			TextInput()
@@ -424,10 +438,20 @@ fn line_card(screen: &Screen, chart: &Chart, draft: &Draft, line: &Line, index: 
 			}),
 		);
 	}
-	fields.class("border-b border-[#72668138] pb-4")
+	fields
+		.class("pb-4")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 }
 
-fn side(label: &str, selected: bool, debit: bool, key: usize, screen: &Screen) -> Element {
+fn side(
+	label: &str,
+	selected: bool,
+	debit: bool,
+	key: usize,
+	screen: &Screen,
+) -> crate::components::calm_forms::Choice {
 	let screen = screen.clone();
 	crate::components::calm_forms::choice(label, selected)
 		.on_press(move || change_line(&screen, key, |_, side, _| *side = debit))

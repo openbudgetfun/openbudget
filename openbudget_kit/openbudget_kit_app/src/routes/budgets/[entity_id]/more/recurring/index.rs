@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -343,6 +344,10 @@ struct Screen {
 	draft: RwSignal<Draft>,
 	references: RwSignal<ReferenceLoad>,
 	date_picker: DatePicker,
+	/// The label of the button that opened the schedule form, and the focus
+	/// request that sends focus back to it when the form closes.
+	returning: RwSignal<Option<String>>,
+	opener: FocusRequest,
 }
 
 impl Screen {
@@ -413,24 +418,33 @@ impl Screen {
 
 	fn refresh_button(&self, label: &str) -> Element {
 		let screen = self.clone();
-		calm::action(label).on_press(move || {
-			if screen.active()
-				&& matches!(
-					screen.stage.get_untracked(),
-					Stage::Ready(_) | Stage::Unavailable | Stage::RecoveryRequired
-				) {
-				screen.load();
-			}
-		})
+		calm::action(label).on_press(move || screen.reload())
+	}
+
+	fn reload(&self) {
+		if self.active()
+			&& matches!(
+				self.stage.get_untracked(),
+				Stage::Ready(_) | Stage::Unavailable | Stage::RecoveryRequired
+			) {
+			self.load();
+		}
 	}
 
 	fn edit_button(&self, snapshot: &Arc<Snapshot>, mode: FormMode, label: String) -> Element {
 		let screen = self.clone();
 		let snapshot = snapshot.clone();
+		let returning = self.returning.get_untracked().as_ref() == Some(&label);
+		let opened = label.clone();
 		let button = if matches!(mode, FormMode::Add) {
 			SketchPrimary(label)
 		} else {
 			calm::action(label)
+		};
+		let button = if returning {
+			button.focus_on(self.opener)
+		} else {
+			button
 		};
 		button.on_press(move || {
 			if !screen.active()
@@ -453,6 +467,7 @@ impl Screen {
 				}
 				None => Draft::new(),
 			};
+			screen.returning.set(Some(opened.clone()));
 			let mode = Arc::new(mode);
 			screen.draft.set(draft);
 			screen
@@ -677,18 +692,25 @@ fn editor_field(
 	label: &str,
 	value: &str,
 	placeholder: &str,
+	keyboard: Keyboard,
 	field: fn(&mut Draft) -> &mut String,
 ) -> Element {
+	let submit = screen.clone();
+	let submit_mode = mode.clone();
 	let screen = screen.clone();
 	let mode = mode.clone();
 	labeled_editor(
 		label,
-		TextInput()
-			.placeholder(placeholder)
-			.value(value)
-			.on_change(move |value| {
-				screen.change(&mode, |draft| *field(draft) = value.to_owned());
-			}),
+		calm_forms::submits(
+			TextInput()
+				.placeholder(placeholder)
+				.keyboard(keyboard)
+				.value(value)
+				.on_change(move |value| {
+					screen.change(&mode, |draft| *field(draft) = value.to_owned());
+				}),
+			move || submit.save(&submit_mode),
+		),
 		3,
 	)
 }
@@ -699,13 +721,14 @@ fn editor_radio(
 	label: String,
 	selected: bool,
 	change: impl Fn(&mut Draft) + Send + Sync + 'static,
-) -> Element {
+) -> calm_forms::Choice {
 	let screen = screen.clone();
 	let mode = mode.clone();
 	calm_forms::choice(&label, selected).on_press(move || screen.change(&mode, &change))
 }
 
-fn radio_group(label: &str, choices: impl IntoIterator<Item = Element>) -> Element {
+#[track_caller]
+fn radio_group(label: &str, choices: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.class("gap-1")
 		.child(Text(label).class("text-base font-semibold"))
@@ -876,6 +899,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 		"Description",
 		&draft.description,
 		"",
+		Keyboard::Text,
 		|draft| &mut draft.description,
 	));
 	if let Some(currency) = account.and_then(schedule_currency) {
@@ -885,6 +909,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 			&format!("Amount ({})", currency.code),
 			&draft.amount,
 			"",
+			calm_forms::amount_keyboard(currency.code),
 			|draft| &mut draft.amount,
 		));
 	}
@@ -941,6 +966,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				"End date (optional)",
 				&draft.end_date,
 				"YYYY-MM-DD",
+				Keyboard::Text,
 				|draft| &mut draft.end_date,
 			))
 			.child(editor_field(
@@ -949,6 +975,7 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				"Memo (optional)",
 				&draft.memo,
 				"",
+				Keyboard::Text,
 				|draft| &mut draft.memo,
 			));
 	}
@@ -969,24 +996,22 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 				&options.envelopes,
 			))
 		}
-		ReferenceLoad::Loading => {
-			form.child(Text("Loading payees and envelopes…").role(Role::Status))
-		}
+		ReferenceLoad::Loading => form.child(calm::status("Loading payees and envelopes…")),
 		ReferenceLoad::Unavailable => {
 			let screen = screen.clone();
 			let mode = mode.clone();
-			form.child(Text("Could not load payees and envelopes.").role(Role::Alert))
-				.child(
-					calm::action("Retry payees and envelopes").on_press(move || {
-						if screen.is_editing(&mode)
-							&& matches!(
-								screen.references.get_untracked(),
-								ReferenceLoad::Unavailable
-							) {
-							screen.load_references(&mode);
-						}
-					}),
-				)
+			form.child(calm::error_retry(
+				"Could not load payees and envelopes.",
+				move || {
+					if screen.is_editing(&mode)
+						&& matches!(
+							screen.references.get_untracked(),
+							ReferenceLoad::Unavailable
+						) {
+						screen.load_references(&mode);
+					}
+				},
+			))
 		}
 	};
 	if let Some(error) = draft.error {
@@ -997,12 +1022,20 @@ fn schedule_form(screen: &Screen, snapshot: &Arc<Snapshot>, mode: &Arc<FormMode>
 	let cancel = screen.clone();
 	let cancel_mode = mode.clone();
 	let snapshot = snapshot.clone();
-	form.child(SketchPrimary("Save schedule").on_press(move || save.save(&save_mode)))
+	let close = move || {
+		if !cancel.is_editing(&cancel_mode) {
+			return false;
+		}
+		cancel.stage.set(Stage::Ready(snapshot.clone()));
+		true
+	};
+	let escape = close.clone();
+	let form = form
+		.child(SketchPrimary("Save schedule").on_press(move || save.save(&save_mode)))
 		.child(calm::action("Cancel").on_press(move || {
-			if cancel.is_editing(&cancel_mode) {
-				cancel.stage.set(Stage::Ready(snapshot.clone()));
-			}
-		}))
+			close();
+		}));
+	calm::closes_on_escape(form, Some(screen.opener), escape)
 }
 
 pub(super) fn schedule_amount(
@@ -1037,7 +1070,10 @@ fn schedule_card(
 	let date = calm_forms::display_date(&schedule.next_date);
 	let cadence = frequency_label(schedule.frequency);
 	let mut card = View()
-		.class("gap-2 border-b border-[#72668138] py-3")
+		.class("gap-2 py-3")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
 		.child(
 			View()
 				.class("flex-row flex-wrap justify-between gap-2")
@@ -1052,7 +1088,12 @@ fn schedule_card(
 					)
 					.class("text-base font-semibold"),
 				)
-				.child(Text(amount).class("text-lg").class(theme::FIGURES)),
+				.child(
+					Text(amount)
+						.class("text-lg")
+						.class(theme::FIGURES)
+						.class(theme::LARGE_LEADING),
+				),
 		)
 		.child(Text(account_name.to_owned()));
 	if schedule.is_active {
@@ -1105,6 +1146,12 @@ fn schedules(
 	filter: RwSignal<Filter>,
 	confirmation: Option<&Arc<Action>>,
 ) -> Element {
+	if snapshot.schedules.is_empty() && confirmation.is_none() {
+		return calm::empty(
+			"No recurring transactions yet",
+			Some(screen.edit_button(snapshot, FormMode::Add, "Add schedule".into())),
+		);
+	}
 	let due = match snapshot.due {
 		0 => "No schedules due".to_owned(),
 		1 => "1 schedule due".to_owned(),
@@ -1138,23 +1185,20 @@ fn schedules(
 		("Expenses", Filter::Expenses),
 		("Income", Filter::Income),
 	];
-	content = content.child(
-		View()
-			.role(Role::RadioGroup)
-			.aria_label("Filter recurring transactions")
-			.class("gap-1")
-			.children(filters.into_iter().map(|(label, choice)| {
-				let screen = screen.clone();
-				calm_forms::choice_disabled(label, selected == choice, confirmation.is_some())
-					.on_press(move || {
-						if screen.active()
-							&& matches!(screen.stage.get_untracked(), Stage::Ready(_))
-						{
-							filter.set(choice);
-						}
-					})
-			})),
-	);
+	content = content.child(crate::components::calm_forms::radio_group(
+		"Filter recurring transactions",
+		"gap-1",
+		filters.into_iter().map(|(label, choice)| {
+			let screen = screen.clone();
+			calm_forms::choice_disabled(label, selected == choice, confirmation.is_some()).on_press(
+				move || {
+					if screen.active() && matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
+						filter.set(choice);
+					}
+				},
+			)
+		}),
+	));
 	let mut matching = snapshot
 		.schedules
 		.iter()
@@ -1202,6 +1246,8 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		draft: remember_keyed(&key, Draft::new),
 		references: remember_keyed(&key, || ReferenceLoad::Loading),
 		date_picker: DatePicker::new(&key),
+		returning: remember_keyed(&key, || None),
+		opener: FocusRequest::new(),
 	};
 	let filter = remember_keyed(&key, || Filter::All);
 	let initial = screen.clone();
@@ -1221,17 +1267,17 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			})
 	});
 	let body = match stage {
-		Stage::Loading => Text("Loading recurring transactions…").role(Role::Status),
+		Stage::Loading => calm::status("Loading recurring transactions…"),
 		Stage::Unavailable => {
-			View()
-				.class("gap-3")
-				.child(Text("Could not load recurring transactions.").role(Role::Alert))
-				.child(screen.refresh_button("Retry loading schedules"))
+			let retry = screen.clone();
+			calm::error_retry("Could not load recurring transactions.", move || {
+				retry.reload()
+			})
 		}
 		Stage::Ready(data) => schedules(&screen, &data, filter, None),
 		Stage::Confirming(data, action) => schedules(&screen, &data, filter, Some(&action)),
 		Stage::Editing(data, mode) => schedule_form(&screen, &data, &mode),
-		Stage::Submitting => Text("Updating recurring transactions…").role(Role::Status),
+		Stage::Submitting => calm::status("Updating recurring transactions…"),
 		Stage::RecoveryRequired => {
 			View()
 				.class("gap-3")

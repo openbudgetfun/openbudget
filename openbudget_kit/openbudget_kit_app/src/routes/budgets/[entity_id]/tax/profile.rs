@@ -1,4 +1,5 @@
 //! UK tax profile editor; the entity owns its identity and accounting period.
+use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::Entity;
@@ -77,11 +78,16 @@ impl Form {
 		};
 		let postgraduate =
 			boolean("postgraduateLoan")?.unwrap_or(plan.as_deref() == Some("postgraduate"));
+		// The count is the field's value, never a placeholder: native text
+		// fields do not show a placeholder the way the web does, so "0" would
+		// read as empty there.
 		let associated = match original.get("associatedCompanies") {
-			None | Some(Value::Null) => String::new(),
+			None | Some(Value::Null) => "0".to_owned(),
 			Some(v) => {
-				let n = v.as_i64().filter(|n| *n >= 0).ok_or("Invalid profile")?;
-				if n == 0 { String::new() } else { n.to_string() }
+				v.as_i64()
+					.filter(|n| *n >= 0)
+					.ok_or("Invalid profile")?
+					.to_string()
 			}
 		};
 		Ok(Self {
@@ -154,7 +160,8 @@ impl Form {
 		serde_json::to_string(&data).map_err(|_| "Could not prepare the profile.")
 	}
 }
-fn choices(label: &str, options: impl IntoIterator<Item = Element>) -> Element {
+#[track_caller]
+fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.child(Text(label.to_owned()))
 		.child(calm_forms::choice_group(label, options))
@@ -241,15 +248,15 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 			if f.company {
 				view = view
 					.child(Text(format!(
-						"Accounting period end: {:02}/{:02} (set on the entity)",
-						f.day, f.month
+						"Accounting period end: {} (set on the entity)",
+						day_month(f.day, f.month)
 					)))
 					.child(Text("Associated companies"))
 					.child(Text("Other companies under common control."))
 					.child(sketch_input(
 						TextInput()
 							.aria_label("Associated companies")
-							.placeholder("0")
+							.keyboard(Keyboard::Number)
 							.value(f.associated)
 							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
 					));
@@ -373,7 +380,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		move |current_state| {
 			let mut view = View().class("gap-4");
 			match current_state {
-				State::Loading => view = view.child(Text("Loading tax profile…")),
+				State::Loading => view = view.child(calm::status("Loading tax profile…")),
 				State::Unsupported => {
 					view = view.child(Text(
 						"Tax profile editing is available here for UK individual and company entities.",
@@ -383,9 +390,9 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					let s = session.clone();
 					let nav = render_nav.clone();
 					let id = render_id.clone();
-					view = view
-						.child(Text("Could not load the tax profile. Try again."))
-						.child(SketchButton("Retry").on_press(move || {
+					view = view.child(calm::error_retry(
+						"Could not load the tax profile.",
+						move || {
 							load(
 								s.clone(),
 								nav.clone(),
@@ -394,7 +401,8 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 								form,
 								request_generation,
 							)
-						}));
+						},
+					));
 				}
 				State::Ready(entity, _) => {
 					let nav = render_nav.clone();
@@ -478,6 +486,20 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		"Tax profile",
 		content,
 	)
+}
+
+/// A day and month as "31 Mar", the app's date style.
+fn day_month(day: i32, month: i32) -> String {
+	const MONTHS: [&str; 12] = [
+		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+	];
+	let name = usize::try_from(month - 1)
+		.ok()
+		.and_then(|index| MONTHS.get(index));
+	match name {
+		Some(name) => format!("{day} {name}"),
+		None => format!("{day}/{month}"),
+	}
 }
 
 #[cfg(test)]
@@ -601,9 +623,9 @@ mod route_tests {
 						)
 						.unwrap();
 						let expected = if reload {
-							"Tax resident: Yes"
+							"Tax resident: Yes, selected"
 						} else {
-							"Tax resident: Not answered"
+							"Tax resident: Not answered, selected"
 						};
 						for _ in 0..200 {
 							tokio::time::sleep(Duration::from_millis(10)).await;

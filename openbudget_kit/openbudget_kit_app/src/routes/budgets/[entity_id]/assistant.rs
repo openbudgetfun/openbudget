@@ -12,8 +12,8 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
 use crate::routes::Login;
+use crate::routes::More;
 use crate::routes::Navigation;
-use crate::routes::Plan;
 use crate::services::session;
 use crate::services::tasks;
 
@@ -277,7 +277,9 @@ fn message_view(
 			card = card.child(Text(disclosure));
 		}
 	}
-	card.class("border-b border-[#72668138] pb-4")
+	card.class("pb-4").child(crate::components::calm::row_rule(
+		crate::components::calm::Rule::Light,
+	))
 }
 #[component]
 pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
@@ -348,11 +350,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let plan = navigation.clone();
 	let retry = !snapshot.busy && !snapshot.status.is_empty();
 	calm::page(
-		Some(calm::action("‹ Plan").on_press(move || {
-			plan.navigate(Plan {
-				entity_id: entity.clone(),
-			})
-		})),
+		Some(calm::back(&plan, "More", More { entity_id: entity })),
 		None,
 		"Money Guide",
 		View()

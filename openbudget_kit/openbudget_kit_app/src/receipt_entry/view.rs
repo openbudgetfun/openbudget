@@ -13,7 +13,6 @@ use super::files::{self};
 use super::review::Review;
 use super::review::eligible;
 use crate::components::calm;
-use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_editor;
@@ -51,7 +50,9 @@ pub(super) fn render(screen: &Screen) -> Element {
 				}
 			});
 		let mut body = View().class("gap-4");
-		if let Some(message) = state.message {
+		let load_failed =
+			working(state.busy).is_none() && state.chart.is_none() && state.message.is_some();
+		if let Some(message) = state.message.filter(|_| !load_failed) {
 			body = body.child(Text(message).role(Role::Status));
 		}
 		if let Some(file) = &state.selected {
@@ -79,8 +80,8 @@ pub(super) fn render(screen: &Screen) -> Element {
 		} else if state.chart.is_none() {
 			let retry = screen.clone();
 			match state.message {
-				Some(_) => SketchButton("Retry").on_press(move || retry.load()),
-				None => Text("Loading books…").role(Role::Status),
+				Some(message) => calm::error_retry(message, move || retry.load()),
+				None => calm::status("Loading books…"),
 			}
 		} else {
 			match state.step {
@@ -227,9 +228,10 @@ fn existing(screen: &Screen, state: &State) -> Element {
 		let label = journal_label(journal);
 		view = view.child(
 			Pressable(label.clone())
-				.class(
-					"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
-				)
+				.class("min-h-11 flex-row items-center justify-between py-2")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(
 					View()
 						.class("gap-1")

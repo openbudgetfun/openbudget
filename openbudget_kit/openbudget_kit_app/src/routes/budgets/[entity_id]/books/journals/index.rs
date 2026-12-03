@@ -46,9 +46,10 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 				.to_owned();
 			view = view.child(
 				Pressable(title.clone())
-					.class(
-						"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
-					)
+					.class("min-h-11 flex-row items-center justify-between py-2")
+					.child(crate::components::calm::row_rule(
+						crate::components::calm::Rule::Light,
+					))
 					.child(
 						View()
 							.class("gap-1")
@@ -134,7 +135,7 @@ fn load(
 				items.set(all);
 				status.set(String::new());
 			}
-			_ => status.set("Could not load book entries. Try again.".into()),
+			_ => status.set("Could not load book entries.".into()),
 		}
 	});
 }
@@ -182,8 +183,10 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let create = navigation.clone();
 	let mut view = View()
 		.class("gap-4")
-		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())))
-		.child(JournalStatus(status.get()));
+		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())));
+	if busy.get() && !status.get().is_empty() {
+		view = view.child(calm::status(status.get()));
+	}
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
 			items.get(),
@@ -192,7 +195,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		));
 	}
 	if !busy.get() && !status.get().is_empty() {
-		view = view.child(calm::action("Retry").on_press(move || {
+		view = view.child(calm::error_retry(status.get(), move || {
 			load(
 				reload_session.clone(),
 				reload.clone(),

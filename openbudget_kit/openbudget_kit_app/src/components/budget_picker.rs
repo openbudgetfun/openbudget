@@ -1,7 +1,6 @@
 //! Personal budget selection and access to business budgets.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
@@ -16,7 +15,6 @@ use crate::routes::Plan;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
-use crate::theme::OPENBUDGET;
 
 #[derive(Clone)]
 enum BudgetsState {
@@ -94,7 +92,8 @@ pub(crate) fn page(
 
 	let showing_work = work.get();
 	let mut content = View()
-		.class("w-full max-w-md self-center gap-4 px-6 py-8")
+		.class("w-full max-w-md self-center gap-4 py-8")
+		.class(crate::theme::GUTTER)
 		.child(
 			Heading(
 				1,
@@ -105,21 +104,18 @@ pub(crate) fn page(
 				},
 			)
 			.class(DISPLAY)
-			.class("text-4xl"),
+			.class(crate::theme::TITLE),
 		);
 
 	match state.get() {
-		BudgetsState::Loading => content = content.child(Status("Loading budgets…")),
+		BudgetsState::Loading => content = content.child(calm::status("Loading budgets…")),
 		BudgetsState::Failed => {
 			let retry = session.clone();
 			let nav = navigation.clone();
-			content = content.child(Alert("Could not load your budgets.")).child(
-				WiredButton::builder()
-					.label("Retry")
-					.theme(OPENBUDGET)
-					.on_press(move || load(retry.clone(), nav.clone(), state, open_single))
-					.build(),
-			);
+			content = content.child(calm::error_retry(
+				"Could not load your budgets.",
+				move || load(retry.clone(), nav.clone(), state, open_single),
+			));
 		}
 		BudgetsState::Ready(budgets) => {
 			let has_business = budgets

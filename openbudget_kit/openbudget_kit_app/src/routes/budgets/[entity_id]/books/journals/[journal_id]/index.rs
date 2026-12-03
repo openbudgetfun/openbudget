@@ -44,9 +44,20 @@ enum ReceiptLoad {
 fn detail_row(label: &str, value: &str, figures: bool) -> Element {
 	let value = Text(value.to_owned()).class("text-base");
 	View()
-		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 border-b border-[#72668138] py-2")
-		.child(Text(label.to_owned()).class(crate::theme::HAND).class("text-base"))
-		.child(if figures { value.class(crate::theme::FIGURES) } else { value.class(crate::theme::HAND) })
+		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 py-2")
+		.child(crate::components::calm::row_rule(
+			crate::components::calm::Rule::Light,
+		))
+		.child(
+			Text(label.to_owned())
+				.class(crate::theme::HAND)
+				.class("text-base"),
+		)
+		.child(if figures {
+			value.class(crate::theme::FIGURES)
+		} else {
+			value.class(crate::theme::HAND)
+		})
 }
 
 #[component]
@@ -234,7 +245,7 @@ fn load(
 				status.set(if result.is_ok() {
 					"Journal not found in this entity.".into()
 				} else {
-					"Could not load journal. Try again.".into()
+					"Could not load book entry.".into()
 				});
 				busy.set(false);
 				return;
@@ -296,33 +307,39 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	});
 	let retry = navigation.clone();
 	let retry_route = route.clone();
-	let mut view = View().class("gap-4").child(JournalStatus(status.get()));
+	let message = status.get();
+	let mut view = View().class("gap-4");
+	if busy.get() && !message.is_empty() {
+		view = view.child(calm::status(message.clone()));
+	} else if !message.is_empty() && data.get().is_some() {
+		view = view.child(JournalStatus(message.clone()));
+	}
 	if let Some(value) = data.get() {
 		let draft = value.journal.status == "draft";
 		view = view.child(Detail(value));
+		let receipt_session = session.clone();
+		let receipt_navigation = navigation.clone();
+		let receipt_route = route.clone();
 		view = view.child(receipt_section(
 			route,
 			navigation,
 			&session,
 			&receipts.get(),
 			status,
+			move || {
+				if !busy.get_untracked() {
+					load(
+						receipt_session.clone(),
+						receipt_navigation.clone(),
+						receipt_route.clone(),
+						data,
+						receipts,
+						status,
+						busy,
+					)
+				}
+			},
 		));
-		if !busy.get() && matches!(receipts.get(), ReceiptLoad::Failed) {
-			let receipt_session = session.clone();
-			let receipt_navigation = navigation.clone();
-			let receipt_route = route.clone();
-			view = view.child(calm::action("Retry").on_press(move || {
-				load(
-					receipt_session.clone(),
-					receipt_navigation.clone(),
-					receipt_route.clone(),
-					data,
-					receipts,
-					status,
-					busy,
-				)
-			}));
-		}
 		if draft {
 			let navigation = navigation.clone();
 			let edit = JournalEdit {
@@ -335,8 +352,8 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			);
 		}
 	}
-	if !busy.get() && !status.get().is_empty() && data.get().is_none() {
-		view = view.child(calm::action("Retry").on_press(move || {
+	if !busy.get() && !message.is_empty() && data.get().is_none() {
+		view = view.child(calm::error_retry(message, move || {
 			load(
 				session.clone(),
 				retry.clone(),
@@ -368,6 +385,7 @@ fn receipt_section(
 	session: &session::Session,
 	receipts: &ReceiptLoad,
 	status: RwSignal<String>,
+	retry: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	let attach = JournalReceipt {
 		entity_id: route.entity_id.clone(),
@@ -379,8 +397,10 @@ fn receipt_section(
 		.child(calm::section_heading("Receipts"))
 		.child(SketchButton("Attach a receipt").on_press(move || nav.navigate(attach.clone())));
 	let receipts = match receipts {
-		ReceiptLoad::Loading => return view.child(Text("Loading receipts…")),
-		ReceiptLoad::Failed => return view.child(Text("Could not load attachments. Try again.")),
+		ReceiptLoad::Loading => return view.child(calm::status("Loading receipts…")),
+		ReceiptLoad::Failed => {
+			return view.child(calm::error_retry("Could not load receipts.", retry));
+		}
 		ReceiptLoad::Ready(receipts) => receipts,
 	};
 	for receipt in receipts {
@@ -390,7 +410,10 @@ fn receipt_section(
 		let nav = navigation.clone();
 		view = view.child(
 			View()
-				.class("flex-row items-center justify-between border-b border-[#72668138]")
+				.class("flex-row items-center justify-between")
+				.child(crate::components::calm::row_rule(
+					crate::components::calm::Rule::Light,
+				))
 				.child(Text(receipt.file_name.clone()).class("flex-1"))
 				.child(
 					calm::action("Download")
