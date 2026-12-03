@@ -15,6 +15,7 @@ import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
 import 'package:openbudget_server/src/web/compression_middleware.dart';
 import 'package:openbudget_server/src/web/routes/app_config_route.dart';
 import 'package:openbudget_server/src/web/routes/billing_webhook_routes.dart';
+import 'package:openbudget_server/src/web/routes/reader_usage_route.dart';
 import 'package:openbudget_server/src/web/routes/root.dart';
 import 'package:serverpod_auth_idp_server/core.dart';
 import 'package:serverpod_auth_idp_server/providers/apple.dart';
@@ -121,6 +122,8 @@ Future<void> run(List<String> args) async {
   // Payment provider webhooks.
   pod.webServer.addRoute(StripeWebhookRoute(), '/webhooks/stripe');
   pod.webServer.addRoute(RevenueCatWebhookRoute(), '/webhooks/revenuecat');
+
+  pod.webServer.addRoute(ReaderUsageRoute(), ReaderUsageRoute.routePath);
 
   // MCP server for external agents, authorised by personal access tokens.
   pod.webServer.addRoute(AgentMcpRoute(), '/mcp');

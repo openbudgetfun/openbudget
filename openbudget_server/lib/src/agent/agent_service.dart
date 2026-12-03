@@ -59,7 +59,7 @@ abstract final class AgentService {
 
     // Resolve before writing anything, so a missing plan or key leaves no
     // half-started conversation behind.
-    await AgentProviderResolver.resolve(session, userId);
+    await AgentProviderResolver.resolve(session, userId, preflight: true);
     final entity = await requireOwnedEntity(
       session,
       userId: userId,
@@ -107,8 +107,6 @@ abstract final class AgentService {
     final views = <Object?>[];
 
     for (var call = 0; call < maxModelCalls; call++) {
-      // Recheck on every pass: an earlier call in this turn may have used up
-      // the remaining allowance.
       final provider = await AgentProviderResolver.resolve(session, userId);
       final window = ContextBudget.window(
         await _storedMessages(session, id),
@@ -133,26 +131,18 @@ abstract final class AgentService {
           'elided=${window.elidedResults} tokens=${window.historyTokens}',
         );
       }
-      final result = await _client.complete(
-        endpoint: provider.endpoint,
-        apiKey: provider.apiKey,
-        model: provider.model,
-        messages: [...systemMessages, ...window.messages],
-        tools: tools,
-      );
-
-      final usage = await AgentUsageService.record(
+      final result = await _complete(
         session,
         userId: userId,
         conversationId: id,
-        provider: provider.provider,
-        model: provider.model,
-        usage: result.usage,
+        provider: provider,
+        messages: [...systemMessages, ...window.messages],
+        tools: tools,
       );
       yield AgentEvent(
         kind: AgentEventKind.usage,
         conversationId: id,
-        costMicroUsd: usage.costMicroUsd,
+        costMicroUsd: provider.metered ? result.usage.costMicroUsd : 0,
       );
 
       final reply = result.message;
@@ -246,6 +236,75 @@ abstract final class AgentService {
 
     _log.info('Agent turn finished conversation=$id');
     yield AgentEvent(kind: AgentEventKind.done, conversationId: id);
+  }
+
+  /// Each provider round trip claims its own hold. BYO calls only have a usage
+  /// row and never enter the managed allowance lifecycle.
+  static Future<ChatCompletionResult> _complete(
+    Session session, {
+    required UuidValue userId,
+    required UuidValue conversationId,
+    required AgentProviderSelection provider,
+    required List<Map<String, Object?>> messages,
+    required List<Map<String, Object?>> tools,
+  }) async {
+    final attemptId = provider.metered ? const Uuid().v4obj() : null;
+    if (attemptId != null) {
+      await AgentUsageService.reserve(
+        session,
+        attemptId: attemptId,
+        userId: userId,
+        purpose: AgentUsagePurpose.chat,
+      );
+    }
+
+    ChatCompletionResult? result;
+    ChatCompletionUsage? reportedUsage;
+    try {
+      result = await _client.complete(
+        endpoint: provider.endpoint,
+        apiKey: provider.apiKey,
+        model: provider.model,
+        messages: messages,
+        tools: tools,
+        maxCompletionTokens: provider.metered
+            ? AgentUsageService.maxZenCompletionTokens
+            : null,
+        onReportedUsage: (usage) => reportedUsage = usage,
+      );
+    } finally {
+      if (attemptId != null) {
+        final usage = result?.usage ?? reportedUsage;
+        if (usage == null) {
+          await AgentUsageService.release(
+            session,
+            attemptId: attemptId,
+            userId: userId,
+            purpose: AgentUsagePurpose.chat,
+          );
+        } else {
+          await AgentUsageService.settle(
+            session,
+            attemptId: attemptId,
+            userId: userId,
+            purpose: AgentUsagePurpose.chat,
+            conversationId: conversationId,
+            usage: usage,
+          );
+        }
+      }
+    }
+
+    if (attemptId == null) {
+      await AgentUsageService.recordByo(
+        session,
+        userId: userId,
+        conversationId: conversationId,
+        model: provider.model,
+        usage: result.usage,
+      );
+    }
+    return result;
   }
 
   /// The Money guide's entity brief, with the guardrail answers recorded on

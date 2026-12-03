@@ -1,6 +1,9 @@
 /// Prices for the built-in OpenCode Zen provider, in micro-dollars per
 /// million tokens.
 abstract final class AgentPricing {
+  /// The model priced by this rate card.
+  static const String zenModel = 'deepseek-v4.1-flash';
+
   /// Uncached input tokens.
   static const int inputMicroUsdPerMillionTokens = 300000;
 

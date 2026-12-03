@@ -1,11 +1,34 @@
+import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/entitlement_service.dart';
-import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
 import 'package:serverpod/serverpod.dart';
+
+/// Refusals specific to the reservation lifecycle or provider selection.
+enum AgentUsageReservationFailure implements Exception {
+  byoRequired,
+  attemptConflict,
+  reservationMissing,
+  reservationExpired,
+}
 
 /// Records model usage and answers how much of the allowance it consumed.
 abstract final class AgentUsageService {
+  /// Caps on the billable token report for one managed attempt.
+  static const int maxZenPromptTokens = 1000000;
+  static const int maxZenCompletionTokens = 16384;
+
+  /// Longer than the reader's 210-second provider deadline.
+  static const Duration reservationLifetime = Duration(minutes: 5);
+
+  /// Uncached input and maximum output give the most this reader can report.
+  static final int readerReservationMicroUsd = AgentPricing.costMicroUsd(
+    promptTokens: maxZenPromptTokens,
+    cachedTokens: 0,
+    completionTokens: maxZenCompletionTokens,
+  );
+
   /// Metered conversations the user needs before the usage view estimates how
   /// many are left (docs/money-guide.md, section 9.3).
   static const int minConversationsForEstimate = 3;
@@ -14,21 +37,29 @@ abstract final class AgentUsageService {
   /// reads, so the estimate follows how they use the guide now.
   static const int conversationsInMedian = 20;
 
-  /// Total metered spend since [since], in micro-dollars.
+  /// Total managed spend in [periodStart], or across periods when it is null.
   ///
   /// Only the built-in provider is metered; BYO calls are recorded at zero
   /// and never count against the included allowance.
-  static Future<int> meteredMicroUsdSince(
+  static Future<int> _meteredMicroUsd(
     Session session, {
     required UuidValue userId,
-    required DateTime since,
+    required DateTime? periodStart,
+    Transaction? transaction,
   }) async {
     final rows = await AgentUsageRecord.db.find(
       session,
-      where: (t) =>
-          t.userId.equals(userId) &
-          t.provider.equals(AgentProvider.zen) &
-          (t.createdAt >= since.toUtc()),
+      where: (t) {
+        final ownerSpend =
+            t.userId.equals(userId) & t.provider.equals(AgentProvider.zen);
+        if (periodStart == null) return ownerSpend;
+
+        return ownerSpend &
+            (t.allowancePeriodStart.equals(periodStart) |
+                (t.allowancePeriodStart.equals(null) &
+                    (t.createdAt >= periodStart)));
+      },
+      transaction: transaction,
     );
     return rows.fold<int>(
       0,
@@ -36,29 +67,323 @@ abstract final class AgentUsageService {
     );
   }
 
-  /// Persists the usage of one call and returns the stored row.
-  static Future<AgentUsageRecord> record(
+  /// Persists a BYO chat call for display without applying an allowance charge.
+  static Future<AgentUsageRecord> recordByo(
     Session session, {
     required UuidValue userId,
     required UuidValue conversationId,
+    required String model,
+    required ChatCompletionUsage usage,
+  }) => _record(
+    session,
+    userId: userId,
+    conversationId: conversationId,
+    provider: AgentProvider.byo,
+    model: model,
+    usage: usage,
+  );
+
+  static Future<AgentUsageRecord> _record(
+    Session session, {
+    required UuidValue userId,
     required AgentProvider provider,
     required String model,
     required ChatCompletionUsage usage,
-  }) {
-    final costMicroUsd = provider == AgentProvider.zen ? usage.costMicroUsd : 0;
-    return AgentUsageRecord.db.insertRow(
+    UuidValue? conversationId,
+    DateTime? allowancePeriodStart,
+    DateTime? createdAt,
+    Transaction? transaction,
+  }) => AgentUsageRecord.db.insertRow(
+    session,
+    AgentUsageRecord(
+      userId: userId,
+      conversationId: conversationId,
+      provider: provider,
+      model: model,
+      promptTokens: usage.promptTokens,
+      cachedTokens: usage.cachedTokens,
+      completionTokens: usage.completionTokens,
+      costMicroUsd: provider == AgentProvider.zen ? usage.costMicroUsd : 0,
+      allowancePeriodStart: allowancePeriodStart,
+      createdAt: createdAt,
+    ),
+    transaction: transaction,
+  );
+
+  /// A preflight for chat before it creates a conversation or stores a message.
+  /// Admission itself happens in [reserve] immediately before dispatch.
+  static Future<void> requireChatAllowance(
+    Session session,
+    UuidValue userId,
+    DateTime periodStart,
+  ) async {
+    final available = await _available(
       session,
-      AgentUsageRecord(
-        userId: userId,
-        conversationId: conversationId,
-        provider: provider,
-        model: model,
-        promptTokens: usage.promptTokens,
-        cachedTokens: usage.cachedTokens,
-        completionTokens: usage.completionTokens,
-        costMicroUsd: costMicroUsd,
-      ),
+      userId: userId,
+      periodStart: periodStart,
+      at: DateTime.now().toUtc(),
     );
+    _reservationAmount(AgentUsagePurpose.chat, available);
+  }
+
+  /// Holds allowance before dispatch. Replaying an attempt returns its state.
+  static Future<AgentUsageReservation> reserve(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required AgentUsagePurpose purpose,
+    DateTime? now,
+  }) => session.db.transaction((transaction) async {
+    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    // An attempt ID is global, including between different owners' locks.
+    await _lock(session, transaction, 'agent-usage-attempt:$attemptId');
+    final at = (now ?? DateTime.now()).toUtc();
+
+    // Close stale holds lazily and retain their IDs so retries cannot reopen
+    // them. The allowance query also filters on expiry independently.
+    await AgentUsageReservation.db.updateWhere(
+      session,
+      where: (t) =>
+          t.userId.equals(userId) &
+          t.state.equals(AgentUsageReservationState.reserved) &
+          (t.expiresAt <= at),
+      columnValues: (t) => [
+        t.state(AgentUsageReservationState.released),
+        t.updatedAt(at),
+      ],
+      transaction: transaction,
+      noReturn: true,
+    );
+    final existing = await _findAttempt(
+      session,
+      transaction,
+      attemptId,
+      userId,
+      purpose,
+    );
+    if (existing != null) return existing;
+
+    if (purpose == AgentUsagePurpose.reader) {
+      final byo = await AgentProviderSettings.db.count(
+        session,
+        where: (t) => t.userId.equals(userId),
+        transaction: transaction,
+      );
+      if (byo > 0) throw AgentUsageReservationFailure.byoRequired;
+    }
+
+    final entitlement = await EntitlementService.requireActive(
+      session,
+      userId,
+      now: at,
+      transaction: transaction,
+    );
+    final available = await _available(
+      session,
+      userId: userId,
+      periodStart: entitlement.currentPeriodStart,
+      at: at,
+      transaction: transaction,
+    );
+    final reserved = _reservationAmount(purpose, available);
+
+    return AgentUsageReservation.db.insertRow(
+      session,
+      AgentUsageReservation(
+        attemptId: attemptId,
+        userId: userId,
+        purpose: purpose,
+        periodStart: entitlement.currentPeriodStart,
+        reservedMicroUsd: reserved,
+        state: AgentUsageReservationState.reserved,
+        reservedAt: at,
+        expiresAt: at.add(reservationLifetime),
+        updatedAt: at,
+      ),
+      transaction: transaction,
+    );
+  });
+
+  /// Charges a completion once, in the period that funded its reservation.
+  static Future<AgentUsageReservation> settle(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required AgentUsagePurpose purpose,
+    required ChatCompletionUsage usage,
+    UuidValue? conversationId,
+    DateTime? now,
+  }) => session.db.transaction((transaction) async {
+    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    final at = (now ?? DateTime.now()).toUtc();
+    final reservation = await _findAttempt(
+      session,
+      transaction,
+      attemptId,
+      userId,
+      purpose,
+    );
+    if (reservation == null) {
+      throw AgentUsageReservationFailure.reservationMissing;
+    }
+
+    if (reservation.state == AgentUsageReservationState.settled) {
+      final recordId = reservation.usageRecordId;
+      final record = recordId == null
+          ? null
+          : await AgentUsageRecord.db.findById(
+              session,
+              recordId,
+              transaction: transaction,
+            );
+      if (record == null ||
+          record.promptTokens != usage.promptTokens ||
+          record.cachedTokens != usage.cachedTokens ||
+          record.completionTokens != usage.completionTokens) {
+        throw AgentUsageReservationFailure.attemptConflict;
+      }
+      return reservation;
+    }
+
+    if (!reservation.expiresAt.isAfter(at)) {
+      throw AgentUsageReservationFailure.reservationExpired;
+    }
+    if (reservation.state == AgentUsageReservationState.released ||
+        (purpose == AgentUsagePurpose.reader &&
+            usage.costMicroUsd > reservation.reservedMicroUsd)) {
+      throw AgentUsageReservationFailure.attemptConflict;
+    }
+
+    final record = await _record(
+      session,
+      userId: userId,
+      conversationId: conversationId,
+      provider: AgentProvider.zen,
+      model: AgentPricing.zenModel,
+      usage: usage,
+      allowancePeriodStart: reservation.periodStart,
+      createdAt: at,
+      transaction: transaction,
+    );
+    return AgentUsageReservation.db.updateRow(
+      session,
+      reservation.copyWith(
+        state: AgentUsageReservationState.settled,
+        usageRecordId: record.id,
+        updatedAt: at,
+      ),
+      transaction: transaction,
+    );
+  });
+
+  /// Discards an unused hold without affecting a completed charge.
+  static Future<AgentUsageReservation> release(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required AgentUsagePurpose purpose,
+    DateTime? now,
+  }) => session.db.transaction((transaction) async {
+    await _lock(session, transaction, 'agent-usage-owner:$userId');
+    final reservation = await _findAttempt(
+      session,
+      transaction,
+      attemptId,
+      userId,
+      purpose,
+    );
+    if (reservation == null) {
+      throw AgentUsageReservationFailure.reservationMissing;
+    }
+    if (reservation.state != AgentUsageReservationState.reserved) {
+      return reservation;
+    }
+
+    return AgentUsageReservation.db.updateRow(
+      session,
+      reservation.copyWith(
+        state: AgentUsageReservationState.released,
+        updatedAt: (now ?? DateTime.now()).toUtc(),
+      ),
+      transaction: transaction,
+    );
+  });
+
+  static Future<AgentUsageReservation?> _findAttempt(
+    Session session,
+    Transaction transaction,
+    UuidValue attemptId,
+    UuidValue userId,
+    AgentUsagePurpose purpose,
+  ) async {
+    final reservation = await AgentUsageReservation.db.findFirstRow(
+      session,
+      where: (t) => t.attemptId.equals(attemptId),
+      transaction: transaction,
+    );
+    if (reservation != null &&
+        (reservation.userId != userId || reservation.purpose != purpose)) {
+      throw AgentUsageReservationFailure.attemptConflict;
+    }
+    return reservation;
+  }
+
+  static Future<void> _lock(
+    Session session,
+    Transaction transaction,
+    String key,
+  ) async {
+    await session.db.unsafeQuery(
+      'SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))',
+      parameters: QueryParameters.named({'key': key}),
+      transaction: transaction,
+    );
+  }
+
+  static Future<({int spent, int held})> _available(
+    Session session, {
+    required UuidValue userId,
+    required DateTime periodStart,
+    required DateTime at,
+    Transaction? transaction,
+  }) async {
+    final spent = await _meteredMicroUsd(
+      session,
+      userId: userId,
+      periodStart: periodStart,
+      transaction: transaction,
+    );
+    final holds = await AgentUsageReservation.db.find(
+      session,
+      where: (t) =>
+          t.userId.equals(userId) &
+          t.state.equals(AgentUsageReservationState.reserved) &
+          t.periodStart.equals(periodStart) &
+          (t.expiresAt > at),
+      transaction: transaction,
+    );
+    final held = holds.fold(0, (total, row) => total + row.reservedMicroUsd);
+    return (spent: spent, held: held);
+  }
+
+  static int _reservationAmount(
+    AgentUsagePurpose purpose,
+    ({int spent, int held}) budget,
+  ) {
+    final remaining =
+        BillingPlan.includedAgentUsageMicroUsd - budget.spent - budget.held;
+    if (remaining >= readerReservationMicroUsd) {
+      return readerReservationMicroUsd;
+    }
+
+    // A chat call has historically been able to use the final positive
+    // balance. Only let it do this if no other call already holds funds.
+    if (purpose == AgentUsagePurpose.chat &&
+        budget.held == 0 &&
+        remaining > 0) {
+      return remaining;
+    }
+    throw AgentAllowanceExhaustedException();
   }
 
   /// The total metered cost of each of the user's most recent conversations,
@@ -139,11 +464,10 @@ LIMIT @limit
       );
     }
 
-    final since = entitlement?.currentPeriodStart ?? DateTime.utc(1970);
-    final used = await meteredMicroUsdSince(
+    final used = await _meteredMicroUsd(
       session,
       userId: userId,
-      since: since,
+      periodStart: entitlement?.currentPeriodStart,
     );
     return AgentUsageView(
       provider: AgentProvider.zen,
