@@ -1,0 +1,189 @@
+//! The frame every Books view shares: the title, the views as segments,
+//! and the one primary action, New entry.
+//!
+//! Wide windows carry the segments in the header beside the title. Phones
+//! set them in a bar along the bottom, under the thumb, the way Reflect sets
+//! its periods; the title keeps the way back to More and the primary.
+use leptoskit::native::FocusRequest;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::components;
+
+use crate::components::budget_navigation::back_to_more;
+use crate::components::calm;
+use crate::components::calm::Rule;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::chip;
+use crate::navigation;
+use crate::routes::Books;
+use crate::routes::JournalNew;
+use crate::routes::Journals;
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::theme::DISPLAY;
+use crate::theme::HAND;
+use crate::theme::LARGE_LEADING;
+use crate::theme::OPENBUDGET;
+
+/// One of the ways to look at the books. Each lives in the address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Segment {
+	TrialBalance,
+	Chart,
+	Entries,
+}
+
+impl Segment {
+	const ALL: [Self; 3] = [Self::TrialBalance, Self::Chart, Self::Entries];
+
+	fn label(self) -> &'static str {
+		match self {
+			Self::TrialBalance => "Trial balance",
+			Self::Chart => "Chart of accounts",
+			Self::Entries => "Book entries",
+		}
+	}
+
+	/// The label on a phone's bottom bar, where four have to fit in 320
+	/// points.
+	fn short(self) -> &'static str {
+		match self {
+			Self::TrialBalance => "Balance",
+			Self::Chart => "Accounts",
+			Self::Entries => "Entries",
+		}
+	}
+
+	fn target(self, entity_id: &str) -> Route {
+		match self {
+			Self::TrialBalance => Books::new(entity_id).into(),
+			Self::Chart => {
+				Books {
+					view: Some("chart".into()),
+					..Books::new(entity_id)
+				}
+				.into()
+			}
+			Self::Entries => Journals::new(entity_id).into(),
+		}
+	}
+}
+
+fn segments(navigation: &Navigation, entity_id: &str, current: Segment, compact: bool) -> Element {
+	View()
+		.role(Role::Group)
+		.aria_label("Books views")
+		.test_id("books-segments")
+		.class("flex-row items-center gap-2")
+		.class(if compact {
+			"w-full justify-between"
+		} else {
+			"flex-wrap"
+		})
+		.children(Segment::ALL.map(|segment| {
+			let label = if compact {
+				segment.short()
+			} else {
+				segment.label()
+			};
+			let navigation = navigation.clone();
+			let target = segment.target(entity_id);
+			chip(label, segment.label().to_owned(), segment == current, None)
+				.class(if compact { "flex-1" } else { "" })
+				.on_press(move || {
+					if navigation.current() != target {
+						navigation.replace(target.clone());
+					}
+				})
+		}))
+}
+
+/// The one action every Books view leads with: start a book entry. Wide
+/// windows fill it with the brand; phones draw it in outline, because the
+/// tab bar's Add is already the brand-filled button on screen.
+pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str) -> Element {
+	let variant = if navigation::table_width() {
+		ButtonVariant::Primary
+	} else {
+		ButtonVariant::Secondary
+	};
+	let ink = components::button(variant, 61, OPENBUDGET);
+	let navigation = navigation.clone();
+	let target = JournalNew {
+		entity_id: entity_id.to_owned(),
+	};
+	Pressable("New entry")
+		.test_id("books-new-entry")
+		.class(
+			"relative min-h-11 shrink-0 flex-row items-center justify-center gap-1.5 px-3 py-1.5",
+		)
+		.class(tone_class("text", ink.content_tone()))
+		.child(layer(&ink.drawing()))
+		.child(Icon::Add.draw("size-4", ink.content_tone()))
+		.child(Text("New entry").class(HAND).class("text-sm font-bold"))
+		.on_press(move || navigation.navigate(target.clone()))
+}
+
+/// The top of a Books view. `tools` sit beside the segments on a wide
+/// window and under the title on a phone (the as-of date, a search).
+/// `current` is `None` where the budget keeps no books: then there is
+/// nothing to switch between and nothing to add.
+pub(crate) fn header(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+	tools: Option<Element>,
+) -> Element {
+	let heading = Heading(1, "Books")
+		.class(DISPLAY)
+		.class("text-3xl")
+		.class(LARGE_LEADING)
+		.focus_on(calm::on_arrival("Books", FocusRequest::new()));
+	if navigation::table_width() {
+		return View()
+			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
+			.child(
+				View()
+					.class("min-w-0 flex-row flex-wrap items-center gap-x-6 gap-y-2")
+					.child(heading)
+					.children(
+						current.map(|current| segments(navigation, entity_id, current, false)),
+					),
+			)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
+					.children(tools)
+					.children(current.map(|_| new_entry(navigation, entity_id))),
+			);
+	}
+	View()
+		.class("w-full gap-2")
+		.child(back_to_more(navigation, entity_id))
+		.child(
+			View()
+				.class("w-full flex-row items-center justify-between gap-3")
+				.child(heading)
+				.children(current.map(|_| new_entry(navigation, entity_id))),
+		)
+		.children(tools)
+}
+
+/// The phone's bottom bar of views; nothing on a wide window, whose header
+/// already holds them.
+pub(crate) fn foot(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+) -> Option<Element> {
+	let current = current?;
+	(!navigation::table_width()).then(|| {
+		View()
+			.class("relative shrink-0 px-4 pt-2 pb-2")
+			.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
+			.child(segments(navigation, entity_id, current, true))
+	})
+}

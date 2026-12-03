@@ -52,7 +52,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 		Some("recurring") => Recurring::new(entity_id).into(),
 		Some("guide") => Assistant { entity_id }.into(),
 		Some("taxes") => Tax { entity_id }.into(),
-		Some("books") if books_available(budget) => Books { entity_id }.into(),
+		Some("books") if books_available(budget) => Books::new(entity_id).into(),
 		Some("more") => More { entity_id }.into(),
 		_ => Plan::new(entity_id).into(),
 	}

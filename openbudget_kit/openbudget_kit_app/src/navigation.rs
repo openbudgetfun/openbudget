@@ -342,9 +342,7 @@ mod tests {
 
 	#[test]
 	fn journal_parent_pops_without_reopening_the_child_on_back() {
-		let books = Books {
-			entity_id: "studio".into(),
-		};
+		let books = Books::new("studio");
 		let journals = Journals {
 			entity_id: books.entity_id.clone(),
 		};

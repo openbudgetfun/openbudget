@@ -851,14 +851,19 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
 			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 4 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
 			tester.find(&button(&label(previous))).unwrap();
-			assert_scroll_targets(
-				&mut tester,
-				"Books",
-				"Back to More",
-				&[(Some(Role::Button), &label(previous)), (None, "Totals")],
-				false,
-			);
+			// Books is a report page now: the title scrolls with the report,
+			// and the views sit in a bar under the thumb, above the tabs.
+			for height in [844.0, 400.0] {
+				tester.resize(390.0, height).unwrap();
+				let chip = tester.find(&button("Trial balance")).unwrap().frame;
+				assert!(chip.height >= 44.0, "{chip:?}");
+				assert!(chip.y > height / 2.0 && chip.y + chip.height <= height, "{chip:?}");
+			}
 			fixture.quiet().await;
+			// The guard widens the window, where the shell's sidebar loads its
+			// own accounts; nothing after it checks for quiet.
+			crate::test_api::guard(&mut tester, "Books");
+			crate::test_api::resize(&mut tester, 390.0, TALL_VIEWPORT);
 			tester.resize(390.0, 400.0).unwrap();
 			press(&mut tester, "Back to More");
 			assert_eq!(navigation.current().href().as_str(), "/budgets/book/more");

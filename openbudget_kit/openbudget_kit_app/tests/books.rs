@@ -38,16 +38,28 @@ fn overview_displays_totals_and_only_foreign_account_currency()
 					entity_id: "entity".into(),
 					currency_code: "GBP".into(),
 					as_of: "2026-11-30T00:00:00.000Z".into(),
-					rows: vec![TrialBalanceRow {
-						ledger_account_id: "a".into(),
-						account_code: "100".into(),
-						account_name: "Cash".into(),
-						account_type: "asset".into(),
-						system_role: None,
-						debit_minor: 12345,
-						credit_minor: 0,
-						net_minor: 12345,
-					}],
+					rows: vec![
+						TrialBalanceRow {
+							ledger_account_id: "a".into(),
+							account_code: "100".into(),
+							account_name: "Cash".into(),
+							account_type: "asset".into(),
+							system_role: None,
+							debit_minor: 12345,
+							credit_minor: 0,
+							net_minor: 12345,
+						},
+						TrialBalanceRow {
+							ledger_account_id: "s".into(),
+							account_code: "400".into(),
+							account_name: "Sales".into(),
+							account_type: "income".into(),
+							system_role: None,
+							debit_minor: 0,
+							credit_minor: 12345,
+							net_minor: -12345,
+						},
+					],
 					total_debit_minor: 12345,
 					total_credit_minor: 12345,
 				},
@@ -58,11 +70,16 @@ fn overview_displays_totals_and_only_foreign_account_currency()
 	)?;
 	assert_eq!(tester.find_all(&Finder::text("100 Cash")).len(), 2);
 	tester.get_by_text("200 Foreign bank")?;
-	tester.get_by_text("Asset · EUR")?;
-	tester.get_by_text("Asset")?;
-	assert!(tester.query_by_text("Asset · GBP")?.is_none());
+	// The chart groups accounts by type, so the type is the group's heading
+	// and a row names only a currency that is not the books' own.
+	tester.get_by_text("Assets")?;
+	tester.get_by_text("EUR")?;
+	assert!(tester.query_by_text("GBP")?.is_none());
 	tester.get_by_text("Totals")?;
-	assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 3);
+	tester.get_by_text("Balanced")?;
+	// Cash's debit, Sales' credit and both totals in the trial balance, then
+	// Cash's balance and the Assets group's balance in the chart.
+	assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 6);
 	assert!(tester.query_by_text("£0.00")?.is_none());
 	Ok(())
 }
@@ -74,9 +91,7 @@ fn books_deep_link_is_entity_scoped() {
 	use openbudget_kit_app::routes::Route;
 	assert_eq!(
 		Route::parse("/budgets/entity-123/books").unwrap(),
-		Route::Books(Books {
-			entity_id: "entity-123".into()
-		})
+		Route::Books(Books::new("entity-123"))
 	);
 }
 
@@ -219,5 +234,155 @@ fn trial_balance_figures_stay_on_screen_inside_the_page_gutter_at_double_text()
 			);
 		}
 	}
+	Ok(())
+}
+
+fn ledger_account(id: &str, code: &str, name: &str, kind: &str) -> LedgerAccount {
+	LedgerAccount {
+		id: Some(id.into()),
+		entity_id: "entity".into(),
+		code: code.into(),
+		name: name.into(),
+		account_type: kind.into(),
+		system_role: None,
+		currency_code: Some("GBP".into()),
+		archived_at: None,
+	}
+}
+
+fn balance_row(
+	id: &str,
+	code: &str,
+	name: &str,
+	kind: &str,
+	debit: i64,
+	credit: i64,
+) -> TrialBalanceRow {
+	TrialBalanceRow {
+		ledger_account_id: id.into(),
+		account_code: code.into(),
+		account_name: name.into(),
+		account_type: kind.into(),
+		system_role: None,
+		debit_minor: debit,
+		credit_minor: credit,
+		net_minor: debit - credit,
+	}
+}
+
+fn trial(rows: Vec<TrialBalanceRow>, totals: (i64, i64)) -> TrialBalance {
+	TrialBalance {
+		entity_id: "entity".into(),
+		currency_code: "GBP".into(),
+		as_of: "2026-11-30T00:00:00.000Z".into(),
+		rows,
+		total_debit_minor: totals.0,
+		total_credit_minor: totals.1,
+	}
+}
+
+/// The statement under the totals is worked out from the rows on screen:
+/// "Balanced" only when the shown debits and credits agree, and otherwise
+/// the difference as an error, never as a row that makes it up.
+#[test]
+fn the_balance_statement_agrees_with_the_totals_shown() -> Result<(), Box<dyn std::error::Error>> {
+	let balanced = WidgetTester::new(
+		|| {
+			Overview(
+				vec![],
+				trial(
+					vec![
+						balance_row("a", "1000", "Bank", "asset", 50_000, 0),
+						balance_row("b", "3000", "Capital", "equity", 0, 50_000),
+					],
+					(50_000, 50_000),
+				),
+			)
+		},
+		390.0,
+		1600.0,
+	)?;
+	balanced.get_by_text("Balanced")?;
+	assert_eq!(balanced.find_all(&Finder::text("£500.00")).len(), 4);
+	assert!(balanced.query_by_text("Out by")?.is_none());
+
+	let unbalanced = WidgetTester::new(
+		|| {
+			Overview(
+				vec![],
+				trial(
+					vec![
+						balance_row("a", "1000", "Bank", "asset", 50_000, 0),
+						balance_row("b", "3000", "Capital", "equity", 0, 38_000),
+					],
+					// The server's own totals claim balance; the rows do not.
+					(50_000, 50_000),
+				),
+			)
+		},
+		390.0,
+		1600.0,
+	)?;
+	assert!(unbalanced.query_by_text("Balanced")?.is_none());
+	unbalanced.get_by_text(
+		"Out by £120.00. Debits and credits must be equal, so these figures cannot be relied on. Try again later.",
+	)?;
+	// The totals row shows what the rows add up to, so the statement and the
+	// figures above it say the same thing.
+	assert_eq!(unbalanced.find_all(&Finder::text("£380.00")).len(), 2);
+	assert_eq!(unbalanced.find_all(&Finder::text("£500.00")).len(), 2);
+	assert!(unbalanced.query_by_text("Difference")?.is_none());
+	Ok(())
+}
+
+/// The chart reads in the order of a balance sheet and then a profit and
+/// loss account, each group with its balance from the trial balance.
+#[test]
+fn the_chart_groups_accounts_by_type_with_group_balances() -> Result<(), Box<dyn std::error::Error>>
+{
+	let tester = WidgetTester::new(
+		|| {
+			Overview(
+				vec![
+					ledger_account("x", "5000", "Software", "expense"),
+					ledger_account("s", "4000", "Sales", "income"),
+					ledger_account("b", "1010", "Savings", "asset"),
+					ledger_account("a", "1000", "Bank", "asset"),
+					ledger_account("v", "2200", "VAT", "liability"),
+					ledger_account("c", "3000", "Capital", "equity"),
+				],
+				trial(
+					vec![
+						balance_row("a", "1000", "Bank", "asset", 70_000, 0),
+						balance_row("b", "1010", "Savings", "asset", 30_000, 0),
+						balance_row("v", "2200", "VAT", "liability", 0, 5_000),
+						balance_row("c", "3000", "Capital", "equity", 0, 80_000),
+						balance_row("s", "4000", "Sales", "income", 0, 25_000),
+						balance_row("x", "5000", "Software", "expense", 10_000, 0),
+					],
+					(110_000, 110_000),
+				),
+			)
+		},
+		390.0,
+		2400.0,
+	)?;
+	let top = |text: &str| -> Result<f32, Box<dyn std::error::Error>> {
+		Ok(tester
+			.find_all(&Finder::text(text))
+			.into_iter()
+			.map(|found| found.frame.y)
+			.fold(f32::MIN, f32::max))
+	};
+	let order = ["Assets", "Liabilities", "Equity", "Income", "Expenses"]
+		.map(|heading| top(heading).unwrap());
+	assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+	// Inside a group, accounts follow their codes.
+	assert!(top("1000 Bank")? < top("1010 Savings")?);
+	// Assets hold £700 + £300; each other group shows its own normal side.
+	tester.get_by_text("£1,000.00")?;
+	assert!(!tester.find_all(&Finder::text("£800.00")).is_empty());
+	assert!(!tester.find_all(&Finder::text("£250.00")).is_empty());
+	assert!(!tester.find_all(&Finder::text("£50.00")).is_empty());
 	Ok(())
 }

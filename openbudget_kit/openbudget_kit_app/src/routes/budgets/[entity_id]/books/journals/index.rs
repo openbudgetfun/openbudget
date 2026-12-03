@@ -21,6 +21,15 @@ pub struct Journals {
 	pub entity_id: String,
 }
 
+impl Journals {
+	/// Every book entry of `entity_id`.
+	pub fn new(entity_id: impl Into<String>) -> Self {
+		Self {
+			entity_id: entity_id.into(),
+		}
+	}
+}
+
 #[component]
 pub fn JournalStatus(message: String) -> Element {
 	Text(message)
@@ -226,9 +235,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		Some(calm::back(
 			navigation,
 			"Books",
-			Books {
-				entity_id: route.entity_id.clone(),
-			},
+			Books::new(route.entity_id.clone()),
 		)),
 		None,
 		"Book entries",

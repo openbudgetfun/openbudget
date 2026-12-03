@@ -654,7 +654,6 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 }
 
 pub(crate) use view::frame;
-pub(crate) use view::frame_with_back;
 
 #[cfg(test)]
 mod tests;

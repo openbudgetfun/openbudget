@@ -1,103 +1,702 @@
-//! Chart of accounts and trial balance for an entity.
+//! Books: the trial balance and the chart of accounts of a business budget.
+//!
+//! A report, read like one. On a wide window the trial balance is a real
+//! debit and credit table with its totals and a statement under them,
+//! "Balanced" or "Out by £X", worked out from the figures on the screen so
+//! it can never disagree with them. Beside it (or under it, when the window
+//! is narrower) the chart of accounts, grouped as assets, liabilities,
+//! equity, income and expenses, with each group's balance on the same date.
+//! Choosing an account opens its details beside the page.
+//!
+//! The view, the date and the chosen account live in the address, so a
+//! reload, a shared link and the back button all land on the same report.
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::TrialBalance;
+use openbudget_serverpod_client::ledger::TrialBalanceRow;
 
+use crate::components::books_chrome;
+use crate::components::books_chrome::Segment;
 use crate::components::budget_navigation::books_available;
 use crate::components::calendar::DatePicker;
-use crate::components::calm;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
 use crate::components::calm_ledger;
-use crate::components::sketch::SketchButton;
-use crate::journal_editor::frame_with_back;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::{self};
+use crate::components::sketch::HandButton;
+use crate::components::widths;
+use crate::navigation;
 use crate::routes::Journals;
 use crate::routes::Login;
-use crate::routes::More;
 use crate::routes::Navigation;
 use crate::services::books::stored_date;
 use crate::services::books::wire_date;
 use crate::services::entity_today;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::*;
 
-#[derive(Route, Clone, Debug, PartialEq)]
+#[derive(Route, Clone, Debug, Default, PartialEq)]
 pub struct Books {
 	pub entity_id: String,
+	/// `chart` for the chart of accounts; the trial balance when absent.
+	pub view: Option<String>,
+	/// The date the report is drawn up to, as `YYYY-MM-DD`; the budget's
+	/// today when absent.
+	pub date: Option<String>,
+	/// The ledger account whose details are open.
+	pub account: Option<String>,
 }
 
-/// Render the same overview for live and synthetic data.
+impl Books {
+	/// The trial balance of `entity_id` as of today, with nothing open.
+	pub fn new(entity_id: impl Into<String>) -> Self {
+		Self {
+			entity_id: entity_id.into(),
+			..Self::default()
+		}
+	}
+
+	fn segment(&self) -> Segment {
+		match self.view.as_deref() {
+			Some("chart") => Segment::Chart,
+			_ => Segment::TrialBalance,
+		}
+	}
+
+	fn day(&self) -> Option<NaiveDate> {
+		self.date
+			.as_deref()
+			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+	}
+}
+
+fn amount(minor: i64, currency: &str) -> String {
+	openbudget_money::format_minor_for_code(minor, currency)
+}
+
+/// A figure for one side of the table, blank when there is nothing on it.
+fn side(minor: i64, currency: &str) -> String {
+	if minor == 0 {
+		String::new()
+	} else {
+		amount(minor, currency)
+	}
+}
+
+/// What the rows on the screen add up to, debit then credit.
+fn shown_totals(report: &TrialBalance) -> (i64, i64) {
+	report.rows.iter().fold((0, 0), |(debit, credit), row| {
+		(
+			debit.saturating_add(row.debit_minor),
+			credit.saturating_add(row.credit_minor),
+		)
+	})
+}
+
+/// Whether the trial balance holds together, judged only from what the
+/// table shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verdict {
+	Balanced,
+	/// Debits and credits differ by this much.
+	OutBy(i64),
+	/// The rows agree with each other but not with the totals the books sent.
+	TotalsDisagree,
+}
+
+fn verdict(report: &TrialBalance) -> Verdict {
+	let (debit, credit) = shown_totals(report);
+	if debit != credit {
+		Verdict::OutBy(debit.saturating_sub(credit).saturating_abs())
+	} else if report.total_debit_minor != debit || report.total_credit_minor != credit {
+		Verdict::TotalsDisagree
+	} else {
+		Verdict::Balanced
+	}
+}
+
+/// "Balanced", or what is wrong, set under the totals. An unbalanced trial
+/// balance is an error in the books, never a line to make up the difference.
+fn statement(report: &TrialBalance) -> Element {
+	let currency = &report.currency_code;
+	match verdict(report) {
+		Verdict::Balanced => {
+			let (debit, _) = shown_totals(report);
+			View()
+				.role(Role::Status)
+				.test_id("books-balanced")
+				.aria_label(format!(
+					"Balanced: debits and credits are both {}",
+					calm::spoken_amount(&amount(debit, currency))
+				))
+				.class("min-h-9 flex-row items-center gap-1.5")
+				.child(Icon::Check.draw("size-5", FUNDED_PEN))
+				.child(
+					Text("Balanced")
+						.class(HAND)
+						.class("text-base font-bold")
+						.class(tone_class("text", FUNDED_PEN)),
+				)
+		}
+		Verdict::OutBy(out) => {
+			problem(format!(
+				"Out by {}. Debits and credits must be equal, so these figures cannot be relied on. Try again later.",
+				amount(out, currency)
+			))
+		}
+		Verdict::TotalsDisagree => {
+			problem(
+				"These rows do not add up to the totals the books reported. Try again later."
+					.into(),
+			)
+		}
+	}
+}
+
+fn problem(message: String) -> Element {
+	View()
+		.test_id("books-unbalanced")
+		.class("flex-row items-start gap-1.5")
+		.child(Icon::Alert.draw("size-5 shrink-0", OVERSPENT_PEN))
+		.child(
+			Alert(message)
+				.class("min-w-0 shrink text-base font-semibold")
+				.class(tone_class("text", OVERSPENT_PEN)),
+		)
+}
+
+/// The order of the chart's groups, with the heading of each.
+const GROUPS: [(&str, &str); 5] = [
+	("asset", "Assets"),
+	("liability", "Liabilities"),
+	("equity", "Equity"),
+	("income", "Income"),
+	("expense", "Expenses"),
+];
+
+/// An account's balance on its normal side: what an asset or an expense
+/// holds in debit, and a liability, equity or income in credit. A negative
+/// figure is a balance on the other side, such as an overdrawn bank.
+fn normal_balance(kind: &str, row: &TrialBalanceRow) -> i64 {
+	match kind {
+		"asset" | "expense" => row.debit_minor - row.credit_minor,
+		_ => row.credit_minor - row.debit_minor,
+	}
+}
+
+struct Group<'a> {
+	heading: &'static str,
+	kind: &'a str,
+	accounts: Vec<&'a LedgerAccount>,
+	/// The group's balance from the trial balance, when any of its accounts
+	/// has a row there.
+	balance: Option<i64>,
+}
+
+fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group<'a>> {
+	let mut groups: Vec<Group<'a>> = GROUPS
+		.iter()
+		.map(|(kind, heading)| {
+			Group {
+				heading,
+				kind,
+				accounts: Vec::new(),
+				balance: None,
+			}
+		})
+		.collect();
+	let mut other = Group {
+		heading: "Other",
+		kind: "",
+		accounts: Vec::new(),
+		balance: None,
+	};
+	for account in accounts {
+		let group = groups
+			.iter_mut()
+			.find(|group| group.kind == account.account_type)
+			.unwrap_or(&mut other);
+		group.accounts.push(account);
+		if let Some(row) = row_of(report, account) {
+			let balance = normal_balance(&account.account_type, row);
+			group.balance = Some(group.balance.unwrap_or(0) + balance);
+		}
+	}
+	groups.push(other);
+	groups.retain(|group| !group.accounts.is_empty());
+	for group in &mut groups {
+		group.accounts.sort_by(|a, b| a.code.cmp(&b.code));
+	}
+	groups
+}
+
+fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
+	report
+		.rows
+		.iter()
+		.find(|row| Some(&row.ledger_account_id) == account.id.as_ref())
+}
+
+/// The account's own currency, named only when it is not the books'.
+fn foreign<'a>(account: &'a LedgerAccount, report: &TrialBalance) -> Option<&'a str> {
+	account
+		.currency_code
+		.as_deref()
+		.filter(|code| *code != report.currency_code)
+}
+
+/// Render the same report for live and synthetic data, as a phone shows
+/// it: the trial balance, then the chart of accounts.
 #[component]
 pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
-	overview(&accounts, &report)
+	View().class("gap-6").child(trial_list(&report)).child(
+		View()
+			.class("gap-2")
+			.child(calm::section_heading("Chart of accounts"))
+			.child(chart_list(&accounts, &report, None)),
+	)
 }
 
-fn overview(accounts: &[LedgerAccount], report: &TrialBalance) -> Element {
-	let mut content = View().class("gap-4").child(calm_ledger::table_header());
-	if report.total_debit_minor != report.total_credit_minor {
-		return content.child(Text("The trial balance is unbalanced. Please try again."));
-	}
+/// The trial balance on a phone: account, debit and credit, each row read
+/// as one phrase, with the totals and the statement under them.
+fn trial_list(report: &TrialBalance) -> Element {
+	let currency = &report.currency_code;
+	let mut content = View().class("gap-1").child(calm_ledger::table_header());
 	if report.rows.is_empty() {
-		content = content.child(Text("No posted balances for this period."));
+		return content.child(calm::empty("No posted balances for this period.", None));
 	}
 	for row in &report.rows {
-		let amount = |minor| {
-			if minor == 0 {
-				String::new()
-			} else {
-				openbudget_money::format_minor_for_code(minor, &report.currency_code)
-			}
-		};
 		content = content.child(calm_ledger::table_row(
 			format!("{} {}", row.account_code, row.account_name),
-			amount(row.debit_minor),
-			amount(row.credit_minor),
+			side(row.debit_minor, currency),
+			side(row.credit_minor, currency),
 			false,
 		));
 	}
-	content = content
+	let (debit, credit) = shown_totals(report);
+	content
 		.child(calm_ledger::table_row(
 			"Totals".into(),
-			openbudget_money::format_minor_for_code(
-				report.total_debit_minor,
-				&report.currency_code,
-			),
-			openbudget_money::format_minor_for_code(
-				report.total_credit_minor,
-				&report.currency_code,
-			),
+			amount(debit, currency),
+			amount(credit, currency),
 			true,
 		))
-		.child(calm::section_heading("Chart of accounts"));
+		.child(statement(report))
+}
+
+/// The chart of accounts on a phone: a heading per group with its balance,
+/// then its accounts. `open` marks the account whose details are open.
+fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&Open>) -> Element {
 	if accounts.is_empty() {
-		content = content.child(Text("No accounts yet."));
+		return calm::empty("No accounts yet.", None);
 	}
-	for account in accounts {
-		let secondary = match account
-			.currency_code
-			.as_deref()
-			.filter(|code| *code != report.currency_code)
-		{
-			Some(currency) => {
+	let currency = &report.currency_code;
+	View()
+		.class("gap-5")
+		.children(groups(accounts, report).into_iter().map(|group| {
+			let total = group.balance.map(|minor| amount(minor, currency));
+			let heading = View()
+				.class("flex-row flex-wrap items-end justify-between gap-x-3")
+				.child(Heading(3, group.heading).class("text-base font-bold"))
+				.children(total.clone().map(|total| {
+					Text(total)
+						.class(FIGURES)
+						.class("text-sm font-semibold")
+						.class(tone_class("text", INK_2))
+				}));
+			let rows = group.accounts.into_iter().map(|account| {
+				let name = format!("{} {}", account.code, account.name);
+				let figure = row_of(report, account)
+					.map(|row| amount(normal_balance(&account.account_type, row), currency));
+				let mut phrase = name.clone();
+				if let Some(code) = foreign(account, report) {
+					phrase.push_str(&format!(", in {code}"));
+				}
+				if let Some(figure) = &figure {
+					phrase.push_str(&format!(", {}", calm::spoken_amount(figure)));
+				}
+				let content = View()
+					.class("relative min-h-11 flex-row flex-wrap items-center gap-x-3 py-2")
+					.child(calm::row_rule(Rule::Light))
+					.child(
+						View()
+							.class("min-w-0 grow basis-[9rem] gap-0.5")
+							.child(Text(name).class("text-base"))
+							.children(foreign(account, report).map(|code| {
+								Text(code.to_owned())
+									.class("text-sm")
+									.class(tone_class("text", INK_3))
+							})),
+					)
+					.children(figure.map(|figure| {
+						Text(figure)
+							.class(FIGURES)
+							.class("ml-auto text-base text-end")
+					}));
+				match (open, &account.id) {
+					(Some(open), Some(id)) => {
+						let selected = open.account.as_deref() == Some(id.as_str());
+						let row = open
+							.navigation
+							.link_replace(
+								Books {
+									account: Some(id.clone()),
+									..open.route.clone()
+								},
+								format!("{phrase}{}", if selected { ", open" } else { "" }),
+							)
+							.role(Role::Link)
+							.class("rounded-lg px-1")
+							.class(tone_class("hover:bg", MIST))
+							.child(content);
+						if selected {
+							row.class(tone_class("bg", SELECT))
+						} else {
+							row
+						}
+					}
+					_ => calm::spoken(content.role(Role::Group), phrase),
+				}
+			});
+			let label = match &total {
+				Some(total) => format!("{}, {}", group.heading, calm::spoken_amount(total)),
+				None => group.heading.to_owned(),
+			};
+			View()
+				.role(Role::Group)
+				.aria_label(label)
+				.class("gap-1")
+				.child(heading)
+				.children(rows)
+		}))
+}
+
+/// What a row needs to open an account's details.
+struct Open {
+	navigation: Navigation,
+	route: Books,
+	account: Option<String>,
+}
+
+fn cell(class: &str, right: bool, text: String, style: &str) -> Element {
+	View()
+		.role(Role::Cell)
+		.class(class)
+		.class(if right { "items-end pr-1" } else { "" })
+		.child(Text(text).class(style))
+}
+
+/// The trial balance as a table: code, account, type, debit and credit,
+/// then the totals and the statement.
+fn trial_table(report: &TrialBalance, open: &Open) -> Element {
+	let currency = &report.currency_code;
+	let head = View()
+		.role(Role::Row)
+		.class("relative min-h-9 flex-row items-center gap-3 px-2")
+		.class(tone_class("bg", MIST))
+		.child(ledger_layout::column("Code", "w-16", false))
+		.child(ledger_layout::column("Account", "min-w-0 flex-1", false))
+		.child(ledger_layout::column("Type", "w-24", false))
+		.child(ledger_layout::column("Debit", "w-32", true))
+		.child(ledger_layout::column("Credit", "w-32", true));
+	let rows = report.rows.iter().map(|row| {
+		let selected = open.account.as_deref() == Some(row.ledger_account_id.as_str());
+		let name = open
+			.navigation
+			.link_replace(
+				Books {
+					account: Some(row.ledger_account_id.clone()),
+					..open.route.clone()
+				},
 				format!(
-					"{} · {currency}",
-					calm_ledger::display_kind(&account.account_type)
-				)
-			}
-			None => calm_ledger::display_kind(&account.account_type).to_owned(),
-		};
-		content = content.child(calm::data_row(
-			&format!("{} {}", account.code, account.name),
-			Some(Text(secondary).class("text-sm")),
-			"",
-		));
+					"{} {}{}",
+					row.account_code,
+					row.account_name,
+					if selected { ", open" } else { "" }
+				),
+			)
+			.role(Role::Link)
+			.class("min-h-9 justify-center")
+			.child(Text(row.account_name.clone()).class("text-sm"));
+		let line = View()
+			.role(Role::Row)
+			.class("relative min-h-11 flex-row items-center gap-3 px-2")
+			.class(tone_class("hover:bg", MIST))
+			.child(calm::row_rule(Rule::Light))
+			.child(cell("w-16", false, row.account_code.clone(), FIGURES))
+			.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
+			.child(cell(
+				"w-24",
+				false,
+				calm_ledger::display_kind(&row.account_type).to_owned(),
+				"text-sm",
+			))
+			.child(cell("w-32", true, side(row.debit_minor, currency), FIGURES))
+			.child(cell(
+				"w-32",
+				true,
+				side(row.credit_minor, currency),
+				FIGURES,
+			));
+		if selected {
+			line.class(tone_class("bg", SELECT))
+		} else {
+			line
+		}
+	});
+	let (debit, credit) = shown_totals(report);
+	let totals = View()
+		.role(Role::Row)
+		.class("relative min-h-11 flex-row items-center gap-3 px-2")
+		.child(calm::rule(Rule::Strong).class("absolute top-0 left-0"))
+		.child(View().role(Role::Cell).class("w-16"))
+		.child(cell(
+			"min-w-0 flex-1",
+			false,
+			"Totals".into(),
+			"text-sm font-bold",
+		))
+		.child(View().role(Role::Cell).class("w-24"))
+		.child(cell("w-32", true, amount(debit, currency), FIGURES).class("font-bold"))
+		.child(cell("w-32", true, amount(credit, currency), FIGURES).class("font-bold"));
+	let table = View()
+		.role(Role::Table)
+		.aria_label("Trial balance")
+		.test_id("books-trial-balance")
+		.class("w-full")
+		.child(head);
+	if report.rows.is_empty() {
+		return View()
+			.class("gap-3")
+			.child(table)
+			.child(calm::empty("No posted balances for this period.", None));
 	}
-	content
+	View()
+		.class("gap-3")
+		.child(table.children(rows).child(totals))
+		.child(statement(report))
+}
+
+/// The chart of accounts as a compact table, grouped, with each group's
+/// balance on the report's date.
+fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -> Element {
+	if accounts.is_empty() {
+		return calm::empty("No accounts yet.", None);
+	}
+	let currency = &report.currency_code;
+	let head = View()
+		.role(Role::Row)
+		.class("relative min-h-9 flex-row items-center gap-3 px-2")
+		.class(tone_class("bg", MIST))
+		.child(ledger_layout::column("Code", "w-16", false))
+		.child(ledger_layout::column("Account", "min-w-0 flex-1", false))
+		.child(ledger_layout::column("Balance", "w-32", true));
+	let mut table = View()
+		.role(Role::Table)
+		.aria_label("Chart of accounts")
+		.test_id("books-chart")
+		.class("w-full")
+		.child(head);
+	for group in groups(accounts, report) {
+		table = table.child(
+			View()
+				.role(Role::Row)
+				.class("relative min-h-10 flex-row items-end gap-3 px-2 pt-3 pb-1")
+				.child(calm::row_rule(Rule::Light))
+				.child(
+					View()
+						.role(Role::RowHeader)
+						.class("min-w-0 flex-1")
+						.child(Text(group.heading).class("text-sm font-bold")),
+				)
+				.child(cell(
+					"w-32",
+					true,
+					group
+						.balance
+						.map(|minor| amount(minor, currency))
+						.unwrap_or_default(),
+					FIGURES,
+				))
+				.class("font-semibold"),
+		);
+		for account in group.accounts {
+			let Some(id) = account.id.clone() else {
+				continue;
+			};
+			let selected = open.account.as_deref() == Some(id.as_str());
+			let name = open
+				.navigation
+				.link_replace(
+					Books {
+						account: Some(id),
+						..open.route.clone()
+					},
+					format!(
+						"{} {}{}",
+						account.code,
+						account.name,
+						if selected { ", open" } else { "" }
+					),
+				)
+				.role(Role::Link)
+				.class("min-h-9 flex-row flex-wrap items-center gap-x-2")
+				.child(Text(account.name.clone()).class("text-sm"))
+				.children(foreign(account, report).map(|code| {
+					Text(code.to_owned())
+						.class("text-xs font-semibold")
+						.class(tone_class("text", INK_3))
+				}));
+			let line = View()
+				.role(Role::Row)
+				.class("relative min-h-11 flex-row items-center gap-3 px-2")
+				.class(tone_class("hover:bg", MIST))
+				.child(calm::row_rule(Rule::Light))
+				.child(cell("w-16", false, account.code.clone(), FIGURES))
+				.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
+				.child(cell(
+					"w-32",
+					true,
+					row_of(report, account)
+						.map(|row| amount(normal_balance(&account.account_type, row), currency))
+						.unwrap_or_default(),
+					FIGURES,
+				));
+			table = table.child(if selected {
+				line.class(tone_class("bg", SELECT))
+			} else {
+				line
+			});
+		}
+	}
+	table
+}
+
+/// One account's details: what it is and where it stood on the date.
+fn account_detail(
+	snapshot: &Snapshot,
+	id: &str,
+	route: &Books,
+	navigation: &Navigation,
+) -> Option<(Element, Element)> {
+	let report = &snapshot.report;
+	let account = snapshot
+		.accounts
+		.iter()
+		.find(|account| account.id.as_deref() == Some(id));
+	let row = report.rows.iter().find(|row| row.ledger_account_id == id);
+	let (code, name, kind) = match (account, row) {
+		(Some(account), _) => (&account.code, &account.name, &account.account_type),
+		(None, Some(row)) => (&row.account_code, &row.account_name, &row.account_type),
+		(None, None) => return None,
+	};
+	let currency = &report.currency_code;
+	let close = {
+		let navigation = navigation.clone();
+		let route = route.clone();
+		move || {
+			navigation.replace(Books {
+				account: None,
+				..route.clone()
+			})
+		}
+	};
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			View()
+				.class("min-w-0 shrink gap-0.5")
+				.child(
+					Text(code.clone())
+						.class(FIGURES)
+						.class("text-sm")
+						.class(tone_class("text", INK_3)),
+				)
+				.child(Heading(2, name.clone()).class(DISPLAY).class("text-xl")),
+		)
+		.child(ledger_layout::icon_button("Close account details", Icon::Close).on_press(close));
+	let detail = |label: &str, value: String| {
+		calm::spoken(
+			View()
+				.role(Role::Group)
+				.class(
+					"relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2",
+				)
+				.child(calm::row_rule(Rule::Light))
+				.child(
+					Text(label.to_owned())
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				)
+				.child(Text(value.clone()).class("text-base")),
+			format!("{label}: {value}"),
+		)
+	};
+	let date = snapshot.date.format("%-d %b %Y").to_string();
+	let mut body = View()
+		.class("gap-1")
+		.child(detail("Type", calm_ledger::display_kind(kind).to_owned()))
+		.child(detail(
+			"Currency",
+			account
+				.and_then(|account| account.currency_code.clone())
+				.unwrap_or_else(|| currency.clone()),
+		));
+	if let Some(role) = account.and_then(|account| account.system_role.as_deref()) {
+		let mut role = role.replace('_', " ");
+		if let Some(first) = role.get(..1) {
+			role = format!("{}{}", first.to_uppercase(), &role[1..]);
+		}
+		body = body.child(detail("Role", role));
+	}
+	body = match row {
+		Some(row) => {
+			let (minor, side) = if row.debit_minor >= row.credit_minor {
+				(row.debit_minor - row.credit_minor, "debit")
+			} else {
+				(row.credit_minor - row.debit_minor, "credit")
+			};
+			body.child(detail(
+				&format!("Balance on {date}"),
+				if minor == 0 {
+					amount(0, currency)
+				} else {
+					format!("{} {side}", amount(minor, currency))
+				},
+			))
+		}
+		None => {
+			body.child(
+				Text(format!("Nothing posted to this account by {date}."))
+					.class("py-2 text-sm")
+					.class(tone_class("text", INK_2)),
+			)
+		}
+	};
+	let entries = {
+		let navigation = navigation.clone();
+		let target = Journals::new(route.entity_id.clone());
+		ledger_layout::quiet_action("Open book entries", Icon::Right)
+			.on_press(move || navigation.navigate(target.clone()))
+	};
+	body = body.child(
+		View().class("pt-3 gap-1").child(entries).child(
+			Text("Book entries lists every account's entries together.")
+				.class("text-sm")
+				.class(tone_class("text", INK_3)),
+		),
+	);
+	Some((header, body))
 }
 
 struct Snapshot {
@@ -132,9 +731,13 @@ struct Screen {
 }
 
 impl Screen {
+	/// Whether this budget's books are still on screen: a change of view,
+	/// date or account keeps the request that is under way.
 	fn current(&self) -> bool {
-		self.navigation.current() == self.route.clone().into()
-			&& self.state.try_get_untracked().is_some()
+		matches!(
+			self.navigation.current(),
+			crate::routes::Route::Books(route) if route.entity_id == self.route.entity_id
+		) && self.state.try_get_untracked().is_some()
 	}
 
 	fn active(&self) -> bool {
@@ -193,8 +796,8 @@ impl Screen {
 			if accounts.iter().any(|account| &account.entity_id != id) {
 				return Err(Error::InvalidPayload);
 			}
-			let date = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
-			(accounts.into(), date)
+			let today = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
+			(accounts.into(), self.route.day().unwrap_or(today))
 		};
 		let report = client.trial_balance(&token, id, &wire_date(date)).await?;
 		if &report.entity_id != id || stored_date(&report.as_of) != Some(date) {
@@ -210,63 +813,87 @@ impl Screen {
 		))
 	}
 
-	fn change_date(&self, date: NaiveDate) {
+	/// Draw the report up to `date`, keeping the accounts already read.
+	fn fetch(&self, date: NaiveDate) {
 		if let Some(State::Ready(previous, request)) = self.state.try_get_untracked()
 			&& !matches!(request, ReportRequest::Loading)
-			&& previous.date != date
+			&& (previous.date != date || matches!(request, ReportRequest::Failed(_)))
 		{
 			self.load(Some((previous, date)));
 		}
 	}
 
-	fn ready(&self, snapshot: &Snapshot, request: ReportRequest) -> Element {
-		let change = self.clone();
-		if let Some(calendar) =
-			self.calendar
-				.render_calm("Choose trial balance date", snapshot.date, move |date| {
-					change.change_date(date)
-				}) {
-			return calendar;
+	/// Put `date` in the address; the page then fetches it.
+	fn change_date(&self, date: NaiveDate) {
+		if let Some(State::Ready(previous, ReportRequest::Current | ReportRequest::Failed(_))) =
+			self.state.try_get_untracked()
+			&& previous.date != date
+		{
+			self.navigation.replace(Books {
+				date: Some(date.format("%Y-%m-%d").to_string()),
+				..self.route.clone()
+			});
 		}
-		let mut body = View()
-			.class("gap-4")
-			.child(calm::section_heading("Trial balance"))
-			.child(
-				crate::components::calm_forms::date_picker(self.calendar, "As of", snapshot.date)
-					.enabled(!matches!(request, ReportRequest::Loading)),
-			);
-		match request {
-			ReportRequest::Current => {}
-			ReportRequest::Loading => body = body.child(calm::status("Loading trial balance…")),
-			ReportRequest::Failed(date) => {
-				let retry = self.clone();
-				body = body
-					.child(
-						Text("Could not load the trial balance for that date.").role(Role::Status),
-					)
-					.child(
-						SketchButton("Retry trial balance")
-							.on_press(move || retry.change_date(date)),
-					);
-			}
-		}
-		body.child(overview(&snapshot.accounts, &snapshot.report))
 	}
+}
+
+/// The as-of date and, while a new date loads or after it failed, what is
+/// happening.
+fn date_tools(screen: &Screen, snapshot: &Snapshot, request: ReportRequest) -> Element {
+	let mut tools = View()
+		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
+		.child(
+			crate::components::calm_forms::date_picker(screen.calendar, "As of", snapshot.date)
+				.enabled(!matches!(request, ReportRequest::Loading)),
+		);
+	match request {
+		ReportRequest::Current => {}
+		ReportRequest::Loading => tools = tools.child(calm::status("Loading trial balance…")),
+		ReportRequest::Failed(date) => {
+			let retry = screen.clone();
+			tools = tools
+				.child(
+					Alert("Could not load the trial balance for that date.".to_owned())
+						.class("text-sm"),
+				)
+				.child(calm::action("Retry trial balance").on_press(move || retry.fetch(date)));
+		}
+	}
+	tools
+}
+
+fn pencil() -> Element {
+	ledger_layout::sketch(
+		"books",
+		"Loading books",
+		"Still loading books…",
+		ledger_layout::sketch_rows(6),
+	)
 }
 
 #[component]
 pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
+		return Text(session::unavailable_message());
 	};
 	if session.signed_out() {
-		let nav = navigation.clone();
+		let navigation = navigation.clone();
 		return View()
+			.class("gap-3 p-4")
+			.child(calm::title("Books"))
 			.child(Text("Sign in to see your books."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
+			.child(
+				HandButton::builder()
+					.label("Sign in")
+					.theme(OPENBUDGET)
+					.variant(leptoskit_skribble::ButtonVariant::Primary)
+					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.on_press(move || navigation.replace(Login))
+					.build(),
+			);
 	}
 	let generation = session.generation();
-	let key = (&route.entity_id, generation);
+	let key = (route.entity_id.clone(), generation);
 	let screen = Screen {
 		route: route.clone(),
 		navigation: navigation.clone(),
@@ -277,14 +904,66 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	};
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load(None));
+	if let Some(day) = route.day() {
+		let follow = screen.clone();
+		remember_keyed(&(key.clone(), day), move || follow.fetch(day));
+	}
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	{
 		let back = screen.clone();
-		crate::navigation::on_system_back(move || back.active() && back.calendar.dismiss());
+		let navigation = navigation.clone();
+		let route = route.clone();
+		crate::navigation::on_system_back(move || {
+			if !back.active() {
+				return false;
+			}
+			if back.calendar.dismiss() {
+				return true;
+			}
+			if route.account.is_none() {
+				return false;
+			}
+			navigation.replace(Books {
+				account: None,
+				..route.clone()
+			});
+			true
+		});
 	}
-	let body = match screen.state.get() {
-		State::Loading => calm::status("Loading books…"),
-		State::Unavailable => Text("Books are unavailable for this budget."),
+
+	let segment = route.segment();
+	let state = screen.state.get();
+	let snapshot = match &state {
+		State::Ready(snapshot, request) => Some((snapshot.clone(), *request)),
+		_ => None,
+	};
+	if let Some((snapshot, _)) = &snapshot {
+		let change = screen.clone();
+		if let Some(calendar) =
+			screen
+				.calendar
+				.render_calm("Choose trial balance date", snapshot.date, move |date| {
+					change.change_date(date)
+				}) {
+			return calendar;
+		}
+	}
+
+	let wide = navigation::table_width();
+	let open = Open {
+		navigation: navigation.clone(),
+		route: route.clone(),
+		account: route.account.clone(),
+	};
+	let tools = snapshot
+		.as_ref()
+		.map(|(snapshot, request)| date_tools(&screen, snapshot, *request));
+	let shown = (!matches!(state, State::Unavailable)).then_some(segment);
+	let header = books_chrome::header(navigation, &route.entity_id, shown, tools);
+	let mut detail = None;
+	let body = match &state {
+		State::Loading => pencil(),
+		State::Unavailable => calm::empty("Books are unavailable for this budget.", None),
 		State::Failed => {
 			let retry = screen.clone();
 			calm::error_retry("Could not load books.", move || {
@@ -293,33 +972,182 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				}
 			})
 		}
-		State::Ready(snapshot, request) => {
-			let body = screen.ready(&snapshot, request);
-			if screen.calendar.is_open() {
-				body
-			} else {
-				let journals = navigation.clone();
-				let entity_id = route.entity_id.clone();
-				View()
-					.class("gap-4")
-					.child(calm::navigation_row("Book entries").on_press(move || {
-						journals.navigate(Journals {
-							entity_id: entity_id.clone(),
-						});
-					}))
-					.child(body)
+		State::Ready(snapshot, _) => {
+			detail = route
+				.account
+				.as_deref()
+				.and_then(|id| account_detail(snapshot, id, route, navigation));
+			let report = &snapshot.report;
+			let accounts = &snapshot.accounts;
+			let in_words = Text(format!("All figures in {}", report.currency_code))
+				.class("text-sm")
+				.class(tone_class("text", INK_2));
+			match (segment, wide) {
+				(Segment::TrialBalance, true) => {
+					// Side by side once both tables have room: later while the
+					// inspector takes its width beside the page.
+					let beside = if detail.is_some() {
+						"min-[1800px]:flex-row"
+					} else {
+						"min-[1440px]:flex-row"
+					};
+					View()
+						.class("w-full gap-8 min-[1440px]:gap-10")
+						.class(beside)
+						.child(
+							View()
+								.class("min-w-0 flex-[3] gap-2")
+								.child(calm::section_heading("Trial balance"))
+								.child(in_words)
+								.child(trial_table(report, &open)),
+						)
+						.child(
+							View()
+								.class("min-w-0 flex-[2] gap-2")
+								.child(calm::section_heading("Chart of accounts"))
+								.child(
+									Text("Balances on the same date")
+										.class("text-sm")
+										.class(tone_class("text", INK_2)),
+								)
+								.child(chart_table(accounts, report, &open)),
+						)
+				}
+				(Segment::Chart, true) => {
+					View()
+						.class("w-full gap-2")
+						.child(calm::section_heading("Chart of accounts"))
+						.child(in_words)
+						.child(chart_table(accounts, report, &open))
+				}
+				(Segment::TrialBalance, false) => {
+					View()
+						.class("w-full gap-2")
+						.child(calm::section_heading("Trial balance"))
+						.child(in_words)
+						.child(trial_list(report))
+				}
+				(Segment::Chart, false) => {
+					View()
+						.class("w-full gap-2")
+						.child(calm::section_heading("Chart of accounts"))
+						.child(in_words)
+						.child(chart_list(accounts, report, Some(&open)))
+				}
+				(Segment::Entries, _) => View(),
 			}
 		}
 	};
-	let parent = More {
-		entity_id: route.entity_id.clone(),
-	};
-	let back = if screen.calendar.is_open() {
-		calm::action("‹ Close calendar").on_press(move || {
-			screen.calendar.dismiss();
-		})
-	} else {
-		crate::components::budget_navigation::back_to_more(navigation, &parent.entity_id)
-	};
-	frame_with_back("Books", body, back)
+
+	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
+		View()
+			.class("w-full gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.child(header)
+			.child(body),
+	);
+	let mut docked = None;
+	let mut sheet = None;
+	if let Some((header, detail)) = detail {
+		docked = Some(
+			View()
+				.role(Role::Complementary)
+				.aria_label("Account details")
+				.test_id("books-inspector")
+				.class(widths::DOCKED)
+				.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("absolute top-0 bottom-0 left-0 w-px")
+						.class(tone_class("bg", RULE)),
+				)
+				.child(ledger_layout::docked_header(header.clone()))
+				.child(ledger_layout::pane(detail.clone()).class("grow")),
+		);
+		if !navigation::inspector_docks() {
+			let navigation = navigation.clone();
+			let route = route.clone();
+			sheet = Some(
+				ledger_layout::sheet(
+					"Account details",
+					"books-sheet",
+					ledger_layout::Form::Fit,
+					ledger_layout::Parts::new(ledger_layout::pane(detail)).header(header),
+					move || {
+						navigation.replace(Books {
+							account: None,
+							..route.clone()
+						})
+					},
+				)
+				.class(widths::UNDOCKED),
+			);
+		}
+	}
+
+	View()
+		.class(BODY)
+		.class("relative h-full min-h-0 w-full")
+		.class(tone_class("bg", PAPER))
+		.child(
+			View()
+				.class("min-h-0 min-w-0 flex-1 flex-row")
+				.child(main)
+				.children(docked),
+		)
+		.children(books_chrome::foot(navigation, &route.entity_id, shown))
+		.children(sheet)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn report(rows: &[(i64, i64)], totals: (i64, i64)) -> TrialBalance {
+		TrialBalance {
+			entity_id: "e".into(),
+			currency_code: "GBP".into(),
+			as_of: "2026-11-30T00:00:00.000Z".into(),
+			rows: rows
+				.iter()
+				.enumerate()
+				.map(|(index, (debit, credit))| {
+					TrialBalanceRow {
+						ledger_account_id: index.to_string(),
+						account_code: index.to_string(),
+						account_name: format!("Account {index}"),
+						account_type: "asset".into(),
+						system_role: None,
+						debit_minor: *debit,
+						credit_minor: *credit,
+						net_minor: debit - credit,
+					}
+				})
+				.collect(),
+			total_debit_minor: totals.0,
+			total_credit_minor: totals.1,
+		}
+	}
+
+	#[test]
+	fn the_statement_follows_the_rows_on_screen() {
+		assert_eq!(
+			verdict(&report(&[(500, 0), (0, 500)], (500, 500))),
+			Verdict::Balanced
+		);
+		assert_eq!(
+			verdict(&report(&[(500, 0), (0, 380)], (500, 380))),
+			Verdict::OutBy(120)
+		);
+		assert_eq!(
+			verdict(&report(&[(0, 380), (500, 0)], (500, 500))),
+			Verdict::OutBy(120),
+			"the rows decide, not the totals the server reports"
+		);
+		assert_eq!(
+			verdict(&report(&[(500, 0), (0, 500)], (600, 600))),
+			Verdict::TotalsDisagree
+		);
+		assert_eq!(verdict(&report(&[], (0, 0))), Verdict::Balanced);
+	}
 }

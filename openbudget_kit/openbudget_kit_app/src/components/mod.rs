@@ -5,6 +5,7 @@ pub(crate) mod amount_pad;
 mod assistant_document;
 pub mod assistant_view;
 pub mod balances;
+pub(crate) mod books_chrome;
 pub(crate) mod budget_navigation;
 pub(crate) mod budget_picker;
 pub(crate) mod budget_shell;

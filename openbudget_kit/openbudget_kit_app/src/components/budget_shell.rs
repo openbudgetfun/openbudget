@@ -96,7 +96,7 @@ impl Section {
 				)
 			}
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
-			Self::Books => (Books { entity_id }.into(), "Books", Icon::Books),
+			Self::Books => (Books::new(entity_id).into(), "Books", Icon::Books),
 			Self::Taxes => (Tax { entity_id }.into(), "Taxes", Icon::Taxes),
 			Self::More => (More { entity_id }.into(), "More", Icon::More),
 		}
@@ -117,8 +117,15 @@ impl Shell<'_> {
 		let collapsed = self.session.sidebar_collapsed.get();
 		let navigation = self.navigation.clone();
 		let add = Accounts::new(self.entity_id).with_sheet("add");
+		let new_entry = crate::routes::JournalNew {
+			entity_id: self.entity_id.to_owned(),
+		};
 		use_shortcut(Shortcut::key("n").unless_typing(), move || {
 			match navigation.current() {
+				// In the books, N starts a book entry rather than a transaction.
+				Route::Books(_) | Route::Journals(_) | Route::JournalDetail(_) => {
+					navigation.navigate(new_entry.clone());
+				}
 				Route::Accounts(active) if active.sheet.is_none() => {
 					navigation.navigate(active.with_sheet("add"));
 				}
@@ -533,6 +540,7 @@ impl Shell<'_> {
 		match self.route {
 			Route::Plan(_) => true,
 			Route::Reflect(route) => route.cat.is_some(),
+			Route::Books(route) => route.account.is_some(),
 			Route::Recurring(route) => route.id.is_some(),
 			Route::Accounts(route) => {
 				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))

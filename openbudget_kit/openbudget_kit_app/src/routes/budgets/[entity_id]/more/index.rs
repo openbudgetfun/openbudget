@@ -338,9 +338,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool) -> Elemen
 					Assistant { entity_id: id() },
 				))
 				.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
-				.children(
-					books.then(|| navigation_row(navigation, "Books", Books { entity_id: id() })),
-				)
+				.children(books.then(|| navigation_row(navigation, "Books", Books::new(id()))))
 				// The list marks this budget, and choosing another comes back here.
 				.child(navigation_row(
 					navigation,
