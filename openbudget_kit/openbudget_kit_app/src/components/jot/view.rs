@@ -21,6 +21,7 @@ use openbudget_messages::Messages;
 use openbudget_serverpod_client::Account;
 use reactive_graph::traits::UpdateUntracked;
 
+use super::Jot;
 use super::Load;
 use super::Marks;
 use super::Pad;
@@ -338,7 +339,8 @@ pub(crate) fn pad(
 				.class(if half { "max-h-[28vh]" } else { "" })
 				.on_key(keys.clone()),
 		)
-		.header(input.on_key(keys));
+		.header(input.on_key(keys))
+		.back(back_out(&jot));
 		if let Some(footer) = footer {
 			parts = parts.footer(footer.class("px-4 pb-2"));
 		}
@@ -488,6 +490,22 @@ fn capture_actions(
 
 /// The test id of what the phone's tab offers before anything is written.
 pub(crate) const CAPTURE: &str = "jot-capture";
+
+/// Closes the open chooser, giving focus back to its blank, and says
+/// whether one was open. On a phone the sheet's Escape asks this first, so a
+/// browser's modal steps back one level too, wherever focus is in it.
+fn back_out(jot: &Jot) -> impl Fn() -> bool + Send + Sync + 'static {
+	let jot = jot.clone();
+	move || {
+		let choosing = jot
+			.pad
+			.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.choosing.is_some()));
+		if choosing {
+			jot.change(|pad| pad.refocus = pad.choosing.take());
+		}
+		choosing
+	}
+}
 
 /// The keys that work anywhere in the pad: Escape closes the chooser, then
 /// Jot; `⌘Enter` opens the form filled from the note; the arrows move

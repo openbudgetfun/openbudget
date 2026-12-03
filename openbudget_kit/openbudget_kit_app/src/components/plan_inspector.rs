@@ -106,8 +106,8 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 							)),
 					)
 					.children((!money.blocked()).then(|| {
-						calm::action("Cover")
-							.on_press(move || selection.open_sheet("cover", Some(&id)))
+						let name = row.envelope.name.clone();
+						calm::action("Cover").on_press(move || selection.cover(&id, &name))
 					})),
 			);
 		}
@@ -197,9 +197,15 @@ pub(crate) fn inspector(
 			} else {
 				("Move money", "move")
 			};
+			let name = row.envelope.name.clone();
 			SketchButton(label)
 				.class("w-auto px-3 py-1")
-				.on_press(move || overlay.open_sheet(sheet, row_id.as_deref()))
+				.on_press(move || {
+					match (sheet, row_id.as_deref()) {
+						("cover", Some(id)) => overlay.cover(id, &name),
+						(sheet, id) => overlay.open_sheet(sheet, id),
+					}
+				})
 		});
 		let assign = money.clone();
 		let selected = row.clone();

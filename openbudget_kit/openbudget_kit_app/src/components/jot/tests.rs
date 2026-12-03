@@ -1899,5 +1899,142 @@ mod screen {
 			.await;
 	}
 
+	/// What the line says.
+	fn line_text(tester: &WidgetTester) -> String {
+		tester
+			.get(&Finder::label(INPUT))
+			.unwrap()
+			.props
+			.value
+			.clone()
+			.unwrap_or_default()
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_phone_covers_from_the_plan_on_jots_note_with_only_the_changes_above_it() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, requests) = overspent_server().await;
+				let (_navigation, mut tester) =
+					mount(crate::routes::Plan::new(HOME).into(), session, 390.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				tester.get(&Finder::test_id("plan-banner")).unwrap();
+				// The row's marker opens Jot's note, written as a sentence,
+				// rather than a sheet of its own.
+				tester
+					.tap(&button("Cover the overspending on Coffee"))
+					.unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				assert_eq!(line_text(&tester), "cover Coffee");
+				let sentence = text_of(&tester, "jot-sentence");
+				assert!(
+					sentence.starts_with("Cover Coffee's £8.21 from"),
+					"{sentence}"
+				);
+				until(&mut tester, "the plan is marked", |tester| {
+					count(tester, "plan-mark") > 0
+				})
+				.await;
+				// The header folds away and the table keeps only what the
+				// move changes, so all of it shows above the half sheet.
+				assert!(
+					tester
+						.query(&Finder::test_id("plan-banner"))
+						.unwrap()
+						.is_none()
+				);
+				tester.get(&Finder::test_id("plan-only-changes")).unwrap();
+				assert!(text_of(&tester, "plan-row-coffee").contains("Covered, goes to £0.00"));
+				for unchanged in ["plan-row-eating", "plan-row-transport"] {
+					assert!(
+						tester.query(&Finder::test_id(unchanged)).unwrap().is_none(),
+						"{unchanged} is not changed by the move"
+					);
+				}
+				let input = tester.get(&Finder::test_id("jot-input")).unwrap().frame;
+				for row in tester.find_all(&Finder::test_id("plan-row-coffee")) {
+					assert!(
+						row.frame.y + row.frame.height <= input.y,
+						"the changed row shows above the sheet: {:?} {input:?}",
+						row.frame
+					);
+				}
+				// Putting the note away brings the header and the table back.
+				tester.tap(&button("Not now")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-pad")).await;
+				appeared(&mut tester, &Finder::test_id("plan-banner")).await;
+				tester.get(&Finder::test_id("plan-row-eating")).unwrap();
+				assert!(
+					tester
+						.query(&Finder::test_id("plan-only-changes"))
+						.unwrap()
+						.is_none()
+				);
+				assert!(requests_for(&requests, "/budget/moveMoney").is_empty());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_inspectors_cover_opens_the_same_note() {
+		for width in [390.0, 1440.0] {
+			tokio::task::LocalSet::new()
+				.run_until(async {
+					let (session, _requests) = overspent_server().await;
+					let route = crate::routes::Plan {
+						cat: Some("coffee".into()),
+						..crate::routes::Plan::new(HOME)
+					};
+					let (navigation, mut tester) = mount(route.into(), session, width);
+					let cover = button("Cover");
+					appeared(&mut tester, &cover).await;
+					tester.tap(&cover).unwrap();
+					appeared(&mut tester, &Finder::test_id("jot-move")).await;
+					assert_eq!(line_text(&tester), "cover Coffee", "at {width}");
+					let Route::Plan(plan) = navigation.current() else {
+						panic!("still on the Plan at {width}");
+					};
+					// No Cover sheet of the Plan's own opens.
+					assert_eq!(plan.sheet, None, "at {width}");
+					// On a phone the inspector makes way for the note; a
+					// docked one stays beside it.
+					assert_eq!(plan.cat.is_some(), width > 1000.0, "at {width}");
+				})
+				.await;
+		}
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn escape_on_a_phones_sheet_closes_the_chooser_first_wherever_focus_is() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _requests) = overspent_server().await;
+				let (_navigation, mut tester) =
+					mount(crate::routes::Plan::new(HOME).into(), session, 390.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				tester.tap(&Finder::test_id("jot-tab")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				tester
+					.enter_text(&Finder::label(INPUT), "coffee 4.50")
+					.unwrap();
+				let blank = button("Category: Coffee. Change");
+				appeared(&mut tester, &blank).await;
+				tester.tap(&blank).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-chooser")).await;
+				// A tap on the sheet's own paper leaves focus on the sheet,
+				// not on one of Jot's controls: the sheet's Escape steps back
+				// one level all the same.
+				let panel = Finder::test_id("jot-pad-panel");
+				tester.press_key(&panel, KeyPress::new("Escape")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-chooser")).await;
+				tester.get(&Finder::test_id("jot-pad")).unwrap();
+				assert!(focus_serial(&tester, &blank).is_some());
+				// Then the sheet.
+				tester.press_key(&panel, KeyPress::new("Escape")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-pad")).await;
+			})
+			.await;
+	}
+
 	mod reading;
 }

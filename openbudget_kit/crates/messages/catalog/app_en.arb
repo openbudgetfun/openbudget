@@ -4593,5 +4593,6 @@
   "jotReadStatementName": "Statement read with AI.csv",
   "doorReadText": "That text isn't a bank CSV or a wallet address. OpenBudget can read it with AI and show you what it finds.",
   "doorReadStatement": "This looks like a bank statement. OpenBudget can read it with AI, or you can export a CSV from your bank.",
-  "doorReadScreenshot": "This looks like a list of transactions. OpenBudget can read it with AI, or you can export a CSV from your bank."
+  "doorReadScreenshot": "This looks like a list of transactions. OpenBudget can read it with AI, or you can export a CSV from your bank.",
+  "planOnlyChanges": "Only the categories this move changes, until it is made or put away."
 }

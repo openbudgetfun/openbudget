@@ -85,7 +85,12 @@ pub(crate) struct Parts {
 	header: Option<Element>,
 	body: Element,
 	footer: Option<Element>,
+	back: Option<Back>,
 }
+
+/// Steps back one level inside a sheet, such as closing a chooser it holds,
+/// and says whether there was a level to step back from.
+type Back = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl Parts {
 	/// A body that scrolls inside the sheet; [`pane`] makes one.
@@ -94,6 +99,7 @@ impl Parts {
 			header: None,
 			body,
 			footer: None,
+			back: None,
 		}
 	}
 
@@ -105,6 +111,7 @@ impl Parts {
 			header,
 			body: pane(body),
 			footer: None,
+			back: None,
 		}
 	}
 
@@ -117,6 +124,14 @@ impl Parts {
 	/// The primary action and anything that must stay beside it.
 	pub(crate) fn footer(mut self, footer: Element) -> Self {
 		self.footer = Some(footer);
+		self
+	}
+
+	/// What Escape does before it closes the sheet: `back` steps back one
+	/// level, such as closing an open chooser, and returns whether it did.
+	/// The sheet closes only when there is nothing to step back from.
+	pub(crate) fn back(mut self, back: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+		self.back = Some(std::sync::Arc::new(back));
 		self
 	}
 }
@@ -148,6 +163,7 @@ pub(crate) fn sheet(
 		header,
 		body,
 		footer,
+		back,
 	} = content.into();
 	// A full-height sheet's body takes the height its header and footer
 	// leave, which keeps the footer on the bottom edge. A fitted bottom
@@ -210,13 +226,21 @@ pub(crate) fn sheet(
 				.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
 				.child(footer)
 		}));
-	// Escape closes a sheet wherever focus is inside it, on every host with
-	// a keyboard.
-	let escape = {
+	// Escape steps back one level, then closes the sheet, wherever focus is
+	// inside it, on every host with a keyboard.
+	let step_back = {
 		let close = close.clone();
+		move || {
+			if !back.as_ref().is_some_and(|back| back()) {
+				close();
+			}
+		}
+	};
+	let escape = {
+		let step_back = step_back.clone();
 		move |key: &KeyPress| {
 			if key.key == "Escape" {
-				close();
+				step_back();
 				EventOutcome::Handled
 			} else {
 				EventOutcome::Unhandled
@@ -240,8 +264,11 @@ pub(crate) fn sheet(
 			)
 			.child(panel.on_key(escape));
 	}
+	// A browser's modal hears Escape itself, even when focus has left the
+	// sheet's controls for the sheet, so its request to close steps back
+	// first too. A press on the dimmed page behind asks the same way.
 	Modal(true)
-		.on_dismiss(move || close())
+		.on_dismiss(step_back)
 		.aria_label(title.to_owned())
 		.test_id(test_id.to_owned())
 		.class("p-0 border-0")

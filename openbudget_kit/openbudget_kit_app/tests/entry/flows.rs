@@ -2448,10 +2448,14 @@ async fn plan_covers_in_one_step_and_can_undo() {
 	);
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let mut tester = mount(plan_navigation(), session);
+			// The Plan's own Cover controls open Jot's note (see the Jot
+			// tests); the register's "Cover it" still opens this sheet by its
+			// address.
+			let navigation =
+				Navigation::new(Route::parse("/budgets/home/plan?sheet=cover:eating").unwrap());
+			let mut tester = mount(navigation, session);
 			let over = button("Cover the overspending on Eating out");
-			wait_for(&mut tester, &over).await;
-			tester.tap(&over).unwrap();
+			wait_for(&mut tester, &Finder::text("£1,000.00 → £973.50")).await;
 			tester.get_by_text("£1,000.00 → £973.50").unwrap();
 			assert_eq!(tester.query_all_by_text("-£26.50 → £0.00").len(), 2);
 			tester
