@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use openbudget_reader_client::ProblemCode;
+use openbudget_reader_types::ProblemCode;
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]

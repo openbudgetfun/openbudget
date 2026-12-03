@@ -28,7 +28,7 @@ A submission is one input and one context object.
 
 For a file, use `{"type":"file","mime":"application/pdf","data":"<standard base64>"}` as the input. Supported declarations are `text/plain`, `application/pdf`, `image/png`, and `image/jpeg`. Supply the budget's base currency and the local civil date. Account and category lists are optional and use UUIDs. A case-sensitive hint must match a unique name in the supplied list. The app can resolve a hint against its current budget metadata during review.
 
-Progress has a `status` of `preparing`, `reading`, `complete`, or `failed`. Complete results carry `result`, the `openbudget-intake` schema with integer minor units and an optional single-transaction `category_hint`. Failures carry `problem` with a stable `code` and a human-readable `message`. Immediate HTTP errors use the same problem fields at the top level. The Rust client in `crates/reader-client` provides these types and the `submit` and `poll` calls. Use the Kit origin for web and add that origin to the host HTTP allowlist before using the native guest bridge.
+Progress has a `status` of `preparing`, `reading`, `complete`, or `failed`. Complete results carry `result`, the `openbudget-intake` schema with integer minor units and an optional single-transaction `category_hint`. Failures carry `problem` with a stable `code` and a human-readable `message`. Immediate HTTP errors use the same problem fields at the top level. The Rust client in `crates/reader-client` re-exports the transport-free contract in `crates/reader-types` and the `submit` and `poll` calls. Use the Kit origin for web and add that origin to the host HTTP allowlist before using the native guest bridge.
 
 ## Job lifecycle and preparation
 

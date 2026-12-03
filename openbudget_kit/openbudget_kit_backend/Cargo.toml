@@ -13,7 +13,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
-openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-reader-types = { path = "../crates/reader-types" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,6 +26,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 rlimit = "0.11"
 
 [dev-dependencies]
+openbudget-reader-client = { path = "../crates/reader-client" }
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
 sha2 = "0.10"

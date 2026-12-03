@@ -1,5 +1,5 @@
-use openbudget_reader_client::CurrencyCode;
-use openbudget_reader_client::ProblemCode;
+use openbudget_reader_types::CurrencyCode;
+use openbudget_reader_types::ProblemCode;
 use reqwest::Client;
 use reqwest::StatusCode;
 use reqwest::Url;

@@ -5,9 +5,9 @@ use lopdf::LoadOptions;
 use lopdf::Object;
 use lopdf::ObjectId;
 use lopdf::Stream;
-use openbudget_reader_client::MAX_FILE_BYTES;
-use openbudget_reader_client::ProblemCode;
-use openbudget_reader_client::ProblemCode::*;
+use openbudget_reader_types::MAX_FILE_BYTES;
+use openbudget_reader_types::ProblemCode;
+use openbudget_reader_types::ProblemCode::*;
 
 use super::prepare::MAX_TEXT_BYTES;
 use super::prepare::read_text;

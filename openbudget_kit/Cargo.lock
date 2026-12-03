@@ -4558,14 +4558,23 @@ dependencies = [
 name = "openbudget-reader-client"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "leptoskit_plugin_http",
- "openbudget-intake",
+ "openbudget-reader-types",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "openbudget-reader-types"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "openbudget-intake",
+ "serde",
  "uuid",
 ]
 
@@ -4659,6 +4668,7 @@ dependencies = [
  "openbudget-intake",
  "openbudget-money",
  "openbudget-reader-client",
+ "openbudget-reader-types",
  "reqwest",
  "rlimit",
  "serde",
