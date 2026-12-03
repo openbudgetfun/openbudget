@@ -347,11 +347,23 @@ pub(crate) fn display_date(value: &str) -> String {
 		.unwrap_or_else(|_| value.to_owned())
 }
 
-/// A selectable account row with a right-aligned balance.
-pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
-	Pressable(label.to_owned())
-		.aria_pressed(selected)
-		.class(BODY)
+/// A selectable account row with a right-aligned balance, written in the
+/// overspent pen when it is below zero.
+/// An account in the list: its name and balance. A balance below zero is
+/// drawn in the overspent pen and described in words as `overdrawn`.
+pub(crate) fn account_row(
+	label: &str,
+	value: &str,
+	overdrawn: Option<String>,
+	selected: bool,
+) -> Element {
+	let negative = overdrawn.is_some();
+	let row = Pressable(label.to_owned()).aria_pressed(selected);
+	let row = match overdrawn {
+		Some(description) => row.aria_description(description),
+		None => row,
+	};
+	row.class(BODY)
 		.class(tone_class("hover:bg", MIST_2))
 		.class(if selected {
 			tone_class("bg", SELECT)
@@ -374,7 +386,12 @@ pub(crate) fn account_row(label: &str, value: &str, selected: bool) -> Element {
 			Text(value.to_owned())
 				.class(FIGURES)
 				.class("min-w-0 grow text-end text-lg")
-				.class(crate::theme::LARGE_LEADING),
+				.class(crate::theme::LARGE_LEADING)
+				.class(if negative {
+					tone_class("text", crate::theme::OVERSPENT_PEN)
+				} else {
+					String::new()
+				}),
 		)
 }
 
@@ -384,8 +401,28 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
 
+	use super::account_row;
 	use super::display_date;
 	use super::picker_row;
+	use crate::components::calm::overdrawn;
+
+	#[test]
+	fn an_overdrawn_account_says_so_in_words() {
+		let description = |minor: i64| {
+			account_row("Card", "x", overdrawn(minor, "GBP"), false)
+				.props
+				.aria()
+				.description
+				.clone()
+		};
+		assert_eq!(description(-123).as_deref(), Some("overdrawn by £1.23"));
+		assert_eq!(description(0), None);
+		assert_eq!(description(4_500), None);
+		assert!(
+			overdrawn(i64::MIN, "GBP").is_some(),
+			"the most negative balance is still described"
+		);
+	}
 
 	#[test]
 	fn picker_values_wrap_under_their_labels_instead_of_clipping() {

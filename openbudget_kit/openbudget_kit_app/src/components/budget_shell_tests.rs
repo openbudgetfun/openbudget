@@ -243,7 +243,7 @@ fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
 }
 
 #[test]
-fn the_system_appearance_changes_the_sidebar_and_primary_ink() {
+fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	let (session, navigation, entity, accounts) = fixture();
 	let owner = reactive_graph::owner::Owner::new();
 	for dark in [false, true] {
@@ -265,13 +265,19 @@ fn the_system_appearance_changes_the_sidebar_and_primary_ink() {
 			sidebar.props.background,
 			Some(color(if dark { MIST.dark } else { MIST.light }))
 		);
-		let primary = frame(true, 3).resolved(&StyleContext {
+		// The prominent Add tab is filled with the brand blue in both
+		// appearances, never an ink or paper-white slab.
+		let primary = frame(OPENBUDGET.ink(), Some(BRAND), 3).resolved(&StyleContext {
 			dark,
 			..StyleContext::default()
 		});
+		let fill = primary
+			.children
+			.first()
+			.map_or(primary.props.color, |fill| fill.props.color);
 		assert_eq!(
-			primary.props.color,
-			Some(color(if dark { INK.dark } else { INK.light }))
+			fill,
+			Some(color(if dark { BRAND.dark } else { BRAND.light }))
 		);
 	}
 }

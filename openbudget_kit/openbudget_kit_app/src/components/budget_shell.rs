@@ -9,6 +9,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_skribble::FillStyle;
+use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
@@ -159,6 +160,7 @@ impl Shell<'_> {
 		let selected = current.is_some();
 		let prominent = mode == NavMode::Tab && section == Section::Add;
 		let ink = if selected { INK } else { INK_2 };
+		let icon_ink = if selected { BALLPOINT } else { INK_2 };
 		let size = if mode == NavMode::Sidebar {
 			"size-5"
 		} else {
@@ -170,19 +172,22 @@ impl Shell<'_> {
 			.class(tone_class("hover:bg", MIST_2));
 
 		if let Some(current) = current {
-			link = link.aria_current(current);
+			link = link
+				.aria_current(current)
+				.class(tone_class("bg", SELECT))
+				.class("rounded-lg");
 			if mode != NavMode::Tab {
-				link = link.class(tone_class("bg", SELECT)).child(frame(false, 11));
+				link = link.child(frame(BALLPOINT, None, 11));
 			}
 		}
 
 		link.child(if prominent {
 			View()
 				.class("relative h-9 w-12 items-center justify-center")
-				.child(frame(true, 41))
-				.child(icon.draw("size-6", PAPER))
+				.child(frame(OPENBUDGET.ink(), Some(BRAND), 41))
+				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
 		} else {
-			icon.draw(size, ink)
+			icon.draw(size, icon_ink)
 		})
 		.child(
 			Text(label)
@@ -219,7 +224,7 @@ impl Shell<'_> {
 			NavMode::Sidebar => {
 				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
 					.class(tone_class("bg", PAPER))
-					.child(frame(false, 15))
+					.child(frame(OPENBUDGET.ink(), None, 15))
 					.child(
 						View()
 							.class("min-w-0 flex-1")
@@ -488,7 +493,8 @@ impl Shell<'_> {
 								.child(
 									Text(format_minor_total_for_code(subtotal, currency))
 										.class(FIGURES)
-										.class("text-sm"),
+										.class("text-sm")
+										.class(balance_ink(subtotal)),
 								),
 						)
 				}))
@@ -514,10 +520,20 @@ impl Shell<'_> {
 			item = item
 				.aria_current(Current::Page)
 				.class(tone_class("bg", SELECT))
-				.child(frame(false, 28));
+				.child(frame(BALLPOINT, None, 28));
+		}
+		if let Some(description) =
+			crate::components::calm::overdrawn(account.balance_minor, &account.currency_code)
+		{
+			item = item.aria_description(description);
 		}
 		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
-			.child(Text(balance).class(FIGURES).class("shrink-0 text-sm"))
+			.child(
+				Text(balance)
+					.class(FIGURES)
+					.class("shrink-0 text-sm")
+					.class(balance_ink(i128::from(account.balance_minor))),
+			)
 	}
 
 	fn footer(&self, mode: NavMode, collapsed: bool) -> Element {
@@ -525,7 +541,11 @@ impl Shell<'_> {
 		let current = self.route == &more;
 		let mut settings = navigation_link(self.navigation, more, "Settings").class(mode.classes());
 		if current {
-			settings = settings.aria_current(Current::Page).child(frame(false, 35));
+			settings = settings
+				.aria_current(Current::Page)
+				.class(tone_class("bg", SELECT))
+				.class("rounded-lg")
+				.child(frame(BALLPOINT, None, 35));
 		}
 		let settings = settings
 			.child(Icon::Settings.draw("size-4", INK_2))
@@ -603,19 +623,31 @@ fn navigation_link(navigation: &Navigation, route: impl Into<Route>, label: &str
 		.test_id("budget-nav-link")
 }
 
-fn frame(filled: bool, seed: i64) -> Element {
+/// A drawn frame around a navigation item in `pen`, filled with `fill`
+/// when it is the prominent Add tab.
+fn frame(pen: Tone, fill: Option<Tone>, seed: i64) -> Element {
 	let ink = Ink::outline(
 		InkShape::Rectangle,
 		Canvas::new(120.0, 40.0),
 		seed,
 		OPENBUDGET,
-	);
-	let ink = if filled {
-		ink.filled(FillStyle::Solid, INK)
-	} else {
-		ink
+	)
+	.outlined(pen);
+	let ink = match fill {
+		Some(fill) => ink.filled(FillStyle::Solid, fill),
+		None => ink,
 	};
 	layer(&ink.drawing())
+}
+
+/// A balance below zero is written in the overspent pen as well as with its
+/// minus sign.
+pub(crate) fn balance_ink(minor: i128) -> String {
+	if minor < 0 {
+		tone_class("text", OVERSPENT_PEN)
+	} else {
+		String::new()
+	}
 }
 
 /// Fit the existing page viewport into the shell. Its content column fills

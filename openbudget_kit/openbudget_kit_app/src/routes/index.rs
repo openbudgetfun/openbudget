@@ -7,6 +7,8 @@ use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::HighlightKind;
+use leptoskit_skribble::WiredHighlight;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 
@@ -19,6 +21,7 @@ use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::services::session;
 use crate::theme::DISPLAY;
+use crate::theme::FUNDED_MARKER;
 use crate::theme::HAND;
 use crate::theme::OPENBUDGET;
 use crate::theme::paper_ground;
@@ -60,6 +63,33 @@ pub(crate) fn entry_title(text: &str) -> Element {
 	Heading(1, text)
 		.class(DISPLAY)
 		.focus_on(calm::on_arrival(text, FocusRequest::new()))
+}
+
+/// The welcome headline with its last words on the funded highlighter, the
+/// mark of money with a job. The heading is named by the whole sentence and
+/// its pieces are hidden, so it is read once.
+#[track_caller]
+fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
+	let sentence = format!("{lead} {marked}");
+	let words = |text: &str| Text(text.to_owned()).class(DISPLAY).class(class);
+	View()
+		.role(Role::Heading)
+		.aria_level(1)
+		.aria_label(sentence.clone())
+		.focus_on(calm::on_arrival(&sentence, FocusRequest::new()))
+		.class("flex-row flex-wrap items-end gap-x-3")
+		.child(words(lead).aria_hidden(true))
+		.child(
+			WiredHighlight::builder()
+				.theme(OPENBUDGET)
+				.kind(HighlightKind::Marker)
+				.color(FUNDED_MARKER)
+				.seed(19)
+				.children(Fragment::new().with(words(marked)))
+				.build()
+				.aria_hidden(true)
+				.test_id("welcome-marked-words"),
+		)
 }
 
 pub(crate) fn entry_feedback(
@@ -153,7 +183,9 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let intro = View()
 		.class("gap-2 md:gap-4")
 		.child(masthead())
-		.child(entry_title("Give your money a job.").class(
+		.child(marked_title(
+			"Give your money",
+			"a job.",
 			"text-[1.875rem] leading-[2.25rem] md:text-[2.5rem] md:leading-[3rem] lg:text-6xl lg:leading-[4.25rem]",
 		))
 		.child(

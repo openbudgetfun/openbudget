@@ -37,28 +37,38 @@ const fn tone(light: u32, dark: u32) -> Tone {
 	}
 }
 
-/// The page, table and inspector surface in each appearance.
-pub const PAPER: Tone = tone(0xff_ff_ff, 0x101116);
+/// The page, table and inspector surface in each appearance. Dark paper
+/// carries a slight ink-blue cast, so the blue of the brand and the
+/// highlighters sit in the same room as the paper instead of floating on
+/// neutral grey.
+pub const PAPER: Tone = tone(0xff_ff_ff, 0x0f_12_1c);
 /// The sidebar, table heading and group rows.
-pub const MIST: Tone = tone(0xf6_f7_f9, 0x16_18_1f);
+pub const MIST: Tone = tone(0xf6_f7_f9, 0x15_19_26);
 /// Hover and pressed surfaces.
-pub const MIST_2: Tone = tone(0xee_f0_f4, 0x1d_20_29);
+pub const MIST_2: Tone = tone(0xee_f0_f4, 0x1c_21_31);
 /// Decorative hairlines between rows and regions.
-pub const RULE: Tone = tone(0xe3_e6_ec, 0x27_2a_34);
+pub const RULE: Tone = tone(0xe3_e6_ec, 0x28_2e_3e);
 /// Input, chip and progress track boundaries.
-pub const CONTROL: Tone = tone(0x86_8a_98, 0x6e_73_83);
-/// Main text, outlines and the primary action fill.
+pub const CONTROL: Tone = tone(0x86_8a_98, 0x6e_74_86);
+/// Main text and outlines.
 pub const INK: Tone = tone(0x15_13_1d, 0xf2_f2_f5);
 /// Secondary text.
 pub const INK_2: Tone = tone(0x4b_4d_5c, 0xbc_bf_cb);
 /// Metadata, labels and placeholders.
 pub const INK_3: Tone = tone(0x64_67_76, 0x9e_a2_b1);
-/// Focus, annotations, selection and drag marks.
+/// The brand: the fill of the one primary action on a screen and of the
+/// prominent Add tab. Blue in both appearances; in dark it is a saturated
+/// mid-blue that carries the paper-white label.
+pub const BRAND: Tone = tone(0x23_42_c8, 0x3a_57_e8);
+/// The blue ballpoint: your hand. Focus rings, selection marks, notes, and
+/// the icon of the current page. In dark it is lighter than [`BRAND`] so
+/// that it reads as a line on the paper.
 pub const BALLPOINT: Tone = tone(0x23_42_c8, 0x93_a6_ff);
-/// The focus halo and drag token fill.
-pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x2b_35_6b);
-/// The selected row surface.
-pub const SELECT: Tone = tone(0xee_f2_fe, 0x1a_21_42);
+/// The blue swipe a hand leaves behind a label it marks: pale on white
+/// paper, bright with dark text on dark paper, like the status markers.
+pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x9d_b0_ff);
+/// The selected row and the current navigation item: a visible blue tint.
+pub const SELECT: Tone = tone(0xeb_f0_ff, 0x1d_28_56);
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
@@ -69,7 +79,7 @@ pub const SCRIM: Tone = Tone {
 
 /// The highlighter behind funded and available amounts.
 pub const FUNDED_MARKER: Tone = tone(0xb6_ed_b0, 0x86_db_8f);
-/// The pen for funded and available amounts.
+/// The pen for funded and available amounts, and the colour of money notes.
 pub const FUNDED_PEN: Tone = tone(0x12_81_3d, 0x5f_d3_7e);
 /// The highlighter behind an amount that needs more money.
 pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_cf_8a, 0xff_c1_6e);
@@ -77,19 +87,109 @@ pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_cf_8a, 0xff_c1_6e);
 pub const NEEDS_MONEY_PEN: Tone = tone(0xb3_54_00, 0xff_ae_52);
 /// The highlighter behind an overspent amount.
 pub const OVERSPENT_MARKER: Tone = tone(0xff_b8_be, 0xff_9a_a4);
-/// The pen for an overspent amount.
+/// The pen for an overspent amount and for a balance below zero.
 pub const OVERSPENT_PEN: Tone = tone(0xcc_1f_36, 0xff_7a_86);
-/// The highlighter behind an amount with nothing left.
+/// The highlighter behind an amount with nothing left, and the tint of an
+/// empty envelope.
 pub const NOTHING_LEFT_MARKER: Tone = tone(0xe7_e9_ee, 0x3a_3e_4a);
 /// The pen for an amount with nothing left.
 pub const NOTHING_LEFT_PEN: Tone = INK_3;
+
+/// The body of an open envelope on the welcome that is still waiting for
+/// money: paper in light, and clearly lighter than the ground in dark, so
+/// an empty envelope reads as open and inviting rather than disabled.
+pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x3a_43_60);
+
+/// The one decorative exception: the lining and stamp of the welcome's three
+/// envelopes (Rent, Food, Fun), so they read as three different things. They
+/// stay off the status hues (green, apricot, red-pink), the brand blue and
+/// grey, and never cover an envelope's body, which is green only when funded.
+pub const CATEGORY_ACCENTS: [Tone; 3] = [
+	// Lilac.
+	tone(0xb4_9c_f7, 0xb3_9d_ff),
+	// Aqua.
+	tone(0x7f_d6_df, 0x56_d4_e0),
+	// Orchid.
+	tone(0xe5_8b_d9, 0xf0_8b_e6),
+];
+
+/// The state of an amount of money, each with one colour in both
+/// appearances: green for money with a job, apricot for money a target still
+/// needs, red-pink for overspent, grey for nothing left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoneyState {
+	/// Positive and covering its target, if it has one.
+	Funded,
+	/// Short of its target by a positive amount.
+	NeedsMoney,
+	/// Below zero.
+	Overspent,
+	/// Exactly zero.
+	NothingLeft,
+}
+
+impl MoneyState {
+	/// The state of `available_minor`, with no target to compare it against:
+	/// positive is funded, negative overspent, zero nothing left.
+	pub const fn of(available_minor: i64) -> Self {
+		if available_minor > 0 {
+			Self::Funded
+		} else if available_minor < 0 {
+			Self::Overspent
+		} else {
+			Self::NothingLeft
+		}
+	}
+
+	/// The state of an envelope from its available amount and the amount
+	/// its target is still short by, as the server reports them.
+	pub const fn of_envelope(available_minor: i64, underfunded_minor: i64) -> Self {
+		if available_minor < 0 {
+			Self::Overspent
+		} else if underfunded_minor > 0 {
+			Self::NeedsMoney
+		} else {
+			Self::of(available_minor)
+		}
+	}
+
+	/// The highlighter behind an amount in this state.
+	pub const fn marker(self) -> Tone {
+		match self {
+			Self::Funded => FUNDED_MARKER,
+			Self::NeedsMoney => NEEDS_MONEY_MARKER,
+			Self::Overspent => OVERSPENT_MARKER,
+			Self::NothingLeft => NOTHING_LEFT_MARKER,
+		}
+	}
+
+	/// The pen for words and bars in this state.
+	pub const fn pen(self) -> Tone {
+		match self {
+			Self::Funded => FUNDED_PEN,
+			Self::NeedsMoney => NEEDS_MONEY_PEN,
+			Self::Overspent => OVERSPENT_PEN,
+			Self::NothingLeft => NOTHING_LEFT_PEN,
+		}
+	}
+
+	/// A name for tests and test ids.
+	pub const fn name(self) -> &'static str {
+		match self {
+			Self::Funded => "funded",
+			Self::NeedsMoney => "needs-money",
+			Self::Overspent => "overspent",
+			Self::NothingLeft => "nothing-left",
+		}
+	}
+}
 
 const LIGHT: Palette = Palette {
 	paper: PAPER.light,
 	ink: INK.light,
 	muted_ink: INK_3.light,
 	marker: FUNDED_MARKER.light,
-	accent: INK.light,
+	accent: BRAND.light,
 	washes: &[
 		FUNDED_MARKER.light,
 		BALLPOINT_MIST.light,
@@ -104,7 +204,7 @@ const DARK: Palette = Palette {
 	ink: INK.dark,
 	muted_ink: INK_3.dark,
 	marker: FUNDED_MARKER.dark,
-	accent: INK.dark,
+	accent: BRAND.dark,
 	washes: &[
 		FUNDED_MARKER.dark,
 		BALLPOINT_MIST.dark,
@@ -127,31 +227,36 @@ pub fn paper_ground() -> String {
 }
 
 /// Browser focus and dynamic viewport behaviour outside the native utilities.
+///
+/// The focus ring is two-tone: a band of paper hugs the control, and the
+/// ballpoint ring sits outside it. The paper band keeps the ring apart from
+/// a blue primary button, and the ring stands clear of paper, mist and the
+/// selected tint around it.
 #[cfg(any(test, feature = "web"))]
 pub(crate) fn budget_chrome_css() -> String {
-	let palette = |focus: Rgba, halo: Rgba, placeholder: Rgba| {
+	let palette = |focus: Rgba, gap: Rgba, placeholder: Rgba| {
 		format!(
-			":root{{--budget-focus:{};--budget-focus-halo:{};--budget-placeholder:{}}}",
+			":root{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{}}}",
 			focus.css_hex(),
-			halo.css_hex(),
+			gap.css_hex(),
 			placeholder.css_hex(),
 		)
 	};
-	let light = palette(BALLPOINT.light, BALLPOINT_MIST.light, INK_3.light);
-	let dark = palette(BALLPOINT.dark, BALLPOINT_MIST.dark, INK_3.dark);
+	let light = palette(BALLPOINT.light, PAPER.light, INK_3.light);
+	let dark = palette(BALLPOINT.dark, PAPER.dark, INK_3.dark);
 	format!(
 		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{dark}}}
 		 [data-lk-root] :focus-visible,
 		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
-		     outline:2px solid var(--budget-focus);outline-offset:1px;
-		     box-shadow:0 0 0 5px var(--budget-focus-halo);border-radius:6px
+		     outline:3px solid var(--budget-focus);outline-offset:2px;
+		     box-shadow:0 0 0 2px var(--budget-focus-gap);border-radius:6px
 		 }}
-		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6):focus-visible{{
+		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6, [role=heading]):focus-visible{{
 		     outline:none;box-shadow:none
 		 }}
 		 [data-lk-root] [data-testid=budget-nav-link]:focus-visible,
 		 [data-lk-root] [data-testid=budget-sidebar-toggle]:focus-visible{{
-		     outline-offset:-2px;box-shadow:inset 0 0 0 5px var(--budget-focus-halo)
+		     outline-offset:-3px;box-shadow:inset 0 0 0 5px var(--budget-focus-gap)
 		 }}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}"
@@ -179,6 +284,8 @@ mod tests {
 
 	use super::*;
 
+	/// Every pair the ledger draws, measured with the WCAG formula in both
+	/// appearances: 4.5:1 for text, 3:1 for strokes, fills and focus rings.
 	#[test]
 	fn ledger_colours_keep_readable_contrast_in_both_appearances() {
 		for appearance in Appearance::ALL {
@@ -189,46 +296,141 @@ mod tests {
 				assert!(ratio >= minimum, "{appearance:?} {name}: {ratio:.2}:1");
 			};
 
-			for (name, surface) in [
+			let surfaces = [
 				("paper", PAPER),
 				("mist", MIST),
 				("mist-2", MIST_2),
 				("select", SELECT),
-			] {
+			];
+			for (name, surface) in surfaces {
 				check(&format!("ink on {name}"), INK, surface, 4.5);
 				check(&format!("ink-2 on {name}"), INK_2, surface, 4.5);
 				check(&format!("ink-3 on {name}"), INK_3, surface, 4.5);
 				check(&format!("control on {name}"), CONTROL, surface, 3.0);
+				check(&format!("ballpoint on {name}"), BALLPOINT, surface, 4.5);
 			}
 
-			check("ballpoint on paper", BALLPOINT, PAPER, 4.5);
-			check("ballpoint on its halo", BALLPOINT, BALLPOINT_MIST, 4.5);
+			// The primary action: its label on the brand fill, and the fill
+			// against the paper it sits on.
+			assert_eq!(OPENBUDGET.accent(), BRAND);
 			check(
-				"primary text on its fill",
+				"primary text on the brand",
 				OPENBUDGET.on_accent(),
-				OPENBUDGET.accent(),
+				BRAND,
+				4.5,
+			);
+			check("brand fill on paper", BRAND, PAPER, 3.0);
+			check("brand fill on mist", BRAND, MIST, 3.0);
+			check(
+				"text on the ballpoint swipe",
+				OPENBUDGET.on(BALLPOINT_MIST),
+				BALLPOINT_MIST,
 				4.5,
 			);
 
-			let marker_text = Tone {
-				light: INK.light,
-				dark: PAPER.dark,
-			};
-			for (name, marker, pen, text) in [
-				("funded", FUNDED_MARKER, FUNDED_PEN, marker_text),
-				(
-					"needs money",
-					NEEDS_MONEY_MARKER,
-					NEEDS_MONEY_PEN,
-					marker_text,
-				),
-				("overspent", OVERSPENT_MARKER, OVERSPENT_PEN, marker_text),
-				("nothing left", NOTHING_LEFT_MARKER, NOTHING_LEFT_PEN, INK),
+			// The focus ring: the paper gap against the control it hugs
+			// (a brand button or a paper field), and the ring against the
+			// gap and every surface outside it.
+			let gap = PAPER;
+			check("focus gap against a brand button", gap, BRAND, 3.0);
+			check("focus ring against its gap", BALLPOINT, gap, 3.0);
+			for (name, surface) in surfaces {
+				check(&format!("focus ring on {name}"), BALLPOINT, surface, 3.0);
+			}
+
+			for state in [
+				MoneyState::Funded,
+				MoneyState::NeedsMoney,
+				MoneyState::Overspent,
+				MoneyState::NothingLeft,
 			] {
-				check(&format!("{name} text on marker"), text, marker, 4.5);
-				check(&format!("{name} pen on paper"), pen, PAPER, 4.5);
+				let name = state.name();
+				let marker = state.marker();
+				check(
+					&format!("{name} text on its marker"),
+					OPENBUDGET.on(marker),
+					marker,
+					4.5,
+				);
+				for (surface_name, surface) in [("paper", PAPER), ("mist", MIST)] {
+					check(
+						&format!("{name} pen on {surface_name}"),
+						state.pen(),
+						surface,
+						4.5,
+					);
+				}
+			}
+			// The welcome's notes and funded envelopes: a pen-green note
+			// outlined in the ink that reads on it.
+			check(
+				"note outline on a funded note",
+				OPENBUDGET.on(FUNDED_PEN),
+				FUNDED_PEN,
+				3.0,
+			);
+			// An open envelope: lighter than the ground in dark, outlined and
+			// labelled at full strength, with its accent showing on it.
+			check(
+				"open envelope outline and label",
+				OPENBUDGET.on(ENVELOPE_OPEN),
+				ENVELOPE_OPEN,
+				4.5,
+			);
+			if appearance == Appearance::Dark {
+				check("open envelope body on paper", ENVELOPE_OPEN, PAPER, 1.8);
+			}
+			for accent in CATEGORY_ACCENTS {
+				check(
+					"accent lining on an open envelope",
+					accent,
+					ENVELOPE_OPEN,
+					1.5,
+				);
+				check(
+					"stamp frame on its accent",
+					OPENBUDGET.on(accent),
+					accent,
+					4.5,
+				);
+				for state in [
+					MoneyState::Funded,
+					MoneyState::NeedsMoney,
+					MoneyState::Overspent,
+				] {
+					assert!(
+						accent != state.marker() && accent != state.pen(),
+						"an accent must not borrow a status colour"
+					);
+				}
+			}
+			// The colour markers must stay saturated in the dark: each
+			// marker keeps at least the contrast against the paper that it
+			// has in the light appearance, so nothing dims at night.
+			if appearance == Appearance::Dark {
+				for state in [
+					MoneyState::Funded,
+					MoneyState::NeedsMoney,
+					MoneyState::Overspent,
+				] {
+					let light = state.marker().light.contrast(PAPER.light);
+					let dark = state.marker().dark.contrast(PAPER.dark);
+					assert!(dark >= light, "{} marker dims in dark", state.name());
+				}
 			}
 		}
+	}
+
+	#[test]
+	fn money_states_follow_the_sign_and_the_target() {
+		assert_eq!(MoneyState::of(1), MoneyState::Funded);
+		assert_eq!(MoneyState::of(0), MoneyState::NothingLeft);
+		assert_eq!(MoneyState::of(-1), MoneyState::Overspent);
+		assert_eq!(MoneyState::of_envelope(500, 0), MoneyState::Funded);
+		assert_eq!(MoneyState::of_envelope(500, 100), MoneyState::NeedsMoney);
+		assert_eq!(MoneyState::of_envelope(0, 100), MoneyState::NeedsMoney);
+		assert_eq!(MoneyState::of_envelope(0, 0), MoneyState::NothingLeft);
+		assert_eq!(MoneyState::of_envelope(-1, 100), MoneyState::Overspent);
 	}
 }
 
@@ -350,7 +552,8 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
-	/// The placeholder and focus treatments remain legible on both browser palettes.
+	/// The placeholder and two-tone focus ring remain legible on both
+	/// browser palettes, including on a blue primary button.
 	#[test]
 	fn the_web_sheet_draws_placeholders_and_focus_in_readable_ink() {
 		use leptoskit_skribble::colorway::Appearance;
@@ -359,17 +562,17 @@ mod source_tests {
 
 		let css = budget_chrome_css();
 		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1}"));
-		assert!(css.contains("outline:2px solid var(--budget-focus)"));
-		assert!(css.contains("box-shadow:0 0 0 5px var(--budget-focus-halo)"));
+		assert!(css.contains("outline:3px solid var(--budget-focus);outline-offset:2px"));
+		assert!(css.contains("box-shadow:0 0 0 2px var(--budget-focus-gap)"));
+		assert!(css.contains("box-shadow:inset 0 0 0 5px var(--budget-focus-gap)"));
 		let (light, dark) = css
 			.split_once("@media(prefers-color-scheme:dark){")
 			.unwrap();
 		for (appearance, rules) in Appearance::ALL.into_iter().zip([light, dark]) {
-			let (paper, primary) = (PAPER.get(appearance), INK.get(appearance));
-			let (placeholder, ring, halo) = (
+			let (placeholder, ring, gap) = (
 				INK_3.get(appearance),
 				BALLPOINT.get(appearance),
-				BALLPOINT_MIST.get(appearance),
+				PAPER.get(appearance),
 			);
 			let palette = rules
 				.split_once(":root{")
@@ -381,14 +584,16 @@ mod source_tests {
 			for (name, colour) in [
 				("placeholder", placeholder),
 				("focus", ring),
-				("focus-halo", halo),
+				("focus-gap", gap),
 			] {
 				assert!(palette.contains(&format!("--budget-{name}:{}", colour.css_hex())));
 			}
-			assert!(placeholder.contrast(paper) >= 4.5);
-			assert!(ring.contrast(paper) >= 3.0);
-			assert!(ring.contrast(halo) >= 3.0);
-			assert!(ring.contrast(primary) >= 3.0 || halo.contrast(primary) >= 3.0);
+			assert!(placeholder.contrast(gap) >= 4.5);
+			assert!(ring.contrast(gap) >= 3.0);
+			assert!(gap.contrast(BRAND.get(appearance)) >= 3.0);
+			for surface in [MIST, MIST_2, SELECT] {
+				assert!(ring.contrast(surface.get(appearance)) >= 3.0);
+			}
 		}
 	}
 }

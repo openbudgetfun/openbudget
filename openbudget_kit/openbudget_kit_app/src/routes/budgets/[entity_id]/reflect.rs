@@ -10,6 +10,7 @@ use leptoskit::yoga::Dimension;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredProgress;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::BudgetSummary;
 use openbudget_serverpod_client::Client;
@@ -27,6 +28,8 @@ use crate::services::session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
+use crate::theme::INK_2;
+use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -261,15 +264,40 @@ fn button(
 }
 
 fn measure(label: &str, amount: impl Into<i128>, currency: &str) -> Element {
+	let amount = amount.into();
+	// Figures that say where money stands are written in the pen of their
+	// state: kept or left over in green, overspent in red-pink, none in grey.
+	let pen = match label {
+		"Net income" | "Available" | "Ready to assign" => {
+			Some(MoneyState::of(amount.signum() as i64).pen())
+		}
+		"Overspent last month" => Some(MoneyState::Overspent.pen()),
+		_ => None,
+	};
 	View()
 		.class("min-w-[6.5rem] max-w-full gap-0.5")
 		.child(Text(label).class("text-sm"))
 		.child(
-			Text(format_minor_total_for_code(amount.into(), currency))
+			Text(format_minor_total_for_code(amount, currency))
 				.class(FIGURES)
-				.class("text-base"),
+				.class("text-base")
+				.class(pen.map(|pen| tone_class("text", pen)).unwrap_or_default()),
 		)
 }
+
+/// The spending bars measure shares, not the state of any money, so they
+/// are drawn in the secondary ink rather than a status highlighter.
+const SHARE_BARS: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
+	light: leptoskit_skribble::Palette {
+		marker: INK_2.light,
+		..OPENBUDGET.light
+	},
+	dark: leptoskit_skribble::Palette {
+		marker: INK_2.dark,
+		..OPENBUDGET.dark
+	},
+	..OPENBUDGET
+};
 
 fn spending(report: &Report) -> Element {
 	let outflow = |row: &SpendingRow| -i128::from(row.outflow_minor);
@@ -330,7 +358,7 @@ fn spending(report: &Report) -> Element {
 				WiredProgress::builder()
 					.label(name)
 					.value(amount as f64 / spending as f64)
-					.theme(OPENBUDGET)
+					.theme(SHARE_BARS)
 					.seed(70 + index as i64)
 					.build()
 					.with_style(|style| style.height = Dimension::Points(12.0))
