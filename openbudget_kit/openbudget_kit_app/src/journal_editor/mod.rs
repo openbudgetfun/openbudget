@@ -26,8 +26,8 @@ use self::model::wire_date;
 use crate::components::sketch::SketchButton;
 use crate::routes::JournalDetail;
 use crate::routes::JournalEdit;
+use crate::routes::JournalManual;
 use crate::routes::JournalNew;
-use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -560,7 +560,7 @@ fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&st
 			})
 		}
 		None => {
-			Route::Journals(Journals {
+			Route::JournalNew(JournalNew {
 				entity_id: entity_id.into(),
 			})
 		}
@@ -641,7 +641,7 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 			})
 		}
 		None => {
-			Route::JournalNew(JournalNew {
+			Route::JournalManual(JournalManual {
 				entity_id: entity_id.into(),
 			})
 		}
@@ -675,6 +675,8 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 
 	view::render(&screen, title)
 }
+
+pub(crate) use view::frame;
 
 #[cfg(test)]
 mod tests;

@@ -109,6 +109,8 @@ ledger:
   - deleteDraftJournal:
   - postJournal:
   - postReviewedJournal:
+  - listBankTransactions:
+  - bankJournal:
   - reverseJournal:
   - listJournals:
   - listJournalLines:

@@ -1,0 +1,602 @@
+//! Select an imported movement and review how it will appear in Books.
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit_router::Route;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
+use openbudget_serverpod_client::TransactionView;
+use openbudget_serverpod_client::ledger::BankJournalSelection;
+use openbudget_serverpod_client::ledger::Journal;
+use openbudget_serverpod_client::ledger::LedgerAccount;
+
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::sketch_card;
+use crate::journal_editor::frame;
+use crate::navigation::return_to;
+use crate::routes::Accounts;
+use crate::routes::Import;
+use crate::routes::JournalDetail;
+use crate::routes::JournalNew;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::session::Session;
+use crate::services::session::SessionError;
+use crate::services::session::{self};
+use crate::services::tasks;
+use crate::theme;
+
+#[derive(Route, Clone, Debug, PartialEq)]
+pub struct JournalBank {
+	pub entity_id: String,
+}
+
+#[derive(Clone)]
+struct Review {
+	row: TransactionView,
+	categories: Vec<LedgerAccount>,
+	category_id: Option<String>,
+	journal: Option<Journal>,
+	recorded: bool,
+}
+
+#[derive(Clone)]
+struct Screen {
+	route: JournalBank,
+	navigation: Navigation,
+	session: Session,
+	generation: u64,
+	accounts: RwSignal<Option<Vec<Account>>>,
+	account: RwSignal<Option<Account>>,
+	rows: RwSignal<Vec<TransactionView>>,
+	cursor: RwSignal<Option<String>>,
+	review: RwSignal<Option<Review>>,
+	busy: RwSignal<bool>,
+	status: RwSignal<Option<&'static str>>,
+}
+
+impl Screen {
+	fn is_current(&self) -> bool {
+		self.busy.try_get_untracked().is_some()
+			&& self.navigation.current() == self.route.clone().into()
+	}
+
+	fn begin(&self) -> bool {
+		if !self.is_current()
+			|| self.session.generation() != self.generation
+			|| self.busy.get_untracked()
+		{
+			return false;
+		}
+
+		self.status.set(None);
+		self.busy.set(true);
+		true
+	}
+
+	fn finish(&self) -> bool {
+		if !self.is_current() {
+			return false;
+		}
+
+		if self.session.generation() != self.generation {
+			if !self.session.is_signed_in() {
+				self.navigation.replace(Login);
+			}
+			return false;
+		}
+
+		self.busy.set(false);
+		true
+	}
+
+	fn load_accounts(&self) {
+		if !self.begin() {
+			return;
+		}
+
+		let screen = self.clone();
+		let entity = self.route.entity_id.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request(|client, token| {
+					let entity = entity.clone();
+					async move { client.list_accounts(&token, &entity).await }
+				})
+				.await;
+
+			if !screen.finish() {
+				return;
+			}
+
+			match result {
+				Ok(accounts) if accounts.iter().all(|account| account.entity_id == entity) => {
+					screen
+						.accounts
+						.set(Some(accounts.into_iter().filter(bank_register).collect()));
+				}
+				_ => {
+					screen
+						.status
+						.set(Some("Could not load bank accounts. Try again."))
+				}
+			}
+		});
+	}
+
+	fn select_account(&self, account: Account) {
+		if !self.is_current() || self.busy.get_untracked() {
+			return;
+		}
+
+		self.account.set(Some(account));
+		self.rows.set(Vec::new());
+		self.cursor.set(None);
+		self.load_rows(false);
+	}
+
+	fn load_rows(&self, more: bool) {
+		let Some(account_id) = self.account.get_untracked().and_then(|account| account.id) else {
+			return;
+		};
+
+		if !self.begin() {
+			return;
+		}
+
+		let cursor = if more {
+			self.cursor.get_untracked()
+		} else {
+			None
+		};
+		let screen = self.clone();
+		let entity = self.route.entity_id.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request(|client, token| {
+					let (entity, account_id, cursor) =
+						(entity.clone(), account_id.clone(), cursor.clone());
+					async move {
+						client
+							.bank_transactions(&token, &entity, &account_id, cursor.as_deref())
+							.await
+					}
+				})
+				.await;
+
+			if !screen.finish() {
+				return;
+			}
+
+			match result {
+				Ok(page)
+					if page.items.iter().all(|row| {
+						row.transaction.id.is_some() && row.transaction.account_id == account_id
+					}) && (cursor.is_none() || page.next_cursor != cursor) =>
+				{
+					if more {
+						screen.rows.update(|rows| rows.extend(page.items));
+					} else {
+						screen.rows.set(page.items);
+					}
+					screen.cursor.set(page.next_cursor);
+				}
+				_ => {
+					screen
+						.status
+						.set(Some("Could not load imported transactions. Try again."))
+				}
+			}
+		});
+	}
+
+	fn resolve(&self, row: TransactionView, category_id: Option<String>) {
+		let Some(transaction_id) = row.transaction.id.clone() else {
+			return;
+		};
+
+		if !self.begin() {
+			return;
+		}
+
+		let screen = self.clone();
+		let entity = self.route.entity_id.clone();
+		let account_id = row.transaction.account_id.clone();
+		let revision = row.transaction.revision;
+		let recording = category_id.is_some();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request(|client, token| {
+					let (entity, account_id, transaction_id, category_id) = (
+						entity.clone(),
+						account_id.clone(),
+						transaction_id.clone(),
+						category_id.clone(),
+					);
+					async move {
+						let selection = BankJournalSelection {
+							entity_id: &entity,
+							account_id: &account_id,
+							transaction_id: &transaction_id,
+							revision,
+							category_id: category_id.as_deref(),
+						};
+						let journal = client.bank_journal(&token, &selection).await?;
+						match &journal {
+							Some(journal)
+								if journal.entity_id != entity || journal.id.is_none() =>
+							{
+								return Err(Error::InvalidPayload);
+							}
+							None if recording => return Err(Error::InvalidPayload),
+							_ => {}
+						}
+						let categories = if journal.is_none() {
+							client.ledger_accounts(&token, &entity).await?
+						} else {
+							Vec::new()
+						};
+						Ok((journal, categories))
+					}
+				})
+				.await;
+
+			if !screen.finish() {
+				return;
+			}
+
+			match result {
+				Ok((journal, mut categories)) => {
+					let current_coding = row
+						.lines
+						.first()
+						.and_then(|line| line.ledger_account_id.as_ref());
+					categories.retain(|category| {
+						category.entity_id == entity
+							&& category.id.is_some()
+							&& category.system_role.is_none()
+							&& matches!(category.account_type.as_str(), "expense" | "income")
+							&& category
+								.currency_code
+								.as_ref()
+								.is_none_or(|code| code == &row.account_currency_code)
+							&& current_coding.is_none_or(|id| category.id.as_ref() == Some(id))
+					});
+					screen.review.set(Some(Review {
+						row: row.clone(),
+						categories,
+						category_id: current_coding.cloned(),
+						journal,
+						recorded: recording,
+					}));
+				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Validation),
+					..
+				})) => {
+					screen.status.set(Some("This transaction or category needs separate review. Check its currency, coding and book period."));
+				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::NotFound | ServerException::Forbidden),
+					..
+				})) => {
+					screen.status.set(Some(
+						"This transaction is no longer available in this register.",
+					));
+				}
+				Err(_) => {
+					screen.status.set(Some(if recording {
+						"Could not confirm the book entry. Select Record again to check or retry."
+					} else {
+						"Could not check this transaction. Select it again to retry."
+					}))
+				}
+			}
+		});
+	}
+}
+
+fn bank_register(account: &Account) -> bool {
+	account.id.is_some()
+		&& account.balance_source == "transactions"
+		&& matches!(account.kind.as_str(), "checking" | "savings" | "creditCard")
+}
+
+fn title(row: &TransactionView) -> &str {
+	row.payee_name
+		.as_deref()
+		.filter(|name| !name.is_empty())
+		.or_else(|| {
+			row.transaction
+				.description
+				.as_deref()
+				.filter(|name| !name.is_empty())
+		})
+		.unwrap_or("Bank transaction")
+}
+
+fn date(row: &TransactionView) -> &str {
+	row.transaction
+		.date
+		.get(..10)
+		.unwrap_or(&row.transaction.date)
+}
+
+fn amount(row: &TransactionView) -> String {
+	openbudget_money::format_minor_for_code(
+		row.transaction.amount_minor,
+		&row.account_currency_code,
+	)
+}
+
+fn category_label(category: &LedgerAccount, money_in: bool) -> &'static str {
+	match (category.account_type.as_str(), money_in) {
+		("expense", true) => "Expense refund",
+		("expense", false) => "Expense",
+		(_, true) => "Income",
+		(_, false) => "Income refund",
+	}
+}
+
+fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
+	let row = review.row;
+	let money_in = row.transaction.amount_minor > 0;
+	let mut body = View().class("gap-3").child(sketch_card(
+		View()
+			.class("gap-2")
+			.child(Heading(2, title(&row).to_owned()).class(theme::DISPLAY))
+			.child(Text(format!("{} · {}", row.account_name, date(&row))))
+			.child(
+				Text(format!("{} {}", amount(&row), row.account_currency_code))
+					.class(theme::FIGURES),
+			),
+	));
+
+	if let Some(journal) = review.journal {
+		let Some(journal_id) = journal.id else {
+			return body;
+		};
+		let detail = JournalDetail {
+			entity_id: screen.route.entity_id.clone(),
+			journal_id,
+		};
+		let navigation = screen.navigation.clone();
+		let status = if journal.status == "reversed" {
+			"The book entry for this transaction was reversed."
+		} else if review.recorded {
+			"Book entry recorded."
+		} else {
+			"This transaction already has a book entry."
+		};
+		let action = if review.recorded {
+			"View book entry"
+		} else {
+			"View existing book entry"
+		};
+		return body
+			.child(Text(status))
+			.child(SketchPrimary(action).on_press(move || navigation.navigate(detail.clone())));
+	}
+
+	if review.categories.is_empty() {
+		return body.child(Text(
+			"There is no available income or expense category for this transaction.",
+		));
+	}
+
+	body = body
+		.child(Heading(2, "How should this appear in Books?").class(theme::DISPLAY))
+		.child(Text(
+			"Record income, expenses and refunds here. Transfers need separate review.",
+		));
+	for category in &review.categories {
+		let id = category.id.clone();
+		let selected = id == review.category_id;
+		let treatment = category_label(category, money_in);
+		let label = format!("{treatment} · {}", category.name);
+		let label = if selected {
+			format!("Selected · {label}")
+		} else {
+			label
+		};
+		let state = screen.review;
+		body = body.child(SketchButton(label).enabled(!busy).on_press(move || {
+			state.update(|review| {
+				if let Some(review) = review {
+					review.category_id.clone_from(&id);
+				}
+			});
+		}));
+	}
+
+	if let Some(category) = review
+		.categories
+		.iter()
+		.find(|category| category.id == review.category_id)
+	{
+		let direction = if money_in { "Money in" } else { "Money out" };
+		let action = screen.clone();
+		let category_id = category.id.clone();
+		body = body
+			.child(Text(format!(
+				"{direction} from the register will appear under {}. The register balance stays the same.",
+				category.name
+			)))
+			.child(
+				SketchPrimary("Record in Books")
+					.enabled(!busy)
+					.on_press(move || {
+						action.resolve(row.clone(), category_id.clone());
+					}),
+			);
+	}
+
+	body
+}
+
+fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
+	let mut body = View()
+		.class("gap-3")
+		.child(Heading(2, account.name.clone()).class(theme::DISPLAY));
+	let rows = screen.rows.get();
+	let empty = rows.is_empty();
+
+	if empty && !busy && screen.status.get().is_none() {
+		let navigation = screen.navigation.clone();
+		let route = Import {
+			entity_id: screen.route.entity_id.clone(),
+		};
+		body = body
+			.child(Text("This register has no imported bank transactions yet."))
+			.child(
+				SketchPrimary("Import a bank CSV")
+					.on_press(move || navigation.navigate(route.clone())),
+			);
+	}
+
+	for row in rows {
+		let label = format!("{} · {} · {}", title(&row), date(&row), amount(&row));
+		let action = screen.clone();
+		body = body.child(
+			SketchButton(label)
+				.enabled(!busy)
+				.on_press(move || action.resolve(row.clone(), None)),
+		);
+	}
+
+	if screen.cursor.get().is_some() {
+		let action = screen.clone();
+		body = body.child(
+			SketchButton("Load more")
+				.enabled(!busy)
+				.on_press(move || action.load_rows(true)),
+		);
+	} else if empty && screen.status.get().is_some() {
+		let action = screen.clone();
+		body = body.child(
+			SketchButton("Reload transactions")
+				.enabled(!busy)
+				.on_press(move || action.load_rows(false)),
+		);
+	}
+
+	body
+}
+
+fn accounts_view(screen: &Screen, busy: bool) -> Element {
+	let Some(accounts) = screen.accounts.get() else {
+		let retry = screen.clone();
+		return SketchButton("Reload accounts")
+			.enabled(!busy)
+			.on_press(move || retry.load_accounts());
+	};
+	let mut body = View().class("gap-3");
+
+	if accounts.is_empty() {
+		let navigation = screen.navigation.clone();
+		let route = Accounts {
+			entity_id: screen.route.entity_id.clone(),
+			initial_account_id: None,
+		};
+		return body
+			.child(Text(
+				"Add a checking, savings or credit card account before importing bank transactions.",
+			))
+			.child(
+				SketchPrimary("Go to accounts")
+					.on_press(move || navigation.navigate(route.clone())),
+			);
+	}
+
+	body = body.child(Heading(2, "Choose a bank account").class(theme::DISPLAY));
+	for account in accounts {
+		let action = screen.clone();
+		body = body.child(
+			SketchButton(&account.name)
+				.enabled(!busy)
+				.on_press(move || action.select_account(account.clone())),
+		);
+	}
+
+	body
+}
+
+#[component]
+pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
+	let parent = JournalNew {
+		entity_id: route.entity_id.clone(),
+	};
+	let fallback = |body| {
+		let navigation = navigation.clone();
+		let parent = parent.clone();
+		frame("Bank transaction", body, true, move || {
+			return_to(&navigation, parent.clone())
+		})
+	};
+	let Some(session) = session::current() else {
+		return fallback(Text(session::unavailable_message()));
+	};
+
+	if !session.is_signed_in() {
+		let navigation = navigation.clone();
+		return fallback(
+			View()
+				.child(Text("Sign in to choose a bank transaction."))
+				.child(SketchButton("Sign in").on_press(move || navigation.replace(Login))),
+		);
+	}
+
+	let generation = session.generation();
+	let key = (&route.entity_id, generation);
+	let screen = Screen {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session,
+		generation,
+		accounts: remember_keyed(&key, || None),
+		account: remember_keyed(&key, || None),
+		rows: remember_keyed(&key, Vec::new),
+		cursor: remember_keyed(&key, || None),
+		review: remember_keyed(&key, || None),
+		busy: remember_keyed(&key, || false),
+		status: remember_keyed(&key, || None),
+	};
+	let init = screen.clone();
+	let _started = remember_keyed(&key, move || {
+		init.load_accounts();
+		true
+	});
+	let busy = screen.busy.get();
+	let review = screen.review.get();
+	let account = screen.account.get();
+	let back = screen.clone();
+	let body = match (review, account) {
+		(Some(review), _) => review_view(&screen, review, busy),
+		(None, Some(account)) => register_view(&screen, &account, busy),
+		(None, None) => accounts_view(&screen, busy),
+	};
+	let mut content = View().class("gap-4");
+
+	if busy {
+		content = content.child(Text("Loading…").role(Role::Status));
+	}
+
+	if let Some(message) = screen.status.get() {
+		content = content.child(Text(message).role(Role::Status));
+	}
+
+	frame("Bank transaction", content.child(body), !busy, move || {
+		back.status.set(None);
+		if back.review.get_untracked().is_some() {
+			back.review.set(None);
+		} else if back.account.get_untracked().is_some() {
+			back.account.set(None);
+		} else {
+			return_to(&back.navigation, parent.clone());
+		}
+	})
+}

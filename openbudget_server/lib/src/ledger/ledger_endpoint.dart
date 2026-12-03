@@ -98,6 +98,32 @@ class LedgerEndpoint extends Endpoint {
     confirmation: confirmation,
   );
 
+  /// Lists the imported transactions in one account register.
+  Future<TransactionPage> listBankTransactions(
+    Session session,
+    UuidValue entityId,
+    UuidValue accountId, {
+    String? cursor,
+  }) => BankJournalService.list(session, entityId, accountId, cursor: cursor);
+
+  /// Looks up the journal for this bank transaction, or records it when
+  /// [categoryId] is supplied. Repeated calls return the same journal.
+  Future<Journal?> bankJournal(
+    Session session,
+    UuidValue entityId,
+    UuidValue accountId,
+    UuidValue transactionId,
+    int revision, {
+    UuidValue? categoryId,
+  }) => BankJournalService.resolve(
+    session,
+    entityId,
+    accountId,
+    transactionId,
+    revision,
+    categoryId: categoryId,
+  );
+
   /// Reverses a posted journal on [date] with a mirror journal.
   Future<Journal> reverseJournal(
     Session session,

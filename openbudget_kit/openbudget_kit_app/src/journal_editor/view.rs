@@ -24,7 +24,7 @@ use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_card;
 use crate::theme;
 
-pub(super) fn frame(
+pub(crate) fn frame(
 	title: &str,
 	body: Element,
 	back_enabled: bool,

@@ -5,8 +5,13 @@ import 'package:openbudget_server/src/common/currency_validation.dart';
 import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
+import 'package:openbudget_server/src/generated/transactions/transaction.dart'
+    as model;
 import 'package:openbudget_server/src/ledger/ledger_account_linker.dart';
+import 'package:openbudget_server/src/transactions/transaction_service.dart';
 import 'package:serverpod/serverpod.dart';
+
+part 'bank_journal_service.dart';
 
 /// Business logic for an entity's double-entry books.
 ///
