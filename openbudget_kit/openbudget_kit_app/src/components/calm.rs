@@ -156,7 +156,10 @@ pub(crate) fn navigation_row(label: impl Into<String>) -> Element {
 pub(crate) fn back(navigation: &Navigation, label: &str, parent: impl Into<Route>) -> Element {
 	let navigation = navigation.clone();
 	let parent = parent.into();
-	action(format!("‹ {label}")).on_press(move || return_to(&navigation, parent.clone()))
+	// The chevron is drawn, not read: the name says where the button goes.
+	action(format!("‹ {label}"))
+		.aria_label(format!("Back to {label}"))
+		.on_press(move || return_to(&navigation, parent.clone()))
 }
 
 thread_local! {
@@ -553,7 +556,7 @@ mod tests {
 		let pressed = Arc::new(AtomicBool::new(false));
 		let callback = pressed.clone();
 		let navigation = Navigation::new(Home);
-		navigation.navigate(Budgets);
+		navigation.navigate(Budgets::new());
 		let screen_navigation = navigation.clone();
 		let mut tester = WidgetTester::new(
 			move || {
@@ -573,7 +576,7 @@ mod tests {
 		tester.tap(&action).unwrap();
 		assert!(pressed.load(Ordering::SeqCst));
 		tester
-			.tap(&Finder::aria_role(Role::Button, "‹ Home"))
+			.tap(&Finder::aria_role(Role::Button, "Back to Home"))
 			.unwrap();
 		assert_eq!(navigation.current(), Home.into());
 	}
@@ -642,7 +645,7 @@ mod tests {
 
 	#[test]
 	fn not_found_offers_a_back_link_and_a_way_home() {
-		let navigation = Navigation::new(Budgets);
+		let navigation = Navigation::new(Budgets::new());
 		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
 		let screen = navigation.clone();
 		let mut tester = WidgetTester::new(
@@ -652,7 +655,7 @@ mod tests {
 		)
 		.unwrap();
 		let back = tester
-			.find(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.find(&Finder::aria_role(Role::Button, "Back to Your budgets"))
 			.unwrap();
 		let title = tester
 			.find(&Finder::aria_role(Role::Heading, "Page not found"))
@@ -666,9 +669,9 @@ mod tests {
 		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
 		tester.pump();
 		tester
-			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.tap(&Finder::aria_role(Role::Button, "Back to Your budgets"))
 			.unwrap();
-		assert_eq!(navigation.current(), Budgets.into());
+		assert_eq!(navigation.current(), Budgets::new().into());
 	}
 
 	/// Every rule is a filled view (which every host paints) along the bottom

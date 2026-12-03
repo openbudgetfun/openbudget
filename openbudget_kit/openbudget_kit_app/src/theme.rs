@@ -241,18 +241,32 @@ pub fn paper_ground() -> String {
 /// selected tint around it.
 #[cfg(any(test, feature = "web"))]
 pub(crate) fn budget_chrome_css() -> String {
-	let palette = |focus: Rgba, gap: Rgba, placeholder: Rgba| {
+	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba| {
 		format!(
-			":root{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{}}}",
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{}}}",
 			focus.css_hex(),
 			gap.css_hex(),
 			placeholder.css_hex(),
 		)
 	};
-	let light = palette(BALLPOINT.light, PAPER.light, INK_3.light);
-	let dark = palette(BALLPOINT.dark, PAPER.dark, INK_3.dark);
+	// The device's dark setting applies unless the person chose light in
+	// Settings, and a choice of dark applies whatever the device says, as
+	// LeptosKit's own `dark:` utilities do.
+	let light = palette(":root", BALLPOINT.light, PAPER.light, INK_3.light);
+	let device_dark = palette(
+		":root:not([data-lk-appearance=light])",
+		BALLPOINT.dark,
+		PAPER.dark,
+		INK_3.dark,
+	);
+	let chosen_dark = palette(
+		":root[data-lk-appearance=dark]",
+		BALLPOINT.dark,
+		PAPER.dark,
+		INK_3.dark,
+	);
 	format!(
-		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{dark}}}
+		"body{{margin:0}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible,
 		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
 		     outline:3px solid var(--budget-focus);outline-offset:2px;
@@ -287,13 +301,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
-		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}
-		 [data-testid=plan-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
-		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
-		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid$=-pencil]{{animation:plan-show 0s 150ms both}}
+		 [data-testid$=-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
@@ -530,6 +542,29 @@ mod source_tests {
 		lines
 	}
 
+	/// The native hosts run the app without a browser, so a clock read through
+	/// chrono's JavaScript glue stops the app there. Screens ask
+	/// `services::entity_today`, which reads the host's time on native.
+	#[test]
+	fn no_screen_reads_the_clock_through_the_browser() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, _)| {
+				let file = location.rsplit_once(':').unwrap().0;
+				!(file.ends_with("/src/services/mod.rs")
+					|| file.ends_with("_tests.rs")
+					|| file.ends_with("/tests.rs"))
+			})
+			.filter(|(_, line)| {
+				[concat!("Utc", "::now()"), concat!("Local", "::now()")]
+					.iter()
+					.any(|call| line.contains(call))
+			})
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// Text grows with the reader's text size only when it is sized in `rem`.
 	#[test]
 	fn no_text_is_sized_in_fixed_pixels() {
@@ -627,22 +662,23 @@ mod source_tests {
 		assert!(css.contains("outline:3px solid var(--budget-focus);outline-offset:2px"));
 		assert!(css.contains("box-shadow:0 0 0 2px var(--budget-focus-gap)"));
 		assert!(css.contains("box-shadow:inset 0 0 0 5px var(--budget-focus-gap)"));
-		let (light, dark) = css
+		// Light on the root; dark where the device is dark and the person did
+		// not choose light, and wherever they chose dark.
+		let (_, device_dark) = css
 			.split_once("@media(prefers-color-scheme:dark){")
 			.unwrap();
-		for (appearance, rules) in Appearance::ALL.into_iter().zip([light, dark]) {
+		assert!(device_dark.starts_with(":root:not([data-lk-appearance=light]){"));
+		for (appearance, root) in [
+			(Appearance::Light, ":root{"),
+			(Appearance::Dark, ":root:not([data-lk-appearance=light]){"),
+			(Appearance::Dark, ":root[data-lk-appearance=dark]{"),
+		] {
 			let (placeholder, ring, gap) = (
 				INK_3.get(appearance),
 				BALLPOINT.get(appearance),
 				PAPER.get(appearance),
 			);
-			let palette = rules
-				.split_once(":root{")
-				.unwrap()
-				.1
-				.split_once('}')
-				.unwrap()
-				.0;
+			let palette = css.split_once(root).unwrap().1.split_once('}').unwrap().0;
 			for (name, colour) in [
 				("placeholder", placeholder),
 				("focus", ring),
@@ -657,5 +693,29 @@ mod source_tests {
 				assert!(ring.contrast(surface.get(appearance)) >= 3.0);
 			}
 		}
+	}
+
+	/// A loading sketch shows nothing for its first 150 ms and says why it is
+	/// slow only after 1.5 s, on every screen that sketches in pencil.
+	#[test]
+	fn every_pencil_sketch_waits_then_says_it_is_slow() {
+		let css = crate::theme::budget_chrome_css();
+		assert!(css.contains("[data-testid$=-pencil]{animation:plan-show 0s 150ms both}"));
+		assert!(css.contains("[data-testid$=-pencil-slow]{animation:plan-show 0s 1500ms both}"));
+
+		let sketch = crate::components::ledger_layout::sketch(
+			"picker",
+			"Loading budgets",
+			"Sketching your budgets while they arrive…",
+			leptoskit::prelude::View(),
+		);
+		assert_eq!(sketch.props.test_id(), Some("picker-pencil"));
+		assert_eq!(
+			sketch.props.accessibility_label.as_deref(),
+			Some("Loading budgets")
+		);
+		let slow = &sketch.children[0];
+		assert_eq!(slow.props.test_id(), Some("picker-pencil-slow"));
+		assert!(format!("{slow:?}").contains("Sketching your budgets while they arrive…"));
 	}
 }

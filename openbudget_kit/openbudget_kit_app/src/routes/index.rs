@@ -50,6 +50,8 @@ pub(crate) fn brand_mark(size: &str) -> Element {
 
 /// A quiet action that leads to another screen. The chevron is drawn for
 /// sight only, so the accessible name is the label alone.
+/// A quiet way on: a link where it leads to another screen (give it
+/// `Role::Link`), a button where it acts here.
 pub(crate) fn onward(label: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(HAND)
@@ -90,23 +92,6 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 				.aria_hidden(true)
 				.test_id("welcome-marked-words"),
 		)
-}
-
-pub(crate) fn entry_feedback(
-	pending: bool,
-	message: String,
-	blocked: bool,
-	retry: impl Fn() + Send + Sync + 'static,
-) -> Option<Element> {
-	if pending {
-		Some(calm::status("Contacting OpenBudget…"))
-	} else if message.is_empty() {
-		None
-	} else if blocked {
-		Some(calm::disabled_reason(message).role(Role::Alert))
-	} else {
-		Some(calm::error_retry(message, retry))
-	}
 }
 
 /// The composition shared by the welcome, sign-in, and registration screens.
@@ -209,7 +194,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.build()
 				.test_id("primary-action"),
 		)
-		.child(onward("I already have an account").on_press(move || to_login.navigate(Login)));
+		.child(
+			onward("I already have an account")
+				.role(Role::Link)
+				.on_press(move || to_login.navigate(Login)),
+		);
 
 	entry_page(intro, envelope_demo(), Some(actions))
 }

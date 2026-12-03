@@ -12,7 +12,7 @@ use crate::routes::Navigation;
 pub fn Page(navigation: &Navigation) -> Element {
 	let home = navigation.clone();
 	calm::page(
-		Some(calm::back(navigation, "Your budgets", Budgets)),
+		Some(calm::back(navigation, "Your budgets", Budgets::new())),
 		None,
 		"Page not found",
 		calm::empty(

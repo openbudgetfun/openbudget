@@ -81,6 +81,18 @@ impl Jobs {
 
 	/// Moves one waiting slice into the envelope at `index`, if any is left.
 	#[must_use]
+	/// The envelopes given money so far.
+	pub(crate) fn play(self) -> crate::services::setup::SketchPlay {
+		crate::services::setup::SketchPlay {
+			envelopes: ENVELOPES
+				.iter()
+				.zip(self.given)
+				.filter(|(_, held)| *held > 0)
+				.map(|(name, _)| (*name).to_owned())
+				.collect(),
+		}
+	}
+
 	pub(crate) fn give(mut self, index: usize) -> Self {
 		if !self.is_done() && index < ENVELOPES.len() {
 			self.given[index] += 1;
@@ -142,10 +154,6 @@ pub(crate) fn every_unit_has_a_job(code: &str) -> String {
 /// The currency a visitor most likely thinks in, from a region subtag such
 /// as `GB` in `en-GB`. Regions outside the most common currencies count in
 /// pounds, as does a host that exposes no locale.
-#[cfg_attr(
-	not(all(target_arch = "wasm32", feature = "web")),
-	allow(dead_code, reason = "only the browser exposes a locale to this app")
-)]
 pub(crate) fn currency_for_region(region: Option<&str>) -> &'static str {
 	let Some(region) = region else {
 		return "GBP";
@@ -182,7 +190,7 @@ pub(crate) fn currency_for_region(region: Option<&str>) -> &'static str {
 /// The region of the browser's preferred language. Only the browser exposes
 /// one to this app; native hosts and the server answer `None`.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-fn host_region() -> Option<String> {
+pub(crate) fn host_region() -> Option<String> {
 	let navigator = js_sys::Reflect::get(&js_sys::global(), &"navigator".into()).ok()?;
 	let language = js_sys::Reflect::get(&navigator, &"language".into())
 		.ok()?
@@ -191,6 +199,14 @@ fn host_region() -> Option<String> {
 		.ok()?
 		.region()
 		.map(str::to_owned)
+}
+
+/// Keeps what was played for the session: it is offered as the first
+/// categories after signing up.
+fn remember_play(jobs: Jobs) {
+	if let Some(session) = crate::services::session::current() {
+		session.setup.sketch.set(Some(jobs.play()));
+	}
 }
 
 /// The playable sketch: the arriving money, the envelopes, and the finished
@@ -218,6 +234,7 @@ pub(crate) fn envelope_demo() -> Element {
 		let give = move || {
 			let next = jobs.get_untracked().give(index);
 			jobs.set(next);
+			remember_play(next);
 			if next.is_done() {
 				to_again.request();
 			}
@@ -241,6 +258,7 @@ pub(crate) fn envelope_demo() -> Element {
 	});
 	let again = move || {
 		jobs.set(Jobs::default());
+		remember_play(Jobs::default());
 		to_first.request();
 	};
 

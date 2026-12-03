@@ -87,10 +87,13 @@ pub mod login;
 pub mod not_found;
 #[path = "routes/register.rs"]
 pub mod register;
+#[path = "routes/reset-password.rs"]
+pub mod reset_password;
 pub use index::Home;
 pub use budgets::index::Budgets;
 pub use login::Login;
 pub use register::Register;
+pub use reset_password::ResetPassword;
 pub use entities::create::Create;
 pub use budgets::entity_id::accounts::Accounts;
 pub use budgets::entity_id::assistant::Assistant;
@@ -120,13 +123,15 @@ pub enum Route {
     /// `/`
     Home,
     /// `/budgets`
-    Budgets,
+    Budgets(Budgets),
     /// `/login`
     Login,
     /// `/register`
     Register,
+    /// `/reset-password`
+    ResetPassword,
     /// `/entities/create`
-    Create,
+    Create(Create),
     /// `/budgets/:entity_id/accounts`
     Accounts(Accounts),
     /// `/budgets/:entity_id/assistant`
@@ -176,8 +181,8 @@ impl ::core::convert::From<Home> for Route {
     }
 }
 impl ::core::convert::From<Budgets> for Route {
-    fn from(_: Budgets) -> Self {
-        Self::Budgets
+    fn from(route: Budgets) -> Self {
+        Self::Budgets(route)
     }
 }
 impl ::core::convert::From<Login> for Route {
@@ -190,9 +195,14 @@ impl ::core::convert::From<Register> for Route {
         Self::Register
     }
 }
+impl ::core::convert::From<ResetPassword> for Route {
+    fn from(_: ResetPassword) -> Self {
+        Self::ResetPassword
+    }
+}
 impl ::core::convert::From<Create> for Route {
-    fn from(_: Create) -> Self {
-        Self::Create
+    fn from(route: Create) -> Self {
+        Self::Create(route)
     }
 }
 impl ::core::convert::From<Accounts> for Route {
@@ -407,11 +417,14 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 26] = [
+const PATTERNS: [::leptoskit_router::Pattern; 27] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("budgets")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("login")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("register")]),
+    ::leptoskit_router::Pattern::new(
+        &[::leptoskit_router::Segment::Static("reset-password")],
+    ),
     ::leptoskit_router::Pattern::new(
         &[
             ::leptoskit_router::Segment::Static("entities"),
@@ -589,7 +602,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 26] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 26] = [
+); 27] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -599,7 +612,9 @@ const ROUTES: [(
             &[::leptoskit_router::Segment::Static("budgets")],
             &[],
         ),
-        |_, _| ::core::option::Option::Some(Route::Budgets),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Budgets)
+        },
     ),
     (
         ::leptoskit_router::__private::Shape::new(
@@ -617,13 +632,22 @@ const ROUTES: [(
     ),
     (
         ::leptoskit_router::__private::Shape::new(
+            &[::leptoskit_router::Segment::Static("reset-password")],
+            &[],
+        ),
+        |_, _| ::core::option::Option::Some(Route::ResetPassword),
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
             &[
                 ::leptoskit_router::Segment::Static("entities"),
                 ::leptoskit_router::Segment::Static("create"),
             ],
             &[],
         ),
-        |_, _| ::core::option::Option::Some(Route::Create),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Create)
+        },
     ),
     (
         ::leptoskit_router::__private::Shape::new(
@@ -958,31 +982,32 @@ impl ::leptoskit_router::Routable for Route {
     fn href(&self) -> ::leptoskit_router::Href {
         match self {
             Self::Home => PATTERNS[0].static_href(),
-            Self::Budgets => PATTERNS[1].static_href(),
+            Self::Budgets(route) => PATTERNS[1].href(route),
             Self::Login => PATTERNS[2].static_href(),
             Self::Register => PATTERNS[3].static_href(),
-            Self::Create => PATTERNS[4].static_href(),
-            Self::Accounts(route) => PATTERNS[5].href(route),
-            Self::Assistant(route) => PATTERNS[6].href(route),
-            Self::Books(route) => PATTERNS[7].href(route),
-            Self::Import(route) => PATTERNS[8].href(route),
-            Self::More(route) => PATTERNS[9].href(route),
-            Self::Plan(route) => PATTERNS[10].href(route),
-            Self::Reflect(route) => PATTERNS[11].href(route),
-            Self::Spending(route) => PATTERNS[12].href(route),
-            Self::Tax(route) => PATTERNS[13].href(route),
-            Self::Transfer(route) => PATTERNS[14].href(route),
-            Self::Journals(route) => PATTERNS[15].href(route),
-            Self::Recurring(route) => PATTERNS[16].href(route),
-            Self::TaxProfile(route) => PATTERNS[17].href(route),
-            Self::JournalNew(route) => PATTERNS[18].href(route),
-            Self::RecurringCalendar(route) => PATTERNS[19].href(route),
-            Self::JournalBank(route) => PATTERNS[20].href(route),
-            Self::JournalManual(route) => PATTERNS[21].href(route),
-            Self::JournalReceipt(route) => PATTERNS[22].href(route),
-            Self::JournalDetail(route) => PATTERNS[23].href(route),
-            Self::JournalEdit(route) => PATTERNS[24].href(route),
-            Self::NotFound(route) => PATTERNS[25].href(route),
+            Self::ResetPassword => PATTERNS[4].static_href(),
+            Self::Create(route) => PATTERNS[5].href(route),
+            Self::Accounts(route) => PATTERNS[6].href(route),
+            Self::Assistant(route) => PATTERNS[7].href(route),
+            Self::Books(route) => PATTERNS[8].href(route),
+            Self::Import(route) => PATTERNS[9].href(route),
+            Self::More(route) => PATTERNS[10].href(route),
+            Self::Plan(route) => PATTERNS[11].href(route),
+            Self::Reflect(route) => PATTERNS[12].href(route),
+            Self::Spending(route) => PATTERNS[13].href(route),
+            Self::Tax(route) => PATTERNS[14].href(route),
+            Self::Transfer(route) => PATTERNS[15].href(route),
+            Self::Journals(route) => PATTERNS[16].href(route),
+            Self::Recurring(route) => PATTERNS[17].href(route),
+            Self::TaxProfile(route) => PATTERNS[18].href(route),
+            Self::JournalNew(route) => PATTERNS[19].href(route),
+            Self::RecurringCalendar(route) => PATTERNS[20].href(route),
+            Self::JournalBank(route) => PATTERNS[21].href(route),
+            Self::JournalManual(route) => PATTERNS[22].href(route),
+            Self::JournalReceipt(route) => PATTERNS[23].href(route),
+            Self::JournalDetail(route) => PATTERNS[24].href(route),
+            Self::JournalEdit(route) => PATTERNS[25].href(route),
+            Self::NotFound(route) => PATTERNS[26].href(route),
         }
     }
 }
@@ -997,6 +1022,8 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         [::leptoskit_router::Segment::Static("login")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("register")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("reset-password")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("entities"),
         ::leptoskit_router::Segment::Static("create")]).axum_path(),
@@ -1121,7 +1148,7 @@ impl ::leptoskit_router::Render for Route {
                     ),
                 )
             }
-            Self::Budgets => {
+            Self::Budgets(_) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::index::Page(navigation),
                 );
@@ -1151,9 +1178,19 @@ impl ::leptoskit_router::Render for Route {
                     ),
                 )
             }
-            Self::Create => {
+            Self::ResetPassword => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
-                    entities::create::Page(navigation),
+                    reset_password::Page(navigation),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::Create(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    entities::create::Page(route, navigation),
                 );
                 ::leptoskit_router::__private::IntoView::into_view(
                     layout::Layout(

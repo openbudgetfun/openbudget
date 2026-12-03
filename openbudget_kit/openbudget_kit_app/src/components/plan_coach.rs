@@ -164,7 +164,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 							}))
 							.child(
 								calm::action("Skip")
-									.aria_label(format!("Skip {}", step.title))
+									.aria_label(format!("Skip step {}: {}", index + 1, step.title))
 									.on_press(move || skipped.update(|skips| skips[index] = true)),
 							),
 					);

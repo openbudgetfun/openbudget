@@ -151,14 +151,16 @@ pub(crate) fn sheet(
 		.class(form.panel())
 		.class("overflow-hidden")
 		.class(tone_class("bg", PAPER))
+		// Closing a sheet moves focus out of it after its state is gone, so
+		// focus and blur check the flag still exists before touching it.
 		.on(NativeEventSlot::Focus, move |_| {
-			if !typing.get_untracked() {
+			if typing.try_get_untracked() == Some(false) {
 				typing.set(true);
 			}
 			EventOutcome::Unhandled
 		})
 		.on(NativeEventSlot::Blur, move |_| {
-			if typing.get_untracked() {
+			if typing.try_get_untracked() == Some(true) {
 				typing.set(false);
 			}
 			EventOutcome::Unhandled
@@ -282,13 +284,14 @@ pub(crate) fn icon_button(label: &str, icon: Icon) -> Element {
 
 pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
-		.class("min-h-11 flex-row items-center gap-1 rounded-lg px-1")
+		.class("min-h-11 max-w-full flex-row items-center gap-1 rounded-lg px-1")
 		.class(tone_class("hover:bg", MIST))
 		.child(
 			icon.draw("size-4 shrink-0", BALLPOINT)
 				.test_id("plan-button-icon"),
 		)
-		.child(Text(label.to_owned()).class(HAND).class("text-base"))
+		// A long label wraps on a narrow screen rather than running off it.
+		.child(Text(label.to_owned()).class(HAND).class("min-w-0 shrink text-base"))
 }
 
 pub(crate) fn column(label: &str, class: &str, right: bool) -> Element {
@@ -330,6 +333,39 @@ pub(crate) fn pencil_mark(path: &str, class: &str) -> Element {
 		.class(class)
 		.aria_hidden(true)
 		.child(layer(&drawing))
+}
+
+/// A screen's shape in pencil while its figures arrive. `name` gives the
+/// test ids `{name}-pencil` and `{name}-pencil-slow`, which the chrome uses
+/// to show nothing for the first 150 ms and to add `slow` only after 1.5 s;
+/// hosts without the chrome show both at once. The sketch is named `label`.
+pub(crate) fn sketch(name: &str, label: &str, slow: &str, shape: Element) -> Element {
+	View()
+		.test_id(format!("{name}-pencil"))
+		.aria_label(label.to_owned())
+		.class("w-full gap-3")
+		.child(
+			Status(slow.to_owned())
+				.test_id(format!("{name}-pencil-slow"))
+				.class("text-sm"),
+		)
+		.child(shape)
+}
+
+/// Pencil rows in a list's shape: a name and a figure above a rule.
+pub(crate) fn sketch_rows(rows: usize) -> Element {
+	let line = "M1 12 Q44 10 99 12";
+	View().class("w-full gap-3").children((0..rows).map(|_| {
+		View()
+			.class("h-12 gap-2")
+			.child(
+				View()
+					.class("flex-row justify-between")
+					.child(pencil_mark(line, "h-3 w-1/3"))
+					.child(pencil_mark(line, "h-3 w-1/6")),
+			)
+			.child(pencil_mark(line, "h-3 w-full"))
+	}))
 }
 
 pub(crate) fn notice(

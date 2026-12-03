@@ -1,7 +1,6 @@
-//! Read-only projections from each active schedule's next unposted civil date.
-
-use std::collections::HashMap;
-use std::sync::Arc;
+//! The dates a schedule lands on, projected from its next unposted civil
+//! date. The calendar itself sits beside the schedules on the Recurring
+//! screen; this route keeps old links working by opening it there.
 
 use chrono::DateTime;
 use chrono::Datelike;
@@ -9,50 +8,41 @@ use chrono::Days;
 use chrono::Months;
 use chrono::NaiveDate;
 use chrono::NaiveTime;
-use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::layer;
-use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::components;
-use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::RecurrenceFrequency;
 use openbudget_serverpod_client::RecurringTransaction;
 
-use super::index::frequency_label;
-use super::index::schedule_amount;
-use crate::components::calm;
-use crate::routes::Login;
+use super::index::Recurring;
 use crate::routes::Navigation;
-use crate::routes::Recurring;
-use crate::services::budget_accounts::BudgetAccounts;
-use crate::services::session::Session;
-use crate::services::session::SessionError;
-use crate::services::session::{self};
-use crate::services::tasks;
-use crate::theme;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct RecurringCalendar {
 	pub entity_id: String,
 }
 
-struct Schedule {
-	row: RecurringTransaction,
-	next: NaiveDate,
-	end: Option<NaiveDate>,
+/// A schedule with its dates read from the wire.
+pub(super) struct Schedule {
+	pub(super) row: RecurringTransaction,
+	pub(super) next: NaiveDate,
+	pub(super) end: Option<NaiveDate>,
 }
 
 impl Schedule {
-	fn parse(row: RecurringTransaction) -> Result<Self, Error> {
+	pub(super) fn parse(row: RecurringTransaction) -> Result<Self, Error> {
 		let next = wire_date(&row.next_date)?;
 		let end = row.end_date.as_deref().map(wire_date).transpose()?;
 		Ok(Self { row, next, end })
 	}
 
-	fn dates(&self, first: NaiveDate, last: NaiveDate) -> impl Iterator<Item = NaiveDate> {
+	/// The dates it lands on from `first` through `last`, both inclusive, as
+	/// the server's poster steps them.
+	pub(super) fn dates(
+		&self,
+		first: NaiveDate,
+		last: NaiveDate,
+	) -> impl Iterator<Item = NaiveDate> {
 		let last = self.end.map_or(last, |end| end.min(last));
 		let cadence = Cadence::from(self.row.frequency);
 		let next = (first <= last && self.next <= last)
@@ -62,9 +52,24 @@ impl Schedule {
 		std::iter::successors(next, move |&date| cadence.advance(date))
 			.take_while(move |&date| date <= last)
 	}
+
+	/// Its next `count` dates, starting with the next one.
+	pub(super) fn upcoming(&self, count: usize) -> Vec<NaiveDate> {
+		let last = self
+			.next
+			.checked_add_months(Months::new(36))
+			.unwrap_or(self.next);
+		self.dates(self.next, last).take(count).collect()
+	}
+
+	/// Whether its end date has passed, so it has finished rather than
+	/// been paused.
+	pub(super) fn ended(&self) -> bool {
+		!self.row.is_active && self.end.is_some_and(|end| self.next > end)
+	}
 }
 
-fn wire_date(wire: &str) -> Result<NaiveDate, Error> {
+pub(super) fn wire_date(wire: &str) -> Result<NaiveDate, Error> {
 	let date = DateTime::parse_from_rfc3339(wire).map_err(|_| Error::InvalidPayload)?;
 
 	if date.offset().local_minus_utc() != 0 || date.time() != NaiveTime::MIN {
@@ -133,401 +138,10 @@ impl Cadence {
 	}
 }
 
-struct CalendarData {
-	schedules: Vec<Schedule>,
-	accounts: HashMap<String, Account>,
-}
-
-impl CalendarData {
-	fn project(&self, first: NaiveDate, last: NaiveDate) -> [Vec<&Schedule>; 31] {
-		let mut days = [const { Vec::new() }; 31];
-
-		for schedule in &self.schedules {
-			for date in schedule.dates(first, last) {
-				days[date.day0() as usize].push(schedule);
-			}
-		}
-
-		days
-	}
-}
-
-#[derive(Clone)]
-enum Stage {
-	Loading,
-	Unavailable,
-	Ready {
-		data: Arc<CalendarData>,
-		month: NaiveDate,
-		selected: Option<NaiveDate>,
-	},
-}
-
-#[derive(Clone)]
-struct Screen {
-	navigation: Navigation,
-	route: RecurringCalendar,
-	session: Session,
-	generation: u64,
-	budget_accounts: BudgetAccounts,
-	stage: RwSignal<Stage>,
-}
-
-impl Screen {
-	fn is_current(&self) -> bool {
-		self.navigation.current() == self.route.clone().into()
-			&& self.stage.try_get_untracked().is_some()
-	}
-
-	fn active(&self) -> bool {
-		self.is_current() && self.session.generation() == self.generation
-	}
-
-	fn check_active(&self) -> Result<(), Error> {
-		self.active().then_some(()).ok_or(Error::Transport)
-	}
-
-	fn load(&self) {
-		let screen = self.clone();
-
-		tasks::spawn(async move {
-			let result = screen
-				.session
-				.request(|client, token| {
-					let screen = &screen;
-					async move {
-						let entity = &screen.route.entity_id;
-						screen.check_active()?;
-						let month = client
-							.list_entity_summaries(&token)
-							.await?
-							.into_iter()
-							.find(|summary| summary.entity.id.as_ref() == Some(entity))
-							.map(|summary| summary.month)
-							.ok_or(Error::InvalidPayload)?;
-						let initial_month =
-							NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1)
-								.filter(|date| supported_month(*date))
-								.ok_or(Error::InvalidPayload)?;
-
-						screen.check_active()?;
-						let rows = client.list_recurring(&token, entity).await?;
-						if rows.iter().any(|row| row.entity_id != *entity) {
-							return Err(Error::InvalidPayload);
-						}
-						let schedules = rows
-							.into_iter()
-							.filter(|row| row.is_active)
-							.map(Schedule::parse)
-							.collect::<Result<_, _>>()?;
-
-						screen.check_active()?;
-						let accounts = client.list_accounts(&token, entity).await?;
-						if screen.active() {
-							screen.budget_accounts.publish(accounts.clone());
-						}
-						let accounts = accounts
-							.into_iter()
-							.filter(|account| account.entity_id == *entity)
-							.filter_map(|account| Some((account.id.clone()?, account)))
-							.collect();
-
-						Ok((
-							initial_month,
-							CalendarData {
-								schedules,
-								accounts,
-							},
-						))
-					}
-				})
-				.await;
-
-			if !screen.is_current() {
-				return;
-			}
-
-			if matches!(result, Err(SessionError::SignedOut)) && !screen.session.is_signed_in() {
-				screen.navigation.replace(Login);
-			} else if screen.active() {
-				screen.stage.set(match result {
-					Ok((month, data)) => {
-						Stage::Ready {
-							month,
-							data: Arc::new(data),
-							selected: None,
-						}
-					}
-					Err(_) => Stage::Unavailable,
-				});
-			}
-		});
-	}
-
-	fn change_date(&self, from: NaiveDate, to: NaiveDate) {
-		if !self.active() {
-			return;
-		}
-
-		self.stage.update(|stage| {
-			if let Stage::Ready {
-				month, selected, ..
-			} = stage
-				&& *month == from
-			{
-				if to.month() == from.month() && to.year() == from.year() {
-					*selected = Some(to);
-				} else {
-					*month = to;
-					*selected = None;
-				}
-			}
-		});
-	}
-}
-
-fn supported_month(date: NaiveDate) -> bool {
-	(1000..=9999).contains(&date.year())
-}
-
-fn month_button(
-	screen: &Screen,
-	month: NaiveDate,
-	target: Option<NaiveDate>,
-	label: &str,
-	name: &str,
-	_seed: i64,
-) -> Element {
-	let target = target.filter(|date| supported_month(*date));
-	let screen = screen.clone();
-	calm::action(label)
-		.class("shrink-0 min-w-11 items-center")
-		.enabled(target.is_some())
-		.on_press(move || {
-			if let Some(target) = target {
-				screen.change_date(month, target);
-			}
-		})
-		.aria_label(name)
-}
-
-fn day_button(
-	screen: &Screen,
-	month: NaiveDate,
-	date: NaiveDate,
-	count: usize,
-	selected: bool,
-) -> Element {
-	let day = date.format("%A, %B %-d, %Y");
-	let label = match count {
-		0 => format!("{day}, no projections"),
-		1 => format!("{day}, 1 projection"),
-		_ => format!("{day}, {count} projections"),
-	};
-	let marker = if count > 0 { "•" } else { " " };
-	let variant = if selected {
-		ButtonVariant::Primary
-	} else {
-		ButtonVariant::Secondary
-	};
-	let ink = components::button(variant, 30 + i64::from(date.day()), theme::OPENBUDGET);
-	let screen = screen.clone();
-
-	Pressable(label)
-		.class("flex-1 min-w-11 h-12 items-center justify-center")
-		.class(tone_class("text", ink.content_tone()))
-		.aria_pressed(selected)
-		.children(
-			selected.then(|| layer(&ink.drawing())).into_iter().chain([
-				Text(date.day().to_string())
-					.class("text-base")
-					.class(theme::FIGURES),
-				Text(marker).class("text-xs").aria_hidden(true),
-			]),
-		)
-		.on_press(move || screen.change_date(month, date))
-}
-
-fn detail(data: &CalendarData, day: NaiveDate, schedules: &[&Schedule]) -> Element {
-	let heading = calm::section_heading(&day.format("%-d %b %Y").to_string());
-	let mut detail = View()
-		.class("gap-2 px-3")
-		.child(heading)
-		.child(Text(day.format("%A").to_string()));
-
-	if schedules.is_empty() {
-		return detail.child(Text("No projected occurrences on this day.").role(Role::Status));
-	}
-
-	detail = detail.children(schedules.iter().map(|schedule| {
-		let row = &schedule.row;
-		let account = data.accounts.get(&row.account_id);
-		let account_label = account.map_or("Account unavailable", |account| account.name.as_str());
-		calm::data_row(
-			if row.description.trim().is_empty() {
-				"No description"
-			} else {
-				&row.description
-			},
-			Some(
-				View()
-					.child(Text(account_label.to_owned()))
-					.children(account.map(|account| Text(account.currency_code.clone())))
-					.child(Text(frequency_label(row.frequency))),
-			),
-			&schedule_amount(row, account),
-		)
-	}));
-
-	detail
-}
-
-fn calendar(
-	screen: &Screen,
-	data: &CalendarData,
-	month: NaiveDate,
-	selected: Option<NaiveDate>,
-) -> Element {
-	let previous = month.checked_sub_months(Months::new(1));
-	let next = month.checked_add_months(Months::new(1));
-	let last = next
-		.and_then(|next| next.pred_opt())
-		.expect("four-digit month has a last day");
-	let days = data.project(month, last);
-	let offset = month.weekday().num_days_from_monday();
-	let weeks = (offset + last.day()).div_ceil(7);
-	let controls = View()
-		.class("flex-row items-center justify-between px-3")
-		.child(month_button(
-			screen,
-			month,
-			previous,
-			"‹",
-			"Previous month",
-			25,
-		))
-		.child(
-			Heading(2, month.format("%B %Y").to_string())
-				.class("text-xl text-center")
-				.class(theme::DISPLAY),
-		)
-		.child(month_button(screen, month, next, "›", "Next month", 26));
-	let weekdays = View().class("w-full flex-row").children(
-		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-			.into_iter()
-			.map(|name| {
-				View()
-					.class("flex-1 min-w-0 items-center")
-					.child(Text(name).class("text-sm"))
-			}),
-	);
-	let grid = View()
-		.class("-mx-6")
-		.role(Role::Group)
-		.aria_label("Projected occurrences by date")
-		.child(weekdays)
-		.children((0..weeks).map(|week| {
-			View()
-				.class("w-full flex-row")
-				.children((0..7).map(|weekday| {
-					let slot = week * 7 + weekday;
-					let Some(index) = slot.checked_sub(offset).filter(|index| *index < last.day())
-					else {
-						return View().class("flex-1 min-w-0").aria_hidden(true);
-					};
-					let date = month
-						.with_day(index + 1)
-						.expect("day is in the visible month");
-					day_button(
-						screen,
-						month,
-						date,
-						days[index as usize].len(),
-						selected == Some(date),
-					)
-				}))
-		}));
-	let selected = selected.map_or_else(
-		|| {
-			Text("Select a day to see its projections.")
-				.class("px-3")
-				.role(Role::Status)
-		},
-		|day| detail(data, day, &days[day.day0() as usize]),
-	);
-
-	View()
-		.class("w-full gap-3")
-		.child(controls)
-		.child(grid)
-		.child(selected)
-}
-
 #[component]
 pub fn Page(route: &RecurringCalendar, navigation: &Navigation) -> Element {
-	let Some(session) = session::current() else {
-		return Text(session::unavailable_message()).role(Role::Alert);
-	};
-	if !session.is_signed_in() {
-		navigation.replace(Login);
-		return View();
-	}
-
-	let generation = session.generation();
-	let key = (&route.entity_id, generation);
-	let screen = Screen {
-		navigation: navigation.clone(),
-		route: route.clone(),
-		budget_accounts: BudgetAccounts::for_budget(&session, &route.entity_id),
-		session,
-		generation,
-		stage: remember_keyed(&key, || Stage::Loading),
-	};
-	let initial = screen.clone();
-	remember_keyed(&key, move || initial.load());
-
-	let body = match screen.stage.get() {
-		Stage::Loading => calm::status("Loading recurring calendar…").class("px-3"),
-		Stage::Unavailable => {
-			let screen = screen.clone();
-			calm::error_retry("Could not load the recurring calendar.", move || {
-				if screen.active() && matches!(screen.stage.get_untracked(), Stage::Unavailable) {
-					screen.stage.set(Stage::Loading);
-					screen.load();
-				}
-			})
-			.class("px-3")
-		}
-		Stage::Ready {
-			data,
-			month,
-			selected,
-		} => calendar(&screen, &data, month, selected),
-	};
-	let back = calm::action("‹ Recurring")
-		.aria_label("Back to recurring transactions")
-		.on_press(move || {
-			if !screen.active() {
-				return;
-			}
-
-			let list = Recurring {
-				entity_id: screen.route.entity_id.clone(),
-			};
-			crate::navigation::return_to(&screen.navigation, list);
-		});
-
-	calm::page(
-		Some(back),
-		None,
-		"Calendar",
-		View()
-			.class("gap-4")
-			.child(Text(
-				"Projected occurrences. See Accounts for posted transactions.",
-			))
-			.child(body),
-	)
+	navigation.replace(Recurring::new(route.entity_id.clone()));
+	View()
 }
 
 #[cfg(test)]

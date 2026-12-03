@@ -87,8 +87,14 @@ impl Section {
 					Icon::Add,
 				)
 			}
-			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
-			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
+			Self::Reflect => (Reflect::new(entity_id).into(), "Reflect", Icon::Reflect),
+			Self::Recurring => {
+				(
+					Recurring::new(entity_id).into(),
+					"Recurring",
+					Icon::Recurring,
+				)
+			}
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
 			Self::Books => (Books { entity_id }.into(), "Books", Icon::Books),
 			Self::Taxes => (Tax { entity_id }.into(), "Taxes", Icon::Taxes),
@@ -251,7 +257,13 @@ impl Shell<'_> {
 			}
 			None => ("Budget", None),
 		};
-		let link = navigation_link(self.navigation, Budgets, &format!("Switch budget: {name}"));
+		// The picker marks this budget and keeps this screen when another
+		// is chosen.
+		let picker = Budgets {
+			from: Some(self.entity_id.to_owned()),
+			to: crate::components::budget_picker::section_of(self.route).map(str::to_owned),
+		};
+		let link = navigation_link(self.navigation, picker, &format!("Switch budget: {name}"));
 		match mode {
 			NavMode::Sidebar => {
 				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
@@ -515,10 +527,13 @@ impl Shell<'_> {
 
 	/// Whether this page docks an inspector beside its table when the window
 	/// is wide enough: Plan always (its glance or a category), the register
-	/// while a transaction is selected.
+	/// while a transaction is selected, Reflect while a category is open and
+	/// Recurring while a schedule is open.
 	fn docks_inspector(&self) -> bool {
 		match self.route {
 			Route::Plan(_) => true,
+			Route::Reflect(route) => route.cat.is_some(),
+			Route::Recurring(route) => route.id.is_some(),
 			Route::Accounts(route) => {
 				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))
 			}
@@ -718,8 +733,17 @@ impl Shell<'_> {
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
-			navigation_link(self.navigation, route, &account.name)
-				.class(tone_class("hover:bg", MIST_2))
+			// The name carries the balance, so the link reads as the row does.
+			navigation_link(
+				self.navigation,
+				route,
+				&format!(
+					"{}, {}",
+					account.name,
+					crate::components::calm::spoken_amount(&balance)
+				),
+			)
+			.class(tone_class("hover:bg", MIST_2))
 		} else {
 			View()
 		}

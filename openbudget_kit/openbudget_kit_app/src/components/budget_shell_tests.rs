@@ -116,9 +116,7 @@ fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 #[test]
 fn chrome_adapts_and_gives_the_page_the_remaining_width() {
 	chrome_fits(
-		Reflect {
-			entity_id: "studio".into(),
-		},
+		Reflect::new("studio"),
 		[
 			(390.0, 844.0, true, false, false, 0.0),
 			(599.0, 844.0, true, false, false, 0.0),
@@ -185,13 +183,7 @@ fn sidebar_retains_its_collapsed_state_through_navigation_and_resize() {
 	);
 	let reflect = Finder::aria_role(Role::Link, "Reflect");
 	tester.tap(&reflect).unwrap();
-	assert_eq!(
-		navigation.current(),
-		Reflect {
-			entity_id: "studio".into()
-		}
-		.into()
-	);
+	assert_eq!(navigation.current(), Reflect::new("studio").into());
 	assert_eq!(
 		tester.get(&reflect).unwrap().props.aria().current,
 		Some(Current::Page)
@@ -255,7 +247,8 @@ fn links_point_to_the_typed_routes_and_announce_the_current_section() {
 			.unwrap()
 			.props
 			.href(),
-		Some("/budgets")
+		// The picker marks this budget and keeps this screen.
+		Some("/budgets?from=studio&to=accounts")
 	);
 }
 
@@ -267,7 +260,10 @@ fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
 		("Savings account", "£67.89"),
 		("Travel account", "¥1,200"),
 	] {
-		let link = tester.get_by_role(Role::Link, name).unwrap();
+		// The link is named with its balance, as the row reads.
+		let link = tester
+			.get_by_role(Role::Link, &format!("{name}, {amount}"))
+			.unwrap();
 		let matching = tester.query_all_by_text(amount);
 		assert!(
 			matching.iter().any(|text| {

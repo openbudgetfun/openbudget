@@ -12,9 +12,11 @@ use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
 use reactive_graph::signal::ArcRwSignal;
+use reactive_graph::traits::Get;
 use reactive_graph::traits::Set;
 use reactive_graph::traits::Update;
 use reactive_graph::traits::With;
+use reactive_graph::traits::WithUntracked;
 
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
@@ -58,9 +60,17 @@ pub struct Session {
 	state: Arc<Mutex<State>>,
 	refresh: Arc<futures::lock::Mutex<()>>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
+	/// True from the moment a refresh is refused until someone signs in or
+	/// out: the sign-in sheet opens over the screen while it is.
+	expired: ArcRwSignal<bool>,
+	/// The email typed on the sign-in, registration or reset screen, so
+	/// moving between them keeps it.
+	pub(crate) entry_email: ArcRwSignal<String>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
 	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
+	/// The answers to an unfinished budget setup, and the welcome sketch.
+	pub(crate) setup: crate::services::setup::SetupMemory,
 }
 
 #[derive(Default)]
@@ -68,6 +78,8 @@ struct State {
 	generation: u64,
 	credentials: Option<AuthSuccess>,
 	identity: Option<String>,
+	/// The address this account signed in with, which no endpoint returns.
+	email: Option<String>,
 	journal_creates: HashSet<String>,
 }
 
@@ -88,9 +100,12 @@ impl Session {
 			state: Arc::new(Mutex::new(State::default())),
 			refresh: Arc::new(futures::lock::Mutex::new(())),
 			entities: ArcRwSignal::new(HashMap::new()),
+			expired: ArcRwSignal::new(false),
+			entry_email: ArcRwSignal::new(String::new()),
 			sidebar_collapsed: ArcRwSignal::new(false),
 			plan_history: crate::components::plan_money::SessionHistory::default(),
 			register_memory: crate::components::account_register::RegisterMemory::default(),
+			setup: crate::services::setup::SetupMemory::default(),
 		}
 	}
 
@@ -103,6 +118,12 @@ impl Session {
 	pub(crate) fn budget_entity(&self, entity_id: &str) -> Option<Entity> {
 		self.entities
 			.with(|entities| entities.get(entity_id).cloned())
+	}
+
+	/// The IDs of the budgets read so far in this session.
+	pub(crate) fn remembered_entity_ids(&self) -> Vec<String> {
+		self.entities
+			.with_untracked(|entities| entities.keys().cloned().collect())
 	}
 
 	pub(crate) fn remember_entities(&self, entities: impl IntoIterator<Item = Entity>) {
@@ -128,6 +149,44 @@ impl Session {
 		state.credentials.is_none() && state.identity.is_some()
 	}
 
+	/// Whether nobody is signed in at all. An expired session is not signed
+	/// out: its screen stays, under the sign-in sheet.
+	pub(crate) fn signed_out(&self) -> bool {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.credentials.is_none() && state.identity.is_none()
+	}
+
+	/// Whether the session has ended without anyone signing out, read as a
+	/// signal so the sign-in sheet can open over whatever is on screen.
+	pub(crate) fn expired(&self) -> bool {
+		self.expired.get()
+	}
+
+	/// Whether `user` is the account this session last belonged to, so an
+	/// expired session resumes only for the same person.
+	pub(crate) fn is_account(&self, user: &str) -> bool {
+		self.state
+			.lock()
+			.expect("session lock poisoned")
+			.identity
+			.as_deref()
+			== Some(user)
+	}
+
+	/// Keeps the address the signed-in account used, for Settings to show.
+	pub(crate) fn remember_email(&self, email: &str) {
+		let mut state = self.state.lock().expect("session lock poisoned");
+		if state.credentials.is_some() {
+			state.email = Some(email.trim().to_owned());
+		}
+	}
+
+	/// The address the signed-in account used, when this session saw it.
+	pub(crate) fn email(&self) -> Option<String> {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.credentials.as_ref().and(state.email.clone())
+	}
+
 	/// Changes whenever the signed-in account is replaced or removed.
 	pub fn generation(&self) -> u64 {
 		self.state.lock().expect("session lock poisoned").generation
@@ -144,6 +203,9 @@ impl Session {
 			let reauthenticated =
 				state.credentials.is_none() && state.identity.is_some() && !switched;
 			state.generation = state.generation.wrapping_add(1);
+			if switched {
+				state.email = None;
+			}
 			state.identity = Some(credentials.auth_user_id.clone());
 			state.credentials = Some(credentials);
 			state.journal_creates.clear();
@@ -151,12 +213,14 @@ impl Session {
 		};
 		if switched {
 			self.register_memory.clear();
+			self.setup.clear();
 		} else if reauthenticated {
 			self.register_memory.keep_drafts_after_expiry();
 		}
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
+		self.expired.set(false);
 	}
 
 	/// Removes credentials immediately, before attempting server-side logout.
@@ -166,12 +230,16 @@ impl Session {
 			state.generation = state.generation.wrapping_add(1);
 			state.journal_creates.clear();
 			state.identity = None;
+			state.email = None;
 			state.credentials.take()
 		};
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.register_memory.clear();
+		self.setup.clear();
+		self.expired.set(false);
+		self.entry_email.set(String::new());
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}
@@ -319,11 +387,18 @@ impl Session {
 	}
 
 	fn expire(&self, generation: u64) {
-		let mut state = self.state.lock().expect("session lock poisoned");
-		if state.generation == generation {
-			state.generation = state.generation.wrapping_add(1);
-			state.credentials = None;
-			state.journal_creates.clear();
+		let expired = {
+			let mut state = self.state.lock().expect("session lock poisoned");
+			let expired = state.generation == generation;
+			if expired {
+				state.generation = state.generation.wrapping_add(1);
+				state.credentials = None;
+				state.journal_creates.clear();
+			}
+			expired
+		};
+		if expired {
+			self.expired.set(true);
 		}
 	}
 }
@@ -331,6 +406,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
 	use openbudget_serverpod_client::Environment;
+	use reactive_graph::traits::GetUntracked;
 
 	use super::*;
 
@@ -370,6 +446,10 @@ mod tests {
 			.await;
 		assert!(matches!(result, Err(SessionError::SignedOut)));
 		assert!(!session.is_signed_in());
+		assert!(session.expired.get_untracked());
+		// Signing in again, or out, closes the sign-in sheet.
+		session.sign_in(credentials("again"));
+		assert!(!session.expired.get_untracked());
 	}
 
 	#[tokio::test]

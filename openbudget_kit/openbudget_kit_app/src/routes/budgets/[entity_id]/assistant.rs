@@ -285,7 +285,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text("The server URL is invalid.");
 	};
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let nav = navigation.clone();
 		return View()
 			.class("gap-4 p-6")

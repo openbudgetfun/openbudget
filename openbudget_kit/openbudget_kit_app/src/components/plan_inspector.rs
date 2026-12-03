@@ -347,6 +347,24 @@ fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Elem
 	}
 }
 
+/// The keys Plan answers, as its shortcut sheet and Settings list them.
+pub(crate) const PLAN_SHORTCUTS: [(&str, &str); 14] = [
+	("Move between categories", "Up, Down, Home, End"),
+	("Edit the assigned amount", "Enter, F2 or a digit"),
+	("Save and keep typing", "Tab or Shift+Tab"),
+	("Assign to target", "="),
+	("Assign the rest", "R"),
+	("Adjust by ten or one", "Shift+Left/Right or Alt+Left/Right"),
+	("Move money", "M"),
+	("Cover overspending", "C"),
+	("Fill what's needed", "F"),
+	("Previous or next month", "[ or ]"),
+	("Jump to a category", "Command+K or Ctrl+K"),
+	("Undo", "Command+Z or Ctrl+Z"),
+	("Redo", "Shift+Command+Z or Ctrl+Y"),
+	("Close a sheet or cancel an edit", "Escape"),
+];
+
 pub(crate) fn shortcuts(selection: &Selection) -> Element {
 	let close = selection.clone();
 	let body = View()
@@ -361,30 +379,12 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 				)
 				.child(close_button("Close shortcuts", move || close.close_sheet())),
 		)
-		.children(
-			[
-				("Move between categories", "Up, Down, Home, End"),
-				("Edit the assigned amount", "Enter, F2 or a digit"),
-				("Save and keep typing", "Tab or Shift+Tab"),
-				("Assign to target", "="),
-				("Assign the rest", "R"),
-				("Adjust by ten or one", "Shift+Left/Right or Alt+Left/Right"),
-				("Move money", "M"),
-				("Cover overspending", "C"),
-				("Fill what's needed", "F"),
-				("Previous or next month", "[ or ]"),
-				("Jump to a category", "Command+K or Ctrl+K"),
-				("Undo", "Command+Z or Ctrl+Z"),
-				("Redo", "Shift+Command+Z or Ctrl+Y"),
-				("Close a sheet or cancel an edit", "Escape"),
-			]
-			.map(|(label, keys)| {
-				View()
-					.class("gap-0.5")
-					.child(Text(label).class("text-sm font-semibold"))
-					.child(Text(keys).class(HAND).class("text-sm"))
-			}),
-		);
+		.children(PLAN_SHORTCUTS.map(|(label, keys)| {
+			View()
+				.class("gap-0.5")
+				.child(Text(label).class("text-sm font-semibold"))
+				.child(Text(keys).class(HAND).class("text-sm"))
+		}));
 	let close = selection.clone();
 	sheet(
 		"Plan keyboard shortcuts",

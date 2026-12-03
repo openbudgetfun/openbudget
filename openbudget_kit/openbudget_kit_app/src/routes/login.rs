@@ -1,32 +1,41 @@
 //! Sign in to an existing account.
+//!
+//! An error sits beside the field it is about and says what to do next;
+//! nothing typed is cleared by one. "Forgot your password?" keeps the email
+//! typed here.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 
 use crate::components::calm;
-use crate::components::calm_forms;
-use crate::components::sketch::HandButton;
-use crate::components::sketch::labeled_editor;
+use crate::components::entry_form::After;
+use crate::components::entry_form::SignIn;
+use crate::components::entry_form::sign_in_form;
+use crate::components::ledger_layout;
 use crate::routes::Home;
 use crate::routes::Navigation;
 use crate::routes::Register;
+use crate::routes::ResetPassword;
 use crate::routes::Route as AppRoute;
 use crate::routes::index::brand_mark;
-use crate::routes::index::entry_feedback;
 use crate::routes::index::entry_page;
 use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
+use crate::services::session::Session;
 use crate::services::tasks;
+use crate::theme::DISPLAY;
+use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
-use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Login;
 
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {
-	sign_in(navigation, AppRoute::Login, None)
+	sign_in(navigation, AppRoute::Login, After::Home)
 }
 
 /// Prompts for sign-in in place, keeping the matched route through reloads.
@@ -35,87 +44,16 @@ pub(crate) fn for_entity_route(
 	route: AppRoute,
 	entity_id: String,
 ) -> Element {
-	sign_in(navigation, route, Some(entity_id))
+	sign_in(navigation, route.clone(), After::Route { route, entity_id })
 }
 
-fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) -> Element {
-	let key = route.href();
-	let email = remember_keyed(&key, String::new);
-	let password = remember_keyed(&key, String::new);
-	let busy = remember_keyed(&key, || false);
-	let error = remember_keyed(&key, String::new);
-	let session = session::current();
-	let blocked = session.is_none();
-	let unavailable = session::unavailable_message();
-	let to_destination = navigation.clone();
+fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
+	let Some(session) = session::current() else {
+		return Alert(session::unavailable_message()).class("p-6");
+	};
+	let state = SignIn::remembered(route.href().as_str());
 	let to_register = navigation.clone();
-	let pending = busy.get();
-	let message = error.get();
-	let sign_in_now = std::sync::Arc::new(move || {
-		if busy.get() {
-			return;
-		}
-		let Some(session) = session.clone() else {
-			error.set(unavailable.into());
-			return;
-		};
-		let email = email.get();
-		let secret = password.get();
-		let navigation = to_destination.clone();
-		let route = route.clone();
-		let entity_id = entity_id.clone();
-		let generation = session.generation();
-		busy.set(true);
-		error.set(String::new());
-		tasks::spawn(async move {
-			let result = session.client().sign_in(&email, &secret).await;
-			let is_current = || {
-				navigation.current() == route
-					&& session.generation() == generation
-					&& busy.try_get_untracked() == Some(true)
-			};
-			if !is_current() {
-				return;
-			}
-			let Ok(credentials) = result else {
-				busy.set(false);
-				error.set("Could not sign in. Check your details and try again.".into());
-				return;
-			};
-			let entity = match entity_id {
-				Some(entity_id) => {
-					session
-						.client()
-						.entity(&credentials.token, &entity_id)
-						.await
-						.ok()
-				}
-				None => None,
-			};
-			if !is_current() {
-				return;
-			}
-			password.set(String::new());
-			session.sign_in(credentials);
-			let destination = if let Some(entity) = entity {
-				session.remember_entities([entity]);
-				route
-			} else {
-				Home.into()
-			};
-			navigation.replace(destination);
-		});
-	});
-	let submit = HandButton::builder()
-		.label(if pending { "Signing in…" } else { "Sign in" })
-		.theme(OPENBUDGET)
-		.disabled(pending)
-		.class("w-full")
-		.on_press({
-			let sign_in_now = sign_in_now.clone();
-			move || sign_in_now()
-		})
-		.build();
+	let to_reset = navigation.clone();
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
@@ -136,37 +74,68 @@ fn sign_in(navigation: &Navigation, route: AppRoute, entity_id: Option<String>) 
 		);
 	let form = View()
 		.class("gap-4")
-		.child(labeled_editor(
-			"Email",
-			calm_forms::submits(
-				TextInput()
-					.value(email.get())
-					.on_change(move |value| email.set(value.to_owned())),
-				{
-					let sign_in_now = sign_in_now.clone();
-					move || sign_in_now()
-				},
-			),
-			2,
-		))
-		.child(labeled_editor(
-			"Password",
-			calm_forms::submits(
-				PasswordInput()
-					.value(password.get())
-					.on_change(move |value| password.set(value.to_owned())),
-				{
-					let sign_in_now = sign_in_now.clone();
-					move || sign_in_now()
-				},
-			),
-			3,
-		))
-		.children(entry_feedback(pending, message, blocked, move || {
-			sign_in_now()
-		}))
-		.child(submit)
-		.child(onward("Create an account").on_press(move || to_register.navigate(Register)));
+		.child(sign_in_form(navigation, &session, state, after))
+		.child(
+			View()
+				.class("gap-1 md:flex-row md:flex-wrap md:gap-x-6")
+				.child(
+					onward("Forgot your password?")
+						.role(Role::Link)
+						.on_press(move || to_reset.navigate(ResetPassword)),
+				)
+				.child(
+					onward("Create an account")
+						.role(Role::Link)
+						.on_press(move || to_register.navigate(Register)),
+				),
+		);
 
 	entry_page(intro, form, None)
+}
+
+/// The sheet over a screen whose session ended without anyone signing out.
+/// Signing in as the same person reads the screen again exactly where it
+/// was; "Use another account" signs out and starts over.
+pub(crate) fn expired_sheet(navigation: &Navigation, session: &Session, state: SignIn) -> Element {
+	let header = Heading(2, "Sign in again").class(DISPLAY).class("text-xl");
+	let switch = {
+		let navigation = navigation.clone();
+		let session = session.clone();
+		move || {
+			let navigation = navigation.clone();
+			let session = session.clone();
+			tasks::spawn(async move {
+				// The credentials are already gone; telling the server is a
+				// courtesy, and signing in again does not depend on it.
+				let _ = session.logout().await;
+				navigation.replace(Login);
+			});
+		}
+	};
+	let body = View()
+		.class("gap-4 p-4")
+		.child(
+			Text(
+				"Your session ended, so nothing more reaches OpenBudget until you sign in. Sign \
+				 in to carry on from this screen.",
+			)
+			.class("text-base"),
+		)
+		.child(
+			Text(
+				"A change that was on its way is not sent again by itself. Sending needs the \
+				 server, so check it once you are back.",
+			)
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		)
+		.child(sign_in_form(navigation, session, state, After::Resume))
+		.child(onward("Use another account").on_press(switch));
+	ledger_layout::sheet(
+		"Sign in again",
+		"expired-session",
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),
+		|| {},
+	)
 }

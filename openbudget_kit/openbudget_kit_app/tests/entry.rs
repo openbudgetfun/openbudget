@@ -11,17 +11,19 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	tester.get_by_role(Role::Heading, "Give your money a job.")?;
 	tester.get_by_text("OpenBudget")?;
 	tester.get_by_test_id("brand-mark")?;
-	for label in ["I already have an account", "Create account"] {
-		let action = tester.get_by_role(Role::Button, label)?;
+	// Create account acts; the way to sign in leads to another screen, so
+	// it is a link.
+	for (role, label) in [
+		(Role::Link, "I already have an account"),
+		(Role::Button, "Create account"),
+	] {
+		let action = tester.get_by_role(role, label)?;
 		assert!(action.frame.height >= 44.0, "{:?}", action.frame);
 		assert!(action.frame.x >= 0.0 && action.frame.x + action.frame.width <= 390.0);
 	}
 	assert!(tester.query_by_text("Your budgets")?.is_none());
 
-	tester.tap(&Finder::aria_role(
-		Role::Button,
-		"I already have an account",
-	))?;
+	tester.tap(&Finder::aria_role(Role::Link, "I already have an account"))?;
 	tester.get_by_role(Role::Heading, "Sign in")?;
 	for (label, kind, value) in [
 		("Email", NativeKind::TextInput, "kit@example.test"),
@@ -47,7 +49,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	assert!(submit.height >= 44.0 && submit.y + submit.height <= 400.0);
 	tester.resize(390.0, 844.0)?;
 
-	tester.tap(&Finder::aria_role(Role::Button, "Create an account"))?;
+	tester.tap(&Finder::aria_role(Role::Link, "Create an account"))?;
 	tester.get_by_role(Role::Heading, "Create an account")?;
 
 	let mut other = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
@@ -58,7 +60,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	other.get_by_text("Email")?;
 	other.get_by_label("Email")?;
 	other.tap(&Finder::aria_role(
-		Role::Button,
+		Role::Link,
 		"Already have an account? Sign in",
 	))?;
 	other.get_by_role(Role::Heading, "Sign in")?;

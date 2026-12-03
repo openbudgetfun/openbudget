@@ -84,7 +84,7 @@ impl Screen {
 
 		if self.session.generation() != self.generation {
 			if !self.session.is_signed_in() {
-				self.navigation.replace(Login);
+				crate::navigation::session_ended(&self.navigation, &self.session, Login);
 			}
 			return false;
 		}
