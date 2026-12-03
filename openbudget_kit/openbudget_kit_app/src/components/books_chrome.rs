@@ -167,18 +167,20 @@ pub(crate) fn header_beside_entry(
 	header_with(navigation, entity_id, current, tools, false)
 }
 
-/// The header of a Books page under a sheet that holds the reader's focus:
-/// as [`header_beside_entry`], without taking focus on arrival.
+/// The header of a Books page under a sheet, or beside an entry, that
+/// holds the reader's focus: as [`header_beside_entry`], without taking
+/// focus on arrival.
 pub(crate) fn header_under_sheet(
 	navigation: &Navigation,
 	entity_id: &str,
 	current: Option<Segment>,
+	tools: Option<Element>,
 ) -> Element {
 	let heading = Heading(1, "Books")
 		.class(DISPLAY)
 		.class("text-3xl")
 		.class(LARGE_LEADING);
-	layout(navigation, entity_id, current, None, false, heading)
+	layout(navigation, entity_id, current, tools, false, heading)
 }
 
 fn header_with(

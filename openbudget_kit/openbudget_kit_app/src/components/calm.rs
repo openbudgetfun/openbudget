@@ -187,6 +187,21 @@ pub(crate) fn on_arrival(key: &str, focus: FocusRequest) -> FocusRequest {
 	focus
 }
 
+/// A focus request carried out once each time the part of the page that
+/// holds it comes into view, such as a confirmation that replaces a form,
+/// so keyboard and screen-reader users land on it. While it stays in view,
+/// rebuilds leave focus where the person put it.
+#[track_caller]
+pub(crate) fn on_show() -> FocusRequest {
+	let focus = FocusRequest::new();
+	let shown = remember(|| false);
+	if !shown.get_untracked() {
+		shown.set(true);
+		focus.request();
+	}
+	focus
+}
+
 /// A page title that takes focus when the page is reached. Hosts give a
 /// heading that is asked for focus a `-1` tab index, so it stays out of the
 /// Tab order.

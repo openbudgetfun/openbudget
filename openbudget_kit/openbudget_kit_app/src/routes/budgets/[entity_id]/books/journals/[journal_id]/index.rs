@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -713,7 +714,11 @@ fn confirmation(
 		.class("gap-3 rounded-xl border p-3")
 		.class(tone_class("border", BALLPOINT))
 		.class(tone_class("bg", BALLPOINT_MIST))
-		.child(Heading(3, question).class("text-base font-bold"))
+		.child(
+			Heading(3, question)
+				.class("text-base font-bold")
+				.focus_on(calm::on_show()),
+		)
 		.child(Text(consequence.to_owned()).class("text-sm"))
 		.child(
 			View()
@@ -843,14 +848,19 @@ pub(crate) fn download(
 }
 
 /// The entry's own header. Its date, note and reference are the first rows
-/// under it, so they are not repeated here.
-fn heading(data: &DetailData, close: Option<Element>) -> Element {
+/// under it, so they are not repeated here. `focus` takes keyboard and
+/// screen-reader focus to it when the entry is reached.
+fn heading(data: &DetailData, close: Option<Element>, focus: Option<FocusRequest>) -> Element {
+	let mut title = Heading(2, "Book entry").class(DISPLAY).class("text-xl");
+	if let Some(focus) = focus {
+		title = title.focus_on(focus);
+	}
 	View()
 		.class("flex-row items-center justify-between gap-2")
 		.child(
 			View()
 				.class("min-w-0 shrink flex-row flex-wrap items-center gap-x-3 gap-y-1")
-				.child(Heading(2, "Book entry").class(DISPLAY).class("text-xl"))
+				.child(title)
 				.child(status_tag(&data.journal)),
 		)
 		.children(close)
@@ -910,7 +920,9 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		ledger_layout::icon_button("Close book entry", Icon::Close)
 			.on_press(move || navigation.replace(target.clone()))
 	};
-	let header = data.as_ref().map(|data| heading(data, wide.then(close)));
+	let header = data
+		.as_ref()
+		.map(|data| heading(data, wide.then(close), None));
 	let mut body = View().class("gap-6");
 	if entry.busy.get() && !message.is_empty() {
 		body = body.child(calm::status(message.clone()));
@@ -941,7 +953,17 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			Journals::new(route.entity_id.clone()),
 		);
 		let title = match &data {
-			Some(data) => heading(data, None),
+			// On a phone the entry is the whole page: start there.
+			Some(data) => {
+				heading(
+					data,
+					None,
+					Some(calm::on_arrival(
+						&format!("Book entry {}", route.journal_id),
+						FocusRequest::new(),
+					)),
+				)
+			}
 			None => Heading(2, "Book entry").class(DISPLAY).class("text-xl"),
 		};
 		let content = View()
@@ -971,18 +993,43 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	} else {
 		crate::routes::budgets::entity_id::books::journals::index::pencil()
 	};
-	let page_header = books_chrome::header_beside_entry(
-		navigation,
-		&route.entity_id,
-		Some(Segment::Entries),
-		(current.loaded && !current.journals.is_empty()).then(|| tools(&state, true)),
-	);
+	let search = (current.loaded && !current.journals.is_empty()).then(|| tools(&state, true));
+	// Where the entry docks beside the register, an entry reached from
+	// outside Books (just saved in the editor, say) takes the focus, so
+	// its actions are a Tab away rather than past every row. Opening one
+	// from the register leaves focus there, as before.
+	let docks = navigation::inspector_docks();
+	let page_header = if docks {
+		books_chrome::header_under_sheet(
+			navigation,
+			&route.entity_id,
+			Some(Segment::Entries),
+			search,
+		)
+	} else {
+		books_chrome::header_beside_entry(
+			navigation,
+			&route.entity_id,
+			Some(Segment::Entries),
+			search,
+		)
+	};
 	let header = header.unwrap_or_else(|| {
 		View()
 			.class("flex-row items-center justify-between gap-2")
 			.child(Heading(2, "Book entry").class(DISPLAY).class("text-xl"))
 			.child(close())
 	});
+	let docked_header = match (&data, docks) {
+		(Some(data), true) => {
+			heading(
+				data,
+				Some(close()),
+				Some(calm::on_arrival("Books", FocusRequest::new())),
+			)
+		}
+		_ => header.clone(),
+	};
 	let docked = View()
 		.role(Role::Complementary)
 		.aria_label("Book entry")
@@ -995,7 +1042,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 				.class("absolute top-0 bottom-0 left-0 w-px")
 				.class(tone_class("bg", RULE)),
 		)
-		.child(ledger_layout::docked_header(header.clone()))
+		.child(ledger_layout::docked_header(docked_header))
 		.child(ledger_layout::pane(body.clone()).class("grow"));
 	let sheet = (!navigation::inspector_docks()).then(|| {
 		let navigation = navigation.clone();

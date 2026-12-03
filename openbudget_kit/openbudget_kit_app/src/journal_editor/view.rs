@@ -143,7 +143,7 @@ fn backdrop(screen: &Screen) -> Element {
 		navigation,
 		entity_id,
 		Segment::Entries,
-		books_chrome::header_under_sheet(navigation, entity_id, Some(Segment::Entries)),
+		books_chrome::header_under_sheet(navigation, entity_id, Some(Segment::Entries), None),
 		body,
 		None,
 	)
@@ -231,7 +231,8 @@ fn discard_confirmation(screen: &Screen) -> Element {
 		.child(
 			Heading(2, "Discard unsaved changes?")
 				.class("text-2xl")
-				.class(DISPLAY),
+				.class(DISPLAY)
+				.focus_on(calm::on_show()),
 		)
 		.children(new_entry.then(|| {
 			Text("Keep the entry for later to finish it before you sign out, or discard it.")
@@ -596,7 +597,7 @@ fn account_field(
 	}
 	let mut choosing = View().class("gap-2").child(button);
 	if picking {
-		choosing = choosing.child(account_search(screen, chart, account, key, find));
+		choosing = choosing.child(account_search(screen, chart, account, key, find, opener));
 	}
 	let close = screen.clone();
 	calm::closes_on_escape(choosing, Some(opener), move || {
@@ -614,6 +615,7 @@ fn account_search(
 	selected: &str,
 	key: usize,
 	find: FocusRequest,
+	opener: FocusRequest,
 ) -> Element {
 	let query = screen.find.get();
 	let mut matches: Vec<&LedgerAccount> = chart
@@ -635,6 +637,8 @@ fn account_search(
 		move || {
 			if let Some(first) = &first {
 				choose_account(&submit, key, first);
+				// Back to the account control, so typing goes on from there.
+				opener.request();
 			}
 		},
 	);
@@ -646,7 +650,10 @@ fn account_search(
 				&format!("{} {}", option.code, option.name),
 				selected == option_id,
 			)
-			.on_press(move || choose_account(&select, key, &option_id)),
+			.on_press(move || {
+				choose_account(&select, key, &option_id);
+				opener.request();
+			}),
 		)
 	});
 	let choices: Vec<_> = choices.collect();
@@ -1013,7 +1020,8 @@ fn confirmation(chart: &Chart, draft: &Draft) -> Element {
 		.child(
 			Heading(2, "Post this journal?")
 				.class("text-2xl")
-				.class(DISPLAY),
+				.class(DISPLAY)
+				.focus_on(calm::on_show()),
 		)
 		.child(Text(
 			"Posting adds this entry to the ledger. A posted journal is immutable.",
