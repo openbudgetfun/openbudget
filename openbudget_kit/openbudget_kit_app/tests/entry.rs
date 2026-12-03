@@ -7,16 +7,20 @@ use leptoskit_testing::WidgetTester;
 #[test]
 fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Error>> {
 	let mut tester = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
-	tester.get_by_role(Role::Heading, "OpenBudget")?;
+	tester.get_by_role(Role::Heading, "Give your money a job.")?;
+	tester.get_by_text("OpenBudget")?;
 	tester.get_by_test_id("brand-mark")?;
-	for label in ["Sign in", "Create an account"] {
+	for label in ["I already have an account", "Create account"] {
 		let action = tester.get_by_role(Role::Button, label)?;
 		assert!(action.frame.height >= 44.0, "{:?}", action.frame);
 		assert!(action.frame.x >= 0.0 && action.frame.x + action.frame.width <= 390.0);
 	}
 	assert!(tester.query_by_text("Your budgets")?.is_none());
 
-	tester.tap(&Finder::aria_role(Role::Button, "Sign in"))?;
+	tester.tap(&Finder::aria_role(
+		Role::Button,
+		"I already have an account",
+	))?;
 	tester.get_by_role(Role::Heading, "Sign in")?;
 	for (label, kind, value) in [
 		("Email", NativeKind::TextInput, "kit@example.test"),
@@ -46,8 +50,9 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 	tester.get_by_role(Role::Heading, "Create an account")?;
 
 	let mut other = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
-	other.get_by_role(Role::Heading, "OpenBudget")?;
-	other.tap(&Finder::aria_role(Role::Button, "Create an account"))?;
+	other.get_by_role(Role::Heading, "Give your money a job.")?;
+	other.get_by_text("OpenBudget")?;
+	other.tap(&Finder::aria_role(Role::Button, "Create account"))?;
 	other.get_by_role(Role::Heading, "Create an account")?;
 	other.get_by_text("Email")?;
 	other.get_by_label("Email")?;
@@ -56,6 +61,109 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 		"Already have an account? Sign in",
 	))?;
 	other.get_by_role(Role::Heading, "Sign in")?;
+	Ok(())
+}
+
+/// Whether the subtree at `id` draws a filled shape in the accent colour:
+/// the coral that marks a screen's one primary action.
+fn draws_accent_fill(tester: &WidgetTester, id: leptoskit::yoga::NodeId) -> bool {
+	let surface = tester.surface();
+	let accent = leptoskit_skribble::ink::color(openbudget_kit_app::theme::ACCENT);
+	let mut pending = vec![id];
+	while let Some(node) = pending.pop() {
+		let props = surface.props(node);
+		if surface.kind(node) == NativeKind::Vector
+			&& props.color == Some(accent)
+			&& props.drawing.as_ref().is_some_and(|drawing| {
+				drawing
+					.paths()
+					.iter()
+					.any(|path| path.fill_color().is_some())
+			}) {
+			return true;
+		}
+		pending.extend_from_slice(surface.children(node));
+	}
+	false
+}
+
+#[test]
+fn welcome_fits_every_surface_with_one_primary_action() -> Result<(), Box<dyn std::error::Error>> {
+	let mut tester = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
+	let envelopes = ["rent", "food", "fun"].map(|name| Finder::test_id(format!("envelope-{name}")));
+	for (width, height) in [
+		(320.0, 568.0),
+		(390.0, 844.0),
+		(380.0, 600.0),
+		(768.0, 1024.0),
+		(1116.0, 1582.0),
+		(1440.0, 900.0),
+		(1920.0, 1080.0),
+	] {
+		tester.resize(width, height)?;
+		let size = format!("{width}x{height}");
+		let primary = tester.find_all(&Finder::test_id("primary-action"));
+		assert_eq!(primary.len(), 1, "{size}");
+		let primary = primary[0].frame;
+		assert_eq!(
+			tester.get_by_role(Role::Button, "Create account")?.frame,
+			primary,
+			"{size}"
+		);
+		assert!(primary.y + primary.height <= height, "{size}: {primary:?}");
+
+		let surface = tester.surface();
+		let mut pending = vec![surface.root().ok_or("a mounted screen")?];
+		let mut coral = Vec::new();
+		while let Some(id) = pending.pop() {
+			let props = surface.props(id);
+			if props.aria().effective_role(surface.kind(id)) == Some(Role::Button)
+				&& draws_accent_fill(&tester, id)
+			{
+				coral.push(props.accessible_name().unwrap_or_default().to_owned());
+			}
+			pending.extend_from_slice(surface.children(id));
+		}
+		assert_eq!(coral, ["Create account"], "{size}");
+
+		for envelope in &envelopes {
+			let frame = tester.get(envelope)?.frame;
+			assert!(
+				frame.height >= 44.0 && frame.width >= 44.0,
+				"{size}: {frame:?}"
+			);
+			assert!(
+				frame.x >= 0.0 && frame.x + frame.width <= width,
+				"{size}: {frame:?}"
+			);
+			assert!(
+				frame.y + frame.height <= height,
+				"{size}: {envelope:?} {frame:?}"
+			);
+		}
+
+		let heading = tester
+			.get_by_role(Role::Heading, "Give your money a job.")?
+			.frame;
+		let rent = tester.get(&envelopes[0])?.frame;
+		if width >= 768.0 {
+			// Two columns: the words and actions beside the sketch, the pair
+			// centred rather than pinned to the top left of the window.
+			assert!(
+				rent.x >= primary.x + primary.width,
+				"{size}: {rent:?} {primary:?}"
+			);
+			assert!(heading.x >= (width - 1120.0) / 2.0, "{size}: {heading:?}");
+			let top = heading.y.min(rent.y);
+			let bottom = (primary.y + primary.height).max(rent.y + rent.height);
+			assert!(
+				(top - (height - bottom)).abs() <= height * 0.2,
+				"{size}: {top} {bottom}"
+			);
+		} else {
+			assert!(rent.y > heading.y && primary.y > rent.y, "{size}");
+		}
+	}
 	Ok(())
 }
 

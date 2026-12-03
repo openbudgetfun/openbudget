@@ -1,8 +1,12 @@
-//! The typography and paper palette used by OpenBudget screens.
+//! The typography, colour tokens and themes used by OpenBudget screens.
+//!
+//! Every colour a screen paints comes from the named tokens below, so a new
+//! palette is a change to this file alone.
 
 use leptoskit_skribble::Palette;
 use leptoskit_skribble::Theme;
 use leptoskit_skribble::colorway::Rgba;
+use leptoskit_skribble::ink::tone_class;
 
 /// Linear Playful for body copy, labels, and input text.
 pub const HAND: &str = "font-[var(--hand)]";
@@ -36,10 +40,32 @@ pub const RULE_LIGHT: &str = "bg-[#e0d5ca]";
 /// A strong rule above totals and under a headline: the muted ink, opaque.
 pub const RULE_STRONG: &str = "bg-[#726681]";
 
+/// White paper: the ground of the welcome, sign-in and registration screens.
+pub const PAPER: Rgba = Rgba::hex(0xff_ff_ff);
+
+/// Near-black ink for text and drawn lines, 17:1 on [`PAPER`].
+pub const INK: Rgba = Rgba::hex(0x1a_12_33);
+
+/// Quieter ink for secondary marks, 7:1 on [`PAPER`].
+pub const MUTED_INK: Rgba = Rgba::hex(0x5b_4f_7a);
+
+/// The one primary action on a screen.
+pub const ACCENT: Rgba = Palette::LIGHT.accent;
+
+/// Money that has a job. As a shape on [`PAPER`] it keeps 3:1, and [`INK`]
+/// on it keeps 4.5:1.
+pub const JOB: Rgba = Rgba::hex(0x2f_a3_5a);
+
+/// The light wash of [`JOB`] behind ink text, such as an envelope's amount.
+pub const JOB_WASH: Rgba = Rgba::hex(0xd3_f2_dc);
+
+/// The previous cream ground, still used by the signed-in screens.
+const NEWSPRINT_PAPER: Rgba = Rgba::hex(0xff_f4_de);
+
 const NEWSPRINT: Palette = Palette {
-	paper: Rgba::hex(0xff_f4_de),
-	ink: Rgba::hex(0x1a_12_33),
-	muted_ink: Rgba::hex(0x5b_4f_7a),
+	paper: NEWSPRINT_PAPER,
+	ink: INK,
+	muted_ink: MUTED_INK,
 	..Palette::LIGHT
 };
 
@@ -51,6 +77,68 @@ pub const OPENBUDGET: Theme = Theme {
 	dark: NEWSPRINT,
 	..Theme::SKRIBBLE
 };
+
+const WHITE_PAGE: Palette = Palette {
+	paper: PAPER,
+	ink: INK,
+	muted_ink: MUTED_INK,
+	marker: JOB_WASH,
+	accent: ACCENT,
+	..Palette::LIGHT
+};
+
+/// White paper and near-black ink with the Skribble pen, for the screens
+/// people see before they sign in. Like [`OPENBUDGET`], it keeps one look in
+/// both system appearances.
+pub const ENTRY: Theme = Theme {
+	light: WHITE_PAGE,
+	dark: WHITE_PAGE,
+	..Theme::SKRIBBLE
+};
+
+/// The white ground and ink colour for a whole entry screen.
+pub fn entry_ground() -> String {
+	format!(
+		"{} {}",
+		tone_class("bg", ENTRY.paper()),
+		tone_class("text", ENTRY.ink())
+	)
+}
+
+#[cfg(test)]
+mod entry_tests {
+	use super::*;
+
+	/// The WCAG 2 contrast ratio between two opaque colours.
+	fn contrast(a: Rgba, b: Rgba) -> f64 {
+		fn luminance(colour: Rgba) -> f64 {
+			let channel = |value: u8| {
+				let value = f64::from(value) / 255.0;
+				if value <= 0.040_45 {
+					value / 12.92
+				} else {
+					((value + 0.055) / 1.055).powf(2.4)
+				}
+			};
+			0.2126 * channel(colour.red)
+				+ 0.7152 * channel(colour.green)
+				+ 0.0722 * channel(colour.blue)
+		}
+		let (a, b) = (luminance(a), luminance(b));
+		(a.max(b) + 0.05) / (a.min(b) + 0.05)
+	}
+
+	#[test]
+	fn entry_tokens_keep_readable_contrast() {
+		for (name, ground) in [("paper", PAPER), ("job", JOB), ("job wash", JOB_WASH)] {
+			assert!(contrast(INK, ground) >= 4.5, "ink on {name}");
+		}
+		assert!(contrast(MUTED_INK, PAPER) >= 4.5, "muted ink on paper");
+		assert!(contrast(JOB, PAPER) >= 3.0, "a job's shape on paper");
+		assert_eq!(ENTRY.paper().light, PAPER);
+		assert_eq!(OPENBUDGET.paper().light, NEWSPRINT_PAPER);
+	}
+}
 
 #[cfg(test)]
 mod tests {

@@ -2,6 +2,8 @@
 use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm;
 use crate::components::calm_forms;
@@ -10,10 +12,16 @@ use crate::components::sketch::labeled_editor;
 use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::index::brand_mark;
+use crate::routes::index::entry_feedback;
+use crate::routes::index::entry_page;
+use crate::routes::index::entry_title;
+use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::ENTRY;
 use crate::theme::FIGURES;
-use crate::theme::OPENBUDGET;
+use crate::theme::LARGE_LEADING;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Register;
@@ -35,6 +43,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let busy = remember(|| false);
 	let error = remember(String::new);
 	let session = session::current();
+	let blocked = session.is_none();
 	let unavailable = session::unavailable_message();
 	let to_home = navigation.clone();
 	let to_login = navigation.clone();
@@ -132,7 +141,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		} else {
 			"Continue"
 		})
-		.theme(OPENBUDGET)
+		.theme(ENTRY)
 		.disabled(pending)
 		.class("w-full")
 		.on_press({
@@ -141,18 +150,35 @@ pub fn Page(navigation: &Navigation) -> Element {
 		})
 		.build();
 
-	ScrollView().class("h-screen w-full shrink-0").child(
-		View()
-			.class("w-full max-w-md self-center gap-5 py-8")
-			.class(crate::theme::GUTTER)
-			.child(calm::back(navigation, "Home", Home))
-			.child(calm::title("Create an account"))
-			.child(labeled_editor(label, field, 2))
-			.children((!message.is_empty()).then(|| Alert(message)))
-			.child(submit)
-			.child(
-				calm::navigation_row("Already have an account? Sign in")
-					.on_press(move || to_login.navigate(Login)),
-			),
-	)
+	let step_hint = match stage {
+		0 => En.register_step_email(),
+		1 => En.register_step_code(),
+		_ => En.register_step_password(),
+	};
+	let intro = View()
+		.class("gap-2 md:gap-4")
+		.child(calm::back(navigation, "Home", Home))
+		.child(
+			View()
+				.class("flex-row items-center gap-3")
+				.child(brand_mark("size-9 md:size-12 lg:size-14"))
+				.child(
+					entry_title("Create an account")
+						.class("min-w-0 flex-1 text-3xl md:text-4xl lg:text-6xl")
+						.class(LARGE_LEADING),
+				),
+		)
+		.child(Text(format!("{step_hint}.")).class("text-base md:text-lg lg:text-xl"));
+	let form = View()
+		.class("gap-4")
+		.child(labeled_editor(label, field, 2))
+		.children(entry_feedback(pending, message, blocked, move || {
+			continue_now()
+		}))
+		.child(submit)
+		.child(
+			onward("Already have an account? Sign in").on_press(move || to_login.navigate(Login)),
+		);
+
+	entry_page(intro, form, None)
 }
