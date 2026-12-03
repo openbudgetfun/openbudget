@@ -6,7 +6,7 @@ use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::CreateEntity;
 use openbudget_serverpod_client::EntityKind;
 
-use crate::components::budget_navigation::destination;
+use crate::components::calm;
 use crate::components::sketch::labeled_editor;
 use crate::routes::Budgets;
 use crate::routes::Login;
@@ -144,6 +144,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 	ScrollView().class("h-screen w-full shrink-0").child(
 		View()
 			.class("w-full max-w-md self-center gap-4 px-6 py-8")
+			.children((!pending).then(|| calm::back(navigation, "Budgets", Budgets)))
 			.child(Heading(1, "Create a personal budget").class(format!("text-4xl {DISPLAY}")))
 			.child(labeled_editor(
 				"Budget name",
@@ -170,7 +171,6 @@ pub fn Page(navigation: &Navigation) -> Element {
 			)
 			.children(regional_open.then(|| View().class("gap-3").children(fields)))
 			.children((!message.is_empty()).then(|| Alert(message)))
-			.child(submit)
-			.children((!pending).then(|| destination(navigation, "Cancel", Budgets, false))),
+			.child(submit),
 	)
 }

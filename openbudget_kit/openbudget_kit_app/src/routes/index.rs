@@ -8,6 +8,7 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 
 use crate::components::budget_navigation::destination;
+use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_picker;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -53,11 +54,10 @@ pub fn Page(navigation: &Navigation) -> Element {
 					.child(Heading(1, "OpenBudget").class(DISPLAY).class("text-4xl")),
 			)
 			.child(destination(navigation, En.login_button(), Login, true))
-			.child(destination(
+			.child(navigation_row(
 				navigation,
 				En.login_create_account(),
 				Register,
-				false,
 			)),
 	)
 }

@@ -1,12 +1,14 @@
 //! Personal budget selection and access to business budgets.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredButton;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
 use crate::components::budget_navigation::destination;
+use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_navigation::sign_out;
+use crate::components::calm;
 use crate::routes::Create;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -124,6 +126,7 @@ pub(crate) fn page(
 				.iter()
 				.any(|budget| budget.kind != EntityKind::Individual);
 			let mut count = 0;
+			let mut list = View().role(Role::Navigation).aria_label("Budgets");
 
 			for budget in budgets
 				.into_iter()
@@ -131,13 +134,9 @@ pub(crate) fn page(
 			{
 				let Some(entity_id) = budget.id else { continue };
 				count += 1;
-				content = content.child(destination(
-					navigation,
-					budget.name,
-					Plan { entity_id },
-					false,
-				));
+				list = list.child(navigation_row(navigation, budget.name, Plan { entity_id }));
 			}
+			content = content.child(list);
 
 			if !showing_work {
 				if count == 0 {
@@ -148,23 +147,18 @@ pub(crate) fn page(
 					navigation,
 					"Create a personal budget",
 					Create,
-					count == 0,
+					false,
 				));
 			}
 
 			if has_business {
 				content = content.child(
-					WiredButton::builder()
-						.label(if showing_work {
-							"Personal budgets"
-						} else {
-							"Business budgets"
-						})
-						.theme(OPENBUDGET)
-						.variant(ButtonVariant::Secondary)
-						.class("min-h-11")
-						.on_press(move || work.set(!showing_work))
-						.build(),
+					calm::action(if showing_work {
+						"Personal budgets"
+					} else {
+						"Business budgets"
+					})
+					.on_press(move || work.set(!showing_work)),
 				);
 			}
 		}

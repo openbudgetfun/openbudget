@@ -16,10 +16,11 @@ use openbudget_serverpod_client::BudgetMonth;
 use crate::components::balances::BalanceList;
 use crate::components::balances::BalanceState;
 use crate::components::balances::budget_amount;
-use crate::components::budget_navigation::budget_navigation;
 use crate::components::budget_navigation::destination;
+use crate::components::calm;
 use crate::components::move_money;
 use crate::routes::Login;
+use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Spending;
 use crate::services::session;
@@ -222,8 +223,7 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 		.children(
 			Fragment::new()
 				.with(label)
-				.with(Text(amount).class(FIGURES).class(size))
-				.with(Text(format!("Budget currency: {}", plan.currency_code)).class("text-sm")),
+				.with(Text(amount).class(FIGURES).class(size)),
 		)
 		.build()
 }
@@ -281,73 +281,75 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.aria_label("Choose a month")
 		.class("flex-row flex-wrap items-center gap-2");
 
-	for (direction, label, accessible_name, seed) in
-		[(-1, "‹", "Previous month", 25), (1, "›", "Next month", 26)]
+	let is_editing = editing.get();
+	for (direction, label, accessible_name) in [(-1, "‹", "Previous month"), (1, "›", "Next month")]
 	{
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
 
 		month_controls = month_controls.child(
-			button(
-				label,
-				seed,
-				busy || key.is_none(),
-				"min-w-11 px-3 py-2",
-				move || {
+			calm::action(label)
+				.class("min-w-11 items-center")
+				.enabled(!busy && key.is_some())
+				.on_press(move || {
 					if let Some(key) = key {
 						editing.set(false);
 						load_month(key);
 					}
-				},
-			)
-			.aria_label(accessible_name),
+				})
+				.aria_label(accessible_name),
 		);
+		if direction == -1 {
+			let month_label = current_date
+				.map(|date| date.format("%B %Y").to_string())
+				.unwrap_or_else(|| "Budget".into());
+			month_controls = month_controls.child(
+				Pressable("Jump to month")
+					.enabled(!busy)
+					.class("min-h-11 justify-center")
+					.child(Heading(1, month_label).class(DISPLAY).class("text-3xl"))
+					.on_press(move || {
+						if !is_editing {
+							draft.set(
+								current_date
+									.map(|date| date.format("%Y-%m").to_string())
+									.unwrap_or_default(),
+							);
+							date_error.set(false);
+						}
+
+						editing.set(!is_editing);
+					})
+					.aria_label(if is_editing {
+						"Cancel month selection"
+					} else {
+						"Jump to month"
+					})
+					.aria_expanded(is_editing),
+			);
+		}
 	}
 
-	let is_editing = editing.get();
-	month_controls = month_controls.child(
-		button(
-			if is_editing { "Cancel" } else { "Jump" },
-			27,
-			busy,
-			"px-3 py-2",
-			move || {
-				if !is_editing {
-					draft.set(
-						current_date
-							.map(|date| date.format("%Y-%m").to_string())
-							.unwrap_or_default(),
-					);
-					date_error.set(false);
-				}
-
-				editing.set(!is_editing);
-			},
-		)
-		.aria_label(if is_editing {
-			"Cancel month selection"
-		} else {
-			"Jump to month"
-		})
-		.aria_expanded(is_editing),
-	);
-
 	let name = state.name.get();
+	let more_navigation = navigation.clone();
+	let more_route = More {
+		entity_id: route.entity_id.clone(),
+	};
 	let header = View()
 		.class("gap-2")
-		.children((!name.is_empty()).then(|| Text(name).class("text-base")))
 		.child(
-			Heading(
-				1,
-				current_date
-					.map(|date| date.format("%B %Y").to_string())
-					.unwrap_or_else(|| "Budget".into()),
-			)
-			.class(DISPLAY)
-			.class("text-3xl"),
-		);
+			View()
+				.class("flex-row items-center justify-between")
+				.children((!name.is_empty()).then(|| Text(name).class("text-base")))
+				.child(
+					calm::action("More ›")
+						.aria_label("More")
+						.on_press(move || more_navigation.navigate(more_route.clone())),
+				),
+		)
+		.child(month_controls);
 
-	let mut month_tools = month_controls;
+	let mut month_tools = View();
 	if is_editing {
 		let submit_month = load_month.clone();
 		let invalid = date_error.get();
@@ -403,7 +405,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		.class("w-full max-w-[640px] shrink-0 gap-4")
 		.test_id("plan-content")
 		.child(header);
-	let links = budget_navigation(navigation, &route.entity_id);
 
 	let balances = state.snapshot.with(|snapshot| {
 		snapshot.as_ref().map(|month| {
@@ -432,46 +433,49 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	if let Some((total, balances, has_categories)) = balances {
 		content = content
-			.child(destination(
-				navigation,
-				"Add spending",
-				Spending {
-					entity_id: route.entity_id.clone(),
-				},
-				true,
-			))
-			.child(balances)
 			.child(total)
-			.child(month_tools)
-			.child(links);
+			.children(is_editing.then_some(month_tools))
+			.child(
+				View()
+					.class("flex-row gap-2")
+					.child(destination(
+						navigation,
+						"Add spending",
+						Spending {
+							entity_id: route.entity_id.clone(),
+						},
+						true,
+					))
+					.children(has_categories.then(|| {
+						let open = moving_money.get();
+						button(
+							if open {
+								"Close move money"
+							} else {
+								"Move money"
+							},
+							35,
+							false,
+							"min-h-11",
+							move || moving_money.set(!open),
+						)
+						.aria_expanded(open)
+					})),
+			)
+			.child(balances);
 
 		if has_categories {
 			let open = moving_money.get();
-			content = content
-				.child(
-					button(
-						if open {
-							"Close move money"
-						} else {
-							"Move money"
-						},
-						35,
-						false,
-						"min-h-11",
-						move || moving_money.set(!open),
-					)
-					.aria_expanded(open),
+			content = content.children(open.then(|| {
+				move_money::panel(
+					session.clone(),
+					navigation.clone(),
+					route.entity_id.clone(),
+					state.month,
+					state.busy,
+					state.snapshot,
 				)
-				.children(open.then(|| {
-					move_money::panel(
-						session.clone(),
-						navigation.clone(),
-						route.entity_id.clone(),
-						state.month,
-						state.busy,
-						state.snapshot,
-					)
-				}));
+			}));
 		}
 	} else {
 		let status = state.output.get();
@@ -495,8 +499,6 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				},
 			));
 		}
-
-		content = content.child(links);
 	}
 
 	ScrollView()
@@ -704,6 +706,7 @@ mod tests {
 					.find(&Finder::aria_role(Role::Status, "Loading month…"))
 					.unwrap();
 				wait_for(&mut tester, "£12.34").await;
+				assert_eq!(tester.find_all(&Finder::test_id("primary-action")).len(), 1);
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
 					.unwrap();

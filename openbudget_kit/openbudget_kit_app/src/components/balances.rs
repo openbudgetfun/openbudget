@@ -11,6 +11,7 @@ use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
+use crate::components::calm;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::HAND;
@@ -61,23 +62,15 @@ fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 		("Activity", row.activity_minor),
 	];
 
-	View()
-		.role(Role::ListItem)
-		.class("gap-1.5 border-b border-[#72668138] py-2.5")
-		.child(
-			View()
-				.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
-				.child(
-					Text(row.envelope.name.clone())
-						.class("min-w-[104px] grow text-base font-semibold"),
-				)
-				.child(Text(available).class(FIGURES).class("text-lg font-bold")),
-		)
-		.child(
+	calm::data_row(
+		&row.envelope.name,
+		Some(
 			View()
 				.class("flex-row flex-wrap gap-x-3 gap-y-1")
 				.children(details.map(|(label, minor)| measure(label, minor, currency_code))),
-		)
+		),
+		&available,
+	)
 }
 
 fn category_group(name: &str, rows: impl IntoIterator<Item = Element>, seed: i64) -> Element {
@@ -97,11 +90,10 @@ fn category_group(name: &str, rows: impl IntoIterator<Item = Element>, seed: i64
 /// Shows assigned, activity, and available amounts in the entity's currency.
 #[component]
 pub fn BalanceList(state: BalanceState<'_>) -> Element {
-	let list = View().class(HAND).class("gap-3").child(
-		Heading(2, "Available by category")
-			.class(DISPLAY)
-			.class("text-xl"),
-	);
+	let list = View()
+		.class(HAND)
+		.class("gap-3")
+		.child(calm::section_heading("Available by category"));
 
 	let (month, currency_code) = match state {
 		BalanceState::Loading => {
