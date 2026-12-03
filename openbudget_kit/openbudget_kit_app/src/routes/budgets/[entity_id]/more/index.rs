@@ -76,11 +76,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			"Accounts",
 			Accounts::for_account(id(), None),
 		))
-		.child(navigation_row(
-			navigation,
-			"Reflect",
-			Reflect { entity_id: id() },
-		))
+		.child(navigation_row(navigation, "Reflect", Reflect::new(id())))
 		.child(navigation_row(
 			navigation,
 			"Recurring",

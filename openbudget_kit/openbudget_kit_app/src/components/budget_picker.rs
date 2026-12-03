@@ -47,7 +47,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 	let entity_id = budget.id.clone().unwrap_or_default();
 	match section {
 		Some("accounts") => Accounts::new(entity_id).into(),
-		Some("reflect") => Reflect { entity_id }.into(),
+		Some("reflect") => Reflect::new(entity_id).into(),
 		Some("recurring") => Recurring { entity_id }.into(),
 		Some("guide") => Assistant { entity_id }.into(),
 		Some("taxes") => Tax { entity_id }.into(),

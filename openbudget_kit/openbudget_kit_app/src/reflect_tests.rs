@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use leptoskit::native::Role;
 use leptoskit::remember::ScreenState;
+use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -19,6 +20,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
+use crate::components::calm;
 use crate::routes::Navigation;
 use crate::routes::Reflect;
 use crate::routes::Route;
@@ -73,13 +75,6 @@ impl Fixture {
 		request
 	}
 
-	async fn entity(&mut self, id: &str, token: &str, body: Value) {
-		let request = self.next_request(token).await;
-		assert_eq!(request.path, "entity/get");
-		assert_eq!(request.body, json!({"entityId": id}));
-		request.reply(body);
-	}
-
 	async fn current_month(&mut self, token: &str, entities: Value) {
 		let request = self.next_request(token).await;
 		assert_eq!(request.path, "entity/listSummaries");
@@ -87,31 +82,54 @@ impl Fixture {
 		request.reply(entities);
 	}
 
-	async fn report_requests(
-		&mut self,
-		id: &str,
-		token: &str,
-		from: i32,
-		to: i32,
-	) -> (Request, Request) {
-		let first = self.next_request(token).await;
-		let second = self.next_request(token).await;
-		let (spending, summaries) = if first.path == "report/spending" {
-			(first, second)
-		} else {
-			(second, first)
-		};
-		assert_eq!(spending.path, "report/spending");
-		assert_eq!(summaries.path, "report/monthSummaries");
-		assert_eq!(
-			spending.body,
-			json!({"entityId": id, "fromMonth": from, "toMonth": to, "grouping": "category", "byMonth": false})
-		);
-		assert_eq!(
-			summaries.body,
-			json!({"entityId": id, "fromMonth": from, "toMonth": to})
-		);
-		(spending, summaries)
+	/// The three reads a period needs, in whatever order they arrive.
+	async fn reports(&mut self, id: &str, token: &str, from: i32, to: i32) -> Reports {
+		let mut spending = None;
+		let mut months = None;
+		let mut accounts = None;
+		for _ in 0..3 {
+			let request = self.next_request(token).await;
+			match request.path.as_str() {
+				"report/spending" => {
+					assert_eq!(
+						request.body,
+						json!({"entityId": id, "fromMonth": from, "toMonth": to, "grouping": "envelope", "byMonth": true})
+					);
+					spending = Some(request);
+				}
+				"report/monthSummaries" => {
+					assert_eq!(
+						request.body,
+						json!({"entityId": id, "fromMonth": from, "toMonth": to})
+					);
+					months = Some(request);
+				}
+				"account/list" => {
+					assert_eq!(request.body, json!({"entityId": id}));
+					accounts = Some(request);
+				}
+				path => panic!("unexpected request to {path}"),
+			}
+		}
+		Reports {
+			spending: spending.unwrap(),
+			months: months.unwrap(),
+			accounts: accounts.unwrap(),
+		}
+	}
+}
+
+struct Reports {
+	spending: Request,
+	months: Request,
+	accounts: Request,
+}
+
+impl Reports {
+	fn reply(self, spending: Value, months: Value, accounts: Value) {
+		self.spending.reply(spending);
+		self.months.reply(months);
+		self.accounts.reply(accounts);
 	}
 }
 
@@ -199,22 +217,52 @@ fn entity(id: &str, name: &str, currency: &str) -> Value {
 fn summary(month: i32, income: i64) -> Value {
 	json!({
 		"__className__": "BudgetMonthSummary", "month": month, "incomeMinor": income,
-		"uncategorizedMinor": -7, "fxDifferenceMinor": -8, "allocatedMinor": 10, "activityMinor": -20,
-		"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0, "readyToAssignMinor": -30, "availableMinor": 40
+		"uncategorizedMinor": 0, "fxDifferenceMinor": 0, "allocatedMinor": 50000, "activityMinor": -20,
+		"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0, "readyToAssignMinor": 0, "availableMinor": 40
 	})
 }
 
-fn spending(group: Option<&str>, name: &str, spent: i64, received: i64) -> Value {
+fn spending(group: Option<&str>, name: &str, month: i32, spent: i64, received: i64) -> Value {
 	json!({
-		"__className__": "SpendingRow", "groupId": group, "name": name, "outflowMinor": spent,
-		"inflowMinor": received, "transactionCount": 1
+		"__className__": "SpendingRow", "groupId": group, "name": name, "month": month,
+		"outflowMinor": spent, "inflowMinor": received, "transactionCount": 1
 	})
+}
+
+fn account(id: &str, code: &str, balance: i64, closed: bool) -> Value {
+	json!({
+		"id": id, "entityId": "home", "name": id, "kind": "checking", "currencyCode": code,
+		"balanceSource": "transactions", "balanceMinor": balance, "onBudget": true,
+		"closedAt": if closed { json!("2026-01-01T00:00:00.000Z") } else { Value::Null }
+	})
+}
+
+/// Six months of a household: rent every month, more food in October, when
+/// less came in, and a little spending with no category in December.
+fn six_months() -> (Value, Value) {
+	let mut rows = Vec::new();
+	let mut months = Vec::new();
+	for month in 202607..=202612 {
+		rows.push(spending(Some("rent"), "Rent", month, -90_000, 0));
+		rows.push(spending(
+			Some("food"),
+			"Food",
+			month,
+			if month == 202610 { -20_000 } else { -10_000 },
+			0,
+		));
+		months.push(summary(
+			month,
+			if month == 202610 { 100_000 } else { 300_000 },
+		));
+	}
+	rows.push(spending(None, "No envelope", 202612, -1_500, 0));
+	rows.push(spending(Some("salary"), "Salary", 202612, 0, 300_000));
+	(json!(rows), json!(months))
 }
 
 fn route(id: &str) -> Reflect {
-	Reflect {
-		entity_id: id.into(),
-	}
+	Reflect::new(id)
 }
 
 fn mount(navigation: Navigation, session: Session) -> WidgetTester {
@@ -234,12 +282,19 @@ fn mount(navigation: Navigation, session: Session) -> WidgetTester {
 	.unwrap()
 }
 
+/// Resizes the window the width model reads as well as the tester's.
+fn resize(tester: &mut WidgetTester, width: f32, height: f32) {
+	crate::navigation::TEST_WIDTH.set(width);
+	tester.resize(width, height).unwrap();
+	tester.pump();
+}
+
 fn button(name: &str) -> Finder {
 	Finder::aria_role(Role::Button, name)
 }
 
-fn month_field() -> Finder {
-	Finder::aria_role(Role::TextBox, "Ending month (YYYY-MM)")
+fn link(name: &str) -> Finder {
+	Finder::aria_role(Role::Link, name)
 }
 
 async fn wait_for(tester: &mut WidgetTester, text: &str) {
@@ -256,6 +311,20 @@ async fn wait_for(tester: &mut WidgetTester, text: &str) {
 	.unwrap_or_else(|_| panic!("{text:?} did not appear\n{}", tester.describe()));
 }
 
+async fn wait_for_widget(tester: &mut WidgetTester, finder: &Finder) {
+	tokio::time::timeout(WAIT, async {
+		loop {
+			tester.pump();
+			if !tester.find_all(finder).is_empty() {
+				break;
+			}
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("{finder:?} did not appear\n{}", tester.describe()));
+}
+
 async fn check_late_reply(tester: &mut WidgetTester, forbidden: &str) {
 	for _ in 0..10 {
 		tokio::time::sleep(Duration::from_millis(10)).await;
@@ -264,106 +333,373 @@ async fn check_late_reply(tester: &mut WidgetTester, forbidden: &str) {
 	}
 }
 
+/// Mounts Reflect for the household and answers the six-month reads.
+async fn six_month_household(api: &mut Fixture, nav: Navigation) -> WidgetTester {
+	sign_in(&api.session, "current");
+	let mut tester = mount(nav, api.session.clone());
+	api.current_month(
+		"current",
+		json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+	)
+	.await;
+	let (rows, months) = six_months();
+	api.reports("home", "current", 202607, 202612).await.reply(
+		rows,
+		months,
+		json!([
+			account("everyday", "GBP", 250_000, false),
+			account("old", "GBP", 999_999, true)
+		]),
+	);
+	wait_for(&mut tester, "£16,000.00").await;
+	tester
+}
+
 #[tokio::test]
-async fn reflect_bootstraps_from_the_entity_month_and_filters_with_exact_base_figures() {
+async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+
+			// Income, spending, kept and net worth, with closed accounts left out.
+			let glance = tester
+				.find(&Finder::aria_role(
+					Role::Group,
+					"Jul – Dec 2026 at a glance",
+				))
+				.unwrap();
+			assert!(glance.frame.width <= 390.0);
+			for figure in ["£16,000.00", "£6,115.00", "+£9,885.00", "£2,500.00"] {
+				tester.get_by_text(figure).unwrap();
+			}
+			tester.get_by_text("£2,666.66 a month on average").unwrap();
+			tester.get_by_text("62% of income").unwrap();
+			tester.get_by_text("Across 1 open account").unwrap();
+			tester.find(&Finder::test_id("money-funded")).unwrap();
+
+			// The chart is named by what it shows, and the words are on the page.
+			let words = "£16,000.00 came in and £6,115.00 went out over these 6 months. \
+			             More went out than came in during October.";
+			tester.find(&Finder::aria_role(Role::Img, words)).unwrap();
+			tester.resize(390.0, 2600.0).unwrap();
+			tester.get_by_text(words).unwrap();
+
+			// Where the money went, largest first, with shares.
+			for name in [
+				"Rent, £5,400.00, 88% of spending",
+				"Food, £700.00, 11% of spending",
+				"Uncategorised, £15.00, <1% of spending",
+			] {
+				tester.find(&link(name)).unwrap();
+			}
+			assert!(tester.query_all_by_text("Salary").is_empty());
+
+			// On a phone the months are a list; the kept figure carries its sign.
+			tester
+				.find(&Finder::aria_role(Role::List, "Month by month"))
+				.unwrap();
+			tester
+				.find(&Finder::label(
+					"October 2026: In £1,000.00 · Out £1,100.00, kept minus £100.00",
+				))
+				.unwrap();
+
+			// The chart's table alternative shows the same months as numbers.
+			tester.tap(&button("Show as table")).unwrap();
+			tester
+				.find(&Finder::aria_role(
+					Role::Table,
+					"Income and spending by month",
+				))
+				.unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::test_id("reflect-chart"))
+					.is_empty()
+			);
+			tester.tap(&button("Show as chart")).unwrap();
+			tester.find(&Finder::test_id("reflect-chart")).unwrap();
+
+			// A wide window has room for the full month-by-month table.
+			resize(&mut tester, 1440.0, 2000.0);
+			tester
+				.find(&Finder::aria_role(Role::Table, "Month by month"))
+				.unwrap();
+			tester.get_by_text("Ready to assign at month end").unwrap();
+			tester.get_by_text("All figures in GBP").unwrap();
+			calm::assert_disabled_controls_say_why(&tester);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_keeps_the_period_in_the_address() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let nav = Navigation::new(route("home"));
+			let mut tester = six_month_household(&mut api, nav.clone()).await;
+
+			// The chips sit at the foot of a phone screen, under the thumb.
+			let chips = tester.find(&Finder::test_id("reflect-period")).unwrap();
+			assert!(chips.frame.y > 700.0, "{:?}", chips.frame);
+
+			tester.tap(&button("This month")).unwrap();
+			assert_eq!(
+				nav.current(),
+				Reflect {
+					period: Some("month".into()),
+					..route("home")
+				}
+				.into()
+			);
+			// The budget's month is already known: only the reports are read.
+			api.reports("home", "current", 202612, 202612).await.reply(
+				json!([]),
+				json!([summary(202612, 0)]),
+				json!([]),
+			);
+			wait_for(&mut tester, "Nothing spent yet in December.").await;
+
+			tester.tap(&button("This year")).unwrap();
+			assert!(matches!(
+				nav.current(),
+				Route::Reflect(Reflect { ref period, .. }) if period.as_deref() == Some("year")
+			));
+			let year = api.reports("home", "current", 202601, 202612).await;
+
+			// A custom period is chosen a month at a time, never typed.
+			tester.tap(&button("Custom")).unwrap();
+			drop(year);
+			tester
+				.find(&Finder::aria_role(Role::Group, "From: January 2026"))
+				.unwrap();
+			let later = button("Later to month");
+			assert_eq!(
+				tester
+					.get(&later)
+					.unwrap()
+					.props
+					.aria()
+					.description
+					.as_deref(),
+				Some("Reflect looks back from this month.")
+			);
+			for _ in 0..2 {
+				tester.tap(&button("Later from month")).unwrap();
+			}
+			for _ in 0..2 {
+				tester.tap(&button("Earlier to month")).unwrap();
+			}
+			tester.tap(&button("Show Mar – Oct 2026")).unwrap();
+			assert_eq!(
+				nav.current(),
+				Reflect {
+					period: Some("custom".into()),
+					from: Some("2026-03".into()),
+					to: Some("2026-10".into()),
+					..route("home")
+				}
+				.into()
+			);
+			api.reports("home", "current", 202603, 202610).await;
+
+			// The same address opens the same period after a reload.
+			let reloaded =
+				Route::parse("/budgets/home/reflect?period=custom&from=2026-03&to=2026-10")
+					.unwrap();
+			assert_eq!(reloaded, nav.current());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_opens_a_category_with_the_register_query() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let nav = Navigation::new(route("home"));
+			let mut tester = six_month_household(&mut api, nav.clone()).await;
+			tester.resize(390.0, 2600.0).unwrap();
+
+			tester
+				.tap(&link("Rent, £5,400.00, 88% of spending"))
+				.unwrap();
+			assert_eq!(
+				nav.current(),
+				Reflect {
+					cat: Some("rent".into()),
+					..route("home")
+				}
+				.into()
+			);
+			let request = api.next_request("current").await;
+			assert_eq!(request.path, "transaction/list");
+			assert_eq!(
+				request.body,
+				json!({"query": {
+					"__className__": "TransactionQuery", "entityId": "home", "envelopeId": "rent",
+					"fromDate": "2026-07-01T00:00:00.000Z", "toDate": "2026-12-31T00:00:00.000Z",
+					"uncategorizedOnly": false, "limit": 100
+				}})
+			);
+			request.reply(json!({"items": [{
+				"transaction": {
+					"id": "t1", "accountId": "everyday", "date": "2026-12-01T00:00:00.000Z",
+					"amountMinor": -90000, "revision": 1
+				},
+				"accountCurrencyCode": "GBP", "accountName": "Everyday", "payeeName": "Landlord",
+				"lines": [{"amountMinor": -90000, "envelopeId": "rent"}]
+			}, {
+				"transaction": {
+					"id": "t2", "accountId": "travel", "date": "2026-11-30T00:00:00.000Z",
+					"amountMinor": -2000, "baseAmountMinor": -1594, "revision": 1
+				},
+				"accountCurrencyCode": "USD", "accountName": "Travel", "payeeName": "Hostel",
+				"lines": [{"amountMinor": -2000, "baseAmountMinor": -1594, "envelopeId": "rent"}]
+			}], "nextCursor": null}));
+			let row = link("1 Dec, Landlord, Everyday, minus £900.00");
+			wait_for_widget(&mut tester, &row).await;
+			// Another currency shows what the server converted it to, and
+			// what moved in the account.
+			tester
+				.find(&link(
+					"30 Nov, Hostel, Travel, minus £15.94, minus $20.00 in the account",
+				))
+				.unwrap();
+			// Below the docking width the transactions open in a sheet.
+			tester.find(&Finder::test_id("reflect-sheet")).unwrap();
+			let href = tester.get(&row).unwrap().props.href().map(str::to_owned);
+			assert!(
+				href.as_deref().is_some_and(|href| {
+					href.starts_with("/budgets/home/accounts?") && href.contains("txn=t1")
+				}),
+				"{href:?}"
+			);
+
+			// Wide enough, they dock beside the page instead.
+			resize(&mut tester, 1440.0, 1600.0);
+			tester.find(&Finder::test_id("reflect-inspector")).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::test_id("reflect-sheet"))
+					.is_empty()
+			);
+			tester.tap(&button("Close Rent")).unwrap();
+			assert_eq!(nav.current(), route("home").into());
+
+			// Spending with no category is read with the register's own filter.
+			// (The full sidebar reads the accounts it lists first.)
+			tester
+				.tap(&link("Uncategorised, £15.00, <1% of spending"))
+				.unwrap();
+			let mut request = api.next_request("current").await;
+			while request.path == "account/list" {
+				request.reply(json!([]));
+				request = api.next_request("current").await;
+			}
+			assert_eq!(
+				request.body,
+				json!({"query": {
+					"__className__": "TransactionQuery", "entityId": "home",
+					"fromDate": "2026-07-01T00:00:00.000Z", "toDate": "2026-12-31T00:00:00.000Z",
+					"uncategorizedOnly": true, "limit": 100
+				}})
+			);
+			request.reply(json!({"items": [], "nextCursor": null}));
+			wait_for(&mut tester, "No transactions in this period.").await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_counts_other_currencies_at_their_rate_and_names_what_it_cannot() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			sign_in(&api.session, "current");
-			let studio = entity("studio", "Studio", "JPY");
-			let nav = Navigation::new(route("studio"));
-			let mut tester = mount(nav.clone(), api.session.clone());
-			tester
-				.find(&Finder::aria_role(Role::Status, "Loading current report…"))
-				.unwrap();
+			let mut tester = mount(
+				Navigation::new(Reflect {
+					period: Some("month".into()),
+					..route("home")
+				}),
+				api.session.clone(),
+			);
 			api.current_month(
 				"current",
-				json!([
-					{"entity": entity("home", "Household", "GBP"), "month": 202612},
-					{"entity": studio, "month": 202701}
-				]),
+				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
 			)
 			.await;
-			let (spending_request, summaries) = api
-				.report_requests("studio", "current", 202701, 202701)
-				.await;
-			spending_request.reply(json!([
-				spending(Some("food"), "Groceries", -9_007_199_254_740_991, 2),
-				spending(None, "No category", -17, 0),
-				spending(Some("income"), "Income group", 0, 1_000_000)
-			]));
-			summaries.reply(json!([summary(202701, 1000)]));
-			wait_for(&mut tester, "Groceries").await;
-			tester.resize(320.0, 844.0).unwrap();
-			let amount = tester.get_by_text("¥9,007,199,254,741,008").unwrap();
-			assert!(amount.frame.x >= 0.0 && amount.frame.x + amount.frame.width <= 320.0);
-			tester.get_by_text("-¥9,007,199,254,740,008").unwrap();
-			tester.get_by_text("Uncategorised").unwrap();
-			tester.resize(320.0, 2100.0).unwrap();
-			tester.get_by_text("FX difference").unwrap();
-			tester.get_by_text("-¥8").unwrap();
-			assert!(tester.query_all_by_text("Income group").is_empty());
-			tester.tap(&button("Change period")).unwrap();
-			let field = tester.find(&month_field()).unwrap();
-			assert_eq!(field.props.value.as_deref(), Some("2027-01"));
-			assert!(field.frame.height >= 44.0);
-
-			tester
-				.tap(&Finder::aria_role(Role::Radio, "3 months"))
-				.unwrap();
-			tester.enter_text(&month_field(), "1900-01").unwrap();
-			tester.tap(&button("Apply period")).unwrap();
-			tester
-				.find(&Finder::aria_role(
-					Role::Alert,
-					"Enter a month as YYYY-MM and keep the range within 1900–9999.",
-				))
-				.unwrap();
-			tester.get_by_text("Groceries").unwrap();
-
-			tester.enter_text(&month_field(), "2027-02").unwrap();
-			tester.tap(&button("Apply period")).unwrap();
-			tester.get_by_text("Loading Dec 2026 – Feb 2027…").unwrap();
-			assert!(tester.query_all_by_text("Groceries").is_empty());
-			api.entity("studio", "current", studio.clone()).await;
-			let (rows, months) = api
-				.report_requests("studio", "current", 202612, 202702)
-				.await;
-			rows.reply(json!([]));
-			months.reply(json!([summary(202612, 1), summary(202702, 3)]));
-			wait_for(&mut tester, "Could not load Dec 2026 – Feb 2027.").await;
-			tester.tap(&button("Retry")).unwrap();
-
-			api.entity("studio", "current", studio).await;
-			let (rows, months) = api
-				.report_requests("studio", "current", 202612, 202702)
-				.await;
-			rows.reply(json!([spending(Some("refund"), "Refund", 0, 500)]));
-			months.reply(json!([
-				summary(202701, 2),
-				summary(202702, 3),
-				summary(202612, 1)
-			]));
-			wait_for(&mut tester, "No spending in this period.").await;
-			for label in [
-				"Dec 2026 – Feb 2027",
-				"December 2026",
-				"January 2027",
-				"February 2027",
-			] {
-				tester.get_by_text(label).unwrap();
-			}
-			assert_eq!(tester.query_all_by_text("¥6").len(), 2);
-			let more = Finder::aria_role(Role::Link, "More");
-			tester.find(&more).unwrap();
-			assert!(
-				tester
-					.find_all(&Finder::aria_role(Role::Link, "Books"))
-					.is_empty()
+			api.reports("home", "current", 202612, 202612).await.reply(
+				json!([spending(Some("rent"), "Rent", 202612, -1000, 0)]),
+				json!([summary(202612, 5000)]),
+				json!([
+					account("pounds", "GBP", 100_000, false),
+					account("naira", "NGN", 500_000, false),
+					account("dollars", "USD", 50_000, false)
+				]),
 			);
-			assert!(tester.find_all(&button("‹ More")).is_empty());
-			tester.tap(&more).unwrap();
-			assert!(matches!(nav.current(), Route::More(more) if more.entity_id == "studio"));
+			let today = format!("{}T00:00:00.000Z", chrono::Utc::now().date_naive());
+			let naira = api.next_request("current").await;
+			assert_eq!(naira.path, "fxRate/quote");
+			assert_eq!(
+				naira.body,
+				json!({"fromCurrencyCode": "NGN", "toCurrencyCode": "GBP", "date": today})
+			);
+			naira.reply(Value::Null);
+			let dollars = api.next_request("current").await;
+			assert_eq!(
+				dollars.body,
+				json!({"fromCurrencyCode": "USD", "toCurrencyCode": "GBP", "date": today})
+			);
+			dollars.reply(json!({
+				"fromCurrencyCode": "USD", "toCurrencyCode": "GBP", "rate": "0.80",
+				"rateDate": "2026-12-01T00:00:00.000Z", "source": "market", "isStale": false
+			}));
+			wait_for(&mut tester, "£1,400.00").await;
+			tester
+				.get_by_text(
+					"Across 3 open accounts. $1 = £0.8 · rate from 1 Dec. Leaves out ₦5,000.00: no rate yet",
+				)
+				.unwrap();
+			// This month alone is still going: both totals say so.
+			assert_eq!(tester.query_all_by_text("So far").len(), 2);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_says_when_it_cannot_load_and_retries_quietly() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			tester.find(&Finder::test_id("reflect-pencil")).unwrap();
+			api.current_month(
+				"current",
+				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+			)
+			.await;
+			// A month missing from the summaries cannot be trusted.
+			api.reports("home", "current", 202607, 202612).await.reply(
+				json!([]),
+				json!([summary(202612, 1)]),
+				json!([]),
+			);
+			wait_for(
+				&mut tester,
+				"Could not load Reflect. Check your connection and try again.",
+			)
+			.await;
+			tester.tap(&button("Retry")).unwrap();
+			let (rows, months) = six_months();
+			api.reports("home", "current", 202607, 202612)
+				.await
+				.reply(rows, months, json!([]));
+			wait_for(&mut tester, "£16,000.00").await;
+			assert!(tester.find_all(&button("Retry")).is_empty());
 		})
 		.await;
 }
@@ -375,24 +711,31 @@ async fn reflect_never_replaces_a_newer_period_with_a_late_report() {
 			let mut api = Fixture::new().await;
 			sign_in(&api.session, "current");
 			let home = entity("home", "Household", "KWD");
-			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			let nav = Navigation::new(Reflect {
+				period: Some("month".into()),
+				..route("home")
+			});
+			let mut tester = mount(nav, api.session.clone());
+			tester.resize(390.0, 2600.0).unwrap();
 			api.current_month("current", json!([{"entity": home, "month": 202612}]))
 				.await;
-			let old = api.report_requests("home", "current", 202612, 202612).await;
+			let old = api.reports("home", "current", 202612, 202612).await;
 
-			tester.tap(&button("Change period")).unwrap();
-			tester.enter_text(&month_field(), "2027-01").unwrap();
-			tester.tap(&button("Apply period")).unwrap();
-			api.entity("home", "current", home).await;
-			let (rows, months) = api.report_requests("home", "current", 202701, 202701).await;
-			rows.reply(json!([spending(Some("new"), "January spending", -1234, 0)]));
-			months.reply(json!([summary(202701, 0)]));
-			wait_for(&mut tester, "KWD 1.234").await;
-			assert_eq!(tester.query_all_by_text("KWD 1.234").len(), 2);
+			tester.tap(&button("This year")).unwrap();
+			let mut months: Vec<_> = (202601..=202612).map(|month| summary(month, 0)).collect();
+			months.rotate_left(3);
+			api.reports("home", "current", 202601, 202612).await.reply(
+				json!([spending(Some("new"), "January spending", 202601, -1234, 0)]),
+				json!(months),
+				json!([]),
+			);
+			wait_for(&mut tester, "January spending").await;
 
-			old.0
-				.reply(json!([spending(Some("old"), "December spending", -300, 0)]));
-			old.1.reply(json!([summary(202612, 999)]));
+			old.reply(
+				json!([spending(Some("old"), "December spending", 202612, -300, 0)]),
+				json!([summary(202612, 999)]),
+				json!([]),
+			);
 			check_late_reply(&mut tester, "December spending").await;
 			tester.get_by_text("January spending").unwrap();
 		})
@@ -407,50 +750,67 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 			sign_in(&api.session, "first");
 			let home = entity("home", "Household", "GBP");
 			let studio = entity("studio", "Studio", "JPY");
-			let nav = Navigation::new(route("home"));
+			let month = |id: &str| {
+				Reflect {
+					period: Some("month".into()),
+					..route(id)
+				}
+			};
+			let nav = Navigation::new(month("home"));
 			let mut tester = mount(nav.clone(), api.session.clone());
+			tester.resize(390.0, 2600.0).unwrap();
 			api.current_month("first", json!([{"entity": home, "month": 202611}]))
 				.await;
-			let old_entity = api.report_requests("home", "first", 202611, 202611).await;
+			let old_entity = api.reports("home", "first", 202611, 202611).await;
 
-			nav.navigate(route("studio"));
+			nav.navigate(month("studio"));
 			tester.pump();
 			api.current_month("first", json!([{"entity": studio, "month": 202612}]))
 				.await;
-			let old_session = api.report_requests("studio", "first", 202612, 202612).await;
+			let old_session = api.reports("studio", "first", 202612, 202612).await;
 
 			sign_in(&api.session, "second");
 			tester.pump();
 			api.current_month("second", json!([{"entity": studio, "month": 202701}]))
 				.await;
-			let (rows, months) = api
-				.report_requests("studio", "second", 202701, 202701)
-				.await;
-			rows.reply(json!([spending(
-				Some("new"),
-				"New session spending",
-				-222,
-				0
-			)]));
-			months.reply(json!([summary(202701, 333)]));
+			api.reports("studio", "second", 202701, 202701).await.reply(
+				json!([spending(
+					Some("new"),
+					"New session spending",
+					202701,
+					-222,
+					0
+				)]),
+				json!([summary(202701, 333)]),
+				json!([]),
+			);
 			wait_for(&mut tester, "New session spending").await;
 
-			old_entity.0.reply(json!([spending(
-				Some("old"),
-				"Prior entity spending",
-				-345,
-				0
-			)]));
-			old_entity.1.reply(json!([summary(202611, 456)]));
-			old_session.0.reply(json!([spending(
-				Some("old"),
-				"Prior session spending",
-				-789,
-				0
-			)]));
-			old_session.1.reply(json!([summary(202612, 567)]));
+			old_entity.reply(
+				json!([spending(
+					Some("old"),
+					"Prior entity spending",
+					202611,
+					-345,
+					0
+				)]),
+				json!([summary(202611, 456)]),
+				json!([]),
+			);
+			old_session.reply(
+				json!([spending(
+					Some("old"),
+					"Prior session spending",
+					202612,
+					-789,
+					0
+				)]),
+				json!([summary(202612, 567)]),
+				json!([]),
+			);
 			check_late_reply(&mut tester, "Prior entity spending").await;
 			check_late_reply(&mut tester, "Prior session spending").await;
+			// The spending figure and the one category that made it.
 			assert_eq!(tester.query_all_by_text("¥222").len(), 2);
 		})
 		.await;

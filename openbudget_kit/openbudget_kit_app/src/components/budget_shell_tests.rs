@@ -116,9 +116,7 @@ fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 #[test]
 fn chrome_adapts_and_gives_the_page_the_remaining_width() {
 	chrome_fits(
-		Reflect {
-			entity_id: "studio".into(),
-		},
+		Reflect::new("studio"),
 		[
 			(390.0, 844.0, true, false, false, 0.0),
 			(599.0, 844.0, true, false, false, 0.0),
@@ -185,13 +183,7 @@ fn sidebar_retains_its_collapsed_state_through_navigation_and_resize() {
 	);
 	let reflect = Finder::aria_role(Role::Link, "Reflect");
 	tester.tap(&reflect).unwrap();
-	assert_eq!(
-		navigation.current(),
-		Reflect {
-			entity_id: "studio".into()
-		}
-		.into()
-	);
+	assert_eq!(navigation.current(), Reflect::new("studio").into());
 	assert_eq!(
 		tester.get(&reflect).unwrap().props.aria().current,
 		Some(Current::Page)

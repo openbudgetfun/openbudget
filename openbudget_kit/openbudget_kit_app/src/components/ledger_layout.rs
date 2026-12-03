@@ -151,14 +151,16 @@ pub(crate) fn sheet(
 		.class(form.panel())
 		.class("overflow-hidden")
 		.class(tone_class("bg", PAPER))
+		// Closing a sheet moves focus out of it after its state is gone, so
+		// focus and blur check the flag still exists before touching it.
 		.on(NativeEventSlot::Focus, move |_| {
-			if !typing.get_untracked() {
+			if typing.try_get_untracked() == Some(false) {
 				typing.set(true);
 			}
 			EventOutcome::Unhandled
 		})
 		.on(NativeEventSlot::Blur, move |_| {
-			if typing.get_untracked() {
+			if typing.try_get_untracked() == Some(true) {
 				typing.set(false);
 			}
 			EventOutcome::Unhandled

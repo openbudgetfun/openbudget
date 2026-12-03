@@ -87,7 +87,7 @@ impl Section {
 					Icon::Add,
 				)
 			}
-			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
+			Self::Reflect => (Reflect::new(entity_id).into(), "Reflect", Icon::Reflect),
 			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
 			Self::Books => (Books { entity_id }.into(), "Books", Icon::Books),
@@ -521,10 +521,11 @@ impl Shell<'_> {
 
 	/// Whether this page docks an inspector beside its table when the window
 	/// is wide enough: Plan always (its glance or a category), the register
-	/// while a transaction is selected.
+	/// while a transaction is selected, Reflect while a category is open.
 	fn docks_inspector(&self) -> bool {
 		match self.route {
 			Route::Plan(_) => true,
+			Route::Reflect(route) => route.cat.is_some(),
 			Route::Accounts(route) => {
 				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))
 			}
