@@ -24,6 +24,7 @@ abstract class AgentEvent
     required this.kind,
     required this.conversationId,
     this.text,
+    this.viewsJson,
     this.toolName,
     this.proposal,
     this.costMicroUsd,
@@ -35,6 +36,7 @@ abstract class AgentEvent
     required _izvlfgta.AgentEventKind kind,
     required _isc.UuidValue conversationId,
     String? text,
+    String? viewsJson,
     String? toolName,
     _icn0jr7x.AgentProposal? proposal,
     int? costMicroUsd,
@@ -51,6 +53,7 @@ abstract class AgentEvent
         jsonSerialization['conversationId'],
       ),
       text: jsonSerialization['text'] as String?,
+      viewsJson: jsonSerialization['viewsJson'] as String?,
       toolName: jsonSerialization['toolName'] as String?,
       proposal: jsonSerialization['proposal'] == null
           ? null
@@ -79,6 +82,9 @@ abstract class AgentEvent
   /// Assistant text, for [AgentEventKind.textDelta].
   String? text;
 
+  /// Server-resolved view envelopes, JSON encoded, accompanying the reply.
+  String? viewsJson;
+
   /// The tool being called, for [AgentEventKind.toolCall].
   String? toolName;
 
@@ -105,6 +111,7 @@ abstract class AgentEvent
     _izvlfgta.AgentEventKind? kind,
     _isc.UuidValue? conversationId,
     String? text,
+    String? viewsJson,
     String? toolName,
     _icn0jr7x.AgentProposal? proposal = const _UndefinedAgentEvent$proposal(),
     int? costMicroUsd,
@@ -119,6 +126,7 @@ abstract class AgentEvent
       'kind': kind.toJson(),
       'conversationId': conversationId.toJson(),
       if (text != null) 'text': text,
+      if (viewsJson != null) 'viewsJson': viewsJson,
       if (toolName != null) 'toolName': toolName,
       if (proposal != null) 'proposal': proposal?.toJson(),
       if (costMicroUsd != null) 'costMicroUsd': costMicroUsd,
@@ -136,6 +144,7 @@ abstract class AgentEvent
       'kind': kind.toJson(),
       'conversationId': conversationId.toJson(),
       if (text != null) 'text': text,
+      if (viewsJson != null) 'viewsJson': viewsJson,
       if (toolName != null) 'toolName': toolName,
       if (proposal != null) 'proposal': proposal?.toJsonForProtocol(),
       if (costMicroUsd != null) 'costMicroUsd': costMicroUsd,
@@ -166,6 +175,7 @@ class _AgentEventImpl extends AgentEvent {
     required _izvlfgta.AgentEventKind kind,
     required _isc.UuidValue conversationId,
     String? text,
+    String? viewsJson,
     String? toolName,
     _icn0jr7x.AgentProposal? proposal,
     int? costMicroUsd,
@@ -175,6 +185,7 @@ class _AgentEventImpl extends AgentEvent {
          kind: kind,
          conversationId: conversationId,
          text: text,
+         viewsJson: viewsJson,
          toolName: toolName,
          proposal: proposal,
          costMicroUsd: costMicroUsd,
@@ -190,6 +201,7 @@ class _AgentEventImpl extends AgentEvent {
     _izvlfgta.AgentEventKind? kind,
     _isc.UuidValue? conversationId,
     Object? text = _Undefined,
+    Object? viewsJson = _Undefined,
     Object? toolName = _Undefined,
     _icn0jr7x.AgentProposal? proposal = const _UndefinedAgentEvent$proposal(),
     Object? costMicroUsd = _Undefined,
@@ -201,6 +213,7 @@ class _AgentEventImpl extends AgentEvent {
       kind: kind ?? this.kind,
       conversationId: conversationId ?? this.conversationId,
       text: text is String? ? text : this.text,
+      viewsJson: viewsJson is String? ? viewsJson : this.viewsJson,
       toolName: toolName is String? ? toolName : this.toolName,
       proposal: proposal is _isc.UndefinedSentinel
           ? this.proposal?.copyWith()

@@ -38,5 +38,16 @@ void main() {
         expect(parseMinorUnits(formatMinorUnits(minor, 2), 2), minor);
       }
     });
+
+    test('renders signed 64-bit limits exactly', () {
+      const min = -9223372036854775807 - 1;
+      const max = 9223372036854775807;
+      expect(formatMinorUnits(min, 0), '-9223372036854775808');
+      expect(formatMinorUnits(max, 0), '9223372036854775807');
+      expect(formatMinorUnits(min, 2), '-92233720368547758.08');
+      expect(formatMinorUnits(max, 2), '92233720368547758.07');
+      expect(formatMinorUnits(min, 3), '-9223372036854775.808');
+      expect(formatMinorUnits(max, 3), '9223372036854775.807');
+    });
   });
 }

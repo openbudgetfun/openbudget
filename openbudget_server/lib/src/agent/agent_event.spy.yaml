@@ -5,6 +5,8 @@ fields:
   conversationId: UuidValue
   ### Assistant text, for [AgentEventKind.textDelta].
   text: String?
+  ### Server-resolved view envelopes, JSON encoded, accompanying the reply.
+  viewsJson: String?
   ### The tool being called, for [AgentEventKind.toolCall].
   toolName: String?
   ### The proposed change, for [AgentEventKind.proposal].

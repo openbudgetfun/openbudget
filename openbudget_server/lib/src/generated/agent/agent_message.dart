@@ -24,6 +24,7 @@ abstract class AgentMessage
     required this.conversationId,
     required this.role,
     required this.content,
+    this.viewsJson,
     this.toolCallsJson,
     this.toolCallId,
     this.citationsJson,
@@ -37,6 +38,7 @@ abstract class AgentMessage
     required _is.UuidValue conversationId,
     required _ilmyi46t.AgentMessageRole role,
     required String content,
+    String? viewsJson,
     String? toolCallsJson,
     String? toolCallId,
     String? citationsJson,
@@ -56,6 +58,7 @@ abstract class AgentMessage
         (jsonSerialization['role'] as String),
       ),
       content: jsonSerialization['content'] as String,
+      viewsJson: jsonSerialization['viewsJson'] as String?,
       toolCallsJson: jsonSerialization['toolCallsJson'] as String?,
       toolCallId: jsonSerialization['toolCallId'] as String?,
       citationsJson: jsonSerialization['citationsJson'] as String?,
@@ -85,6 +88,9 @@ abstract class AgentMessage
   /// The message text. Empty for an assistant turn that only calls tools.
   String content;
 
+  /// Views reconstructed from retained tool results for this reply.
+  String? viewsJson;
+
   /// JSON list of OpenAI tool calls the assistant requested, when any.
   String? toolCallsJson;
 
@@ -112,6 +118,7 @@ abstract class AgentMessage
     _is.UuidValue? conversationId,
     _ilmyi46t.AgentMessageRole? role,
     String? content,
+    String? viewsJson,
     String? toolCallsJson,
     String? toolCallId,
     String? citationsJson,
@@ -126,6 +133,7 @@ abstract class AgentMessage
       'conversationId': conversationId.toJson(),
       'role': role.toJson(),
       'content': content,
+      if (viewsJson != null) 'viewsJson': viewsJson,
       if (toolCallsJson != null) 'toolCallsJson': toolCallsJson,
       if (toolCallId != null) 'toolCallId': toolCallId,
       if (citationsJson != null) 'citationsJson': citationsJson,
@@ -142,6 +150,7 @@ abstract class AgentMessage
       'conversationId': conversationId.toJson(),
       'role': role.toJson(),
       'content': content,
+      if (viewsJson != null) 'viewsJson': viewsJson,
       if (toolCallsJson != null) 'toolCallsJson': toolCallsJson,
       if (toolCallId != null) 'toolCallId': toolCallId,
       if (citationsJson != null) 'citationsJson': citationsJson,
@@ -186,6 +195,7 @@ class _AgentMessageImpl extends AgentMessage {
     required _is.UuidValue conversationId,
     required _ilmyi46t.AgentMessageRole role,
     required String content,
+    String? viewsJson,
     String? toolCallsJson,
     String? toolCallId,
     String? citationsJson,
@@ -196,6 +206,7 @@ class _AgentMessageImpl extends AgentMessage {
          conversationId: conversationId,
          role: role,
          content: content,
+         viewsJson: viewsJson,
          toolCallsJson: toolCallsJson,
          toolCallId: toolCallId,
          citationsJson: citationsJson,
@@ -212,6 +223,7 @@ class _AgentMessageImpl extends AgentMessage {
     _is.UuidValue? conversationId,
     _ilmyi46t.AgentMessageRole? role,
     String? content,
+    Object? viewsJson = _Undefined,
     Object? toolCallsJson = _Undefined,
     Object? toolCallId = _Undefined,
     Object? citationsJson = _Undefined,
@@ -223,6 +235,7 @@ class _AgentMessageImpl extends AgentMessage {
       conversationId: conversationId ?? this.conversationId,
       role: role ?? this.role,
       content: content ?? this.content,
+      viewsJson: viewsJson is String? ? viewsJson : this.viewsJson,
       toolCallsJson: toolCallsJson is String?
           ? toolCallsJson
           : this.toolCallsJson,

@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_month_service.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
 import 'package:openbudget_server/src/reports/net_worth_service.dart';
@@ -25,12 +25,14 @@ class AgentToolContext {
     required this.userId,
     required this.canPropose,
     this.conversationId,
+    this.entityId,
   });
 
   final Session session;
   final UuidValue userId;
   final bool canPropose;
   final UuidValue? conversationId;
+  final UuidValue? entityId;
 }
 
 /// The assistant's read and propose tools.
@@ -54,8 +56,59 @@ class AgentToolRegistry {
   /// The OpenAI function-tool definitions for this deployment.
   ///
   /// Propose tools appear only when [canPropose] is true, so a read-only
-  /// deployment never offers the model a change it cannot make.
-  List<Map<String, Object?>> definitions({required bool canPropose}) => [
+  /// deployment never offers the model a change it cannot make. View tools
+  /// are offered only for an entity-scoped conversation.
+  List<Map<String, Object?>> definitions({
+    required bool canPropose,
+    bool scopedViews = false,
+  }) => [
+    if (scopedViews) ...[
+      _tool(
+        name: 'compose_budget_view',
+        description: 'Build a server-resolved envelope funding dataset and attach an optional untrusted Agent UI Markdown document. Bind the rows as envelopes.',
+        properties: {
+          'dataset': {
+            'type': 'string',
+            'enum': ['envelope_funding'],
+          },
+          'fields': {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': [
+                'assignedMinor',
+                'availableMinor',
+                'goalUnderfundedMinor',
+              ],
+            },
+            'minItems': 1,
+            'maxItems': 3,
+            'uniqueItems': true,
+          },
+          'month': {
+            'type': 'integer',
+            'description': 'Plan month as yyyymm; omit for current month.',
+          },
+          'filter': {
+            'type': 'string',
+            'enum': ['all', 'underfunded'],
+          },
+          'order': {
+            'type': 'string',
+            'enum': ['name', 'underfundedDescending'],
+          },
+          'document': _stringSchema(
+            'Optional Agent UI Markdown, with no invented financial facts. Example: <DataTable rows={envelopes} />',
+          ),
+        },
+        required: ['dataset', 'fields', 'filter', 'order'],
+      ),
+      _tool(
+        name: 'get_agent_ui_reference',
+        description: 'Read the complete Agent UI Markdown language reference before composing a custom document.',
+        properties: const {},
+      ),
+    ],
     _tool(
       name: 'list_entities',
       description:
@@ -332,8 +385,15 @@ class AgentToolRegistry {
         message: 'The propose tools are not available.',
       );
     }
+    if ((name == 'compose_budget_view' || name == 'get_agent_ui_reference') &&
+        context.entityId == null) {
+      return Future.value(_error('Unknown tool "$name".'));
+    }
+
     return switch (name) {
       'list_entities' => _listEntities(context),
+      'compose_budget_view' => _composeBudgetView(context, args),
+      'get_agent_ui_reference' => _getAgentUiReference(context, args),
       'list_envelopes' => _listEnvelopes(context, args),
       'search_transactions' => _searchTransactions(context, args),
       'get_tax_report' => _getTaxReport(context, args),
@@ -362,6 +422,144 @@ class AgentToolRegistry {
     'propose_envelope_tax_category' => true,
     _ => false,
   };
+
+  Future<String> _getAgentUiReference(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    if (args.isNotEmpty) {
+      throw ValidationException(message: 'This tool takes no arguments.');
+    }
+    await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: context.entityId!,
+    );
+    return jsonEncode({'reference': agentUiReference});
+  }
+
+  Future<String> _composeBudgetView(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    const allowed = {
+      'dataset',
+      'fields',
+      'month',
+      'filter',
+      'order',
+      'document',
+    };
+    const fieldNames = {
+      'assignedMinor',
+      'availableMinor',
+      'goalUnderfundedMinor',
+    };
+    final fields = args['fields'];
+    final document = args['document'];
+    if (args.keys.any((key) => !allowed.contains(key)) ||
+        args['dataset'] != 'envelope_funding' ||
+        fields is! List ||
+        fields.isEmpty ||
+        fields.length > 3 ||
+        fields.any(
+          (field) => field is! String || !fieldNames.contains(field),
+        ) ||
+        fields.toSet().length != fields.length ||
+        !['all', 'underfunded'].contains(args['filter']) ||
+        !['name', 'underfundedDescending'].contains(args['order']) ||
+        (document != null && (document is! String || document.length > 4096)) ||
+        context.entityId == null) {
+      throw ValidationException(message: 'Invalid budget view specification.');
+    }
+    final entityId = context.entityId!;
+    final entity = await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: entityId,
+    );
+    final month = _optionalMonth(args, 'month') ?? _currentMonth(entity);
+    final data = await BudgetMonthService.month(
+      context.session,
+      entityId: entityId,
+      month: month,
+    );
+    final rows =
+        data.envelopes
+            .where(
+              (row) =>
+                  args['filter'] != 'underfunded' ||
+                  row.goalUnderfundedMinor > 0,
+            )
+            .toList()
+          ..sort((a, b) {
+            final amount = b.goalUnderfundedMinor.compareTo(
+              a.goalUnderfundedMinor,
+            );
+            if (args['order'] == 'underfundedDescending' && amount != 0) {
+              return amount;
+            }
+            final name = a.envelope.name.compareTo(b.envelope.name);
+            return name != 0
+                ? name
+                : a.envelope.id.toString().compareTo(b.envelope.id.toString());
+          });
+    final selected = fields.cast<String>();
+    final resultRows = [
+      for (final row in rows.take(50))
+        {
+          'id': row.envelope.id.toString(),
+          'name': row.envelope.name,
+          if (selected.contains('assignedMinor')) ...{
+            'assignedMinor': row.allocatedMinor.toString(),
+            'assignedDisplay': _formatAmount(
+              row.allocatedMinor,
+              data.currencyCode,
+            ),
+          },
+          if (selected.contains('availableMinor')) ...{
+            'availableMinor': row.availableMinor.toString(),
+            'availableDisplay': _formatAmount(
+              row.availableMinor,
+              data.currencyCode,
+            ),
+          },
+          if (selected.contains('goalUnderfundedMinor')) ...{
+            'goalUnderfundedMinor': row.goalUnderfundedMinor.toString(),
+            'goalUnderfundedDisplay': _formatAmount(
+              row.goalUnderfundedMinor,
+              data.currencyCode,
+            ),
+          },
+        },
+    ];
+    final fallbackRows = [
+      for (final row in rows.take(50))
+        '${row.envelope.name}: ${[if (selected.contains('assignedMinor')) 'assigned ${_formatAmount(row.allocatedMinor, data.currencyCode)}', if (selected.contains('availableMinor')) 'available ${_formatAmount(row.availableMinor, data.currencyCode)}', if (selected.contains('goalUnderfundedMinor')) 'goal underfunded ${_formatAmount(row.goalUnderfundedMinor, data.currencyCode)}'].join('; ')}.',
+    ].join('\n');
+    final truncation = rows.length > 50
+        ? '\nShowing the first 50 matches.'
+        : '';
+    return _json({
+      'view': {
+        'version': 1,
+        'dataset': 'envelope_funding',
+        'fields': selected,
+        'period': {'month': month},
+        'currencyCode': data.currencyCode,
+        'source': {'type': 'budget_month', 'entityId': entityId.toString()},
+        'filter': args['filter'],
+        'order': args['order'],
+        'truncated': rows.length > 50,
+        'textFallback': rows.isEmpty
+            ? 'No envelopes match for $month (${data.currencyCode}).'
+            : 'Envelope funding for $month (${data.currencyCode}):\n$fallbackRows$truncation',
+        'document': document,
+        'documentTrust': 'model',
+        'data': {'envelopes': resultRows},
+      },
+    });
+  }
 
   Future<String> _listEntities(AgentToolContext context) async {
     final entities = await Entity.db.find(
@@ -882,9 +1080,8 @@ class AgentToolRegistry {
     if (view.rulesVersion == null) return const [];
     final jurisdiction = TaxJurisdiction.fromCountryCode(entity.countryCode);
     if (jurisdiction == null) return const [];
-    final ruleSet = TaxRules.forJurisdiction(
-      jurisdiction,
-    ).ruleSet(view.startYear);
+    final ruleSet = TaxRules.forJurisdiction(jurisdiction)
+        .ruleSet(view.startYear);
     return [for (final source in ruleSet.sources) source.toString()];
   }
 
@@ -1074,11 +1271,7 @@ class AgentToolRegistry {
       userId: context.userId,
       entityId: envelope.entityId,
     );
-    await _requireTaxCategory(
-      context,
-      entityId: envelope.entityId,
-      code: code,
-    );
+    await _requireTaxCategory(context, entityId: envelope.entityId, code: code);
 
     final proposal = await _insertProposal(
       context,
@@ -1189,13 +1382,7 @@ class AgentToolRegistry {
   static String _formatAmount(int minor, String currencyCode) {
     final currency = CurrencyCode.tryParse(currencyCode);
     final decimals = currency?.decimals ?? 2;
-    final sign = minor < 0 ? '-' : '';
-    final magnitude = minor.abs();
-    if (decimals == 0) return '$sign$magnitude $currencyCode';
-    final divisor = math.pow(10, decimals).toInt();
-    final whole = magnitude ~/ divisor;
-    final fraction = (magnitude % divisor).toString().padLeft(decimals, '0');
-    return '$sign$whole.$fraction $currencyCode';
+    return '${formatMinorUnits(minor, decimals)} $currencyCode';
   }
 
   static Map<String, Object?> _tool({
