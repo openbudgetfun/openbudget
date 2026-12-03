@@ -266,7 +266,13 @@ pub(crate) fn pad(
 		plan: matches!(route, Route::Plan(plan)
 			if month.as_ref().is_some_and(|month| plan.m.is_none() || plan.m == plan_month(month.month))),
 	};
-	let mut note = note::note(&pad.text, &pad.edits, &budget);
+	let read = jot.read.get().filter(|read| {
+		pad.reading && read.generation == pad.generation && read.entity_id == entity_id
+	});
+	let mut note = match &read {
+		Some(read) => note::read_note(&read.material, &read.state, &pad.edits, &budget),
+		None => note::note(&pad.text, &pad.edits, &budget),
+	};
 	jot.mark(note.marks().map(|(month, rows)| {
 		Marks {
 			generation: pad.generation,
@@ -738,6 +744,9 @@ fn slip(
 	}
 	if note.kind == Kind::Waiting {
 		slip = slip.child(calm::status(note.spoken()).test_id("jot-sentence"));
+	} else if note.kind == Kind::Working {
+		// The ballpoint's stroke moves while the model reads.
+		slip = slip.child(calm::status(note.sentence_text()).test_id("jot-sentence"));
 	} else {
 		slip = slip.child(sentence(session, pad, note));
 	}
@@ -1379,6 +1388,13 @@ pub(crate) fn toast(
 						navigation.navigate(route.clone());
 					})
 			});
+			let check = toast.check.map(|label| {
+				let session = session.clone();
+				let navigation = navigation.clone();
+				calm::action(label)
+					.test_id("jot-check")
+					.on_press(move || super::check_read(&session, &navigation))
+			});
 			let dismiss = jot.clone();
 			View()
 				.test_id("jot-toast")
@@ -1392,6 +1408,7 @@ pub(crate) fn toast(
 				.children(undo)
 				.children(show)
 				.children(other)
+				.children(check)
 				.child(
 					ledger_layout::icon_button(En.jot_dismiss(), Icon::Close)
 						.on_press(move || dismiss.toast.set(None)),

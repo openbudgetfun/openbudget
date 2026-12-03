@@ -35,6 +35,9 @@ pub(crate) use self::view::toast;
 use crate::components::plan_money::Change;
 use crate::routes::Navigation;
 use crate::routes::Route;
+use crate::services::reader::Intake;
+use crate::services::reader::Material;
+use crate::services::reader::Refusal;
 use crate::services::session::Session;
 
 /// Jot's state for the session: the open pad, what the budget's names are,
@@ -55,6 +58,32 @@ pub(crate) struct Jot {
 	/// What the open note's move draws on the Plan. The pad sets it as it
 	/// builds, only when it changes, so the Plan is drawn again only then.
 	marks: ArcRwSignal<Option<Marks>>,
+	/// The read by the model under way or finished, one at a time. It goes
+	/// on when Jot closes, and says so when it is done.
+	read: ArcRwSignal<Option<ModelRead>>,
+}
+
+/// A read by the model: what was sent, and where it stands.
+#[derive(Clone)]
+pub(crate) struct ModelRead {
+	generation: u64,
+	entity_id: String,
+	/// Counts reads, so a stopped or replaced read's answer is dropped.
+	serial: u64,
+	material: Material,
+	state: ReadState,
+}
+
+/// Where a read by the model stands.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ReadState {
+	/// Finding out whether the person said yes on this device.
+	Checking,
+	/// Asking the person, the first time, before anything is sent.
+	Asking,
+	Reading,
+	Read(Box<Intake>),
+	Refused(Refusal),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -84,6 +113,7 @@ impl Default for Jot {
 			revision: ArcRwSignal::new(0),
 			request: ArcRwSignal::new(None),
 			marks: ArcRwSignal::new(None),
+			read: ArcRwSignal::new(None),
 		}
 	}
 }
@@ -121,6 +151,9 @@ struct Pad {
 	/// way it does from the Add sheet, through the shell, which asks for it
 	/// in the build after Jot closes.
 	from_tab: bool,
+	/// Whether the note shows the read by the model rather than what the
+	/// line says. Typing on the line goes back to the line's note.
+	reading: bool,
 }
 
 /// What the budget holds that Jot reads names and figures from.
@@ -149,6 +182,8 @@ struct Toast {
 	show: Option<Route>,
 	/// The other reading of a place gone to.
 	other: Option<(Route, String)>,
+	/// The words of the action that opens a finished read by the model.
+	check: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -167,6 +202,7 @@ impl Jot {
 		self.pad.set(None);
 		self.facts.set(None);
 		self.toast.set(None);
+		self.read.set(None);
 		self.focus.set(None);
 		self.request.set(None);
 		self.marks.set(None);
@@ -310,7 +346,47 @@ fn start(
 		refocus: None,
 		capture,
 		from_tab: false,
+		reading: false,
 	}));
+}
+
+/// Opens Jot on the read by the model, from the notice that it finished.
+pub(crate) fn check_read(session: &Session, navigation: &Navigation) {
+	let text = session.jot.read.with_untracked(|read| {
+		read.as_ref().map(|read| {
+			match &read.material {
+				Material::Text(text) => text.clone(),
+				Material::File { .. } => String::new(),
+			}
+		})
+	});
+	let Some(text) = text else {
+		return;
+	};
+	session.jot.toast.set(None);
+	start(session, navigation, &text, None, false);
+	session.jot.change(|pad| pad.reading = true);
+}
+
+/// Opens Jot and reads `material` with the model: a file the door cannot
+/// read on the device.
+pub(crate) fn read(
+	session: &Session,
+	navigation: &Navigation,
+	material: Material,
+	opener: Option<FocusRequest>,
+) {
+	start(session, navigation, "", opener, false);
+	let Some(entity_id) = session
+		.jot
+		.pad
+		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
+	else {
+		return;
+	};
+	let accounts =
+		crate::services::budget_accounts::BudgetAccounts::for_budget(session, &entity_id);
+	act::begin_read(session, accounts, material);
 }
 
 /// Opens Jot, or closes it when it is open: `⌘K`.

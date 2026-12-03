@@ -44,12 +44,16 @@ use crate::routes::Route;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
+use crate::services::intake::NotYet;
 use crate::services::intake::Reading;
 use crate::services::intake::Receipt;
 use crate::services::intake::Recognition;
 use crate::services::intake::Statement;
+use crate::services::intake::Unusable;
 use crate::services::intake::recognise;
 use crate::services::intake::sentence;
+use crate::services::reader::Material;
+use crate::services::reader::MediaType;
 use crate::services::register;
 use crate::services::session::Session;
 use crate::services::tasks;
@@ -170,6 +174,9 @@ pub(crate) struct Offer {
 	opener: Option<FocusRequest>,
 	preview: Option<SelectedFile>,
 	pub(crate) wallet: wallet::WalletDoor,
+	/// What the model could read, when the device cannot: a statement PDF,
+	/// a photo or screenshot, or pasted text.
+	pub(crate) material: Option<Material>,
 }
 
 impl Offer {
@@ -186,6 +193,7 @@ impl Offer {
 			opener: None,
 			preview: None,
 			wallet: wallet::WalletDoor::default(),
+			material: None,
 		}
 	}
 
@@ -377,6 +385,8 @@ pub(crate) enum Act {
 	Open(String),
 	/// Something is under way.
 	Busy,
+	/// Reads it with the model, in Jot.
+	Read,
 }
 
 const BY_HAND_RECEIPT: &str =
@@ -417,7 +427,12 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 		Found::Typing => return says(wallet::PROMPT.into(), None),
 		Found::Ready(recognition) => recognition,
 	};
+	let read = || Step::new(En.jot_read_offer(), Act::Read);
+	let readable = offer.material.is_some();
 	let Some(reading) = offer.reading() else {
+		if readable && matches!(recognition, Recognition::Unusable(Unusable::Text)) {
+			return says(En.door_read_text().into(), Some(read()));
+		}
 		return says(sentence(recognition), Some(pick()));
 	};
 	let switch = match recognition {
@@ -473,14 +488,35 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 			}
 		}
 		Reading::Receipt(_) => {
+			let by_hand = Step::new("Add the spending by hand", Act::ByHand);
+			let (primary, secondary) = if readable {
+				(read(), switch.or(Some(by_hand)))
+			} else {
+				(by_hand, switch)
+			};
 			Plan {
 				sentence: match (unsure, place.personal) {
 					(true, _) => said,
 					(false, true) => En.jot_receipt_personal().into(),
 					(false, false) => BY_HAND_RECEIPT.into(),
 				},
-				primary: Some(Step::new("Add the spending by hand", Act::ByHand)),
-				secondary: switch,
+				primary: Some(primary),
+				secondary,
+				also: None,
+				accounts: false,
+			}
+		}
+		Reading::NotYet(not_yet @ (NotYet::StatementPdf | NotYet::Screenshot)) if readable => {
+			Plan {
+				sentence: if unsure {
+					said
+				} else if *not_yet == NotYet::StatementPdf {
+					En.door_read_statement().into()
+				} else {
+					En.door_read_screenshot().into()
+				},
+				primary: Some(read()),
+				secondary: switch.or_else(|| Some(pick())),
 				also: None,
 				accounts: false,
 			}
@@ -572,12 +608,14 @@ pub(crate) fn arrive(
 		door.offer
 			.with_untracked(|offer| offer.as_ref().and_then(|offer| offer.opener))
 	});
+	let material = material(&incoming, &recognition);
 	door.offer.set(Some(Offer {
 		generation: session.generation(),
 		entity_id,
 		left_out,
 		opener,
 		preview,
+		material,
 		..Offer::new(title, Found::Ready(recognition))
 	}));
 	wallet::look_up(door, session, navigation);
@@ -1123,7 +1161,46 @@ fn run(
 			door.offer.set(None);
 			navigation.navigate(Accounts::for_account(entity_id, Some(account_id)));
 		}
+		Act::Read => {
+			let Some(material) = offer.material.clone() else {
+				return;
+			};
+			door.offer.set(None);
+			crate::components::jot::read(session, navigation, material, offer.opener);
+		}
 		Act::NeedsAccount | Act::NeedsAddress | Act::Busy => {}
+	}
+}
+
+/// What the model could read in what arrived, when the device cannot read
+/// it: a PDF, a PNG or a JPEG within the reader's limit, or pasted text
+/// that is not a CSV or an address.
+fn material(incoming: &Incoming, recognition: &Recognition) -> Option<Material> {
+	match incoming {
+		Incoming::File(file) => {
+			let bytes = file.bytes.clone()?;
+			if bytes.len() > openbudget_reader_client::MAX_FILE_BYTES {
+				return None;
+			}
+			let mime = if bytes.starts_with(b"%PDF-") {
+				MediaType::Pdf
+			} else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+				MediaType::Png
+			} else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+				MediaType::Jpeg
+			} else {
+				return None;
+			};
+			Some(Material::File {
+				name: file.name.clone(),
+				mime,
+				bytes,
+			})
+		}
+		Incoming::Text(text) if matches!(recognition, Recognition::Unusable(Unusable::Text)) => {
+			Some(Material::Text(text.trim().to_owned()))
+		}
+		Incoming::Text(_) => None,
 	}
 }
 

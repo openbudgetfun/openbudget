@@ -4504,5 +4504,94 @@
         "type": "String"
       }
     }
-  }
+  },
+  "jotReadOffer": "Read it with AI",
+  "jotLabelDisclosure": "Before the first read",
+  "jotDisclosure": "To read this, OpenBudget sends it to an AI model.",
+  "jotDisclosureModel": "The model is DeepSeek, run through OpenCode. It reads what you send and sends back what it found. Nothing is added until you check it.",
+  "jotDisclosureTyped": "Typed entries like “coffee 4.50” are read by OpenBudget itself.",
+  "jotReadIt": "Read it",
+  "jotAddItByHand": "Add it by hand",
+  "jotLabelReading": "Reading",
+  "jotReadingText": "Reading what you wrote.",
+  "jotReadingPhoto": "Reading the photo.",
+  "jotReadingPdf": "Reading the PDF.",
+  "jotReadingWait": "About 20 seconds. You can carry on; it will wait for you.",
+  "jotReadingWaitLong": "Long statements take about 2 minutes. You can carry on; it will wait for you.",
+  "jotCarryOn": "Carry on",
+  "jotStop": "Stop",
+  "jotLabelReadPhoto": "Read from your photo · check it",
+  "jotLabelReadFile": "Read from your file · check it",
+  "jotLabelReadText": "Read from what you wrote · check it",
+  "jotStatementRows": "{count} rows from {start} to {end}.",
+  "@jotStatementRows": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "jotStatementRowsUndated": "{count} rows.",
+  "@jotStatementRowsUndated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jotStatementSkipped": "{count} pending or unclear rows are left out.",
+  "@jotStatementSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jotStatementCheck": "Nothing is added until you press Add.",
+  "jotCheckRows": "Check {count} rows",
+  "@jotCheckRows": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jotLabelReadNothing": "Read, nothing to add",
+  "jotReadNotFinancial": "This doesn't look like a receipt, a bill or a statement.",
+  "jotReadNoAmount": "OpenBudget read it but found no amount to add.",
+  "jotReadBill": "It looks like a bill that repeats. OpenBudget can't add bills from a read yet.",
+  "jotReadReminder": "It mentions a tax deadline. OpenBudget can't set reminders yet. Your deadlines are on Taxes.",
+  "jotReadAccount": "It mentions an account. Add accounts on Accounts.",
+  "jotLabelNotRead": "Not read",
+  "jotRefusedNotOn": "Reading with AI isn't switched on here.",
+  "jotRefusedNoPlan": "Reading with AI needs a subscription.",
+  "jotRefusedOwnKey": "You use your own AI key, and reading doesn't work with it yet.",
+  "jotRefusedUsedUp": "You've used this month's AI uses.",
+  "jotRefusedUsedUpThen": "They come back next month. Typing things like “coffee 4.50”, going places and the forms still work.",
+  "jotRefusedLocalStillWorks": "Typing things like “coffee 4.50”, going places and the forms still work.",
+  "jotRefusedTooLarge": "This is too big to read.",
+  "jotRefusedTooLargeThen": "Files can be up to 4 MB and 20 pages.",
+  "jotRefusedCantRead": "OpenBudget couldn't read anything in this.",
+  "jotRefusedCantReadThen": "If it's a scanned PDF, a photo of the page reads better.",
+  "jotRefusedBusy": "The reader is busy.",
+  "jotRefusedTryLater": "Try again in a minute.",
+  "jotRefusedExpired": "This read has expired.",
+  "jotRefusedExpiredThen": "Read it again to see what it found.",
+  "jotRefusedSignedOut": "Sign in again to read this.",
+  "jotRefusedFailed": "The read didn't finish.",
+  "jotTryAgain": "Try again",
+  "jotReadReady": "Finished reading. Check what it found.",
+  "jotReadRefused": "Couldn't read it.",
+  "jotCheckIt": "Check it",
+  "jotSeeWhy": "See why",
+  "jotReadStatementName": "Statement read with AI.csv",
+  "doorReadText": "That text isn't a bank CSV or a wallet address. OpenBudget can read it with AI and show you what it finds.",
+  "doorReadStatement": "This looks like a bank statement. OpenBudget can read it with AI, or you can export a CSV from your bank.",
+  "doorReadScreenshot": "This looks like a list of transactions. OpenBudget can read it with AI, or you can export a CSV from your bank."
 }

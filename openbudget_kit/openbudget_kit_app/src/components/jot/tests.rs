@@ -912,6 +912,9 @@ mod screen {
 
 	const INPUT: &str = "Jot: add something, ask a question or say where to go";
 
+	/// The household's id: a UUID, as the reader service requires.
+	const HOME: &str = "01a237d8-0000-7000-8000-00000000a001";
+
 	/// A household with one pound account and a Coffee category holding
 	/// £10.00, served as the API would.
 	async fn server() -> (session::Session, Requests) {
@@ -941,115 +944,180 @@ mod screen {
 	async fn serve(
 		envelopes: Vec<(&'static str, &'static str, i64)>,
 	) -> (session::Session, Requests) {
+		serve_reading(envelopes, Reader::default()).await
+	}
+
+	/// The reader service, as the tests script it: what a submission
+	/// answers, and what each poll answers once the test lets it through.
+	#[derive(Clone)]
+	struct Reader {
+		submit: Arc<Mutex<(&'static str, Value)>>,
+		polls: Arc<Mutex<std::collections::VecDeque<Value>>>,
+		gate: Arc<tokio::sync::Semaphore>,
+	}
+
+	impl Default for Reader {
+		fn default() -> Self {
+			Self {
+				submit: Arc::new(Mutex::new((
+					"202 Accepted",
+					json!({"job_id":"01a237d8-0000-7000-8000-0000000000b1",
+						"expires_in_seconds":600,"progress":{"status":"preparing"}}),
+				))),
+				polls: Arc::default(),
+				gate: Arc::new(tokio::sync::Semaphore::new(0)),
+			}
+		}
+	}
+
+	impl Reader {
+		/// The reader answers the next poll with `progress`.
+		fn then(&self, progress: Value) {
+			self.polls.lock().unwrap().push_back(progress);
+			self.gate.add_permits(1);
+		}
+
+		/// A submission is refused at once with `status` and `code`.
+		fn refuse(&self, status: &'static str, code: &str) {
+			*self.submit.lock().unwrap() = (status, json!({"code":code,"message":"Refused."}));
+		}
+	}
+
+	async fn serve_reading(
+		envelopes: Vec<(&'static str, &'static str, i64)>,
+		reader_service: Reader,
+	) -> (session::Session, Requests) {
 		let state = Arc::new(Mutex::new((0_i64, envelopes)));
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}", listener.local_addr().unwrap());
+		crate::services::reader::TEST_ORIGIN.with(|origin| {
+			*origin.borrow_mut() = Some(format!("{url}/"));
+		});
 		let requests: Requests = Arc::default();
 		let capture = requests.clone();
 		tokio::spawn(async move {
 			loop {
 				let (mut socket, _) = listener.accept().await.unwrap();
-				let mut reader = BufReader::new(&mut socket);
-				let mut request = String::new();
-				reader.read_line(&mut request).await.unwrap();
-				let path = request
-					.split_whitespace()
-					.nth(1)
-					.unwrap_or_default()
-					.to_owned();
-				let mut length = 0;
-				loop {
-					let mut header = String::new();
-					if reader.read_line(&mut header).await.unwrap() == 0 || header == "\r\n" {
-						break;
-					}
-					if let Some((name, value)) = header.split_once(':')
-						&& name.eq_ignore_ascii_case("content-length")
-					{
-						length = value.trim().parse().unwrap();
-					}
-				}
-				let mut body = vec![0; length];
-				reader.read_exact(&mut body).await.unwrap();
-				let body: Value = serde_json::from_slice(&body).unwrap();
-				capture.lock().unwrap().push((path.clone(), body.clone()));
-				let (status, response) = match path.as_str() {
-					"/account/list" => {
-						(
-							"200 OK",
-							json!([{
-								"id":"everyday","name":"Everyday","currencyCode":"GBP","entityId":"home",
-								"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,
-								"onBudget":true
-							}]),
-						)
-					}
-					"/account/getBalances" => {
-						(
-							"200 OK",
-							json!({"accountId":"everyday","currencyCode":"GBP",
-							"balanceMinor":12_000,"clearedMinor":12_000,"unclearedMinor":0}),
-						)
-					}
-					"/budget/getMonth" => ("200 OK", month_json(&state, &body["month"])),
-					"/budget/moveMoney" => {
+				let state = state.clone();
+				let capture = capture.clone();
+				let reader_service = reader_service.clone();
+				tokio::spawn(async move {
+					let mut reader = BufReader::new(&mut socket);
+					let mut request = String::new();
+					reader.read_line(&mut request).await.unwrap();
+					let path = request
+						.split_whitespace()
+						.nth(1)
+						.unwrap_or_default()
+						.to_owned();
+					let mut length = 0;
+					loop {
+						let mut header = String::new();
+						if reader.read_line(&mut header).await.unwrap() == 0 || header == "\r\n" {
+							break;
+						}
+						if let Some((name, value)) = header.split_once(':')
+							&& name.eq_ignore_ascii_case("content-length")
 						{
-							let mut state = state.lock().unwrap();
-							let minor = body["amountMinor"].as_i64().unwrap();
-							for (end, delta) in
-								[("fromEnvelopeId", -minor), ("toEnvelopeId", minor)]
+							length = value.trim().parse().unwrap();
+						}
+					}
+					let mut body = vec![0; length];
+					reader.read_exact(&mut body).await.unwrap();
+					let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+					capture.lock().unwrap().push((path.clone(), body.clone()));
+					let reading = path.starts_with("/api/reader/v1/budgets/");
+					let (status, response) = match path.as_str() {
+						_ if reading && path.ends_with("/jobs") => {
+							reader_service.submit.lock().unwrap().clone()
+						}
+						_ if reading => {
+							reader_service.gate.acquire().await.unwrap().forget();
+							let progress = reader_service
+								.polls
+								.lock()
+								.unwrap()
+								.pop_front()
+								.unwrap_or(json!({"status":"reading"}));
+							("200 OK", progress)
+						}
+						"/account/list" => {
+							(
+								"200 OK",
+								json!([{
+									"id":"everyday","name":"Everyday","currencyCode":"GBP","entityId":HOME,
+									"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,
+									"onBudget":true
+								}]),
+							)
+						}
+						"/account/getBalances" => {
+							(
+								"200 OK",
+								json!({"accountId":"everyday","currencyCode":"GBP",
+							"balanceMinor":12_000,"clearedMinor":12_000,"unclearedMinor":0}),
+							)
+						}
+						"/budget/getMonth" => ("200 OK", month_json(&state, &body["month"])),
+						"/budget/moveMoney" => {
 							{
-								match body[end].as_str() {
-									Some(id) => {
-										if let Some(row) =
-											state.1.iter_mut().find(|row| row.0 == id)
-										{
-											row.2 += delta;
+								let mut state = state.lock().unwrap();
+								let minor = body["amountMinor"].as_i64().unwrap();
+								for (end, delta) in
+									[("fromEnvelopeId", -minor), ("toEnvelopeId", minor)]
+								{
+									match body[end].as_str() {
+										Some(id) => {
+											if let Some(row) =
+												state.1.iter_mut().find(|row| row.0 == id)
+											{
+												row.2 += delta;
+											}
 										}
+										None => state.0 += delta,
 									}
-									None => state.0 += delta,
 								}
 							}
+							("200 OK", month_json(&state, &body["month"]))
 						}
-						("200 OK", month_json(&state, &body["month"]))
-					}
-					"/entity/listSummaries" => {
-						(
-							"200 OK",
-							json!([{"entity": serde_json::to_value(household_json()).unwrap(),
+						"/entity/listSummaries" => {
+							(
+								"200 OK",
+								json!([{"entity": serde_json::to_value(household_json()).unwrap(),
 								"month": this_month()}]),
-						)
-					}
-					"/envelope/list" => {
-						(
-							"200 OK",
-							json!([{"id":"coffee","entityId":"home","name":"Coffee"}]),
-						)
-					}
-					"/payee/list" => ("200 OK", json!([])),
-					"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
-					"/transaction/create" => {
-						let input = &body["input"];
-						(
-							"200 OK",
-							json!({
-								"transaction":{"id":"jotted","accountId":input["accountId"],
-									"date":input["date"],"description":input["description"],
-									"amountMinor":input["amountMinor"],"status":"uncleared"},
-								"accountCurrencyCode":"GBP","accountName":"Everyday",
-								"lines":input["lines"],
-							}),
-						)
-					}
-					"/transaction/delete" => ("200 OK", Value::Null),
-					_ => ("404 Not Found", Value::Null),
-				};
-				let response = response.to_string();
-				let header = format!(
-					"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-					response.len()
-				);
-				socket.write_all(header.as_bytes()).await.unwrap();
+							)
+						}
+						"/envelope/list" => {
+							(
+								"200 OK",
+								json!([{"id":"coffee","entityId":HOME,"name":"Coffee"}]),
+							)
+						}
+						"/payee/list" => ("200 OK", json!([])),
+						"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
+						"/transaction/create" => {
+							let input = &body["input"];
+							(
+								"200 OK",
+								json!({
+									"transaction":{"id":"jotted","accountId":input["accountId"],
+										"date":input["date"],"description":input["description"],
+										"amountMinor":input["amountMinor"],"status":"uncleared"},
+									"accountCurrencyCode":"GBP","accountName":"Everyday",
+									"lines":input["lines"],
+								}),
+							)
+						}
+						"/transaction/delete" => ("200 OK", Value::Null),
+						_ => ("404 Not Found", Value::Null),
+					};
+					let response = response.to_string();
+					let header = format!(
+						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+						response.len()
+					);
+					socket.write_all(header.as_bytes()).await.unwrap();
+				});
 			}
 		});
 		let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
@@ -1084,7 +1152,7 @@ mod screen {
 	}
 
 	fn register() -> Route {
-		Accounts::for_account("home", Some("everyday".into())).into()
+		Accounts::for_account(HOME, Some("everyday".into())).into()
 	}
 
 	fn button(name: &str) -> Finder {
@@ -1310,7 +1378,7 @@ mod screen {
 			.run_until(async {
 				let (session, requests) = server().await;
 				let (navigation, mut tester) =
-					mount(crate::routes::Plan::new("home").into(), session, 1440.0);
+					mount(crate::routes::Plan::new(HOME).into(), session, 1440.0);
 				write(&mut tester, "coffee 4.50").await;
 				appeared(&mut tester, &Finder::test_id("jot-add")).await;
 				tester.tap(&button("Open the form")).unwrap();
@@ -1340,7 +1408,7 @@ mod screen {
 				assert_eq!(
 					navigation.current(),
 					crate::routes::Tax {
-						entity_id: "home".into()
+						entity_id: HOME.into()
 					}
 					.into()
 				);
@@ -1411,7 +1479,7 @@ mod screen {
 
 	fn household_json() -> Value {
 		json!({
-			"id":"home","ownerId":"user","name":"Household","kind":"individual",
+			"id":HOME,"ownerId":"user","name":"Household","kind":"individual",
 			"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London",
 			"accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,
 			"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"
@@ -1428,7 +1496,7 @@ mod screen {
 			.iter()
 			.enumerate()
 			.map(|(order, (id, name, available))| {
-				json!({"envelope":{"id":id,"entityId":"home","categoryId":"daily","name":name,
+				json!({"envelope":{"id":id,"entityId":HOME,"categoryId":"daily","name":name,
 					"sortOrder":order,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 					"carryoverMinor":0,"allocatedMinor":available.max(&0),
 					"activityMinor":available.min(&0),"availableMinor":available,
@@ -1436,12 +1504,12 @@ mod screen {
 			})
 			.collect();
 		json!({
-			"entityId":"home","month":month,"currencyCode":"GBP",
+			"entityId":HOME,"month":month,"currencyCode":"GBP",
 			"summary":{"month":month,"incomeMinor":0,"uncategorizedMinor":0,
 				"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,
 				"overspentLastMonthMinor":0,"assignedInFutureMinor":0,
 				"readyToAssignMinor":state.0,"availableMinor":0},
-			"categories":[{"id":"daily","entityId":"home","name":"Everyday","sortOrder":0,
+			"categories":[{"id":"daily","entityId":HOME,"name":"Everyday","sortOrder":0,
 				"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 			"envelopes":envelopes
 		})
@@ -1631,7 +1699,7 @@ mod screen {
 			.run_until(async {
 				let (session, requests) = overspent_server().await;
 				let (navigation, mut tester) =
-					mount(crate::routes::Plan::new("home").into(), session, 1440.0);
+					mount(crate::routes::Plan::new(HOME).into(), session, 1440.0);
 				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
 				assert_eq!(count(&tester, "plan-mark"), 0);
 				write(&mut tester, "cover my overspending from groceries").await;
@@ -1712,7 +1780,7 @@ mod screen {
 			.run_until(async {
 				let (session, requests) = overspent_server().await;
 				let (_navigation, mut tester) =
-					mount(crate::routes::Plan::new("home").into(), session, 1440.0);
+					mount(crate::routes::Plan::new(HOME).into(), session, 1440.0);
 				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
 				write(&mut tester, "cover my overspending from groceries").await;
 				appeared(&mut tester, &Finder::test_id("jot-move")).await;
@@ -1789,7 +1857,7 @@ mod screen {
 			.run_until(async {
 				let (session, _requests) = overspent_server().await;
 				let (_navigation, mut tester) =
-					mount(crate::routes::Plan::new("home").into(), session, 390.0);
+					mount(crate::routes::Plan::new(HOME).into(), session, 390.0);
 				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
 				let tab = Finder::test_id("jot-tab");
 				tester.tap(&tab).unwrap();
@@ -1830,4 +1898,6 @@ mod screen {
 			})
 			.await;
 	}
+
+	mod reading;
 }

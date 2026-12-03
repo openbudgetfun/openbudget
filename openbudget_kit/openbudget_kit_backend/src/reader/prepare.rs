@@ -18,19 +18,9 @@ use image::Rgb;
 use image::RgbImage;
 use image::imageops::FilterType;
 use image::imageops::{self};
-use openbudget_intake::Action;
-use openbudget_intake::Change;
-use openbudget_intake::Confidence;
-use openbudget_intake::Direction;
 use openbudget_intake::Intake;
-use openbudget_intake::Kind;
-use openbudget_intake::Money;
-use openbudget_intake::Row;
-use openbudget_intake::RowStatus;
-use openbudget_intake::TransactionSource;
-use openbudget_money::MAX_SAFE_MINOR;
-use openbudget_money::currency_for_code;
-use openbudget_money::parse_minor_units;
+use openbudget_intake::sentence;
+use openbudget_intake::shorthand;
 use openbudget_reader_types::Context;
 use openbudget_reader_types::Input;
 use openbudget_reader_types::MAX_FILE_BYTES;
@@ -350,132 +340,35 @@ pub fn run_document_worker() -> std::io::Result<()> {
 	stdout.flush()
 }
 
-/// Recognizes a deliberately narrow shorthand for one outflow.
+/// Reads a typed sentence without the model, with the same reader the app
+/// uses on every keystroke (`openbudget_intake::shorthand`). Only one
+/// confident outflow in the budget's currency is read here; everything
+/// else falls through to the model.
 pub(super) fn parse_sentence(text: &str, context: &Context) -> Option<Intake> {
-	if text.len() > 160 || text.contains(['\n', '\r']) {
-		return None;
-	}
-	let mut words: Vec<_> = text.split_whitespace().collect();
-	let date = match words.last()?.to_ascii_lowercase().as_str() {
-		"yesterday" => {
-			words.pop();
-			context.today.previous_day()?
-		}
-		"today" => {
-			words.pop();
-			context.today
-		}
-		_ => context.today,
+	let categories: Vec<_> = context
+		.categories
+		.iter()
+		.map(|category| sentence::Name::new(category.id.to_string(), category.name.clone()))
+		.collect();
+	let accounts: Vec<_> = context
+		.accounts
+		.iter()
+		.map(|account| {
+			sentence::AccountName {
+				id: account.id.to_string(),
+				name: account.name.clone(),
+				currency: context.currency.as_str().to_owned(),
+			}
+		})
+		.collect();
+	let reading = sentence::Context {
+		today: context.today.naive(),
+		currency: context.currency.as_str(),
+		categories: &categories,
+		accounts: &accounts,
+		payees: &[],
 	};
-	let currency = currency_for_code(context.currency.as_str())?;
-	let amount = words.pop()?;
-	let amount = if let Some(amount) = amount.strip_prefix(currency.symbol) {
-		amount
-	} else {
-		if words.last() == Some(&currency.symbol) {
-			words.pop();
-		}
-		amount
-	};
-	let (whole, fraction) = amount
-		.split_once(['.', ','])
-		.map_or((amount, None), |(whole, fraction)| (whole, Some(fraction)));
-	if whole.is_empty()
-		|| !whole.bytes().all(|byte| byte.is_ascii_digit())
-		|| fraction.is_some_and(|fraction| {
-			fraction.is_empty()
-				|| !fraction.bytes().all(|byte| byte.is_ascii_digit())
-				|| fraction.len() == 3
-		}) {
-		return None;
-	}
-	let decimal = amount.replace(',', ".");
-	let minor = parse_minor_units(&decimal, currency.decimals)?;
-	if minor == 0 || minor > MAX_SAFE_MINOR {
-		return None;
-	}
-	let paid = words.first()?.eq_ignore_ascii_case("paid");
-	let label = if paid { &words[1..] } else { &words[..] };
-	if label.is_empty()
-		|| label.len() > if paid { 3 } else { 1 }
-		|| !label.iter().all(|word| is_label(word))
-	{
-		return None;
-	}
-	let description = label.join(" ");
-	let money = Money {
-		minor,
-		currency: context.currency,
-	};
-	Some(Intake {
-		kind: Kind::PaymentConfirmation,
-		confidence: Confidence::Medium,
-		parties: Vec::new(),
-		date: Some(date),
-		due_date: None,
-		total: Some(money),
-		receipt: None,
-		balances: Vec::new(),
-		rows: vec![Row {
-			date: Some(date),
-			description,
-			amount: Some(money),
-			direction: Direction::Outflow,
-			status: RowStatus::Posted,
-			running_balance: None,
-			original_amount: None,
-			own_transfer: false,
-		}],
-		actions: vec![Action {
-			summary: "Review this expense".into(),
-			change: Change::AddTransactions {
-				source: TransactionSource::DocumentTotal,
-				account_hint: None,
-			},
-		}],
-		category_hint: None,
-		question: None,
-	})
-}
-
-fn is_label(word: &str) -> bool {
-	word.chars().next().is_some_and(char::is_alphabetic)
-		&& word
-			.chars()
-			.all(|c| c.is_alphabetic() || matches!(c, '\'' | '-'))
-		&& currency_for_code(word).is_none()
-		&& !matches!(
-			word.to_ascii_lowercase().as_str(),
-			"and"
-				| "bill"
-				| "cancel"
-				| "credit"
-				| "deposit"
-				| "due"
-				| "earned"
-				| "give"
-				| "income"
-				| "invoice"
-				| "loan"
-				| "maybe"
-				| "owe"
-				| "owed"
-				| "pay"
-				| "paid"
-				| "pending"
-				| "received"
-				| "refund"
-				| "refunded"
-				| "reimburse"
-				| "send"
-				| "sold"
-				| "split"
-				| "today"
-				| "tomorrow"
-				| "transfer"
-				| "will"
-				| "yesterday"
-		)
+	shorthand::read(text, context.currency, &reading)
 }
 
 #[cfg(test)]
@@ -484,6 +377,7 @@ mod tests {
 	use lopdf::Object;
 	use lopdf::Stream;
 	use lopdf::dictionary;
+	use openbudget_intake::Direction;
 	use serde_json::json;
 
 	use super::super::pdf::MAX_PDF_PAGES;

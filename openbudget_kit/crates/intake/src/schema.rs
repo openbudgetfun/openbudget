@@ -101,6 +101,15 @@ pub enum PartyRole {
 pub struct Date(NaiveDate);
 
 impl Date {
+	/// A calendar date in the schema's range: year 1 or later.
+	pub fn new(date: NaiveDate) -> Option<Self> {
+		(date.year() > 0).then_some(Self(date))
+	}
+
+	pub const fn naive(self) -> NaiveDate {
+		self.0
+	}
+
 	pub fn previous_day(self) -> Option<Self> {
 		let date = self.0.pred_opt()?;
 		(date.year() > 0).then_some(Self(date))
