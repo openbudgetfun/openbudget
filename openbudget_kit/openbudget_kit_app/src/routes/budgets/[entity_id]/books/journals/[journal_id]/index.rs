@@ -254,6 +254,9 @@ struct Entry {
 	/// The budget's today, for dating a reversal.
 	today: RwSignal<Option<NaiveDate>>,
 	act: RwSignal<Act>,
+	/// Whether this entry was posted from this page, so focus can follow
+	/// the confirmation it replaces instead of falling to the page.
+	posted_here: RwSignal<bool>,
 }
 
 fn load(session: session::Session, navigation: Navigation, route: JournalDetail, entry: Entry) {
@@ -264,6 +267,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 		busy,
 		today,
 		act,
+		..
 	} = entry;
 	if busy.get_untracked() {
 		return;
@@ -460,6 +464,7 @@ fn post(
 						}
 					});
 				entry.busy.set(false);
+				entry.posted_here.set(true);
 				load(session, navigation, route, entry);
 			}
 			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, true))),
@@ -684,14 +689,20 @@ fn actions(
 			if let Some(reason) = &reason {
 				button = button.enabled(false).aria_description(reason.clone());
 			}
+			let note = Text(
+				"Posted entries never change. To correct one, reverse it and record the right entry.",
+			)
+			.class("text-sm")
+			.class(tone_class("text", INK_2));
+			// Just posted here: the confirmation that held focus has gone, so
+			// focus moves to what posting means, with Reverse entry next.
+			let note = if entry.posted_here.get() {
+				calm::arrives(note)
+			} else {
+				note
+			};
 			view = view
-				.child(
-					Text(
-						"Posted entries never change. To correct one, reverse it and record the right entry.",
-					)
-					.class("text-sm")
-					.class(tone_class("text", INK_2)),
-				)
+				.child(note)
 				.child(button)
 				.children(reason.map(calm::disabled_reason));
 		}
@@ -897,6 +908,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		busy: remember_keyed(&key, || false),
 		today: remember_keyed(&key, || None::<NaiveDate>),
 		act: remember_keyed(&key, || Act::Idle),
+		posted_here: remember_keyed(&key, || false),
 	};
 	{
 		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
