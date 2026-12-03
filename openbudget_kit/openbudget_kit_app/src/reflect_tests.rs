@@ -815,3 +815,16 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 		})
 		.await;
 }
+
+/// Reflect keeps one primary and fits, with touch-sized controls on phones,
+/// at every width.
+#[tokio::test]
+async fn reflect_keeps_one_primary_and_fits_at_every_width() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+			crate::test_api::guard(&mut tester, "Reflect");
+		})
+		.await;
+}

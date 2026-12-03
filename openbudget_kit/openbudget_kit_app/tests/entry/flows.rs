@@ -618,7 +618,7 @@ async fn resting_routes_keep_actions_quiet() {
 					tester.tap(&button("Everyday card")).unwrap();
 				}
 				wait_for(&mut tester, &Finder::text(loaded)).await;
-				for width in [390.0, 700.0, 1024.0, 1440.0, 1920.0] {
+				for width in crate::test_api::WIDTHS {
 					tester.resize(width, 844.0).unwrap();
 					let surface = tester.surface();
 					let root = surface.root().unwrap();
@@ -996,6 +996,12 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			wait_for(&mut tester, &heading).await;
 			assert_eq!(navigation.current().href().as_str(), "/entities/create");
 			tester.get(&Finder::label("Step 1 of 3: Budget")).unwrap();
+			// Each step keeps one primary and fits, at every width.
+			let every_width = |tester: &mut WidgetTester, step: &str| {
+				crate::test_api::guard(tester, step);
+				crate::test_api::resize(tester, 390.0, 844.0);
+			};
+			every_width(&mut tester, "setup: the budget");
 			tester
 				.enter_text(&Finder::label("Budget name"), "Kit household")
 				.unwrap();
@@ -1010,6 +1016,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			tester
 				.get(&Finder::aria_role(Role::Heading, "Your money today"))
 				.unwrap();
+			every_width(&mut tester, "setup: your money today");
 
 			// The balance is typed on the app keypad on a phone, and a missing
 			// one is named beside it.
@@ -1038,6 +1045,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				.unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
+			every_width(&mut tester, "setup: categories");
 
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "Just the basics"))
@@ -1166,6 +1174,8 @@ async fn picker_lists_budgets_by_section_and_switching_keeps_the_screen() {
 			tester
 				.get_by_text("Choose a budget. You stay on the same screen.")
 				.unwrap();
+			crate::test_api::guard(&mut tester, "the budget picker");
+			crate::test_api::resize(&mut tester, 390.0, 844.0);
 			let href = |tester: &WidgetTester, name: &str| {
 				tester
 					.get(&Finder::aria_role(Role::Link, name))

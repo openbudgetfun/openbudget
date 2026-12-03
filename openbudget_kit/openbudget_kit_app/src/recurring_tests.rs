@@ -1116,3 +1116,23 @@ async fn the_address_brings_back_the_old_calendar_and_an_open_edit_sheet() {
 		})
 		.await;
 }
+
+/// Recurring with every kind of schedule, and its add and edit sheets, keep
+/// one primary and fit at every width.
+#[tokio::test]
+async fn recurring_and_its_sheets_keep_one_primary_and_fit_at_every_width() {
+	LocalSet::new()
+		.run_until(async {
+			for (route, name) in [
+				(at(None, None), "Recurring"),
+				(at(Some("rent"), None), "Recurring with Rent open"),
+				(at(None, Some("add")), "the add sheet"),
+				(at(Some("rent"), Some("edit")), "the edit sheet"),
+			] {
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = ready(&mut api, route, 390.0, &Household::full()).await;
+				guard(&mut tester, name);
+			}
+		})
+		.await;
+}

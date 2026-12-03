@@ -291,6 +291,30 @@ fn choice_mark(selected: bool) -> Element {
 		.children(ink.dot.map(|dot| layer(&dot.drawing())))
 }
 
+/// A hand-drawn checkbox with a touch-sized target: the box is drawn at a
+/// fixed size in `rem`, and the control around it is 44 points square, so a
+/// thumb finds it on a phone. `name` is what is kept or included.
+pub(crate) fn check(
+	name: impl Into<String>,
+	checked: bool,
+	toggle: impl Fn(bool) + Send + Sync + 'static,
+) -> Element {
+	let ink = components::checkbox(checked, 5, OPENBUDGET);
+	Pressable(name.into())
+		.role(Role::Checkbox)
+		.aria_checked(checked)
+		.class("size-11 shrink-0 items-center justify-center rounded-lg")
+		.class(tone_class("hover:bg", MIST_2))
+		.on_press(move || toggle(!checked))
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("h-5 w-5")
+				.child(layer(&ink.square.drawing()))
+				.children(ink.tick.map(|tick| layer(&tick.drawing()))),
+		)
+}
+
 fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: bool) -> Choice {
 	let control = Pressable(label.to_owned())
 		.enabled(!disabled)

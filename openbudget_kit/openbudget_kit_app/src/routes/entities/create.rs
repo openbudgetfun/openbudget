@@ -876,11 +876,9 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			} else {
 				format!("Keep {}", item.name.trim())
 			};
-			Checkbox(item.keep)
-				.aria_label(spoken)
-				.on_toggle(move |keep| {
-					memory.edit(|draft| draft.groups[group].categories[category].keep = keep);
-				})
+			calm_forms::check(spoken, item.keep, move |keep| {
+				memory.edit(|draft| draft.groups[group].categories[category].keep = keep);
+			})
 		};
 		let name = {
 			let memory = memory.clone();

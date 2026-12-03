@@ -14,6 +14,7 @@ use tokio::task::LocalSet;
 
 use crate::components::entry_form::UNANSWERED;
 use crate::components::entry_form::UNREACHABLE;
+use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::More;
 use crate::routes::Register;
@@ -600,6 +601,75 @@ async fn use_another_account_signs_out_and_starts_over() {
 			)
 			.await;
 			wait_for_widget(&mut tester, &Finder::aria_role(Role::Heading, "Sign in")).await;
+		})
+		.await;
+}
+
+// ── Every width ─────────────────────────────────────────────────────────
+
+/// Each entry screen, its later steps and errors, and the expired sheet,
+/// at every width: one primary, at most two boxed secondaries, no resting
+/// Retry, nothing past the window's sides and touch-sized controls on
+/// phones.
+#[tokio::test]
+async fn every_entry_screen_keeps_one_primary_and_fits_at_every_width() {
+	LocalSet::new()
+		.run_until(async {
+			let screens: [(&str, Route); 4] = [
+				("welcome", Home.into()),
+				("sign in", Login.into()),
+				("register", Register.into()),
+				("reset", ResetPassword.into()),
+			];
+			for (name, route) in screens {
+				let mut api = Fixture::signed_out().await;
+				let (mut tester, _) = entry(&api, route).await;
+				guard(&mut tester, name);
+				api.quiet().await;
+			}
+
+			// Errors beside the fields.
+			let api = Fixture::signed_out().await;
+			let (mut tester, _) = entry(&api, Login).await;
+			tester.tap(&button("Sign in")).unwrap();
+			tester.find(&alert("Enter your email address.")).unwrap();
+			guard(&mut tester, "sign in with an error");
+
+			// The code step, refused, with the way to send another.
+			for (route, start, verify, name) in [
+				(
+					Route::from(Register),
+					"emailIdp/startRegistration",
+					"emailIdp/verifyRegistrationCode",
+					"register's code step",
+				),
+				(
+					Route::from(ResetPassword),
+					"emailIdp/startPasswordReset",
+					"emailIdp/verifyPasswordResetCode",
+					"reset's code step",
+				),
+			] {
+				let mut api = Fixture::signed_out().await;
+				let (mut tester, _) = entry(&api, route).await;
+				type_in(&mut tester, "Email", EMAIL);
+				tester.tap(&button("Send a code")).unwrap();
+				api.wanted(start).await.reply(json!("request-1"));
+				wait_for_widget(&mut tester, &Finder::label("Verification code")).await;
+				type_in(&mut tester, "Verification code", "1111");
+				tester.tap(&button("Continue")).unwrap();
+				api.wanted(verify).await.fail(400, json!({}));
+				wait_for(
+					&mut tester,
+					"That code did not work. Check the newest email, or send a new code.",
+				)
+				.await;
+				guard(&mut tester, name);
+			}
+
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = expired_on_settings(&mut api).await;
+			guard(&mut tester, "the expired sheet over Settings");
 		})
 		.await;
 }

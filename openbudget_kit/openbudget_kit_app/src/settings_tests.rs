@@ -411,3 +411,16 @@ async fn the_account_names_who_is_signed_in_once_it_is_known() {
 		})
 		.await;
 }
+
+/// Settings keeps one primary, fits and has touch-sized controls on phones,
+/// at every width.
+#[tokio::test]
+async fn settings_keeps_one_primary_and_fits_at_every_width() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			guard(&mut tester, "Settings");
+		})
+		.await;
+}

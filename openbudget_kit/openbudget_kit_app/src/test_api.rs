@@ -293,3 +293,247 @@ pub(crate) async fn wait_for_widget(tester: &mut WidgetTester, finder: &Finder) 
 	.await
 	.unwrap_or_else(|_| panic!("{finder:?} did not appear\n{}", tester.describe()));
 }
+
+// ── The route guard ─────────────────────────────────────────────────────
+
+/// The widths every screen is checked at: small and common phones, a
+/// portrait tablet and an iPad, a landscape tablet, a small laptop, a
+/// laptop and a wide desktop.
+pub(crate) const WIDTHS: [f32; 8] = [320.0, 390.0, 700.0, 834.0, 1024.0, 1210.0, 1440.0, 1920.0];
+
+/// A button as the guard sees it.
+struct Action {
+	name: String,
+	/// An outline drawn around the whole button with nothing filled in it:
+	/// a secondary. Drawings inside a control, such as the welcome's
+	/// envelopes, fill their shapes and are not boxes.
+	boxed: bool,
+	/// The box is filled with the brand: the screen's primary action.
+	filled: bool,
+}
+
+/// Checks the screen at every width in [`WIDTHS`], then leaves it at the
+/// last one:
+///
+/// - at most one primary (a box filled with the brand) and two boxed
+///   secondaries among the content's buttons, or an open sheet's;
+/// - no resting Retry, Refresh or Reload;
+/// - nothing reaches past the window's sides unless a scroll view holds it;
+/// - below 700 points, every button, link and field is at least 44 points
+///   tall, a comfortable touch target.
+///
+/// `screen` names the screen in failures.
+pub(crate) fn guard(tester: &mut WidgetTester, screen: &str) {
+	for width in WIDTHS {
+		resize(tester, width, if width < 700.0 { 844.0 } else { 1100.0 });
+		let problems = check(tester, width);
+		assert!(
+			problems.is_empty(),
+			"{screen} at {width}: {problems:#?}\n{}",
+			tester.describe()
+		);
+	}
+}
+
+/// Whether `rgba` (`0xRRGGBBAA`, opaque) is the brand blue in either
+/// appearance.
+fn is_brand(rgba: u32) -> bool {
+	use leptoskit_skribble::colorway::Rgba;
+
+	use crate::theme::BRAND;
+	rgba & 0xff == 0xff && [BRAND.light, BRAND.dark].contains(&Rgba::hex(rgba >> 8))
+}
+
+/// What breaks the guard on the screen as it is laid out now.
+fn check(tester: &WidgetTester, width: f32) -> Vec<String> {
+	use leptoskit::native::NativeKind;
+
+	let surface = tester.surface();
+	let Some(root) = surface.root() else {
+		return vec!["nothing on screen".into()];
+	};
+	let mut problems = Vec::new();
+
+	// The budget's main region, or an open sheet; the shell's own
+	// navigation is checked once, by the shell's tests.
+	let mut regions = Vec::new();
+	let mut everything = vec![root];
+	let mut sheets = Vec::new();
+	while let Some(id) = everything.pop() {
+		if surface.props(id).test_id() == Some("budget-main") {
+			regions.push(id);
+		}
+		if surface.kind(id) == NativeKind::Modal || surface.props(id).aria().modal == Some(true) {
+			sheets.push(id);
+		}
+		everything.extend_from_slice(surface.children(id));
+	}
+	// An open sheet holds focus, so its actions are the ones that count.
+	if !sheets.is_empty() {
+		regions = sheets;
+	} else if regions.is_empty() {
+		regions.push(root);
+	}
+
+	let visible = |id| {
+		surface
+			.frame(id)
+			.is_some_and(|frame| frame.width > 0.0 && frame.height > 0.0)
+	};
+	let mut actions = Vec::new();
+	for region in regions {
+		// (node, whether a scroll view or a node already past the edge holds it)
+		let mut pending = vec![(region, false)];
+		while let Some((id, held)) = pending.pop() {
+			let kind = surface.kind(id);
+			let props = surface.props(id);
+			let role = props.aria().effective_role(kind);
+			let Some(frame) = surface.frame(id).filter(|_| visible(id)) else {
+				pending.extend(surface.children(id).iter().map(|&child| (child, held)));
+				continue;
+			};
+			let outside = frame.x < -1.0 || frame.x + frame.width > width + 1.0;
+			if outside && !held {
+				problems.push(format!(
+					"{kind:?} {:?} spans {:.0}–{:.0}",
+					props
+						.accessible_name()
+						.or(props.text.as_deref())
+						.unwrap_or(""),
+					frame.x,
+					frame.x + frame.width
+				));
+			}
+			if width < 700.0
+				&& matches!(
+					role,
+					Some(Role::Button | Role::Link | Role::TextBox | Role::Checkbox | Role::Radio)
+				)
+				&& frame.height < 44.0
+			{
+				problems.push(format!(
+					"{role:?} {:?} is {:.0} tall",
+					props.accessible_name().unwrap_or(""),
+					frame.height
+				));
+			}
+			if role == Some(Role::Button) {
+				let name = props.accessible_name().unwrap_or_default().to_owned();
+				if ["retry", "refresh", "reload"]
+					.iter()
+					.any(|word| name.to_lowercase().contains(word))
+				{
+					problems.push(format!("a resting {name:?}"));
+				}
+				let (mut boxed, mut filled) = (false, false);
+				let mut painted = false;
+				let mut inside = surface.children(id).to_vec();
+				while let Some(child) = inside.pop() {
+					if surface.kind(child) == NativeKind::Vector
+						&& surface.frame(child).is_some_and(|drawn| {
+							drawn.width >= frame.width * 0.9 && drawn.height >= frame.height * 0.9
+						}) {
+						boxed = true;
+						for path in surface
+							.props(child)
+							.drawing
+							.as_ref()
+							.map(|drawing| drawing.paths().to_vec())
+							.unwrap_or_default()
+						{
+							if let Some(color) = path.fill_color() {
+								painted = true;
+								filled |= is_brand(color.0);
+							}
+						}
+					}
+					inside.extend_from_slice(surface.children(child));
+				}
+				actions.push(Action {
+					name,
+					boxed: boxed && !painted,
+					filled,
+				});
+			}
+			let holds = held || outside || kind == NativeKind::ScrollView;
+			pending.extend(surface.children(id).iter().map(|&child| (child, holds)));
+		}
+	}
+	let names = |pick: fn(&Action) -> bool| {
+		actions
+			.iter()
+			.filter(|action| pick(action))
+			.map(|action| action.name.as_str())
+			.collect::<Vec<_>>()
+	};
+	let primaries = names(|action| action.filled);
+	let secondaries = names(|action| action.boxed);
+	if primaries.len() > 1 || secondaries.len() > 2 {
+		problems.push(format!(
+			"{} primaries {primaries:?} and {} boxed secondaries {secondaries:?}",
+			primaries.len(),
+			secondaries.len()
+		));
+	}
+	problems
+}
+
+mod guard_tests {
+	use leptoskit::prelude::*;
+	use leptoskit_testing::WidgetTester;
+
+	use super::check;
+	use crate::components::entry_form::primary;
+	use crate::components::sketch::SketchButton;
+
+	fn problems(screen: impl Fn() -> Element + 'static, width: f32) -> Vec<String> {
+		let tester = WidgetTester::new(screen, width, 844.0).unwrap();
+		check(&tester, width)
+	}
+
+	/// The guard is only worth its passes if it fails a screen that breaks
+	/// each of its rules.
+	#[test]
+	fn the_guard_catches_each_thing_it_checks() {
+		let calm = || {
+			View()
+				.class("w-full gap-3 p-4")
+				.child(primary("Save", "Saving…", false, || {}))
+				.child(SketchButton("Cancel").on_press(|| {}))
+		};
+		assert_eq!(problems(calm, 390.0), Vec::<String>::new());
+
+		let two_primaries = || {
+			View()
+				.class("w-full gap-3 p-4")
+				.child(primary("Save", "Saving…", false, || {}))
+				.child(primary("Send", "Sending…", false, || {}))
+		};
+		assert!(problems(two_primaries, 1440.0)[0].starts_with("2 primaries"));
+
+		let three_boxes = || {
+			View()
+				.class("w-full gap-3 p-4")
+				.children(["One", "Two", "Three"].map(|label| SketchButton(label).on_press(|| {})))
+		};
+		assert!(problems(three_boxes, 1440.0)[0].contains("3 boxed secondaries"));
+
+		let resting_retry = || {
+			View()
+				.class("w-full p-4")
+				.child(SketchButton("Retry").on_press(|| {}))
+		};
+		assert!(problems(resting_retry, 1440.0)[0].contains("resting \"Retry\""));
+
+		let too_wide = || View().class("w-full").child(View().class("h-4 w-[500px]"));
+		assert!(problems(too_wide, 390.0)[0].contains("spans 0–500"));
+
+		let small = || {
+			View()
+				.class("w-full p-4")
+				.child(Pressable("Tiny").class("h-6 w-24").on_press(|| {}))
+		};
+		assert!(problems(small, 390.0)[0].contains("\"Tiny\" is 24 tall"));
+		assert!(problems(small, 1440.0).is_empty(), "pointers are precise");
+	}
+}
