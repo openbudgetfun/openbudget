@@ -211,10 +211,20 @@ impl Client {
 		entity_id: &str,
 		cursor: Option<&str>,
 	) -> Result<Vec<Journal>, Error> {
+		self.journal_page(token, entity_id, 100, cursor).await
+	}
+
+	pub async fn journal_page(
+		&self,
+		token: &str,
+		entity_id: &str,
+		limit: usize,
+		cursor: Option<&str>,
+	) -> Result<Vec<Journal>, Error> {
 		self.call(
 			"ledger",
 			"listJournals",
-			&serde_json::json!({"entityId": entity_id, "limit": 100, "cursor": cursor}),
+			&serde_json::json!({"entityId": entity_id, "limit": limit, "cursor": cursor}),
 			Some(token),
 		)
 		.await

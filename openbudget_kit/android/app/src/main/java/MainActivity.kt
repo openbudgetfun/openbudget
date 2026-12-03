@@ -141,12 +141,13 @@ private class NativeRequests(
     }
 }
 
-private fun applicationView(activity: Activity): LeptosKitApplicationView {
+private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
     val embedded = activity.assets.open("app.lkb").use { it.readBytes() }
     val configuration = activity.assets.open("codepush.json").use { it.readBytes() }
 
     return LeptosKitApplicationView(activity, embedded, configuration) { bridge, dispatcher ->
         GeneratedPlugins.register(activity, bridge, dispatcher)
+        dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity))
     }
 }
 

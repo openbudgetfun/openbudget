@@ -61,7 +61,7 @@ update_contract = "mobile-v1"
 package_id = "com.openbudget.app"
 viewport_width = 390.0
 viewport_height = 844.0
-plugins = ["http", "gemma"]
+plugins = ["http", "gemma", "document-picker", "linking"]
 optional-plugins = ["gemma"]
 
 [native.plugin-options.http]

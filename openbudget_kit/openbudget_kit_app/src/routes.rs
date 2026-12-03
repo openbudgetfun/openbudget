@@ -32,6 +32,8 @@ pub mod budgets {
                     pub mod index;
                     #[path = "manual.rs"]
                     pub mod manual;
+                    #[path = "receipt.rs"]
+                    pub mod receipt;
                 }
             }
         }
@@ -105,6 +107,7 @@ pub use budgets::entity_id::books::journals::new::index::JournalNew;
 pub use budgets::entity_id::more::recurring::calendar::RecurringCalendar;
 pub use budgets::entity_id::books::journals::new::bank::JournalBank;
 pub use budgets::entity_id::books::journals::new::manual::JournalManual;
+pub use budgets::entity_id::books::journals::new::receipt::JournalReceipt;
 pub use budgets::entity_id::books::journals::journal_id::index::JournalDetail;
 pub use budgets::entity_id::books::journals::journal_id::edit::JournalEdit;
 /// Every route in the app, one variant per route file. Parse a URL with
@@ -156,6 +159,8 @@ pub enum Route {
     JournalBank(JournalBank),
     /// `/budgets/:entity_id/books/journals/new/manual`
     JournalManual(JournalManual),
+    /// `/budgets/:entity_id/books/journals/new/receipt`
+    JournalReceipt(JournalReceipt),
     /// `/budgets/:entity_id/books/journals/:journal_id`
     JournalDetail(JournalDetail),
     /// `/budgets/:entity_id/books/journals/:journal_id/edit`
@@ -273,6 +278,11 @@ impl ::core::convert::From<JournalManual> for Route {
         Self::JournalManual(route)
     }
 }
+impl ::core::convert::From<JournalReceipt> for Route {
+    fn from(route: JournalReceipt) -> Self {
+        Self::JournalReceipt(route)
+    }
+}
 impl ::core::convert::From<JournalDetail> for Route {
     fn from(route: JournalDetail) -> Self {
         Self::JournalDetail(route)
@@ -369,6 +379,11 @@ const _: () = ::leptoskit_router::__private::require_field(
     "`JournalManual` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+    <JournalReceipt as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`JournalReceipt` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
     <JournalDetail as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
     "`JournalDetail` needs a field named `entity_id`",
@@ -390,7 +405,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 25] = [
+const PATTERNS: [::leptoskit_router::Pattern; 26] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("budgets")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("login")]),
@@ -539,6 +554,16 @@ const PATTERNS: [::leptoskit_router::Pattern; 25] = [
             ::leptoskit_router::Segment::Param("entity_id"),
             ::leptoskit_router::Segment::Static("books"),
             ::leptoskit_router::Segment::Static("journals"),
+            ::leptoskit_router::Segment::Static("new"),
+            ::leptoskit_router::Segment::Static("receipt"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("books"),
+            ::leptoskit_router::Segment::Static("journals"),
             ::leptoskit_router::Segment::Param("journal_id"),
         ],
     ),
@@ -562,7 +587,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 25] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 25] = [
+); 26] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -861,6 +886,24 @@ const ROUTES: [(
                 ::leptoskit_router::Segment::Param("entity_id"),
                 ::leptoskit_router::Segment::Static("books"),
                 ::leptoskit_router::Segment::Static("journals"),
+                ::leptoskit_router::Segment::Static("new"),
+                ::leptoskit_router::Segment::Static("receipt"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::JournalReceipt)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("books"),
+                ::leptoskit_router::Segment::Static("journals"),
                 ::leptoskit_router::Segment::Param("journal_id"),
             ],
             &[],
@@ -934,9 +977,10 @@ impl ::leptoskit_router::Routable for Route {
             Self::RecurringCalendar(route) => PATTERNS[19].href(route),
             Self::JournalBank(route) => PATTERNS[20].href(route),
             Self::JournalManual(route) => PATTERNS[21].href(route),
-            Self::JournalDetail(route) => PATTERNS[22].href(route),
-            Self::JournalEdit(route) => PATTERNS[23].href(route),
-            Self::NotFound(route) => PATTERNS[24].href(route),
+            Self::JournalReceipt(route) => PATTERNS[22].href(route),
+            Self::JournalDetail(route) => PATTERNS[23].href(route),
+            Self::JournalEdit(route) => PATTERNS[24].href(route),
+            Self::NotFound(route) => PATTERNS[25].href(route),
         }
     }
 }
@@ -1035,6 +1079,13 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         ::leptoskit_router::Segment::Static("journals"),
         ::leptoskit_router::Segment::Static("new"),
         ::leptoskit_router::Segment::Static("manual")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("books"),
+        ::leptoskit_router::Segment::Static("journals"),
+        ::leptoskit_router::Segment::Static("new"),
+        ::leptoskit_router::Segment::Static("receipt")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
@@ -1280,6 +1331,19 @@ impl ::leptoskit_router::Render for Route {
             Self::JournalManual(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::books::journals::new::manual::Page(
+                        route,
+                        navigation,
+                    ),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::JournalReceipt(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::books::journals::new::receipt::Page(
                         route,
                         navigation,
                     ),

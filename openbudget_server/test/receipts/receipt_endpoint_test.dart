@@ -329,6 +329,45 @@ void main() {
     expect(stageId, isNotNull);
     expect(await book.endpoint.listJournals(book.session, entityId), isEmpty);
   });
+
+  for (final (fileName, mimeType, original) in [
+    ('Phone photo.jpg', 'image/jpeg', _phonePhoto),
+    ('Scanned receipt.pdf', 'application/pdf', _scannedPdf),
+  ]) {
+    test('reads and keeps the original $fileName', () async {
+      final bytes = original();
+      final pending = await stage(bytes, mimeType, fileName);
+      final suggestions = await endpoint.extract(
+        book.session,
+        entityId,
+        pending.receiptId,
+      );
+      expect(suggestions.details.totalMinor, 2400, reason: suggestions.message);
+      expect(suggestions.details.currencyCode, 'GBP');
+      final draft = await endpoint.saveDraft(
+        book.session,
+        entityId,
+        pending.receiptId,
+        date,
+        lines(2400),
+        ReceiptReview(currencyCode: 'GBP', totalMinor: 2400),
+      );
+      final receipt = (await endpoint.listForJournal(
+        book.newSession(),
+        entityId,
+        draft.id!,
+      )).single;
+      expect(receipt.sizeBytes, bytes.length);
+      expect(receipt.mimeType, mimeType);
+      expect(receipt.fileName, fileName);
+      final url = await endpoint.getDownload(
+        book.session,
+        entityId,
+        receipt.id,
+      );
+      expect((await _binary(server, url)).bytes, bytes);
+    });
+  }
 }
 
 Future<({int status, Uint8List bytes, String? contentDisposition})> _binary(
@@ -379,13 +418,50 @@ img.Image _receiptImage() {
 Uint8List _textPdf(List<String> lines) {
   final stream =
       'BT /F1 26 Tf 45 550 Td 36 TL ${lines.map((line) => '($line) Tj T*').join(' ')} ET';
-  final objects = [
+  return _pdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Length ${stream.length} >>\nstream\n$stream\nendstream',
-  ];
+  ]);
+}
+
+Uint8List _phonePhoto() {
+  // A 12-megapixel camera frame with a receipt on a high-detail background.
+  final image = img.Image(width: 3024, height: 4032);
+  img.fill(image, color: img.ColorRgb8(255, 255, 255));
+  var state = 1;
+  final background = image.getRange(2360, 0, 664, image.height);
+  while (background.moveNext()) {
+    state = (state * 1664525 + 1013904223) & 0xffffffff;
+    background.current.setRgb(state >> 24, state >> 16 & 255, state >> 8 & 255);
+  }
+  img.compositeImage(
+    image,
+    img.copyResize(_receiptImage(), width: 2000),
+    dstX: 120,
+    dstY: 240,
+  );
+  final jpeg = img.encodeJpg(image, quality: 75);
+  expect(jpeg.length, inInclusiveRange(524289, 4 * 1024 * 1024));
+  return jpeg;
+}
+
+Uint8List _scannedPdf() {
+  final image = _receiptImage();
+  final jpeg = img.encodeJpg(image);
+  const draw = 'q 500 0 0 400 0 0 cm /Scan Do Q';
+  return _pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 400] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${latin1.decode(jpeg)}\nendstream',
+    '<< /Length ${draw.length} >>\nstream\n$draw\nendstream',
+  ]);
+}
+
+Uint8List _pdf(List<String> objects) {
   final pdf = StringBuffer('%PDF-1.4\n');
   final positions = <int>[];
   for (final (index, object) in objects.indexed) {
@@ -400,5 +476,5 @@ Uint8List _textPdf(List<String> lines) {
   pdf.write(
     'trailer\n<< /Root 1 0 R /Size ${objects.length + 1} >>\nstartxref\n$offset\n%%EOF\n',
   );
-  return Uint8List.fromList(ascii.encode(pdf.toString()));
+  return latin1.encode(pdf.toString());
 }

@@ -147,6 +147,16 @@ impl Fixture {
 		)
 		.await;
 		self.lines(lines).await;
+		reply(
+			self.expect(
+				"receipt/listForJournal",
+				json!({"entityId":"book", "journalId":"saved"}),
+			)
+			.await,
+			200,
+			json!([]),
+		)
+		.await;
 	}
 
 	async fn lines(&self, lines: Value) {
