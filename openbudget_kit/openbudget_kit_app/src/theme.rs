@@ -264,7 +264,8 @@ pub(crate) fn budget_chrome_css() -> String {
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
 		 @keyframes plan-tick{{from{{stroke-dashoffset:22}}to{{stroke-dashoffset:0}}}}
 		 @keyframes plan-ink{{from{{filter:grayscale(1);opacity:.65}}to{{filter:none;opacity:1}}}}
-		 [data-testid=plan-skip]:focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
+		 :is([data-testid=plan-skip],[data-testid=register-skip]):focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
+		 [data-testid=register-skip]:not(:focus){{clip-path:inset(50%)}}
 		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
 		 @media(max-width:599px){{
 		   [data-testid=plan-ready]{{container-type:inline-size}}
@@ -284,8 +285,34 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
+		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
+		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid=register-inline-options]{{z-index:3}}
+		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
+		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
+		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
+		 [data-testid=register-cell-text]{{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+		 @media(min-width:900px){{
+		   [data-testid=register-grid]{{--register-clearance-width:3.5rem}}
+		   [data-testid=register-grid]:has([data-testid=register-entry-cells]){{--register-clearance-width:11rem}}
+		   [data-testid=register-grid] :is([data-testid=register-columns],[data-testid^=register-row-],[data-testid=register-entry-cells],[data-testid=register-edit-cells]){{
+		     display:grid!important;grid-template-columns:1.5rem 5.5rem minmax(0,3fr) repeat(4,minmax(0,2fr)) var(--register-clearance-width)
+		   }}
+		 }}
+		 [data-testid^=register-row-]:focus-visible{{
+		   outline-offset:-3px;box-shadow:inset 0 0 0 5px var(--budget-focus-gap);border-radius:0
+		 }}
+		 @media(max-width:899px){{
+		   [data-testid^=register-row-]{{touch-action:pan-y}}
+		 }}
+		 [data-testid^=register-row-] input[type=checkbox]{{
+		   color-scheme:light dark;accent-color:var(--budget-focus)
+		 }}
+		 @media(hover:hover){{
+		   [data-testid^=register-row-]:not(:hover):not(:focus-within) [data-testid=register-check]{{opacity:0}}
+		 }}
 		 @media(prefers-reduced-motion:no-preference){{
-		   [data-testid=plan-banner], [data-testid=plan-list]{{animation:plan-ink 320ms ease-out both}}
+		   [data-testid=plan-banner], [data-testid=plan-list], [data-testid=register-rows]{{animation:plan-ink 320ms ease-out both}}
 		   [data-testid=every-unit-has-a-job] svg path{{stroke-dasharray:22;animation:plan-tick 450ms 100ms both}}
 		 }}"
 	)

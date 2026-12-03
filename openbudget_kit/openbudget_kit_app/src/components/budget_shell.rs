@@ -57,6 +57,7 @@ impl Section {
 	fn current(route: &Route) -> Option<Self> {
 		Some(match route {
 			Route::Plan(_) => Self::Plan,
+			Route::Accounts(route) if route.sheet.as_deref() == Some("add") => Self::Add,
 			Route::Accounts(_) | Route::Import(_) | Route::Transfer(_) => Self::Accounts,
 			Route::Spending(_) => Self::Add,
 			Route::Reflect(_) => Self::Reflect,
@@ -80,18 +81,14 @@ impl Section {
 		let entity_id = entity_id.to_owned();
 		match self {
 			Self::Plan => (Plan::new(entity_id).into(), "Plan", Icon::Plan),
-			Self::Accounts => {
+			Self::Accounts => (Accounts::new(entity_id).into(), "Accounts", Icon::Accounts),
+			Self::Add => {
 				(
-					Accounts {
-						entity_id,
-						initial_account_id: None,
-					}
-					.into(),
-					"Accounts",
-					Icon::Accounts,
+					Accounts::new(entity_id).with_sheet("add").into(),
+					"Add",
+					Icon::Add,
 				)
 			}
-			Self::Add => (Spending { entity_id }.into(), "Add", Icon::Add),
 			Self::Reflect => (Reflect { entity_id }.into(), "Reflect", Icon::Reflect),
 			Self::Recurring => (Recurring { entity_id }.into(), "Recurring", Icon::Recurring),
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
@@ -114,11 +111,25 @@ pub(crate) struct Shell<'a> {
 impl Shell<'_> {
 	pub(crate) fn render(self, children: Children) -> Element {
 		let collapsed = self.session.sidebar_collapsed.get();
+		let navigation = self.navigation.clone();
+		let add = Accounts::new(self.entity_id).with_sheet("add");
+		use_shortcut(Shortcut::key("n").unless_typing(), move || {
+			match navigation.current() {
+				Route::Accounts(active) if active.sheet.is_none() => {
+					navigation.navigate(active.with_sheet("add"));
+				}
+				Route::Accounts(_) => {}
+				Route::Plan(active) if active.sheet.is_some() => {}
+				_ => navigation.navigate(add.clone()),
+			}
+		});
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
 			.children(children.into_iter().map(fit_page));
+		let full_height_add =
+			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
 		View()
 			.test_id("budget-shell")
@@ -131,7 +142,8 @@ impl Shell<'_> {
 					.children((!collapsed).then(|| self.sidebar()))
 					.child(main),
 			)
-			.child(self.tab_bar())
+			.children((!full_height_add).then(|| self.tab_bar()))
+			.children(self.palette())
 	}
 
 	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
@@ -155,10 +167,16 @@ impl Shell<'_> {
 	}
 
 	fn link(&self, section: Section, mode: NavMode) -> Element {
-		let (route, label, icon) = section.item(self.entity_id);
+		let (mut route, label, icon) = section.item(self.entity_id);
+		if section == Section::Add
+			&& let Route::Accounts(active) = self.route
+		{
+			route = active.clone().with_sheet("add").into();
+		}
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
 		let prominent = mode == NavMode::Tab && section == Section::Add;
+		let has_draft = prominent && self.session.register_memory.has_draft(self.entity_id);
 		let ink = if selected { INK } else { INK_2 };
 		let icon_ink = if selected { BALLPOINT } else { INK_2 };
 		let size = if mode == NavMode::Sidebar {
@@ -186,6 +204,12 @@ impl Shell<'_> {
 				.class("relative h-9 w-12 items-center justify-center")
 				.child(frame(OPENBUDGET.ink(), Some(BRAND), 41))
 				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
+				.children(has_draft.then(|| {
+					View()
+						.class("absolute right-0 top-0 size-2 rounded-full")
+						.aria_hidden(true)
+						.class(tone_class("bg", BALLPOINT))
+				}))
 		} else {
 			icon.draw(size, icon_ink)
 		})
@@ -332,6 +356,118 @@ impl Shell<'_> {
 			)
 	}
 
+	fn palette(&self) -> Option<Element> {
+		let active = remember(|| None::<String>);
+		use_shortcut(Shortcut::primary("k"), move || {
+			active.set(Some(String::new()))
+		});
+		let query = active.get()?;
+		let needle = query.trim().to_lowercase();
+		let entity = (self.session.generation(), self.entity_id);
+		let categories = remember_keyed(&entity, Vec::<(String, String)>::new);
+		remember_keyed(&entity, || {
+			let session = self.session.clone();
+			let entity = self.entity_id.to_owned();
+			crate::services::tasks::spawn(async move {
+				let result = session
+					.request(|client, token| {
+						let entity = entity.clone();
+						async move { client.list_envelopes(&token, &entity).await }
+					})
+					.await;
+				if let Ok(entries) = result {
+					let _ = categories.try_set(
+						entries
+							.into_iter()
+							.filter_map(|item| Some((item.id?, item.name)))
+							.collect(),
+					);
+				}
+			});
+			true
+		});
+		let pages = self
+			.sections()
+			.chain([Section::Add, Section::More])
+			.filter(|section| {
+				section
+					.item(self.entity_id)
+					.1
+					.to_lowercase()
+					.contains(&needle)
+			})
+			.map(|section| self.link(section, NavMode::Sidebar));
+		let accounts = match &self.accounts {
+			AccountsState::Ready(accounts) => accounts.as_slice(),
+			_ => &[],
+		};
+		let account_links = accounts
+			.iter()
+			.filter(|row| row.name.to_lowercase().contains(&needle))
+			.map(|row| {
+				navigation_link(
+					self.navigation,
+					Accounts::for_account(self.entity_id, row.id.clone()),
+					&row.name,
+				)
+				.class("min-h-11 justify-center px-2")
+				.child(Text(row.name.clone()))
+			});
+		let category_links = categories
+			.get()
+			.into_iter()
+			.filter(|(_, name)| name.to_lowercase().contains(&needle))
+			.map(|(id, name)| {
+				navigation_link(
+					self.navigation,
+					Plan {
+						cat: Some(id),
+						..Plan::new(self.entity_id)
+					},
+					&name,
+				)
+				.class("min-h-11 justify-center px-2")
+				.child(Text(name))
+			});
+		let body = View()
+			.class("gap-2")
+			.child(
+				View()
+					.class("flex-row items-center justify-between")
+					.child(crate::components::calm::title("Search budget"))
+					.child(
+						crate::components::ledger_layout::icon_button("Close search", Icon::Close)
+							.on_press(move || active.set(None)),
+					),
+			)
+			.child(
+				TextInput()
+					.id("budget-palette-search")
+					.aria_label("Search pages, categories and accounts")
+					.placeholder("Search pages, categories and accounts")
+					.value(query)
+					.class("min-h-11 rounded-lg border px-3")
+					.class(tone_class("border", CONTROL))
+					.on_change(move |value| active.set(Some(value.to_owned()))),
+			)
+			.children(
+				pages
+					.chain(account_links)
+					.chain(category_links)
+					.map(|link| link.on_press(move || active.set(None))),
+			);
+		Some(
+			crate::components::ledger_layout::sheet(
+				"Search budget",
+				"budget-palette",
+				"min-h-0 h-full w-full max-w-[35rem]",
+				crate::components::ledger_layout::pane(body),
+				move || active.set(None),
+			)
+			.initial_focus("budget-palette-search"),
+		)
+	}
+
 	fn tab_bar(&self) -> Element {
 		View()
 			.test_id("budget-tabs")
@@ -370,6 +506,26 @@ impl Shell<'_> {
 		.filter(move |section| *section != Section::Books || books)
 	}
 
+	fn desktop_add(&self, mode: NavMode) -> Option<Element> {
+		if matches!(self.route, Route::Accounts(_)) {
+			return None;
+		}
+		let target = Accounts::new(self.entity_id).with_sheet("add");
+		let label = if mode == NavMode::Rail {
+			"Add"
+		} else {
+			"Add transaction"
+		};
+		Some(
+			navigation_link(self.navigation, target, "Add transaction")
+				.class(mode.classes())
+				.class(tone_class("text", BALLPOINT))
+				.class(tone_class("hover:bg", MIST_2))
+				.child(Icon::Add.draw("size-5", BALLPOINT))
+				.child(Text(label).class("text-sm font-semibold")),
+		)
+	}
+
 	fn section_links(&self, mode: NavMode) -> impl Iterator<Item = Element> + '_ {
 		self.sections().map(move |section| self.link(section, mode))
 	}
@@ -383,6 +539,7 @@ impl Shell<'_> {
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
+			.children(self.desktop_add(NavMode::Rail))
 			.child(
 				ScrollView()
 					.role(Role::Navigation)
@@ -419,6 +576,7 @@ impl Shell<'_> {
 						View()
 							.class("shrink-0 gap-3 px-3 pb-3")
 							.child(self.switcher(NavMode::Sidebar))
+							.children(self.desktop_add(NavMode::Sidebar))
 							.child(
 								View()
 									.class("gap-0.5")
@@ -504,11 +662,8 @@ impl Shell<'_> {
 
 	fn account_link(&self, account: &Account) -> Element {
 		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
-		let route = Accounts {
-			entity_id: self.entity_id.to_owned(),
-			initial_account_id: account.id.clone(),
-		};
-		let current = self.route == &Route::Accounts(route.clone());
+		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
+		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
 			navigation_link(self.navigation, route, &account.name)
 				.class(tone_class("hover:bg", MIST_2))

@@ -3,7 +3,6 @@
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::EventOutcome;
-use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -422,38 +421,14 @@ impl Money {
 			&& self.pending.with(Option::is_none);
 		let undo = self.clone();
 		let dismissal = self.notice;
-		View()
-			.class("shrink-0")
-			.child(
-				Text(message.clone())
-					.test_id("plan-live")
-					.aria_live(Live::Polite)
-					.class("absolute size-px overflow-hidden"),
-			)
-			.child(
-				View()
-					.children(pending.map(|(done, count)| {
-						Text(format!("Saving {done} of {count} changes…")).class("text-sm")
-					}))
-					.children((!message.is_empty()).then(|| {
-						View()
-							.test_id("plan-toast")
-							.class("flex-row items-center gap-2 rounded-lg px-3")
-							.class(tone_class("bg", MIST_2))
-							.child(
-								Text(message)
-									.aria_hidden(true)
-									.class("min-w-0 flex-1 text-sm"),
-							)
-							.children(
-								undoable
-									.then(|| calm::action("Undo").on_press(move || undo.undo())),
-							)
-							.child(plan_inspector::close_button("Dismiss message", move || {
-								dismissal.set(String::new())
-							}))
-					})),
-			)
+		crate::components::ledger_layout::notice(
+			message,
+			pending.map(|(done, count)| {
+				Text(format!("Saving {done} of {count} changes…")).class("text-sm")
+			}),
+			undoable.then(|| calm::action("Undo").on_press(move || undo.undo())),
+			move || dismissal.set(String::new()),
+		)
 	}
 
 	pub(crate) fn failure_on(&self, id: &str) -> Option<Element> {

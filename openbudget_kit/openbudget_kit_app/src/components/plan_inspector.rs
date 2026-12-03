@@ -11,6 +11,10 @@ use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::icon_button;
+pub(crate) use crate::components::ledger_layout::pane;
+use crate::components::ledger_layout::pencil_mark;
+use crate::components::ledger_layout::{self};
 use crate::components::plan_money::Money;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
@@ -24,27 +28,17 @@ pub(crate) fn sheet(
 	content: Element,
 	close: impl Fn() + Send + Sync + Clone + 'static,
 ) -> Element {
-	Modal(true).on_dismiss(close.clone())
-		.aria_label(title.to_owned())
-		.test_id("plan-sheet")
-		.class("p-0 border-0 justify-end items-center min-[900px]:items-end")
-		.class(tone_class("bg", SCRIM))
-		.child(
-			View().class("min-h-0 h-1/2 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none")
-				.class(tone_class("bg", PAPER))
-				.child(content),
-		)
+	ledger_layout::sheet(
+		title,
+		"plan-sheet",
+		"min-h-0 h-1/2 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none",
+		content,
+		close,
+	)
 }
 
 pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static) -> Element {
 	icon_button(label, Icon::Close).on_press(close)
-}
-
-fn icon_button(label: &str, icon: Icon) -> Element {
-	Pressable(label.to_owned())
-		.class("size-11 shrink-0 items-center justify-center rounded-lg")
-		.class(tone_class("hover:bg", MIST_2))
-		.child(icon.draw("size-5", INK_2).test_id("plan-button-icon"))
 }
 
 pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
@@ -288,8 +282,8 @@ fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Elem
 				.test_id("plan-activity-pencil")
 				.aria_label("Loading recent activity")
 				.class("gap-1")
-				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-2/3"))
-				.child(plan_table::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-1/2"))
+				.child(pencil_mark("M1 12 Q44 10 99 12", "h-4 w-2/3"))
+				.child(pencil_mark("M1 12 Q44 10 99 12", "h-4 w-1/2"))
 		}
 		Some(Err(())) => {
 			calm::error_retry("Could not load recent activity. Your plan is safe.", fetch)
@@ -324,12 +318,6 @@ fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Elem
 			}))
 		}
 	}
-}
-
-pub(crate) fn pane(content: Element) -> Element {
-	ScrollView()
-		.class("min-h-0 flex-1")
-		.child(content.class("px-4 py-3"))
 }
 
 pub(crate) fn shortcuts(selection: &Selection) -> Element {

@@ -69,7 +69,11 @@ impl BudgetAccounts {
 				return;
 			}
 			if !session.is_signed_in() && navigation.current() == expected {
-				navigation.replace(Login);
+				if matches!(expected, crate::routes::Route::Accounts(_)) {
+					navigation.replace(expected);
+				} else {
+					navigation.replace(Login);
+				}
 				return;
 			}
 			if session.generation() != generation {
@@ -87,9 +91,16 @@ impl BudgetAccounts {
 		self.0.set(AccountsState::Ready(accounts));
 	}
 
-	/// After a write, the next account view needs a fresh snapshot.
-	pub(crate) fn invalidate(self) {
-		self.0.set(AccountsState::Initial);
+	pub(crate) fn update(self, account: Account) {
+		self.0.update(|state| {
+			if let AccountsState::Ready(accounts) = state
+				&& let Some(existing) = accounts
+					.iter_mut()
+					.find(|existing| existing.id == account.id)
+			{
+				*existing = account;
+			}
+		});
 	}
 
 	pub(crate) fn add(self, account: Account) {

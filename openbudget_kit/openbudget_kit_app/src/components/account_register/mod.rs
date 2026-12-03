@@ -1,0 +1,767 @@
+//! The account overview and its transaction register.
+
+mod account;
+mod categorise;
+mod changes;
+mod entry;
+mod import;
+mod reconcile;
+mod selection;
+mod table;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod touch;
+mod transfer;
+
+const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
+const FORM_PANEL: &str = "min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]";
+
+pub(crate) use changes::RegisterMemory;
+use leptoskit::native::Role;
+use leptoskit::native::shortcut::Shortcut;
+use leptoskit::native::shortcut::use_shortcut;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::AccountBalancesView;
+
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::routes::Accounts;
+use crate::routes::Login;
+use crate::routes::Navigation;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::budget_accounts::BudgetAccounts;
+use crate::services::register;
+use crate::services::session;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[derive(Clone)]
+struct Context {
+	route: Accounts,
+	navigation: Navigation,
+	session: session::Session,
+	accounts: BudgetAccounts,
+	memory: reactive_graph::signal::ArcRwSignal<changes::RegisterState>,
+}
+
+impl Context {
+	fn open_sheet(&self, route: Accounts, focus: leptoskit::native::FocusRequest) {
+		self.memory
+			.update(|state| state.sheet_opener = route.sheet.clone().map(|sheet| (sheet, focus)));
+		self.navigation.navigate(route);
+	}
+
+	fn close_sheet(&self) {
+		let opener = self.memory.with_untracked(|state| {
+			state
+				.sheet_opener
+				.as_ref()
+				.filter(|(sheet, _)| Some(sheet) == self.route.sheet.as_ref())
+				.map(|(_, focus)| *focus)
+		});
+		if let Some(opener) = opener {
+			opener.request();
+		}
+		let mut parent = self.route.clone();
+		parent.sheet = None;
+		if self.route.sheet.as_deref() == Some("transaction")
+			|| self.route.sheet.as_deref() == Some("edit") && !docked_register()
+		{
+			parent.txn = None;
+		}
+		crate::navigation::return_to(&self.navigation, parent);
+	}
+}
+
+#[cfg(test)]
+thread_local! {
+	static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
+}
+
+fn docked_register() -> bool {
+	#[cfg(test)]
+	return TEST_WIDTH.get() >= 1200.0;
+	#[cfg(not(test))]
+	crate::navigation::full_sidebar_width()
+}
+
+fn wide_register() -> bool {
+	#[cfg(test)]
+	return TEST_WIDTH.get() >= 900.0;
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		use leptos::leptos_dom::helpers::window_event_listener_untyped;
+		use reactive_graph::owner::on_cleanup;
+
+		let width = || {
+			web_sys::window()
+				.and_then(|window| window.inner_width().ok())
+				.and_then(|width| width.as_f64())
+				.is_some_and(|width| width >= 900.0)
+		};
+		remember(|| {
+			let wide = reactive_graph::signal::ArcRwSignal::new(width());
+			let update = wide.clone();
+			let listener = window_event_listener_untyped("resize", move |_| {
+				let next = width();
+				if next != update.get_untracked() {
+					update.set(next);
+				}
+			});
+			on_cleanup(move || listener.remove());
+			wide
+		})
+		.with(|width| width.get())
+	}
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	{
+		leptoskit::guest::viewport().is_some_and(|(width, _)| width >= 900.0)
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", any(feature = "native", feature = "web")))
+	))]
+	{
+		false
+	}
+}
+
+pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text(session::unavailable_message());
+	};
+	if !session.is_signed_in() {
+		let navigation = navigation.clone();
+		return calm::empty(
+			"Sign in to see your accounts.",
+			Some(SketchPrimary("Sign in").on_press(move || navigation.replace(Login))),
+		);
+	}
+
+	let wide = wide_register();
+	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
+	accounts.ensure(&session, navigation, &route.entity_id);
+	let memory = session.register_memory.for_budget(&route.entity_id);
+	let ctx = Context {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session,
+		accounts,
+		memory,
+	};
+
+	if route.sheet.is_some() {
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		{
+			let back = ctx.clone();
+			crate::navigation::on_system_back(move || {
+				back.close_sheet();
+				true
+			});
+		}
+	}
+	let mut body = match accounts.state() {
+		AccountsState::Initial | AccountsState::Loading => pencil("Loading accounts", 5),
+		AccountsState::Failed => {
+			let ctx = ctx.clone();
+			calm::error_retry(
+				"Could not load accounts. Your entries are safe.",
+				move || {
+					ctx.accounts
+						.load(&ctx.session, &ctx.navigation, &ctx.route.entity_id);
+				},
+			)
+		}
+		AccountsState::Ready(items) => {
+			let account = route
+				.initial_account_id
+				.as_ref()
+				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
+			let account = account.or_else(|| {
+				if route.initial_account_id.is_some()
+					|| !(wide
+						|| matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import")))
+				{
+					return None;
+				}
+				let last = ctx.memory.with(|state| state.last_account.clone());
+				let candidates = || {
+					items.iter().filter(|item| {
+						item.on_budget && register::is_writable(item, &route.entity_id)
+					})
+				};
+				last.and_then(|id| candidates().find(|item| item.id.as_ref() == Some(&id)))
+					.or_else(|| candidates().next())
+			});
+			let register = match account {
+				Some(account) => {
+					if wide && route.initial_account_id.is_none() && route.sheet.is_none() {
+						navigation.replace(Accounts {
+							initial_account_id: account.id.clone(),
+							..route.clone()
+						});
+					}
+					register_frame(&ctx, account, wide)
+				}
+				None => overview(&ctx, &items),
+			};
+			match route.sheet.as_deref() {
+				Some("new-account") => register.child(account::sheet(&ctx, None)),
+				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
+				Some("transfer") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Transfer",
+						"You need two open transaction accounts to transfer money.",
+					))
+				}
+				Some("import") if account.is_none() => {
+					register.child(no_account(
+						&ctx,
+						"Import transactions",
+						"There are no open transaction accounts for this budget.",
+					))
+				}
+				Some(settings) if settings.starts_with("account:") => {
+					let id = &settings["account:".len()..];
+					register.children(
+						items
+							.iter()
+							.find(|account| account.id.as_deref() == Some(id))
+							.map(|account| account::sheet(&ctx, Some(account))),
+					)
+				}
+				_ => register,
+			}
+		}
+	};
+	if route.sheet.as_deref() == Some("accounts") {
+		let close = ctx.clone();
+		if let AccountsState::Ready(items) = accounts.state() {
+			body = body.child(ledger_layout::sheet(
+				"Accounts", "register-sheet",
+				"min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none",
+				ledger_layout::pane(overview(&ctx, &items)),
+				move || close.close_sheet(),
+			));
+		}
+	}
+	View()
+		.class(BODY)
+		.class(paper_ground())
+		.class("min-h-0 h-full w-full")
+		.child(body)
+}
+
+fn no_account(ctx: &Context, title: &str, message: &str) -> Element {
+	let close = ctx.clone();
+	let done = ctx.clone();
+	ledger_layout::sheet(
+		title,
+		"register-unavailable-sheet",
+		DETAIL_PANEL,
+		ledger_layout::pane(
+			View()
+				.class("gap-3")
+				.child(calm::title(title))
+				.child(Text(message.to_owned()))
+				.child(calm::action("Back to accounts").on_press(move || done.close_sheet())),
+		),
+		move || close.close_sheet(),
+	)
+}
+
+fn overview(ctx: &Context, accounts: &[Account]) -> Element {
+	let title = if ctx.route.sheet.as_deref() == Some("accounts") {
+		let close = ctx.clone();
+		View()
+			.class("flex-row items-center justify-between")
+			.child(calm::title("Accounts"))
+			.child(
+				ledger_layout::icon_button("Close accounts", Icon::Close)
+					.on_press(move || close.close_sheet()),
+			)
+	} else {
+		calm::title("Accounts")
+	};
+	let mut list = View().role(Role::List);
+	for account in accounts
+		.iter()
+		.filter(|account| account.on_budget || account.closed_at.is_some())
+	{
+		let Some(id) = &account.id else { continue };
+		let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
+		let nav = ctx.navigation.clone();
+		let settings_nav = nav.clone();
+		let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
+		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
+		let status = if account.closed_at.is_some() {
+			" · Closed"
+		} else if overdrawn.is_some() {
+			" · Overdrawn"
+		} else {
+			""
+		};
+		list = list.child(
+			View()
+				.class("flex-row items-center gap-1")
+				.child(
+					crate::components::calm_forms::account_row(
+						&account.name,
+						&budget_amount(account.balance_minor, &account.currency_code),
+						overdrawn,
+						Some(format!("{}{status}", account.currency_code)),
+						false,
+					)
+					.class("relative min-h-16 min-w-0 flex-1 px-2")
+					.child(Icon::Right.draw("size-4", INK_3))
+					.on_press(move || {
+						if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
+						{
+							nav.replace(destination.clone());
+						} else {
+							nav.navigate(destination.clone());
+						}
+					}),
+				)
+				.child(
+					ledger_layout::icon_button(
+						&format!("Settings for {}", account.name),
+						Icon::More,
+					)
+					.on_press(move || settings_nav.navigate(settings.clone())),
+				),
+		);
+	}
+	if list.children.is_empty() {
+		list = calm::empty("No accounts yet.", None);
+	}
+	ScrollView().class("min-h-0 flex-1").child(
+		View()
+			.test_id("accounts-overview")
+			.class("w-full gap-4 px-4 py-4 min-[600px]:px-6")
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center justify-between gap-2")
+					.child(title)
+					.children(
+						matches!(ctx.route.sheet.as_deref(), None | Some("accounts")).then(|| {
+							let nav = ctx.navigation.clone();
+							let target = ctx.route.clone().with_sheet("new-account");
+							SketchPrimary("Add account")
+								.class("max-w-[9.5rem]")
+								.on_press(move || nav.navigate(target.clone()))
+						}),
+					),
+			)
+			.child(list),
+	)
+}
+
+#[derive(Clone, Default)]
+enum Balances {
+	#[default]
+	Loading,
+	Ready(AccountBalancesView),
+	Failed,
+}
+
+fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) {
+	let session = ctx.session.clone();
+	let account_id = account_id.to_owned();
+	let generation = session.generation();
+	balances.set(Balances::Loading);
+	tasks::spawn(async move {
+		let result = session
+			.request(move |client, token| {
+				let account_id = account_id.clone();
+				async move { client.account_balances(&token, &account_id).await }
+			})
+			.await;
+		if balances.try_get_untracked().is_some() && session.generation() == generation {
+			balances.set(match result {
+				Ok(value) => Balances::Ready(value),
+				Err(_) => Balances::Failed,
+			});
+		}
+	});
+}
+
+fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>) -> Element {
+	let currency = &account.currency_code;
+	let figure = |label: &str, value: Option<i64>| {
+		View()
+			.class("min-w-0 gap-1")
+			.child(
+				Text(label.to_owned())
+					.class("text-xs")
+					.class(tone_class("text", INK_3)),
+			)
+			.children(value.map(|minor| {
+				Text(budget_amount(minor, currency))
+					.class(FIGURES)
+					.class("text-sm font-semibold")
+			}))
+			.children(
+				value
+					.is_none()
+					.then(|| ledger_layout::pencil_mark("M1 12 Q44 10 99 12", "h-4 w-12")),
+			)
+	};
+	let state = balances.get();
+	let (working, cleared, uncleared) = match &state {
+		Balances::Loading => (None, None, None),
+		Balances::Ready(value) => {
+			(
+				Some(value.balance_minor),
+				Some(value.cleared_minor),
+				Some(value.uncleared_minor),
+			)
+		}
+		Balances::Failed => (Some(account.balance_minor), None, None),
+	};
+	let working_balance = View()
+		.class("min-w-0 gap-1")
+		.child(Text("Working").class(DISPLAY).class("text-base"))
+		.children(working.map(|minor| {
+			let formatted = budget_amount(minor, currency);
+			View()
+				.class("min-w-0 gap-1")
+				.child(calm::money_marker(
+					MoneyState::of(minor),
+					&formatted,
+					"text-2xl",
+					"size-5",
+					75,
+				))
+				.children(calm::overdrawn(minor, currency).map(|meaning| {
+					Text(meaning)
+						.class("text-xs")
+						.class(tone_class("text", OVERSPENT_PEN))
+				}))
+		}))
+		.children(
+			working
+				.is_none()
+				.then(|| ledger_layout::pencil_mark("M1 12 Q44 10 99 12", "h-5 w-20")),
+		);
+	let mut strip = View()
+		.test_id("register-balances")
+		.class("flex-row flex-wrap items-end gap-x-3 gap-y-2")
+		.child(working_balance);
+	if !matches!(state, Balances::Failed) {
+		return strip.child(
+			View()
+				.class("flex-row flex-wrap items-end gap-x-3 gap-y-1")
+				.child(figure("Cleared", cleared))
+				.child(figure("Uncleared", uncleared)),
+		);
+	}
+	if let Some(id) = account.id.clone() {
+		let ctx = ctx.clone();
+		strip = strip.child(calm::error_retry(
+			"Could not load cleared balances. Your transactions are safe.",
+			move || load_balances(&ctx, &id, balances),
+		));
+	}
+	strip
+}
+
+fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
+	let Some(id) = &account.id else {
+		return calm::empty("This account is unavailable.", None);
+	};
+	let key = (ctx.session.generation(), &ctx.route.entity_id, id);
+	let balances = remember_keyed(&key, Balances::default);
+	remember_keyed(&key, || {
+		load_balances(ctx, id, balances);
+		true
+	});
+	let nav = ctx.navigation.clone();
+	let parent = Accounts::new(&ctx.route.entity_id);
+	let picker = ctx.route.clone().with_sheet("accounts");
+	let picker_nav = ctx.navigation.clone();
+	let settings_nav = ctx.navigation.clone();
+	let settings_route = ctx.route.clone().with_sheet("account");
+	let add = ctx.clone();
+	let add_route = ctx.route.clone().with_sheet("add");
+	let transfer = ctx.clone();
+	let transfer_route = Accounts {
+		txn: None,
+		..ctx.route.clone()
+	}
+	.with_sheet("transfer");
+	let reconcile = ctx.clone();
+	let reconcile_route = ctx.route.clone().with_sheet("reconcile");
+	let import = ctx.clone();
+	let import_route = ctx.route.clone().with_sheet("import");
+	let writable = register::is_writable(account, &ctx.route.entity_id);
+	let add_focus = leptoskit::native::FocusRequest::new();
+	let reconcile_focus = leptoskit::native::FocusRequest::new();
+	let transfer_focus = leptoskit::native::FocusRequest::new();
+	let import_focus = leptoskit::native::FocusRequest::new();
+	let ledger = table::Ledger::new(ctx, account, id, balances, wide);
+	let selected = ledger.selected_row();
+	let keyboard = ledger.clone();
+	let adding = writable && ctx.route.sheet.as_deref() == Some("add");
+	let help = ctx.clone();
+	use_shortcut(Shortcut::key("?").shift().unless_typing(), move || {
+		if help.route.sheet.is_none() {
+			help.navigation
+				.navigate(help.route.clone().with_sheet("shortcuts"));
+		}
+	});
+	let importer = ctx.clone();
+	use_shortcut(Shortcut::key("i").unless_typing(), move || {
+		if writable && importer.route.sheet.is_none() {
+			importer
+				.navigation
+				.navigate(importer.route.clone().with_sheet("import"));
+		}
+	});
+	let categoriser = ledger.clone();
+	use_shortcut(Shortcut::key("r").unless_typing(), move || {
+		if writable && categoriser.ctx.route.sheet.is_none() {
+			categoriser.choose_categories();
+		}
+	});
+
+	let register = View()
+		.test_id("account-register")
+		.on_key(move |key| keyboard.keyboard(key))
+		.class("min-h-0 min-w-0 flex-1")
+		.child(
+			View()
+				.class("shrink-0 gap-2 px-4 pt-3 min-[600px]:px-6")
+				.child(
+					Pressable("Back to accounts")
+						.class("min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden")
+						.child(Icon::Left.draw("size-4", BALLPOINT))
+						.child(Text("Accounts").class(HAND))
+						.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
+				)
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
+						.child(
+							View()
+								.class("min-w-0 flex-row items-center gap-2")
+								.child(calm::title(&account.name))
+								.child(
+									Text(account.currency_code.clone())
+										.class("shrink-0 rounded-md px-2 py-1 text-xs font-bold")
+										.class(tone_class("bg", MIST_2)),
+								)
+								.child(
+									ledger_layout::icon_button("Choose account", Icon::Down)
+										.class("hidden min-[900px]:flex")
+										.on_press(move || picker_nav.navigate(picker.clone())),
+								)
+								.child(
+									ledger_layout::icon_button("Account settings", Icon::More)
+										.on_press(move || {
+											settings_nav.navigate(settings_route.clone())
+										}),
+								),
+						)
+						.children((writable && !adding).then(|| {
+							SketchPrimary("Add transaction")
+								.class("max-w-[12rem]")
+								.focus_on(add_focus)
+								.on_press(move || add.open_sheet(add_route.clone(), add_focus))
+						})),
+				)
+				.child(balance_strip(ctx, account, balances))
+				.children(writable.then(|| {
+					View()
+						.class("flex-row flex-wrap gap-x-2")
+						.child(
+							ledger_layout::quiet_action("Reconcile", Icon::Check)
+								.focus_on(reconcile_focus)
+								.on_press(move || {
+									reconcile.open_sheet(reconcile_route.clone(), reconcile_focus)
+								}),
+						)
+						.child(
+							ledger_layout::quiet_action("Transfer", Icon::Transfer)
+								.focus_on(transfer_focus)
+								.on_press(move || {
+									transfer.open_sheet(transfer_route.clone(), transfer_focus)
+								}),
+						)
+						.child(
+							ledger_layout::quiet_action("Import", Icon::Import)
+								.focus_on(import_focus)
+								.on_press(move || {
+									import.open_sheet(import_route.clone(), import_focus)
+								}),
+						)
+				})),
+		)
+		.child(ledger.toolbar())
+		.children(drop_target(&ledger, writable))
+		.child(ledger.notice())
+		.children(ledger.bulk_bar())
+		.child(ledger.table((adding && wide).then(|| entry::form(&ledger, true))))
+		.children((adding && !wide).then(|| entry::form(&ledger, false)));
+	let sheet = ctx.route.sheet.as_deref();
+	let details = selected.as_ref().map(|row| ledger.details(row));
+	let close = ctx.clone();
+	let modal = match sheet {
+		Some("account") => Some(account::sheet(ctx, Some(account))),
+		Some("import") if writable => Some(import::sheet(&ledger)),
+		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
+		Some("categorise") if writable => Some(categorise::sheet(&ledger)),
+		Some("shortcuts") => Some(register_shortcuts(ctx)),
+		Some("transfer") if writable => {
+			Some(transfer::sheet(
+				&ledger,
+				selected.as_ref().filter(|row| row.transfer_peer.is_some()),
+			))
+		}
+		Some("edit") if !wide => {
+			selected
+				.as_ref()
+				.map(|row| selection::editor(&ledger, row, false))
+		}
+		Some("transaction") | None if !ledger.docked => {
+			details.clone().map(|detail| {
+				ledger_layout::sheet(
+					"Transaction details",
+					"register-detail-sheet",
+					DETAIL_PANEL,
+					ledger_layout::pane(detail),
+					move || {
+						if close.route.sheet.is_some() {
+							close.close_sheet();
+						} else {
+							close.navigation.replace(Accounts {
+								txn: None,
+								..close.route.clone()
+							});
+						}
+					},
+				)
+			})
+		}
+		_ => None,
+	};
+	View()
+		.class("min-h-0 min-w-0 flex-1 flex-row")
+		.child(register)
+		.children(
+			(ledger.docked && !adding)
+				.then_some(details)
+				.flatten()
+				.map(|detail| {
+					View()
+						.role(Role::Complementary)
+						.test_id("register-inspector")
+						.class("relative w-[360px] shrink-0 flex-row min-[1600px]:w-[400px]")
+						.child(calm::column_rule(calm::Rule::Light))
+						.child(ledger_layout::pane(detail).class("min-w-0"))
+				}),
+		)
+		.children(modal)
+}
+
+fn pencil(label: &str, rows: usize) -> Element {
+	View()
+		.test_id("register-pencil")
+		.aria_label(label.to_owned())
+		.class("gap-3 px-4 py-4")
+		.child(
+			Text("Sketching the page while your numbers arrive…")
+				.test_id("register-pencil-slow")
+				.class("text-sm"),
+		)
+		.children((0..rows).map(|_| {
+			View()
+				.class("h-9 gap-2")
+				.child(
+					View()
+						.class("flex-row justify-between")
+						.child(ledger_layout::pencil_mark(
+							"M1 12 Q44 10 99 12",
+							"h-3 w-1/3",
+						))
+						.child(ledger_layout::pencil_mark(
+							"M1 12 Q44 10 99 12",
+							"h-3 w-1/6",
+						)),
+				)
+				.child(ledger_layout::pencil_mark(
+					"M1 12 Q44 10 99 12",
+					"h-3 w-full",
+				))
+		}))
+}
+
+fn register_shortcuts(ctx: &Context) -> Element {
+	let close = ctx.clone();
+	let dismiss = ctx.clone();
+	let content = View()
+		.class("gap-2")
+		.child(
+			View()
+				.class("flex-row items-center justify-between")
+				.child(calm::title("Keyboard shortcuts").class("text-2xl!"))
+				.child(
+					ledger_layout::icon_button("Close keyboard shortcuts", Icon::Close)
+						.on_press(move || close.close_sheet()),
+				),
+		)
+		.children(
+			[
+				("Add transaction", "N"),
+				("Start an amount from the Date cell", "0–9"),
+				("Search transactions", "/"),
+				("Find pages, categories and accounts", "⌘K / Ctrl+K"),
+				("Import CSV", "I"),
+				("Move between rows", "↑ / ↓"),
+				("Check a transaction", "Space / X"),
+				("Extend selection", "Shift + ↑ / ↓"),
+				("Select all visible rows", "⌘A / Ctrl+A"),
+				("Edit selected transaction", "Enter"),
+				("Show split categories", "S"),
+				("Change selected categories", "R"),
+				("Change cleared status", "C"),
+				("Delete selected transaction", "Delete"),
+				("Undo a change", "⌘Z / Ctrl+Z"),
+				("Switch money in or out", "+ / −"),
+				("Save and add another", "Enter"),
+				("Save and close", "Shift + Enter"),
+				("Close a sheet or keep a draft", "Esc"),
+			]
+			.map(|(action, keys)| {
+				View()
+					.class("relative min-h-9 flex-row items-center gap-3")
+					.child(calm::row_rule(calm::Rule::Light))
+					.child(Text(action).class("min-w-0 flex-1 text-sm"))
+					.child(Text(keys).class("text-end text-sm font-semibold"))
+			}),
+		);
+	ledger_layout::sheet(
+		"Keyboard shortcuts",
+		"register-shortcuts",
+		FORM_PANEL,
+		ledger_layout::pane(content),
+		move || dismiss.close_sheet(),
+	)
+}
+
+fn drop_target(ledger: &table::Ledger, writable: bool) -> Option<Element> {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	if writable {
+		return import::drop_target(ledger);
+	}
+	let _ = (ledger, writable);
+	None
+}
+
+#[cfg(test)]
+mod tests;

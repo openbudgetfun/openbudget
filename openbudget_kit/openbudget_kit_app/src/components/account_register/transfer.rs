@@ -1,0 +1,715 @@
+//! A linked transfer between open transaction accounts in the user's budgets.
+
+use chrono::Datelike;
+use leptoskit::native::EventOutcome;
+use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Account;
+use openbudget_serverpod_client::FxQuoteView;
+use openbudget_serverpod_client::TransactionView;
+use openbudget_serverpod_client::TransferInput;
+use openbudget_serverpod_client::TransferReceipt;
+
+use super::changes::Change;
+use super::changes::Mutation;
+use super::entry::amount;
+use super::entry::field;
+use super::entry::labeled;
+use super::table::Ledger;
+use super::table::{self};
+use crate::components::balances::budget_amount;
+use crate::components::calm;
+use crate::components::calm_forms;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::sketch::SketchPrimary;
+use crate::services::register;
+use crate::services::tasks;
+use crate::theme::*;
+
+#[derive(Clone, Default)]
+struct Draft {
+	from: String,
+	to: String,
+	sent: String,
+	received: Option<String>,
+	date: String,
+	memo: String,
+	envelope: Option<String>,
+}
+
+#[derive(Clone)]
+struct AccountChoice {
+	account: Account,
+	budget: String,
+}
+
+#[derive(Clone, Default)]
+enum Choices {
+	#[default]
+	Loading,
+	Failed,
+	Ready(Vec<AccountChoice>),
+}
+
+fn load_choices(ledger: &Ledger, state: RwSignal<Choices>) {
+	let session = ledger.ctx.session.clone();
+	state.set(Choices::Loading);
+	tasks::spawn(async move {
+		let result = session
+			.request(|client, token| {
+				async move {
+					let budgets = client.list_entities(&token, Some(false)).await?;
+					let accounts = client.list_all_accounts(&token).await?;
+					Ok(accounts
+						.into_iter()
+						.filter_map(|account| {
+							let budget = budgets.iter().find(|budget| {
+								budget.id.as_deref() == Some(&account.entity_id)
+									&& budget.archived_at.is_none()
+							})?;
+							register::is_writable(&account, &account.entity_id).then(|| {
+								AccountChoice {
+									account,
+									budget: budget.name.clone(),
+								}
+							})
+						})
+						.collect())
+				}
+			})
+			.await;
+		let _ = state.try_set(result.map_or(Choices::Failed, Choices::Ready));
+	});
+}
+
+fn market_quote(
+	ledger: &Ledger,
+	from: &str,
+	to: &str,
+	day: chrono::NaiveDate,
+) -> Option<Result<FxQuoteView, ()>> {
+	let key = (ledger.ctx.session.generation(), from, to, day);
+	let result = remember_keyed(&key, || None);
+	remember_keyed(&key, || {
+		let session = ledger.ctx.session.clone();
+		let (from, to) = (from.to_owned(), to.to_owned());
+		tasks::spawn(async move {
+			let wire_day = table::wire_day(day);
+			let quote = session
+				.request(move |client, token| {
+					let (from, to, date) = (from.clone(), to.clone(), wire_day.clone());
+					async move { client.fx_quote(&token, &from, &to, &date).await }
+				})
+				.await;
+			let _ = result.try_set(Some(quote.map_err(|_| ())));
+		});
+		true
+	});
+	result.get()
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Side {
+	From,
+	To,
+}
+
+impl Side {
+	fn label(self) -> &'static str {
+		match self {
+			Self::From => "From",
+			Self::To => "To",
+		}
+	}
+}
+
+pub(super) fn original(row: &TransactionView) -> Option<TransferInput> {
+	let peer = row.transfer_peer.as_ref()?;
+	let own_id = row.transaction.account_id.clone();
+	let other_id = peer.account_id.clone()?;
+	let own = (
+		own_id,
+		row.transaction.amount_minor,
+		row.account_currency_code.as_str(),
+	);
+	let other = (other_id, peer.amount_minor?, peer.currency_code.as_deref()?);
+	let (from, to) = if own.1 < 0 {
+		(own, other)
+	} else {
+		(other, own)
+	};
+	let receipt = if from.2 == to.2 {
+		TransferReceipt::SameCurrency
+	} else {
+		TransferReceipt::Explicit(to.1)
+	};
+	let mut input = TransferInput::new(
+		from.0,
+		to.0,
+		row.transaction.date.clone(),
+		from.1.checked_abs()?,
+		receipt,
+	);
+	input.memo.clone_from(&row.transaction.memo);
+	input.envelope_id = row.lines.first().and_then(|line| line.envelope_id.clone());
+	input.status = row
+		.transaction
+		.status
+		.unwrap_or(openbudget_serverpod_client::TransactionStatus::Uncleared);
+	Some(input)
+}
+
+fn from_existing(row: &TransactionView) -> Option<Draft> {
+	let peer = row.transfer_peer.as_ref()?;
+	let format = |value: i64, currency: &str| {
+		openbudget_money::format_minor_units(
+			value.saturating_abs(),
+			openbudget_money::currency_decimals_for_code(currency),
+		)
+	};
+	let own = (
+		row.transaction.account_id.clone(),
+		format(row.transaction.amount_minor, &row.account_currency_code),
+	);
+	let other = (
+		peer.account_id.clone()?,
+		format(peer.amount_minor?, peer.currency_code.as_deref()?),
+	);
+	let (from, to) = if row.transaction.amount_minor < 0 {
+		(own, other)
+	} else {
+		(other, own)
+	};
+	Some(Draft {
+		from: from.0,
+		to: to.0,
+		sent: from.1,
+		received: Some(to.1),
+		date: table::date(&row.transaction.date)?.to_string(),
+		memo: row.transaction.memo.clone().unwrap_or_default(),
+		envelope: row.lines.first().and_then(|line| line.envelope_id.clone()),
+	})
+}
+
+fn envelope_picker(
+	ledger: &Ledger,
+	from: &Account,
+	day: chrono::NaiveDate,
+	draft: RwSignal<Draft>,
+) -> Element {
+	let month = day.year() * 100 + day.month() as i32;
+	let entity = &from.entity_id;
+	let key = (ledger.ctx.session.generation(), entity, month);
+	let result = remember_keyed(&key, || None);
+	remember_keyed(&key, || {
+		let session = ledger.ctx.session.clone();
+		let entity = entity.clone();
+		tasks::spawn(async move {
+			let request = session
+				.request(|client, token| {
+					let entity = entity.clone();
+					async move { client.budget_month(&token, &entity, month).await }
+				})
+				.await;
+			let envelopes = request
+				.ok()
+				.filter(|plan| plan.entity_id == entity && plan.month == month)
+				.map(|plan| {
+					plan.envelopes
+						.into_iter()
+						.filter_map(|row| {
+							let envelope = row.envelope;
+							if envelope.is_hidden || envelope.entity_id != entity {
+								return None;
+							}
+							Some((envelope.id?, envelope.name))
+						})
+						.collect::<Vec<_>>()
+				});
+			let _ = result.try_set(Some(envelopes));
+		});
+		true
+	});
+	match result.get() {
+		None => calm::status("Loading envelopes…"),
+		Some(None) => {
+			calm::status(
+				"Could not load envelopes. Your transfer draft is kept. You can leave it unassigned.",
+			)
+		}
+		Some(Some(envelopes)) => {
+			let selected = draft.get().envelope;
+			calm_forms::choice_group(
+				"Envelope",
+				std::iter::once((None, "Unassigned".into()))
+					.chain(envelopes.into_iter().map(|(id, name)| (Some(id), name)))
+					.map(|(id, name)| {
+						calm_forms::choice(&name, selected == id).on_press(move || {
+							draft.update(|draft| draft.envelope.clone_from(&id));
+						})
+					}),
+			)
+		}
+	}
+}
+
+fn picker(
+	side: Side,
+	accounts: &[AccountChoice],
+	chosen: &str,
+	other: Option<&Account>,
+	entity_id: &str,
+	active: RwSignal<Option<Side>>,
+	pick: impl Fn(String) + Send + Sync + Clone + 'static,
+) -> Element {
+	let label = side.label();
+	let open = active.get() == Some(side);
+	let value = accounts
+		.iter()
+		.find(|choice| choice.account.id.as_deref() == Some(chosen))
+		.map(|choice| format!("{} · {}", choice.account.name, choice.account.currency_code))
+		.unwrap_or_else(|| "Choose account".into());
+	View()
+		.class("gap-1")
+		.child(
+			calm_forms::picker_row(label, &value)
+				.aria_expanded(open)
+				.on_press(move || {
+					active.set(if open { None } else { Some(side) });
+				}),
+		)
+		.children(open.then(|| {
+			let choices = accounts.iter().filter_map(|choice| {
+				let account = &choice.account;
+				let id = account.id.clone()?;
+				let selected = chosen == id;
+				let enabled = other.is_none_or(|other| {
+					other.id.as_ref() != Some(&id)
+						&& (other.entity_id == entity_id || account.entity_id == entity_id)
+				});
+				if !enabled {
+					return None;
+				}
+				let pick = pick.clone();
+				let description = format!("{} · {}", choice.budget, account.currency_code);
+				Some(
+					calm_forms::choice_detail(&account.name, &description, selected)
+						.test_id(format!("register-transfer-{label}-{id}"))
+						.on_press(move || {
+							pick(id.clone());
+							active.set(None);
+						}),
+				)
+			});
+			calm_forms::choice_group(label, choices)
+		}))
+}
+
+pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Element {
+	let scope = (
+		ledger.ctx.session.generation(),
+		&ledger.ctx.route.entity_id,
+		ledger.ctx.route.txn.as_deref(),
+	);
+	let choices = remember_keyed(&scope, Choices::default);
+	remember_keyed(&scope, || {
+		load_choices(ledger, choices);
+		true
+	});
+	let availability = choices.get();
+	let accounts = match &availability {
+		Choices::Ready(items) => items.as_slice(),
+		_ => &[],
+	};
+	let draft = remember_keyed(&scope, || {
+		existing.and_then(from_existing).unwrap_or_else(|| {
+			Draft {
+				from: ledger.account.id.clone().unwrap_or_default(),
+				date: crate::services::initial_date(),
+				..Draft::default()
+			}
+		})
+	});
+	let value = draft.get();
+	let calendar = crate::components::calendar::DatePicker::new(&scope);
+	let day = table::date(&value.date);
+	if let Some(picker) = calendar.render_optional("Choose transfer date", day, move |chosen| {
+		draft.update(|draft| {
+			draft.date = chosen.to_string();
+			draft.envelope = None;
+		});
+	}) {
+		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+		crate::navigation::on_system_back(move || calendar.dismiss());
+		return ledger_layout::sheet(
+			"Choose transfer date",
+			"register-transfer-date",
+			super::DETAIL_PANEL,
+			ledger_layout::pane(picker),
+			move || {
+				calendar.dismiss();
+			},
+		);
+	}
+	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
+	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
+	let show_envelopes = remember_keyed(&scope, || false);
+	let from = accounts
+		.iter()
+		.map(|choice| &choice.account)
+		.find(|account| account.id.as_deref() == Some(&value.from));
+	let to = accounts
+		.iter()
+		.map(|choice| &choice.account)
+		.find(|account| account.id.as_deref() == Some(&value.to));
+	let from_code = from.map(|account| account.currency_code.as_str());
+	let to_code = to.map(|account| account.currency_code.as_str());
+	let foreign = from_code.zip(to_code).is_some_and(|(from, to)| from != to);
+	let sent = from_code
+		.and_then(|code| amount(&value.sent, code))
+		.filter(|minor| *minor > 0);
+	let quote_key = from_code
+		.zip(to_code)
+		.zip(day)
+		.filter(|_| foreign && sent.is_some());
+	let quote = quote_key.and_then(|((from, to), day)| market_quote(ledger, from, to, day));
+	let estimated = quote
+		.as_ref()
+		.and_then(|quote| quote.as_ref().ok())
+		.zip(quote_key)
+		.zip(sent)
+		.and_then(|((quote, ((from, to), day)), sent)| estimate(quote, from, to, day, sent));
+	let received = to_code
+		.zip(value.received.as_deref())
+		.and_then(|(code, value)| amount(value, code))
+		.filter(|minor| *minor > 0);
+	let receipt = if foreign {
+		if value.received.is_some() {
+			received.map(TransferReceipt::Explicit)
+		} else {
+			(estimated.is_some() || quote.is_some()).then_some(TransferReceipt::MarketRate)
+		}
+	} else {
+		Some(TransferReceipt::SameCurrency)
+	};
+	let can_pair = from.zip(to).is_some_and(|(from, to)| {
+		value.from != value.to
+			&& (from.entity_id == ledger.ctx.route.entity_id
+				|| to.entity_id == ledger.ctx.route.entity_id)
+	});
+	let leaves_plan = from.zip(to).is_some_and(|(from, to)| {
+		from.on_budget && (!to.on_budget || from.entity_id != to.entity_id)
+	});
+	let input = if can_pair {
+		day.zip(sent).zip(receipt).map(|((day, sent), receipt)| {
+			let mut input = TransferInput::new(
+				value.from.clone(),
+				value.to.clone(),
+				table::wire_day(day),
+				sent,
+				receipt,
+			);
+			input.memo = (!value.memo.trim().is_empty()).then(|| value.memo.trim().to_owned());
+			if let Some(row) = existing {
+				input.status = row
+					.transaction
+					.status
+					.unwrap_or(openbudget_serverpod_client::TransactionStatus::Uncleared);
+			}
+			input.envelope_id = if leaves_plan {
+				value.envelope.clone()
+			} else {
+				None
+			};
+			input
+		})
+	} else {
+		None
+	};
+	let title = if existing.is_some() {
+		"Edit transfer"
+	} else {
+		"Transfer"
+	};
+	let close = ledger.ctx.clone();
+	let close_button = close.clone();
+	let mut body = View().class("gap-3").child(
+		View()
+			.class("flex-row items-center justify-between")
+			.child(calm::title(title))
+			.child(
+				ledger_layout::icon_button("Close transfer", Icon::Close)
+					.on_press(move || close_button.close_sheet()),
+			),
+	);
+	if matches!(availability, Choices::Loading) {
+		body = body.child(super::pencil("Loading transfer accounts", 3));
+	} else if matches!(availability, Choices::Failed) {
+		let ledger = ledger.clone();
+		body = body.child(calm::error_retry(
+			"Could not load transfer accounts. Your transfer draft is kept.",
+			move || load_choices(&ledger, choices),
+		));
+	} else if accounts.len() < 2 {
+		body = body.child(
+			Text("You need two open transaction accounts to transfer money.").class("text-sm"),
+		);
+	} else {
+		let update_amount = ledger.clone();
+		let existing_id = existing.and_then(|row| row.transfer_peer.as_ref()?.transfer_id.clone());
+		let inverse = existing
+			.and_then(original)
+			.zip(existing_id.clone())
+			.map(|(input, id)| {
+				Mutation::Transfer {
+					id: Some(id),
+					input,
+				}
+			});
+		let result_message = sent.zip(from_code).zip(to).map(|((sent, code), to)| {
+			format!("Transferred {} to {}.", budget_amount(sent, code), to.name)
+		});
+		let save = std::sync::Arc::new(move || {
+			let (Some(input), Some(message)) = (input.clone(), result_message.clone()) else {
+				return;
+			};
+			if update_amount.busy() {
+				return;
+			}
+			update_amount.commit(Change {
+				mutation: Mutation::Transfer {
+					id: existing_id.clone(),
+					input,
+				},
+				inverse: inverse.clone(),
+				preview: None,
+				message,
+				submitted: None,
+				cover: None,
+			});
+			update_amount.ctx.close_sheet();
+		});
+		let sent_label = from_code.map_or_else(
+			|| "Amount sent".into(),
+			|code| format!("Amount sent · {code}"),
+		);
+		let received_label = to_code.map_or_else(
+			|| "Amount received".into(),
+			|code| format!("Amount received · {code}"),
+		);
+		let reason = if !can_pair {
+			Some("Choose two different accounts, including one from this budget.".into())
+		} else if sent.is_none() {
+			Some("Type the amount that left the account.".into())
+		} else if day.is_none() {
+			Some("Enter a date in YYYY-MM-DD format.".into())
+		} else if foreign && value.received.is_some() && received.is_none() {
+			Some("Type the amount that arrived in the other account.".into())
+		} else if foreign && value.received.is_none() && quote.is_none() {
+			Some("Looking up the market rate. You can enter the amount received.".into())
+		} else {
+			ledger
+				.busy()
+				.then(|| "Resolve the pending transaction first.".into())
+		};
+		let submit_label = if existing.is_some() {
+			"Save transfer".into()
+		} else {
+			sent.zip(from_code).map_or_else(
+				|| "Transfer money".into(),
+				|(amount, code)| format!("Transfer {}", budget_amount(amount, code)),
+			)
+		};
+		let rate = if foreign && value.received.is_some() {
+			sent.zip(received)
+				.zip(from_code.zip(to_code))
+				.map(|((sent, received), (from, to))| {
+					Text(format!(
+						"Implied rate · 1 {from} = {} {to}",
+						implied_rate(sent, from, received, to)
+					))
+					.class("text-sm")
+					.class(tone_class("text", INK_3))
+				})
+		} else if let Some(((minor, rate_day), quote)) =
+			estimated.zip(quote.as_ref().and_then(|quote| quote.as_ref().ok()))
+		{
+			Some(
+				View()
+					.class("gap-1")
+					.role(leptoskit::native::Role::Status)
+					.child(Text(format!(
+						"≈ {}",
+						openbudget_money::format_minor_for_code(minor, &quote.to_currency_code)
+					)))
+					.child(Text(format!(
+						"1 {} = {} {}",
+						quote.from_currency_code, quote.rate, quote.to_currency_code
+					)))
+					.child(Text(format!(
+						"Market rate: {}",
+						rate_day.format("%-d %b %Y")
+					)))
+					.children(quote.is_stale.then(|| Text("Stale")))
+					.class("text-sm"),
+			)
+		} else if foreign && quote.is_some() {
+			Some(
+				Text(
+					"No market rate is available for this transfer date. You can enter the amount received.",
+				)
+				.class("text-sm"),
+			)
+		} else {
+			None
+		};
+		let received_text = value
+			.received
+			.clone()
+			.or_else(|| {
+				let (minor, _) = estimated?;
+				Some(openbudget_money::format_minor_units(
+					minor,
+					openbudget_money::currency_decimals_for_code(to_code?),
+				))
+			})
+			.unwrap_or_default();
+		body = body
+			.child(picker(
+				Side::From,
+				accounts,
+				&value.from,
+				to,
+				&ledger.ctx.route.entity_id,
+				active,
+				move |id| {
+					draft.update(|draft| {
+						draft.from = id;
+						draft.sent.clear();
+						draft.received = None;
+						draft.envelope = None;
+					})
+				},
+			))
+			.child(picker(
+				Side::To,
+				accounts,
+				&value.to,
+				from,
+				&ledger.ctx.route.entity_id,
+				active,
+				move |id| {
+					draft.update(|draft| {
+						draft.to = id;
+						draft.received = None;
+						draft.envelope = None;
+					})
+				},
+			))
+			.child(labeled(
+				&sent_label,
+				field(&sent_label, &value.sent)
+					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))
+					.on_change(move |text| draft.update(|draft| draft.sent = text.to_owned())),
+			))
+			.children(foreign.then(|| {
+				labeled(
+					&received_label,
+					field(&received_label, &received_text)
+						.keyboard(calm_forms::amount_keyboard(to_code.unwrap_or_default()))
+						.on_change(move |text| {
+							draft.update(|draft| {
+								draft.received = (!text.is_empty()).then(|| text.to_owned())
+							})
+						}),
+				)
+			}))
+			.children(rate)
+			.child(calm_forms::required_date_picker(calendar, "Date", day))
+			.children(leaves_plan.then(|| {
+				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
+					.on_press(move || show_envelopes.set(!show_envelopes.get()))
+			}))
+			.children(
+				from.zip(day)
+					.filter(|_| leaves_plan && show_envelopes.get())
+					.map(|(from, day)| envelope_picker(ledger, from, day, draft)),
+			)
+			.child(
+				calm_forms::disclosure("Memo", show_memo.get())
+					.on_press(move || show_memo.set(!show_memo.get())),
+			)
+			.children(show_memo.get().then(|| {
+				labeled(
+					"Memo",
+					field("Memo", &value.memo)
+						.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
+				)
+			}))
+			.child(calm::primary_with_reason(
+				SketchPrimary(submit_label)
+					.enabled(reason.is_none())
+					.on_press({
+						let save = save.clone();
+						move || save()
+					}),
+				reason,
+			))
+			.on_key(move |key| {
+				if key.key == "Enter" && (key.meta || key.ctrl) {
+					save();
+					EventOutcome::Handled
+				} else {
+					EventOutcome::Unhandled
+				}
+			});
+	}
+	ledger_layout::sheet(
+		title,
+		"register-transfer-sheet",
+		super::FORM_PANEL,
+		ledger_layout::pane(body),
+		move || close.close_sheet(),
+	)
+}
+
+fn estimate(
+	quote: &FxQuoteView,
+	from: &str,
+	to: &str,
+	day: chrono::NaiveDate,
+	sent: i64,
+) -> Option<(i64, chrono::NaiveDate)> {
+	let rate_day = chrono::DateTime::parse_from_rfc3339(&quote.rate_date)
+		.ok()?
+		.to_utc()
+		.date_naive();
+	if quote.from_currency_code != from
+		|| quote.to_currency_code != to
+		|| quote.source != "market"
+		|| rate_day > day
+	{
+		return None;
+	}
+	let amount = openbudget_money::convert_minor_units(
+		sent,
+		&quote.rate,
+		openbudget_money::currency_decimals_for_code(from),
+		openbudget_money::currency_decimals_for_code(to),
+	)?;
+	(amount > 0).then_some((amount, rate_day))
+}
+
+fn implied_rate(sent: i64, from: &str, received: i64, to: &str) -> String {
+	let numerator = u128::from(received.unsigned_abs())
+		* 10u128.pow(openbudget_money::currency_decimals_for_code(from) as u32 + 6);
+	let denominator = u128::from(sent.unsigned_abs())
+		* 10u128.pow(openbudget_money::currency_decimals_for_code(to) as u32);
+	let scaled = (numerator + denominator / 2) / denominator;
+	let formatted = format!("{}.{:06}", scaled / 1_000_000, scaled % 1_000_000);
+	formatted
+		.trim_end_matches('0')
+		.trim_end_matches('.')
+		.to_owned()
+}
