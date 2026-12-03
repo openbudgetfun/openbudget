@@ -203,3 +203,15 @@
 - Widget tests passed after UX updates:
   - `add_account_screen_test.dart`
   - `account_detail_screen_test.dart`
+
+## 2026-11-30 - Compact budget surfaces
+
+### Verified references
+
+- [Peek for YNAB](https://peekforynab.com/) offers current category and account balances, pinning, and transaction entry from its Chrome extension.
+- [YNAB's mobile Home](https://support.ynab.com/spotlight-BkdHBZUokg) supports pinned categories.
+- The [Toolkit for YNAB README](https://github.com/toolkit-for-ynab/toolkit-for-ynab) links its [feature list](https://github.com/toolkit-for-ynab/toolkit-for-ynab/blob/develop/docs/feature-list.md), which describes Days of Buffering; its [architecture notes](https://github.com/toolkit-for-ynab/toolkit-for-ynab/blob/develop/docs/architecture.md) describe Toolkit-authored reports.
+
+### OpenBudget direction
+
+A compact list of the selected OpenBudget entity's monthly envelope balances is the initial parity target, shared with the app. Pinned envelopes, quick transaction entry, reports and a buffering metric are possible future work, not features of this extension slice. This is an OpenBudget surface; it does not integrate with YNAB or access YNAB data.

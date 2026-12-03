@@ -2,6 +2,8 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 
+use crate::components::balances::BalanceList;
+use crate::components::balances::BalanceState;
 use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -21,6 +23,7 @@ fn load(
 	month: RwSignal<String>,
 	output: RwSignal<String>,
 	busy: RwSignal<bool>,
+	balances: RwSignal<Option<openbudget_serverpod_client::BudgetMonth>>,
 ) {
 	if busy.get() {
 		return;
@@ -31,6 +34,7 @@ fn load(
 	}
 	month.set(key.to_string());
 	busy.set(true);
+	balances.set(None);
 	output.set(String::new());
 	tasks::spawn(async move {
 		let expected_entity = entity_id.clone();
@@ -82,6 +86,7 @@ fn load(
 					lines.push("No categories yet.".into());
 				}
 				output.set(lines.join("\n"));
+				balances.set(Some(plan));
 			}
 			Err(_) => output.set("Could not load this month. Try again.".into()),
 		}
@@ -114,6 +119,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let month = remember_keyed(&route.entity_id, String::new);
 	let output = remember_keyed(&route.entity_id, String::new);
 	let busy = remember_keyed(&route.entity_id, || false);
+	let balances = remember_keyed(&route.entity_id, || None);
 	let entity_id = route.entity_id.clone();
 	let initial_session = session.clone();
 	let initial_navigation = navigation.clone();
@@ -146,6 +152,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 								month,
 								output,
 								busy,
+								balances,
 							)
 						}
 						None => output.set("This entity is unavailable.".into()),
@@ -175,7 +182,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.placeholder("YYYYMM")
 				.aria_label("Month")
 				.value(month.get())
-				.on_change(move |value| month.set(value.to_owned())),
+				.on_change(move |value| {
+					month.set(value.to_owned());
+					balances.set(None);
+				}),
 		)
 		.child(
 			Button(if busy.get() {
@@ -196,6 +206,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
+					balances,
 				);
 			}),
 		)
@@ -214,6 +225,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
+					balances,
 				);
 			}
 		}))
@@ -232,9 +244,146 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					month,
 					output,
 					busy,
+					balances,
 				);
 			}
 		}))
 		.child(Text(output.get()))
+		.child(balances.with(|month| {
+			match month {
+				Some(month) => {
+					BalanceList(BalanceState::Ready {
+						month,
+						currency_code: &month.currency_code,
+					})
+				}
+				None if busy.get() => BalanceList(BalanceState::Loading),
+				None => View(),
+			}
+		}))
 		.child(Button("Entities").on_press(move || home.navigate(Home)))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::io::Read;
+	use std::io::Write;
+	use std::net::TcpListener;
+	use std::time::Duration;
+
+	use leptoskit::remember::ScreenState;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries;
+	use leptoskit_testing::WidgetTester;
+	use openbudget_serverpod_client::Client;
+	use openbudget_serverpod_client::Environment;
+	use reactive_graph::owner::Owner;
+
+	use super::*;
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn current_and_adjacent_months_populate_balances() {
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		let server = std::thread::spawn(move || {
+			let mut requests = Vec::new();
+			for index in 0..3 {
+				let (mut stream, _) = listener.accept().unwrap();
+				stream
+					.set_read_timeout(Some(Duration::from_secs(5)))
+					.unwrap();
+				let mut bytes = Vec::new();
+				let header_end = loop {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+					if let Some(offset) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+						break offset + 4;
+					}
+				};
+				let headers = String::from_utf8_lossy(&bytes[..header_end]);
+				let length: usize = headers
+					.lines()
+					.find_map(|line| {
+						let (name, value) = line.split_once(':')?;
+						name.eq_ignore_ascii_case("content-length")
+							.then(|| value.trim().parse().unwrap())
+					})
+					.unwrap();
+				while bytes.len() < header_end + length {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+				}
+				requests.push(
+					serde_json::from_slice::<serde_json::Value>(
+						&bytes[header_end..header_end + length],
+					)
+					.unwrap(),
+				);
+				let response = if index == 0 {
+					serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}])
+				} else {
+					let (month, name, available) = if index == 1 { (202612, "Current food", 1234) } else { (202611, "Previous food", 5678) };
+					serde_json::json!({"entityId":"id","month":month,"currencyCode":"GBP","categories":[],"summary":{"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},"envelopes":[{"envelope":{"id":"food","entityId":"id","categoryId":"c","name":name,"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":available,"goalUnderfundedMinor":0}]})
+				}.to_string();
+				write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+			}
+			requests
+		});
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let route = Plan {
+					entity_id: "id".into(),
+				};
+				let navigation = Navigation::new(crate::routes::Route::Plan(route.clone()));
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| Page(&route, &navigation))
+						})
+					},
+					390.0,
+					844.0,
+				)
+				.unwrap();
+				for _ in 0..200 {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+					if tester.query_by_text("Current food").unwrap().is_some() {
+						break;
+					}
+				}
+				tester.get_by_text("Current food").unwrap();
+				tester.get_by_text("£12.34").unwrap();
+				tester.tap(&Finder::text("Previous month")).unwrap();
+				for _ in 0..200 {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+					if tester.query_by_text("Previous food").unwrap().is_some() {
+						break;
+					}
+				}
+				tester.get_by_text("Previous food").unwrap();
+				tester.get_by_text("£56.78").unwrap();
+			})
+			.await;
+		let requests = server.join().unwrap();
+		assert_eq!(requests[1]["month"], 202612);
+		assert_eq!(requests[2]["month"], 202611);
+	}
 }

@@ -2830,6 +2830,7 @@ dependencies = [
  "leptoskit_codepush",
  "leptoskit_config",
  "leptoskit_devtools",
+ "leptoskit_extension",
  "leptoskit_form",
  "leptoskit_gtk",
  "leptoskit_idp",
@@ -3144,6 +3145,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leptoskit_extension"
+version = "0.3.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=079db770dcbb47974e5db910e32aa2af74b312bb#079db770dcbb47974e5db910e32aa2af74b312bb"
+dependencies = [
+ "futures",
+ "js-sys",
+ "leptos",
+ "leptoskit_native",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
