@@ -62,6 +62,7 @@
     "pubspec.lock",
     "**/pubspec.lock",
     ".monochange/local/**",
+    ".monochange/releases/**",
     "docs/agent-views/reference.md"
   ],
   "plugins": [
