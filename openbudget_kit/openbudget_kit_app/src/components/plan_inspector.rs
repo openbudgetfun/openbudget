@@ -92,13 +92,19 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 				View()
 					.class("flex-row items-center gap-2")
 					.child(Text(row.envelope.name.clone()).class("min-w-0 flex-1 text-sm"))
-					.child(calm::money_marker(
-						MoneyState::Overspent,
-						&budget_amount(row.available_minor, currency),
-						"text-sm",
-						"size-3.5",
-						33,
-					))
+					// The marker sits in a column of its own so it centres on
+					// the row as the table's markers do.
+					.child(
+						View()
+							.class("min-h-11 justify-center")
+							.child(calm::money_marker(
+								MoneyState::Overspent,
+								&budget_amount(row.available_minor, currency),
+								"text-sm",
+								"size-3.5",
+								33,
+							)),
+					)
 					.children((!money.blocked()).then(|| {
 						calm::action("Cover")
 							.on_press(move || selection.open_sheet("cover", Some(&id)))

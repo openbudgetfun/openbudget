@@ -579,24 +579,37 @@ impl Entry {
 			}
 			None => draft.category.as_deref(),
 		};
-		let label = selected
-			.and_then(|id| {
-				self.month.as_ref().and_then(|month| {
-					month
-						.envelopes
-						.iter()
-						.find(|row| row.envelope.id.as_deref() == Some(id))
-						.map(|row| row.envelope.name.clone())
-				})
+		let name = selected.and_then(|id| {
+			self.month.as_ref().and_then(|month| {
+				month
+					.envelopes
+					.iter()
+					.find(|row| row.envelope.id.as_deref() == Some(id))
+					.map(|row| row.envelope.name.clone())
 			})
-			.unwrap_or_else(|| "Choose category".into());
+		});
+		// Unset, the button shows a placeholder as the payee and memo fields
+		// do; a narrow column keeps its chevron rather than the full prompt.
+		let shown = name.clone().unwrap_or_else(|| "Category".into());
+		let label = name.unwrap_or_else(|| "Choose category".into());
 		Pressable(format!("Category: {label}"))
 			.class(
 				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
 			)
 			.class(tone_class("bg", MIST))
-			.child(Text(label).class("min-w-0 truncate text-sm"))
-			.child(Icon::Down.draw("size-4", INK_3))
+			.child(
+				Text(shown)
+					.class("min-w-0 flex-1 truncate text-sm")
+					.class(tone_class(
+						"text",
+						if selected.is_some() { INK } else { INK_3 },
+					)),
+			)
+			.child(
+				View()
+					.class("shrink-0")
+					.child(Icon::Down.draw("size-4", INK_3)),
+			)
 	}
 
 	fn inline_category(&self) -> Element {
@@ -907,9 +920,16 @@ impl Entry {
 	fn keypad(&self) -> Element {
 		let decimals = openbudget_money::currency_decimals_for_code(&self.account.currency_code);
 		let entry = self.clone();
-		amount_pad::keypad("register-keypad", decimals, move |key| {
-			entry.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
-		})
+		let open = self.keypad_open;
+		amount_pad::keypad(
+			"register-keypad",
+			decimals,
+			move |key| {
+				entry
+					.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
+			},
+			Some(Box::new(move || open.set(false))),
+		)
 	}
 
 	fn splits(&self) -> Element {
@@ -1201,15 +1221,15 @@ impl Entry {
 					.child(
 						SketchPrimary("Save")
 							.aria_label(save_name)
-							.class("w-[3.3rem]! min-h-8! px-1! py-1!")
+							.class("w-[3.5rem]! min-h-8! px-1! py-1!")
 							.unavailable(reason.clone())
 							.on_press(move || save.save(false)),
 					)
 					.child(
 						Pressable("Save and add another")
-							.class("min-h-8 shrink-0 px-1")
+							.class("min-h-8 min-w-7 shrink-0 items-center justify-center")
 							.unavailable(reason.clone())
-							.child(Text("+ another").class("text-sm"))
+							.child(Icon::Add.draw("size-4", INK_2))
 							.on_press(move || another.save(true)),
 					)
 					.child(

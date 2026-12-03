@@ -41,7 +41,9 @@ pub(super) const MEMO: &str = "min-w-0 flex-[2]";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
-pub(super) const ENTRY_ACTIONS: &str = "w-[11rem] shrink-0";
+/// The inline add row's actions: Save, Save and add another (a plus), More
+/// and Close, set a gap's width clear of the last amount field.
+pub(super) const ENTRY_ACTIONS: &str = "w-[10rem] shrink-0 pl-2";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Filter {
@@ -866,8 +868,31 @@ impl Ledger {
 			});
 		View()
 			.child(content)
+			// Below the table width the row's own subtitle already says it is
+			// split, so the disclosure under it reads as an action with a
+			// chevron, not a second copy of that label.
 			.children((row.lines.len() > 1).then(|| {
-				detail.class("min-h-11 self-start px-4 min-[600px]:px-6 min-[900px]:hidden")
+				let ledger = self.clone();
+				let row_id = id.to_owned();
+				Pressable(category.clone())
+					.aria_expanded(expanded)
+					.tab_index(-1)
+					.class(
+						"min-h-11 flex-row items-center gap-1 self-start px-4 min-[600px]:px-6 min-[900px]:hidden",
+					)
+					.child(
+						if expanded { Icon::Down } else { Icon::Right }.draw("size-4", BALLPOINT),
+					)
+					.child(
+						Text(if expanded {
+							"Hide the split lines".to_owned()
+						} else {
+							format!("Show the {} split lines", row.lines.len())
+						})
+						.class("text-sm")
+						.class(tone_class("text", BALLPOINT)),
+					)
+					.on_press(move || ledger.toggle_split(&row_id))
 			}))
 			.children(expanded.then(|| {
 				View()

@@ -3,9 +3,10 @@
 //! A phone's system keyboard covers half the screen, offers letters the
 //! amount cannot take and hides the sheet's pinned action. Below the table
 //! width every amount is typed on this keypad instead: it sits in the sheet,
-//! takes only what the currency allows and stays in view after the amount is
-//! entered, so the figure and the action that uses it are both on screen. A
-//! hardware keyboard still types into the focused figure.
+//! takes only what the currency allows and, in a sheet, stays in view after
+//! the amount is entered, so the figure and the action that uses it are both
+//! on screen. Where the keypad shares the screen with other fields, a Done key
+//! puts it away. A hardware keyboard still types into the focused figure.
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
@@ -86,16 +87,21 @@ fn typed(key: &str, signed: bool) -> Option<&'static str> {
 		.or_else(|| (signed && matches!(key, "-" | "−")).then_some("Minus"))
 }
 
+/// What the keypad's Done key runs: typically putting the keypad away.
+pub(crate) type Done = Box<dyn Fn() + Send + Sync>;
+
 /// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."` or `"Backspace"`.
+/// With `done`, a tall Done key runs down the right edge, as a calculator's
+/// equals key does, so the keypad can be put away once the amount is in.
 pub(crate) fn keypad(
 	test_id: &str,
 	decimals: u8,
 	on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
+	done: Option<Done>,
 ) -> Element {
 	let mut keys = KEYS.into_iter();
-	View()
-		.test_id(test_id)
-		.class("gap-1")
+	let digits = View()
+		.class("min-w-0 flex-[3] gap-1")
 		.children((0..4).map(|_| {
 			View()
 				.class("flex-row gap-1")
@@ -121,6 +127,24 @@ pub(crate) fn keypad(
 						})
 						.on_press(move || on_key(key))
 				}))
+		}));
+	View()
+		.test_id(test_id)
+		.class("flex-row gap-1")
+		.child(digits)
+		.children(done.map(|done| {
+			Pressable("Done")
+				.aria_description("Puts the keypad away.".to_owned())
+				.tab_index(-1)
+				.test_id("keypad-done")
+				.class("min-w-0 flex-1 items-center justify-center rounded-lg")
+				.class(tone_class("bg", SELECT))
+				.child(
+					Text("Done")
+						.class("text-base leading-6 font-bold")
+						.class(tone_class("text", BALLPOINT)),
+				)
+				.on_press(done)
 		}))
 }
 
@@ -219,7 +243,7 @@ impl AmountPad<'_> {
 					.child(figure)
 					.children(sign),
 			)
-			.child(keypad("amount-keypad", decimals, on_key))
+			.child(keypad("amount-keypad", decimals, on_key, None))
 	}
 }
 

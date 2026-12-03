@@ -81,45 +81,11 @@ fn docked_register() -> bool {
 	crate::navigation::inspector_docks()
 }
 
+/// Whether the register draws its table and inline add row, by the shared
+/// width model. The shell's viewport signal follows a resize, so the register
+/// changes form with the window rather than keeping the width it opened at.
 fn wide_register() -> bool {
-	#[cfg(test)]
-	return TEST_WIDTH.get() >= 900.0;
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		use leptos::leptos_dom::helpers::window_event_listener_untyped;
-		use reactive_graph::owner::on_cleanup;
-
-		let width = || {
-			web_sys::window()
-				.and_then(|window| window.inner_width().ok())
-				.and_then(|width| width.as_f64())
-				.is_some_and(|width| width >= 900.0)
-		};
-		remember(|| {
-			let wide = reactive_graph::signal::ArcRwSignal::new(width());
-			let update = wide.clone();
-			let listener = window_event_listener_untyped("resize", move |_| {
-				let next = width();
-				if next != update.get_untracked() {
-					update.set(next);
-				}
-			});
-			on_cleanup(move || listener.remove());
-			wide
-		})
-		.with(|width| width.get())
-	}
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	{
-		leptoskit::guest::viewport().is_some_and(|(width, _)| width >= 900.0)
-	}
-	#[cfg(all(
-		not(test),
-		not(all(target_arch = "wasm32", any(feature = "native", feature = "web")))
-	))]
-	{
-		false
-	}
+	crate::navigation::table_width()
 }
 
 pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {

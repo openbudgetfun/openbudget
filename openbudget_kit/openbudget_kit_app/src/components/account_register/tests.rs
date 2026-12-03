@@ -462,6 +462,15 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 					assert!(frame.height >= 44.0);
 				};
 				assert_save(&tester);
+				// Done puts the keypad away once the amount is in, and the
+				// amount brings it back.
+				tap(&mut tester, "Done");
+				assert!(tester.query(&keypad).unwrap().is_none());
+				assert_save(&tester);
+				tester
+					.tap(&Finder::test_id("register-draft-amount"))
+					.unwrap();
+				appeared(&mut tester, &keypad).await;
 				tap(&mut tester, "Payee: Choose or type");
 				let payee = tester.find(&Finder::label("Payee")).unwrap();
 				assert!(tester.query(&keypad).unwrap().is_none());
@@ -509,6 +518,15 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			tap(&mut tester, "Add transaction");
+			// The row's actions stay on screen and clear of the last amount.
+			let received = tester.get(&Finder::label("Received")).unwrap().frame;
+			let save = tester.get(&button("Save")).unwrap().frame;
+			let close = tester.get(&button("Close add transaction")).unwrap().frame;
+			assert!(
+				save.x >= received.x + received.width + 8.0,
+				"{received:?} {save:?}"
+			);
+			assert!(close.x + close.width <= 1440.0, "{close:?}");
 			crate::components::calendar::select_date_for_test(
 				&mut tester,
 				"Date",

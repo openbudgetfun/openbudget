@@ -318,18 +318,15 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		.on_press(on_press)
 }
 
-fn banner(
-	month: &BudgetMonth,
-	current: Option<i32>,
-	money: &Money,
-	selection: &Selection,
-) -> Element {
+/// The line under Ready to assign: what the figure means for this month and
+/// what to do next.
+fn banner_explanation(month: &BudgetMonth, current: Option<i32>) -> String {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
 	let needed = plan_table::rows(month)
 		.map(|row| row.goal_underfunded_minor.max(0))
 		.fold(0_i64, i64::saturating_add);
-	let explanation = match ready.cmp(&0) {
+	match ready.cmp(&0) {
 		std::cmp::Ordering::Less => {
 			format!(
 				"You assigned {} more than you have. Take it back from categories that can spare it.",
@@ -342,12 +339,33 @@ fn banner(
 				budget_amount(needed, currency)
 			)
 		}
+		// A budget nothing has come into yet has no targets to have funded.
+		std::cmp::Ordering::Equal
+			if plan_table::rows(month)
+				.all(|row| row.allocated_minor == 0 && row.goal.is_none()) =>
+		{
+			"Nothing has come in yet. Record your pay to give it jobs.".into()
+		}
 		std::cmp::Ordering::Equal => "Every target this month is funded too.".into(),
 		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
 		std::cmp::Ordering::Greater => "Ready to assign. Give every pound a job.".into(),
-	};
+	}
+}
+
+fn banner(
+	month: &BudgetMonth,
+	current: Option<i32>,
+	money: &Money,
+	selection: &Selection,
+) -> Element {
+	let ready = month.summary.ready_to_assign_minor;
+	let currency = &month.currency_code;
+	let needed = plan_table::rows(month)
+		.map(|row| row.goal_underfunded_minor.max(0))
+		.fold(0_i64, i64::saturating_add);
+	let explanation = banner_explanation(month, current);
 	let action = if money.blocked() {
 		None
 	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
@@ -1890,6 +1908,18 @@ mod tests {
 				assert!(action.x >= 0.0 && action.x + action.width <= width + 0.5);
 			}
 		}
+	}
+
+	#[test]
+	fn an_empty_budget_is_not_told_its_targets_are_funded() {
+		assert_eq!(
+			super::banner_explanation(&month_with_ready(0), Some(202612)),
+			"Nothing has come in yet. Record your pay to give it jobs."
+		);
+		assert_eq!(
+			super::banner_explanation(&month_with_ready(5_000), Some(202612)),
+			"Ready to assign. Give every pound a job."
+		);
 	}
 
 	#[test]
