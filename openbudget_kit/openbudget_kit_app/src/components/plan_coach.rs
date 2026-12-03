@@ -118,7 +118,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			};
 			let marker = View()
 				.aria_hidden(true)
-				.class("size-7 shrink-0 items-center justify-center rounded-full")
+				.class("size-7 shrink-0 items-center justify-center rounded-[0.875rem]")
 				.class(tone_class("bg", marker_tone))
 				.child(if step.done {
 					Icon::Check.draw("size-4", FUNDED_PEN)

@@ -248,7 +248,7 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 			selected,
 			Some(
 				View()
-					.class("min-w-5 items-center rounded-full px-1.5")
+					.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
 					.class(tone_class("bg", badge))
 					.child(
 						Text(count.to_string())

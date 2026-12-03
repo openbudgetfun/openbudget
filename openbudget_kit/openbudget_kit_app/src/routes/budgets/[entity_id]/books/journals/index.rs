@@ -69,7 +69,7 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 	} else {
 		display_kind(&journal.status).to_owned()
 	};
-	let tag = View().class("self-start rounded-full px-2 py-0.5").child(
+	let tag = View().class("self-start rounded-[0.5625rem] px-2 py-0.5").child(
 		Text(label)
 			.class("text-xs font-semibold")
 			.class(tone_class("text", if draft { INK } else { INK_3 })),

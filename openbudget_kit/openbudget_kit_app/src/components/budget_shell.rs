@@ -238,7 +238,7 @@ impl Shell<'_> {
 				.child(icon.draw("size-6", OPENBUDGET.on(BRAND)))
 				.children(has_draft.then(|| {
 					View()
-						.class("absolute right-0 top-0 size-2 rounded-full")
+						.class("absolute right-0 top-0 size-2 rounded-[0.25rem]")
 						.aria_hidden(true)
 						.class(tone_class("bg", BALLPOINT))
 				}))

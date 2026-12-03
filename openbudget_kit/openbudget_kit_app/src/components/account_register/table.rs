@@ -624,7 +624,7 @@ impl Ledger {
 					.class("gap-2 self-start")
 					.child(
 						View()
-							.class("size-11 items-center justify-center rounded-full")
+							.class("size-11 items-center justify-center rounded-[1.375rem]")
 							.class(tone_class("bg", SELECT))
 							.child(Icon::Accounts.draw("size-6", BALLPOINT)),
 					)

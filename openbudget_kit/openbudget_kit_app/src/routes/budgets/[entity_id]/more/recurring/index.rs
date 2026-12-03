@@ -1668,7 +1668,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 						.class(tone_class("hover:bg", MIST))
 						.child(
 							View()
-								.class("size-7 items-center justify-center rounded-full")
+								.class("size-7 items-center justify-center rounded-[0.875rem]")
 								.class(if today { "border-2" } else { "" })
 								.class(tone_class("border", BALLPOINT))
 								.child(

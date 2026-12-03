@@ -571,6 +571,20 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
+	/// The macOS host applies a view's corner radius as given and masks the
+	/// view to it, so the unbounded radius of `rounded-full` hides the whole
+	/// view, text and fill alike. A pill or circle states half its height.
+	#[test]
+	fn no_view_asks_for_an_unbounded_radius() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(_, line)| !line.trim_start().starts_with("//"))
+			.filter(|(_, line)| line.contains(concat!("rounded-", "full")))
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// Text grows with the reader's text size only when it is sized in `rem`.
 	#[test]
 	fn no_text_is_sized_in_fixed_pixels() {

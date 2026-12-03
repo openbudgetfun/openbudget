@@ -1084,7 +1084,7 @@ fn stream(
 			questions = questions.child(
 				Pressable(question)
 					.aria_description("Puts this question in the message box")
-					.class("min-h-11 justify-center rounded-full px-4 py-2")
+					.class("min-h-11 justify-center rounded-[1.375rem] px-4 py-2")
 					.class(tone_class("bg", MIST))
 					.class(tone_class("hover:bg", SELECT))
 					.on_press(move || {
