@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::remember::ScreenState;
 use leptoskit_router::Routable;
@@ -32,6 +33,7 @@ const DETAIL: &str = "/budgets/book/books/journals/saved";
 const DAY: &str = "2026-12-02";
 const DATE: &str = "2026-12-02T00:00:00.000Z";
 const LOCK: &str = "2026-11-30T00:00:00.000Z";
+const TALL_VIEWPORT: f32 = 2200.0;
 
 struct Fixture {
 	session: Session,
@@ -92,6 +94,10 @@ impl Fixture {
 	}
 
 	async fn chart(&self) {
+		self.chart_with(accounts()).await;
+	}
+
+	async fn chart_with(&self, accounts: Value) {
 		reply(
 			self.ledger(
 				"listAccounts",
@@ -99,7 +105,7 @@ impl Fixture {
 			)
 			.await,
 			200,
-			accounts(),
+			accounts,
 		)
 		.await;
 	}
@@ -219,7 +225,10 @@ fn stored(input: &Value, position: u32) -> Value {
 fn mount(session: Session, path: &str) -> (WidgetTester, Navigation) {
 	let route = Route::parse(path).unwrap();
 	assert_eq!(route.href().as_str(), path);
-	let navigation = Navigation::new(route);
+	mount_navigation(session, Navigation::new(route))
+}
+
+fn mount_navigation(session: Session, navigation: Navigation) -> (WidgetTester, Navigation) {
 	let render = navigation.clone();
 	let owner = Owner::new();
 	let state = owner.with(ScreenState::new);
@@ -228,7 +237,8 @@ fn mount(session: Session, path: &str) -> (WidgetTester, Navigation) {
 			owner.with(|| {
 				state.provide();
 				session::install(Ok(session.clone()));
-				state.build(|| render.render())
+				clear_system_back();
+				state.build(|| crate::navigation::render(&render))
 			})
 		},
 		390.0,
@@ -289,6 +299,291 @@ async fn fill(tester: &mut WidgetTester, fixture: &Fixture) {
 	enter(tester, "Amount for line 1 (GBP)", "123.45");
 	enter(tester, "Amount for line 2 (GBP)", "123.45");
 	shown(tester, "Balanced").await;
+}
+
+fn assert_scroll_targets(tester: &mut WidgetTester, targets: &[(Role, &str)], overflow: bool) {
+	// WidgetTester does not emulate native scroll offsets. Check where the host
+	// can scroll at mobile sizes, then restore the tall viewport for interaction.
+	for height in [844.0, 400.0] {
+		tester.resize(390.0, height).unwrap();
+		let back = tester.find(&button("Back")).unwrap().frame;
+		let title = tester
+			.find(&Finder::aria_role(Role::Heading, "New book entry"))
+			.unwrap()
+			.frame;
+		let surface = tester.surface();
+		let page = surface.root().unwrap();
+		let [editor] = surface.children(page) else {
+			panic!("expected one journal editor");
+		};
+		let [header, viewport] = surface.children(*editor) else {
+			panic!("expected a header above the scrolling editor body");
+		};
+		assert_eq!(surface.kind(*viewport), NativeKind::ScrollView);
+		let header_frame = surface.frame(*header).unwrap();
+		let viewport_frame = surface.frame(*viewport).unwrap();
+		assert_eq!(viewport_frame.width, 390.0);
+		assert_eq!(viewport_frame.y, header_frame.height);
+		assert_eq!(viewport_frame.y + viewport_frame.height, height);
+		assert_eq!(surface.frame(page).unwrap().height, height);
+		assert!(back.height >= 44.0 && back.y + back.height <= viewport_frame.y);
+		assert!(title.y >= 0.0 && title.y + title.height <= viewport_frame.y);
+		let [content] = surface.children(*viewport) else {
+			panic!("expected one scrollable journal content column");
+		};
+		let content_frame = surface.frame(*content).unwrap();
+		let content_bottom = content_frame.y + content_frame.height;
+		let mut pending = vec![(*content, 0.0, 0.0)];
+		let mut found = vec![false; targets.len()];
+		let mut below_viewport = false;
+
+		while let Some((id, parent_x, parent_y)) = pending.pop() {
+			let kind = surface.kind(id);
+			assert_ne!(kind, NativeKind::ScrollView);
+			let frame = surface.frame(id).unwrap();
+			let x = parent_x + frame.x;
+			let y = parent_y + frame.y;
+			let props = surface.props(id);
+			for (index, &(role, label)) in targets.iter().enumerate() {
+				if props.aria().effective_role(kind) != Some(role)
+					|| props.accessible_name() != Some(label)
+				{
+					continue;
+				}
+				assert!(!found[index], "duplicate target {label}");
+				assert!(
+					frame.height > 0.0 && frame.height <= viewport_frame.height,
+					"{label}: {frame:?}"
+				);
+				assert!(
+					x >= 0.0 && frame.width > 0.0 && x + frame.width <= 390.5,
+					"{label}: {frame:?}"
+				);
+				assert!(
+					y >= 0.0 && y + frame.height <= content_bottom + 0.5,
+					"{label}: {frame:?}"
+				);
+				found[index] = true;
+				below_viewport |= index == targets.len() - 1 && y >= viewport_frame.height;
+			}
+			pending.extend(surface.children(id).iter().map(|&child| (child, x, y)));
+		}
+
+		for (found, (_, label)) in found.into_iter().zip(targets) {
+			assert!(found, "{label} is missing at height {height}");
+		}
+
+		if overflow {
+			assert!(below_viewport, "expected a target below height {height}");
+		}
+	}
+
+	tester.resize(390.0, TALL_VIEWPORT).unwrap();
+}
+
+#[tokio::test]
+async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
+			let mut chart = accounts();
+			chart
+				.as_array_mut()
+				.unwrap()
+				.extend((101..=110).map(|code| {
+					json!({
+						"entityId":"book", "id":code.to_string(), "code":code.to_string(),
+						"name":format!("Bank {code}"), "type":"asset",
+					})
+				}));
+			fixture.settings().await;
+			fixture.chart_with(chart).await;
+			shown(&mut tester, "Journal lines").await;
+			enter(&mut tester, "Journal date", "2026-12-01");
+			enter(&mut tester, "Reference", "J1");
+			press(&mut tester, "Account for line 1");
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "100 · Cash"))
+				.unwrap();
+			enter(&mut tester, "Amount for line 1 (GBP)", "3.75");
+			press(&mut tester, "Account for line 2");
+			assert_scroll_targets(
+				&mut tester,
+				&[
+					(Role::Radio, "100 · Cash"),
+					(Role::Button, "Add line"),
+					(Role::Button, "Save draft"),
+					(Role::Button, "Post journal"),
+					(Role::Radio, "200 · Sales"),
+				],
+				true,
+			);
+
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "200 · Sales"))
+				.unwrap();
+			enter(&mut tester, "Amount for line 2 (GBP)", "5.00");
+			press(&mut tester, "Add line");
+			press(&mut tester, "Account for line 3");
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "100 · Cash"))
+				.unwrap();
+			enter(&mut tester, "Amount for line 3 (GBP)", "1.25");
+			shown(&mut tester, "Balanced").await;
+			assert_scroll_targets(
+				&mut tester,
+				&[
+					(Role::Heading, "Line 3"),
+					(Role::Button, "Save draft"),
+					(Role::Button, "Post journal"),
+				],
+				true,
+			);
+			assert_ne!(
+				tester.find(&button("Save draft")).unwrap().props.enabled,
+				Some(false)
+			);
+			press(&mut tester, "Post journal");
+			tester.get_by_text("2026-12-01 · 3 lines").unwrap();
+			assert_scroll_targets(
+				&mut tester,
+				&[
+					(Role::Heading, "Post this journal?"),
+					(Role::Button, "Confirm post"),
+					(Role::Button, "Cancel"),
+				],
+				false,
+			);
+			assert!(tester.find(&button("Save draft")).is_err());
+			press(&mut tester, "Cancel");
+			tester.get_by_text("Balanced").unwrap();
+			assert!(tester.find(&button("Confirm post")).is_err());
+			assert_eq!(
+				tester
+					.find(&Finder::label("Reference"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("J1")
+			);
+			assert_eq!(
+				tester
+					.find(&Finder::label("Amount for line 3 (GBP)"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("1.25")
+			);
+			assert_eq!(navigation.current().href().as_str(), NEW);
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn clean_direct_entry_returns_to_journals_from_the_compact_header() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Journal lines").await;
+			tester.resize(390.0, 400.0).unwrap();
+			press(&mut tester, "Back");
+			assert_eq!(
+				navigation.current(),
+				Route::Journals(Journals {
+					entity_id: "book".into()
+				})
+			);
+			assert!(!navigation.can_go_back());
+			fixture.lookup(json!([])).await;
+			shown(&mut tester, "No journals yet.").await;
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let journal_list = Route::Journals(Journals {
+				entity_id: "book".into(),
+			});
+			let navigation = Navigation::new(Route::Home);
+			navigation.navigate(journal_list.clone());
+			navigation.navigate(Route::parse(NEW).unwrap());
+			let (mut tester, navigation) = mount_navigation(fixture.session.clone(), navigation);
+			fixture.settings().await;
+			fixture.chart().await;
+			shown(&mut tester, "Journal lines").await;
+			enter(&mut tester, "Reference", "Keep this reference");
+			press(&mut tester, "Account for line 1");
+			let account = Finder::aria_role(Role::Radio, "100 · Cash");
+			tester.find(&account).unwrap();
+			assert!(handle_system_back());
+			tester.pump();
+			assert!(tester.find(&account).is_err());
+			assert_eq!(navigation.current().href().as_str(), NEW);
+
+			tester.resize(390.0, 400.0).unwrap();
+			assert!(handle_system_back());
+			tester.pump();
+			tester.get_by_text("Discard unsaved changes?").unwrap();
+			assert!(handle_system_back());
+			tester.pump();
+			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
+
+			press(&mut tester, "Back");
+			press(&mut tester, "Keep editing");
+			let reference = tester.find(&Finder::label("Reference")).unwrap();
+			assert_eq!(
+				reference.props.value.as_deref(),
+				Some("Keep this reference")
+			);
+			assert_eq!(navigation.previous(), Some(journal_list.clone()));
+			fixture.quiet().await;
+
+			press(&mut tester, "Back");
+			press(&mut tester, "Discard changes");
+			assert_eq!(navigation.current(), journal_list);
+			assert_eq!(navigation.previous(), Some(Route::Home));
+			assert!(!handle_system_back());
+			fixture.lookup(json!([])).await;
+			shown(&mut tester, "No journals yet.").await;
+			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[test]
+fn closing_an_edit_returns_to_its_journal_detail() {
+	let detail = Route::JournalDetail(JournalDetail {
+		entity_id: "book".into(),
+		journal_id: "saved".into(),
+	});
+	let edit = Route::parse(EDIT).unwrap();
+	let navigation = Navigation::new(Journals {
+		entity_id: "book".into(),
+	});
+	let list = navigation.current();
+	navigation.navigate(detail.clone());
+	navigation.navigate(edit.clone());
+	leave_editor(&navigation, "book", Some("saved"));
+	assert_eq!(navigation.current(), detail);
+	assert_eq!(navigation.previous(), Some(list));
+
+	let direct = Navigation::new(edit);
+	leave_editor(&direct, "book", Some("saved"));
+	assert_eq!(direct.current(), detail);
+	assert!(!direct.can_go_back());
 }
 
 #[tokio::test]
@@ -494,7 +789,7 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			assert!(tester.find(&button("Post journal")).is_err());
 			fixture.quiet().await;
 
-			press(&mut tester, "Journals");
+			press(&mut tester, "Back");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No journals yet.").await;
 			press(&mut tester, "New journal");
