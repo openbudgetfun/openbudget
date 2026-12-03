@@ -6,6 +6,8 @@ use openbudget_serverpod_client::ledger::JournalLine;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::LedgerPeriodLock;
 
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::sketch_card;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -65,26 +67,36 @@ pub fn Detail(data: DetailData) -> Element {
 		let label = account
 			.map(|a| format!("{} · {}", a.code, a.name))
 			.unwrap_or_else(|| "Unknown account".into());
-		view = view.child(Text(format!(
-			"{} · {} · Debit {} · Credit {} ({})",
-			label,
-			line.description.as_deref().unwrap_or(""),
-			openbudget_money::format_minor_for_code(line.debit_minor, &line.currency_code),
-			openbudget_money::format_minor_for_code(line.credit_minor, &line.currency_code),
-			line.currency_code
-		)));
+		let mut entry = View().class("gap-2").child(
+			Text(format!(
+				"{} · {} · Debit {} · Credit {} ({})",
+				label,
+				line.description.as_deref().unwrap_or(""),
+				openbudget_money::format_minor_for_code(line.debit_minor, &line.currency_code),
+				openbudget_money::format_minor_for_code(line.credit_minor, &line.currency_code),
+				line.currency_code
+			))
+			.class(crate::theme::FIGURES),
+		);
 		if line.currency_code != data.base_currency {
-			view = view.child(Text(format!(
-				"Base {} · Debit {} · Credit {} · Rate {}",
-				data.base_currency,
-				openbudget_money::format_minor_for_code(line.base_debit_minor, &data.base_currency),
-				openbudget_money::format_minor_for_code(
-					line.base_credit_minor,
-					&data.base_currency
-				),
-				line.fx_rate
-			)));
+			entry = entry.child(
+				Text(format!(
+					"Base {} · Debit {} · Credit {} · Rate {}",
+					data.base_currency,
+					openbudget_money::format_minor_for_code(
+						line.base_debit_minor,
+						&data.base_currency
+					),
+					openbudget_money::format_minor_for_code(
+						line.base_credit_minor,
+						&data.base_currency
+					),
+					line.fx_rate
+				))
+				.class(crate::theme::FIGURES),
+			);
 		}
+		view = view.child(sketch_card(entry));
 	}
 	view
 }
@@ -192,7 +204,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see this journal."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let key = (route.entity_id.clone(), route.journal_id.clone());
 	let data = remember_keyed(&key, || None::<DetailData>);
@@ -211,12 +223,16 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	let entity = route.entity_id.clone();
 	let mut view = ScrollView()
 		.class("gap-4 p-6")
-		.child(Heading(1, "Journal"))
+		.child(
+			Heading(1, "Journal")
+				.class("text-3xl")
+				.class(crate::theme::DISPLAY),
+		)
 		.child(JournalStatus(status.get()));
 	if let Some(value) = data.get() {
 		view = view.child(Detail(value));
 	}
-	view.child(Button("Retry").on_press(move || {
+	view.child(SketchButton("Retry").on_press(move || {
 		load(
 			session.clone(),
 			retry.clone(),
@@ -226,7 +242,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			busy,
 		)
 	}))
-	.child(Button("Journals").on_press(move || {
+	.child(SketchButton("Journals").on_press(move || {
 		back.navigate(Journals {
 			entity_id: entity.clone(),
 		})

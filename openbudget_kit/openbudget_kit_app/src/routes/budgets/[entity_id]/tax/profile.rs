@@ -7,6 +7,9 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Tax;
@@ -179,22 +182,22 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				}))
 				.child(Text("Registered for sales tax or VAT"))
 				.child(
-					Button(if f.sales { "VAT: Yes" } else { "VAT: No" })
+					SketchButton(if f.sales { "VAT: Yes" } else { "VAT: No" })
 						.on_press(move || form.update(|f| f.sales = !f.sales)),
 				)
 				.child(Text("Tax resident of this country"))
 				.child(
-					Button(format!("Tax resident: {}", answer(f.resident)))
+					SketchButton(format!("Tax resident: {}", answer(f.resident)))
 						.on_press(move || form.update(|f| f.resident = next_answer(f.resident))),
 				)
 				.child(Text("US person"))
 				.child(
-					Button(format!("US person: {}", answer(f.us)))
+					SketchButton(format!("US person: {}", answer(f.us)))
 						.on_press(move || form.update(|f| f.us = next_answer(f.us))),
 				)
 				.child(Text("Scottish taxpayer"))
 				.child(
-					Button(if f.scottish {
+					SketchButton(if f.scottish {
 						"Scottish taxpayer: Yes"
 					} else {
 						"Scottish taxpayer: No"
@@ -203,7 +206,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				)
 				.child(Text("Student loan plan"))
 				.child(
-					Button(format!(
+					SketchButton(format!(
 						"Student loan: {}",
 						match f.plan.as_deref() {
 							Some("plan1") => "Plan 1",
@@ -228,7 +231,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				)
 				.child(Text("Postgraduate loan"))
 				.child(
-					Button(if f.postgraduate {
+					SketchButton(if f.postgraduate {
 						"Postgraduate loan: Yes"
 					} else {
 						"Postgraduate loan: No"
@@ -243,13 +246,13 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					)))
 					.child(Text("Associated companies"))
 					.child(Text("Other companies under common control."))
-					.child(
+					.child(sketch_input(
 						TextInput()
 							.aria_label("Associated companies")
 							.placeholder("0")
 							.value(f.associated)
 							.on_change(move |v| form.update(|f| f.associated = v.to_owned())),
-					);
+					));
 			}
 			view.child(Text(
 				"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
@@ -331,7 +334,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to edit your tax profile."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let state = remember_keyed(&route.entity_id, || State::Loading);
 	let form = remember_keyed(&route.entity_id, || {
@@ -368,7 +371,11 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			}
 		},
 		move |current_state| {
-			let mut view = View().class("gap-4 p-6").child(Heading(1, "Tax profile"));
+			let mut view = View().class("gap-4 p-6").child(
+				Heading(1, "Tax profile")
+					.class("text-3xl")
+					.class(crate::theme::DISPLAY),
+			);
 			match current_state {
 				State::Loading => view = view.child(Text("Loading tax profile…")),
 				State::Unsupported => {
@@ -382,7 +389,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					let id = render_id.clone();
 					view = view
 						.child(Text("Could not load the tax profile. Try again."))
-						.child(Button("Retry").on_press(move || {
+						.child(SketchButton("Retry").on_press(move || {
 							load(
 								s.clone(),
 								nav.clone(),
@@ -400,7 +407,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					view = view
 						.child(Fields(form))
 						.child(Text(move || error.get()))
-						.child(Button("Save").on_press(move || {
+						.child(SketchPrimary("Save").on_press(move || {
 							if !matches!(state.get(), State::Ready(_, _)) {
 								return;
 							}
@@ -468,7 +475,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 	ScrollView().child(
 		View()
 			.child(content)
-			.child(Button("Back to taxes").on_press(move || {
+			.child(SketchButton("Back to taxes").on_press(move || {
 				nav.navigate(Tax {
 					entity_id: id.clone(),
 				})

@@ -4,6 +4,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::Journal;
 
+use crate::components::sketch::SketchButton;
 use crate::routes::Books;
 use crate::routes::JournalDetail;
 use crate::routes::Login;
@@ -55,7 +56,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 					.map(|s| format!(" · {s}"))
 					.unwrap_or_default()
 			);
-			view = view.child(Button(label).on_press(move || {
+			view = view.child(SketchButton(label).on_press(move || {
 				nav.navigate(JournalDetail {
 					entity_id: entity.clone(),
 					journal_id: id.clone(),
@@ -132,7 +133,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see journals."))
-			.child(Button("Sign in").on_press(move || nav.replace(Login)));
+			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let items = remember_keyed(&route.entity_id, Vec::<Journal>::new);
 	let status = remember_keyed(&route.entity_id, String::new);
@@ -163,7 +164,11 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let back_entity = route.entity_id.clone();
 	let mut view = ScrollView()
 		.class("gap-4 p-6")
-		.child(Heading(1, "Journals"))
+		.child(
+			Heading(1, "Journals")
+				.class("text-3xl")
+				.class(crate::theme::DISPLAY),
+		)
 		.child(JournalStatus(status.get()));
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
@@ -172,7 +177,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			route.entity_id.clone(),
 		));
 	}
-	view = view.child(Button("Retry / refresh").on_press(move || {
+	view = view.child(SketchButton("Retry / refresh").on_press(move || {
 		load(
 			reload_session.clone(),
 			reload.clone(),
@@ -185,7 +190,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		)
 	}));
 	if more.get() {
-		view = view.child(Button("Load more").on_press(move || {
+		view = view.child(SketchButton("Load more").on_press(move || {
 			load(
 				session.clone(),
 				next.clone(),
@@ -198,7 +203,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			)
 		}));
 	}
-	view.child(Button("Books").on_press(move || {
+	view.child(SketchButton("Books").on_press(move || {
 		back.navigate(Books {
 			entity_id: back_entity.clone(),
 		})
