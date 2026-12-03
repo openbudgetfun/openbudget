@@ -99,6 +99,9 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 	let capture = requests.clone();
 	tokio::spawn(async move {
 		let mut creates = 0;
+		// Rows a batch import added, which later lists return, as the
+		// server's would.
+		let mut imported: Vec<Value> = Vec::new();
 		loop {
 			let (mut socket, _) = listener.accept().await.unwrap();
 			let mut reader = BufReader::new(&mut socket);
@@ -187,7 +190,30 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					);
 					long["transaction"]["memo"] =
 						json!("This long memo must always end before the spent column begins.");
-					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
+					let mut items = vec![row("first", "Corner Fresh", -400), long];
+					items.extend(imported.iter().cloned());
+					json!({"items":items,"nextCursor":null})
+				}
+				"/transaction/importRows" => {
+					let rows = body["rows"].as_array().unwrap();
+					for input in rows {
+						creates += 1;
+						let mut saved = row(
+							&format!("created-{creates}"),
+							input["description"].as_str().unwrap(),
+							input["amountMinor"].as_i64().unwrap(),
+						);
+						saved["transaction"]["date"] = input["date"].clone();
+						saved["transaction"]["accountId"] = body["accountId"].clone();
+						saved["transaction"]["externalId"] = input
+							.get("externalId")
+							.cloned()
+							.unwrap_or(json!("csv:derived"));
+						saved["lines"] = json!([]);
+						imported.push(saved);
+					}
+					json!({"__className__":"ImportResult","insertedCount":rows.len(),
+						"skippedDuplicateCount":0,"errors":[]})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
 				"/envelope/list" => {
@@ -229,6 +255,12 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							body["input"]["amountMinor"].as_i64().unwrap(),
 						);
 						updated["lines"] = body["input"]["lines"].clone();
+						for saved in imported
+							.iter_mut()
+							.filter(|saved| saved["transaction"]["id"] == body["transactionId"])
+						{
+							saved["lines"] = body["input"]["lines"].clone();
+						}
 						updated
 					}
 				}
@@ -788,11 +820,22 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				.unwrap();
 			tap(&mut tester, "Import 2");
 			appeared(&mut tester, &button("Remove these 2 transactions")).await;
-			let creates = requests_for(&requests, "/transaction/create");
-			assert_eq!(creates.len(), 2);
-			for (create, minor) in creates.iter().zip([-700, -800]) {
+			// One batch keeps each row's import marker; the chosen category
+			// then lands on each new movement by its exact ID.
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+			let batches = requests_for(&requests, "/transaction/importRows");
+			assert_eq!(batches.len(), 1);
+			assert_eq!(batches[0]["accountId"], "bank");
+			assert_eq!(batches[0]["rows"].as_array().unwrap().len(), 2);
+			let categorised = requests_for(&requests, "/transaction/update");
+			assert_eq!(categorised.len(), 2);
+			for (update, (id, minor)) in categorised
+				.iter()
+				.zip([("created-1", -700), ("created-2", -800)])
+			{
+				assert_eq!(update["transactionId"], id);
 				assert_eq!(
-					create["input"]["lines"],
+					update["input"]["lines"],
 					json!([
 						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"food"}
 					])
@@ -810,7 +853,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				"Recategorised 1 of 2 transactions, £7.00, to Transport. Could not change 1.",
 			)
 			.await;
-			let updates = requests_for(&requests, "/transaction/update");
+			let updates = requests_for(&requests, "/transaction/update")[2..].to_vec();
 			assert_eq!(updates.len(), 2);
 			for (update, (id, minor)) in updates
 				.iter()
@@ -827,9 +870,9 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 			tap(&mut tester, "Undo");
 			notice(&mut tester, "Restored categories for 1 of 1 transactions.").await;
 			let writes = requests_for(&requests, "/transaction/update");
-			assert_eq!(writes.len(), 3);
-			assert_eq!(writes[2]["transactionId"], "created-1");
-			assert_eq!(writes[2]["input"]["lines"][0]["envelopeId"], "food");
+			assert_eq!(writes.len(), 5);
+			assert_eq!(writes[4]["transactionId"], "created-1");
+			assert_eq!(writes[4]["input"]["lines"][0]["envelopeId"], "food");
 		})
 		.await;
 }
@@ -847,10 +890,11 @@ async fn import_skips_duplicate_and_deselected_rows_then_removes_only_its_create
 		tester.tap(&Finder::label("Include Books, 2 Dec, -£8.10")).unwrap();
 		tap(&mut tester, "Import 1");
 		appeared(&mut tester, &button("Remove these 1 transactions")).await;
-		assert_eq!(requests_for(&requests, "/transaction/create"), [json!({"input":{
-			"__className__":"TransactionInput","accountId":"bank","date":TRANSACTION_DATE,"amountMinor":-750,
-			"description":"Café","payeeName":"Café","status":"uncleared","lines":[]
-		}})]);
+		assert!(requests_for(&requests, "/transaction/create").is_empty());
+		assert_eq!(requests_for(&requests, "/transaction/importRows"), [json!({"accountId":"bank","rows":[{
+			"__className__":"ImportRow","date":TRANSACTION_DATE,"amountMinor":-750,
+			"description":"Café","payeeName":"Café"
+		}]})]);
 		tap(&mut tester, "Remove these 1 transactions");
 		appeared(&mut tester, &button("Done")).await;
 		assert_eq!(requests_for(&requests, "/transaction/delete"), [json!({"transactionId":"created-1"})]);

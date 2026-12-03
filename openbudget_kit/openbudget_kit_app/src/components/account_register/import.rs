@@ -8,6 +8,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::ImportRow;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
@@ -220,6 +221,79 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>, action: Foc
 	});
 }
 
+/// One reviewed row as the server's batch import receives it: the payee
+/// chosen in the review, the bank's own text kept in the memo when the
+/// payee reads differently, and the statement's external ID, which marks
+/// the movement as imported so Books can record it.
+fn import_row(review: &Review, row: &PreviewRow) -> ImportRow {
+	let name = review.name(row);
+	let mut input = ImportRow::new(
+		row.input.date.clone(),
+		row.input.amount_minor,
+		name.to_owned(),
+		row.input.external_id.clone(),
+	);
+	input.payee_name = (!name.is_empty()).then(|| name.to_owned());
+	if name != row.input.description {
+		input.memo = Some(format!("Bank description: {}", row.input.description));
+	}
+	input
+}
+
+/// The movement a sent row became: the same day, amount and description,
+/// taken in order, so two identical rows pair with two transactions.
+fn match_inserted<'a>(
+	sent: &[(usize, ImportRow)],
+	inserted: &'a [TransactionView],
+) -> Vec<(usize, &'a TransactionView)> {
+	let mut free: Vec<_> = inserted.iter().collect();
+	sent.iter()
+		.filter_map(|(line, row)| {
+			let at = free.iter().position(|view| {
+				let transaction = &view.transaction;
+				transaction.date.get(..10) == row.date.get(..10)
+					&& transaction.amount_minor == row.amount_minor
+					&& transaction.description.as_deref().unwrap_or_default() == row.description
+			})?;
+			Some((*line, free.remove(at)))
+		})
+		.collect()
+}
+
+/// Every movement on the account between two days, both included.
+async fn rows_between(
+	ledger: &Ledger,
+	account_id: &str,
+	from: &str,
+	to: &str,
+) -> Result<Vec<TransactionView>, crate::services::session::SessionError> {
+	let mut query = openbudget_serverpod_client::TransactionQuery::new(&ledger.ctx.route.entity_id);
+	query.account_id = Some(account_id.to_owned());
+	query.from_date = Some(from.to_owned());
+	query.to_date = Some(to.to_owned());
+	query.limit = 200;
+	let mut rows = Vec::new();
+	loop {
+		let page = ledger
+			.ctx
+			.session
+			.request(|client, token| {
+				let query = query.clone();
+				async move { client.list_transactions(&token, &query).await }
+			})
+			.await?;
+		rows.extend(page.items);
+		match page.next_cursor {
+			Some(cursor) => query.cursor = Some(cursor),
+			None => return Ok(rows),
+		}
+	}
+}
+
+/// Posts the selected rows as one batch, so each keeps its external ID,
+/// then gives each new movement the category chosen in the review. The new
+/// movements are found by comparing the account before and after, which
+/// keeps their exact IDs for "Remove these".
 fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>, done: FocusRequest) {
 	if !matches!(phase.get_untracked(), Phase::Review(_)) {
 		return;
@@ -242,63 +316,144 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>, done: FocusRe
 		total: count,
 	});
 	tasks::spawn(async move {
-		let session = &ledger.ctx.session;
+		let session = ledger.ctx.session.clone();
 		let generation = session.generation();
-		for (done, row) in review.selected().enumerate() {
-			if session.generation() != generation {
-				break;
-			}
-			let lines = review
-				.categories
-				.get(&row.line)
-				.map(|category| {
-					TransactionLineInput::new(row.input.amount_minor, Some(category.clone()))
+		let sent: Vec<_> = review
+			.selected()
+			.map(|row| (row.line, import_row(&review, row)))
+			.collect();
+		let from = sent.iter().map(|(_, row)| &row.date).min().cloned();
+		let to = sent.iter().map(|(_, row)| &row.date).max().cloned();
+		let (Some(from), Some(to)) = (from, to) else {
+			return;
+		};
+		let before = rows_between(&ledger, &id, &from, &to).await;
+		let rows: Vec<_> = sent.iter().map(|(_, row)| row.clone()).collect();
+		let result = if session.generation() == generation {
+			let id = id.clone();
+			session
+				.request(move |client, token| {
+					let (id, rows) = (id.clone(), rows.clone());
+					async move { client.import_rows(&token, &id, &rows).await }
 				})
-				.into_iter()
-				.collect();
-			let name = review.name(row);
-			let mut input = TransactionInput::new(
-				id.clone(),
-				row.input.date.clone(),
-				row.input.amount_minor,
-				name.to_owned(),
-				lines,
-			);
-			input.payee_id = review
-				.payees
-				.get(&row.line)
-				.and_then(|payee| payee.id.clone());
-			if input.payee_id.is_none() && !name.is_empty() {
-				input.payee_name = Some(name.to_owned());
-			}
-			if name != row.input.description {
-				input.memo = Some(format!("Bank description: {}", row.input.description));
-			}
-			let needs_category =
-				ledger.account.on_budget && input.amount_minor < 0 && input.lines.is_empty();
-			match crate::services::register::save(session, generation, input.clone()).await {
-				Ok(record) => {
-					report.imported += 1;
-					report.need_category += usize::from(needs_category);
-					if let Some(id) = record.transaction.id.clone() {
-						report.remaining.push(id);
-					} else {
-						report.unknown.push(row.line);
+				.await
+		} else {
+			Err(crate::services::session::SessionError::Changed)
+		};
+		match result {
+			Ok(result) => {
+				for error in &result.errors {
+					if let Some((line, _)) = error
+						.split_once(':')
+						.and_then(|(index, _)| index.trim().parse::<usize>().ok())
+						.and_then(|index| sent.get(index))
+					{
+						report.failed.push(*line);
 					}
-					ledger.apply(&super::changes::Mutation::Create(input), vec![record]);
 				}
-				Err(crate::services::session::SessionError::Request(
-					openbudget_serverpod_client::Error::Server {
-						status: 400 | 403 | 404 | 409 | 422,
-						..
-					},
-				)) => report.failed.push(row.line),
-				Err(_) => report.unknown.push(row.line),
+				report.duplicates += result.skipped_duplicate_count;
+				report.skipped += result.skipped_duplicate_count;
+				let after = rows_between(&ledger, &id, &from, &to).await;
+				match (before, after) {
+					(Ok(before), Ok(after)) => {
+						let known: HashSet<_> = before
+							.iter()
+							.filter_map(|row| row.transaction.id.clone())
+							.collect();
+						let inserted: Vec<_> = after
+							.into_iter()
+							.filter(|row| {
+								row.transaction
+									.id
+									.as_ref()
+									.is_some_and(|id| !known.contains(id))
+							})
+							.collect();
+						let failed: HashSet<_> = report.failed.iter().copied().collect();
+						let waiting: Vec<_> = sent
+							.iter()
+							.filter(|(line, _)| !failed.contains(line))
+							.cloned()
+							.collect();
+						let matched = match_inserted(&waiting, &inserted);
+						for (done, (line, view)) in matched.iter().enumerate() {
+							let Some(transaction_id) = view.transaction.id.clone() else {
+								continue;
+							};
+							report.imported += 1;
+							report.remaining.push(transaction_id.clone());
+							let needs_category = ledger.account.on_budget
+								&& view.transaction.amount_minor < 0
+								&& !review.categories.contains_key(line);
+							report.need_category += usize::from(needs_category);
+							let mut input = TransactionInput::new(
+								id.clone(),
+								view.transaction.date.clone(),
+								view.transaction.amount_minor,
+								view.transaction.description.clone().unwrap_or_default(),
+								Vec::new(),
+							);
+							input.payee_id = view.transaction.payee_id.clone();
+							input.memo = view.transaction.memo.clone();
+							let mut shown = (*view).clone();
+							if let Some(category) = review.categories.get(line) {
+								input.lines = vec![TransactionLineInput::new(
+									view.transaction.amount_minor,
+									Some(category.clone()),
+								)];
+								let saved = session
+									.request(|client, token| {
+										let (transaction_id, input) =
+											(transaction_id.clone(), input.clone());
+										async move {
+											client
+												.update_transaction(&token, &transaction_id, &input)
+												.await
+										}
+									})
+									.await;
+								match saved {
+									Ok(saved) => shown = saved,
+									Err(_) => report.need_category += 1,
+								}
+							}
+							// The register shows each new row at once, as a
+							// row added by hand appears.
+							ledger.apply(&super::changes::Mutation::Create(input), vec![shown]);
+							let _ = phase.try_set(Phase::Importing {
+								done: done + 1,
+								total: count,
+							});
+						}
+						let paired: HashSet<_> = matched.iter().map(|(line, _)| *line).collect();
+						let unexplained = result.inserted_count.saturating_sub(matched.len());
+						if unexplained > 0 {
+							report.unknown.extend(
+								waiting
+									.iter()
+									.map(|(line, _)| *line)
+									.filter(|line| !paired.contains(line))
+									.take(unexplained),
+							);
+						}
+					}
+					_ => {
+						report.imported = result.inserted_count;
+						report.unknown.extend(
+							sent.iter()
+								.map(|(line, _)| *line)
+								.filter(|line| !report.failed.contains(line)),
+						);
+					}
+				}
 			}
-			let _ = phase.try_set(Phase::Importing {
-				done: done + 1,
-				total: count,
-			});
+			Err(crate::services::session::SessionError::Request(
+				openbudget_serverpod_client::Error::Server {
+					status: 400 | 403 | 404 | 409 | 422,
+					..
+				},
+			)) => report.failed.extend(sent.iter().map(|(line, _)| *line)),
+			Err(_) => report.unknown.extend(sent.iter().map(|(line, _)| *line)),
 		}
 		let name = &ledger.account.name;
 		ledger
@@ -1103,6 +1258,84 @@ mod tests {
 		assert_eq!(match_.name, "Corner Fresh");
 		assert_eq!(match_.id.as_deref(), Some("corner"));
 		assert_eq!(clean_payee("Station 5", &known).name, "Station 5");
+	}
+
+	fn view(id: &str, date: &str, amount: i64, description: &str) -> TransactionView {
+		serde_json::from_value(serde_json::json!({
+			"transaction": {
+				"id": id, "accountId": "everyday", "date": date, "amountMinor": amount,
+				"description": description, "revision": 0
+			},
+			"accountCurrencyCode": "GBP", "accountName": "Everyday", "lines": []
+		}))
+		.unwrap()
+	}
+
+	#[test]
+	fn a_reviewed_row_keeps_its_external_id_payee_and_bank_text() {
+		let preview = import_csv::parse(
+			"Date,Description,Amount,External ID\n2026-03-03,CORNER FRESH 0442,-46.18,FX-1\n2026-03-04,Salary,1200,",
+			openbudget_money::currency_for_code("GBP").unwrap(),
+		);
+		let review = Review {
+			payees: HashMap::from([(
+				2,
+				ImportPayee {
+					name: "Corner Fresh".into(),
+					id: Some("corner".into()),
+				},
+			)]),
+			duplicates: HashSet::new(),
+			excluded: HashSet::new(),
+			unverified: HashSet::new(),
+			categories: HashMap::new(),
+			preview,
+		};
+		let rows: Vec<_> = review
+			.selected()
+			.map(|row| import_row(&review, row))
+			.collect();
+		assert_eq!(rows[0].external_id.as_deref(), Some("FX-1"));
+		assert_eq!(rows[0].description, "Corner Fresh");
+		assert_eq!(rows[0].payee_name.as_deref(), Some("Corner Fresh"));
+		assert_eq!(
+			rows[0].memo.as_deref(),
+			Some("Bank description: CORNER FRESH 0442")
+		);
+		assert_eq!(rows[0].amount_minor, -4618);
+		// Without an ID column the server derives one, which still marks the
+		// movement as imported.
+		assert_eq!(rows[1].external_id, None);
+		assert_eq!(rows[1].memo, None);
+	}
+
+	#[test]
+	fn inserted_movements_pair_with_their_reviewed_lines_in_order() {
+		let row = |date: &str, amount, description: &str| {
+			ImportRow::new(
+				format!("{date}T00:00:00.000Z"),
+				amount,
+				description.into(),
+				None,
+			)
+		};
+		let sent = [
+			(2, row("2026-03-03", -500, "Coffee")),
+			(3, row("2026-03-03", -500, "Coffee")),
+			(4, row("2026-03-04", 1200, "Salary")),
+			(5, row("2026-03-05", -99, "Already here")),
+		];
+		let inserted = [
+			view("b", "2026-03-04T00:00:00.000Z", 1200, "Salary"),
+			view("c", "2026-03-03T00:00:00.000Z", -500, "Coffee"),
+			view("d", "2026-03-03T00:00:00.000Z", -500, "Coffee"),
+			view("z", "2026-03-05T00:00:00.000Z", -99, "Someone else's"),
+		];
+		let pairs: Vec<_> = match_inserted(&sent, &inserted)
+			.into_iter()
+			.map(|(line, view)| (line, view.transaction.id.clone().unwrap()))
+			.collect();
+		assert_eq!(pairs, [(2, "c".into()), (3, "d".into()), (4, "b".into())]);
 	}
 
 	#[test]
