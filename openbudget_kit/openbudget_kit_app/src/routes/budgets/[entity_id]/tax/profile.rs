@@ -337,7 +337,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text(session::unavailable_message());
 	};
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to edit your tax profile."))

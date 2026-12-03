@@ -92,23 +92,6 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 		)
 }
 
-pub(crate) fn entry_feedback(
-	pending: bool,
-	message: String,
-	blocked: bool,
-	retry: impl Fn() + Send + Sync + 'static,
-) -> Option<Element> {
-	if pending {
-		Some(calm::status("Contacting OpenBudget…"))
-	} else if message.is_empty() {
-		None
-	} else if blocked {
-		Some(calm::disabled_reason(message).role(Role::Alert))
-	} else {
-		Some(calm::error_retry(message, retry))
-	}
-}
-
 /// The composition shared by the welcome, sign-in, and registration screens.
 ///
 /// Narrow windows stack the introduction, the main piece, and the actions in

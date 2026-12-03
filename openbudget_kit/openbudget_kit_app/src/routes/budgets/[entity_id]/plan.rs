@@ -119,7 +119,7 @@ impl PlanState {
 				return;
 			}
 			if !session.is_signed_in() {
-				navigation.replace(route);
+				crate::navigation::session_ended(&navigation, &session, route);
 				return;
 			}
 			if session.generation() != generation {
@@ -156,7 +156,7 @@ impl PlanState {
 				return;
 			}
 			if !session.is_signed_in() {
-				navigation.replace(route);
+				crate::navigation::session_ended(&navigation, &session, route);
 				return;
 			}
 			if session.generation() != generation {
@@ -522,7 +522,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		return Text(session::unavailable_message());
 	};
 
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let navigation = navigation.clone();
 
 		return View()

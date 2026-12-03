@@ -139,7 +139,7 @@ impl Screen {
 				return;
 			}
 			if !screen.session.is_signed_in() {
-				screen.navigation.replace(Login);
+				crate::navigation::session_ended(&screen.navigation, &screen.session, Login);
 				return;
 			}
 			if screen.session.generation() != screen.generation {
@@ -598,7 +598,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
 	};
-	if !session.is_signed_in() {
+	// An expired session keeps the screen; the sign-in sheet is over it.
+	if !session.is_signed_in() && !session.credentials_expired() {
 		navigation.replace(Login);
 		return View();
 	}

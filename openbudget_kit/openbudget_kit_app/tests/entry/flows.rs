@@ -198,11 +198,16 @@ async fn login_reports_failure_and_accepts_retry() {
 				.unwrap();
 			tester.tap(&button("Sign in")).unwrap();
 			assert_pending(&mut tester, "Signing in…");
+			// The refusal sits beside the password and says what to do next;
+			// signing in again is the same button, not a separate Retry.
 			wait_for(
 				&mut tester,
-				&Finder::text("Could not sign in. Check your details and try again."),
+				&Finder::text(
+					"That email and password do not match. Check both, or reset your password.",
+				),
 			)
 			.await;
+			assert!(tester.find_all(&button("Retry")).is_empty());
 			tester.tap(&button("Sign in")).unwrap();
 			// Someone with no budget is set up rather than shown an empty list.
 			wait_for(
@@ -1512,7 +1517,11 @@ async fn expired_spending_session_signs_in_again_on_the_same_route() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(navigation.clone(), session);
-			wait_for(&mut tester, &Finder::aria_role(Role::Heading, "Sign in")).await;
+			wait_for(
+				&mut tester,
+				&Finder::aria_role(Role::Heading, "Sign in again"),
+			)
+			.await;
 			assert_eq!(navigation.current().href().as_str(), path);
 			assert!(!navigation.back());
 		})
@@ -1549,17 +1558,22 @@ async fn registration_opens_the_personal_budget_entry() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(Navigation::new(Route::Register), session);
-			for (label, value) in [
-				("Email", "kit@example.test"),
-				("Verification code", "004321"),
-				("Password", "fixture-password"),
+			for (label, value, press, pending) in [
+				("Email", "kit@example.test", "Send a code", "Sending…"),
+				("Verification code", "004321", "Continue", "Checking…"),
+				(
+					"Password",
+					"fixture-password",
+					"Create account",
+					"Creating your account…",
+				),
 			] {
 				let field = Finder::label(label);
 				wait_for(&mut tester, &field).await;
 				assert_eq!(tester.get(&field).unwrap().frame.height, 44.0);
 				tester.enter_text(&field, value).unwrap();
-				tester.tap(&button("Continue")).unwrap();
-				assert_pending(&mut tester, "Please wait…");
+				tester.tap(&button(press)).unwrap();
+				assert_pending(&mut tester, pending);
 			}
 			wait_for(
 				&mut tester,

@@ -45,6 +45,11 @@ impl Request {
 	pub(crate) fn fail(self, status: u16, body: Value) {
 		let _ = self.response.send((status, body));
 	}
+
+	/// Closes the connection without an answer, as a dropped network does.
+	pub(crate) fn hang_up(self) {
+		drop(self.response);
+	}
 }
 
 pub(crate) struct Fixture {
@@ -60,11 +65,18 @@ impl Drop for Fixture {
 }
 
 impl Fixture {
+	/// A stub server and a session signed in as `test-user`.
 	pub(crate) async fn new() -> Self {
+		let fixture = Self::signed_out().await;
+		fixture.session.sign_in(credentials("test-token"));
+		fixture
+	}
+
+	/// A stub server and a session nobody has signed in to.
+	pub(crate) async fn signed_out() -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}/api", listener.local_addr().unwrap());
 		let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
-		session.sign_in(credentials("test-token"));
 		let (sender, requests) = mpsc::unbounded_channel();
 		let server = tokio::spawn(async move {
 			while let Ok((stream, _)) = listener.accept().await {
@@ -181,7 +193,7 @@ pub(crate) fn mount(session: Session, route: impl Into<Route>) -> (WidgetTester,
 			owner.with(|| {
 				state.provide();
 				session::install(Ok(session.clone()));
-				state.build(|| render.render())
+				state.build(|| crate::navigation::render(&render))
 			})
 		},
 		390.0,

@@ -9,6 +9,8 @@ pub mod services;
 pub mod theme;
 
 #[cfg(test)]
+mod entry_tests;
+#[cfg(test)]
 mod recurring_tests;
 #[cfg(test)]
 mod reflect_tests;

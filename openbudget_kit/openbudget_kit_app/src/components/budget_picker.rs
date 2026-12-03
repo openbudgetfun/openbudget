@@ -101,7 +101,7 @@ fn load(
 		}
 
 		if !session.is_signed_in() {
-			navigation.replace(Login);
+			crate::navigation::session_ended(&navigation, &session, Login);
 			return;
 		}
 

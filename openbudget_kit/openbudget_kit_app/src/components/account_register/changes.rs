@@ -358,13 +358,9 @@ impl Ledger {
 					.memory
 					.update(|state| state.waiting_for_network = false);
 			}
+			// An expired session opens the sign-in sheet over the register;
+			// the draft stays, and the change is not sent again by itself.
 			if session.generation() != generation {
-				if session.credentials_expired() {
-					ledger
-						.ctx
-						.navigation
-						.replace(ledger.ctx.navigation.current());
-				}
 				return;
 			}
 			let mutation = change.mutation.clone();
@@ -425,13 +421,9 @@ impl Ledger {
 						.map(|()| Vec::new())
 				}
 			};
+			// An expired session opens the sign-in sheet over the register;
+			// the draft stays, and the change is not sent again by itself.
 			if session.generation() != generation {
-				if session.credentials_expired() {
-					ledger
-						.ctx
-						.navigation
-						.replace(ledger.ctx.navigation.current());
-				}
 				return;
 			}
 			let result = match result {

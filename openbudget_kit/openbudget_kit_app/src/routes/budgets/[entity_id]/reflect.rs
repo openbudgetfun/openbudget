@@ -524,7 +524,7 @@ impl Screen {
 			let signed_out =
 				matches!(result, Err(session::SessionError::SignedOut)) && !session.is_signed_in();
 			if signed_out {
-				navigation.replace(Login);
+				crate::navigation::session_ended(&navigation, &session, Login);
 				return;
 			}
 			if session.generation() != self.generation {
@@ -1894,7 +1894,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		return Text(session::unavailable_message());
 	};
 
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")

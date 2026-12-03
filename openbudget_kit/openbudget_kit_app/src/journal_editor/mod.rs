@@ -96,7 +96,7 @@ impl Screen {
 
 			if !screen.active() {
 				if screen.is_current() && !screen.session.is_signed_in() {
-					screen.navigation.replace(Login);
+					crate::navigation::session_ended(&screen.navigation, &screen.session, Login);
 				}
 				return;
 			}
@@ -599,7 +599,7 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 	let Some(session) = session::current() else {
 		return fallback(Text(session::unavailable_message()));
 	};
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let navigation = navigation.clone();
 		return fallback(
 			View()

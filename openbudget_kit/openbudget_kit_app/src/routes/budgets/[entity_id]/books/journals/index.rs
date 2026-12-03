@@ -118,7 +118,7 @@ fn load(
 		}
 		if session.generation() != generation {
 			if !session.is_signed_in() {
-				navigation.replace(Login);
+				crate::navigation::session_ended(&navigation, &session, Login);
 			}
 			return;
 		}
@@ -145,7 +145,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text("The server URL is invalid.");
 	};
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let nav = navigation.clone();
 		return View()
 			.child(Text("Sign in to see book entries."))

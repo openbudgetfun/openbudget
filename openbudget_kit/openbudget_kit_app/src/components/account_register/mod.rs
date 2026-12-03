@@ -92,7 +92,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text(session::unavailable_message());
 	};
-	if !session.is_signed_in() {
+	if session.signed_out() {
 		let navigation = navigation.clone();
 		return calm::empty(
 			"Sign in to see your accounts.",

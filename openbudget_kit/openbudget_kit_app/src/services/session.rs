@@ -12,6 +12,7 @@ use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
 use reactive_graph::signal::ArcRwSignal;
+use reactive_graph::traits::Get;
 use reactive_graph::traits::Set;
 use reactive_graph::traits::Update;
 use reactive_graph::traits::With;
@@ -59,6 +60,12 @@ pub struct Session {
 	state: Arc<Mutex<State>>,
 	refresh: Arc<futures::lock::Mutex<()>>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
+	/// True from the moment a refresh is refused until someone signs in or
+	/// out: the sign-in sheet opens over the screen while it is.
+	expired: ArcRwSignal<bool>,
+	/// The email typed on the sign-in, registration or reset screen, so
+	/// moving between them keeps it.
+	pub(crate) entry_email: ArcRwSignal<String>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
 	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
@@ -93,6 +100,8 @@ impl Session {
 			state: Arc::new(Mutex::new(State::default())),
 			refresh: Arc::new(futures::lock::Mutex::new(())),
 			entities: ArcRwSignal::new(HashMap::new()),
+			expired: ArcRwSignal::new(false),
+			entry_email: ArcRwSignal::new(String::new()),
 			sidebar_collapsed: ArcRwSignal::new(false),
 			plan_history: crate::components::plan_money::SessionHistory::default(),
 			register_memory: crate::components::account_register::RegisterMemory::default(),
@@ -138,6 +147,30 @@ impl Session {
 	pub(crate) fn credentials_expired(&self) -> bool {
 		let state = self.state.lock().expect("session lock poisoned");
 		state.credentials.is_none() && state.identity.is_some()
+	}
+
+	/// Whether nobody is signed in at all. An expired session is not signed
+	/// out: its screen stays, under the sign-in sheet.
+	pub(crate) fn signed_out(&self) -> bool {
+		let state = self.state.lock().expect("session lock poisoned");
+		state.credentials.is_none() && state.identity.is_none()
+	}
+
+	/// Whether the session has ended without anyone signing out, read as a
+	/// signal so the sign-in sheet can open over whatever is on screen.
+	pub(crate) fn expired(&self) -> bool {
+		self.expired.get()
+	}
+
+	/// Whether `user` is the account this session last belonged to, so an
+	/// expired session resumes only for the same person.
+	pub(crate) fn is_account(&self, user: &str) -> bool {
+		self.state
+			.lock()
+			.expect("session lock poisoned")
+			.identity
+			.as_deref()
+			== Some(user)
 	}
 
 	/// Keeps the address the signed-in account used, for Settings to show.
@@ -187,6 +220,7 @@ impl Session {
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
+		self.expired.set(false);
 	}
 
 	/// Removes credentials immediately, before attempting server-side logout.
@@ -204,6 +238,8 @@ impl Session {
 		self.plan_history.clear();
 		self.register_memory.clear();
 		self.setup.clear();
+		self.expired.set(false);
+		self.entry_email.set(String::new());
 		if let Some(credentials) = credentials {
 			self.client.logout(&credentials.token).await?;
 		}
@@ -351,11 +387,18 @@ impl Session {
 	}
 
 	fn expire(&self, generation: u64) {
-		let mut state = self.state.lock().expect("session lock poisoned");
-		if state.generation == generation {
-			state.generation = state.generation.wrapping_add(1);
-			state.credentials = None;
-			state.journal_creates.clear();
+		let expired = {
+			let mut state = self.state.lock().expect("session lock poisoned");
+			let expired = state.generation == generation;
+			if expired {
+				state.generation = state.generation.wrapping_add(1);
+				state.credentials = None;
+				state.journal_creates.clear();
+			}
+			expired
+		};
+		if expired {
+			self.expired.set(true);
 		}
 	}
 }
@@ -363,6 +406,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
 	use openbudget_serverpod_client::Environment;
+	use reactive_graph::traits::GetUntracked;
 
 	use super::*;
 
@@ -402,6 +446,10 @@ mod tests {
 			.await;
 		assert!(matches!(result, Err(SessionError::SignedOut)));
 		assert!(!session.is_signed_in());
+		assert!(session.expired.get_untracked());
+		// Signing in again, or out, closes the sign-in sheet.
+		session.sign_in(credentials("again"));
+		assert!(!session.expired.get_untracked());
 	}
 
 	#[tokio::test]

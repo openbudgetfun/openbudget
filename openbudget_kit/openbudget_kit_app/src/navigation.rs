@@ -5,11 +5,13 @@ use std::cell::RefCell;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 use std::rc::Rc;
 
+use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
 use leptoskit_router::Render;
 use leptoskit_router::Routable;
 use leptoskit_router::RouteUrl;
 
+use crate::components::entry_form::SignIn;
 use crate::components::widths;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -132,31 +134,43 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	}
 	let route = navigation.current();
 
-	if let Some(session) = session::current().filter(|session| !session.is_signed_in())
+	// Opened while signed out: sign in in place, keeping the link.
+	if session::current()
+		.is_some_and(|session| !session.is_signed_in() && !session.credentials_expired())
 		&& let Some(entity_id) = entity_id(&route)
 	{
-		let expired_register =
-			session.credentials_expired() && matches!(&route, Route::Accounts(_));
-		let sign_in = login::for_entity_route(navigation, route, entity_id);
-		if expired_register {
-			let body = View()
-				.class("gap-2")
-				.child(Text("Your session expired. Your draft is kept."))
-				.child(sign_in);
-			return layout::Layout(
-				Fragment::new().with(crate::components::ledger_layout::sheet(
-					"Sign in to Accounts",
-					"register-expired-session",
-					crate::components::ledger_layout::Form::Fit,
-					crate::components::ledger_layout::pane(body),
-					|| {},
-				)),
-			);
-		}
-		return layout::Layout(Fragment::new().with(sign_in));
+		return layout::Layout(
+			Fragment::new().with(login::for_entity_route(navigation, route, entity_id)),
+		);
 	}
 
-	route.render(navigation)
+	let screen = route.render(navigation);
+	let entry = matches!(
+		route,
+		Route::Home | Route::Login | Route::Register | Route::ResetPassword | Route::NotFound(_)
+	);
+	let Some(session) = session::current().filter(|_| !entry) else {
+		return screen;
+	};
+	// A session that ends without anyone signing out opens a sign-in sheet
+	// over the screen. Only the sheet follows the signal, so the screen
+	// stays as it was beneath it, and signing in reads it again in place.
+	let state = SignIn::remembered("expired-session");
+	let sheet = {
+		let navigation = navigation.clone();
+		let watched = session.clone();
+		Show(
+			move || watched.expired(),
+			move || {
+				View()
+					.class("h-screen w-screen")
+					.child(login::expired_sheet(&navigation, &session, state))
+			},
+		)
+	};
+	// The sheet's anchor in the app's frame has no size of its own, so while
+	// the session is fine it covers nothing and takes no presses.
+	screen.child(sheet.class("absolute left-0 top-0"))
 }
 
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -202,6 +216,19 @@ pub(crate) fn entity_id(route: &Route) -> Option<String> {
 	match url.segments() {
 		[namespace, entity, _, ..] if namespace == "budgets" => Some(entity.clone()),
 		_ => None,
+	}
+}
+
+/// Where a screen goes when a request finds no session: to `then` when
+/// someone signed out, and nowhere when the session expired, because the
+/// sign-in sheet is already open over the screen.
+pub(crate) fn session_ended(
+	navigation: &Navigation,
+	session: &session::Session,
+	then: impl Into<Route>,
+) {
+	if !session.credentials_expired() {
+		navigation.replace(then);
 	}
 }
 
