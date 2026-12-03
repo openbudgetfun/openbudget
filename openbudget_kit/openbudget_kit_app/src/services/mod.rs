@@ -13,6 +13,7 @@ pub(crate) mod budget_accounts;
 pub mod session;
 pub(crate) mod setup;
 pub mod tasks;
+pub(crate) mod wallet_address;
 
 /// Gets the current civil date in the entity's time zone.
 pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
@@ -20,7 +21,7 @@ pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
 }
 
 /// Reads the current wall clock, if the host has supplied one.
-fn current_unix_ms() -> Option<i64> {
+pub(crate) fn current_unix_ms() -> Option<i64> {
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	let now = {
 		// Zero means the native host has never supplied time.

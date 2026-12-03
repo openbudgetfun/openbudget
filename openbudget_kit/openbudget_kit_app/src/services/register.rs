@@ -14,6 +14,13 @@ pub(crate) fn is_writable(account: &Account, entity_id: &str) -> bool {
 		&& account.id.is_some()
 }
 
+/// Whether the account carries a watched wallet's value: an off-budget
+/// crypto account valued from what the wallet holds, never from
+/// transactions.
+pub(crate) fn is_watched_wallet(account: &Account) -> bool {
+	account.kind == "crypto" && account.balance_source == "valuations"
+}
+
 /// Posts the exact minor units and lines entered for the chosen account.
 pub(crate) async fn save(
 	session: &Session,

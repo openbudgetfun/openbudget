@@ -1362,6 +1362,21 @@ impl Entry {
 					crate::components::intake::add_from_file(&ctx.session, &ctx.navigation, opener);
 				})
 		};
+		let watch_wallet = {
+			let opener = FocusRequest::new();
+			let ctx = self.ledger.ctx.clone();
+			ledger_layout::quiet_action("Watch a wallet", Icon::Wallet)
+				.test_id("register-add-wallet")
+				.class("self-start")
+				.focus_on(opener)
+				.on_press(move || {
+					crate::components::intake::watch_wallet(
+						&ctx.session,
+						&ctx.navigation,
+						Some(opener),
+					);
+				})
+		};
 		let header = View()
 			.class("flex-row items-center justify-between")
 			.child(calm::title("Add transaction"))
@@ -1406,9 +1421,14 @@ impl Entry {
 				)
 			}))
 			.child(self.phone_fields())
-			// Beside adding by hand, the file door: a receipt photo or a
-			// bank CSV.
-			.child(from_file);
+			// Beside adding by hand, the file door (a receipt photo or a bank
+			// CSV) and a wallet address to watch.
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-x-4")
+					.child(from_file)
+					.child(watch_wallet),
+			);
 		let picker = self.picker;
 		let close_pane = close.clone();
 		ledger_layout::sheet(

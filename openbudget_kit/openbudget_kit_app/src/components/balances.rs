@@ -56,6 +56,17 @@ pub(crate) fn budget_amount(minor: i64, code: &str) -> String {
 	formatted
 }
 
+/// An amount that always names its currency, "USD $1,240.00": for money
+/// held outside the budget, which may be in any currency.
+pub(crate) fn named_amount(minor: i64, code: &str) -> String {
+	let amount = budget_amount(minor, code);
+	if amount.contains(code) {
+		amount
+	} else {
+		format!("{code} {amount}")
+	}
+}
+
 fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 	let available = budget_amount(row.available_minor, currency_code);
 	let details = [

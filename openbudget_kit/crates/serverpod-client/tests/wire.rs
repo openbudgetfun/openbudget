@@ -1,14 +1,20 @@
 use openbudget_serverpod_client::Client;
+use openbudget_serverpod_client::ConnectWallet;
 use openbudget_serverpod_client::CreateEntity;
 use openbudget_serverpod_client::CreateRecurring;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::Environment;
 use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::HoldingPosition;
 use openbudget_serverpod_client::ImportRow;
+use openbudget_serverpod_client::PriceQuality;
 use openbudget_serverpod_client::RecurrenceFrequency;
 use openbudget_serverpod_client::RecurringField;
 use openbudget_serverpod_client::ServerException;
+use openbudget_serverpod_client::SpamVerdict;
+use openbudget_serverpod_client::SyncStatus;
 use openbudget_serverpod_client::UpdateRecurring;
+use openbudget_serverpod_client::WalletNetwork;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -2226,4 +2232,278 @@ async fn ledger_sets_inclusive_lock_and_posts_stored_draft() {
 	assert_eq!(posted.id.as_deref(), Some(TX_ID));
 	assert_eq!(posted.date, journal_date);
 	assert_eq!(posted.status, "posted");
+}
+
+async fn assert_wallet_request(
+	capture: tokio::task::JoinHandle<(String, Value)>,
+	method: &str,
+	expected: Value,
+) {
+	let (headers, body) = capture.await.unwrap();
+	assert!(
+		headers.starts_with(&format!("POST /api/wallet/{method} ")),
+		"{headers}"
+	);
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer test-token")
+	);
+	assert_eq!(body, expected);
+}
+
+/// A wallet as Serverpod's `Wallet.toJsonForProtocol` writes it.
+fn wallet_json(status: &str) -> Value {
+	json!({
+		"__className__": "Wallet", "id": "wallet", "entityId": "entity", "accountId": "account",
+		"network": "bitcoinMainnet", "address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+		"label": "Genesis", "syncStatus": status, "lastSyncedAt": "2026-12-03T09:00:00.000Z",
+		"createdAt": "2026-12-03T08:59:00.000Z", "updatedAt": "2026-12-03T09:00:00.000Z"
+	})
+}
+
+#[tokio::test]
+async fn wallet_supported_networks_reads_names_and_tolerates_new_ones() {
+	let (url, capture) = server(200, r#"["bitcoinMainnet","xrplMainnet","someFutureChain"]"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let networks = client
+		.wallet_supported_networks("test-token")
+		.await
+		.unwrap();
+	assert_eq!(
+		networks,
+		[
+			WalletNetwork::BitcoinMainnet,
+			WalletNetwork::XrplMainnet,
+			WalletNetwork::Unknown
+		]
+	);
+	assert_wallet_request(capture, "supportedNetworks", json!({})).await;
+}
+
+#[tokio::test]
+async fn wallet_preview_sends_the_address_and_decodes_each_network_row() {
+	let preview = json!({
+		"__className__": "WalletPreview", "network": "xrplMainnet",
+		"address": "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+		"networks": [
+			{"__className__": "WalletPreviewNetwork", "network": "xrplMainnet", "holdingCount": 3,
+				"pricedHoldingCount": 2, "valueMinor": 124_037, "valueCurrencyCode": "USD"},
+		],
+		"warnings": []
+	});
+	let (url, capture) = server(200, &preview.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.preview_wallet("test-token", "entity", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh")
+		.await
+		.unwrap();
+	assert_eq!(read.network, WalletNetwork::XrplMainnet);
+	assert_eq!(read.networks[0].holding_count, 3);
+	assert_eq!(read.networks[0].priced_holding_count, 2);
+	assert_eq!(read.networks[0].value_minor, Some(124_037));
+	assert_eq!(read.networks[0].value_currency_code.as_deref(), Some("USD"));
+	assert_eq!(read.networks[0].read_error, None);
+	assert_wallet_request(
+		capture,
+		"preview",
+		json!({"entityId": "entity", "address": "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"}),
+	)
+	.await;
+
+	// A family the server cannot read answers with no rows and a warning;
+	// a network that failed carries its reason and no value.
+	let unread = json!({
+		"__className__": "WalletPreview", "network": "solanaMainnet",
+		"address": "11111111111111111111111111111111", "networks": [],
+		"warnings": ["No reader is set up for that chain yet."]
+	});
+	let (url, _capture) = server(200, &unread.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.preview_wallet("test-token", "entity", "11111111111111111111111111111111")
+		.await
+		.unwrap();
+	assert!(read.networks.is_empty());
+	assert_eq!(read.warnings.len(), 1);
+
+	let failed = json!({
+		"__className__": "WalletPreview", "network": "bitcoinMainnet",
+		"address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+		"networks": [{"__className__": "WalletPreviewNetwork", "network": "bitcoinMainnet",
+			"holdingCount": 0, "pricedHoldingCount": 0, "readError": "Bitcoin could not be read."}],
+		"warnings": []
+	});
+	let (url, _capture) = server(200, &failed.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.preview_wallet("test-token", "entity", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+		.await
+		.unwrap();
+	assert!(read.networks[0].read_error.is_some());
+	assert_eq!(read.networks[0].value_minor, None);
+}
+
+#[tokio::test]
+async fn wallet_preview_names_the_hourly_limit() {
+	let refused = json!({
+		"className": "WalletPreviewRateLimitedException",
+		"data": {"__className__": "WalletPreviewRateLimitedException",
+			"message": "Too many wallet previews. Try again in a little while."}
+	});
+	let (url, _capture) = server(400, &refused.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let error = client
+		.preview_wallet("test-token", "entity", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+		.await
+		.unwrap_err();
+	assert!(matches!(
+		error,
+		Error::Server {
+			status: 400,
+			exception: Some(ServerException::WalletPreviewRateLimited)
+		}
+	));
+	// The server's own text is never carried in the error.
+	assert!(!format!("{error:?}").contains("Too many"));
+}
+
+#[tokio::test]
+async fn connect_wallet_sends_only_the_fields_given() {
+	let (url, capture) = server(200, &wallet_json("synced").to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let wallet = client
+		.connect_wallet(
+			"test-token",
+			&ConnectWallet {
+				entity_id: "entity",
+				network: WalletNetwork::BitcoinMainnet,
+				address: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+				label: None,
+				account_name: Some("Genesis"),
+			},
+		)
+		.await
+		.unwrap();
+	assert_eq!(wallet.id.as_deref(), Some("wallet"));
+	assert_eq!(wallet.account_id, "account");
+	assert_eq!(wallet.sync_status, SyncStatus::Synced);
+	assert_eq!(
+		wallet.last_synced_at.as_deref(),
+		Some("2026-12-03T09:00:00.000Z")
+	);
+	assert_eq!(wallet.scan_networks, None);
+	assert_wallet_request(
+		capture,
+		"connect",
+		json!({"entityId": "entity", "network": "bitcoinMainnet",
+			"address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "accountName": "Genesis"}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn wallet_reads_use_wallet_and_account_ids() {
+	let (url, capture) = server(200, &json!([wallet_json("failed")]).to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let wallets = client.list_wallets("test-token", "entity").await.unwrap();
+	assert_eq!(wallets[0].sync_status, SyncStatus::Failed);
+	assert_wallet_request(capture, "list", json!({"entityId": "entity"})).await;
+
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.wallet_for_account("test-token", "account")
+			.await
+			.unwrap(),
+		None
+	);
+	assert_wallet_request(capture, "getForAccount", json!({"accountId": "account"})).await;
+
+	let holdings = json!([
+		{"__className__": "WalletHolding", "id": "h1", "walletId": "wallet", "network": "xrplMainnet",
+			"assetId": "native", "position": "available", "symbol": "XRP", "name": "XRP", "decimals": 6,
+			"quantityRaw": "123456789012345678901234567890", "isNft": false, "spamVerdict": "clean",
+			"priceCurrencyCode": "USD", "unitPrice": "0.51", "valueMinor": 6296, "priceSource": "coingecko",
+			"priceQuality": "cached", "priceAsOf": "2026-12-02T09:00:00.000Z", "updatedAt": "2026-12-03T09:00:00.000Z"},
+		{"__className__": "WalletHolding", "id": "h2", "walletId": "wallet", "network": "xrplMainnet",
+			"assetId": "USD.rIssuer", "position": "staked", "decimals": 15, "quantityRaw": "0",
+			"isNft": false, "spamVerdict": "suspected", "priceQuality": "unpriced",
+			"updatedAt": "2026-12-03T09:00:00.000Z"}
+	]);
+	let (url, capture) = server(200, &holdings.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.list_wallet_holdings("test-token", "wallet")
+		.await
+		.unwrap();
+	// Quantities larger than any integer survive as digits.
+	assert_eq!(read[0].quantity_raw, "123456789012345678901234567890");
+	assert_eq!(read[0].price_quality, PriceQuality::Cached);
+	assert_eq!(
+		read[0].price_as_of.as_deref(),
+		Some("2026-12-02T09:00:00.000Z")
+	);
+	assert_eq!(read[1].symbol, None);
+	assert_eq!(read[1].position, HoldingPosition::Staked);
+	assert_eq!(read[1].spam_verdict, SpamVerdict::Suspected);
+	assert_eq!(read[1].value_minor, None);
+	assert_wallet_request(capture, "listHoldings", json!({"walletId": "wallet"})).await;
+
+	let states = json!([{"__className__": "WalletNetworkState", "id": "s", "walletId": "wallet",
+		"network": "xrplMainnet", "lastReadAt": "2026-12-03T09:00:00.000Z",
+		"lastError": "XRP Ledger could not be read.", "updatedAt": "2026-12-03T09:00:00.000Z"}]);
+	let (url, capture) = server(200, &states.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.list_wallet_network_states("test-token", "wallet")
+		.await
+		.unwrap();
+	assert!(read[0].last_error.is_some());
+	assert_wallet_request(capture, "listNetworkStates", json!({"walletId": "wallet"})).await;
+}
+
+#[tokio::test]
+async fn wallet_sync_and_disconnect_name_the_wallet() {
+	let result = json!({
+		"__className__": "WalletSyncResult", "walletId": "wallet", "insertedTransactions": 0,
+		"updatedTransactions": 0, "holdingCount": 2, "pricedHoldingCount": 1, "cachedHoldingCount": 0,
+		"unpricedHoldingCount": 1, "nftHoldingCount": 0, "pricedNftHoldingCount": 0,
+		"cachedNftHoldingCount": 0, "unpricedNftHoldingCount": 0, "readNetworks": ["xrplMainnet"],
+		"failedNetworks": [], "valuationCoverageRatio": 0.5, "totalValueMinor": 6296,
+		"valuationCurrencyCode": "USD", "syncedAt": "2026-12-03T09:00:00.000Z", "warnings": []
+	});
+	let (url, capture) = server(200, &result.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client.sync_wallet("test-token", "wallet").await.unwrap();
+	assert_eq!(read.read_networks, [WalletNetwork::XrplMainnet]);
+	assert_eq!(read.total_value_minor, Some(6296));
+	assert_eq!(read.unpriced_holding_count, 1);
+	assert_wallet_request(capture, "sync", json!({"walletId": "wallet"})).await;
+
+	// A read where every network failed is a plain server error: the
+	// provider's message is not a Serverpod exception.
+	let (url, _capture) = server(500, "Internal server error").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.sync_wallet("test-token", "wallet").await,
+		Err(Error::Server {
+			status: 500,
+			exception: None
+		})
+	));
+
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.disconnect_wallet("test-token", "wallet", true)
+		.await
+		.unwrap();
+	assert_wallet_request(
+		capture,
+		"disconnect",
+		json!({"walletId": "wallet", "deleteAccount": true}),
+	)
+	.await;
 }

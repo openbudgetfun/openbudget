@@ -323,3 +323,17 @@ impl Drop for RemoveInput {
 		self.0.remove();
 	}
 }
+
+/// Whether the browser says it has no network, which tells a lookup that
+/// could not reach the server apart from one the server would not answer.
+pub(crate) fn offline() -> bool {
+	web_sys::window().is_some_and(|window| !window.navigator().on_line())
+}
+
+/// Puts `text` on the clipboard. The browser asks nothing for a write made
+/// from a press, and a refusal leaves the clipboard as it was.
+pub(crate) fn copy_text(text: &str) {
+	if let Some(window) = web_sys::window() {
+		let _ = window.navigator().clipboard().write_text(text);
+	}
+}
