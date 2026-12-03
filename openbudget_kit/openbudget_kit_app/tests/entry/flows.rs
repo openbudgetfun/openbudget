@@ -2057,6 +2057,12 @@ async fn menu_commands_open_screens_and_offer_only_what_applies() {
 				Command::parse("key:m:k"),
 				Some(Command::Key(leptoskit::native::KeyPress::new("k").meta()))
 			);
+			// The Mac's ⌘K reaches the app's primary-key search shortcut,
+			// whichever modifier the app reads as primary.
+			let Some(Command::Key(search)) = Command::parse("key:p:k") else {
+				panic!("key:p:k is a key");
+			};
+			assert!(search.is_primary());
 			assert_eq!(
 				Command::parse("show:guide"),
 				Some(Command::Show(Section::Guide))

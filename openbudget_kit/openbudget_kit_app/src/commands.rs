@@ -82,7 +82,8 @@ impl Command {
 	/// Reads the runner's words for a command: `back`, `close`,
 	/// `show:<section>`, `new-transaction`, `new-entry`, `settings`,
 	/// `toggle-sidebar`, `undo`, `redo`, or `key:<modifiers>:<key>`, where the
-	/// modifiers are any of `m` (⌘), `c` (⌃), `a` (⌥) and `s` (⇧).
+	/// modifiers are any of `p` (the modifier the app's shortcuts treat as
+	/// primary), `m` (⌘), `c` (⌃), `a` (⌥) and `s` (⇧).
 	pub(crate) fn parse(text: &str) -> Option<Self> {
 		Some(match text {
 			"back" => Self::Back,
@@ -105,6 +106,7 @@ impl Command {
 				let mut press = KeyPress::new(key);
 				for modifier in modifiers.chars() {
 					press = match modifier {
+						'p' => primary(press),
 						'm' => press.meta(),
 						'c' => press.ctrl(),
 						'a' => press.alt(),
@@ -115,6 +117,18 @@ impl Command {
 				Self::Key(press)
 			}
 		})
+	}
+}
+
+/// Holds the modifier the app's shortcuts treat as primary. The runner
+/// cannot name it: the guest is built for a target with no vendor, so it
+/// reads Control as primary even on a Mac, where the key pressed was ⌘.
+fn primary(press: KeyPress) -> KeyPress {
+	let meta = press.clone().meta();
+	if meta.is_primary() {
+		meta
+	} else {
+		press.ctrl()
 	}
 }
 
@@ -259,6 +273,20 @@ const PLUGIN: &str = "openbudget-commands";
 #[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 thread_local! {
 	static REPORTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+	/// The navigation last reported, so a part of a screen that offers a
+	/// command after the screen itself was built can report again.
+	static NAVIGATION: std::cell::RefCell<Option<Navigation>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reports again, for a part of the screen that offers a command (its
+/// Undo, say) once its data has arrived, after the screen was built.
+/// Untracked, so the part does not start following the route.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+pub(crate) fn refresh() {
+	let Some(navigation) = NAVIGATION.with_borrow(Clone::clone) else {
+		return;
+	};
+	reactive_graph::graph::untrack(|| report(&navigation));
 }
 
 /// Tells the runner what applies now, when that has changed since it was
@@ -268,6 +296,7 @@ pub(crate) fn report(navigation: &Navigation) {
 	use leptoskit_bridge::MethodId;
 	use leptoskit_bridge::guest::Client;
 
+	NAVIGATION.set(Some(navigation.clone()));
 	let words = available(navigation, crate::services::session::current().as_ref());
 	if REPORTED.with_borrow(|last| last.as_deref() == Some(words.as_str())) {
 		return;

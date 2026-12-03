@@ -244,6 +244,8 @@ thread_local! {
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn on_undo(undo: impl Fn() + 'static, redo: Option<Rc<dyn Fn()>>) {
 	UNDO.set(Some((Rc::new(undo), redo)));
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	crate::commands::refresh();
 }
 
 /// Whether the screen offers an Undo, and a Redo.
