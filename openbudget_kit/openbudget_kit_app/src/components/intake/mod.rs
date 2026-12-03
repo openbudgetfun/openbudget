@@ -54,11 +54,15 @@ use crate::theme::*;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod browser;
+#[cfg(all(target_arch = "wasm32", feature = "macos", not(feature = "web")))]
+mod native;
 #[cfg(test)]
 mod tests;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub(crate) use browser::install;
+#[cfg(all(target_arch = "wasm32", feature = "macos", not(feature = "web")))]
+pub(crate) use native::install;
 
 /// The test id of the drop overlay.
 pub(crate) const OVERLAY: &str = "intake-overlay";
@@ -80,10 +84,12 @@ impl Default for Door {
 	}
 }
 
-/// What the window shows while a file is dragged over it. Only a browser
-/// drags files onto the app so far.
+/// What the window shows while a file is dragged over it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(all(target_arch = "wasm32", feature = "web")), allow(dead_code))]
+#[cfg_attr(
+	not(all(target_arch = "wasm32", any(feature = "web", feature = "macos"))),
+	allow(dead_code)
+)]
 pub(crate) enum Drag {
 	Away,
 	/// Files are over the window.
@@ -499,7 +505,10 @@ pub(crate) fn arrive(
 }
 
 /// Shows that a dropped file is being read, which ends when it arrives.
-#[cfg_attr(not(all(target_arch = "wasm32", feature = "web")), allow(dead_code))]
+#[cfg_attr(
+	not(all(target_arch = "wasm32", any(feature = "web", feature = "macos"))),
+	allow(dead_code)
+)]
 pub(crate) fn reading(session: &Session, name: &str) {
 	session.door.set_drag(Drag::Reading(name.to_owned()));
 }
