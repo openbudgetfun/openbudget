@@ -41,14 +41,14 @@ Last updated: 2026-02-26
 ## Verification Gates
 
 - Widget and unit tests for major migrated screens.
-- Patrol integration suites under `/openbudget_app/integration_test`.
+- Patrol integration suites under `archived_flutter/openbudget_app/integration_test`.
 - CI hardening for integration reliability:
   - Per-file timeout enforcement
   - Failure-marker detection and per-file failure accounting to prevent false-green runs
   - Shared dependency resolution + `--no-pub` Patrol file execution to reduce redundant setup time
   - Repaint fallback screenshot capture on `flutter-tester`
 - Branding regression guard:
-  - `/openbudget_app/test/branding/no_ynab_branding_test.dart`
+  - `archived_flutter/openbudget_app/test/branding/no_ynab_branding_test.dart`
 
 ## Runtime Artifacts (Recent)
 

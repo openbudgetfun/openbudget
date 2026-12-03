@@ -22,8 +22,8 @@
 
 - `openbudget_server/migrations/20260216174003700/definition.sql`
 - `openbudget_core/lib/src/constants/currencies.dart`
-- `openbudget_app/lib/src/features/reports/providers/net_worth_provider.dart`
-- `openbudget_app/lib/src/features/home/screens/home_screen.dart`
+- `archived_flutter/openbudget_app/lib/src/features/reports/providers/net_worth_provider.dart`
+- `archived_flutter/openbudget_app/lib/src/features/home/screens/home_screen.dart`
 
 ## 2026-02-27 - Existing Direction Signals
 
@@ -69,8 +69,8 @@
 
 ### Source Pointers
 
-- `openbudget_app/lib/src/features/**/providers/*.dart`
-- `openbudget_app/lib/src/providers/serverpod_client_provider.dart`
+- `archived_flutter/openbudget_app/lib/src/features/**/providers/*.dart`
+- `archived_flutter/openbudget_app/lib/src/providers/serverpod_client_provider.dart`
 
 ## 2026-02-27 - Deliverables Added
 
@@ -88,12 +88,12 @@
 
 ### Key Source Pointers Added
 
-- `openbudget_app/lib/src/features/transfers/screens/create_transfer_screen.dart`
+- `archived_flutter/openbudget_app/lib/src/features/transfers/screens/create_transfer_screen.dart`
 - `openbudget_server/lib/src/transactions/transaction_service.dart`
-- `openbudget_app/lib/src/features/transactions/screens/add_income_screen.dart`
-- `openbudget_app/lib/src/features/transactions/screens/add_expense_screen.dart`
-- `openbudget_app/lib/src/features/transaction_rules/providers/rule_match_provider.dart`
-- `openbudget_app/lib/src/features/transactions/providers/duplicate_check_provider.dart`
+- `archived_flutter/openbudget_app/lib/src/features/transactions/screens/add_income_screen.dart`
+- `archived_flutter/openbudget_app/lib/src/features/transactions/screens/add_expense_screen.dart`
+- `archived_flutter/openbudget_app/lib/src/features/transaction_rules/providers/rule_match_provider.dart`
+- `archived_flutter/openbudget_app/lib/src/features/transactions/providers/duplicate_check_provider.dart`
 
 ## 2026-02-27 - Execution Backlog Added
 
@@ -146,7 +146,7 @@
 - `dart pub get` (workspace) succeeded.
 - `serverpod_cli generate` succeeded.
 - `serverpod_cli create-migration` succeeded.
-- `dart analyze openbudget_app openbudget_server` succeeded.
+- Dart analysis passed for the Flutter app and Serverpod.
 - Targeted account Flutter tests passed (`37` tests, `0` failures).
 - Android device launch validation passed:
   - `flutter run --flavor dev -t lib/main_dev.dart -d SM02E4060324957 --no-resident`
@@ -187,7 +187,7 @@
 
 ### Tooling and Runflow Progress
 
-- Added Flutter `default-flavor: dev` in `openbudget_app/pubspec.yaml`.
+- Added Flutter `default-flavor: dev` in `archived_flutter/openbudget_app/pubspec.yaml`.
   - Fixes `flutter run` without explicit `--flavor` in local tooling that cannot pass flavor args.
   - Enables `mcp__dart__launch_app` for Android dev build path.
 - Mobile MCP validation now succeeds:
@@ -199,7 +199,7 @@
 
 ### Verification Completed
 
-- `dart analyze openbudget_app openbudget_server` -> clean.
+- Dart analysis passed for the Flutter app and Serverpod.
 - Widget tests passed after UX updates:
   - `add_account_screen_test.dart`
   - `account_detail_screen_test.dart`

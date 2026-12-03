@@ -2,7 +2,7 @@
 // a question that the pack asks for the kinds of books the screen shows it
 // for, so the generic form (C4) can replace the per-country branches
 // without losing a field. The lists below mirror
-// `openbudget_app/lib/src/features/tax/screens/tax_profile_screen.dart` as
+// `archived_flutter/openbudget_app/lib/src/features/tax/screens/tax_profile_screen.dart` as
 // of C3; when the screen is replaced, this test pins the form instead.
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:test/test.dart';

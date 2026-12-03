@@ -15,10 +15,10 @@ include: package:openbudget_lints/analysis_options.yaml
 - `avoid_stateful_widgets`: Disallows classes that extend
   `StatefulWidget`, `ConsumerStatefulWidget`, or
   `StatefulHookConsumerWidget`.
-- `enforce_pinned_app_dependencies`: In `openbudget_app/pubspec.yaml`,
+- `enforce_pinned_app_dependencies`: In `archived_flutter/openbudget_app/pubspec.yaml`,
   requires exact versions in `dependencies` and rejects constraints starting
   with `^`, `>`, or `~`.
-- `enforce_theme_palette_colors`: In `openbudget_app/lib/**`, disallows
+- `enforce_theme_palette_colors`: In `archived_flutter/openbudget_app/lib/**`, disallows
   `Color(...)`, `Color.from*`, `Colors.*`, and direct palette members that do
   not end with `For` outside
   `lib/src/theme/openbudget_palette.dart`. Use `OpenBudgetPalette.*For(theme)`.

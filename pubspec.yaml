@@ -11,15 +11,15 @@ flutter:
     enable-swift-package-manager: false
 
 workspace:
-  - openbudget_app
+  - archived_flutter/openbudget_app
   - openbudget_client
   - openbudget_scripts
   - openbudget_server
   - openbudget_site
   - openbudget_core
-  - openbudget_ui
+  - archived_flutter/openbudget_ui
   - openbudget_lints
-  - openbudget_test_utils
+  - archived_flutter/openbudget_test_utils
 
 dev_dependencies:
   melos: ^8.6.0
@@ -86,7 +86,7 @@ melos:
 
     test:integration:
       description: Run Patrol integration tests.
-      run: cd openbudget_app && flutter test integration_test
+      run: cd archived_flutter/openbudget_app && flutter test integration_test
 
     upgrade:
       description: Upgrade dependencies in all packages.

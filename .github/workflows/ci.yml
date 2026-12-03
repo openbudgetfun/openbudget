@@ -40,7 +40,7 @@ jobs:
       # The icon catalog is generated from the Skribble glyph set; fail when the
       # committed Dart drifts from the generator.
       - name: check generated icons
-        run: cd openbudget_ui && dart run tool/generate_openbudget_icons.dart --check
+        run: cd archived_flutter/openbudget_ui && dart run tool/generate_openbudget_icons.dart --check
         shell: devenv shell -- bash -e {0}
 
       # The country dataset is generated from data/countries/*.json; fail when
@@ -65,7 +65,7 @@ jobs:
       # rule packs declare; fail when a pack names text the ARB file lacks or
       # the committed Dart drifts from the packs.
       - name: check generated tax question labels
-        run: cd openbudget_app && dart run tool/generate_tax_question_labels.dart --check
+        run: cd archived_flutter/openbudget_app && dart run tool/generate_tax_question_labels.dart --check
         shell: devenv shell -- bash -e {0}
 
   analyze:
@@ -309,14 +309,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          APP_ID_LINE="$(grep -E '^[[:space:]]*app_id[[:space:]]*:' openbudget_app/shorebird.yaml | head -1 || true)"
+          APP_ID_LINE="$(grep -E '^[[:space:]]*app_id[[:space:]]*:' archived_flutter/openbudget_app/shorebird.yaml | head -1 || true)"
           APP_ID_VALUE="$(echo "${APP_ID_LINE}" | sed -E 's/^[[:space:]]*app_id[[:space:]]*:[[:space:]]*//' | sed -E "s/^['\"](.*)['\"]$/\1/" | tr -d '[:space:]')"
 
           if [ -z "${APP_ID_VALUE}" ]; then
-            echo "::warning file=openbudget_app/shorebird.yaml,title=Missing Shorebird app_id::Set a non-empty Shorebird app_id (run 'shorebird init')."
+            echo "::warning file=archived_flutter/openbudget_app/shorebird.yaml,title=Missing Shorebird app_id::Set a non-empty Shorebird app_id (run 'shorebird init')."
           fi
 
-          if grep -RInE 'com\.example\.' openbudget_app; then
+          if grep -RInE 'com\.example\.' archived_flutter/openbudget_app; then
             echo "::error title=Placeholder package IDs detected::Replace com.example.* package IDs in app platform configs."
             exit 1
           fi
@@ -333,31 +333,36 @@ jobs:
           fetch-depth: 0
       - name: check for native dependency changes
         run: |
+          set -euo pipefail
+
           BASE=${{ github.event.pull_request.base.sha }}
+          APP_DIR=archived_flutter/openbudget_app
 
           NATIVE_FILES=(
-            "openbudget_app/ios/Podfile"
-            "openbudget_app/ios/Podfile.lock"
-            "openbudget_app/ios/Runner.xcodeproj/project.pbxproj"
-            "openbudget_app/android/app/build.gradle.kts"
-            "openbudget_app/android/build.gradle.kts"
-            "openbudget_app/android/settings.gradle.kts"
-            "openbudget_app/android/gradle/wrapper/gradle-wrapper.properties"
-            "openbudget_app/macos/Podfile"
-            "openbudget_app/macos/Podfile.lock"
-            "openbudget_app/linux/CMakeLists.txt"
-            "openbudget_app/windows/CMakeLists.txt"
+            "$APP_DIR/ios/Podfile"
+            "$APP_DIR/ios/Podfile.lock"
+            "$APP_DIR/ios/Runner.xcodeproj/project.pbxproj"
+            "$APP_DIR/android/app/build.gradle.kts"
+            "$APP_DIR/android/build.gradle.kts"
+            "$APP_DIR/android/settings.gradle.kts"
+            "$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
+            "$APP_DIR/macos/Podfile"
+            "$APP_DIR/macos/Podfile.lock"
+            "$APP_DIR/linux/CMakeLists.txt"
+            "$APP_DIR/windows/CMakeLists.txt"
           )
 
           CHANGED=false
+          # An unchanged rename during archival does not require a store build.
+          NATIVE_CHANGES="$(git diff --name-status -M "$BASE"...HEAD | awk '$1 != "R100" { print $NF }')"
           for file in "${NATIVE_FILES[@]}"; do
-            if git diff --name-only "$BASE"...HEAD | grep -q "^$file$"; then
+            if grep -Fxq "$file" <<< "$NATIVE_CHANGES"; then
               echo "::warning::Native file changed: $file"
               CHANGED=true
             fi
           done
 
-          if git diff "$BASE"...HEAD -- openbudget_app/pubspec.yaml | grep -E '^\+.*:' | grep -vE '^\+\+\+|^\+\s*#|^\+\s*$|path:|sdk:' | head -20; then
+          if git diff -M "$BASE"...HEAD -- "${APP_DIR#archived_flutter/}/pubspec.yaml" "$APP_DIR/pubspec.yaml" | grep -E '^\+.*:' | grep -vE '^\+\+\+|^\+\s*#|^\+\s*$|path:|sdk:' | sed -n '1,20p'; then
             echo "::notice::App pubspec.yaml dependencies changed — review for native plugins"
           fi
 

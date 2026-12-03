@@ -7,10 +7,9 @@ import 'package:openbudget_site/src/legal/legal_document.dart';
 
 /// The privacy policy, served at `/privacy`.
 ///
-/// Every statement here follows what the code collects and sends. When a
-/// feature starts collecting something new, or sends data to a new
-/// service, update this page and the store answers in
-/// `openbudget_app/fastlane/store-privacy.md` in the same pull request.
+/// Update this page when a feature changes what data OpenBudget collects or
+/// sends. If an approved Flutter fix changes its disclosures, also update
+/// `archived_flutter/openbudget_app/fastlane/store-privacy.md`.
 LegalDocument privacyPolicy(SiteConfig config) {
   final email = config.supportEmail;
   final mail = '[$email](mailto:$email)';

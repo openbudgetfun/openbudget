@@ -38,7 +38,7 @@ Entrypoints:
 
 Default flavor:
 
-- `openbudget_app/pubspec.yaml` sets `flutter.default-flavor: dev`.
+- `archived_flutter/openbudget_app/pubspec.yaml` sets `flutter.default-flavor: dev`.
 - This allows tooling that calls `flutter run` without `--flavor` to still build/install the dev variant.
 
 Optional override for any build:

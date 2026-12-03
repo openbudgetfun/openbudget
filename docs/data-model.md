@@ -3573,7 +3573,7 @@ Removed: `SolanaWalletEndpoint` (`attach`, `list`, `getForAccount`, `sync`, `lis
 
 ## 8. App impact, in working order
 
-Every phase leaves the app compiling, analysing cleanly and passing its tests. The renamed client (`client.entity`, the new `client.budget`) breaks every old call site at compile time, so the analyzer is the to-do list. Paths are relative to `openbudget_app/lib/src/`.
+Every phase leaves the app compiling, analysing cleanly and passing its tests. The renamed client (`client.entity`, the new `client.budget`) breaks every old call site at compile time, so the analyzer is the to-do list. Paths are relative to `archived_flutter/openbudget_app/lib/src/`.
 
 ### Phase A: foundations
 
@@ -3704,7 +3704,7 @@ Every phase leaves the app compiling, analysing cleanly and passing its tests. T
 
 - Add ARB strings for every new label: account kinds, statuses, flags, change prompts, the FX lines, the net worth trust line and the entity kinds. Run the l10n generator.
 - Update the widget tests for every screen touched. Update `integration_test/common/patrol_helpers.dart` and `test_data.dart`, and add the Patrol flows in section 10.
-- Delete the dead providers and screens listed above, and every remaining reference to `Cents`. `rg -n 'Cents|cents|\* 100|/ 100' openbudget_app/lib` must come back empty apart from comments about currencies.
+- Delete the dead providers and screens listed above, and every remaining reference to `Cents`. `rg -n 'Cents|cents|\* 100|/ 100' archived_flutter/openbudget_app/lib` must come back empty apart from comments about currencies.
 
 ## 9. Migration plan
 

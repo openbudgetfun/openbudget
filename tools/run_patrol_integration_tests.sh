@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DIR="${ROOT_DIR}/openbudget_app"
+APP_DIR="${ROOT_DIR}/archived_flutter/openbudget_app"
 
 # Fall back to the repo-managed Flutter SDK when PATH doesn't provide one.
 if ! command -v flutter >/dev/null 2>&1; then
@@ -26,7 +26,7 @@ test_glob="${PATROL_TEST_GLOB:-integration_test/*_test.dart}"
 tests=($test_glob)
 
 if [ "${#tests[@]}" -eq 0 ]; then
-	echo "::error::No integration tests were discovered under openbudget_app/integration_test."
+	echo "::error::No integration tests were discovered under ${APP_DIR}/integration_test."
 	exit 1
 fi
 

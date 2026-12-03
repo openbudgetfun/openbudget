@@ -2,7 +2,7 @@
  * The OpenBudget landing page.
  *
  * Every colour is an ObSwatch value from
- * openbudget_ui/lib/src/theme/ob_palette.dart, and the type is the app's
+ * archived_flutter/openbudget_ui/lib/src/theme/ob_palette.dart, and the type is the app's
  * own Skribble trio: SkribbleGentle for display, SkribbleLinearGentle for
  * text and SkribbleMonoGentle for numbers.
  */

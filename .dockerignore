@@ -6,11 +6,8 @@
 .fvm/
 
 # Packages not needed for the server build
-openbudget_app/
-openbudget_ui/
-openbudget_test_utils/
+archived_flutter/
 openbudget_scripts/
-openbudget_wired/
 
 # Server test directory
 openbudget_server/test/

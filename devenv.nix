@@ -367,7 +367,7 @@ in
     "flutter:app" = {
       exec = ''
         set -e
-        cd "$DEVENV_ROOT/openbudget_app"
+        cd "$DEVENV_ROOT/archived_flutter/openbudget_app"
 
         # Pick up local OAuth client ids when they exist. Only the commands that
         # understand --dart-define-from-file get the extra argument.
@@ -382,7 +382,7 @@ in
 
         flutter $@ "''${defines_args[@]}"
       '';
-      description = "Run flutter commands from the openbudget_app directory.";
+      description = "Run Flutter commands from the archived app directory.";
     };
     "melos" = {
       exec = ''
@@ -737,20 +737,20 @@ in
     "icons:generate" = {
       exec = ''
         set -e
-        cd "$DEVENV_ROOT/openbudget_app"
+        cd "$DEVENV_ROOT/archived_flutter/openbudget_app"
         flutter pub get
         dart run flutter_launcher_icons -f flutter_launcher_icons.yaml
       '';
-      description = "Regenerate launcher icons from openbudget_app/flutter_launcher_icons.yaml after updating the primary OpenBudget logo PNG.";
+      description = "Regenerate launcher icons from archived_flutter/openbudget_app/flutter_launcher_icons.yaml after updating the primary OpenBudget logo PNG.";
     };
     "splash:generate" = {
       exec = ''
         set -e
-        cd "$DEVENV_ROOT/openbudget_app"
+        cd "$DEVENV_ROOT/archived_flutter/openbudget_app"
         flutter pub get
         dart run flutter_native_splash:create --path=flutter_native_splash.yaml
       '';
-      description = "Regenerate native splash assets from openbudget_app/flutter_native_splash.yaml for light and dark logo variants.";
+      description = "Regenerate native splash assets from archived_flutter/openbudget_app/flutter_native_splash.yaml for light and dark logo variants.";
     };
     "clean:all" = {
       exec = ''

@@ -10,7 +10,7 @@
 # kept. Each face keeps every character it has; only stylistic alternates the
 # app never asks for are dropped, which halves its size.
 #
-# Run from `openbudget_ui/` with fonttools on the PATH, for example:
+# Run from `archived_flutter/openbudget_ui/` with fonttools on the PATH, for example:
 #
 #   nix shell nixpkgs#python3Packages.fonttools -c tool/subset_fonts.sh
 #

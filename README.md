@@ -1,7 +1,6 @@
 # OpenBudget
 
 [![CI](https://github.com/openbudgetfun/openbudget/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/openbudgetfun/openbudget/actions/workflows/ci.yml)
-[![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter)](https://flutter.dev)
 [![Serverpod](https://img.shields.io/badge/Serverpod-4.1-blue)](https://serverpod.dev)
 [![License](https://img.shields.io/github/license/openbudgetfun/openbudget)](LICENSE)
 
@@ -21,6 +20,8 @@ Envelope budgeting for people whose money lives in more than one currency. Give 
 
 Budgeting, accounts, wallets, net worth and books are free. OpenBudget Plus adds tax reports and the Money guide for $20 a month. Tax reports and the Money guide are guidance, not regulated financial or tax advice.
 
+The product app is written in Rust with LeptosKit in [openbudget_kit/](openbudget_kit/README.md). The previous Flutter app is frozen in [archived_flutter/](archived_flutter/README.md).
+
 ## Platforms
 
 - iOS 16+
@@ -33,7 +34,8 @@ Budgeting, accounts, wallets, net worth and books are free. OpenBudget Plus adds
 ## Prerequisites
 
 - [Devenv](https://devenv.sh/) — manages development environment, services, and scripts
-- [FVM](https://fvm.app/) — Flutter version management
+- The Rust toolchain and pinned LeptosKit CLI described in [openbudget_kit/README.md](openbudget_kit/README.md)
+- [FVM](https://fvm.app/) for the Dart workspace and archived Flutter tooling
 
 ## Getting Started
 
@@ -58,11 +60,12 @@ devenv up
 # 6. In another terminal, follow local service logs
 tail -f ./.tmp/log.txt
 
-# 7. In a separate terminal, run the app (dev flavor)
-flutter:app run -t lib/main_dev.dart -d macos
+# 7. In a separate terminal, run the Rust app
+cd openbudget_kit
+lk dev --platform web --no-secrets
 ```
 
-The experimental shared LeptosKit client can be built separately; see [openbudget_kit/README.md](openbudget_kit/README.md).
+See the [LeptosKit app README](openbudget_kit/README.md) for native builds and the API URL override.
 
 That's it. `devenv up` starts Postgres, Redis, and the backend server in one command. The server waits for the databases to be healthy before starting.
 
@@ -70,13 +73,12 @@ That's it. `devenv up` starts Postgres, Redis, and the backend server in one com
 
 ```
 openbudget/
-├── openbudget_app/           # Flutter application
+├── openbudget_kit/           # Rust / LeptosKit app
+├── archived_flutter/         # Frozen Flutter app, UI and test tooling
 ├── openbudget_server/        # Serverpod backend
 ├── openbudget_client/        # Generated client protocol
 ├── openbudget_core/          # Shared Dart models & utilities
-├── openbudget_ui/            # Shared widgets & theme
 ├── openbudget_lints/         # Centralized lint rules
-├── openbudget_test_utils/    # Shared test helpers
 ├── openbudget_scripts/       # Repository tooling (brand rendering, checks)
 ├── openbudget_site/          # The openbudget.app landing and policy pages
 ├── brand/                    # Logo sources
@@ -95,7 +97,7 @@ Solana wallet + flavor setup instructions are in `docs/solana-and-flavors-setup.
 
 All commands run from the repo root. No need to `cd` into subdirectories.
 
-### Running the App
+### Running the archived Flutter app
 
 ```bash
 # Dev flavor (staging/dev cluster)
@@ -142,7 +144,7 @@ Environment routing defaults:
 - `main_prod.dart` / `main.dart` -> `https://api.openbudget.app/`
 - iOS `dev` flavor bundle id: `com.openbudget.app.dev` (`OpenBudget Dev`)
 - iOS `prod` flavor bundle id: `com.openbudget.app` (`OpenBudget`)
-- `openbudget_app/pubspec.yaml` sets `default-flavor: dev` for tooling that
+- `archived_flutter/openbudget_app/pubspec.yaml` sets `default-flavor: dev` for tooling that
   cannot pass `--flavor`
 - Override for any build: `--dart-define=API_URL=https://your-api-host`
 
@@ -215,7 +217,7 @@ tail -f ./.tmp/log.txt
 Check this file first whenever local development issues appear (startup,
 database connectivity, server errors, etc.).
 
-### PostHog Analytics (Production Only)
+### Archived Flutter app analytics (production only)
 
 In release builds, [PostHog](https://posthog.com) handles product analytics. It is completely disabled in debug mode. Pass the API key at build time:
 
@@ -225,7 +227,7 @@ flutter:app run --dart-define=POSTHOG_API_KEY=phc_xxx
 
 ## Releases and store listings
 
-Versions and release notes come from changesets with [monochange](https://github.com/monochange/monochange). Every pull request that changes a package adds a file under `.changeset/`: a developer type lands in `CHANGELOG.md`, and a `user_*` type lands in `WHATS_NEW.md` and the in-app "What's new" sheet.
+Versions and release notes come from changesets with [monochange](https://github.com/monochange/monochange). Every pull request that changes a package adds a file under `.changeset/`. Developer types land in `CHANGELOG.md`. User types land in `WHATS_NEW.md` and the archived Flutter app's "What's new" sheet.
 
 ```bash
 monochange run change --package openbudget_app --type user_feat --reason "..."
@@ -233,17 +235,17 @@ monochange check               # Validate changesets and manifests
 monochange preview             # Dry-run the next release
 ```
 
-The App Store and Google Play listing text lives in [`openbudget_app/fastlane/`](openbudget_app/fastlane/README.md): name, tagline, description, keywords and release notes, plus the answers for the stores' privacy forms in [`store-privacy.md`](openbudget_app/fastlane/store-privacy.md). The listings link to the privacy policy, terms, support and account deletion pages in `openbudget_site`.
+The archived Flutter app's App Store and Google Play listing text lives in [fastlane](archived_flutter/openbudget_app/fastlane/README.md) alongside the [store privacy form answers](archived_flutter/openbudget_app/fastlane/store-privacy.md). The listings link to the privacy policy, terms, support and account deletion pages in `openbudget_site`.
 
 ## Privacy
 
-OpenBudget stores what you enter on its server so your budget is the same on every device. It does not sell data, show ads, or track you across apps. The [privacy policy](https://openbudget.app/privacy) lists everything the code collects and every outside service that receives any of it, and [`store-privacy.md`](openbudget_app/fastlane/store-privacy.md) maps each item to the code behind it.
+OpenBudget stores what you enter on its server so your budget is the same on every device. It does not sell data, show ads, or track you across apps. The [privacy policy](https://openbudget.app/privacy) lists what the code collects and which outside services receive it.
 
 ## Architecture
 
 - **Envelope budgeting** — zero-sum model where every unit of income is assigned to a category
 - **Cloud-first** — all data stored on the backend with PostgreSQL
-- **Riverpod + Hooks** — state management following repository > service > provider > UI pattern
+- **Rust + LeptosKit** — shared web and native app
 - **Multi-currency native** — first-class support for multiple currencies including crypto
 - **AI-first** — financial intelligence features integrated into the budgeting workflow
 

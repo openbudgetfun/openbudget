@@ -32,7 +32,7 @@ changelog = false
 # =============================================================================
 
 [package.openbudget_app]
-path = "openbudget_app"
+path = "archived_flutter/openbudget_app"
 
 [package.openbudget_server]
 path = "openbudget_server"
@@ -44,13 +44,13 @@ path = "openbudget_client"
 path = "openbudget_core"
 
 [package.openbudget_ui]
-path = "openbudget_ui"
+path = "archived_flutter/openbudget_ui"
 
 [package.openbudget_lints]
 path = "openbudget_lints"
 
 [package.openbudget_test_utils]
-path = "openbudget_test_utils"
+path = "archived_flutter/openbudget_test_utils"
 
 [package.openbudget_scripts]
 path = "openbudget_scripts"
@@ -142,7 +142,7 @@ stream = "user"
 targets = ["openbudget"]
 format = "json"
 mode = "release"
-path = "openbudget_app/assets/release_notes/{{ version }}.json"
+path = "archived_flutter/openbudget_app/assets/release_notes/{{ version }}.json"
 
 # =============================================================================
 # [ecosystems.*]
@@ -193,7 +193,7 @@ ignored_paths = [
   "WHATS_NEW.md",
   "**/test/**",
   "**/integration_test/**",
-  "openbudget_app/assets/release_notes/**",
+  "archived_flutter/openbudget_app/assets/release_notes/**",
 ]
 
 [changesets.classification]
@@ -243,7 +243,7 @@ steps = [
 help_text = "Prepare, commit, and open or refresh the automated release pull request"
 steps = [
   { name = "prepare release", type = "PrepareRelease", allow_empty_changesets = true, inputs = { format = "json" } },
-  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'openbudget_app/assets/release_notes/*.json' --allow-no-files" },
+  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'archived_flutter/openbudget_app/assets/release_notes/*.json' --allow-no-files" },
   { name = "commit release", type = "CommitRelease", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
   { name = "open release request", type = "OpenReleaseRequest", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
 ]

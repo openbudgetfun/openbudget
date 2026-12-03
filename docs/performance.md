@@ -60,11 +60,11 @@ Bodies under 1 KB are sent as they are, since the gzip framing would eat most of
 
 ```sh
 # Web app: build with CanvasKit served from the build, not gstatic.com.
-cd openbudget_app
+cd archived_flutter/openbudget_app
 flutter build web --release -t lib/main_prod.dart --no-web-resources-cdn
 cd ..
-node tools/perf/web_load.mjs openbudget_app/build/web --flutter --network none --runs 3
-node tools/perf/web_load.mjs openbudget_app/build/web --flutter --network 4g --runs 3
+node tools/perf/web_load.mjs archived_flutter/openbudget_app/build/web --flutter --network none --runs 3
+node tools/perf/web_load.mjs archived_flutter/openbudget_app/build/web --flutter --network 4g --runs 3
 
 # Website
 (cd openbudget_site && dart run tool/build.dart)
@@ -75,7 +75,7 @@ To see what fills `main.dart.js`, build with `--source-maps` and attribute its b
 
 ```sh
 flutter build web --release -t lib/main_prod.dart --no-web-resources-cdn --source-maps
-node tools/perf/js_size_by_package.mjs openbudget_app/build/web --top 30
+node tools/perf/js_size_by_package.mjs archived_flutter/openbudget_app/build/web --top 30
 ```
 
 Playwright and Chromium come preinstalled in cloud sessions; elsewhere install Playwright first (`npm i -g playwright && npx playwright install chromium`).

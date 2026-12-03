@@ -1,5 +1,7 @@
 import 'dart:io';
 
+const _appDir = 'archived_flutter/openbudget_app';
+
 final _textLiteralPattern = RegExp(
   r'''(?:Text|SelectableText)\(\s*(?:const\s*)?(['"])([^'"]*)\1''',
 );
@@ -10,7 +12,7 @@ final _namedLiteralPattern = RegExp(
 
 void main() {
   final root = Directory.current;
-  final sourceRoot = Directory('${root.path}/openbudget_app/lib/src');
+  final sourceRoot = Directory('${root.path}/$_appDir/lib/src');
 
   if (!sourceRoot.existsSync()) {
     stderr.writeln(
@@ -46,12 +48,12 @@ void main() {
   }
 
   if (violations.isEmpty) {
-    stdout.writeln('No hardcoded UI text detected in openbudget_app/lib/src.');
+    stdout.writeln('No hardcoded UI text detected in $_appDir/lib/src.');
     return;
   }
 
   stderr.writeln(
-    'Found hardcoded UI text. Add strings to openbudget_app/lib/l10n/app_en.arb and use AppLocalizations.',
+    'Found hardcoded UI text. Add strings to $_appDir/lib/l10n/app_en.arb and use AppLocalizations.',
   );
   violations.forEach(stderr.writeln);
   exitCode = 1;

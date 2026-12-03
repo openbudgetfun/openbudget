@@ -643,7 +643,7 @@ M3 runs after C1 and C2 of milestone M2 ([`tax-jurisdictions.md` section 9.4](ta
   - citation chips and the sources sheet;
   - the per-message disclaimer from `touchesTaxOrInvestment`;
   - the conversations-left line.
-- Files: `openbudget_app/lib/src/features/assistant/`, `app_en.arb`, widget tests, `openbudget_app/integration_test/assistant_flow_test.dart` with page objects in `common/patrol_helpers.dart`.
+- Files: `archived_flutter/openbudget_app/lib/src/features/assistant/`, `app_en.arb`, widget tests, `archived_flutter/openbudget_app/integration_test/assistant_flow_test.dart` with page objects in `common/patrol_helpers.dart`.
 - Acceptance:
   - no user-visible "assistant" label remains where the Money guide is meant;
   - chips number in order and open the sheet;
@@ -651,7 +651,7 @@ M3 runs after C1 and C2 of milestone M2 ([`tax-jurisdictions.md` section 9.4](ta
   - the Patrol flow asks a question, sees a chip and opens the sources sheet.
 - User changeset: yes.
 - Depends on: G9, G10.
-- Test: `cd openbudget_app && flutter test test/features/assistant/` and `PATROL_TEST_GLOB=integration_test/assistant_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/assistant/` and `PATROL_TEST_GLOB=integration_test/assistant_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **G12. Eval harness.**
 

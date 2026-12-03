@@ -5,7 +5,7 @@ openbudget_app: docs
 
 # Add the store listing text and the policy pages it links to
 
-`openbudget_app/fastlane/metadata/` holds the App Store and Google Play listing in the layout fastlane reads: name, tagline, description, keywords, promotional text, release notes and links. `openbudget_app/fastlane/store-privacy.md` gives the answers for App Store Connect's App Privacy form and Google Play's Data safety form, with a table mapping each kind of data to the code that collects it and the services that receive it. `test/store/store_metadata_test.dart` fails when a field is missing or over its store limit, or when the two descriptions drift apart.
+`archived_flutter/openbudget_app/fastlane/metadata/` holds the App Store and Google Play listing in the layout fastlane reads: name, tagline, description, keywords, promotional text, release notes and links. `archived_flutter/openbudget_app/fastlane/store-privacy.md` gives the answers for App Store Connect's App Privacy form and Google Play's Data safety form, with a table mapping each kind of data to the code that collects it and the services that receive it. `test/store/store_metadata_test.dart` fails when a field is missing or over its store limit, or when the two descriptions drift apart.
 
 `openbudget_site` now serves four more pages, written as data in `lib/src/legal/` and laid out by one `LegalPage` component:
 

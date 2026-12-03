@@ -12,12 +12,12 @@
 /// The script lays the mark out for each platform (a full-bleed paper tile
 /// for iOS, web and Windows; a squircle with a shadow for macOS; the adaptive
 /// safe zone for Android; transparent marks for the splash screens),
-/// rasterises those layouts with `resvg` into `openbudget_app/build/brand/`,
+/// rasterises those layouts with `resvg` into the archived app's `build/brand/`,
 /// then runs `flutter_launcher_icons` and `flutter_native_splash`, which read
 /// their source images from there. The small mark becomes the web app's SVG
 /// favicon.
 ///
-/// `openbudget_app/web/index.html` is maintained by hand: the splash
+/// The app's `web/index.html` is maintained by hand. The splash
 /// generator rewrites it on every run, so the script restores it afterwards.
 /// It does the same for the Xcode project, which the icon generator touches
 /// without need.
@@ -34,30 +34,32 @@ import 'dart:io';
 /// The repository's brand sources.
 const _brandDirectory = 'brand';
 
+const _appDirectory = 'archived_flutter/openbudget_app';
+
 /// Where the launcher icon and splash configs read their source images.
-const _outputDirectory = 'openbudget_app/build/brand';
+const _outputDirectory = '$_appDirectory/build/brand';
 
 /// `ObSwatch.newsprint`, the sunny cream tile behind the mark.
 const _paper = '#FFF4DE';
 
 /// The JSON files the generators rewrite in their own style.
 const _generatedJson = [
-  'openbudget_app/web/manifest.json',
-  'openbudget_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json',
-  'openbudget_app/ios/Runner/Assets.xcassets/LaunchBackground.imageset/Contents.json',
-  'openbudget_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json',
-  'openbudget_app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json',
+  '$_appDirectory/web/manifest.json',
+  '$_appDirectory/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json',
+  '$_appDirectory/ios/Runner/Assets.xcassets/LaunchBackground.imageset/Contents.json',
+  '$_appDirectory/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json',
+  '$_appDirectory/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json',
 ];
 
 /// The directories that hold only generated icons and splash images.
 const _generatedRasterDirectories = [
-  'openbudget_app/android/app/src/main/res',
-  'openbudget_app/ios/Runner/Assets.xcassets/AppIcon.appiconset',
-  'openbudget_app/ios/Runner/Assets.xcassets/LaunchBackground.imageset',
-  'openbudget_app/ios/Runner/Assets.xcassets/LaunchImage.imageset',
-  'openbudget_app/macos/Runner/Assets.xcassets/AppIcon.appiconset',
-  'openbudget_app/web/icons',
-  'openbudget_app/web/splash/img',
+  '$_appDirectory/android/app/src/main/res',
+  '$_appDirectory/ios/Runner/Assets.xcassets/AppIcon.appiconset',
+  '$_appDirectory/ios/Runner/Assets.xcassets/LaunchBackground.imageset',
+  '$_appDirectory/ios/Runner/Assets.xcassets/LaunchImage.imageset',
+  '$_appDirectory/macos/Runner/Assets.xcassets/AppIcon.appiconset',
+  '$_appDirectory/web/icons',
+  '$_appDirectory/web/splash/img',
 ];
 
 Future<void> main(List<String> arguments) async {
@@ -124,28 +126,28 @@ Future<void> main(List<String> arguments) async {
   }
 
   File('$_brandDirectory/mark-small.svg')
-      .copySync('openbudget_app/web/favicon.svg');
-  stdout.writeln('copied the small mark to openbudget_app/web/favicon.svg');
+      .copySync('$_appDirectory/web/favicon.svg');
+  stdout.writeln('copied the small mark to $_appDirectory/web/favicon.svg');
 
   // flutter_launcher_icons also rewrites an unrelated asset-symbol setting in
   // the Xcode project; the icon set's name is already `AppIcon`, so keep the
   // project as it was.
   final xcodeProject = File(
-    'openbudget_app/ios/Runner.xcodeproj/project.pbxproj',
+    '$_appDirectory/ios/Runner.xcodeproj/project.pbxproj',
   );
   final xcodeProjectSource = xcodeProject.readAsStringSync();
   await _run('dart', [
     'run',
     'flutter_launcher_icons',
-  ], workingDirectory: 'openbudget_app');
+  ], workingDirectory: _appDirectory);
   xcodeProject.writeAsStringSync(xcodeProjectSource);
 
-  final indexHtml = File('openbudget_app/web/index.html');
+  final indexHtml = File('$_appDirectory/web/index.html');
   final handwrittenIndex = indexHtml.readAsStringSync();
   await _run('dart', [
     'run',
     'flutter_native_splash:create',
-  ], workingDirectory: 'openbudget_app');
+  ], workingDirectory: _appDirectory);
   indexHtml.writeAsStringSync(handwrittenIndex);
 
   await _run('dprint', ['fmt', ..._generatedJson]);

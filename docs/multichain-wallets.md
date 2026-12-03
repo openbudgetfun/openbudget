@@ -961,43 +961,43 @@ Markers:
 **W6.1 `ObChainStamp`.**
 
 - Goal: the chain stamp of [section 9.1](#91-add-a-wallet), with a fixed ink per family and inked and outline states, in `openbudget_ui`.
-- Files: `openbudget_ui/lib/src/flourish/ob_postmark.dart` (or a sibling file), `openbudget_ui/test/flourish_test.dart`.
+- Files: `archived_flutter/openbudget_ui/lib/src/flourish/ob_postmark.dart` (or a sibling file), `archived_flutter/openbudget_ui/test/flourish_test.dart`.
 - Acceptance:
   - each family renders with its ink and lettered name;
   - the semantics label names the chain and its state;
   - contrast passes the palette test in both print runs.
-- Test: `cd openbudget_ui && flutter test`.
+- Test: `cd archived_flutter/openbudget_ui && flutter test`.
 
 **W6.2 Add a wallet.**
 
 - Goal: the paste field with live detection, refusals, the EVM picker on `wallet.preview`, the ambiguity questions, the localised account name, and the success postmark.
-- Files: `openbudget_app/lib/src/features/accounts/screens/add_account_screen.dart` (or a new `add_wallet_step.dart`), `wallet_provider.dart`, `openbudget_app/lib/l10n/app_en.arb`, `openbudget_app/test/features/accounts/screens/`, `openbudget_app/integration_test/wallet_flow_test.dart`, `integration_test/common/patrol_helpers.dart`, `integration_test/common/test_data.dart`.
+- Files: `archived_flutter/openbudget_app/lib/src/features/accounts/screens/add_account_screen.dart` (or a new `add_wallet_step.dart`), `wallet_provider.dart`, `archived_flutter/openbudget_app/lib/l10n/app_en.arb`, `archived_flutter/openbudget_app/test/features/accounts/screens/`, `archived_flutter/openbudget_app/integration_test/wallet_flow_test.dart`, `integration_test/common/patrol_helpers.dart`, `integration_test/common/test_data.dart`.
 - Acceptance:
   - a pasted EVM address shows the picker with found networks selected;
   - a pasted recovery phrase clears the field and shows the refusal, and no request is sent (the widget test asserts the client was not called);
   - a `zpub` connects as a Bitcoin HD wallet;
   - the Patrol flow adds an EVM wallet against a faked server.
-- Test: `cd openbudget_app && flutter test test/features/accounts/` and `PATROL_TEST_GLOB=integration_test/wallet_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/` and `PATROL_TEST_GLOB=integration_test/wallet_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **W6.3 Holdings grouped by chain.**
 
 - Goal: [section 9.2](#92-holdings-grouped-by-chain): network sections, positions, price-quality chips, the Hidden group with Show and Hide, failed-network notes, and `_WalletHoldingsSection` as a `HookConsumerWidget`.
-- Files: `openbudget_app/lib/src/features/accounts/screens/account_detail_screen.dart` (or extracted widgets), providers, ARB, tests.
+- Files: `archived_flutter/openbudget_app/lib/src/features/accounts/screens/account_detail_screen.dart` (or extracted widgets), providers, ARB, tests.
 - Acceptance:
   - a three-network fixture renders three sections with subtotals;
   - hiding a holding calls `setHoldingVerdict` and refreshes;
   - a partly read wallet shows the failed network's note.
-- Test: `cd openbudget_app && flutter test test/features/accounts/`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
 
 **W6.4 Crypto breakdown in net worth.**
 
 - Goal: `report.cryptoBreakdown` with `CryptoBreakdownRow`, and the Crypto section with the overprint bar and the chain and asset toggle.
-- Files: `openbudget_server/lib/src/reports/`, `openbudget_app/lib/src/features/` (the net worth screen), ARB, tests, and the `net_worth_fx_flow_test.dart` Patrol flow extended.
+- Files: `openbudget_server/lib/src/reports/`, `archived_flutter/openbudget_app/lib/src/features/` (the net worth screen), ARB, tests, and the `net_worth_fx_flow_test.dart` Patrol flow extended.
 - Acceptance:
   - by-chain rows sum to the wallets' counted valuations in the reporting currency;
   - USDC on two networks is one row by asset;
   - suspected holdings are excluded.
-- Test: `cd openbudget_server && dart test test/reports/`, `cd openbudget_app && flutter test`, and `PATROL_TEST_GLOB=integration_test/net_worth_fx_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
+- Test: `cd openbudget_server && dart test test/reports/`, `cd archived_flutter/openbudget_app && flutter test`, and `PATROL_TEST_GLOB=integration_test/net_worth_fx_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
 
 **W6.5 Wallet settings.**
 
@@ -1006,7 +1006,7 @@ Markers:
 - Acceptance:
   - removing a network removes its holdings at the next read and lowers the valuation;
   - adding one reads it at once.
-- Test: `cd openbudget_app && flutter test test/features/accounts/`.
+- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
 
 #### W7. Cadence, cost and privacy hardening
 
@@ -1044,7 +1044,7 @@ Each chain task adds its parser rules, its provider with fixtures, its catalogue
 - **W8.5 Sui.** GraphQL balances, coin metadata and staked SUI, plus the confirm step for `0x` with 64 hex digits. Acceptance: no JSON-RPC call anywhere, checked by a test.
 - **W8.6 [S] Aptos.** Indexer GraphQL `current_fungible_asset_balances` with a Geomi key, sharing the W8.5 confirm step. Acceptance: legacy coin and fungible asset forms of APT merge into one `native` holding.
 
-Test for each: `cd openbudget_core && dart test test/wallets/address/`, `cd openbudget_server && dart test test/unit/wallets/<chain>/`, and `cd openbudget_app && flutter test test/features/accounts/`.
+Test for each: `cd openbudget_core && dart test test/wallets/address/`, `cd openbudget_server && dart test test/unit/wallets/<chain>/`, and `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
 
 #### W9. History for tax
 

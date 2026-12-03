@@ -91,7 +91,7 @@ Evidence:
 
 2. Unknown currency fallback silently defaults to USD.
 
-- Evidence: `openbudget_app/lib/src/utils/currency_code_utils.dart`
+- Evidence: `archived_flutter/openbudget_app/lib/src/utils/currency_code_utils.dart`
 
 3. No exchange-rate / FX model or service.
 
@@ -101,23 +101,23 @@ Evidence:
 
 - Net worth and home aggregate by currency and show breakdown strings, not base-currency normalization.
 - Evidence:
-  - `openbudget_app/lib/src/features/reports/providers/net_worth_provider.dart`
-  - `openbudget_app/lib/src/features/home/screens/home_screen.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/reports/providers/net_worth_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/home/screens/home_screen.dart`
 
 5. Reporting providers emit single budget currency labels.
 
 - Spending report/payee/trends output budget currency code rather than FX-normalized valuation.
 - Evidence:
-  - `openbudget_app/lib/src/features/reports/providers/spending_report_provider.dart`
-  - `openbudget_app/lib/src/features/reports/providers/spending_by_payee_provider.dart`
-  - `openbudget_app/lib/src/features/reports/providers/spending_trends_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/reports/providers/spending_report_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/reports/providers/spending_by_payee_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/reports/providers/spending_trends_provider.dart`
 
 6. Transfer parity is enforced in UI, not in server transfer service.
 
 - UI prevents cross-currency transfers.
 - Server `createTransfer` does not assert source/destination currency match.
 - Evidence:
-  - `openbudget_app/lib/src/features/transfers/screens/create_transfer_screen.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transfers/screens/create_transfer_screen.dart`
   - `openbudget_server/lib/src/transactions/transaction_service.dart`
 
 7. Reconciliation adjustment uses budget currency.
@@ -129,7 +129,7 @@ Evidence:
 
 - `bulkImport(budgetId, currencyCode, rows)` applies one currency for all rows.
 - Evidence:
-  - `openbudget_app/lib/src/features/transactions/providers/import_transactions_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transactions/providers/import_transactions_provider.dart`
   - `openbudget_server/lib/src/transactions/transaction_endpoint.dart`
 
 ## 5) Accounting Model Observations
@@ -139,8 +139,8 @@ Evidence:
 - Income/expense screens show an "Account" row but do not submit an account ID.
 - Account value shown in those rows is budget name placeholder, not an account selector.
 - Evidence:
-  - `openbudget_app/lib/src/features/transactions/screens/add_income_screen.dart`
-  - `openbudget_app/lib/src/features/transactions/screens/add_expense_screen.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transactions/screens/add_income_screen.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transactions/screens/add_expense_screen.dart`
 
 ### 5.2 Account Balances as Stored Values
 
@@ -148,7 +148,7 @@ Evidence:
 - Transaction creation service does not update account balances.
 - This indicates account balances are manually maintained and not guaranteed to be ledger-derived in all flows.
 - Evidence:
-  - `openbudget_app/lib/src/features/accounts/screens/account_list_screen.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/accounts/screens/account_list_screen.dart`
   - `openbudget_server/lib/src/transactions/transaction_service.dart`
 
 ## 6) Intelligence Primitives Already Present
@@ -160,28 +160,28 @@ These are useful foundations for future AI workflows:
 - Payee -> envelope matching.
 - Evidence:
   - `openbudget_server/lib/src/transaction_rules/transaction_rule_service.dart`
-  - `openbudget_app/lib/src/features/transaction_rules/providers/rule_match_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transaction_rules/providers/rule_match_provider.dart`
 
 2. Duplicate detection.
 
 - Same amount, ±1 day, up to 5 matches.
 - Evidence:
   - `openbudget_server/lib/src/transactions/transaction_service.dart`
-  - `openbudget_app/lib/src/features/transactions/providers/duplicate_check_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/transactions/providers/duplicate_check_provider.dart`
 
 3. Recurring auto-posting.
 
 - Due recurring templates can be posted via endpoint.
 - Evidence:
   - `openbudget_server/lib/src/recurring_transactions/recurring_transaction_service.dart`
-  - `openbudget_app/lib/src/features/recurring/providers/recurring_auto_post_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/recurring/providers/recurring_auto_post_provider.dart`
 
 4. Age-of-money metric.
 
 - Exists server-side and consumed by app.
 - Evidence:
   - `openbudget_server/lib/src/transactions/transaction_service.dart`
-  - `openbudget_app/lib/src/features/budget/providers/age_of_money_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/features/budget/providers/age_of_money_provider.dart`
 
 ## 7) AI and Digital Asset Readiness
 
@@ -192,7 +192,7 @@ Repository messaging claims "AI-first" / "AI-driven financial intelligence," but
 Evidence:
 
 - Marketing statements: `README.md`
-- Implemented analytics only: `openbudget_app/lib/src/analytics/*`
+- Implemented analytics only: `archived_flutter/openbudget_app/lib/src/analytics/*`
 
 ### 7.2 Digital Assets / Solana
 
@@ -221,14 +221,14 @@ Evidence:
 2. Evidence of N+1 fetch patterns in summary assembly.
 
 - Category loop fetching envelopes per category.
-- Evidence: `openbudget_app/lib/src/features/budget/providers/budget_summary_provider.dart`
+- Evidence: `archived_flutter/openbudget_app/lib/src/features/budget/providers/budget_summary_provider.dart`
 
 3. Runtime configuration mismatch risk.
 
 - App client provider hardcodes `http://localhost:8080/`.
 - Server exposes dynamic config route for web app config.
 - Evidence:
-  - `openbudget_app/lib/src/providers/serverpod_client_provider.dart`
+  - `archived_flutter/openbudget_app/lib/src/providers/serverpod_client_provider.dart`
   - `openbudget_server/lib/src/web/routes/app_config_route.dart`
   - `openbudget_server/lib/server.dart`
 

@@ -2,41 +2,39 @@
 
 ## Project Overview
 
-OpenBudget is a cross-platform envelope budgeting app built with Flutter and Serverpod. It targets iOS, Android, Web, macOS, Windows, and Linux from a single codebase. The app is cloud-first (no offline/local-first) with AI-driven financial intelligence features.
+OpenBudget is a cross-platform envelope budgeting app. The product is the Rust app in `openbudget_kit/`, built with LeptosKit and backed by Serverpod. Write new app work in Rust. The previous Flutter app is frozen in [archived_flutter/](archived_flutter/README.md). Make Flutter bug fixes only when the owner asks.
 
 ## Repository Structure
 
-| Package                 | Type             | Description                                                 |
-| ----------------------- | ---------------- | ----------------------------------------------------------- |
-| `openbudget_app`        | Flutter app      | Main application entry point                                |
-| `openbudget_server`     | Serverpod server | Backend API and business logic                              |
-| `openbudget_client`     | Dart package     | Generated Serverpod client protocol                         |
-| `openbudget_core`       | Dart package     | Shared models, constants, utilities (no Flutter dependency) |
-| `openbudget_ui`         | Flutter package  | Shared widgets, theme, design tokens                        |
-| `openbudget_lints`      | Dart package     | Centralized lint rules (all packages depend on this)        |
-| `openbudget_test_utils` | Flutter package  | Shared test helpers (`pumpApp`, etc.)                       |
+| Package               | Type             | Description                                         |
+| --------------------- | ---------------- | --------------------------------------------------- |
+| `openbudget_kit/`     | Rust / LeptosKit | OpenBudget app                                      |
+| `openbudget_server/`  | Serverpod server | Backend API and business logic                      |
+| `openbudget_client/`  | Dart package     | Generated Serverpod client protocol                 |
+| `openbudget_core/`    | Dart package     | Shared models, utilities and tax rules              |
+| `openbudget_lints/`   | Dart package     | Centralized Dart lint rules                         |
+| `openbudget_scripts/` | Dart package     | Repository tooling                                  |
+| `openbudget_site/`    | Jaspr site       | Landing and policy pages                            |
+| `archived_flutter/`   | Flutter archive  | App, UI, test helpers and generated wiring metadata |
 
 ## Dependency Graph
 
 ```
-openbudget_app → openbudget_ui → openbudget_core
-               → openbudget_client
-               → openbudget_server (via Serverpod protocol)
-
-openbudget_test_utils → openbudget_ui → openbudget_core
-
-All packages → openbudget_lints (dev dependency)
+openbudget_kit → openbudget_server (via Serverpod protocol)
+openbudget_server → openbudget_core
 ```
 
 ## Key Commands
 
 ```bash
 # Development environment (requires devenv)
-devenv up                    # Start postgres + redis
+devenv up                    # Start Postgres, Redis and Serverpod
+
+# Rust app (from openbudget_kit/, using the pinned LeptosKit CLI)
+lk dev --platform web --no-secrets
 
 # Package management
 dart pub get                 # Resolve workspace dependencies
-melos run analyze             # Alias: melos analyze
 
 # Code quality
 melos run analyze             # Run dart analyze across all packages
@@ -62,19 +60,18 @@ monochange run notes         # Render the developer and user release notes
 
 ## Architecture Decisions
 
-- **State management**: Riverpod + Flutter Hooks. No `setState` outside trivial leaf widgets.
-- **Provider pattern**: repository → service → provider → UI
-- **Immutability**: State is immutable; mutations produce new state objects via Freezed.
-- **Code generation**: Serverpod, Riverpod, Freezed. Generated code (`*.g.dart`, `*.freezed.dart`) MUST be committed.
+- **Code generation**: Commit generated Serverpod, Riverpod and Freezed code (`*.g.dart`, `*.freezed.dart`).
 - **Multi-currency**: First-class concern in every data model and UI component.
 - **Cloud-first**: All data lives on Serverpod backend. No offline-first layer.
-- **Code push**: Shorebird for OTA updates on iOS/Android.
+- **Rust app localization**: Add English messages to `openbudget_kit/crates/messages/catalog/app_en.arb`.
 
-## Coding Conventions
+## Archived Flutter Maintenance
+
+These conventions apply when maintaining the archived app.
 
 ### Hooks-First Composition — No StatefulWidget, No StatelessWidget
 
-**Absolutely no `StatefulWidget` or `StatelessWidget` anywhere in the codebase.** This rule has zero exceptions.
+The archived Flutter code must follow the widget ban.
 
 - Widgets that need Riverpod: use `HookConsumerWidget`
 - Widgets that don't need Riverpod: use `HookWidget`
@@ -92,7 +89,7 @@ All state objects and DTOs MUST use `@freezed`. Use sealed class union types for
 
 ### Localization (i18n)
 
-All user-visible strings MUST come from `AppLocalizations`. No hardcoded strings in widgets. ARB files live in `openbudget_app/lib/l10n/`. Generated code outputs to `openbudget_app/lib/l10n/generated/`.
+Use `AppLocalizations` for user-visible strings. ARB files live in `archived_flutter/openbudget_app/lib/l10n/`. Generated code outputs to `archived_flutter/openbudget_app/lib/l10n/generated/`.
 
 ### Testing Discipline
 
@@ -119,7 +116,7 @@ When investigating a bug or verifying a feature, **always use the appropriate MC
 
 Use `GoRouter` for all navigation. Routes are defined in `app_router.dart` with `@riverpod`. Route constants live in `route_names.dart`. Auth redirects are handled in the router's `redirect` callback.
 
-### Accounting and Tax Domain Skills
+## Accounting and Tax Domain Skills
 
 Bookkeeping, invoicing, payroll and tax-return work follows the researched rules in `.claude/skills/` (also linked at `.agents/skills/`), not memory. Load the matching skill before changing that code: `double-entry-ledger`, `xero-migration`, `uk-personal-tax`, `uk-company-tax`, `uk-vat-payroll`, `us-federal-tax`, `nigeria-tax`, `germany-tax`, and `tax-planning-guardrails` for anything the assistant suggests. Each skill lists the figures it could not verify and when to re-check them. The scope and build order are in `docs/accounting-roadmap.md`. The plan for 20 countries and the universal layer is in `docs/tax-jurisdictions.md`, and the assistant (the Money guide) is designed in `docs/money-guide.md`.
 
@@ -131,10 +128,10 @@ The project uses [monochange](https://github.com/monochange/monochange) for **ch
 
 Each changeset targets exactly one audience, chosen by its type:
 
-| Stream                        | Types                                                                                              | Lands in                                                                                                |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `default` (developers)        | `breaking`, `native`, `feat`, `fix`, `perf`, `refactor`, `security`, `chore`, `ci`, `docs`, `test` | `CHANGELOG.md` and the GitHub release body                                                              |
-| `user` (people using the app) | `user_feat`, `user_improve`, `user_fix`                                                            | `WHATS_NEW.md` and `openbudget_app/assets/release_notes/<version>.json` (the in-app "What's new" sheet) |
+| Stream                        | Types                                                                                              | Lands in                                                                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `default` (developers)        | `breaking`, `native`, `feat`, `fix`, `perf`, `refactor`, `security`, `chore`, `ci`, `docs`, `test` | `CHANGELOG.md` and the GitHub release body                                                                                       |
+| `user` (people using the app) | `user_feat`, `user_improve`, `user_fix`                                                            | `WHATS_NEW.md` and `archived_flutter/openbudget_app/assets/release_notes/<version>.json` (the archived app's "What's new" sheet) |
 
 - Every PR that changes a package **must** include a changeset; CI enforces it with `monochange check` and `monochange preview`.
 - Write user changesets in product language: the outcome someone notices, never the implementation. Keep developer detail in a developer changeset.
@@ -142,7 +139,7 @@ Each changeset targets exactly one audience, chosen by its type:
 - On push to `main`, `.github/workflows/release.yml` runs `monochange run release-pr`, which opens or refreshes the release PR on `chore/release/*`. Merging it lands a release commit, which the next run tags and publishes with `monochange run publish-release`.
 - All packages are `publish_to: none`; nothing is published to pub.dev.
 
-### App Versioning Rules (`openbudget_app`)
+### Archived App Versioning Rules (`openbudget_app`)
 
 - **Major** bump = full app store release (native dependency changes — iOS Podfile, Android Gradle, etc.)
 - **Minor/Patch** bump = Shorebird code push (Dart-only changes)
@@ -150,7 +147,7 @@ Each changeset targets exactly one audience, chosen by its type:
 
 ### Pinned App Dependencies
 
-`openbudget_app/pubspec.yaml` must use **exact versions** for all external dependencies (no `^`, `>=`, or `~` ranges). Exceptions: `intl: any` (Flutter SDK peer), path deps, and SDK deps. CI enforces this via the `pinned-deps` job.
+`archived_flutter/openbudget_app/pubspec.yaml` must use **exact versions** for all external dependencies (no `^`, `>=`, or `~` ranges). Exceptions: `intl: any` (Flutter SDK peer), path deps, and SDK deps. The analyzer enforces this rule in CI.
 
 ## Commit Conventions
 
@@ -176,7 +173,7 @@ All work MUST go through feature branches and pull requests. No direct commits t
 
 ### CI Requirements
 
-All PRs must pass the CI jobs: `analyze` (`dart analyze --fatal-infos` with the widget, palette and pinned-dependency rules), `format` (dprint), `Ban StatefulWidget and StatelessWidget`, `Secrets Detection` (Gitleaks), `lint` (Swift, workflow docs, localization and the generated icon catalog), `test`, `changesets`, `server-test`, `integration-test`, `Release config guard`, and `Detect native dependency changes`. The `main` ruleset requires `analyze`, `test`, `format`, `integration-test`, the widget ban and `Secrets Detection` by name.
+CI runs `LeptosKit verification`, `analyze` (`dart analyze --fatal-infos` with the widget, palette and pinned-dependency rules), `format` (dprint), `Ban StatefulWidget and StatelessWidget`, `Secrets Detection` (Gitleaks), `lint` (including Swift, workflow docs, localization and generated assets), `test`, `changesets`, `server-test`, `integration-test`, `Release config guard`, and `Detect native dependency changes`. The `main` ruleset requires `analyze`, `test`, `format`, `integration-test`, the widget ban and `Secrets Detection` by name.
 
 ### Database Migrations (Minimize)
 
@@ -195,14 +192,10 @@ All PRs must pass the CI jobs: `analyze` (`dart analyze --fatal-infos` with the 
 
 ## Tech Stack
 
-- **Flutter** (latest stable) — all platforms
-- **Serverpod** 3.3.1 — backend with PostgreSQL
-- **Riverpod** + **Flutter Hooks** — state management
-- **Freezed** — immutable models
-- **Shorebird** — code push (iOS/Android)
+- **Rust** and **LeptosKit** — product app
+- **Serverpod** 4.1 — backend with PostgreSQL
+- **Flutter**, **Riverpod**, **Flutter Hooks**, **Freezed**, **GoRouter**, **Shorebird** and **Patrol** — archived app
 - **Devenv** — reproducible dev environment
-- **GoRouter** — declarative routing with auth redirects
 - **Melos** 7.x — monorepo tooling (config in root `pubspec.yaml`, no `melos.yaml`)
-- **Patrol** — E2E integration testing
 - **dprint** — non-Dart formatting
 - **monochange** — changeset-based versioning with developer and user release-note streams

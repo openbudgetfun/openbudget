@@ -24,9 +24,9 @@ dependencies:
   json_annotation: 4.12.0
   logging: 1.3.0
   openbudget_client:
-    path: ../openbudget_client
+    path: ../../openbudget_client
   openbudget_core:
-    path: ../openbudget_core
+    path: ../../openbudget_core
   openbudget_ui:
     path: ../openbudget_ui
   package_info_plus: 10.2.2
@@ -60,7 +60,7 @@ dev_dependencies:
     sdk: flutter
   json_serializable: 6.15.2
   openbudget_lints:
-    path: ../openbudget_lints
+    path: ../../openbudget_lints
   openbudget_test_utils:
     path: ../openbudget_test_utils
   patrol: 4.11.0
