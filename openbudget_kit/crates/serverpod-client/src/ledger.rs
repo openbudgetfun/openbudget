@@ -258,6 +258,23 @@ impl Client {
 		.await
 	}
 
+	/// Sets or moves the audited period lock. The UTC ISO 8601 calendar date
+	/// is inclusive. The lock also applies to earlier dates.
+	pub async fn set_ledger_lock_date(
+		&self,
+		token: &str,
+		entity_id: &str,
+		lock_date: &str,
+	) -> Result<LedgerPeriodLock, Error> {
+		self.call(
+			"ledger",
+			"setLockDate",
+			&serde_json::json!({"entityId": entity_id, "lockDate": lock_date}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn trial_balance(
 		&self,
 		token: &str,
@@ -280,6 +297,19 @@ impl Client {
 	) -> Result<Journal, Error> {
 		self.call("ledger", "saveDraftJournal", draft, Some(token))
 			.await
+	}
+
+	/// Posts the stored draft, making it immutable. The server revalidates the
+	/// stored lines and rejects dates on or before the period lock. Use
+	/// `post_reviewed_journal` to require a match with the reviewed draft.
+	pub async fn post_journal(&self, token: &str, journal_id: &str) -> Result<Journal, Error> {
+		self.call(
+			"ledger",
+			"postJournal",
+			&serde_json::json!({"journalId": journal_id}),
+			Some(token),
+		)
+		.await
 	}
 
 	pub async fn post_reviewed_journal(

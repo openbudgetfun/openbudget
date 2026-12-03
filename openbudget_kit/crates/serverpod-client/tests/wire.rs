@@ -581,8 +581,9 @@ async fn redirect_does_not_forward_credentials() {
 	let url = format!("http://{}", source.local_addr().unwrap());
 	let responder = tokio::spawn(async move {
 		let (mut stream, _) = source.accept().await.unwrap();
-		let mut request = [0; 4096];
-		stream.read(&mut request).await.unwrap();
+		let mut method = [0; 5];
+		stream.read_exact(&mut method).await.unwrap();
+		assert_eq!(&method, b"POST ");
 		let reply = format!(
 			"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{destination_addr}/capture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 		);
@@ -972,4 +973,1237 @@ async fn month_summaries_read_the_budget_summary_wire_shape_and_signed_units() {
 		body,
 		json!({"entityId":"entity", "fromMonth":202611, "toMonth":202611})
 	);
+}
+
+async fn wire_call<T>(
+	path: &str,
+	token: Option<&str>,
+	request: Value,
+	response: Value,
+	call: impl AsyncFn(&Client) -> Result<T, Error>,
+) -> T {
+	wire_call_with_rejection(
+		path,
+		token,
+		request,
+		response,
+		(
+			json!({
+				"className": "ValidationException",
+				"data": {"__className__": "ValidationException", "message": "Rejected"},
+			}),
+			ServerException::Validation,
+		),
+		call,
+	)
+	.await
+}
+
+async fn wire_call_with_rejection<T>(
+	path: &str,
+	token: Option<&str>,
+	request: Value,
+	response: Value,
+	rejection: (Value, ServerException),
+	call: impl AsyncFn(&Client) -> Result<T, Error>,
+) -> T {
+	let mut success = None;
+
+	for (status, reply) in [(200, response), (400, rejection.0)] {
+		let (url, capture) = server(status, &reply.to_string()).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let result = call(&client).await;
+		let (headers, body) = capture.await.unwrap();
+		assert!(
+			headers.starts_with(&format!("POST /api/{path} ")),
+			"{headers}"
+		);
+		let authorization = headers.lines().find_map(|line| {
+			let (name, value) = line.split_once(':')?;
+			name.eq_ignore_ascii_case("authorization")
+				.then(|| value.trim())
+		});
+		let expected_authorization = token.map(|token| format!("Bearer {token}"));
+		assert_eq!(authorization, expected_authorization.as_deref());
+		assert_eq!(body, request, "request for {path}");
+
+		if status == 200 {
+			success = Some(result.unwrap());
+		} else {
+			assert!(
+				matches!(
+					result,
+					Err(Error::Server {
+						status: 400,
+						exception: Some(exception),
+					}) if exception == rejection.1
+				),
+				"error for {path}"
+			);
+		}
+	}
+
+	success.unwrap()
+}
+
+fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(wire: Value) -> T {
+	let decoded: T = serde_json::from_value(wire.clone()).unwrap();
+	assert_eq!(serde_json::to_value(&decoded).unwrap(), wire);
+	decoded
+}
+
+const TX_ID: &str = "01951234-0000-7000-8000-000000000001";
+const ACCOUNT_ID: &str = "01951234-0000-7000-8000-000000000002";
+const ENTITY_ID: &str = "01951234-0000-7000-8000-000000000003";
+const ENVELOPE_ID: &str = "01951234-0000-7000-8000-000000000004";
+const PAYEE_ID: &str = "01951234-0000-7000-8000-000000000005";
+const PEER_ID: &str = "01951234-0000-7000-8000-000000000006";
+const PEER_ACCOUNT_ID: &str = "01951234-0000-7000-8000-000000000007";
+const TRANSFER_ID: &str = "01951234-0000-7000-8000-000000000008";
+const DATE: &str = "2026-11-01T00:00:00.000Z";
+
+fn full_transaction() -> Value {
+	json!({
+		"__className__": "TransactionView",
+		"transaction": {
+			"__className__": "Transaction", "id": TX_ID, "entityId": ENTITY_ID,
+			"accountId": ACCOUNT_ID, "date": DATE, "amountMinor": -1200, "baseAmountMinor": -960,
+			"fxRate": "0.8000", "fxRateDate": DATE, "fxRateSource": "manual", "kind": "standard",
+			"status": "cleared", "flag": "blue", "payeeId": PAYEE_ID, "description": "Shop",
+			"memo": "Header memo", "revision": 3, "createdAt": DATE, "updatedAt": DATE,
+		},
+		"lines": [{
+			"__className__": "TransactionLine", "transactionId": TX_ID,
+			"amountMinor": -1200, "baseAmountMinor": -960, "envelopeId": ENVELOPE_ID,
+			"ledgerAccountId": PEER_ID, "taxCategoryCode": "materials", "businessUsePercent": 50,
+			"salesTaxMinor": -200, "memo": "Line memo", "sortOrder": 0,
+		}],
+		"accountCurrencyCode": "EUR", "accountName": "Current", "payeeName": "Shop",
+	})
+}
+
+#[tokio::test]
+async fn transaction_detail_and_search_read_the_generated_models() {
+	use openbudget_serverpod_client::FxRateSource;
+	use openbudget_serverpod_client::TransactionFlag;
+	use openbudget_serverpod_client::TransactionQuery;
+	use openbudget_serverpod_client::TransactionStatus;
+
+	let response = full_transaction();
+	let tx = wire_call(
+		"transaction/get",
+		Some("token"),
+		json!({"transactionId": TX_ID}),
+		response.clone(),
+		async |client| client.get_transaction("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(tx.transaction.status, Some(TransactionStatus::Cleared));
+	assert_eq!(tx.transaction.flag, Some(TransactionFlag::Blue));
+	assert_eq!(tx.transaction.payee_id.as_deref(), Some(PAYEE_ID));
+	assert_eq!(tx.payee_name.as_deref(), Some("Shop"));
+	assert_eq!(tx.transaction.memo.as_deref(), Some("Header memo"));
+	assert_eq!(tx.transaction.base_amount_minor, Some(-960));
+	assert_eq!(tx.transaction.fx_rate.as_deref(), Some("0.8000"));
+	assert_eq!(tx.transaction.fx_rate_date.as_deref(), Some(DATE));
+	assert_eq!(tx.transaction.fx_rate_source, Some(FxRateSource::Manual));
+	assert_eq!(tx.lines[0].envelope_id.as_deref(), Some(ENVELOPE_ID));
+	assert_eq!(tx.lines[0].amount_minor, Some(-1200));
+	assert_eq!(tx.lines[0].business_use_percent, Some(50));
+	assert_eq!(tx.lines[0].sales_tax_minor, Some(-200));
+	assert_eq!(tx.lines[0].memo.as_deref(), Some("Line memo"));
+
+	let mut query = TransactionQuery::new(ENTITY_ID);
+	assert_eq!(
+		serde_json::to_value(&query).unwrap(),
+		json!({
+			"__className__": "TransactionQuery", "entityId": ENTITY_ID, "uncategorizedOnly": false, "limit": 50,
+		})
+	);
+	query.account_id = Some(ACCOUNT_ID.into());
+	query.envelope_id = Some(ENVELOPE_ID.into());
+	query.payee_id = Some(PAYEE_ID.into());
+	query.from_date = Some(DATE.into());
+	query.to_date = Some(DATE.into());
+	query.status = Some(TransactionStatus::Reconciled);
+	query.uncategorized_only = true;
+	query.search = Some("Shop".into());
+	query.limit = 12;
+	query.cursor = Some("opaque-cursor".into());
+	let query_wire = json!({
+		"__className__": "TransactionQuery", "entityId": ENTITY_ID, "accountId": ACCOUNT_ID,
+		"envelopeId": ENVELOPE_ID, "payeeId": PAYEE_ID, "fromDate": DATE, "toDate": DATE,
+		"status": "reconciled", "uncategorizedOnly": true, "search": "Shop", "limit": 12,
+		"cursor": "opaque-cursor",
+	});
+	let _: TransactionQuery = round_trip(query_wire.clone());
+	let page = wire_call(
+		"transaction/list",
+		Some("token"),
+		json!({"query": query_wire}),
+		json!({"__className__": "TransactionPage", "items": [response], "nextCursor": "next-cursor"}),
+		async |client| client.list_transactions("token", &query).await,
+	)
+	.await;
+	assert_eq!(page.items[0].transaction.id.as_deref(), Some(TX_ID));
+	assert_eq!(page.next_cursor.as_deref(), Some("next-cursor"));
+}
+
+#[tokio::test]
+async fn transaction_update_and_delete_use_the_generated_arguments() {
+	use openbudget_serverpod_client::TransactionFlag;
+	use openbudget_serverpod_client::TransactionInput;
+	use openbudget_serverpod_client::TransactionLineInput;
+	use openbudget_serverpod_client::TransactionStatus;
+
+	let mut line = TransactionLineInput::new(-1200, Some(ENVELOPE_ID.into()));
+	line.ledger_account_id = Some(PEER_ID.into());
+	line.tax_category_code = Some("materials".into());
+	line.business_use_percent = Some(50);
+	line.sales_tax_minor = Some(-200);
+	line.memo = Some("Line memo".into());
+	let mut input = TransactionInput::new(
+		ACCOUNT_ID.into(),
+		DATE.into(),
+		-1200,
+		"Shop".into(),
+		vec![line],
+	)
+	.with_status(TransactionStatus::Cleared);
+	input.fx_rate = Some("0.8000".into());
+	input.payee_id = Some(PAYEE_ID.into());
+	input.memo = Some("Header memo".into());
+	input.flag = Some(TransactionFlag::Blue);
+	let tx = wire_call(
+		"transaction/update",
+		Some("token"),
+		json!({
+			"transactionId": TX_ID,
+			"input": {
+				"__className__": "TransactionInput", "accountId": ACCOUNT_ID, "date": DATE,
+				"amountMinor": -1200, "fxRate": "0.8000", "payeeId": PAYEE_ID, "description": "Shop",
+				"memo": "Header memo", "status": "cleared", "flag": "blue",
+				"lines": [{
+					"__className__": "TransactionLineInput", "amountMinor": -1200,
+					"envelopeId": ENVELOPE_ID, "ledgerAccountId": PEER_ID, "taxCategoryCode": "materials",
+					"businessUsePercent": 50, "salesTaxMinor": -200, "memo": "Line memo",
+				}],
+			},
+		}),
+		full_transaction(),
+		async |client| client.update_transaction("token", TX_ID, &input).await,
+	)
+	.await;
+	assert_eq!(tx.transaction.revision, 3);
+
+	wire_call(
+		"transaction/delete",
+		Some("token"),
+		json!({"transactionId": TX_ID}),
+		Value::Null,
+		async |client| client.delete_transaction("token", TX_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn transaction_bulk_metadata_updates_return_changed_counts() {
+	use openbudget_serverpod_client::ClearanceStatus;
+	use openbudget_serverpod_client::TransactionFlag;
+
+	for (status, wire) in [
+		(ClearanceStatus::Cleared, "cleared"),
+		(ClearanceStatus::Uncleared, "uncleared"),
+	] {
+		assert_eq!(
+			wire_call(
+				"transaction/setStatus",
+				Some("token"),
+				json!({"transactionIds": [TX_ID, PEER_ID], "status": wire}),
+				json!(2),
+				async |client| {
+					client
+						.set_transaction_status("token", &[TX_ID, PEER_ID], status)
+						.await
+				},
+			)
+			.await,
+			2,
+		);
+	}
+
+	for (flag, wire) in [
+		(Some(TransactionFlag::Blue), json!("blue")),
+		(None, Value::Null),
+	] {
+		assert_eq!(
+			wire_call(
+				"transaction/setFlag",
+				Some("token"),
+				json!({"transactionIds": [TX_ID, PEER_ID], "flag": wire}),
+				json!(1),
+				async |client| {
+					client
+						.set_transaction_flag("token", &[TX_ID, PEER_ID], flag)
+						.await
+				},
+			)
+			.await,
+			1,
+		);
+	}
+}
+
+#[tokio::test]
+async fn update_transfer_reads_two_linked_legs() {
+	use openbudget_serverpod_client::TransactionStatus;
+	use openbudget_serverpod_client::TransferInput;
+	use openbudget_serverpod_client::TransferReceipt;
+
+	let mut input = TransferInput::new(
+		ACCOUNT_ID.into(),
+		PEER_ACCOUNT_ID.into(),
+		DATE.into(),
+		1200,
+		TransferReceipt::Explicit(960),
+	);
+	input.memo = Some("Moved".into());
+	input.status = TransactionStatus::Cleared;
+	let mut outgoing = full_transaction();
+	outgoing["transferPeer"] = json!({
+		"__className__": "TransferPeerView", "transferId": TRANSFER_ID, "transactionId": PEER_ID,
+		"accountId": PEER_ACCOUNT_ID, "accountName": "Savings", "entityId": ENTITY_ID,
+		"amountMinor": 960, "currencyCode": "GBP",
+	});
+	let mut incoming = full_transaction();
+	incoming["transaction"]["id"] = json!(PEER_ID);
+	incoming["transaction"]["accountId"] = json!(PEER_ACCOUNT_ID);
+	incoming["transaction"]["amountMinor"] = json!(960);
+	let [outgoing, incoming] = wire_call(
+		"transaction/updateTransfer",
+		Some("token"),
+		json!({
+			"transferId": TRANSFER_ID,
+			"input": {
+				"__className__": "TransferInput", "fromAccountId": ACCOUNT_ID,
+				"toAccountId": PEER_ACCOUNT_ID, "date": DATE, "fromAmountMinor": 1200,
+				"toAmountMinor": 960, "useMarketRate": false, "memo": "Moved", "status": "cleared",
+			},
+		}),
+		json!([outgoing, incoming]),
+		async |client| client.update_transfer("token", TRANSFER_ID, &input).await,
+	)
+	.await;
+	let peer = outgoing.transfer_peer.unwrap();
+	assert_eq!(peer.transfer_id.as_deref(), Some(TRANSFER_ID));
+	assert_eq!(peer.transaction_id, incoming.transaction.id);
+	assert_eq!(peer.account_id, Some(incoming.transaction.account_id));
+	assert_eq!(peer.amount_minor, Some(incoming.transaction.amount_minor));
+	assert_eq!(peer.currency_code.as_deref(), Some("GBP"));
+}
+
+#[tokio::test]
+async fn reconciliation_reads_difference_and_optional_adjustment() {
+	use openbudget_serverpod_client::ReconcileResult;
+
+	for (adjust, count) in [(false, 0), (true, 3)] {
+		let mut response = json!({
+			"__className__": "ReconcileResult", "clearedBalanceMinor": -1200,
+			"differenceMinor": 200, "reconciledCount": count,
+		});
+		if adjust {
+			response["adjustmentTransactionId"] = json!(TX_ID);
+		}
+		let _: ReconcileResult = round_trip(response.clone());
+		let result = wire_call(
+			"transaction/reconcile",
+			Some("token"),
+			json!({
+				"accountId": ACCOUNT_ID, "statementDate": DATE,
+				"statementBalanceMinor": -1000, "createAdjustment": adjust,
+			}),
+			response,
+			async |client| {
+				client
+					.reconcile("token", ACCOUNT_ID, DATE, -1000, adjust)
+					.await
+			},
+		)
+		.await;
+		assert_eq!(result.cleared_balance_minor, -1200);
+		assert_eq!(result.difference_minor, 200);
+		assert_eq!(
+			result.adjustment_transaction_id.as_deref(),
+			adjust.then_some(TX_ID)
+		);
+		assert_eq!(result.reconciled_count, count);
+	}
+}
+
+#[test]
+fn transaction_enums_round_trip_generated_names() {
+	use openbudget_serverpod_client::ClearanceStatus;
+	use openbudget_serverpod_client::FxRateSource;
+	use openbudget_serverpod_client::TransactionFlag;
+	use openbudget_serverpod_client::TransactionKind;
+	use openbudget_serverpod_client::TransactionStatus;
+
+	for wire in ["uncleared", "cleared", "reconciled"] {
+		let _: TransactionStatus = round_trip(json!(wire));
+	}
+	for wire in ["uncleared", "cleared"] {
+		let _: ClearanceStatus = round_trip(json!(wire));
+	}
+	for wire in ["red", "orange", "yellow", "green", "blue", "purple"] {
+		let _: TransactionFlag = round_trip(json!(wire));
+	}
+	for wire in [
+		"standard",
+		"openingBalance",
+		"balanceAdjustment",
+		"fxRevaluation",
+	] {
+		let _: TransactionKind = round_trip(json!(wire));
+	}
+	for wire in ["identity", "market", "implied", "manual"] {
+		let _: FxRateSource = round_trip(json!(wire));
+	}
+}
+
+const CATEGORY_ID: &str = "01951234-0000-7000-8000-000000000009";
+const OTHER_CATEGORY_ID: &str = "01951234-0000-7000-8000-000000000010";
+const GOAL_ID: &str = "01951234-0000-7000-8000-000000000011";
+
+fn category_wire() -> Value {
+	json!({
+		"__className__": "Category", "id": CATEGORY_ID, "entityId": ENTITY_ID,
+		"name": "Fixed costs", "sortOrder": 0, "isHidden": false, "createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+fn envelope_wire() -> Value {
+	json!({
+		"__className__": "Envelope", "id": ENVELOPE_ID, "entityId": ENTITY_ID,
+		"categoryId": CATEGORY_ID, "name": "Food", "sortOrder": 0, "isHidden": false,
+		"createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+fn goal_wire(kind: &str, target_date: Option<&str>) -> Value {
+	let mut goal = json!({
+		"__className__": "EnvelopeGoal", "id": GOAL_ID, "entityId": ENTITY_ID,
+		"envelopeId": ENVELOPE_ID, "kind": kind, "amountMinor": 18000,
+		"createdAt": DATE, "updatedAt": DATE,
+	});
+
+	if let Some(date) = target_date {
+		goal["targetDate"] = json!(date);
+	}
+
+	goal
+}
+
+#[tokio::test]
+async fn category_calls_use_group_ids_and_exact_order() {
+	let category = category_wire();
+	let created = wire_call(
+		"category/create",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "name": "Fixed costs"}),
+		category.clone(),
+		async |client| {
+			client
+				.create_category("token", ENTITY_ID, "Fixed costs")
+				.await
+		},
+	)
+	.await;
+	assert_eq!(created.name, "Fixed costs");
+
+	let mut hidden = category.clone();
+	hidden["isHidden"] = json!(true);
+	hidden["name"] = json!("Bills");
+	let listed = wire_call(
+		"category/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([hidden]),
+		async |client| client.list_categories("token", ENTITY_ID).await,
+	)
+	.await;
+	assert!(listed[0].is_hidden);
+
+	let fetched = wire_call(
+		"category/get",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID}),
+		category.clone(),
+		async |client| client.get_category("token", CATEGORY_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.id.as_deref(), Some(CATEGORY_ID));
+
+	let updated = wire_call(
+		"category/update",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID, "name": "Bills", "isHidden": true}),
+		hidden.clone(),
+		async |client| {
+			client
+				.update_category("token", CATEGORY_ID, Some("Bills"), Some(true))
+				.await
+		},
+	)
+	.await;
+	assert_eq!(updated.name, "Bills");
+	assert!(updated.is_hidden);
+
+	let mut other = category.clone();
+	other["id"] = json!(OTHER_CATEGORY_ID);
+	hidden["sortOrder"] = json!(1);
+	let reordered = wire_call(
+		"category/reorder",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "categoryIds": [OTHER_CATEGORY_ID, CATEGORY_ID]}),
+		json!([other, hidden]),
+		async |client| {
+			client
+				.reorder_categories("token", ENTITY_ID, &[OTHER_CATEGORY_ID, CATEGORY_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(reordered[0].id.as_deref(), Some(OTHER_CATEGORY_ID));
+	assert_eq!(reordered[1].sort_order, 1);
+
+	wire_call(
+		"category/delete",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID}),
+		Value::Null,
+		async |client| client.delete_category("token", CATEGORY_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn envelope_calls_cover_move_hide_order_and_reassignment() {
+	use openbudget_serverpod_client::CreateEnvelope;
+	use openbudget_serverpod_client::UpdateEnvelope;
+
+	let mut envelope = envelope_wire();
+	envelope["note"] = json!("Weekly");
+	let create = CreateEnvelope {
+		category_id: CATEGORY_ID,
+		name: "Food",
+		note: Some("Weekly"),
+		tax_category_code: None,
+	};
+	let created = wire_call(
+		"envelope/create",
+		Some("token"),
+		json!({"categoryId": CATEGORY_ID, "name": "Food", "note": "Weekly", "taxCategoryCode": null}),
+		envelope.clone(),
+		async |client| client.create_envelope("token", &create).await,
+	)
+	.await;
+	assert_eq!(created.note.as_deref(), Some("Weekly"));
+
+	let fetched = wire_call(
+		"envelope/get",
+		Some("token"),
+		json!({"envelopeId": ENVELOPE_ID}),
+		envelope,
+		async |client| client.get_envelope("token", ENVELOPE_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.category_id, CATEGORY_ID);
+
+	let mut update = UpdateEnvelope::new(ENVELOPE_ID);
+	update.category_id = Some(OTHER_CATEGORY_ID);
+	update.is_hidden = Some(true);
+	update.name = Some("Groceries");
+	update.note = Some("");
+	update.clear_tax_category_code = Some(true);
+	update.clear_default_ledger_account = Some(true);
+	let mut moved = envelope_wire();
+	moved["categoryId"] = json!(OTHER_CATEGORY_ID);
+	moved["isHidden"] = json!(true);
+	moved["name"] = json!("Groceries");
+	let updated = wire_call(
+		"envelope/update",
+		Some("token"),
+		json!({
+			"envelopeId": ENVELOPE_ID, "categoryId": OTHER_CATEGORY_ID, "name": "Groceries", "note": "",
+			"isHidden": true, "taxCategoryCode": null, "clearTaxCategoryCode": true,
+			"defaultLedgerAccountId": null, "clearDefaultLedgerAccount": true,
+		}),
+		moved.clone(),
+		async |client| client.update_envelope("token", &update).await,
+	)
+	.await;
+	assert_eq!(updated.category_id, OTHER_CATEGORY_ID);
+	assert!(updated.is_hidden);
+	assert!(updated.note.is_none());
+
+	let reordered = wire_call(
+		"envelope/reorder",
+		Some("token"),
+		json!({"categoryId": OTHER_CATEGORY_ID, "envelopeIds": [ENVELOPE_ID]}),
+		json!([moved]),
+		async |client| {
+			client
+				.reorder_envelopes("token", OTHER_CATEGORY_ID, &[ENVELOPE_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(reordered[0].id.as_deref(), Some(ENVELOPE_ID));
+
+	wire_call(
+		"envelope/delete",
+		Some("token"),
+		json!({"envelopeId": ENVELOPE_ID, "reassignToEnvelopeId": PEER_ID}),
+		Value::Null,
+		async |client| {
+			client
+				.delete_envelope("token", ENVELOPE_ID, Some(PEER_ID))
+				.await
+		},
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn envelope_goals_cover_each_kind_and_target_date() {
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+
+	for (kind, wire, target) in [
+		(EnvelopeGoalKind::TargetBalance, "targetBalance", None),
+		(EnvelopeGoalKind::MonthlyFunding, "monthlyFunding", None),
+		(EnvelopeGoalKind::TargetByDate, "targetByDate", Some(DATE)),
+	] {
+		assert_eq!(round_trip::<EnvelopeGoalKind>(json!(wire)), kind);
+		let goal = wire_call(
+			"envelopeGoal/upsert",
+			Some("token"),
+			json!({"envelopeId": ENVELOPE_ID, "kind": wire, "amountMinor": 18000, "targetDate": target}),
+			goal_wire(wire, target),
+			async |client| {
+				client
+					.upsert_envelope_goal("token", ENVELOPE_ID, kind, 18000, target)
+					.await
+			},
+		)
+		.await;
+		assert_eq!(goal.kind, kind);
+		assert_eq!(goal.amount_minor, 18000);
+		assert_eq!(goal.target_date.as_deref(), target);
+	}
+
+	let goals = wire_call(
+		"envelopeGoal/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([goal_wire("monthlyFunding", None)]),
+		async |client| client.list_envelope_goals("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(goals[0].envelope_id, ENVELOPE_ID);
+
+	wire_call(
+		"envelopeGoal/delete",
+		Some("token"),
+		json!({"goalId": GOAL_ID}),
+		Value::Null,
+		async |client| client.delete_envelope_goal("token", GOAL_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn allocation_batch_encodes_absolute_totals_and_reads_goal_and_carryover() {
+	use openbudget_serverpod_client::AllocationInput;
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+
+	let zero = json!({
+		"__className__": "AllocationInput", "envelopeId": PEER_ID, "allocatedMinor": 0,
+	});
+	let replacement = json!({
+		"__className__": "AllocationInput", "envelopeId": ENVELOPE_ID, "allocatedMinor": 12500,
+	});
+	let allocations = [
+		AllocationInput {
+			envelope_id: PEER_ID.into(),
+			allocated_minor: 0,
+		},
+		AllocationInput {
+			envelope_id: ENVELOPE_ID.into(),
+			allocated_minor: 12500,
+		},
+	];
+	let _: AllocationInput = round_trip(replacement.clone());
+	let plan = wire_call(
+		"budget/setAllocations",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "month": 202611, "allocations": [zero, replacement]}),
+		json!({
+			"__className__": "BudgetMonthView", "entityId": ENTITY_ID,
+			"month": 202611, "currencyCode": "GBP",
+			"summary": {
+				"__className__": "BudgetMonthSummary", "month": 202611, "incomeMinor": 24000,
+				"uncategorizedMinor": 0, "fxDifferenceMinor": 0, "allocatedMinor": 12500,
+				"activityMinor": -1000, "overspentLastMonthMinor": 0, "assignedInFutureMinor": 0,
+				"readyToAssignMinor": 11500, "availableMinor": 11800,
+			},
+			"categories": [category_wire()],
+			"envelopes": [{
+				"__className__": "EnvelopeMonthView", "envelope": envelope_wire(),
+				"goal": goal_wire("monthlyFunding", None), "carryoverMinor": 300,
+				"allocatedMinor": 12500, "activityMinor": -1000, "availableMinor": 11800,
+				"goalUnderfundedMinor": 5500,
+			}],
+		}),
+		async |client| {
+			client
+				.set_allocations("token", ENTITY_ID, 202611, &allocations)
+				.await
+		},
+	)
+	.await;
+	let envelope = &plan.envelopes[0];
+	assert_eq!(
+		envelope.goal.as_ref().unwrap().kind,
+		EnvelopeGoalKind::MonthlyFunding
+	);
+	assert_eq!(envelope.carryover_minor, 300);
+	assert_eq!(envelope.allocated_minor, 12500);
+	assert_eq!(envelope.goal_underfunded_minor, 5500);
+	assert_eq!(plan.summary.ready_to_assign_minor, 11500);
+}
+
+#[tokio::test]
+async fn payee_calls_manage_names_references_and_category_memory() {
+	use openbudget_serverpod_client::Payee;
+
+	let payee = json!({
+		"__className__": "Payee", "id": PAYEE_ID, "entityId": ENTITY_ID,
+		"name": "Corner shop", "createdAt": DATE,
+	});
+	let _: Payee = round_trip(payee.clone());
+
+	let listed = wire_call(
+		"payee/list",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([payee]),
+		async |client| client.list_payees("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(listed[0].name, "Corner shop");
+
+	let created = wire_call(
+		"payee/create",
+		Some("token"),
+		json!({"name": "Corner shop", "entityId": ENTITY_ID}),
+		payee.clone(),
+		async |client| client.create_payee("token", ENTITY_ID, "Corner shop").await,
+	)
+	.await;
+	assert_eq!(created.created_at, DATE);
+
+	let fetched = wire_call(
+		"payee/get",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID}),
+		payee.clone(),
+		async |client| client.get_payee("token", PAYEE_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.id.as_deref(), Some(PAYEE_ID));
+
+	let mut renamed = payee;
+	renamed["name"] = json!("Corner market");
+	let changed = wire_call(
+		"payee/update",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID, "name": "Corner market"}),
+		renamed.clone(),
+		async |client| {
+			client
+				.rename_payee("token", PAYEE_ID, "Corner market")
+				.await
+		},
+	)
+	.await;
+	assert_eq!(changed.name, "Corner market");
+
+	for envelope in [Some(ENVELOPE_ID), None] {
+		let remembered = wire_call(
+			"payee/lastUsedEnvelopeId",
+			Some("token"),
+			json!({"payeeId": PAYEE_ID, "entityId": ENTITY_ID}),
+			json!(envelope),
+			async |client| {
+				client
+					.last_used_envelope_id("token", ENTITY_ID, PAYEE_ID)
+					.await
+			},
+		)
+		.await;
+		assert_eq!(remembered.as_deref(), envelope);
+	}
+
+	let moved = wire_call(
+		"payee/merge",
+		Some("token"),
+		json!({"sourcePayeeId": PAYEE_ID, "targetPayeeId": PEER_ID}),
+		json!(3),
+		async |client| client.merge_payees("token", PAYEE_ID, PEER_ID).await,
+	)
+	.await;
+	assert_eq!(moved, 3);
+
+	let deleted = wire_call(
+		"payee/delete",
+		Some("token"),
+		json!({"payeeId": PAYEE_ID}),
+		renamed,
+		async |client| client.delete_payee("token", PAYEE_ID).await,
+	)
+	.await;
+	assert_eq!(deleted.id.as_deref(), Some(PAYEE_ID));
+}
+
+fn account_wire() -> Value {
+	json!({
+		"__className__": "Account", "id": ACCOUNT_ID, "entityId": ENTITY_ID,
+		"name": "Current", "kind": "checking", "currencyCode": "GBP",
+		"balanceSource": "transactions", "balanceMinor": 12000, "onBudget": true,
+		"institutionId": PEER_ID, "note": "Bills", "sortOrder": 0,
+		"createdAt": DATE, "updatedAt": DATE,
+	})
+}
+
+#[tokio::test]
+async fn account_calls_cover_opening_balance_editing_and_lifecycle() {
+	use openbudget_serverpod_client::AccountBalanceSource;
+	use openbudget_serverpod_client::AccountDetails;
+	use openbudget_serverpod_client::AccountKind;
+	use openbudget_serverpod_client::CreateAccount;
+	use openbudget_serverpod_client::UpdateAccount;
+
+	let account = account_wire();
+	let _: AccountDetails = round_trip(account.clone());
+	let input = CreateAccount {
+		entity_id: ENTITY_ID,
+		name: "Current",
+		kind: AccountKind::Checking,
+		currency_code: "GBP",
+		balance_source: Some(AccountBalanceSource::Transactions),
+		on_budget: Some(true),
+		opening_balance_minor: Some(12000),
+		opening_date: Some(DATE),
+		institution_id: Some(PEER_ID),
+		note: Some("Bills"),
+	};
+	let created = wire_call(
+		"account/create",
+		Some("token"),
+		json!({
+			"entityId": ENTITY_ID, "name": "Current", "kind": "checking", "currencyCode": "GBP",
+			"balanceSource": "transactions", "onBudget": true, "openingBalanceMinor": 12000,
+			"openingDate": DATE, "institutionId": PEER_ID, "note": "Bills",
+		}),
+		account.clone(),
+		async |client| client.create_account("token", &input).await,
+	)
+	.await;
+	assert_eq!(created.account.balance_minor, 12000);
+	assert_eq!(created.institution_id.as_deref(), Some(PEER_ID));
+
+	let fetched = wire_call(
+		"account/get",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		account.clone(),
+		async |client| client.get_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(fetched.note.as_deref(), Some("Bills"));
+
+	let mut input = UpdateAccount::new(ACCOUNT_ID);
+	input.name = Some("Reserve");
+	input.kind = Some(AccountKind::Savings);
+	input.sort_order = Some(1);
+	input.clear_institution = Some(true);
+	input.note = Some("");
+	let mut updated = account;
+	updated["name"] = json!("Reserve");
+	updated["kind"] = json!("savings");
+	updated["sortOrder"] = json!(1);
+	let fields = updated.as_object_mut().unwrap();
+	fields.remove("institutionId");
+	fields.remove("note");
+	let changed = wire_call(
+		"account/update",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID, "name": "Reserve", "kind": "savings", "onBudget": null,
+			"institutionId": null, "clearInstitution": true, "note": "", "sortOrder": 1,
+		}),
+		updated.clone(),
+		async |client| client.update_account("token", &input).await,
+	)
+	.await;
+	assert_eq!(changed.account.name, "Reserve");
+	assert!(changed.institution_id.is_none());
+	assert!(changed.note.is_none());
+
+	let mut other = account_wire();
+	other["id"] = json!(PEER_ACCOUNT_ID);
+	let ordered = wire_call(
+		"account/reorder",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "accountIds": [PEER_ACCOUNT_ID, ACCOUNT_ID]}),
+		json!([other, updated]),
+		async |client| {
+			client
+				.reorder_accounts("token", ENTITY_ID, &[PEER_ACCOUNT_ID, ACCOUNT_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(ordered[0].account.id.as_deref(), Some(PEER_ACCOUNT_ID));
+	assert_eq!(ordered[1].sort_order, 1);
+
+	updated["balanceMinor"] = json!(0);
+	let mut closed = updated.clone();
+	closed["closedAt"] = json!(DATE);
+	let closed = wire_call(
+		"account/close",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		closed,
+		async |client| client.close_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(closed.account.closed_at.as_deref(), Some(DATE));
+
+	let reopened = wire_call(
+		"account/reopen",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		updated,
+		async |client| client.reopen_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert!(reopened.account.closed_at.is_none());
+
+	wire_call(
+		"account/delete",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		Value::Null,
+		async |client| client.delete_account("token", ACCOUNT_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn account_balance_and_valuation_calls_read_generated_views() {
+	use openbudget_serverpod_client::AccountBalancesView;
+	use openbudget_serverpod_client::AccountValuation;
+	use openbudget_serverpod_client::ValuationSource;
+
+	let balances = json!({
+		"__className__": "AccountBalancesView", "accountId": ACCOUNT_ID, "currencyCode": "GBP",
+		"balanceMinor": 530, "clearedMinor": 600, "unclearedMinor": -70,
+		"reportedBalanceMinor": 605, "reportedBalanceAt": DATE, "reconciledThroughDate": DATE,
+	});
+	let _: AccountBalancesView = round_trip(balances.clone());
+	let result = wire_call(
+		"account/getBalances",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		balances,
+		async |client| client.account_balances("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(result.balance_minor, 530);
+	assert_eq!(result.cleared_minor, 600);
+	assert_eq!(result.uncleared_minor, -70);
+	assert_eq!(result.reported_balance_minor, Some(605));
+	assert_eq!(result.reported_balance_at.as_deref(), Some(DATE));
+	assert_eq!(result.reconciled_through_date.as_deref(), Some(DATE));
+
+	let valuation = json!({
+		"__className__": "AccountValuation", "id": TX_ID, "accountId": ACCOUNT_ID,
+		"valuationDate": DATE, "valueMinor": -8200, "source": "manual", "note": "Statement",
+		"createdAt": DATE, "updatedAt": DATE,
+	});
+	let _: AccountValuation = round_trip(valuation.clone());
+	let entries = wire_call(
+		"account/listValuations",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		json!([valuation]),
+		async |client| client.list_account_valuations("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(entries[0].value_minor, -8200);
+
+	let updated = wire_call(
+		"account/setValuation",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID, "valuationDate": DATE, "valueMinor": -8200, "note": "Statement",
+		}),
+		valuation,
+		async |client| {
+			client
+				.set_account_valuation("token", ACCOUNT_ID, DATE, -8200, Some("Statement"))
+				.await
+		},
+	)
+	.await;
+	assert_eq!(updated.source, ValuationSource::Manual);
+	assert_eq!(updated.valuation_date, DATE);
+
+	wire_call(
+		"account/deleteValuation",
+		Some("token"),
+		json!({"valuationId": TX_ID}),
+		Value::Null,
+		async |client| client.delete_account_valuation("token", TX_ID).await,
+	)
+	.await;
+}
+
+#[test]
+fn account_enums_round_trip_generated_names() {
+	use openbudget_serverpod_client::AccountBalanceSource;
+	use openbudget_serverpod_client::AccountKind;
+	use openbudget_serverpod_client::ValuationSource;
+
+	for wire in [
+		"cash",
+		"checking",
+		"savings",
+		"creditCard",
+		"loan",
+		"mortgage",
+		"investment",
+		"crypto",
+		"property",
+		"vehicle",
+		"otherAsset",
+		"otherLiability",
+	] {
+		let _: AccountKind = round_trip(json!(wire));
+	}
+	for wire in ["transactions", "valuations"] {
+		let _: AccountBalanceSource = round_trip(json!(wire));
+	}
+	for wire in ["manual", "plaid", "wallet", "imported"] {
+		let _: ValuationSource = round_trip(json!(wire));
+	}
+}
+
+#[tokio::test]
+async fn password_reset_sends_unauthenticated_code_flow_and_reads_provider_errors() {
+	use openbudget_serverpod_client::PasswordResetReason;
+
+	fn rejection(reason: &'static str, decoded: PasswordResetReason) -> (Value, ServerException) {
+		let name = "serverpod_auth_idp.EmailAccountPasswordResetException";
+		(
+			json!({"className": name, "data": {"__className__": name, "reason": reason}}),
+			ServerException::PasswordReset(decoded),
+		)
+	}
+
+	let request = wire_call_with_rejection(
+		"emailIdp/startPasswordReset",
+		None,
+		json!({"email": "user@example.invalid"}),
+		json!(TX_ID),
+		rejection("tooManyAttempts", PasswordResetReason::TooManyAttempts),
+		async |client| client.start_password_reset("user@example.invalid").await,
+	)
+	.await;
+	assert_eq!(request, TX_ID);
+
+	let finish_token = wire_call_with_rejection(
+		"emailIdp/verifyPasswordResetCode",
+		None,
+		json!({"passwordResetRequestId": TX_ID, "verificationCode": "012345"}),
+		json!("reset-finish-token"),
+		rejection("expired", PasswordResetReason::Expired),
+		async |client| client.verify_password_reset_code(TX_ID, "012345").await,
+	)
+	.await;
+	assert_eq!(finish_token, "reset-finish-token");
+
+	wire_call_with_rejection(
+		"emailIdp/finishPasswordReset",
+		None,
+		json!({
+			"finishPasswordResetToken": "reset-finish-token", "newPassword": "example password",
+		}),
+		Value::Null,
+		rejection("policyViolation", PasswordResetReason::PolicyViolation),
+		async |client| {
+			client
+				.finish_password_reset(&finish_token, "example password")
+				.await
+		},
+	)
+	.await;
+
+	for wire in [
+		"expired",
+		"invalid",
+		"policyViolation",
+		"tooManyAttempts",
+		"unknown",
+	] {
+		let _: PasswordResetReason = round_trip(json!(wire));
+	}
+}
+
+#[tokio::test]
+async fn money_guide_proposals_list_apply_and_dismiss_with_typed_actions() {
+	use openbudget_serverpod_client::AgentProposal;
+	use openbudget_serverpod_client::AgentProposalKind;
+	use openbudget_serverpod_client::AgentProposalPayload;
+	use openbudget_serverpod_client::AgentProposalStatus;
+	use openbudget_serverpod_client::ProposalEnvelopeTaxCategory;
+	use openbudget_serverpod_client::ProposalMoveMoney;
+	use openbudget_serverpod_client::ProposalTransactionTaxCategory;
+
+	fn proposal_wire(kind: &str, payload: &Value) -> Value {
+		json!({
+			"__className__": "AgentProposal", "id": TX_ID, "userId": PEER_ID,
+			"entityId": ENTITY_ID, "conversationId": PEER_ACCOUNT_ID, "kind": kind,
+			"payloadJson": payload.to_string(), "summary": "Review the change",
+			"status": "pending", "createdAt": DATE,
+		})
+	}
+
+	let move_action = json!({
+		"entityId": ENTITY_ID, "fromEnvelopeId": ENVELOPE_ID, "toEnvelopeId": PEER_ID,
+		"amountMinor": 1700, "month": 202611, "reason": "Cover groceries",
+	});
+	let line_action = json!({
+		"entityId": ENTITY_ID, "transactionLineId": PEER_ID, "code": "materials",
+		"businessUsePercent": null, "reason": "Business purchase",
+	});
+	let envelope_action = json!({
+		"entityId": ENTITY_ID, "envelopeId": ENVELOPE_ID, "code": "materials",
+		"reason": "Business supplies",
+	});
+	let _: ProposalMoveMoney = round_trip(move_action.clone());
+	let _: ProposalTransactionTaxCategory = round_trip(line_action.clone());
+	let _: ProposalEnvelopeTaxCategory = round_trip(envelope_action.clone());
+
+	let proposal = proposal_wire("moveMoney", &move_action);
+	let line = proposal_wire("setTransactionTaxCategory", &line_action);
+	let envelope = proposal_wire("setEnvelopeTaxCategory", &envelope_action);
+	for wire in [&proposal, &line, &envelope] {
+		let _: AgentProposal = round_trip(wire.clone());
+	}
+
+	let listed = wire_call(
+		"agent/listProposals",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "pendingOnly": false}),
+		json!([proposal, line, envelope]),
+		async |client| client.list_agent_proposals("token", ENTITY_ID, false).await,
+	)
+	.await;
+	assert!(matches!(
+		listed[0].payload().unwrap(),
+		AgentProposalPayload::MoveMoney(change) if change.amount_minor == 1700 && change.from_envelope_id == ENVELOPE_ID
+	));
+	assert!(matches!(
+		listed[1].payload().unwrap(),
+		AgentProposalPayload::SetTransactionTaxCategory(change) if change.transaction_line_id == PEER_ID && change.business_use_percent.is_none()
+	));
+	assert!(matches!(
+		listed[2].payload().unwrap(),
+		AgentProposalPayload::SetEnvelopeTaxCategory(change) if change.envelope_id == ENVELOPE_ID && change.code == "materials"
+	));
+
+	let mut applied = proposal.clone();
+	applied["status"] = json!("applied");
+	applied["resolvedAt"] = json!(DATE);
+	let result = wire_call(
+		"agent/applyProposal",
+		Some("token"),
+		json!({"proposalId": TX_ID}),
+		applied,
+		async |client| client.apply_agent_proposal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(result.status, AgentProposalStatus::Applied);
+	assert_eq!(result.resolved_at.as_deref(), Some(DATE));
+
+	let mut dismissed = proposal_wire("setTransactionTaxCategory", &json!({}));
+	dismissed["status"] = json!("dismissed");
+	dismissed["resolvedAt"] = json!(DATE);
+	let result = wire_call(
+		"agent/dismissProposal",
+		Some("token"),
+		json!({"proposalId": TX_ID}),
+		dismissed,
+		async |client| client.dismiss_agent_proposal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(result.status, AgentProposalStatus::Dismissed);
+	assert!(matches!(result.payload(), Err(Error::InvalidPayload)));
+
+	for kind in [
+		"moveMoney",
+		"setTransactionTaxCategory",
+		"setEnvelopeTaxCategory",
+	] {
+		let _: AgentProposalKind = round_trip(json!(kind));
+	}
+	for status in ["pending", "applied", "dismissed"] {
+		let _: AgentProposalStatus = round_trip(json!(status));
+	}
+}
+
+#[tokio::test]
+async fn ledger_sets_inclusive_lock_and_posts_stored_draft() {
+	let lock = wire_call(
+		"ledger/setLockDate",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "lockDate": DATE}),
+		json!({
+			"__className__": "LedgerPeriodLock", "id": TX_ID, "entityId": ENTITY_ID,
+			"lockDate": DATE, "setBy": PEER_ID, "setAt": DATE,
+		}),
+		async |client| client.set_ledger_lock_date("token", ENTITY_ID, DATE).await,
+	)
+	.await;
+	assert_eq!(lock.entity_id, ENTITY_ID);
+	assert_eq!(lock.lock_date, DATE);
+
+	let journal_date = "2026-11-02T00:00:00.000Z";
+	let posted = wire_call(
+		"ledger/postJournal",
+		Some("token"),
+		json!({"journalId": TX_ID}),
+		json!({
+			"__className__": "Journal", "id": TX_ID, "entityId": ENTITY_ID, "date": journal_date,
+			"reference": "JB-2026-0001", "status": "posted", "source": "manual",
+			"postedAt": journal_date, "postedBy": PEER_ID, "createdAt": DATE,
+		}),
+		async |client| client.post_journal("token", TX_ID).await,
+	)
+	.await;
+	assert_eq!(posted.id.as_deref(), Some(TX_ID));
+	assert_eq!(posted.date, journal_date);
+	assert_eq!(posted.status, "posted");
 }

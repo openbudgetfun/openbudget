@@ -6,10 +6,19 @@
 pub mod ledger;
 pub mod receipt;
 
+mod accounts;
+mod budget_structure;
+mod payee;
+mod proposals;
 mod recurring;
 mod register;
 use std::fmt;
 
+pub use accounts::*;
+pub use budget_structure::CreateEnvelope;
+pub use budget_structure::UpdateEnvelope;
+pub use payee::Payee;
+pub use proposals::*;
 pub use recurring::*;
 pub use register::*;
 use serde::Deserialize;
@@ -51,11 +60,24 @@ pub enum ServerException {
 	RefreshTokenInvalidSecret,
 	FxRateUnavailable,
 	JournalDraftChanged,
+	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
 	Forbidden,
 	AuthenticationRequired,
 	Other,
+}
+
+/// The identity provider's reason for rejecting a password reset step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PasswordResetReason {
+	Expired,
+	Invalid,
+	PolicyViolation,
+	TooManyAttempts,
+	#[serde(other)]
+	Unknown,
 }
 
 /// An authentication result. Its debug representation never exposes tokens.
@@ -139,6 +161,16 @@ pub struct BudgetMonth {
 	pub envelopes: Vec<EnvelopeMonth>,
 }
 
+/// An absolute monthly allocation in the entity's base minor units.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "__className__")]
+pub struct AllocationInput {
+	pub envelope_id: String,
+	/// Zero removes the stored allocation; negative amounts are allowed.
+	pub allocated_minor: i64,
+}
+
+/// A Plan group, called a category by Serverpod.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Category {
@@ -163,6 +195,7 @@ pub struct EnvelopeMonth {
 	pub goal_underfunded_minor: i64,
 }
 
+/// A Plan category, called an envelope by Serverpod.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
@@ -192,7 +225,7 @@ pub struct EnvelopeGoal {
 	pub updated_at: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvelopeGoalKind {
 	TargetBalance,
@@ -491,6 +524,13 @@ impl Client {
 						}
 						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 						"JournalDraftChangedException" => ServerException::JournalDraftChanged,
+						"serverpod_auth_idp.EmailAccountPasswordResetException" => {
+							let reason = v.get("data").unwrap_or(&v).get("reason");
+							let reason = reason
+								.and_then(|reason| PasswordResetReason::deserialize(reason).ok())
+								.unwrap_or(PasswordResetReason::Unknown);
+							ServerException::PasswordReset(reason)
+						}
 						"ValidationException" => ServerException::Validation,
 						"NotFoundException" => ServerException::NotFound,
 						"ForbiddenException" => ServerException::Forbidden,
@@ -548,6 +588,51 @@ impl Client {
 			"emailIdp",
 			"finishRegistration",
 			&serde_json::json!({"registrationToken": registration_token, "password": password}),
+			None,
+		)
+		.await
+	}
+
+	/// Starts an email code reset and returns the request UUID. The provider
+	/// may return a request UUID even when the address has no account.
+	pub async fn start_password_reset(&self, email: &str) -> Result<String, Error> {
+		self.call(
+			"emailIdp",
+			"startPasswordReset",
+			&serde_json::json!({"email": email}),
+			None,
+		)
+		.await
+	}
+
+	/// Exchanges the reset request UUID and emailed code for a finish token.
+	/// Keep the returned token private.
+	pub async fn verify_password_reset_code(
+		&self,
+		request_id: &str,
+		code: &str,
+	) -> Result<String, Error> {
+		self.call(
+			"emailIdp",
+			"verifyPasswordResetCode",
+			&serde_json::json!({"passwordResetRequestId": request_id, "verificationCode": code}),
+			None,
+		)
+		.await
+	}
+
+	/// Sets the new password using the token from code verification.
+	pub async fn finish_password_reset(
+		&self,
+		finish_password_reset_token: &str,
+		new_password: &str,
+	) -> Result<(), Error> {
+		self.call(
+			"emailIdp",
+			"finishPasswordReset",
+			&serde_json::json!({
+				"finishPasswordResetToken": finish_password_reset_token, "newPassword": new_password,
+			}),
 			None,
 		)
 		.await
@@ -693,6 +778,25 @@ impl Client {
 			&serde_json::json!({"entityId": entity_id, "month": month,
 				"fromEnvelopeId": from_envelope_id, "toEnvelopeId": to_envelope_id,
 				"amountMinor": amount_minor}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Atomically replaces the named envelopes' absolute allocations and
+	/// returns the updated month. Omitted envelopes keep their allocations,
+	/// zero removes an allocation, and duplicate envelope IDs are rejected.
+	pub async fn set_allocations(
+		&self,
+		token: &str,
+		entity_id: &str,
+		month: i32,
+		allocations: &[AllocationInput],
+	) -> Result<BudgetMonth, Error> {
+		self.call(
+			"budget",
+			"setAllocations",
+			&serde_json::json!({"entityId": entity_id, "month": month, "allocations": allocations}),
 			Some(token),
 		)
 		.await
