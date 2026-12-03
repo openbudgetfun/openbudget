@@ -26,6 +26,7 @@ use reactive_graph::traits::WithUntracked;
 use self::lifecycle::Credentials;
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 pub(crate) use self::lifecycle::Restoration;
+use self::lifecycle::SavedLogin;
 use self::lifecycle::now_ms;
 use self::store::NativeAccess;
 use self::store::Record;
@@ -83,6 +84,8 @@ pub struct Session {
 	state: Arc<Mutex<State>>,
 	refresh: Arc<futures::lock::Mutex<()>>,
 	store: Store,
+	pub(crate) keep_signed_in: ArcRwSignal<bool>,
+	logout_notice: ArcRwSignal<Option<&'static str>>,
 	restoring: ArcRwSignal<bool>,
 	memory_only: ArcRwSignal<bool>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
@@ -103,7 +106,7 @@ pub struct Session {
 struct State {
 	generation: u64,
 	credentials: Option<Credentials>,
-	binding: Option<String>,
+	binding: Option<SavedLogin>,
 	identity: Option<String>,
 	/// The address this account signed in with, which no endpoint returns.
 	email: Option<String>,
@@ -129,6 +132,8 @@ impl Session {
 		Self {
 			memory_only: ArcRwSignal::new(!store.persistent()),
 			store,
+			keep_signed_in: ArcRwSignal::new(true),
+			logout_notice: ArcRwSignal::new(None),
 			restoring: ArcRwSignal::new(restoring),
 			client,
 			state: Arc::new(Mutex::new(State::default())),
@@ -231,7 +236,7 @@ impl Session {
 		self.accept(credentials.into(), None);
 	}
 
-	fn accept(&self, credentials: Credentials, binding: Option<String>) {
+	fn accept(&self, credentials: Credentials, binding: Option<SavedLogin>) {
 		let (switched, reauthenticated) = {
 			let mut state = self.state.lock().expect("session lock poisoned");
 			let switched = state
@@ -261,6 +266,7 @@ impl Session {
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
 		self.expired.set(false);
+		self.logout_notice.set(None);
 	}
 
 	/// Reserves the create slot through both an in-flight request and an

@@ -74,6 +74,11 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 		);
 	let form = View()
 		.class("gap-4")
+		.children(
+			session
+				.logout_notice()
+				.map(|text| Text(text).role(Role::Status)),
+		)
 		.child(sign_in_form(navigation, &session, state, after))
 		.child(
 			View()
@@ -105,10 +110,7 @@ pub(crate) fn expired_sheet(navigation: &Navigation, session: &Session, state: S
 			let navigation = navigation.clone();
 			let session = session.clone();
 			tasks::spawn(async move {
-				// The credentials are already gone; telling the server is a
-				// courtesy, and signing in again does not depend on it.
-				let _ = session.logout().await;
-				navigation.replace(Login);
+				session.logout_to_login(navigation).await;
 			});
 		}
 	};

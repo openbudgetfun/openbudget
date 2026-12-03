@@ -4390,6 +4390,7 @@ dependencies = [
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4410,6 +4411,7 @@ dependencies = [
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
  "leptoskit_router",
  "leptoskit_skribble",
  "leptoskit_testing",
@@ -4444,6 +4446,7 @@ dependencies = [
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4457,6 +4460,7 @@ dependencies = [
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4469,6 +4473,7 @@ dependencies = [
  "leptoskit_plugin_http",
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
 ]
 
 [[package]]
@@ -4492,6 +4497,7 @@ dependencies = [
  "leptoskit_config",
  "leptoskit_plugin_http",
  "leptoskit_plugin_secure_store",
+ "leptoskit_plugin_store",
  "serde_json",
  "windows 0.61.3",
 ]

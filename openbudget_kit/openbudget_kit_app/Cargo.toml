@@ -18,6 +18,7 @@ native = [
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
   "dep:leptoskit_plugin_secure_store",
+  "dep:leptoskit_plugin_store",
 ]
 ios = ["native", "leptoskit/ios"]
 android = ["native", "leptoskit/android", "leptoskit_plugin_gemma/guest"]
@@ -79,6 +80,12 @@ git = "https://github.com/leptoskit/leptoskit"
 rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_secure_store]
+optional = true
+git = "https://github.com/leptoskit/leptoskit"
+rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
 rev = "02aac0660a0644bbd69cfbc1713d0c055a1d9b37"

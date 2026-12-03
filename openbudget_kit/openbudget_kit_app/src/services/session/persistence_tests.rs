@@ -15,7 +15,7 @@ fn login(index: u8, account: &str) -> AuthSuccess {
 	AuthSuccess {
 		auth_strategy: "jwt".into(),
 		token: test_secret(index, "access"),
-		token_expires_at: None,
+		token_expires_at: Some((chrono::Utc::now() + chrono::TimeDelta::minutes(5)).to_rfc3339()),
 		refresh_token: Some(test_secret(index, "refresh")),
 		auth_user_id: account.into(),
 		scope_names: Vec::new(),
@@ -189,7 +189,7 @@ async fn replacing_a_login_discards_previous_account_state_and_signs_out_peers()
 	let store = Store::test();
 	let session = signed_in(&api, &store).await;
 	let peer = guest(&api, &store);
-	peer.accept(login(1, "first").into(), session.binding());
+	peer.accept(login(1, "first").into(), session.saved_login());
 	let before = session.generation();
 	session.remember_email("previous@example.invalid");
 	session.entry_email.set("previous@example.invalid".into());
@@ -232,7 +232,7 @@ fn credential_debug_and_decode_errors_do_not_contain_values() {
 	let secret = Secret::new(value.clone());
 	assert_eq!(format!("{secret:?}"), "[REDACTED]");
 	let malformed = Secret::new(format!("<{value}>"));
-	let Err(error) = Record::decode(&malformed, "test", false) else {
+	let Err(error) = Record::decode(&malformed, "test", false, false, false, now_ms()) else {
 		panic!("invalid credential record was accepted");
 	};
 	assert!(!error.to_string().contains(&value));
@@ -259,15 +259,234 @@ async fn native_restore_uses_unexpired_access_without_a_refresh_request() {
 #[test]
 fn records_are_bound_to_the_expected_api_and_version() {
 	let input = Secret::new(r#"{"v":1,"api":"test","session":"binding"}"#.into());
-	assert!(Record::decode(&input, "test", false).is_ok());
+	assert!(Record::decode(&input, "test", false, false, false, now_ms()).is_ok());
 	assert!(matches!(
-		Record::decode(&input, "other", false),
+		Record::decode(&input, "other", false, false, false, now_ms()),
 		Err(StoreError::Invalid)
 	));
 
 	let input = Secret::new(r#"{"v":2,"api":"test","session":"binding"}"#.into());
 	assert!(matches!(
-		Record::decode(&input, "test", false),
+		Record::decode(&input, "test", false, false, false, now_ms()),
 		Err(StoreError::Invalid)
 	));
+}
+
+#[tokio::test]
+async fn expired_access_sign_out_uses_the_latest_refresh_after_deleting_storage() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = guest(&api, &store);
+	let mut expired = login(1, "first");
+	expired.token_expires_at =
+		Some((chrono::Utc::now() - chrono::TimeDelta::minutes(1)).to_rfc3339());
+	session.sign_in_persisted(expired, 0).await.unwrap();
+	let mut record = store.read().await.unwrap().unwrap();
+	record.refresh = Some(Secret::new(test_secret(2, "refresh")));
+	store.write(&record).await.unwrap();
+
+	let logging_out = session.clone();
+	let logout = tokio::spawn(async move { logging_out.logout().await });
+	let request = api.next().await;
+	check_refresh(&request, 2);
+	assert!(!session.is_signed_in());
+	assert!(store.test_contents().is_none());
+	request.reply(serde_json::to_value(login(3, "first")).unwrap());
+
+	let request = api.next().await;
+	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert!(
+		request.token.as_deref() == Some(format!("Bearer {}", test_secret(3, "access")).as_str())
+	);
+	assert!(store.test_contents().is_none());
+	request.reply(json!(null));
+	logout.await.unwrap().unwrap();
+	api.quiet().await;
+}
+
+#[tokio::test]
+async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = signed_in(&api, &store).await;
+	store.fail_next_delete();
+
+	let logging_out = session.clone();
+	let logout = tokio::spawn(async move { logging_out.logout().await });
+	let request = api.next().await;
+	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	let raw = store.test_contents().unwrap();
+	assert!(!raw.expose().contains(&test_secret(1, "refresh")));
+	assert!(!raw.expose().contains(&test_secret(1, "access")));
+	assert!(raw.expose().contains("signed-out"));
+	request.reply(json!(null));
+
+	assert!(logout.await.unwrap().is_err());
+	assert!(
+		session
+			.logout_notice()
+			.is_some_and(|notice| notice.contains("saved sign-in"))
+	);
+	let restarted = guest(&api, &store);
+	restore(restarted.clone()).await.unwrap();
+	assert!(!restarted.is_signed_in());
+	assert!(store.test_contents().is_none());
+	api.quiet().await;
+}
+
+#[tokio::test]
+async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = signed_in(&api, &store).await;
+	let renewing = session.clone();
+	let inflight = tokio::spawn(async move {
+		renewing
+			.request(|_, _| {
+				async {
+					Err::<(), _>(Error::Server {
+						status: 401,
+						exception: None,
+					})
+				}
+			})
+			.await
+	});
+	let rotation = api.next().await;
+	check_refresh(&rotation, 1);
+	let pending = store.test_contents().unwrap();
+	assert!(!pending.expose().contains(&test_secret(1, "refresh")));
+
+	let logging_out = session.clone();
+	let logout = tokio::spawn(async move { logging_out.logout().await });
+	let first_logout = api.next().await;
+	assert_eq!(
+		first_logout.path,
+		"serverpod_auth_core.status/signOutDevice"
+	);
+	assert!(!session.is_signed_in());
+	assert!(store.test_contents().is_none());
+	first_logout.reply(json!(null));
+	logout.await.unwrap().unwrap();
+
+	rotation.reply(serde_json::to_value(login(2, "first")).unwrap());
+	let late_logout = api.next().await;
+	assert_eq!(late_logout.path, "serverpod_auth_core.status/signOutDevice");
+	late_logout.reply(json!(null));
+
+	assert!(inflight.await.unwrap().is_err());
+	assert!(!session.is_signed_in());
+	assert!(store.test_contents().is_none());
+}
+
+#[tokio::test]
+async fn exact_browser_record_has_only_the_refresh_secret_and_immutable_sign_in_time() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_web();
+	signed_in(&api, &store).await;
+	let record = store.read().await.unwrap().unwrap();
+	let original_stamp = record.signed_in_at.unwrap();
+	let encoded = store.test_contents().unwrap();
+	let wanted = json!({
+		"api": "test", "refresh": test_secret(1, "refresh"), "session": record.binding,
+		"signedInAt": original_stamp, "v": 2,
+	})
+	.to_string();
+	assert!(encoded.expose() == wanted);
+
+	let restoring = restore(guest(&api, &store));
+	let request = api.next().await;
+	check_refresh(&request, 1);
+	let pending = store.test_contents().unwrap();
+	let wanted = json!({
+		"api": "test", "session": record.binding, "signedInAt": original_stamp, "v": 2,
+	})
+	.to_string();
+	assert!(pending.expose() == wanted);
+	request.reply(serde_json::to_value(login(2, "first")).unwrap());
+	restoring.await.unwrap();
+
+	let encoded = store.test_contents().unwrap();
+	let wanted = json!({
+		"api": "test", "refresh": test_secret(2, "refresh"), "session": record.binding,
+		"signedInAt": original_stamp, "v": 2,
+	})
+	.to_string();
+	assert!(encoded.expose() == wanted);
+}
+
+#[test]
+fn the_browser_refuses_the_old_version_and_out_of_range_lifetime() {
+	let now = 2_000_000_000_000;
+	let lifetime = 30 * 24 * 60 * 60 * 1000;
+	let stored = |version, at| {
+		Secret::new(
+			json!({
+				"v": version, "api": "test", "session": "binding", "signedInAt": at,
+				"refresh": test_secret(1, "refresh"),
+			})
+			.to_string(),
+		)
+	};
+	assert!(
+		Record::decode(
+			&stored(2, now - lifetime + 1),
+			"test",
+			false,
+			true,
+			true,
+			now
+		)
+		.is_ok()
+	);
+	for (version, at) in [(1, now), (2, now - lifetime), (2, now + lifetime)] {
+		assert!(matches!(
+			Record::decode(&stored(version, at), "test", false, true, true, now),
+			Err(StoreError::Invalid)
+		));
+	}
+	assert!(Record::decode(&stored(2, now - lifetime), "test", false, true, false, now).is_ok());
+}
+
+#[tokio::test]
+async fn native_cleanup_marker_blocks_restore_when_the_secure_store_refuses_writes() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_backend(true);
+	let session = signed_in(&api, &store).await;
+	store.fail_next_tombstone();
+	store.fail_next_delete();
+
+	let logging_out = session.clone();
+	let logout = tokio::spawn(async move { logging_out.logout().await });
+	let request = api.next().await;
+	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert!(
+		store
+			.read()
+			.await
+			.unwrap()
+			.is_some_and(|record| record.refresh.is_some())
+	);
+	request.reply(json!(null));
+	assert!(logout.await.unwrap().is_err());
+
+	let restarted = guest(&api, &store);
+	restore(restarted.clone()).await.unwrap();
+	assert!(!restarted.is_signed_in());
+	assert!(store.test_contents().is_none());
+	api.quiet().await;
+}
+
+#[tokio::test]
+async fn a_reinstall_discards_surviving_native_credentials_before_restore() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_backend(true);
+	signed_in(&api, &store).await;
+	store.simulate_reinstall();
+
+	let reinstalled = guest(&api, &store);
+	restore(reinstalled.clone()).await.unwrap();
+	assert!(!reinstalled.is_signed_in());
+	assert!(store.test_contents().is_none());
+	api.quiet().await;
 }

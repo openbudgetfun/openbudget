@@ -18,6 +18,7 @@ use crate::components::entry_form::Failure;
 use crate::components::entry_form::Fields;
 use crate::components::entry_form::Part;
 use crate::components::entry_form::Problem;
+use crate::components::entry_form::browser_persistence;
 use crate::components::entry_form::check_email;
 use crate::components::entry_form::email_field;
 use crate::components::entry_form::error_for;
@@ -340,6 +341,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let body = View()
 		.class("gap-4")
 		.child(main)
+		.children(
+			(step == Step::Password)
+				.then(|| browser_persistence(&session))
+				.flatten(),
+		)
 		.children(form.notice.get().map(calm::status))
 		.children(error_for(&problem, Part::Form).map(error_text))
 		.child(primary(label, busy_label, busy, submit))

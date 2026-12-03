@@ -16,5 +16,10 @@ pub(crate) fn install<B: NativeBackend>(
 	plugins.install_async(host, Arc::new(http))?;
 	let store = leptoskit_plugin_secure_store::SecureStore::new("com.openbudget.app")?;
 	plugins.install_worker(host, Box::new(store))?;
+	if let Some(local_data) = std::env::var_os("LOCALAPPDATA") {
+		let data = std::path::PathBuf::from(local_data).join("com.openbudget.app");
+		std::fs::create_dir_all(&data)?;
+		plugins.install_worker(host, Box::new(leptoskit_plugin_store::Store::new(data)))?;
+	}
 	Ok(())
 }

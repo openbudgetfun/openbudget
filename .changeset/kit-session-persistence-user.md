@@ -2,6 +2,6 @@
 openbudget: user_improve
 ---
 
-# Stay signed in
+# Choose when OpenBudget keeps you signed in
 
-You stay signed in when you reload OpenBudget, open another tab, or restart the app on a device with secure storage. The browser extension reopens where you left it until the browser closes. Signing out in one browser tab signs you out in the others.
+Keep your sign-in for up to 30 days on a trusted browser. Turn off **Keep me signed in on this browser** to stay signed in only in that tab, including when you reload it. Signing out of a shared browser session also signs out its other tabs. The app can restore your sign-in on devices with secure storage, and the browser extension reopens where you left it until the browser closes.
