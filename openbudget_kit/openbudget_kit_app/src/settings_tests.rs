@@ -337,10 +337,7 @@ async fn a_wide_window_lists_the_keyboard_shortcuts_and_a_phone_does_not() {
 			tester.tap(&button("Keyboard shortcuts")).unwrap();
 			for (list, item) in [
 				("Everywhere", "Add a transaction: N"),
-				(
-					"Everywhere",
-					"Find pages, categories and accounts: Command+K or Ctrl+K",
-				),
+				("Everywhere", "Jot: add, go or ask: Command+K, Ctrl+K or /"),
 				("Plan", "Previous or next month: [ or ]"),
 				("Accounts", "Add transaction: N"),
 			] {

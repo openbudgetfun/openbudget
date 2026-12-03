@@ -23,7 +23,7 @@ use crate::services::session;
 /// it has passed. Only a change of band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<(bool, bool, bool)>);
+pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<(bool, bool, bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
@@ -41,6 +41,7 @@ impl WideViewport {
 				width >= widths::FULL_SIDEBAR,
 				widths::docks(width),
 				width >= widths::TABLE,
+				width < widths::PHONE,
 			)
 		};
 		let state = reactive_graph::signal::ArcRwSignal::new(band());
@@ -109,6 +110,19 @@ pub(crate) fn table_width() -> bool {
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
 		window_width().is_some_and(|width| width >= widths::TABLE)
+	}
+}
+
+/// Whether the window is a phone's: below the width where the tab bar
+/// gives way to the rail.
+pub(crate) fn phone_width() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().3)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_width().is_some_and(|width| width < widths::PHONE)
 	}
 }
 

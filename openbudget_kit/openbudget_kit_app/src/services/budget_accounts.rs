@@ -82,6 +82,27 @@ impl BudgetAccounts {
 		});
 	}
 
+	/// Reads the accounts again without showing them as loading: their
+	/// balances changed behind a screen that already shows them.
+	pub(crate) fn refresh(self, session: &Session, entity_id: &str) {
+		let session = session.clone();
+		let generation = session.generation();
+		let entity_id = entity_id.to_owned();
+		tasks::spawn(async move {
+			let result = session
+				.request(move |client, token| {
+					let entity_id = entity_id.clone();
+					async move { client.list_accounts(&token, &entity_id).await }
+				})
+				.await;
+			if let Ok(accounts) = result
+				&& session.generation() == generation
+			{
+				let _ = self.0.try_set(AccountsState::Ready(accounts));
+			}
+		});
+	}
+
 	/// Reuse the account snapshot a budget tool already fetched.
 	pub(crate) fn publish(self, accounts: Vec<Account>) {
 		self.0.set(AccountsState::Ready(accounts));

@@ -40,9 +40,11 @@ pub(crate) fn install(navigation: &Navigation) {
 				}
 			});
 		}
-		Some(previous) if previous != accepting => tasks::spawn(async move {
-			let _ = file_drop::set_accepting(accepting).await;
-		}),
+		Some(previous) if previous != accepting => {
+			tasks::spawn(async move {
+				let _ = file_drop::set_accepting(accepting).await;
+			})
+		}
 		Some(_) => {}
 	}
 }

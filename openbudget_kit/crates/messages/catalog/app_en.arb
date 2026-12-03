@@ -3958,5 +3958,554 @@
   "transactionFlagLongPressHint": "set a flag",
   "@transactionFlagLongPressHint": {
     "description": "Screen reader hint for long-pressing a transaction card, which opens the flag menu."
+  },
+  "jotName": "Jot",
+  "jotRest": "Jot anything",
+  "jotPlaceholder": "Add, ask, remind or go…",
+  "jotInputLabel": "Jot: add something, ask a question or say where to go",
+  "jotClose": "Close Jot",
+  "jotAttach": "Choose a file, or drop one anywhere",
+  "jotChooseFile": "Choose a file",
+  "jotByHand": "Add a transaction by hand",
+  "jotHintDo": "do it",
+  "jotHintChoose": "choose",
+  "jotHintForm": "open the form",
+  "jotHintClose": "close",
+  "jotLabelSpending": "Spending",
+  "jotLabelMoneyIn": "Money in",
+  "jotLabelQuestion": "One question",
+  "jotLabelCant": "Not something OpenBudget does",
+  "jotLabelCantRead": "Not something OpenBudget can read",
+  "jotLabelAsk": "A question",
+  "jotLabelWallet": "{chain} address",
+  "@jotLabelWallet": {
+    "placeholders": {
+      "chain": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSpentAt": "Spent {amount} at {payee} on {category} from {account}, {date}.",
+  "@jotSpentAt": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "payee": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSpentOn": "Spent {amount} on {category} from {account}, {date}.",
+  "@jotSpentOn": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSpentAtNoCategory": "Spent {amount} at {payee} from {account}, {date}.",
+  "@jotSpentAtNoCategory": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "payee": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSpentNoCategory": "Spent {amount} from {account}, {date}.",
+  "@jotSpentNoCategory": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotReceived": "Received {amount} into {account}, {date}.",
+  "@jotReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotReceivedFrom": "Received {amount} from {payee} into {account}, {date}.",
+  "@jotReceivedFrom": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "payee": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotChooseCategory": "choose a category",
+  "jotOverspent": "{category} would be overspent: {amount}",
+  "@jotOverspent": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotKeeps": "{category} keeps {amount}.",
+  "@jotKeeps": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotChooseCategoryFirst": "Choose a category first.",
+  "jotGoesToReady": "It goes to Ready to assign.",
+  "jotAdd": "Add",
+  "jotAdding": "Adding…",
+  "jotOpenForm": "Open the form",
+  "jotWhatFor": "What was {amount} for?",
+  "@jotWhatFor": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSomethingElse": "Something else",
+  "jotWhichDate": "Is {text} the {first} or the {second}?",
+  "@jotWhichDate": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      },
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "jotGoTo": "Go to {place}",
+  "@jotGoTo": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "jotWentTo": "{place}.",
+  "@jotWentTo": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "jotInstead": "{place} instead",
+  "@jotInstead": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "jotToday": "today",
+  "jotYesterday": "yesterday",
+  "jotBlankLabel": "{field}: {value}. Change",
+  "@jotBlankLabel": {
+    "placeholders": {
+      "field": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "jotFieldAmount": "Amount",
+  "jotFieldPayee": "Payee",
+  "jotFieldCategory": "Category",
+  "jotFieldAccount": "Account",
+  "jotFieldDate": "Date",
+  "jotFieldSource": "From",
+  "jotDone": "Done",
+  "jotLoadingNames": "Looking up your categories and accounts…",
+  "jotNamesFailed": "Could not load your categories. Close Jot and try again.",
+  "jotNoAccount": "You have no account in {currency} to add this to.",
+  "@jotNoAccount": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoAccountThen": "Add it by hand, or add an account first.",
+  "jotAdded": "Added {amount} to {category}.",
+  "@jotAdded": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAddedReady": "Added {amount} to Ready to assign.",
+  "@jotAddedReady": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAddedPlain": "Added {amount}.",
+  "@jotAddedPlain": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAddFailed": "Could not add it. Your note is kept; try again.",
+  "jotUndone": "Adding {amount} undone.",
+  "@jotUndone": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotUndoFailed": "Could not undo it. Open the register to remove it.",
+  "jotUndo": "Undo",
+  "jotShow": "Show",
+  "jotDismiss": "Dismiss message",
+  "jotCantTrade": "OpenBudget can't buy or sell crypto.",
+  "jotCantTradeThen": "It can watch a wallet you already have, so its value counts in your net worth.",
+  "jotCantSend": "OpenBudget can't send money.",
+  "jotCantSendThen": "It records money you've sent: write what it was for and how much, like “rent 900”.",
+  "jotCantEvm": "OpenBudget can't read Ethereum wallets yet.",
+  "jotCantEvmThen": "Solana, Bitcoin and XRP Ledger addresses work today.",
+  "jotCantAsk": "OpenBudget can't answer questions in Jot yet.",
+  "jotCantAskThen": "The Money Guide can answer “{text}” today.",
+  "@jotCantAskThen": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "jotOpenGuide": "Ask the Money Guide",
+  "jotCantRead": "OpenBudget can't read “{text}” yet.",
+  "@jotCantRead": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCantReadThen": "Try “coffee 4.50”, “go to March” or “cover my overspending”.",
+  "jotCantAmount": "OpenBudget can't read “{text}” as an amount.",
+  "@jotCantAmount": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCantAmountThen": "Write it like 4.50 or £4.50.",
+  "jotCantCurrency": "OpenBudget can't tell which currency “{text}” is.",
+  "@jotCantCurrency": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCantCurrencyThen": "Write its code instead, like 4.50 USD.",
+  "jotCantSeveral": "That reads as more than one amount.",
+  "jotCantSeveralThen": "Add them one at a time, or open the form.",
+  "jotCantFuture": "OpenBudget adds spending once it has happened.",
+  "jotCantFutureThen": "Add it on the day, or set it up in Recurring.",
+  "jotCantRefund": "OpenBudget can't add refunds from a sentence yet.",
+  "jotCantRefundThen": "Open the form and add it as money in, in the category it came back to.",
+  "jotWalletSentence": "Watch {address} as an account.",
+  "@jotWalletSentence": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "jotWalletThen": "OpenBudget looks it up before anything is added.",
+  "jotWalletLookUp": "Look it up",
+  "jotLongText": "Jot reads one line at a time, up to {count} characters.",
+  "@jotLongText": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jotWatchWallet": "Watch a wallet",
+  "jotCapturePrompt": "Point at a receipt, a bill or a statement",
+  "jotTakePhoto": "Take photo",
+  "jotFile": "File",
+  "jotWriteIt": "Or write it: coffee 4.50",
+  "jotReceiptPersonal": "OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep the photo yourself.",
+  "jotLabelMove": "Move money",
+  "jotCoverAll": "Cover {count} overspent categories from {source}: {total} in all.",
+  "@jotCoverAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoverOne": "Cover {category}'s {amount} from {source}.",
+  "@jotCoverOne": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveSentence": "Move {amount} from {source} to {category}.",
+  "@jotMoveSentence": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotReadyToAssign": "Ready to assign",
+  "jotMarkedOnPlan": "The changes are marked in blue on your plan, behind this note.",
+  "jotMarkedOnPlanPhone": "The changes are marked in blue on your plan.",
+  "jotShownOnPlan": "Your plan opens to show the changes.",
+  "jotSourceNeeds": "{source} will then need {amount} more to meet its target.",
+  "@jotSourceNeeds": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSourceShort": "{source} only has {amount}. Choose another source.",
+  "@jotSourceShort": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotSourceKeeps": "{source} keeps {amount}.",
+  "@jotSourceKeeps": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNothingOverspent": "Nothing is overspent right now.",
+  "jotNothingOverspentThen": "Each category has what it needs this month.",
+  "jotNotOverspent": "{category} isn't overspent: it has {amount}.",
+  "@jotNotOverspent": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveHowMuch": "Say how much to move, as in “move 20 from Clothes to Eating out”.",
+  "jotMoveWhere": "Say which category it goes to, as in “move 20 from Clothes to Eating out”.",
+  "jotMoveSame": "The money would go from {category} back to itself.",
+  "@jotMoveSame": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMoveButton": "Move {amount}",
+  "@jotMoveButton": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotTickOne": "Tick a category to cover.",
+  "jotNotNow": "Not now",
+  "jotCoverCategory": "Cover {category}",
+  "@jotCoverCategory": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAffected": "What changes",
+  "jotAffectedRow": "{category}: {before} goes to {after}",
+  "@jotAffectedRow": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoveredLabel": "Covered {count} categories from {source}",
+  "@jotCoveredLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotCoveredOneLabel": "Covered {amount} on {category} from {source}",
+  "@jotCoveredOneLabel": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMovedLabel": "Moved {amount} from {source} to {category}",
+  "@jotMovedLabel": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkCovered": "Covered, goes to {amount}",
+  "@jotMarkCovered": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkGives": "Gives {total}, keeps {amount}",
+  "@jotMarkGives": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotMarkGets": "Gets {total}, goes to {amount}",
+  "@jotMarkGets": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
   }
 }

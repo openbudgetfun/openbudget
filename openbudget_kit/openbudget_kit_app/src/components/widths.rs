@@ -33,6 +33,10 @@
 
 /// The rail of icons over labels.
 pub(crate) const RAIL: f64 = 84.0;
+
+/// Below this the budget shell is a phone's: a header and a tab bar.
+pub(crate) const PHONE: f64 = 600.0;
+
 /// The full sidebar below 1600 points.
 #[cfg(test)]
 pub(crate) const SIDEBAR: f64 = 256.0;

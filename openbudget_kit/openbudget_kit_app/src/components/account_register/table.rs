@@ -213,6 +213,15 @@ impl Ledger {
 			ledger.load(false);
 			true
 		});
+		// Jot added or took back a transaction: the rows and balances are
+		// read again.
+		let revision = ctx.session.jot.revision();
+		let seen = remember_keyed(&key, || revision);
+		if seen.get_untracked() != revision {
+			seen.set(revision);
+			ledger.load(false);
+			ledger.refresh_balances();
+		}
 		remember_keyed(&scope, || {
 			let categories = ledger.categories;
 			let session = ctx.session.clone();

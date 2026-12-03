@@ -33,6 +33,7 @@ fn account(id: &str, name: &str) -> Destination {
 fn place(accounts: &[(&str, &str)], open: Option<&str>) -> Place {
 	Place {
 		books: false,
+		personal: false,
 		accounts: Some(
 			accounts
 				.iter()
@@ -177,6 +178,24 @@ fn a_receipt_goes_to_books_or_is_honest_about_a_personal_budget() {
 	assert_eq!(personal.sentence, BY_HAND_RECEIPT);
 	assert_eq!(
 		personal.primary,
+		step("Add the spending by hand", Act::ByHand)
+	);
+
+	// A personal budget is told it keeps no receipts yet, and what to do.
+	let household = plan(
+		&receipt,
+		&Place {
+			personal: true,
+			..place(&[], None)
+		},
+	);
+	assert_eq!(
+		household.sentence,
+		"OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep \
+		 the photo yourself."
+	);
+	assert_eq!(
+		household.primary,
 		step("Add the spending by hand", Act::ByHand)
 	);
 }

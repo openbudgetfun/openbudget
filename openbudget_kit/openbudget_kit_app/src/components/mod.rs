@@ -16,6 +16,7 @@ pub(crate) mod calm_ledger;
 pub(crate) mod entry_form;
 pub(crate) mod envelope_demo;
 pub(crate) mod intake;
+pub(crate) mod jot;
 pub(crate) mod ledger_icons;
 pub(crate) mod ledger_layout;
 

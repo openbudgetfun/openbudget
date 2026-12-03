@@ -2,5 +2,6 @@
 
 mod schema;
 pub mod score;
+pub mod sentence;
 
 pub use schema::*;

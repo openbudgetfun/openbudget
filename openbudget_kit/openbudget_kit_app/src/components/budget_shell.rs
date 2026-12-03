@@ -18,6 +18,8 @@ use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkShape;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_serverpod_client::Account;
@@ -28,11 +30,13 @@ use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
 use crate::components::calm;
 use crate::components::intake;
+use crate::components::jot;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::widths;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session::Session;
 use crate::theme::*;
 
@@ -166,9 +170,40 @@ impl Shell<'_> {
 			})
 			.collect();
 		lift_notices(&mut pages, &mut sheets);
-		// The search palette sits above every other sheet, and is drawn the
-		// same way they are.
-		sheets.extend(self.palette().map(drawn_in_app));
+		// Jot opens with ⌘K anywhere, or / where nothing is being typed.
+		{
+			let session = self.session.clone();
+			let navigation = self.navigation.clone();
+			use_shortcut(Shortcut::primary("k"), move || {
+				jot::toggle(&session, &navigation)
+			});
+			let session = self.session.clone();
+			let navigation = self.navigation.clone();
+			use_shortcut(Shortcut::key("/").unless_typing(), move || {
+				jot::open(&session, &navigation, "", None)
+			});
+			// The Mac's menu opens it directly, not as a key: the native
+			// guest cannot tell which modifier the Mac pressed.
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			{
+				let session = self.session.clone();
+				let navigation = self.navigation.clone();
+				crate::navigation::on_search(move || jot::open(&session, &navigation, "", None));
+			}
+		}
+		let accounts = BudgetAccounts::for_budget(self.session, self.entity_id);
+		let mut floating = None;
+		match jot::pad(
+			self.session,
+			self.navigation,
+			self.entity_id,
+			accounts,
+			self.route,
+		) {
+			Some(jot::Shown::Floating(pad)) => floating = Some(pad),
+			Some(jot::Shown::Sheet(sheet)) => sheets.push(drawn_in_app(sheet)),
+			None => {}
+		}
 		// The file door opens above whatever was open, which keeps its
 		// draft beneath.
 		let place = intake::Place::new(self.entity, &self.accounts, self.route, self.entity_id);
@@ -186,8 +221,10 @@ impl Shell<'_> {
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
-			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
-			.children(pages);
+			.class("relative h-full min-h-0 min-w-0 flex-1 overflow-hidden")
+			.children(pages)
+			.child(jot::toast(self.session, self.navigation, accounts))
+			.children(floating);
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 		let add_tab = FocusRequest::new();
@@ -239,8 +276,6 @@ impl Shell<'_> {
 		}
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
-		let prominent = mode == NavMode::Tab && section == Section::Add;
-		let has_draft = prominent && self.session.register_memory.has_draft(self.entity_id);
 		let ink = if selected { INK } else { INK_2 };
 		let icon_ink = if selected { BALLPOINT } else { INK_2 };
 		let size = if mode == NavMode::Sidebar {
@@ -263,46 +298,70 @@ impl Shell<'_> {
 			}
 		}
 
-		link.child(if prominent {
-			// The primary action keeps its neighbours' icon box, so it shares
-			// their centre line and label baseline. A drawn brand-blue disc,
-			// inked like the app's other primary buttons, spills a little
-			// past the box without moving anything or reaching the bar's rule.
-			View()
-				.class("relative items-center justify-center")
-				.class(size)
-				.test_id("budget-add-mark")
-				.child(
-					View()
-						.class("absolute -inset-1")
-						.child(disc(OPENBUDGET.ink(), BRAND, 41)),
-				)
-				.child(icon.draw("size-[18px]", OPENBUDGET.on(BRAND)))
-				.children(has_draft.then(|| {
-					// A saved draft: a dot on the disc's rim, ringed in paper
-					// so it reads against the blue.
-					View()
-						.class("absolute -right-1 -top-1 size-2.5 rounded-[5px] border-2")
-						.aria_hidden(true)
-						.class(tone_class("bg", BALLPOINT))
-						.class(tone_class("border", PAPER))
-				}))
-		} else {
-			icon.draw(size, icon_ink)
-		})
-		.child(
+		link.child(icon.draw(size, icon_ink)).child(
 			Text(label)
 				.class(if mode == NavMode::Sidebar {
 					"text-sm"
 				} else {
 					"text-xs text-center leading-4"
 				})
-				.class(if selected || prominent {
+				.class(if selected {
 					"font-bold"
 				} else {
 					"font-semibold"
 				}),
 		)
+	}
+
+	/// Jot in the rail and the tab bar: the primary action, a drawn
+	/// brand-blue disc with a pen.
+	fn jot_item(&self, mode: NavMode, opener: FocusRequest) -> Element {
+		let id = if mode == NavMode::Tab {
+			"jot-tab"
+		} else {
+			"jot-rail"
+		};
+		let has_draft = self.session.register_memory.has_draft(self.entity_id);
+		let session = self.session.clone();
+		let navigation = self.navigation.clone();
+		let item = Pressable(En.jot_name())
+			.test_id(id)
+			.focus_on(opener)
+			.aria_expanded(self.session.jot.is_open())
+			.class(mode.classes())
+			.class(tone_class("text", INK))
+			.class(tone_class("hover:bg", MIST_2))
+			// The primary action keeps its neighbours' icon box, so it shares
+			// their centre line and label baseline. A drawn brand-blue disc,
+			// inked like the app's other primary buttons, spills a little
+			// past the box without moving anything or reaching the bar's rule.
+			.child(
+				View()
+					.class("relative size-[22px] items-center justify-center")
+					.test_id("jot-mark")
+					.child(View().class("absolute -inset-1").child(disc(
+						OPENBUDGET.ink(),
+						BRAND,
+						41,
+					)))
+					.child(Icon::Pen.draw("size-[16px]", OPENBUDGET.on(BRAND)))
+					.children(has_draft.then(|| {
+						// A saved draft: a dot on the disc's rim, ringed in
+						// paper so it reads against the blue.
+						View()
+							.class("absolute -right-1 -top-1 size-2.5 rounded-[5px] border-2")
+							.aria_hidden(true)
+							.class(tone_class("bg", BALLPOINT))
+							.class(tone_class("border", PAPER))
+					})),
+			)
+			.child(
+				Text(En.jot_name())
+					.class("text-xs text-center leading-4")
+					.class("font-bold"),
+			)
+			.on_press(move || jot::capture(&session, &navigation, opener));
+		jot::draws_focus(self.session, id, item, InkShape::Rectangle, 19)
 	}
 
 	fn switcher(&self, mode: NavMode) -> Element {
@@ -371,9 +430,6 @@ impl Shell<'_> {
 
 	fn phone_header(&self, scrolled: bool) -> Element {
 		let (route, _, icon) = Section::More.item(self.entity_id);
-		let search = remember_keyed(&self.route.href(), || None::<String>);
-		let to_search = remember(FocusRequest::new).get_untracked();
-		let opened = search.with(Option::is_some);
 		View()
 			.test_id("budget-header")
 			.role(Role::Banner)
@@ -388,185 +444,11 @@ impl Shell<'_> {
 					.class("flex-row items-center")
 					.child(self.switcher(NavMode::Tab))
 					.child(
-						Pressable("Search budget navigation")
-							.test_id("budget-nav-link")
-							.class("size-11 shrink-0 items-center justify-center")
-							.aria_expanded(opened)
-							.child(Icon::Search.draw("size-5", INK_2))
-							.on_press(move || {
-								if opened {
-									search.set(None);
-								} else {
-									to_search.request();
-									search.set(Some(String::new()));
-								}
-							}),
-					)
-					.child(
 						navigation_link(self.navigation, route, "Budget options")
 							.class("size-10 shrink-0 items-center justify-center")
 							.child(icon.draw("size-5", INK_2)),
 					),
 			)
-			.children(
-				search
-					.get()
-					.map(|query| self.search(search, to_search, query)),
-			)
-	}
-
-	fn search(
-		&self,
-		search: RwSignal<Option<String>>,
-		focus: FocusRequest,
-		query: String,
-	) -> Element {
-		let filter = query.trim().to_lowercase();
-		let results = self
-			.sections()
-			.chain([Section::Add, Section::More])
-			.filter(|section| {
-				section
-					.item(self.entity_id)
-					.1
-					.to_lowercase()
-					.contains(&filter)
-			})
-			.map(|section| self.link(section, NavMode::Sidebar));
-		View()
-			.class("gap-1 pb-2")
-			.child(
-				TextInput()
-					.aria_label("Search budget destinations")
-					.placeholder("Search pages")
-					.value(query)
-					.focus_on(focus)
-					.class("min-h-11 rounded-lg border px-3")
-					.class(tone_class("border", CONTROL))
-					.class(paper_ground())
-					.on_change(move |query| search.set(Some(query.to_owned()))),
-			)
-			.child(
-				ScrollView()
-					.class("max-h-[176px]")
-					.child(View().class("gap-0.5").children(results)),
-			)
-	}
-
-	fn palette(&self) -> Option<Element> {
-		let active = remember(|| None::<String>);
-		use_shortcut(Shortcut::primary("k"), move || {
-			active.set(Some(String::new()))
-		});
-		// The Mac's Go > Search… opens it directly, not as a key: the
-		// native guest cannot tell which modifier the Mac pressed.
-		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-		crate::navigation::on_search(move || active.set(Some(String::new())));
-		let query = active.get()?;
-		let needle = query.trim().to_lowercase();
-		let entity = (self.session.generation(), self.entity_id);
-		let categories = remember_keyed(&entity, Vec::<(String, String)>::new);
-		remember_keyed(&entity, || {
-			let session = self.session.clone();
-			let entity = self.entity_id.to_owned();
-			crate::services::tasks::spawn(async move {
-				let result = session
-					.request(|client, token| {
-						let entity = entity.clone();
-						async move { client.list_envelopes(&token, &entity).await }
-					})
-					.await;
-				if let Ok(entries) = result {
-					let _ = categories.try_set(
-						entries
-							.into_iter()
-							.filter_map(|item| Some((item.id?, item.name)))
-							.collect(),
-					);
-				}
-			});
-			true
-		});
-		let pages = self
-			.sections()
-			.chain([Section::Add, Section::More])
-			.filter(|section| {
-				section
-					.item(self.entity_id)
-					.1
-					.to_lowercase()
-					.contains(&needle)
-			})
-			.map(|section| self.link(section, NavMode::Sidebar));
-		let accounts = match &self.accounts {
-			AccountsState::Ready(accounts) => accounts.as_slice(),
-			_ => &[],
-		};
-		let account_links = accounts
-			.iter()
-			.filter(|row| row.name.to_lowercase().contains(&needle))
-			.map(|row| {
-				navigation_link(
-					self.navigation,
-					Accounts::for_account(self.entity_id, row.id.clone()),
-					&row.name,
-				)
-				.class("min-h-11 justify-center px-2")
-				.child(Text(row.name.clone()))
-			});
-		let category_links = categories
-			.get()
-			.into_iter()
-			.filter(|(_, name)| name.to_lowercase().contains(&needle))
-			.map(|(id, name)| {
-				navigation_link(
-					self.navigation,
-					Plan {
-						cat: Some(id),
-						..Plan::new(self.entity_id)
-					},
-					&name,
-				)
-				.class("min-h-11 justify-center px-2")
-				.child(Text(name))
-			});
-		let body = View()
-			.class("gap-2")
-			.child(
-				View()
-					.class("flex-row items-center justify-between")
-					.child(crate::components::calm::sheet_title("Search budget"))
-					.child(
-						crate::components::ledger_layout::icon_button("Close search", Icon::Close)
-							.on_press(move || active.set(None)),
-					),
-			)
-			.child(
-				TextInput()
-					.id("budget-palette-search")
-					.aria_label("Search pages, categories and accounts")
-					.placeholder("Search pages, categories and accounts")
-					.value(query)
-					.class("min-h-11 rounded-lg border px-3")
-					.class(tone_class("border", CONTROL))
-					.on_change(move |value| active.set(Some(value.to_owned()))),
-			)
-			.children(
-				pages
-					.chain(account_links)
-					.chain(category_links)
-					.map(|link| link.on_press(move || active.set(None))),
-			);
-		Some(
-			crate::components::ledger_layout::sheet(
-				"Search budget",
-				"budget-palette",
-				ledger_layout::Form::Full,
-				crate::components::ledger_layout::pane(body),
-				move || active.set(None),
-			)
-			.initial_focus("budget-palette-search"),
-		)
 	}
 
 	fn tab_bar(&self, add_tab: FocusRequest) -> Element {
@@ -578,25 +460,13 @@ impl Shell<'_> {
 			.class("shrink-0 px-1 pt-1 pb-safe-offset-1")
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
-			.child(
-				View().class("flex-row items-end").children(
-					[
-						Section::Plan,
-						Section::Accounts,
-						Section::Add,
-						Section::Reflect,
-						Section::More,
-					]
-					.map(|section| {
-						let link = self.link(section, NavMode::Tab);
-						if section == Section::Add {
-							link.focus_on(add_tab)
-						} else {
-							link
-						}
-					}),
-				),
-			)
+			.child(View().class("flex-row items-end").children([
+				self.link(Section::Plan, NavMode::Tab),
+				self.link(Section::Accounts, NavMode::Tab),
+				self.jot_item(NavMode::Tab, add_tab),
+				self.link(Section::Reflect, NavMode::Tab),
+				self.link(Section::More, NavMode::Tab),
+			]))
 	}
 
 	/// Whether this page docks an inspector beside its table when the window
@@ -650,47 +520,6 @@ impl Shell<'_> {
 		.filter(move |section| *section != Section::Books || books)
 	}
 
-	fn desktop_add(&self, mode: NavMode) -> Option<Element> {
-		// The register has its own Add, so there only the file door's way
-		// in stays.
-		let link = (!matches!(self.route, Route::Accounts(_))).then(|| {
-			let target = Accounts::new(self.entity_id).with_sheet("add");
-			let label = if mode == NavMode::Rail {
-				"Add"
-			} else {
-				"Add transaction"
-			};
-			navigation_link(self.navigation, target, "Add transaction")
-				.class(mode.classes())
-				.class(if mode == NavMode::Rail {
-					""
-				} else {
-					"min-w-0 flex-1"
-				})
-				.class(tone_class("text", BALLPOINT))
-				.class(tone_class("hover:bg", MIST_2))
-				.child(Icon::Add.draw("size-5", BALLPOINT))
-				.child(Text(label).class("text-sm font-semibold"))
-		});
-		let opener = FocusRequest::new();
-		let session = self.session.clone();
-		let navigation = self.navigation.clone();
-		let file = ledger_layout::icon_button("Add from a file or photo", Icon::Import)
-			.test_id("budget-add-file")
-			.focus_on(opener)
-			.on_press(move || intake::add_from_file(&session, &navigation, opener));
-		Some(
-			View()
-				.class(if mode == NavMode::Rail {
-					"items-center"
-				} else {
-					"flex-row items-center gap-1"
-				})
-				.children(link)
-				.child(file),
-		)
-	}
-
 	fn section_links(&self, mode: NavMode) -> impl Iterator<Item = Element> + '_ {
 		self.sections().map(move |section| self.link(section, mode))
 	}
@@ -704,7 +533,7 @@ impl Shell<'_> {
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
-			.children(self.desktop_add(NavMode::Rail))
+			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
 			.child(
 				ScrollView()
 					.role(Role::Navigation)
@@ -741,7 +570,7 @@ impl Shell<'_> {
 						View()
 							.class("shrink-0 gap-3 px-3 pb-3")
 							.child(self.switcher(NavMode::Sidebar))
-							.children(self.desktop_add(NavMode::Sidebar))
+							.child(jot::line(self.session, self.navigation, jot::Line::Sidebar))
 							.child(
 								View()
 									.class("gap-0.5")

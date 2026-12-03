@@ -359,7 +359,10 @@ pub(crate) const PLAN_SHORTCUTS: [(&str, &str); 14] = [
 	("Cover overspending", "C"),
 	("Fill what's needed", "F"),
 	("Previous or next month", "[ or ]"),
-	("Jump to a category", "Command+K or Ctrl+K"),
+	(
+		"Jot: go to a category or add spending",
+		"Command+K, Ctrl+K or /",
+	),
 	("Undo", "Command+Z or Ctrl+Z"),
 	("Redo", "Shift+Command+Z or Ctrl+Y"),
 	("Close a sheet or cancel an edit", "Escape"),
