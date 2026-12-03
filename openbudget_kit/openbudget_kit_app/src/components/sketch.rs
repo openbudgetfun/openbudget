@@ -10,7 +10,9 @@ use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::FocusOutline;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkShape;
 use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
@@ -67,6 +69,17 @@ pub(crate) fn drawn_control(
 			.child(layer(&ink.drawing()))
 			.child(focus.indicator()),
 	)
+}
+
+/// `control`, which draws no outline at rest, with a hand-drawn `shape`
+/// around it in the ballpoint at the heavier focus stroke when the keyboard
+/// brings focus there, in place of a ring the host or the theme would draw.
+/// `control` must be positioned, as `relative` makes it, for the outline to
+/// cover it.
+pub(crate) fn focus_drawn(control: Element, shape: InkShape, seed: i64, key: impl Hash) -> Element {
+	let ink = Ink::outline(shape, Canvas::new(120.0, 40.0), seed, OPENBUDGET).outlined(BALLPOINT);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocusVisible, key);
+	focus.control(control.child(focus.indicator()))
 }
 
 /// `frame` drawn with `ink` around `field`, which takes focus: the frame's

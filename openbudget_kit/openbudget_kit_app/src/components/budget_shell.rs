@@ -1,6 +1,7 @@
 //! Persistent navigation around the current budget route.
 
 use std::collections::BTreeMap;
+use std::hash::Hash;
 
 use leptoskit::native::Current;
 use leptoskit::native::EventOutcome;
@@ -289,15 +290,21 @@ impl Shell<'_> {
 			.class(tone_class("text", ink))
 			.class(tone_class("hover:bg", MIST_2));
 
+		let key = (mode, label);
 		if let Some(current) = current {
 			link = link
 				.aria_current(current)
 				.class(tone_class("bg", SELECT))
 				.class("rounded-lg");
-			if mode != NavMode::Tab {
-				link = framed_link(link, BALLPOINT, None, 11, label);
-			}
 		}
+		// The current section is framed in the sidebar and rail, and that
+		// frame shows its focus; a tab, or a section not current, draws a
+		// frame only for focus.
+		link = if current.is_some() && mode != NavMode::Tab {
+			framed_link(link, BALLPOINT, None, 11, key)
+		} else {
+			focus_framed(link, 11, key)
+		};
 
 		link.child(icon.draw(size, icon_ink)).child(
 			Text(label)
@@ -362,7 +369,7 @@ impl Shell<'_> {
 					.class("font-bold"),
 			)
 			.on_press(move || jot::capture(&session, &navigation, opener));
-		jot::draws_focus(self.session, id, item, InkShape::Rectangle, 19)
+		jot::draws_focus(id, item, InkShape::Rectangle, 19)
 	}
 
 	fn switcher(&self, mode: NavMode) -> Element {
@@ -395,7 +402,7 @@ impl Shell<'_> {
 					OPENBUDGET.ink(),
 					None,
 					15,
-					name,
+					(NavMode::Sidebar, name),
 				)
 				.child(
 					View()
@@ -413,7 +420,7 @@ impl Shell<'_> {
 				// The rail is too narrow for a name: the budget's initials
 				// stand for it, and the accessible name says which it is.
 				let ink = frame_ink(OPENBUDGET.ink(), Some(SELECT), 15);
-				let focus = nav_focus(&ink, 15, name);
+				let focus = nav_focus(&ink, 15, (NavMode::Rail, name));
 				focus
 					.control(link.class("min-h-11 gap-1 items-center justify-center px-1 py-2"))
 					.child(
@@ -427,13 +434,17 @@ impl Shell<'_> {
 					.child(Icon::Down.draw("size-3", INK_2))
 			}
 			NavMode::Tab => {
-				link.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
-					.child(calm::one_line(
-						name.to_owned(),
-						calm::Line::Body,
-						&format!("font-bold {}", tone_class("text", INK)),
-					))
-					.child(Icon::Down.draw("size-4 shrink-0", INK_2))
+				focus_framed(
+					link.class("relative min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5"),
+					15,
+					(NavMode::Tab, name),
+				)
+				.child(calm::one_line(
+					name.to_owned(),
+					calm::Line::Body,
+					&format!("font-bold {}", tone_class("text", INK)),
+				))
+				.child(Icon::Down.draw("size-4 shrink-0", INK_2))
 			}
 		}
 	}
@@ -453,11 +464,13 @@ impl Shell<'_> {
 				View()
 					.class("flex-row items-center")
 					.child(self.switcher(NavMode::Tab))
-					.child(
+					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
-							.class("size-10 shrink-0 items-center justify-center")
+							.class("relative size-10 shrink-0 items-center justify-center")
 							.child(icon.draw("size-5", INK_2)),
-					),
+						16,
+						"Budget options",
+					)),
 			)
 	}
 
@@ -696,11 +709,11 @@ impl Shell<'_> {
 					),
 			)
 			.children(wallets.map(|account| self.wallet_link(account)))
-			.child(
+			.child(focus_framed(
 				Pressable("Watch a wallet")
 					.test_id("budget-watch-wallet")
 					.focus_on(opener)
-					.class("min-h-9 flex-row items-center gap-1.5 rounded-lg px-2 py-1")
+					.class("relative min-h-9 flex-row items-center gap-1.5 rounded-lg px-2 py-1")
 					.class(tone_class("hover:bg", MIST_2))
 					.child(Icon::Add.draw("size-4", BALLPOINT))
 					.child(
@@ -709,7 +722,9 @@ impl Shell<'_> {
 							.class(tone_class("text", BALLPOINT)),
 					)
 					.on_press(move || intake::watch_wallet(&session, &navigation, Some(opener))),
-			)
+				29,
+				"Watch a wallet",
+			))
 	}
 
 	/// A watched wallet: its name and value, in its own currency, which
@@ -735,8 +750,10 @@ impl Shell<'_> {
 				BALLPOINT,
 				None,
 				28,
-				&account.name,
+				("wallet", &account.id),
 			);
+		} else {
+			item = focus_framed(item, 28, ("wallet", &account.id));
 		}
 		item.child(
 			View()
@@ -756,7 +773,8 @@ impl Shell<'_> {
 		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
-		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
+		let link = crate::services::register::is_writable(account, self.entity_id);
+		let mut item = if link {
 			// The name carries the balance, so the link reads as the row does.
 			navigation_link(
 				self.navigation,
@@ -776,7 +794,9 @@ impl Shell<'_> {
 			item = item
 				.aria_current(Current::Page)
 				.class(tone_class("bg", SELECT));
-			item = framed_link(item, BALLPOINT, None, 28, &account.name);
+			item = framed_link(item, BALLPOINT, None, 28, ("account", &account.id));
+		} else if link {
+			item = focus_framed(item, 28, ("account", &account.id));
 		}
 		if let Some(description) =
 			crate::components::calm::overdrawn(account.balance_minor, &account.currency_code)
@@ -805,18 +825,24 @@ impl Shell<'_> {
 				BALLPOINT,
 				None,
 				35,
-				"Settings",
+				(mode, "Settings"),
 			);
+		} else {
+			settings = focus_framed(settings, 35, (mode, "Settings"));
 		}
 		let settings = settings
 			.child(Icon::Settings.draw("size-4", INK_2))
 			.child(Text("Settings").class("text-xs font-semibold"));
 
 		let sign_out = on_sign_out(
-			Pressable("Sign out")
-				.class(mode.classes())
-				.child(Icon::SignOut.draw("size-4", INK_2))
-				.child(Text("Sign out").class("text-xs font-semibold")),
+			focus_framed(
+				Pressable("Sign out")
+					.class(mode.classes())
+					.child(Icon::SignOut.draw("size-4", INK_2))
+					.child(Text("Sign out").class("text-xs font-semibold")),
+				36,
+				(mode, "Sign out"),
+			),
 			self.navigation,
 			self.session.clone(),
 		);
@@ -827,19 +853,23 @@ impl Shell<'_> {
 			} else {
 				("Collapse sidebar", Icon::Collapse)
 			};
-			Pressable(label)
-				.test_id("budget-sidebar-toggle")
-				.class(format!(
-					"size-11 shrink-0 items-center justify-center {}",
-					if collapsed {
-						self.sidebar_classes()
-					} else {
-						""
-					}
-				))
-				.aria_expanded(!collapsed)
-				.child(icon.draw("size-5", INK_2))
-				.on_press(move || state.set(!collapsed))
+			focus_framed(
+				Pressable(label)
+					.test_id("budget-sidebar-toggle")
+					.class(format!(
+						"relative size-11 shrink-0 items-center justify-center {}",
+						if collapsed {
+							self.sidebar_classes()
+						} else {
+							""
+						}
+					))
+					.aria_expanded(!collapsed)
+					.child(icon.draw("size-5", INK_2))
+					.on_press(move || state.set(!collapsed)),
+				37,
+				(mode, "sidebar toggle"),
+			)
 		});
 
 		View()
@@ -856,7 +886,7 @@ impl Shell<'_> {
 	}
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum NavMode {
 	Tab,
 	Rail,
@@ -924,8 +954,10 @@ fn frame_ink(pen: Tone, fill: Option<Tone>, seed: i64) -> Ink {
 	}
 }
 
-/// The focus outline of a navigation item's frame drawn with `ink`.
-fn nav_focus(ink: &Ink, seed: i64, key: &str) -> FocusOutline {
+/// The focus outline of a navigation item's frame drawn with `ink`. `key`
+/// names the item among every layout's items, since the sidebar, rail and
+/// tab bar can all be built at once.
+fn nav_focus(ink: &Ink, seed: i64, key: impl Hash) -> FocusOutline {
 	FocusOutline::new(
 		ink,
 		BALLPOINT,
@@ -937,10 +969,18 @@ fn nav_focus(ink: &Ink, seed: i64, key: &str) -> FocusOutline {
 /// `link` drawn around by a frame that is also its focus: the frame's
 /// outline turns heavier and blue on keyboard focus, and the link draws no
 /// focus ring of its own.
-fn framed_link(link: Element, pen: Tone, fill: Option<Tone>, seed: i64, key: &str) -> Element {
+fn framed_link(link: Element, pen: Tone, fill: Option<Tone>, seed: i64, key: impl Hash) -> Element {
 	let ink = frame_ink(pen, fill, seed);
 	let focus = nav_focus(&ink, seed, key);
 	focus.control(link.child(layer(&ink.drawing())).child(focus.indicator()))
+}
+
+/// `control`, which draws no frame at rest, with a frame drawn around it in
+/// the ballpoint at the heavier focus stroke when the keyboard brings focus
+/// there, in place of a ring the host or the theme would draw. `control`
+/// must be positioned, as `relative` makes it.
+fn focus_framed(control: Element, seed: i64, key: impl Hash) -> Element {
+	crate::components::sketch::focus_drawn(control, InkShape::Rectangle, seed, ("nav", key))
 }
 
 /// A balance below zero is written in the overspent pen as well as with its

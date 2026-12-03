@@ -314,19 +314,6 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6, [role=heading]):focus-visible{{
 		     outline:none;box-shadow:none
 		 }}
-		 [data-lk-root] [data-testid=budget-nav-link]:focus-visible:not({DRAWN}),
-		 [data-lk-root] [data-testid=budget-sidebar-toggle]:focus-visible:not({DRAWN}){{
-		     outline-offset:-3px;box-shadow:inset 0 0 0 5px var(--budget-focus-gap)
-		 }}
-		 [data-lk-root] [data-testid=jot-line]:focus-visible,
-		 [data-lk-root] [data-testid=jot-attach]:focus-visible,
-		 [data-lk-root] [data-testid=jot-rail]:focus-visible,
-		 [data-lk-root] [data-testid=jot-tab]:focus-visible,
-		 [data-lk-root] [data-testid=jot-pad] :focus-visible,
-		 [data-lk-root] [data-testid=jot-pad] :has(> :is(input, textarea):focus-visible),
-		 [data-lk-root] [data-testid=jot-notice] :focus-visible{{
-		     outline:none;box-shadow:none
-		 }}
 		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
@@ -744,8 +731,9 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
-	/// A hand-drawn control draws its own focus, so the app's ring skips it,
-	/// the frame around a drawn field, and a framed navigation link.
+	/// A hand-drawn control draws its own focus, so the app's ring skips it
+	/// and the frame around a drawn field. The navigation and Jot draw all
+	/// their focus by hand, so the sheet keeps no rule of its own for them.
 	#[test]
 	fn the_web_ring_leaves_hand_drawn_controls_to_draw_their_own_focus() {
 		use super::*;
@@ -754,11 +742,20 @@ mod source_tests {
 		for selector in [
 			"[data-lk-root] :focus-visible:not([data-lk-focus-ring=drawn])",
 			"[data-lk-root] :has(> :is(input, textarea):focus-visible:not([data-lk-focus-ring=drawn]))",
-			"[data-testid=budget-nav-link]:focus-visible:not([data-lk-focus-ring=drawn])",
 		] {
 			assert!(css.contains(selector), "missing {selector}");
 		}
 		assert!(!css.contains("[data-lk-root] :focus-visible,"));
+		for id in [
+			"[data-testid=budget-nav-link]",
+			"[data-testid=budget-sidebar-toggle]",
+			"[data-testid=jot",
+		] {
+			let ringed = css
+				.lines()
+				.find(|line| line.contains(id) && line.contains("focus-visible"));
+			assert_eq!(ringed, None, "the sheet still styles the focus of {id}");
+		}
 	}
 
 	/// The placeholder and two-tone focus ring remain legible on both

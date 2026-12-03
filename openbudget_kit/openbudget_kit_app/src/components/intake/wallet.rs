@@ -668,13 +668,11 @@ pub(super) fn parts(
 		});
 		labeled(
 			"Wallet address",
-			calm::arrives(
-				input
-					.test_id("intake-wallet-address")
-					.class("min-h-11 min-w-0 rounded-md border px-2 text-base")
-					.class(tone_class("border", CONTROL))
-					.class(tone_class("bg", PAPER)),
-			),
+			// The field itself takes focus as it arrives; its frame is drawn
+			// around it.
+			crate::components::sketch::sketch_input(calm::arrives(
+				input.test_id("intake-wallet-address").class("min-w-0"),
+			)),
 		)
 	});
 	let watching = match &offer.wallet.lookup {
@@ -714,9 +712,7 @@ pub(super) fn parts(
 			);
 		})
 		.test_id("intake-wallet-name")
-		.class("min-h-11 min-w-0 rounded-md border px-2 text-base")
-		.class(tone_class("border", CONTROL))
-		.class(tone_class("bg", PAPER));
+		.class("min-w-0");
 		let input = if busy {
 			input
 				.enabled(false)
@@ -726,7 +722,10 @@ pub(super) fn parts(
 		};
 		View()
 			.class("gap-2")
-			.child(labeled("Account name", input))
+			.child(labeled(
+				"Account name",
+				crate::components::sketch::sketch_input(input),
+			))
 			.child(
 				Text(READ_ONLY)
 					.test_id("intake-wallet-read-only")
