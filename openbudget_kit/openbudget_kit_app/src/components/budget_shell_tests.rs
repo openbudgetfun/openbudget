@@ -56,12 +56,16 @@ fn screen(
 	}
 	.render(
 		Fragment::new().with(
-			ScrollView().class("h-screen w-full shrink-0").child(
-				View()
-					.test_id("sample-page")
-					.class("w-full max-w-md self-center")
-					.child(Text("Budget content")),
-			),
+			ScrollView()
+				.test_id("sample-scroll")
+				.class("h-screen w-full shrink-0")
+				.child(
+					View()
+						.test_id("sample-page")
+						.class("w-full max-w-md self-center")
+						.child(Text("Budget content"))
+						.child(View().class("h-[2000px]")),
+				),
 		),
 	)
 }
@@ -85,20 +89,67 @@ fn mount(width: f32) -> (WidgetTester, Navigation) {
 	(tester, navigation)
 }
 
+fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
+	let (session, navigation, entity, accounts) = fixture();
+	navigation.replace(route);
+	let nav = navigation.clone();
+	let owner = reactive_graph::owner::Owner::new();
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let tester = WidgetTester::new(
+		move || {
+			owner.with(|| {
+				state.provide();
+				state.build(|| screen(&session, &nav, &entity, accounts.clone()))
+			})
+		},
+		width,
+		844.0,
+	)
+	.unwrap();
+	(tester, navigation)
+}
+
+/// A page with nothing docked gets the full sidebar from 1200 points. Plan,
+/// which docks its inspector from 1260, takes the rail there until the
+/// sidebar and the inspector both fit beside its table's minimum at 1432
+/// (`widths`).
 #[test]
 fn chrome_adapts_and_gives_the_page_the_remaining_width() {
-	let (mut tester, _) = mount(390.0);
-	for (width, height, tabs, rail, sidebar, reserved) in [
-		(390.0, 844.0, true, false, false, 0.0),
-		(599.0, 844.0, true, false, false, 0.0),
-		(600.0, 844.0, false, true, false, 84.0),
-		(700.0, 1000.0, false, true, false, 84.0),
-		(1024.0, 768.0, false, true, false, 84.0),
-		(1199.0, 768.0, false, true, false, 84.0),
-		(1200.0, 900.0, false, false, true, 256.0),
-		(1440.0, 900.0, false, false, true, 256.0),
-		(1920.0, 1080.0, false, false, true, 272.0),
-	] {
+	chrome_fits(
+		Reflect {
+			entity_id: "studio".into(),
+		},
+		[
+			(390.0, 844.0, true, false, false, 0.0),
+			(599.0, 844.0, true, false, false, 0.0),
+			(600.0, 844.0, false, true, false, 84.0),
+			(700.0, 1000.0, false, true, false, 84.0),
+			(1024.0, 768.0, false, true, false, 84.0),
+			(1199.0, 768.0, false, true, false, 84.0),
+			(1200.0, 900.0, false, false, true, 256.0),
+			(1440.0, 900.0, false, false, true, 256.0),
+			(1920.0, 1080.0, false, false, true, 272.0),
+		],
+	);
+	chrome_fits(
+		Plan::new("studio"),
+		[
+			(390.0, 844.0, true, false, false, 0.0),
+			(599.0, 844.0, true, false, false, 0.0),
+			(600.0, 844.0, false, true, false, 84.0),
+			(1024.0, 768.0, false, true, false, 84.0),
+			(1210.0, 834.0, false, false, true, 256.0),
+			(1280.0, 800.0, false, true, false, 84.0),
+			(1431.0, 900.0, false, true, false, 84.0),
+			(1432.0, 900.0, false, false, true, 256.0),
+			(1920.0, 1080.0, false, false, true, 272.0),
+		],
+	);
+}
+
+fn chrome_fits(route: impl Into<Route>, cases: [(f32, f32, bool, bool, bool, f32); 9]) {
+	let (mut tester, _) = mount_at(route, 390.0);
+	for (width, height, tabs, rail, sidebar, reserved) in cases {
 		tester.resize(width, height).unwrap();
 		let present = |id| tester.query(&Finder::test_id(id)).unwrap().is_some();
 		assert_eq!(present("budget-tabs"), tabs, "{width}");
@@ -277,4 +328,110 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 			Some(color(if dark { BRAND.dark } else { BRAND.light }))
 		);
 	}
+}
+
+/// The page scrolls in the region below the phone header, which draws a
+/// hairline along its bottom edge once the page has left the top.
+#[test]
+fn the_phone_header_rules_itself_off_once_the_page_scrolls() {
+	let (mut tester, _) = mount(390.0);
+	let header = tester.get(&Finder::test_id("budget-header")).unwrap().frame;
+	let scroll = tester.get(&Finder::test_id("sample-scroll")).unwrap().frame;
+	assert_eq!(scroll.y, header.y + header.height);
+	let rule = Finder::test_id("budget-header-rule");
+	assert!(tester.query(&rule).unwrap().is_none());
+	tester
+		.scroll(&Finder::test_id("sample-scroll"), 0.0, 200.0)
+		.unwrap();
+	tester.pump();
+	let line = tester.get(&rule).unwrap().frame;
+	assert_eq!(line.y + line.height, header.y + header.height);
+	assert_eq!(line.width, 390.0);
+	tester
+		.scroll(&Finder::test_id("sample-scroll"), 0.0, 0.0)
+		.unwrap();
+	tester.pump();
+	assert!(tester.query(&rule).unwrap().is_none());
+}
+
+/// The phone header names the budget on one line inside the screen, and the
+/// rail, too narrow for a name, shows its initials instead of a clipped
+/// brand.
+#[test]
+fn the_switcher_names_the_budget_in_the_room_it_has() {
+	let (mut tester, _) = mount(390.0);
+	let header = tester.get(&Finder::test_id("budget-header")).unwrap().frame;
+	let name = tester.get_by_text("Test studio").unwrap().frame;
+	assert!(name.width > 0.0 && name.x >= header.x, "{name:?}");
+	assert!(name.x + name.width <= header.x + header.width, "{name:?}");
+	assert!(name.height < 30.0, "one line: {name:?}");
+
+	tester.resize(700.0, 1000.0).unwrap();
+	let rail = tester.get(&Finder::test_id("budget-rail")).unwrap().frame;
+	let initials = tester.get_by_text("TS").unwrap().frame;
+	assert!(initials.x >= rail.x && initials.x + initials.width <= rail.x + rail.width);
+	assert!(tester.query_by_text("OpenBudget").unwrap().is_none());
+
+	assert_eq!(monogram("Plan QA household"), "PQ");
+	assert_eq!(monogram("  (my) budget"), "MB");
+	assert_eq!(monogram(""), "B");
+}
+
+/// A page with its own fixed header, like the journal editor's, scrolls
+/// below that header, which takes the hairline instead of the shell's.
+#[test]
+fn a_page_header_takes_the_hairline_over_its_own_scroll_region() {
+	let (session, navigation, entity, accounts) = fixture();
+	let owner = reactive_graph::owner::Owner::new();
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let mut tester = WidgetTester::new(
+		move || {
+			owner.with(|| {
+				state.provide();
+				state.build(|| {
+					Shell {
+						navigation: &navigation,
+						route: &navigation.current(),
+						entity_id: "studio",
+						entity: Some(&entity),
+						accounts: AccountsState::Ready(accounts.clone()),
+						session: &session,
+					}
+					.render(
+						Fragment::new().with(
+							View()
+								.class("h-screen w-full shrink-0")
+								.child(View().test_id("own-header").child(Text("Journal")))
+								.child(
+									ScrollView()
+										.test_id("own-scroll")
+										.class("min-h-0 flex-1")
+										.child(View().class("h-[2000px]")),
+								),
+						),
+					)
+				})
+			})
+		},
+		390.0,
+		844.0,
+	)
+	.unwrap();
+	let header = tester.get(&Finder::test_id("own-header")).unwrap().frame;
+	let scroll = tester.get(&Finder::test_id("own-scroll")).unwrap().frame;
+	assert_eq!(scroll.y, header.y + header.height);
+	let page_rule = Finder::test_id("page-header-rule");
+	assert!(tester.query(&page_rule).unwrap().is_none());
+	tester
+		.scroll(&Finder::test_id("own-scroll"), 0.0, 200.0)
+		.unwrap();
+	tester.pump();
+	assert!(
+		tester
+			.query(&Finder::test_id("budget-header-rule"))
+			.unwrap()
+			.is_none()
+	);
+	let line = tester.get(&page_rule).unwrap().frame;
+	assert_eq!(line.y + line.height, header.y + header.height);
 }

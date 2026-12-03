@@ -10,7 +10,11 @@ use crate::theme;
 pub fn Layout(children: Children) -> Element {
 	SkribblePage::builder()
 		.theme(theme::OPENBUDGET)
-		.class(format!("min-h-screen flex-1 text-sm {}", theme::BODY))
+		.class(format!(
+			"min-h-screen flex-1 text-sm {} {}",
+			theme::BODY,
+			theme::LEADING
+		))
 		.children(children)
 		.build()
 }

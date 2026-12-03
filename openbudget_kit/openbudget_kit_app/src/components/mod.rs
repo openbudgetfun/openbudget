@@ -1,6 +1,7 @@
 //! Reusable application components shared by all platforms.
 
 pub(crate) mod account_register;
+pub(crate) mod amount_pad;
 mod assistant_document;
 pub mod assistant_view;
 pub mod balances;
@@ -16,6 +17,7 @@ pub(crate) mod ledger_icons;
 pub(crate) mod ledger_layout;
 
 pub mod move_money;
+pub(crate) mod plan_coach;
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 pub(crate) mod plan_drag;
 pub(crate) mod plan_inspector;
@@ -24,3 +26,4 @@ pub(crate) mod plan_structure;
 pub(crate) mod plan_table;
 
 pub(crate) mod sketch;
+pub(crate) mod widths;

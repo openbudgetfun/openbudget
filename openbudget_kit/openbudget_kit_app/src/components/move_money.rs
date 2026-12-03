@@ -11,11 +11,14 @@ use openbudget_money::parse_minor_units;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::calm_forms::amount_keyboard;
 use crate::components::calm_forms::submits;
+use crate::components::ledger_layout;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Change;
 use crate::components::plan_money::Money;
@@ -24,6 +27,7 @@ use crate::components::plan_money::find_row;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::components::sketch;
+use crate::navigation;
 use crate::theme::*;
 
 #[derive(Clone, Default)]
@@ -65,7 +69,7 @@ fn header(title: &str, selection: &Selection) -> Element {
 		.child(
 			Heading(2, title.to_owned())
 				.class(DISPLAY)
-				.class("min-w-0 shrink text-xl"),
+				.class("min-w-0 flex-1 text-xl leading-7"),
 		)
 		.child(
 			plan_inspector::close_button("Close", move || close.close_sheet())
@@ -95,7 +99,7 @@ pub(crate) fn cover(
 	} else {
 		"plan-money-close"
 	};
-	let mut content = View().class("gap-3").child(header(&title, selection));
+	let mut content = View().class("gap-3");
 	if need <= 0 {
 		content = content.child(Text("This category is already covered."));
 	} else if suggestions.is_empty() {
@@ -190,9 +194,11 @@ pub(crate) fn cover(
 		content = content.child(list);
 	}
 	let close = selection.clone();
-	plan_inspector::sheet(&title, plan_inspector::pane(content), move || {
-		close.close_sheet()
-	})
+	plan_inspector::sheet(
+		&title,
+		ledger_layout::Parts::new(plan_inspector::pane(content)).header(header(&title, selection)),
+		move || close.close_sheet(),
+	)
 	.initial_focus(initial_focus)
 }
 
@@ -256,15 +262,37 @@ pub(crate) fn move_sheet(
 			drafts.update(|drafts| drafts.entry(id.clone()).or_default().amount = amount.to_owned())
 		}
 	};
-	let amount = submits(
-		TextInput()
-			.id("plan-move-amount")
-			.aria_label("Move amount")
-			.keyboard(amount_keyboard(code))
-			.value(draft.amount)
-			.on_change(updated),
-		move || destination_focus.request(),
-	);
+	let amount = if navigation::table_width() {
+		submits(
+			TextInput()
+				.id("plan-move-amount")
+				.aria_label("Move amount")
+				.keyboard(amount_keyboard(code))
+				.value(draft.amount.clone())
+				.on_change(updated),
+			move || destination_focus.request(),
+		)
+	} else {
+		let decimals = openbudget_money::currency_decimals_for_code(code);
+		let id = id.clone();
+		AmountPad {
+			label: "Move amount",
+			currency_code: code,
+			text: &draft.amount,
+			signed: false,
+			id: Some("plan-move-amount"),
+			focus: None,
+		}
+		.render(
+			move |key| {
+				drafts.update(|drafts| {
+					let amount = &mut drafts.entry(id.clone()).or_default().amount;
+					*amount = amount_pad::press(amount, key, decimals);
+				})
+			},
+			move || destination_focus.request(),
+		)
+	};
 	let changing_search = {
 		let id = id.clone();
 		move |search: &str| {
@@ -390,15 +418,21 @@ pub(crate) fn move_sheet(
 	}
 	let content = View()
 		.class("gap-3")
-		.child(header(&title, selection))
 		.child(calm::data_row(
 			"Available",
 			None,
 			&budget_amount(from.available_minor, code),
 		))
-		.child(sketch::labeled_editor("Move amount", amount, 53))
+		.child(if navigation::table_width() {
+			sketch::labeled_editor("Move amount", amount, 53)
+		} else {
+			amount
+		})
 		.child(search_input)
-		.child(options)
+		.child(options);
+	// The preview and the action stay pinned below the list of destinations.
+	let footer = View()
+		.class("gap-2")
 		.children(preview)
 		.child(calm::primary_with_reason(
 			sketch::SketchPrimary(move_label)
@@ -406,22 +440,30 @@ pub(crate) fn move_sheet(
 				.on_press(action.clone()),
 			reason,
 		))
-		.child(calm::action("Cancel").on_press(move || {
-			drafts.update(|drafts| {
-				drafts.remove(&clear);
-			});
-			cancel.close_sheet();
-		}))
-		.on_key(move |key| {
-			if enabled && key.key == "Enter" && (key.meta || key.ctrl) {
-				action();
-				EventOutcome::Handled
-			} else {
-				EventOutcome::Unhandled
-			}
-		});
-	plan_inspector::sheet(&title, plan_inspector::pane(content), move || {
-		close.close_sheet()
-	})
+		.child(
+			calm::action("Cancel")
+				.class("self-start")
+				.on_press(move || {
+					drafts.update(|drafts| {
+						drafts.remove(&clear);
+					});
+					cancel.close_sheet();
+				}),
+		);
+	plan_inspector::tall_sheet(
+		&title,
+		ledger_layout::Parts::new(plan_inspector::pane(content))
+			.header(header(&title, selection))
+			.footer(footer),
+		move || close.close_sheet(),
+	)
 	.initial_focus("plan-move-amount")
+	.on_key(move |key| {
+		if enabled && key.key == "Enter" && (key.meta || key.ctrl) {
+			action();
+			EventOutcome::Handled
+		} else {
+			EventOutcome::Unhandled
+		}
+	})
 }

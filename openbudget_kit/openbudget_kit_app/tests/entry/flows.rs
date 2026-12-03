@@ -604,17 +604,25 @@ async fn resting_routes_keep_actions_quiet() {
 				for width in [390.0, 700.0, 1024.0, 1440.0, 1920.0] {
 					tester.resize(width, 844.0).unwrap();
 					let surface = tester.surface();
-					let mut root = surface.root().unwrap();
+					let root = surface.root().unwrap();
+					let mut pending = vec![root];
 					if path.starts_with("/budgets/") {
 						let shell = surface.children(root)[0];
 						let row = surface.children(shell)[1];
-						root = *surface
-							.children(row)
-							.iter()
-							.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
-							.expect("the budget's main region");
+						pending = vec![
+							*surface
+								.children(row)
+								.iter()
+								.find(|&&id| surface.props(id).test_id() == Some("budget-main"))
+								.expect("the budget's main region"),
+						];
+						// The shell lifts an open sheet above its header and tab
+						// bar; its buttons come first.
+						pending.extend(surface.children(shell).iter().copied().filter(|&id| {
+							surface.kind(id) == NativeKind::Modal
+								|| surface.props(id).aria().modal == Some(true)
+						}));
 					}
-					let mut pending = vec![root];
 					let mut buttons = Vec::new();
 					while let Some(id) = pending.pop() {
 						let kind = surface.kind(id);
@@ -923,7 +931,7 @@ async fn first_budget_can_record_spending_without_bookkeeping() {
 			let save = button("Save £1.20");
 			wait_for(&mut tester, &save).await;
 			tester.tap(&save).unwrap();
-			wait_for_text_count(&mut tester, "Saved £1.20.", 2).await;
+			wait_for_text_count(&mut tester, "Saved £1.20. Everyday card has £98.80.", 2).await;
 			tester.tap(&Finder::aria_role(Role::Link, "Plan")).unwrap();
 			wait_for(
 				&mut tester,
@@ -1105,7 +1113,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester.get(&button("Category: Groceries")).unwrap();
 			tester.get_by_text("¥1200").unwrap();
 			tester.tap(&button("Save ¥1,200")).unwrap();
-			wait_for_text_count(&mut tester, "Saved ¥1,200 at Market.", 2).await;
+			wait_for_text_count(&mut tester, "Saved ¥1,200 at Market. Travel card has ¥8,800.", 2).await;
 			tester.tap(&Finder::aria_role(Role::Link, "Plan")).unwrap();
 			wait_for_text_count(&mut tester, "£43.80", 2).await;
 
@@ -1401,7 +1409,10 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(plan_navigation(), session);
-			tester.resize(1440.0, 900.0).unwrap();
+			// A window wide enough for the table types into a field, not the
+			// phone keypad.
+			crate::navigation::TEST_WIDTH.set(1024.0);
+			tester.resize(1024.0, 768.0).unwrap();
 			let before = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &before).await;
 			tester.tap(&before).unwrap();
@@ -1416,6 +1427,126 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			tester.tap(&button("Undo")).unwrap();
 			plan_save_settles(&mut tester).await;
 			wait_for(&mut tester, &before).await;
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// A new budget gets a three-step first-payday coach inline above its plan:
+/// steps finish from the budget's own state, any can be skipped, the coach
+/// can be hidden, and the plan stays usable around it.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_coaches_a_new_budget_through_its_first_payday() {
+	let mut fresh = plan_month("home");
+	for row in fresh["envelopes"].as_array_mut().unwrap() {
+		row["allocatedMinor"] = json!(0);
+		row["activityMinor"] = json!(0);
+		row["availableMinor"] = json!(0);
+		row["goalUnderfundedMinor"] = json!(0);
+		row["goal"] = Value::Null;
+	}
+	fresh["summary"]["allocatedMinor"] = json!(0);
+	let (session, server) = plan_fixture(&fresh, []);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = plan_navigation();
+			let mut tester = mount(navigation.clone(), session);
+			let coach = Finder::test_id("plan-first-payday");
+			wait_for(&mut tester, &coach).await;
+			// Money is waiting, so the first step is done and the second is next.
+			tester
+				.get(&Finder::label("Step 1 of 3, Record your pay, done"))
+				.unwrap();
+			tester
+				.get(&Finder::label("Step 2 of 3, Give every pound a job, next"))
+				.unwrap();
+			// It never blocks: the plan's own controls stay in reach.
+			tester
+				.get(&Finder::test_id("plan-category-groceries"))
+				.unwrap();
+			tester.get(&button("Add group")).unwrap();
+			tester.tap(&button("Skip Give every pound a job")).unwrap();
+			tester
+				.get(&Finder::label("Step 3 of 3, Plan for what's coming, next"))
+				.unwrap();
+			tester.tap(&button("Set a target")).unwrap();
+			assert!(matches!(
+				navigation.current(),
+				Route::Plan(plan) if plan.sheet.as_deref() == Some("target:groceries")
+			));
+			tester.tap(&button("Close")).unwrap();
+			tester.tap(&button("Hide these tips")).unwrap();
+			assert!(tester.query(&coach).unwrap().is_none());
+		})
+		.await;
+	server.join().unwrap();
+}
+
+/// A phone types the amount on the app keypad, which stays in view with the
+/// figure until Save.
+#[tokio::test(flavor = "current_thread")]
+async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
+	let initial = plan_month("home");
+	let assigned = assign_snapshot(initial.clone(), 0, 5000);
+	let first = format!("{}T00:00:00.000Z", month_day(1));
+	let last = chrono::NaiveDate::parse_from_str(&month_day(1), "%Y-%m-%d")
+		.unwrap()
+		.checked_add_months(chrono::Months::new(1))
+		.unwrap()
+		.pred_opt()
+		.unwrap();
+	let (session, server) = plan_fixture(
+		&initial,
+		[
+			ok(
+				"transaction/list",
+				json!({"query":{
+					"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+					"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
+					"uncategorizedOnly":false,"limit":5
+				}}),
+				json!({"items":[],"nextCursor":null}),
+			),
+			ok(
+				"budget/moveMoney",
+				move_request(None, Some("groceries"), 5000),
+				assigned,
+			),
+		],
+	);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			// The category sheet carries the assigned field on a phone.
+			let navigation =
+				Navigation::new(Route::parse("/budgets/home/plan?cat=groceries").unwrap());
+			let mut tester = mount(navigation, session);
+			let before = button("Assigned £200.00 to Groceries. Press to change.");
+			wait_for(&mut tester, &before).await;
+			tester.tap(&before).unwrap();
+			assert!(
+				tester
+					.query(&Finder::test_id("plan-assigned-editor"))
+					.unwrap()
+					.is_none(),
+				"no system keyboard field on a phone"
+			);
+			// The first key replaces the figure shown, as on a calculator.
+			tester
+				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £200.00"))
+				.unwrap();
+			for key in ["2", "5", "0"] {
+				tester.tap(&button(key)).unwrap();
+			}
+			tester
+				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £250"))
+				.unwrap();
+			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
+			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");
+			tester.tap(&button("Save")).unwrap();
+			wait_for(&mut tester, &button("Undo")).await;
+			tester
+				.get(&button("Assigned £250.00 to Groceries. Press to change."))
+				.unwrap();
 		})
 		.await;
 	server.join().unwrap();
@@ -1444,7 +1575,10 @@ async fn plan_assignment_refusal_keeps_the_entered_amount_and_retries_the_same_d
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let mut tester = mount(plan_navigation(), session);
-			tester.resize(1440.0, 900.0).unwrap();
+			// A window wide enough for the table types into a field, not the
+			// phone keypad.
+			crate::navigation::TEST_WIDTH.set(1024.0);
+			tester.resize(1024.0, 768.0).unwrap();
 			let assign = button("Assigned £200.00 to Groceries. Press to change.");
 			wait_for(&mut tester, &assign).await;
 			tester.tap(&assign).unwrap();
@@ -1633,12 +1767,23 @@ async fn plan_adds_groups_and_categories_through_the_catalogue() {
 			tester.resize(390.0, 1400.0).unwrap();
 			let more = button("More actions for Holidays");
 			wait_for(&mut tester, &more).await;
+			// Closing the sheet hands focus back to the control that opened it.
+			assert!(
+				tester
+					.find(&button("Add group"))
+					.unwrap()
+					.props
+					.focus_request
+					.is_some()
+			);
 			tester.tap(&more).unwrap();
 			tester.tap(&button("Add a category")).unwrap();
-			tester
-				.enter_text(&Finder::label("Category name"), "Tickets")
-				.unwrap();
-			tester.tap(&button("Add category")).unwrap();
+			let name = Finder::label("Category name");
+			tester.enter_text(&name, "Tickets").unwrap();
+			// Cmd-Enter in the form does what its primary action does.
+			let mut command_enter = leptoskit::native::KeyPress::new("Enter");
+			command_enter.meta = true;
+			tester.press_key(&name, command_enter).unwrap();
 			wait_for(&mut tester, &Finder::test_id("plan-row-tickets")).await;
 		})
 		.await;
@@ -1758,12 +1903,15 @@ async fn plan_move_checks_precision_keeps_its_draft_and_reverses_a_transfer() {
 				Route::Plan(plan) => plan,
 				_ => unreachable!(),
 			};
+			// Precision is checked where the amount is typed into a field; the
+			// phone keypad cannot take a third decimal at all.
+			crate::navigation::TEST_WIDTH.set(1024.0);
 			navigation.navigate(crate::routes::Plan {
 				sheet: Some("move:groceries".into()),
 				..plan.clone()
 			});
 			tester.pump();
-			tester.resize(390.0, 1600.0).unwrap();
+			tester.resize(1024.0, 1600.0).unwrap();
 			let amount = Finder::label("Move amount");
 			tester.enter_text(&amount, "20.001").unwrap();
 			tester.tap(&Finder::test_id("destination-gifts")).unwrap();

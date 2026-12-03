@@ -17,9 +17,12 @@ use openbudget_serverpod_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::envelope_demo::every_unit_has_a_job;
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::move_money;
+use crate::components::plan_coach;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Money;
 use crate::components::plan_money::{self};
@@ -315,18 +318,15 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		.on_press(on_press)
 }
 
-fn banner(
-	month: &BudgetMonth,
-	current: Option<i32>,
-	money: &Money,
-	selection: &Selection,
-) -> Element {
+/// The line under Ready to assign: what the figure means for this month and
+/// what to do next.
+fn banner_explanation(month: &BudgetMonth, current: Option<i32>) -> String {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
 	let needed = plan_table::rows(month)
 		.map(|row| row.goal_underfunded_minor.max(0))
 		.fold(0_i64, i64::saturating_add);
-	let explanation = match ready.cmp(&0) {
+	match ready.cmp(&0) {
 		std::cmp::Ordering::Less => {
 			format!(
 				"You assigned {} more than you have. Take it back from categories that can spare it.",
@@ -339,19 +339,44 @@ fn banner(
 				budget_amount(needed, currency)
 			)
 		}
+		// A budget nothing has come into yet has no targets to have funded.
+		std::cmp::Ordering::Equal
+			if plan_table::rows(month)
+				.all(|row| row.allocated_minor == 0 && row.goal.is_none()) =>
+		{
+			"Nothing has come in yet. Record your pay to give it jobs.".into()
+		}
 		std::cmp::Ordering::Equal => "Every target this month is funded too.".into(),
 		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
 		std::cmp::Ordering::Greater => "Ready to assign. Give every pound a job.".into(),
-	};
+	}
+}
+
+fn banner(
+	month: &BudgetMonth,
+	current: Option<i32>,
+	money: &Money,
+	selection: &Selection,
+) -> Element {
+	let ready = month.summary.ready_to_assign_minor;
+	let currency = &month.currency_code;
+	let needed = plan_table::rows(month)
+		.map(|row| row.goal_underfunded_minor.max(0))
+		.fold(0_i64, i64::saturating_add);
+	let explanation = banner_explanation(month, current);
 	let action = if money.blocked() {
 		None
 	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
 		let fill = selection.clone();
-		Some(banner_action("Fill what's needed", move || {
-			fill.open_sheet("fill", None)
-		}))
+		let opener = FocusRequest::new();
+		Some(
+			banner_action("Fill what's needed", move || {
+				fill.open_sheet_from("fill", None, opener)
+			})
+			.focus_on(opener),
+		)
 	} else if ready < 0 && plan_table::rows(month).any(|row| row.available_minor > 0) {
 		let money = money.clone();
 		let month = month.clone();
@@ -474,6 +499,9 @@ fn web_text_input_focused() -> bool {
 	}
 }
 
+/// Why the month's controls wait while a month loads.
+const LOADING_MONTH: &str = "Wait for this month to finish loading.";
+
 fn table_layout() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
@@ -527,7 +555,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		route: route.clone(),
 		focused: remember_keyed(&scope, || None::<String>),
 		focus: FocusRequest::new(),
-		docked: crate::navigation::full_sidebar_width(),
+		opener: remember_keyed(&scope, || None::<FocusRequest>),
+		docked: crate::navigation::inspector_docks(),
 		table_layout: table_layout(),
 	};
 	let previous_route = remember_keyed(&scope, || route.clone());
@@ -590,11 +619,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let stepper = |direction, icon: Icon, label| {
 		let key = current_month.and_then(|key| adjacent(key, direction));
 		let load_month = load_month.clone();
+		let reason = if busy {
+			Some(LOADING_MONTH)
+		} else if key.is_none() {
+			Some("There is no month further that way.")
+		} else {
+			None
+		};
 		Pressable(label)
 			.class("size-[44px] shrink-0 items-center justify-center rounded-md")
 			.class(tone_class("hover:bg", MIST_2))
 			.child(icon.draw("size-4", INK_3).test_id("plan-button-icon"))
-			.enabled(!busy && key.is_some())
+			.unavailable(reason)
 			.on_press(move || {
 				if let Some(key) = key {
 					editing.set(false);
@@ -611,7 +647,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		"Jump to month"
 	})
 	.test_id("plan-month-title")
-	.enabled(!busy)
+	.unavailable(busy.then_some(LOADING_MONTH))
 	.class("min-h-11 min-w-0 shrink justify-center")
 	.child(
 		Heading(1, month_label)
@@ -648,7 +684,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			})
 			.placeholder("YYYY-MM")
 			.value(draft.get())
-			.enabled(!busy)
+			.unavailable(busy.then_some(LOADING_MONTH))
 			.on_change(move |value| {
 				draft.set(value.to_owned());
 				date_error.set(false);
@@ -667,7 +703,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				)
 				.child(
 					calm::action("Load")
-						.enabled(!busy)
+						.unavailable(busy.then_some(LOADING_MONTH))
 						.on_press(move || {
 							let Some(key) = parse_month(&draft.get()) else {
 								date_error.set(true);
@@ -719,9 +755,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							Pressable("This month")
 								.class("min-h-11 items-center justify-center")
 								.child(
-									Text("This month")
-										.class("rounded-full border px-2 py-1 text-xs")
-										.class(tone_class("border", CONTROL)),
+									View()
+										.class("rounded-full border px-3 py-1")
+										.class(tone_class("border", CONTROL))
+										.child(Text("This month").class("text-xs font-semibold")),
 								)
 								.on_press(move || load_month(key))
 						}),
@@ -776,6 +813,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let has_groups = month.categories.iter().any(|group| !group.is_hidden);
 		content = content
 			.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
+			.children(plan_coach::first_payday(&month, &selection))
 			.children((month.summary.uncategorized_minor < 0).then(|| {
 				Text(format!(
 					"Spending without a category: {}",
@@ -787,6 +825,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		if has_groups || has_categories {
 			let add = selection.clone();
 			let hidden = selection.clone();
+			let add_opener = FocusRequest::new();
+			let hidden_opener = FocusRequest::new();
 			content = content
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
 			content = content.child(
@@ -803,7 +843,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					.child(
 						calm::action("Add group")
 							.class("ml-auto min-[900px]:min-h-8")
-							.on_press(move || add.open_sheet("new-group", None)),
+							.focus_on(add_opener)
+							.on_press(move || add.open_sheet_from("new-group", None, add_opener)),
 					)
 					.children(
 						month
@@ -812,7 +853,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							.any(|row| row.envelope.is_hidden)
 							.then(|| {
 								calm::action("Hidden categories")
-									.on_press(move || hidden.open_sheet("hidden", None))
+									.focus_on(hidden_opener)
+									.on_press(move || {
+										hidden.open_sheet_from("hidden", None, hidden_opener)
+									})
 							}),
 					),
 			);
@@ -824,6 +868,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			));
 		} else {
 			let add = selection.clone();
+			let add_opener = FocusRequest::new();
 			content = content
 				.child(
 					crate::components::ledger_icons::Icon::Plan
@@ -834,7 +879,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					Some(
 						sketch::SketchPrimary("Add a group")
 							.class("self-start w-auto")
-							.on_press(move || add.open_sheet("new-group", None)),
+							.focus_on(add_opener)
+							.on_press(move || add.open_sheet_from("new-group", None, add_opener)),
 					),
 				));
 		}
@@ -863,27 +909,26 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let mut docked = None;
 	let mut sheet = None;
-	if let Some(detail) = detail {
-		let pane = plan_inspector::pane(detail.clone());
+	if let Some((header, detail)) = detail {
 		docked = Some(
 			View()
 				.role(Role::Complementary)
 				.test_id("plan-inspector")
-				.class(
-					"hidden min-[1200px]:flex flex-row w-[360px] shrink-0 min-[1600px]:w-[400px]",
-				)
+				.class(crate::components::widths::DOCKED)
+				.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
 				.child(calm::column_rule(calm::Rule::Light))
-				.child(pane),
+				.children(header.clone().map(ledger_layout::docked_header))
+				.child(plan_inspector::pane(detail.clone()).class("grow")),
 		);
 		if route.cat.is_some() && action_sheet.is_none() && !selection.docked {
 			let select = selection.clone();
+			let mut parts = ledger_layout::Parts::new(plan_inspector::pane(detail));
+			if let Some(header) = header {
+				parts = parts.header(header);
+			}
 			sheet = Some(
-				plan_inspector::sheet(
-					"Category details",
-					plan_inspector::pane(detail),
-					move || select.close(),
-				)
-				.class("min-[1200px]:hidden"),
+				plan_inspector::sheet("Category details", parts, move || select.close())
+					.class(crate::components::widths::UNDOCKED),
 			);
 		}
 	}
@@ -1173,6 +1218,8 @@ mod tests {
 				)
 				.unwrap();
 				tester.find(&Finder::test_id("plan-pencil")).unwrap();
+				// While the month loads, its controls wait and say so.
+				crate::components::calm::assert_disabled_controls_say_why(&tester);
 				wait_for(&mut tester, "£12.34").await;
 				tester
 					.find(&Finder::aria_role(Role::Heading, "December 2026"))
@@ -1296,17 +1343,23 @@ mod tests {
 
 				tester.resize(390.0, 10000.0).unwrap();
 				tester.tap(&Finder::test_id("destination-e29")).unwrap();
-				let amount = Finder::aria_role(Role::TextBox, "Move amount");
-				let empty_editor = tester.find(&amount).unwrap();
-				tester.enter_text(&amount, "2.50").unwrap();
-				let filled_editor = tester.find(&amount).unwrap();
-				assert_eq!(filled_editor.kind, NativeKind::TextInput);
-				assert_eq!(filled_editor.props.value.as_deref(), Some("2.50"));
+				// A phone types the amount on the app keypad, whose figure
+				// keeps its height as it fills.
+				let empty_editor = tester
+					.find(&Finder::aria_role(Role::TextBox, "Move amount £0"))
+					.unwrap();
+				for key in ["2", "Decimal point", "5", "0"] {
+					tester.tap(&Finder::aria_role(Role::Button, key)).unwrap();
+				}
+				let filled_editor = tester
+					.find(&Finder::aria_role(Role::TextBox, "Move amount £2.50"))
+					.unwrap();
+				assert_eq!(filled_editor.kind, NativeKind::Pressable);
 				assert_eq!(
-					(empty_editor.frame.height, filled_editor.frame.height),
-					(44.0, 44.0),
-					"Move amount editor heights before and after typing"
+					empty_editor.frame.height, filled_editor.frame.height,
+					"Move amount figure heights before and after typing"
 				);
+				assert!(filled_editor.frame.height >= 44.0);
 				tester
 					.find(&Finder::aria_role(Role::Button, "Move £2.50"))
 					.unwrap();
@@ -1495,6 +1548,311 @@ mod tests {
 			.await;
 	}
 
+	/// A household month with long names, dated and undated targets, an
+	/// overspent category and no target at all.
+	fn household_month() -> serde_json::Value {
+		let envelope = |id: &str,
+		                group: &str,
+		                name: &str,
+		                order: i64,
+		                allocated: i64,
+		                activity: i64,
+		                goal: Option<(i64, Option<&str>)>| {
+			let available = allocated + activity;
+			let underfunded = goal.map_or(0, |(amount, _)| (amount - allocated).max(0));
+			serde_json::json!({
+				"envelope": {"id":id,"entityId":"id","categoryId":group,"name":name,"sortOrder":order,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+				"carryoverMinor":0,"allocatedMinor":allocated,"activityMinor":activity,"availableMinor":available,
+				"goalUnderfundedMinor":underfunded,
+				"goal": goal.map(|(amount, date)| serde_json::json!({"id":id,"entityId":"id","envelopeId":id,"kind":"targetByDate","amountMinor":amount,"targetDate":date,"createdAt":"now","updatedAt":"now"})),
+			})
+		};
+		serde_json::json!({
+			"entityId": "id", "month": 202612, "currencyCode": "GBP",
+			"categories": [
+				{"id":"bills","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+				{"id":"everyday","entityId":"id","name":"Everyday","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"}
+			],
+			"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":125_700,"availableMinor":0},
+			"envelopes": [
+				envelope("rent", "bills", "🏠 Rent", 0, 90_000, 0, Some((90_000, None))),
+				envelope("power", "bills", "Electricity", 1, 3_000, 0, Some((6_500, None))),
+				envelope("insurance", "bills", "Annual insurance", 2, 0, 0, Some((100_000, Some("2026-12-24T00:00:00.000Z")))),
+				envelope("council", "bills", "Council tax", 3, 15_200, 0, Some((15_200, None))),
+				envelope("eating", "everyday", "Eating out", 4, 6_000, -8_650, Some((6_000, None))),
+				envelope("rainy", "everyday", "Rainy day fund", 5, 25_000, -1_234_567, None),
+			]
+		})
+	}
+
+	/// The table keeps its category and target columns at their minimums
+	/// and nothing in a row wraps, at every desktop and tablet width, with
+	/// the inspector docked where the width model docks it.
+	#[tokio::test(flavor = "current_thread")]
+	async fn plan_table_keeps_its_columns_at_every_tablet_and_desktop_width() {
+		use crate::components::widths;
+		use crate::components::widths::testing::nodes;
+
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(
+			listener,
+			vec![
+				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
+				household_month(),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| crate::navigation::render(&navigation))
+						})
+					},
+					390.0,
+					844.0,
+				)
+				.unwrap();
+				wait_for(&mut tester, "Annual insurance").await;
+				for width in [
+					1024.0, 1112.0, 1210.0, 1280.0, 1366.0, 1440.0, 1600.0, 1920.0_f32,
+				] {
+					crate::navigation::TEST_WIDTH.set(width);
+					tester.resize(width, 900.0).unwrap();
+					tester.pump();
+					let layout = widths::Layout::at(width.into(), true);
+					let present = |id: &str| !nodes(&tester, id).is_empty();
+					assert_eq!(present("plan-inspector"), layout.docked, "{width}");
+					assert_eq!(
+						present("budget-sidebar"),
+						layout.navigation == widths::Navigation::Sidebar,
+						"{width}"
+					);
+					assert_eq!(
+						present("budget-rail"),
+						layout.navigation == widths::Navigation::Rail,
+						"{width}"
+					);
+					let names = nodes(&tester, "plan-cell-name");
+					let targets = nodes(&tester, "plan-cell-target");
+					assert_eq!(names.len(), 6, "{width}");
+					for (_, cell, _) in &names {
+						assert!(cell.size.width >= 192.0, "{width}: category {cell:?}");
+					}
+					for (_, cell, _) in &targets {
+						assert!(cell.size.width >= 240.0, "{width}: target {cell:?}");
+					}
+					for (id, row, texts) in nodes(&tester, "plan-row-") {
+						assert!(
+							row.x + row.size.width <= width + 0.5,
+							"{width}: {id} {row:?}"
+						);
+						for text in texts {
+							assert!(!text.wraps(), "{width}: {id} wraps {text:?}");
+						}
+					}
+					assert_rows_are_one_tab_stop(&tester, width);
+				}
+				// Right from a row's name reaches its assigned figure.
+				let name = Finder::test_id("plan-category-rent");
+				let rent = tester.find(&name).unwrap();
+				assert_eq!(rent.props.aria().tab_index, Some(0));
+				tester
+					.press_key(&name, leptoskit::native::KeyPress::new("ArrowRight"))
+					.unwrap();
+				let assigned = tester
+					.find(&Finder::aria_role(
+						Role::Button,
+						"Assigned £900.00 to 🏠 Rent. Press to change.",
+					))
+					.unwrap();
+				assert_eq!(assigned.props.aria().tab_index, Some(-1));
+				assert!(
+					assigned.props.focus_request.is_some(),
+					"{:?}",
+					assigned.props
+				);
+			})
+			.await;
+	}
+
+	/// Each table row is one tab stop: its other controls are reached with
+	/// the arrow keys, so Tab moves from row to row.
+	fn assert_rows_are_one_tab_stop(tester: &WidgetTester, width: f32) {
+		let surface = tester.surface();
+		let shown = |id| {
+			let layout = surface.layout(id);
+			layout.width > 0.0 && layout.height > 0.0 && surface.props(id).hidden != Some(true)
+		};
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		while let Some(id) = pending.pop() {
+			if !shown(id) {
+				continue;
+			}
+			if surface.props(id).aria().role != Some(Role::Row) {
+				pending.extend(surface.children(id).iter().copied());
+				continue;
+			}
+			let mut stops = Vec::new();
+			let mut inside: Vec<_> = surface.children(id).to_vec();
+			while let Some(child) = inside.pop() {
+				if !shown(child) {
+					continue;
+				}
+				let props = surface.props(child);
+				let focusable = matches!(
+					surface.kind(child),
+					NativeKind::Pressable | NativeKind::TextInput
+				) && props.enabled != Some(false);
+				if focusable && props.aria().tab_index != Some(-1) {
+					stops.push(props.accessibility_label.clone());
+				}
+				inside.extend(surface.children(child).iter().copied());
+			}
+			assert!(stops.len() <= 1, "{width}: a row has tab stops {stops:?}");
+		}
+	}
+
+	/// Every Plan sheet takes the form the width gives it, drawn by the
+	/// browser or in the app: below 900 points a bottom sheet, centred and no
+	/// wider than 35rem, as tall as its content up to the screen less a strip
+	/// at the top; from 900 a full-height right sheet. Its header stays at
+	/// the top, its body scrolls, and its primary action is pinned to its
+	/// bottom edge. Back closes it first.
+	#[tokio::test(flavor = "current_thread")]
+	async fn plan_sheets_take_their_form_and_pin_their_action_at_every_width() {
+		use crate::components::ledger_layout::IN_APP_SHEETS;
+		use crate::components::widths::testing::Placed;
+		use crate::components::widths::testing::nodes;
+
+		for in_app in [false, true] {
+			IN_APP_SHEETS.set(in_app);
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}/", listener.local_addr().unwrap());
+			serve_json(
+				listener,
+				vec![
+					serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
+					household_month(),
+				],
+			);
+			tokio::task::LocalSet::new()
+				.run_until(async move {
+					let session =
+						session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session.sign_in(
+						serde_json::from_value(
+							serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+						)
+						.unwrap(),
+					);
+					let owner = Owner::new();
+					let state = owner.with(ScreenState::new);
+					let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+					let render = navigation.clone();
+					crate::navigation::TEST_WIDTH.set(390.0);
+					let mut tester = WidgetTester::new(
+						move || {
+							owner.with(|| {
+								state.provide();
+								session::install(Ok(session.clone()));
+								state.build(|| crate::navigation::render(&render))
+							})
+						},
+						390.0,
+						844.0,
+					)
+					.unwrap();
+					wait_for(&mut tester, "Annual insurance").await;
+					let find = |tester: &WidgetTester, id: &str| -> Option<Placed> {
+						nodes(tester, id)
+							.into_iter()
+							.find(|(found, ..)| found == id)
+							.map(|(_, placed, _)| placed)
+					};
+					for (width, height) in [
+						(390.0_f32, 844.0_f32),
+						(390.0, 420.0),
+						(834.0, 1194.0),
+						(1210.0, 834.0),
+					] {
+						crate::navigation::TEST_WIDTH.set(width);
+						tester.resize(width, height).unwrap();
+						for (sheet, cat) in [(Some("fill"), None), (None, Some("power"))] {
+							navigation.replace(Plan {
+								sheet: sheet.map(str::to_owned),
+								cat: cat.map(str::to_owned),
+								..Plan::new("id")
+							});
+							tester.pump();
+							let case = format!("{in_app} {width}x{height} {sheet:?} {cat:?}");
+							let panel = find(&tester, "plan-sheet-panel")
+								.unwrap_or_else(|| panic!("{case}: no sheet"));
+							let bottom = panel.y + panel.size.height;
+							if width < 900.0 {
+								let expected = width.min(560.0);
+								assert_eq!(panel.size.width, expected, "{case}: {panel:?}");
+								assert!(
+									(panel.x - (width - expected) / 2.0).abs() < 0.5,
+									"{case}: centred {panel:?}"
+								);
+								assert!((bottom - height).abs() < 0.5, "{case}: {panel:?}");
+								assert!(panel.y >= 40.0 - 0.5, "{case}: top strip {panel:?}");
+							} else {
+								assert_eq!(panel.size.width, 420.0, "{case}: {panel:?}");
+								assert!((panel.x + 420.0 - width).abs() < 0.5, "{case}: {panel:?}");
+								assert_eq!((panel.y, panel.size.height), (0.0, height), "{case}");
+							}
+							if sheet == Some("fill") {
+								// The action is pinned to the sheet's bottom edge.
+								let footer = find(&tester, "sheet-footer")
+									.unwrap_or_else(|| panic!("{case}: no footer"));
+								assert!(
+									(footer.y + footer.size.height - bottom).abs() < 0.5,
+									"{case}: {footer:?} {panel:?}"
+								);
+								crate::components::calm::assert_disabled_controls_say_why(&tester);
+								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 · £1,035.00"))
+									.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+								assert!(action.frame.y + action.frame.height <= height + 0.5, "{case}: Fill off screen");
+								if width < 900.0 && height > 600.0 {
+									// A short preview leaves the page showing above it.
+									assert!(panel.size.height < height / 2.0, "{case}: {panel:?}");
+								}
+							}
+							tester.get(&Finder::aria_role(Role::Button, if sheet.is_some() { "Close Fill" } else { "Close category" }))
+								.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+							if in_app {
+								// The sheet covers the shell's header and tab bar.
+								let dialog = find(&tester, "plan-sheet").unwrap();
+								assert_eq!((dialog.y, dialog.size.height, dialog.size.width), (0.0, height, width), "{case}");
+							}
+							assert!(crate::navigation::handle_system_back(), "{case}");
+							tester.pump();
+							assert!(find(&tester, "plan-sheet-panel").is_none(), "{case}: still open");
+						}
+					}
+				})
+				.await;
+		}
+		IN_APP_SHEETS.set(false);
+		crate::navigation::TEST_WIDTH.set(390.0);
+	}
+
 	fn month_with_ready(ready: i64) -> BudgetMonth {
 		serde_json::from_value(serde_json::json!({
 				"entityId": "entity", "month": 202612, "currencyCode": "GBP", "categories": [],
@@ -1550,6 +1908,18 @@ mod tests {
 				assert!(action.x >= 0.0 && action.x + action.width <= width + 0.5);
 			}
 		}
+	}
+
+	#[test]
+	fn an_empty_budget_is_not_told_its_targets_are_funded() {
+		assert_eq!(
+			super::banner_explanation(&month_with_ready(0), Some(202612)),
+			"Nothing has come in yet. Record your pay to give it jobs."
+		);
+		assert_eq!(
+			super::banner_explanation(&month_with_ready(5_000), Some(202612)),
+			"Ready to assign. Give every pound a job."
+		);
 	}
 
 	#[test]

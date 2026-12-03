@@ -16,6 +16,7 @@ use reactive_graph::traits::UpdateUntracked;
 use super::table::Ledger;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -408,7 +409,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			)
 			.child(
 				ledger_layout::icon_button("Close import", Icon::Close)
-					.enabled(!working)
+					.unavailable(working.then_some("Wait for the import to finish."))
 					.on_press(move || close_button.close_sheet()),
 			),
 	);
@@ -705,8 +706,8 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let sheet = ledger_layout::sheet(
 		"Import transactions",
 		"register-import-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(body),
 		move || {
 			if !working {
 				close.close_sheet();
@@ -994,9 +995,13 @@ mod browser_drop {
 			});
 		});
 		active.get().then(|| {
-			Text(format!("Drop to import into {}", ledger.account.name))
-				.class("px-4 py-2 text-sm font-bold")
+			View()
+				.class("px-4 py-2")
 				.class(tone_class("bg", SELECT))
+				.child(
+					Text(format!("Drop to import into {}", ledger.account.name))
+						.class("text-sm font-bold"),
+				)
 		})
 	}
 

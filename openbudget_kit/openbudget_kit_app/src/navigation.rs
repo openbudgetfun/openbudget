@@ -10,15 +10,18 @@ use leptoskit_router::Render;
 use leptoskit_router::Routable;
 use leptoskit_router::RouteUrl;
 
+use crate::components::widths;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::routes::layout;
 use crate::routes::login;
 use crate::services::session;
 
+/// The browser window's width band: which of the width model's thresholds
+/// it has passed. Only a change of band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<bool>);
+pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<(bool, bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
@@ -27,16 +30,21 @@ impl WideViewport {
 		use reactive_graph::owner::on_cleanup;
 		use reactive_graph::traits::GetUntracked;
 
-		let wide = || {
-			web_sys::window()
+		let band = || {
+			let width = web_sys::window()
 				.and_then(|window| window.inner_width().ok())
 				.and_then(|width| width.as_f64())
-				.is_some_and(|width| width >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH)
+				.unwrap_or_default();
+			(
+				width >= widths::FULL_SIDEBAR,
+				widths::docks(width),
+				width >= widths::TABLE,
+			)
 		};
-		let state = reactive_graph::signal::ArcRwSignal::new(wide());
+		let state = reactive_graph::signal::ArcRwSignal::new(band());
 		let signal = state.clone();
 		let listener = window_event_listener_untyped("resize", move |_| {
-			let next = wide();
+			let next = band();
 			if signal.get_untracked() != next {
 				signal.set(next);
 			}
@@ -46,31 +54,82 @@ impl WideViewport {
 	}
 }
 
+#[cfg(test)]
+thread_local! {
+	/// The window width a test renders at.
+	pub(crate) static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
+}
+
+/// The window's width in points, where the host reports one.
+#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+fn window_width() -> Option<f64> {
+	#[cfg(test)]
+	{
+		Some(f64::from(TEST_WIDTH.get()))
+	}
+	#[cfg(all(
+		not(test),
+		target_arch = "wasm32",
+		feature = "native",
+		not(feature = "web")
+	))]
+	{
+		leptoskit::guest::viewport().map(|(width, _)| f64::from(width))
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", feature = "native", not(feature = "web")))
+	))]
+	{
+		None
+	}
+}
+
 /// Only the full sidebar needs an account list before Accounts is visited.
 pub(crate) fn full_sidebar_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get())
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
 	}
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
-		leptoskit::guest::viewport().is_some_and(|(width, _)| {
-			f64::from(width) >= crate::components::budget_shell::FULL_SIDEBAR_WIDTH
-		})
+		window_width().is_some_and(|width| width >= widths::FULL_SIDEBAR)
 	}
-	#[cfg(not(any(
-		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
-		all(target_arch = "wasm32", feature = "native", not(feature = "web"))
-	)))]
+}
+
+/// Whether the window is wide enough for tables, from which a hardware
+/// keyboard is assumed; below it amounts are typed on the app keypad.
+pub(crate) fn table_width() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		false
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().2)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_width().is_some_and(|width| width >= widths::TABLE)
+	}
+}
+
+/// Whether a selected row's inspector docks beside the table at this window
+/// width, by the width model in [`widths`].
+pub(crate) fn inspector_docks() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_width().is_some_and(widths::docks)
 	}
 }
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
-	SYSTEM_BACK.set(None);
+	{
+		SYSTEM_BACK.set(None);
+		SHEET_BACK.set(None);
+	}
 	let route = navigation.current();
 
 	if let Some(session) = session::current().filter(|session| !session.is_signed_in())
@@ -88,7 +147,7 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 				Fragment::new().with(crate::components::ledger_layout::sheet(
 					"Sign in to Accounts",
 					"register-expired-session",
-					"min-h-0 h-full w-full max-w-[35rem]",
+					crate::components::ledger_layout::Form::Fit,
 					crate::components::ledger_layout::pane(body),
 					|| {},
 				)),
@@ -106,6 +165,8 @@ type SystemBack = Rc<dyn Fn() -> bool>;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 thread_local! {
 	static SYSTEM_BACK: RefCell<Option<SystemBack>> = const { RefCell::new(None) };
+	/// Closes the topmost open sheet.
+	static SHEET_BACK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
 /// Lets the active route consume Back before the generated router pops it.
@@ -114,8 +175,19 @@ pub(crate) fn on_system_back(handle: impl Fn() -> bool + 'static) {
 	SYSTEM_BACK.set(Some(Rc::new(handle)));
 }
 
+/// Lets an open sheet close on Back before its route sees it. Sheets build
+/// inside out, so the last one registered is the topmost.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+pub(crate) fn on_sheet_back(close: impl Fn() + 'static) {
+	SHEET_BACK.set(Some(Rc::new(close)));
+}
+
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 pub(crate) fn handle_system_back() -> bool {
+	if let Some(close) = SHEET_BACK.take() {
+		close();
+		return true;
+	}
 	let handle = SYSTEM_BACK.with_borrow(Clone::clone);
 	handle.is_some_and(|handle| handle())
 }

@@ -24,6 +24,7 @@ use super::table::Ledger;
 use super::table::{self};
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -32,6 +33,13 @@ use crate::routes::Accounts;
 use crate::services::register;
 use crate::services::tasks;
 use crate::theme::*;
+
+/// Why a row's actions wait while another change saves.
+const WAIT_FOR_CHANGE: &str = "Wait for the current change to finish.";
+/// Why a transaction without its original details cannot be deleted.
+const UNDO_NEEDS_DETAILS: &str = "The original transaction details are needed to offer Undo.";
+/// Why a split transaction's amount and categories cannot be edited.
+const SPLIT_FIXED: &str = "The amount and categories stay fixed on a split transaction.";
 
 #[derive(Clone, Default)]
 pub(super) struct Selected {
@@ -167,20 +175,20 @@ impl Ledger {
 				.child(Text(format!("{} selected", checked.len())).class("text-sm font-bold"))
 				.child(
 					calm::action("Recategorise")
-						.enabled(!self.busy())
+						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 						.focus_on(self.bulk_focus)
 						.on_press(move || assign.choose_categories()),
 				)
 				.child(
 					calm::action("Clear")
 						.class("hidden min-[900px]:flex")
-						.enabled(!self.busy())
+						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 						.on_press(move || clear.clear_rows(&cleared, ClearanceStatus::Cleared)),
 				)
 				.child(
 					calm::action("Unclear")
 						.class("hidden min-[900px]:flex")
-						.enabled(!self.busy())
+						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 						.on_press(move || unclear.clear_rows(&rows, ClearanceStatus::Uncleared)),
 				)
 				.child(calm::action("Done").on_press(move || done.set(Selected::default()))),
@@ -269,7 +277,18 @@ impl Ledger {
 			mutation: Mutation::Delete(id),
 			inverse: Some(inverse),
 			preview: Some(row.clone()),
-			message: format!("Deleted {}.", table::title(row)),
+			message: {
+				let amount = row.transaction.amount_minor;
+				let after = self.account.balance_minor.saturating_sub(amount);
+				let code = &self.account.currency_code;
+				format!(
+					"Deleted {} at {}. {} has {}.",
+					budget_amount(amount.saturating_abs(), code),
+					table::title(row),
+					self.account.name,
+					budget_amount(after, code)
+				)
+			},
 			submitted: None,
 			cover: None,
 		});
@@ -420,7 +439,9 @@ impl Ledger {
 		row.get()
 	}
 
-	pub(super) fn details(&self, row: &TransactionView) -> Element {
+	/// A transaction's details: a header naming it, with its close control,
+	/// and the body below it.
+	pub(super) fn details(&self, row: &TransactionView) -> (Element, Element) {
 		let name = table::title(row);
 		let transaction = &row.transaction;
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
@@ -447,21 +468,19 @@ impl Ledger {
 		let delete = self.clone();
 		let delete_row = row.clone();
 		let deleting_available = restore(row).is_some();
+		let header = View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(
+				Heading(2, name)
+					.class(DISPLAY)
+					.class("min-w-0 flex-1 text-xl leading-7"),
+			)
+			.child(
+				ledger_layout::icon_button("Close transaction", Icon::Close)
+					.on_press(move || close.clear_selection()),
+			);
 		let mut detail = View()
 			.class("gap-3")
-			.child(
-				View()
-					.class("flex-row items-center justify-between gap-2")
-					.child(
-						Heading(2, name)
-							.class(DISPLAY)
-							.class("min-w-0 flex-1 text-xl"),
-					)
-					.child(
-						ledger_layout::icon_button("Close transaction", Icon::Close)
-							.on_press(move || close.clear_selection()),
-					),
-			)
 			.child(detail_marker(
 				Text(amount).class(FIGURES).class("text-3xl"),
 				on_amount,
@@ -549,24 +568,27 @@ impl Ledger {
 			);
 		}
 		if locked(row) {
-			return detail
-				.child(Text("This is reconciled and locked.").class("text-sm"))
-				.child(
-					Text("Record an adjustment if the statement balance needs correcting.")
-						.class("text-sm"),
-				);
+			return (
+				header,
+				detail
+					.child(Text("This is reconciled and locked.").class("text-sm"))
+					.child(
+						Text("Record an adjustment if the statement balance needs correcting.")
+							.class("text-sm"),
+					),
+			);
 		}
 		if !self.writable() {
-			return detail;
+			return (header, detail);
 		}
-		detail
+		let body = detail
 			.child(
 				View()
 					.class("flex-row flex-wrap items-center gap-3")
 					.child(
 						crate::components::sketch::SketchButton("Edit")
 							.class("w-24!")
-							.enabled(!self.busy())
+							.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 							.on_press(move || edit.begin_edit(&edit_row)),
 					)
 					.child(
@@ -578,7 +600,7 @@ impl Ledger {
 							},
 							Icon::Check,
 						)
-						.enabled(!self.busy())
+						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 						.on_press(move || clear.toggle_clear(&clear_row)),
 					),
 			)
@@ -604,21 +626,22 @@ impl Ledger {
 						calm::action("Delete")
 							.class("self-start")
 							.class(tone_class("text", INK_2))
-							.enabled(!self.busy() && deleting_available)
+							.unavailable(if self.busy() {
+								Some(WAIT_FOR_CHANGE)
+							} else {
+								(!deleting_available).then_some(UNDO_NEEDS_DETAILS)
+							})
 							.on_press(move || delete.remove(&delete_row)),
 					)
 					.children(if self.busy() {
-						Some(calm::disabled_reason(
-							"Wait for the current change to finish.",
-						))
+						Some(calm::disabled_reason(WAIT_FOR_CHANGE))
 					} else if !deleting_available {
-						Some(calm::disabled_reason(
-							"The original transaction details are needed to offer Undo.",
-						))
+						Some(calm::disabled_reason(UNDO_NEEDS_DETAILS))
 					} else {
 						None
 					}),
-			)
+			);
+		(header, body)
 	}
 }
 
@@ -834,22 +857,22 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		name
 	})
 	.focus_on(to_category)
-	.enabled(row.lines.len() <= 1)
+	.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
 	.on_press(move || choosing.set(!choosing.get()));
 	let memo = field("Memo", &current.memo)
 		.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned()));
-	let outflow = field("Outflow", &current.outflow)
+	let outflow = field("Spent", &current.outflow)
 		.keyboard(calm_forms::amount_keyboard(currency))
-		.enabled(row.lines.len() <= 1)
+		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
 		.on_change(move |text| {
 			draft.update(|draft| {
 				draft.outflow = text.to_owned();
 				draft.inflow.clear();
 			})
 		});
-	let inflow = field("Inflow", &current.inflow)
+	let inflow = field("Received", &current.inflow)
 		.keyboard(calm_forms::amount_keyboard(currency))
-		.enabled(row.lines.len() <= 1)
+		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
 		.on_change(move |text| {
 			draft.update(|draft| {
 				draft.inflow = text.to_owned();
@@ -875,9 +898,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			reason,
 		))
 		.child(calm::action("Cancel").on_press(move || close.close_sheet()))
-		.children((row.lines.len() > 1).then(|| {
-			calm::disabled_reason("The amount and categories stay fixed on a split transaction.")
-		}));
+		.children((row.lines.len() > 1).then(|| calm::disabled_reason(SPLIT_FIXED)));
 	let content = if inline {
 		View()
 			.test_id("register-edit-row")
@@ -909,8 +930,8 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			.child(labeled("Payee", payee))
 			.child(category)
 			.child(labeled("Memo", memo))
-			.child(labeled("Outflow", outflow))
-			.child(labeled("Inflow", inflow))
+			.child(labeled("Spent", outflow))
+			.child(labeled("Received", inflow))
 			.child(buttons)
 	};
 	let content = content.children(choosing.get().then(|| {
@@ -953,7 +974,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		ledger_layout::sheet(
 			"Edit transaction",
 			"register-edit-sheet",
-			super::DETAIL_PANEL,
+			ledger_layout::Form::Full,
 			ledger_layout::pane(content),
 			move || close.close_sheet(),
 		)

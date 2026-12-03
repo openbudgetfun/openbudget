@@ -12,9 +12,6 @@ mod table;
 mod touch;
 mod transfer;
 
-const DETAIL_PANEL: &str = "min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none";
-const FORM_PANEL: &str = "min-h-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]";
-
 pub(crate) use changes::RegisterMemory;
 use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
@@ -78,56 +75,17 @@ impl Context {
 }
 
 #[cfg(test)]
-thread_local! {
-	static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
-}
+use crate::navigation::TEST_WIDTH;
 
 fn docked_register() -> bool {
-	#[cfg(test)]
-	return TEST_WIDTH.get() >= 1200.0;
-	#[cfg(not(test))]
-	crate::navigation::full_sidebar_width()
+	crate::navigation::inspector_docks()
 }
 
+/// Whether the register draws its table and inline add row, by the shared
+/// width model. The shell's viewport signal follows a resize, so the register
+/// changes form with the window rather than keeping the width it opened at.
 fn wide_register() -> bool {
-	#[cfg(test)]
-	return TEST_WIDTH.get() >= 900.0;
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		use leptos::leptos_dom::helpers::window_event_listener_untyped;
-		use reactive_graph::owner::on_cleanup;
-
-		let width = || {
-			web_sys::window()
-				.and_then(|window| window.inner_width().ok())
-				.and_then(|width| width.as_f64())
-				.is_some_and(|width| width >= 900.0)
-		};
-		remember(|| {
-			let wide = reactive_graph::signal::ArcRwSignal::new(width());
-			let update = wide.clone();
-			let listener = window_event_listener_untyped("resize", move |_| {
-				let next = width();
-				if next != update.get_untracked() {
-					update.set(next);
-				}
-			});
-			on_cleanup(move || listener.remove());
-			wide
-		})
-		.with(|width| width.get())
-	}
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	{
-		leptoskit::guest::viewport().is_some_and(|(width, _)| width >= 900.0)
-	}
-	#[cfg(all(
-		not(test),
-		not(all(target_arch = "wasm32", any(feature = "native", feature = "web")))
-	))]
-	{
-		false
-	}
+	crate::navigation::table_width()
 }
 
 pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
@@ -243,8 +201,9 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		let close = ctx.clone();
 		if let AccountsState::Ready(items) = accounts.state() {
 			body = body.child(ledger_layout::sheet(
-				"Accounts", "register-sheet",
-				"min-h-0 h-3/4 w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none",
+				"Accounts",
+				"register-sheet",
+				ledger_layout::Form::Fit,
 				ledger_layout::pane(overview(&ctx, &items)),
 				move || close.close_sheet(),
 			));
@@ -263,7 +222,7 @@ fn no_account(ctx: &Context, title: &str, message: &str) -> Element {
 	ledger_layout::sheet(
 		title,
 		"register-unavailable-sheet",
-		DETAIL_PANEL,
+		ledger_layout::Form::Fit,
 		ledger_layout::pane(
 			View()
 				.class("gap-3")
@@ -552,9 +511,13 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 								.class("min-w-0 flex-row items-center gap-2")
 								.child(calm::title(&account.name))
 								.child(
-									Text(account.currency_code.clone())
-										.class("shrink-0 rounded-md px-2 py-1 text-xs font-bold")
-										.class(tone_class("bg", MIST_2)),
+									View()
+										.class("shrink-0 rounded-md px-2 py-1")
+										.class(tone_class("bg", MIST_2))
+										.child(
+											Text(account.currency_code.clone())
+												.class("text-xs font-bold"),
+										),
 								)
 								.child(
 									ledger_layout::icon_button("Choose account", Icon::Down)
@@ -629,12 +592,12 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				.map(|row| selection::editor(&ledger, row, false))
 		}
 		Some("transaction") | None if !ledger.docked => {
-			details.clone().map(|detail| {
+			details.clone().map(|(header, detail)| {
 				ledger_layout::sheet(
 					"Transaction details",
 					"register-detail-sheet",
-					DETAIL_PANEL,
-					ledger_layout::pane(detail),
+					ledger_layout::Form::Fit,
+					ledger_layout::Parts::new(ledger_layout::pane(detail)).header(header),
 					move || {
 						if close.route.sheet.is_some() {
 							close.close_sheet();
@@ -653,19 +616,17 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	View()
 		.class("min-h-0 min-w-0 flex-1 flex-row")
 		.child(register)
-		.children(
-			(ledger.docked && !adding)
-				.then_some(details)
-				.flatten()
-				.map(|detail| {
-					View()
-						.role(Role::Complementary)
-						.test_id("register-inspector")
-						.class("relative w-[360px] shrink-0 flex-row min-[1600px]:w-[400px]")
-						.child(calm::column_rule(calm::Rule::Light))
-						.child(ledger_layout::pane(detail).class("min-w-0"))
-				}),
-		)
+		.children((ledger.docked && !adding).then_some(details).flatten().map(
+			|(header, detail)| {
+				View()
+					.role(Role::Complementary)
+					.test_id("register-inspector")
+					.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
+					.child(calm::column_rule(calm::Rule::Light))
+					.child(ledger_layout::docked_header(header))
+					.child(ledger_layout::pane(detail).class("min-w-0 grow"))
+			},
+		))
 		.children(modal)
 }
 
@@ -748,8 +709,8 @@ fn register_shortcuts(ctx: &Context) -> Element {
 	ledger_layout::sheet(
 		"Keyboard shortcuts",
 		"register-shortcuts",
-		FORM_PANEL,
-		ledger_layout::pane(content),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::titled(content),
 		move || dismiss.close_sheet(),
 	)
 }

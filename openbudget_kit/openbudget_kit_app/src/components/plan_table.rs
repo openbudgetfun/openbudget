@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
+use leptoskit::native::FocusRequest;
+use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::InkDrawing;
@@ -14,6 +16,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeMonth;
 
 use crate::components::balances::budget_amount;
+use crate::components::calm::Line;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
@@ -31,6 +34,10 @@ pub(crate) struct Selection {
 	pub(crate) route: Plan,
 	pub(crate) focused: RwSignal<Option<String>>,
 	pub(crate) focus: FocusRequest,
+	/// The control that opened the current sheet, which takes focus back
+	/// when it closes. A sheet opened from the keyboard or a row returns
+	/// focus to the row instead.
+	pub(crate) opener: RwSignal<Option<FocusRequest>>,
 	pub(crate) docked: bool,
 	pub(crate) table_layout: bool,
 }
@@ -47,6 +54,12 @@ impl Selection {
 		} else {
 			self.navigation.navigate(next);
 		}
+	}
+
+	/// Opens `sheet` from a control that takes focus back when it closes.
+	pub(crate) fn open_sheet_from(&self, sheet: &str, id: Option<&str>, opener: FocusRequest) {
+		self.opener.set(Some(opener));
+		self.open_sheet(sheet, id);
 	}
 
 	pub(crate) fn open_sheet(&self, sheet: &str, id: Option<&str>) {
@@ -70,6 +83,24 @@ impl Selection {
 			sheet: None,
 			..self.route.clone()
 		};
+		match self.opener.get_untracked() {
+			Some(opener) => {
+				self.opener.set(None);
+				opener.request();
+			}
+			None => {
+				// A row's sheet returns focus to its row.
+				if let Some((_, id)) = self
+					.route
+					.sheet
+					.as_deref()
+					.and_then(|url| url.split_once(':'))
+				{
+					self.focused.set(Some(id.to_owned()));
+				}
+				self.focus.request();
+			}
+		}
 		crate::navigation::return_to(&self.navigation, parent);
 	}
 
@@ -78,6 +109,11 @@ impl Selection {
 			cat: None,
 			..self.route.clone()
 		};
+		// The category's row takes focus back.
+		if let Some(id) = &self.route.cat {
+			self.focused.set(Some(id.clone()));
+		}
+		self.focus.request();
 		crate::navigation::return_to(&self.navigation, parent);
 	}
 
@@ -91,13 +127,17 @@ impl Selection {
 	}
 }
 
+// The column widths that make up the table's minimum in `widths`: a fixed
+// category column, a target column that takes what is left but never less
+// than 15rem, and money columns wide enough for "−£12,345.67".
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[22%] min-[900px]:max-w-[13rem]";
-const PROGRESS: &str = "min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1";
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12rem] min-[1920px]:w-[15rem]";
+const PROGRESS: &str =
+	"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[15rem]";
 const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
 const DESKTOP: &str = "hidden min-[900px]:flex";
 const MONEY_COLUMN: &str =
-	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1600px]:w-[7.5rem]";
+	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1920px]:w-[7.5rem]";
 const ROW: &str =
 	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
 
@@ -207,10 +247,14 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 			label,
 			selected,
 			Some(
-				Text(count.to_string())
-					.class("rounded-full px-1 text-xs font-bold")
+				View()
+					.class("min-w-5 items-center rounded-full px-1.5")
 					.class(tone_class("bg", badge))
-					.class(tone_class("text", OPENBUDGET.on(badge))),
+					.child(
+						Text(count.to_string())
+							.class("text-xs font-bold")
+							.class(tone_class("text", OPENBUDGET.on(badge))),
+					),
 			),
 		)
 		.on_press(move || {
@@ -241,9 +285,12 @@ fn header(has_targets: bool) -> Element {
 }
 
 fn figure(minor: i64, currency: &str) -> Element {
-	Text(budget_amount(minor, currency))
-		.class(FIGURES)
-		.class("text-end pr-1 text-sm")
+	calm::one_line(
+		budget_amount(minor, currency),
+		Line::Body,
+		&format!("text-end pr-1 {FIGURES}"),
+	)
+	.class("items-end")
 }
 
 fn cell(class: &str, value: Option<Element>) -> Element {
@@ -257,6 +304,7 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 	View()
 		.role(Role::Cell)
+		.test_id("plan-cell-target")
 		.class(class)
 		.class("flex-row items-center justify-between gap-2 min-[900px]:pl-2")
 		.child(
@@ -265,18 +313,24 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str) -> Element {
 					"plan-bar-{}",
 					row.envelope.id.as_deref().unwrap_or_default()
 				))
-				.class("min-w-0 flex-1"),
+				.class("min-w-12 flex-1"),
 		)
 		.child(
-			Text(status(row, currency))
-				.class("min-w-0 max-w-[52%] shrink-0 truncate text-end text-xs")
-				.class(tone_class(
-					"text",
-					match state(row) {
-						MoneyState::Funded | MoneyState::NothingLeft => INK_3,
-						other => other.pen(),
-					},
-				)),
+			calm::one_line(
+				status(row, currency),
+				Line::Small,
+				&format!(
+					"text-end {}",
+					tone_class(
+						"text",
+						match state(row) {
+							MoneyState::Funded | MoneyState::NothingLeft => INK_3,
+							other => other.pen(),
+						},
+					)
+				),
+			)
+			.class("items-end"),
 		)
 }
 
@@ -348,7 +402,7 @@ fn row_name(name: &str) -> Element {
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
 		.child(icon)
-		.child(Text(label.to_owned()).class("min-w-0 shrink text-sm min-[900px]:truncate"))
+		.child(calm::one_line(label, Line::Body, ""))
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
@@ -365,6 +419,37 @@ fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Elem
 			}
 			selection.open_sheet(kind, Some(&id));
 		})
+}
+
+/// Makes `control` one of a row's inner controls on the web: out of the
+/// Tab order, so the row is one tab stop, and reached from its neighbours
+/// with the arrow keys. Left and Right move to the controls beside it,
+/// Escape returns to the row, and Up and Down leave for the next row.
+fn inner_control(
+	control: Element,
+	focus: FocusRequest,
+	left: impl Fn() + Send + Sync + 'static,
+	right: Option<FocusRequest>,
+	vertical: impl Fn(i32) + Send + Sync + 'static,
+) -> Element {
+	control.tab_index(-1).focus_on(focus).on_key(move |key| {
+		if key.alt || key.ctrl || key.meta || key.shift {
+			return EventOutcome::Unhandled;
+		}
+		match key.key.as_str() {
+			"ArrowLeft" | "Escape" => left(),
+			"ArrowRight" => {
+				match right {
+					Some(right) => right.request(),
+					None => return EventOutcome::Unhandled,
+				}
+			}
+			"ArrowUp" => vertical(-1),
+			"ArrowDown" => vertical(1),
+			_ => return EventOutcome::Unhandled,
+		}
+		EventOutcome::Handled
+	})
 }
 
 fn category(
@@ -430,6 +515,14 @@ fn category(
 		})
 		.or_else(|| order.first().and_then(|row| row.envelope.id.clone()));
 	let tab = id.is_some() && id == focused;
+	// Inside a row, the arrow keys reach the assigned figure and the row's
+	// menu; Tab moves between rows only.
+	let row_key = id.clone().unwrap_or_default();
+	let own_focus = FocusRequest::new();
+	let assigned_focus = FocusRequest::new();
+	let menu_focuses = [FocusRequest::new(), FocusRequest::new()];
+	let menu_focus = |desktop: bool| menu_focuses[usize::from(desktop)];
+	let editable = !money.read_only;
 	let selector = |class: &str, responsive: &str, desktop: bool| {
 		let Some(id) = id.clone() else {
 			return row_name(name).class(class).class(responsive);
@@ -449,7 +542,14 @@ fn category(
 			.child(row_name(name));
 		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
+		} else if !tab {
+			button = button.focus_on(own_focus);
 		}
+		let beside = if desktop && editable {
+			assigned_focus
+		} else {
+			menu_focus(desktop)
+		};
 		let pressed = id.clone();
 		button
 			.on_press(move || selection.open(&pressed))
@@ -503,6 +603,10 @@ fn category(
 						money.edit(&row, Some(digit));
 						return EventOutcome::Handled;
 					}
+					"ArrowRight" => {
+						beside.request();
+						return EventOutcome::Handled;
+					}
 					"ArrowDown" | "j" => order.get(index + 1),
 					"ArrowUp" | "k" => index.checked_sub(1).and_then(|index| order.get(index)),
 					"Home" => order.first(),
@@ -539,9 +643,63 @@ fn category(
 			}
 		}
 	};
-	let assigned = money.edit_cell(row, month, selection.table_layout, step.clone());
+	let back = {
+		let selection = selection.clone();
+		let id = row_key.clone();
+		move || selection.move_focus(&id)
+	};
+	let vertical = {
+		let selection = selection.clone();
+		let order = order.clone();
+		let id = row_key.clone();
+		move |direction: i32| {
+			let Some(index) = order
+				.iter()
+				.position(|row| row.envelope.id.as_deref() == Some(id.as_str()))
+			else {
+				return;
+			};
+			if let Some(next) = index
+				.checked_add_signed(direction as isize)
+				.and_then(|index| order.get(index))
+				.and_then(|row| row.envelope.id.as_ref())
+			{
+				selection.move_focus(next);
+			}
+		}
+	};
+	let mut assigned = money.edit_cell(row, month, selection.table_layout, step.clone());
+	if assigned.kind == NativeKind::Pressable {
+		assigned = inner_control(
+			assigned,
+			assigned_focus,
+			back.clone(),
+			Some(menu_focus(true)),
+			vertical.clone(),
+		);
+	}
 	let row_error = id.as_deref().and_then(|id| money.failure_on(id));
-	let menu = || id.as_deref().map(|id| more(name, "manage", id, selection));
+	let menu = |desktop: bool| {
+		id.as_deref().map(|id| {
+			let left = {
+				let back = back.clone();
+				move || {
+					if desktop && editable {
+						assigned_focus.request();
+					} else {
+						back();
+					}
+				}
+			};
+			inner_control(
+				more(name, "manage", id, selection),
+				menu_focus(desktop),
+				left,
+				None,
+				vertical.clone(),
+			)
+		})
+	};
 	let mut content = View().role(Role::Row).aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
@@ -552,8 +710,8 @@ fn category(
 			.test_id("plan-phone-row-heading")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
-			.children(menu()))
-		.child(View().role(Role::Cell).class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu()))
+			.children(menu(false)))
+		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
 		.child(progress(row, currency, PROGRESS))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
@@ -630,9 +788,33 @@ pub(crate) fn table(
 				.fold(0_i64, i64::saturating_add)
 		};
 		let closed = collapsed_groups.contains(group_id);
-		let menu = (!group_id.is_empty()).then(|| more(name, "group", group_id, selection));
+		// A group header is one tab stop too: Right reaches its menu.
+		let toggle_focus = FocusRequest::new();
+		let group_menu_focus = FocusRequest::new();
+		let menu = (!group_id.is_empty()).then(|| {
+			inner_control(
+				more(name, "group", group_id, selection),
+				group_menu_focus,
+				move || toggle_focus.request(),
+				None,
+				|_| {},
+			)
+		});
+		let has_menu = menu.is_some();
 		let group_id = group_id.to_owned();
 		let toggle = Pressable(name.to_owned())
+			.focus_on(toggle_focus)
+			.on_key(move |key| {
+				if has_menu
+					&& key.key == "ArrowRight"
+					&& !(key.alt || key.ctrl || key.meta || key.shift)
+				{
+					group_menu_focus.request();
+					EventOutcome::Handled
+				} else {
+					EventOutcome::Unhandled
+				}
+			})
 			.aria_expanded(!closed)
 			.class("min-h-11 min-w-0 flex-row items-center gap-1.5 min-[900px]:min-h-9")
 			.child(
@@ -640,7 +822,7 @@ pub(crate) fn table(
 					.draw("size-4", INK_3)
 					.test_id("plan-button-icon"),
 			)
-			.child(Text(name.to_owned()).class("min-w-0 shrink text-sm font-bold"))
+			.child(calm::one_line(name, Line::Body, "font-bold"))
 			.on_press(move || {
 				collapsed.update(|groups| {
 					if !groups.remove(&group_id) {

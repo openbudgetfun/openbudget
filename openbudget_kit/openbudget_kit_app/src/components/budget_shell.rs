@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use leptoskit::native::Current;
+use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
+use leptoskit::native::NativeEvent;
+use leptoskit::native::NativeEventSlot;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -25,6 +28,8 @@ use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
+use crate::components::widths;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::session::Session;
@@ -32,13 +37,6 @@ use crate::theme::*;
 
 const PHONE: &str = "min-[600px]:hidden";
 const SIDE: &str = "max-[600px]:hidden";
-const FULL: &str = "min-[1200px]:flex";
-const NARROW_SIDE: &str = "min-[1200px]:hidden";
-#[cfg(all(
-	target_arch = "wasm32",
-	any(feature = "native", all(feature = "web", not(feature = "extension")))
-))]
-pub(crate) const FULL_SIDEBAR_WIDTH: f64 = 1200.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -123,18 +121,27 @@ impl Shell<'_> {
 				_ => navigation.navigate(add.clone()),
 			}
 		});
+		let mut sheets = Vec::new();
+		// Whether the page has scrolled under the fixed header, which then
+		// draws a hairline along its bottom edge.
+		let scrolled = remember_keyed(&format!("{}#scrolled", self.route.href()), || false);
+		let mut own_header = false;
 		let main = View()
 			.test_id("budget-main")
 			.role(Role::Main)
 			.class("h-full min-h-0 min-w-0 flex-1 overflow-hidden")
-			.children(children.into_iter().map(fit_page));
+			.children(children.into_iter().map(|page| {
+				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
+				lift_sheets(&mut page, &mut sheets);
+				page
+			}));
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
 
 		View()
 			.test_id("budget-shell")
 			.class("h-screen w-full overflow-hidden")
-			.child(self.phone_header())
+			.child(self.phone_header(scrolled.get() && !own_header))
 			.child(
 				View()
 					.class("min-h-0 min-w-0 flex-1 flex-row")
@@ -144,6 +151,7 @@ impl Shell<'_> {
 			)
 			.children((!full_height_add).then(|| self.tab_bar()))
 			.children(self.palette())
+			.children(sheets)
 	}
 
 	fn selected(&self, section: Section, phone: bool) -> Option<Current> {
@@ -262,20 +270,31 @@ impl Shell<'_> {
 					.child(Icon::Down.draw("size-4", INK_2))
 			}
 			NavMode::Rail => {
+				// The rail is too narrow for a name: the budget's initials
+				// stand for it, and the accessible name says which it is.
 				link.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
-					.child(index::brand_mark("size-8"))
-					.child(Text("OpenBudget").class("text-xs font-semibold"))
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("relative size-10 items-center justify-center")
+							.child(frame(OPENBUDGET.ink(), Some(SELECT), 15))
+							.child(Text(monogram(name)).class("text-sm leading-5 font-bold")),
+					)
 					.child(Icon::Down.draw("size-3", INK_2))
 			}
 			NavMode::Tab => {
 				link.class("min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5")
-					.child(Text(name.to_owned()).class("min-w-0 shrink truncate text-sm font-bold"))
-					.child(Icon::Down.draw("size-4", INK_2))
+					.child(calm::one_line(
+						name.to_owned(),
+						calm::Line::Body,
+						&format!("font-bold {}", tone_class("text", INK)),
+					))
+					.child(Icon::Down.draw("size-4 shrink-0", INK_2))
 			}
 		}
 	}
 
-	fn phone_header(&self) -> Element {
+	fn phone_header(&self, scrolled: bool) -> Element {
 		let (route, _, icon) = Section::More.item(self.entity_id);
 		let search = remember_keyed(&self.route.href(), || None::<String>);
 		let to_search = remember(FocusRequest::new).get_untracked();
@@ -284,8 +303,11 @@ impl Shell<'_> {
 			.test_id("budget-header")
 			.role(Role::Banner)
 			.class(PHONE)
-			.class("shrink-0 px-4 pt-safe")
+			.class("relative shrink-0 px-4 pt-safe")
 			.class(paper_ground())
+			.children(
+				scrolled.then(|| calm::row_rule(calm::Rule::Light).test_id("budget-header-rule")),
+			)
 			.child(
 				View()
 					.class("flex-row items-center")
@@ -460,7 +482,7 @@ impl Shell<'_> {
 			crate::components::ledger_layout::sheet(
 				"Search budget",
 				"budget-palette",
-				"min-h-0 h-full w-full max-w-[35rem]",
+				ledger_layout::Form::Full,
 				crate::components::ledger_layout::pane(body),
 				move || active.set(None),
 			)
@@ -489,6 +511,37 @@ impl Shell<'_> {
 					.map(|section| self.link(section, NavMode::Tab)),
 				),
 			)
+	}
+
+	/// Whether this page docks an inspector beside its table when the window
+	/// is wide enough: Plan always (its glance or a category), the register
+	/// while a transaction is selected.
+	fn docks_inspector(&self) -> bool {
+		match self.route {
+			Route::Plan(_) => true,
+			Route::Accounts(route) => {
+				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))
+			}
+			_ => false,
+		}
+	}
+
+	/// The full sidebar yields to the rail where it and a docked inspector
+	/// would squeeze the table below its minimum ([`widths`]).
+	fn sidebar_classes(&self) -> &'static str {
+		if self.docks_inspector() {
+			widths::SIDEBAR_WITH_INSPECTOR
+		} else {
+			widths::SIDEBAR_ALONE
+		}
+	}
+
+	fn rail_classes(&self) -> &'static str {
+		if self.docks_inspector() {
+			widths::RAIL_WITH_INSPECTOR
+		} else {
+			widths::RAIL_ALONE
+		}
 	}
 
 	fn sections(&self) -> impl Iterator<Item = Section> + use<> {
@@ -534,7 +587,7 @@ impl Shell<'_> {
 		View()
 			.test_id("budget-rail")
 			.class(SIDE)
-			.class(if collapsed { "" } else { NARROW_SIDE })
+			.class(if collapsed { "" } else { self.rail_classes() })
 			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
@@ -557,8 +610,8 @@ impl Shell<'_> {
 	fn sidebar(&self) -> Element {
 		View()
 			.test_id("budget-sidebar")
-			.class("hidden h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
-			.class(FULL)
+			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
+			.class(self.sidebar_classes())
 			.class(tone_class("bg", MIST))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(
@@ -726,7 +779,7 @@ impl Shell<'_> {
 				.class(format!(
 					"size-11 shrink-0 items-center justify-center {}",
 					if collapsed {
-						"hidden min-[1200px]:flex"
+						self.sidebar_classes()
 					} else {
 						""
 					}
@@ -768,6 +821,21 @@ impl NavMode {
 			}
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
 		}
+	}
+}
+
+/// Up to two initials for a budget's name: "Plan QA household" is "PQ".
+fn monogram(name: &str) -> String {
+	let initials: String = name
+		.split_whitespace()
+		.filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+		.take(2)
+		.flat_map(char::to_uppercase)
+		.collect();
+	if initials.is_empty() {
+		"B".into()
+	} else {
+		initials
 	}
 }
 
@@ -825,6 +893,65 @@ fn fit_page(mut page: Element) -> Element {
 			};
 		}
 		return page.class("h-full! min-h-0");
+	}
+	page
+}
+
+/// Takes a page's sheets out of `element`, so the shell can put them above
+/// its header and tab bar, where they cover the screen.
+fn lift_sheets(element: &mut Element, sheets: &mut Vec<Element>) {
+	let children = std::mem::take(&mut element.children);
+	for mut child in children {
+		if ledger_layout::is_sheet(&child) {
+			// A sheet drawn in the app is a view: the initial focus a page
+			// asks of a modal would make it a closed overlay, which shows
+			// nothing.
+			if child.kind == NativeKind::View {
+				child.props.overlay = None;
+			}
+			sheets.push(child);
+			continue;
+		}
+		lift_sheets(&mut child, sheets);
+		element.children.push(child);
+	}
+}
+
+/// Reports whether the page's scroll view has left the top into `scrolled`,
+/// only when that changes. A page with its own fixed header above its scroll
+/// view, such as the journal editor's, draws the hairline under that header;
+/// `own_header` says so, and the shell's phone header then draws none.
+fn watch_scroll(mut page: Element, scrolled: RwSignal<bool>, own_header: &mut bool) -> Element {
+	let watch = |view: Element| {
+		view.on(NativeEventSlot::Scroll, move |event| {
+			if let NativeEvent::Scroll { offset_y, .. } = event {
+				let away = *offset_y > 0.5;
+				if scrolled.get_untracked() != away {
+					scrolled.set(away);
+				}
+			}
+			EventOutcome::Handled
+		})
+	};
+	if page.kind == NativeKind::ScrollView {
+		return watch(page);
+	}
+	let Some(scroll) = page
+		.children
+		.iter()
+		.position(|child| child.kind == NativeKind::ScrollView)
+	else {
+		return page;
+	};
+	page.children[scroll] = watch(page.children[scroll].clone());
+	if let Some(header) = scroll.checked_sub(1) {
+		*own_header = true;
+		if scrolled.get() {
+			page.children[header] = page.children[header]
+				.clone()
+				.class("relative")
+				.child(calm::row_rule(calm::Rule::Light).test_id("page-header-rule"));
+		}
 	}
 	page
 }

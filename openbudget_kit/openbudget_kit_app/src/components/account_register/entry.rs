@@ -21,8 +21,10 @@ use super::changes::Change;
 use super::changes::Mutation;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::amount_pad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
@@ -368,6 +370,18 @@ impl Entry {
 			} else {
 				notice.push_str(&format!(" {category} has {figure} left."));
 			}
+		} else if self.account.id.as_deref() == Some(input.account_id.as_str()) {
+			// Without a category to report, the account's balance is the
+			// figure that moved.
+			let after = self
+				.account
+				.balance_minor
+				.saturating_add(input.amount_minor);
+			notice.push_str(&format!(
+				" {} has {}.",
+				self.account.name,
+				budget_amount(after, &self.account.currency_code)
+			));
 		}
 		let preview = TransactionView {
 			transaction: Transaction {
@@ -565,24 +579,37 @@ impl Entry {
 			}
 			None => draft.category.as_deref(),
 		};
-		let label = selected
-			.and_then(|id| {
-				self.month.as_ref().and_then(|month| {
-					month
-						.envelopes
-						.iter()
-						.find(|row| row.envelope.id.as_deref() == Some(id))
-						.map(|row| row.envelope.name.clone())
-				})
+		let name = selected.and_then(|id| {
+			self.month.as_ref().and_then(|month| {
+				month
+					.envelopes
+					.iter()
+					.find(|row| row.envelope.id.as_deref() == Some(id))
+					.map(|row| row.envelope.name.clone())
 			})
-			.unwrap_or_else(|| "Choose category".into());
+		});
+		// Unset, the button shows a placeholder as the payee and memo fields
+		// do; a narrow column keeps its chevron rather than the full prompt.
+		let shown = name.clone().unwrap_or_else(|| "Category".into());
+		let label = name.unwrap_or_else(|| "Choose category".into());
 		Pressable(format!("Category: {label}"))
 			.class(
 				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
 			)
 			.class(tone_class("bg", MIST))
-			.child(Text(label).class("min-w-0 truncate text-sm"))
-			.child(Icon::Down.draw("size-4", INK_3))
+			.child(
+				Text(shown)
+					.class("min-w-0 flex-1 truncate text-sm")
+					.class(tone_class(
+						"text",
+						if selected.is_some() { INK } else { INK_3 },
+					)),
+			)
+			.child(
+				View()
+					.class("shrink-0")
+					.child(Icon::Down.draw("size-4", INK_3)),
+			)
 	}
 
 	fn inline_category(&self) -> Element {
@@ -892,68 +919,17 @@ impl Entry {
 
 	fn keypad(&self) -> Element {
 		let decimals = openbudget_money::currency_decimals_for_code(&self.account.currency_code);
-		let mut keys = [
-			"1",
-			"2",
-			"3",
-			"4",
-			"5",
-			"6",
-			"7",
-			"8",
-			"9",
-			".",
-			"0",
-			"Backspace",
-		]
-		.into_iter();
-		View()
-			.test_id("register-keypad")
-			.class("gap-1")
-			.children((0..4).map(|_| {
-				View()
-					.class("flex-row gap-1")
-					.children(keys.by_ref().take(3).map(|key| {
-						let entry = self.clone();
-						let label = if key == "." { "Decimal point" } else { key };
-						Pressable(label)
-							.enabled(key != "." || decimals > 0)
-							.class("min-h-11 flex-1 items-center justify-center rounded-lg")
-							.class(tone_class("bg", MIST))
-							.child(if key == "Backspace" {
-								Icon::Left.draw("size-5", INK_2)
-							} else {
-								Text(key).class(FIGURES).class("text-lg")
-							})
-							.on_press(move || {
-								entry.change(|draft| {
-									match key {
-										"Backspace" => {
-											draft.amount.pop();
-										}
-										"." if !draft.amount.contains('.') && decimals > 0 => {
-											if draft.amount.is_empty() {
-												draft.amount.push('0');
-											}
-											draft.amount.push('.');
-										}
-										"." => {}
-										digit
-											if draft.amount.len() < 20
-												&& draft.amount.split_once('.').is_none_or(
-													|(_, fraction)| {
-														fraction.len() < decimals as usize
-													},
-												) =>
-										{
-											draft.amount.push_str(digit);
-										}
-										_ => {}
-									}
-								})
-							})
-					}))
-			}))
+		let entry = self.clone();
+		let open = self.keypad_open;
+		amount_pad::keypad(
+			"register-keypad",
+			decimals,
+			move |key| {
+				entry
+					.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
+			},
+			Some(Box::new(move || open.set(false))),
+		)
 	}
 
 	fn splits(&self) -> Element {
@@ -1075,25 +1051,20 @@ impl Entry {
 		let account = format!("{} · {}", self.account.name, self.account.currency_code);
 		View()
 			.class("gap-1")
-			.child(
+			// The payee row becomes its field while the payee is typed, so the
+			// field keeps the row's place near the top of the sheet.
+			.child(if editing.get() {
+				self.payee_field(false).focus_on(payee_focus)
+			} else {
 				phone_picker("Payee", payee, Text(payee.to_owned()).class("text-sm"))
-					.focus_on(if editing.get() {
-						FocusRequest::new()
-					} else {
-						payee_focus
-					})
-					.aria_expanded(editing.get())
+					.focus_on(payee_focus)
+					.aria_expanded(false)
 					.on_press(move || {
 						keypad.set(false);
-						editing.update(|open| *open = !*open);
+						editing.set(true);
 						payee_focus.request();
-					}),
-			)
-			.children(
-				editing
-					.get()
-					.then(|| self.payee_field(false).focus_on(payee_focus)),
-			)
+					})
+			})
 			.child(self.payee_choices())
 			.children((!draft.inflow && self.account.on_budget).then_some(chosen))
 			.child(
@@ -1155,25 +1126,24 @@ impl Entry {
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		});
-		let enabled = reason.is_none();
 		let save = self.clone();
 		let another = self.clone();
 		let keypad = self.keypad_open;
 
 		View()
 			.test_id("register-add-footer")
-			.class("shrink-0 gap-1 px-4 pb-2")
-			.class(tone_class("bg", PAPER))
-			.child(calm::rule(calm::Rule::Light))
+			.class("gap-1")
 			.child(
 				View()
 					.class("flex-row items-center justify-end gap-2")
 					.children(
-						reason.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
+						reason
+							.clone()
+							.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
 					)
 					.child(
 						calm::action("Save and add another")
-							.enabled(enabled)
+							.unavailable(reason.clone())
 							.on_press(move || {
 								another.save(true);
 								keypad.set(true);
@@ -1182,7 +1152,7 @@ impl Entry {
 			)
 			.child(
 				SketchPrimary(label)
-					.enabled(enabled)
+					.unavailable(reason.clone())
 					.on_press(move || save.save(false)),
 			)
 			.children(keypad.get().then(|| self.keypad()))
@@ -1198,7 +1168,6 @@ impl Entry {
 					.busy()
 					.then(|| "Resolve the pending transaction first.".into())
 			});
-		let available = reason.is_none();
 		let save = self.clone();
 		let another = self.clone();
 		let advanced = self.advanced;
@@ -1234,13 +1203,13 @@ impl Entry {
 					.on_key(self.inline_field_keys(false)),
 			)
 			.child(
-				self.amount_field(false, "Outflow")
+				self.amount_field(false, "Spent")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
 			)
 			.child(
-				self.amount_field(true, "Inflow")
+				self.amount_field(true, "Received")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
@@ -1252,15 +1221,15 @@ impl Entry {
 					.child(
 						SketchPrimary("Save")
 							.aria_label(save_name)
-							.class("w-[3.3rem]! min-h-8! px-1! py-1!")
-							.enabled(available)
+							.class("w-[3.5rem]! min-h-8! px-1! py-1!")
+							.unavailable(reason.clone())
 							.on_press(move || save.save(false)),
 					)
 					.child(
 						Pressable("Save and add another")
-							.class("min-h-8 shrink-0 px-1")
-							.enabled(available)
-							.child(Text("+ another").class("text-sm"))
+							.class("min-h-8 min-w-7 shrink-0 items-center justify-center")
+							.unavailable(reason.clone())
+							.child(Icon::Add.draw("size-4", INK_2))
 							.on_press(move || another.save(true)),
 					)
 					.child(
@@ -1370,17 +1339,15 @@ impl Entry {
 				.unwrap_or(currency);
 			format!("{prefix}{}", draft.amount)
 		};
+		let header = View()
+			.class("flex-row items-center justify-between")
+			.child(calm::title("Add transaction"))
+			.child(
+				ledger_layout::icon_button("Close add transaction", Icon::Close)
+					.on_press(move || close_button.close_sheet()),
+			);
 		let panel = View()
 			.class("gap-2")
-			.child(
-				View()
-					.class("flex-row items-center justify-between")
-					.child(calm::title("Add transaction"))
-					.child(
-						ledger_layout::icon_button("Close add transaction", Icon::Close)
-							.on_press(move || close_button.close_sheet()),
-					),
-			)
 			.child(
 				Pressable(format!("Amount {digits}"))
 					.id("register-amount-display")
@@ -1402,26 +1369,29 @@ impl Entry {
 						keypad.update(|open| *open = !*open);
 					}),
 			)
-			.child(calm_forms::choice_group(
-				"Type",
-				[
-					calm_forms::choice("Outflow", !draft.inflow)
-						.on_press(move || out.change(|draft| draft.inflow = false)),
-					calm_forms::choice("Inflow", draft.inflow)
-						.on_press(move || income.change(|draft| draft.inflow = true)),
-				],
-			))
+			// While the payee is typed, the type folds away so the field sits
+			// in the top third, clear of the system keyboard.
+			.children((!editing.get()).then(|| {
+				calm_forms::choice_group(
+					"Type",
+					[
+						calm_forms::choice("Spent", !draft.inflow)
+							.on_press(move || out.change(|draft| draft.inflow = false)),
+						calm_forms::choice("Received", draft.inflow)
+							.on_press(move || income.change(|draft| draft.inflow = true)),
+					],
+				)
+			}))
 			.child(self.phone_fields());
 		let picker = self.picker;
 		let close_pane = close.clone();
 		ledger_layout::sheet(
 			"Add transaction",
 			"register-add-sheet",
-			"min-h-0 h-full w-full max-w-[35rem]",
-			View()
-				.class("min-h-0 flex-1")
-				.child(ledger_layout::pane(panel))
-				.child(self.phone_footer()),
+			ledger_layout::Form::Full,
+			ledger_layout::Parts::new(ledger_layout::pane(panel))
+				.header(header)
+				.footer(self.phone_footer()),
 			move || {
 				if picker.get_untracked().is_some() {
 					picker.set(None);
@@ -1680,7 +1650,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		return ledger_layout::sheet(
 			"Choose transaction date",
 			"register-date-sheet",
-			super::DETAIL_PANEL,
+			ledger_layout::Form::Fit,
 			ledger_layout::pane(date),
 			move || {
 				cancel.dismiss();
@@ -1703,7 +1673,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		return ledger_layout::sheet(
 			"Transaction options",
 			"register-picker",
-			super::FORM_PANEL,
+			ledger_layout::Form::Full,
 			ledger_layout::pane(content),
 			move || entry.dismiss_picker(selection),
 		);

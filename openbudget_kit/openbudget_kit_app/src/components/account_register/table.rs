@@ -25,6 +25,8 @@ use super::selection::Selected;
 use super::selection::{self};
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Line;
+use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::routes::Accounts;
@@ -39,7 +41,9 @@ pub(super) const MEMO: &str = "min-w-0 flex-[2]";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
-pub(super) const ENTRY_ACTIONS: &str = "w-[11rem] shrink-0";
+/// The inline add row's actions: Save, Save and add another (a plus), More
+/// and Close, set a gap's width clear of the last amount field.
+pub(super) const ENTRY_ACTIONS: &str = "w-[10rem] shrink-0 pl-2";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Filter {
@@ -710,7 +714,9 @@ impl Ledger {
 		let selected = txn.id.is_some() && self.ctx.route.txn == txn.id;
 		let payee = View()
 			.role(Role::Cell)
-			.class("min-w-0 flex-[3] overflow-hidden gap-0.5")
+			.test_id("register-cell-payee")
+			.class(PAYEE)
+			.class("overflow-hidden gap-0.5")
 			.child(
 				View()
 					.class("min-w-0 flex-row items-center gap-1")
@@ -719,7 +725,7 @@ impl Ledger {
 							.as_ref()
 							.map(|_| Icon::Transfer.draw("size-4 shrink-0", BALLPOINT)),
 					)
-					.child(cell_text(&label, "flex-1 text-sm font-semibold")),
+					.child(cell_text(&label, Line::Body, "font-semibold", "flex-1")),
 			)
 			.children((!category.is_empty() || !memo.is_empty()).then(|| {
 				let details = [category.as_str(), memo]
@@ -727,7 +733,12 @@ impl Ledger {
 					.filter(|text| !text.is_empty())
 					.collect::<Vec<_>>()
 					.join(" · ");
-				cell_text(&details, "text-xs min-[900px]:hidden").class(tone_class("text", INK_3))
+				cell_text(
+					&details,
+					Line::Small,
+					&tone_class("text", INK_3),
+					"min-[900px]:hidden",
+				)
 			}));
 		let expanded = self
 			.expanded
@@ -739,10 +750,15 @@ impl Ledger {
 				.aria_expanded(expanded)
 				.tab_index(-1)
 				.class("min-w-0 justify-center")
-				.child(cell_text(&category, "w-full text-xs").class(tone_class("text", BALLPOINT)))
+				.child(cell_text(
+					&category,
+					Line::Small,
+					&tone_class("text", BALLPOINT),
+					"w-full",
+				))
 				.on_press(move || ledger.toggle_split(&row_id))
 		} else {
-			cell_text(&category, "w-full text-xs").class(tone_class("text", INK_3))
+			cell_text(&category, Line::Small, &tone_class("text", INK_3), "w-full")
 		};
 		let outflow = figure(&amount, txn.amount_minor < 0);
 		let inflow = figure(&amount, txn.amount_minor >= 0);
@@ -759,12 +775,17 @@ impl Ledger {
 		})
 		.class("min-h-11 min-w-11 min-[900px]:min-h-[38px] items-center justify-center")
 		.tab_index(-1)
-		.enabled(
-			status != TransactionStatus::Reconciled
-				&& !self.busy()
-				&& self.writable()
-				&& id != "new-entry",
-		)
+		.unavailable(if status == TransactionStatus::Reconciled {
+			Some("This is reconciled and locked.")
+		} else if self.busy() {
+			Some("Wait for the current change to finish.")
+		} else if !self.writable() {
+			Some("This account's transactions are read-only here.")
+		} else if id == "new-entry" {
+			Some("Save the transaction first.")
+		} else {
+			None
+		})
 		.child(clearance_mark(status))
 		.on_press(move || clear.toggle_clear(&transaction));
 		let toggle = self.clone();
@@ -847,8 +868,31 @@ impl Ledger {
 			});
 		View()
 			.child(content)
+			// Below the table width the row's own subtitle already says it is
+			// split, so the disclosure under it reads as an action with a
+			// chevron, not a second copy of that label.
 			.children((row.lines.len() > 1).then(|| {
-				detail.class("min-h-11 self-start px-4 min-[600px]:px-6 min-[900px]:hidden")
+				let ledger = self.clone();
+				let row_id = id.to_owned();
+				Pressable(category.clone())
+					.aria_expanded(expanded)
+					.tab_index(-1)
+					.class(
+						"min-h-11 flex-row items-center gap-1 self-start px-4 min-[600px]:px-6 min-[900px]:hidden",
+					)
+					.child(
+						if expanded { Icon::Down } else { Icon::Right }.draw("size-4", BALLPOINT),
+					)
+					.child(
+						Text(if expanded {
+							"Hide the split lines".to_owned()
+						} else {
+							format!("Show the {} split lines", row.lines.len())
+						})
+						.class("text-sm")
+						.class(tone_class("text", BALLPOINT)),
+					)
+					.on_press(move || ledger.toggle_split(&row_id))
 			}))
 			.children(expanded.then(|| {
 				View()
@@ -924,8 +968,8 @@ fn header(clearance_column: &str) -> Element {
 				.child(ledger_layout::column("Payee", PAYEE, false))
 				.child(ledger_layout::column("Category", CATEGORY, false))
 				.child(ledger_layout::column("Memo", MEMO, false))
-				.child(ledger_layout::column("Outflow", MONEY, true))
-				.child(ledger_layout::column("Inflow", MONEY, true))
+				.child(ledger_layout::column("Spent", MONEY, true))
+				.child(ledger_layout::column("Received", MONEY, true))
 				.child(
 					ledger_layout::column("Cleared", clearance_column, false).class("items-center"),
 				),
@@ -938,14 +982,22 @@ fn text_cell(value: &str, class: &str) -> Element {
 		.role(Role::Cell)
 		.class(class)
 		.class("overflow-hidden")
-		.child(cell_text(value, "w-full text-xs").class(tone_class("text", INK_3)))
+		.child(cell_text(
+			value,
+			Line::Small,
+			&tone_class("text", INK_3),
+			"w-full",
+		))
 }
 
-fn cell_text(value: &str, class: &str) -> Element {
-	Text(value.to_owned())
-		.test_id("register-cell-text")
-		.class("min-w-0 max-w-full truncate")
-		.class(class)
+/// A cell's text on one line: an ellipsis on the web, the first line and
+/// never a part-drawn second on native hosts (`calm::one_line`).
+fn cell_text(value: &str, size: Line, style: &str, place: &str) -> Element {
+	let mut text = calm::one_line(value, size, style).class(place);
+	if let Some(label) = text.children.first_mut() {
+		*label = label.clone().test_id("register-cell-text");
+	}
+	text
 }
 
 fn figure(value: &str, present: bool) -> Element {
@@ -953,10 +1005,14 @@ fn figure(value: &str, present: bool) -> Element {
 		.role(Role::Cell)
 		.class(MONEY)
 		.class("overflow-hidden pr-1")
-		.children(
-			present
-				.then(|| cell_text(value, "w-full text-end text-sm tabular-nums").class(FIGURES)),
-		)
+		.children(present.then(|| {
+			cell_text(
+				value,
+				Line::Body,
+				&format!("text-end {FIGURES}"),
+				"w-full items-end",
+			)
+		}))
 }
 
 pub(super) fn clearance_mark(status: TransactionStatus) -> Element {

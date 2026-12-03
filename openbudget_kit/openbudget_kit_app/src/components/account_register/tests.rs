@@ -62,7 +62,7 @@ async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
 		enter(&mut tester, "Amount sent · GBP", "20");
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("25.00"));
 			tap(&mut tester, "Transfer £20.00");
-		notice(&mut tester, "Transferred £20.00 to Dollars.").await;
+		notice(&mut tester, "Transferred £20.00 to Dollars. Everyday has £100.00.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
 			"fromAmountMinor":2000,"useMarketRate":true,"status":"uncleared"
@@ -186,7 +186,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						-500,
 					);
 					long["transaction"]["memo"] =
-						json!("This long memo must always end before the outflow column begins.");
+						json!("This long memo must always end before the spent column begins.");
 					json!({"items":[row("first","Corner Fresh",-400), long],"nextCursor":null})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
@@ -415,13 +415,38 @@ async fn keypad_remembers_payee_category_and_posts_exact_minor_units() {
 async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
+			// Drawn by the browser and drawn in the app as native hosts do.
+			for (in_app, width, height) in [
+				(false, 320.0, 568.0),
+				(false, 390.0, 844.0),
+				(true, 390.0, 844.0),
+				(true, 834.0, 1194.0),
+			] {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
 				let (session, _) = fixture(false).await;
 				let (_, mut tester) = mount(path(), session, width, height);
 				appeared(&mut tester, &button("Add transaction")).await;
 				tap(&mut tester, "Add transaction");
 				let keypad = Finder::test_id("register-keypad");
 				appeared(&mut tester, &keypad).await;
+				// A bottom sheet as tall as the screen less a strip at the top,
+				// its close control at the top and Save on its bottom edge.
+				let panel = tester
+					.get(&Finder::test_id("register-add-sheet-panel"))
+					.unwrap()
+					.frame;
+				assert!((panel.y + panel.height - height).abs() < 0.5, "{panel:?}");
+				assert!((panel.y - 40.0).abs() < 0.5, "{panel:?}");
+				assert_eq!(panel.width, width.min(560.0));
+				let close = tester.get(&button("Close add transaction")).unwrap().frame;
+				assert!(close.y < panel.y + 64.0, "{close:?}");
+				let footer = tester.get(&Finder::test_id("sheet-footer")).unwrap().frame;
+				assert!(
+					(footer.y + footer.height - height).abs() < 0.5,
+					"{footer:?}"
+				);
+				// Save waits for an amount, and says so.
+				crate::components::calm::assert_disabled_controls_say_why(&tester);
 				tap(&mut tester, "1");
 				let save = button("Save £1.00");
 				let assert_save = |tester: &WidgetTester| {
@@ -437,11 +462,50 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 					assert!(frame.height >= 44.0);
 				};
 				assert_save(&tester);
-				tap(&mut tester, "Payee: Choose or type");
-				tester.find(&Finder::label("Payee")).unwrap();
+				// Done puts the keypad away once the amount is in, and the
+				// amount brings it back.
+				tap(&mut tester, "Done");
 				assert!(tester.query(&keypad).unwrap().is_none());
 				assert_save(&tester);
+				tester
+					.tap(&Finder::test_id("register-draft-amount"))
+					.unwrap();
+				appeared(&mut tester, &keypad).await;
+				tap(&mut tester, "Payee: Choose or type");
+				let payee = tester.find(&Finder::label("Payee")).unwrap();
+				assert!(tester.query(&keypad).unwrap().is_none());
+				assert_save(&tester);
+				// A text field sits in the top third of the sheet, above the
+				// system keyboard.
+				assert!(payee.frame.y < height / 3.0, "{:?}", payee.frame);
+				// The field's focus brings up a Done bar on a native phone,
+				// which puts the system keyboard away.
+				let surface = tester.surface();
+				let mut pending: Vec<_> = surface.root().into_iter().collect();
+				while let Some(id) = pending.pop() {
+					if surface.kind(id) == leptoskit::native::NativeKind::TextInput
+						&& surface.props(id).accessibility_label.as_deref() == Some("Payee")
+					{
+						surface.dispatch_event(id, &leptoskit::native::NativeEvent::Focus);
+						break;
+					}
+					pending.extend(surface.children(id).iter().copied());
+				}
+				tester.pump();
+				let done = Finder::test_id("sheet-done");
+				assert_eq!(
+					tester.query(&done).unwrap().is_some(),
+					in_app && width < 900.0,
+					"{width}"
+				);
+				if in_app && width < 900.0 {
+					let done_frame = tester.get(&done).unwrap().frame;
+					assert!(done_frame.y < height / 3.0, "{done_frame:?}");
+					tester.tap(&done).unwrap();
+					assert!(tester.query(&done).unwrap().is_none());
+				}
 			}
+			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 		})
 		.await;
 }
@@ -454,13 +518,22 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			tap(&mut tester, "Add transaction");
+			// The row's actions stay on screen and clear of the last amount.
+			let received = tester.get(&Finder::label("Received")).unwrap().frame;
+			let save = tester.get(&button("Save")).unwrap().frame;
+			let close = tester.get(&button("Close add transaction")).unwrap().frame;
+			assert!(
+				save.x >= received.x + received.width + 8.0,
+				"{received:?} {save:?}"
+			);
+			assert!(close.x + close.width <= 1440.0, "{close:?}");
 			crate::components::calendar::select_date_for_test(
 				&mut tester,
 				"Date",
 				crate::services::entity_today("UTC"),
 				chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
 			);
-			enter(&mut tester, "Outflow", "30.25");
+			enter(&mut tester, "Spent", "30.25");
 			enter(&mut tester, "Payee", "cor");
 			appeared(&mut tester, &button("Corner Fresh")).await;
 			tester
@@ -476,7 +549,7 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let mut enter_key = KeyPress::new("Enter");
 			enter_key.shift = true;
 			tester
-				.press_key(&Finder::label("Outflow"), enter_key)
+				.press_key(&Finder::label("Spent"), enter_key)
 				.unwrap();
 			appeared(&mut tester, &Finder::text("Not saved.")).await;
 			tester
@@ -507,9 +580,9 @@ async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			tap(&mut tester, "Add transaction");
-			let out = Finder::label("Outflow");
-			let into = Finder::label("Inflow");
-			enter(&mut tester, "Outflow", "12.34");
+			let out = Finder::label("Spent");
+			let into = Finder::label("Received");
+			enter(&mut tester, "Spent", "12.34");
 			tester.press_key(&out, KeyPress::new("+")).unwrap();
 			assert_eq!(
 				tester.find(&into).unwrap().props.value.as_deref(),
@@ -567,7 +640,7 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 			appeared(&mut tester, &Finder::test_id("register-inspector")).await;
 			tap(&mut tester, "Edit");
 			enter(&mut tester, "Memo", "Weekly shop");
-			enter(&mut tester, "Outflow", "12.40");
+			enter(&mut tester, "Spent", "12.40");
 			tap(&mut tester, "Save changes");
 			notice(&mut tester, "Saved £12.40 at Corner Fresh.").await;
 			let mut edit = expected_create(TRANSACTION_DATE, 1240, Some("market"));
@@ -575,7 +648,11 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 			edit["transactionId"] = json!("first");
 			assert_eq!(requests_for(&requests, "/transaction/update"), [edit]);
 			tap(&mut tester, "Delete");
-			notice(&mut tester, "Deleted Corner Fresh.").await;
+			notice(
+				&mut tester,
+				"Deleted £12.40 at Corner Fresh. Everyday has £132.40.",
+			)
+			.await;
 			assert_eq!(
 				requests_for(&requests, "/transaction/delete"),
 				[json!({"transactionId":"first"})]
@@ -641,7 +718,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 			"fromCurrencyCode":"GBP","toCurrencyCode":"USD","date":TRANSACTION_DATE,
 		})]);
 		tap(&mut tester, "Transfer £12.00");
-		notice(&mut tester, "Transferred £12.00 to Dollars.").await;
+		notice(&mut tester, "Transferred £12.00 to Dollars. Everyday has £108.00.").await;
 		appeared(&mut tester, &button("Undo")).await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
@@ -730,7 +807,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				.unwrap();
 			notice(
 				&mut tester,
-				"Recategorised 1 of 2 transactions to Transport. Could not change 1.",
+				"Recategorised 1 of 2 transactions, £7.00, to Transport. Could not change 1.",
 			)
 			.await;
 			let updates = requests_for(&requests, "/transaction/update");
@@ -803,14 +880,15 @@ async fn register_restores_address_and_fits_supported_frame_widths() {
 				assert!((header.x - data.x).abs() < 1.0 && (header.width - data.width).abs() < 1.0);
 			}
 			tester.tap(&row).unwrap();
-			let detail = if width >= 1200.0 { "register-inspector" } else { "register-detail-sheet" };
+			let docked = crate::components::widths::docks(width.into());
+			let detail = if docked { "register-inspector" } else { "register-detail-sheet" };
 			appeared(&mut tester, &Finder::test_id(detail)).await;
 			let frame = tester.get(&Finder::test_id(detail)).unwrap().frame;
 			assert!(frame.x >= 0.0 && frame.x + frame.width <= width + 1.0);
 			assert!(frame.y >= 0.0 && frame.y + frame.height <= height + 1.0);
 			assert!(nav.current().href().as_str().contains("txn=first"));
 			assert_eq!(Route::parse(nav.current().href().as_str()).unwrap(), nav.current());
-			if width < 1200.0 {
+			if !docked {
 				assert!(crate::navigation::handle_system_back());
 				tester.pump();
 				assert_eq!(nav.current(), route.into());
@@ -879,7 +957,7 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 				for selected in [false, true] {
 					if selected {
 						tester.tap(&transaction).unwrap();
-						let detail = if width >= 1200.0 {
+						let detail = if crate::components::widths::docks(width.into()) {
 							"register-inspector"
 						} else {
 							"register-detail-sheet"
@@ -938,6 +1016,55 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 						tested >= 5,
 						"at {width}, selection {selected}, only {tested} text frames checked"
 					);
+				}
+			}
+		})
+		.await;
+}
+
+/// The payee column keeps its minimum and no cell wraps, at every tablet
+/// and desktop width, with a transaction selected and the inspector docked
+/// where the width model docks it.
+#[tokio::test(flavor = "current_thread")]
+async fn register_keeps_its_payee_column_at_every_tablet_and_desktop_width() {
+	use crate::components::widths;
+	use crate::components::widths::testing::nodes;
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for width in [
+				1024.0, 1112.0, 1210.0, 1280.0, 1366.0, 1440.0, 1600.0, 1920.0_f32,
+			] {
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, 900.0);
+				let transaction = Finder::test_id("register-row-second");
+				appeared(&mut tester, &transaction).await;
+				tester.tap(&transaction).unwrap();
+				let layout = widths::Layout::at(width.into(), true);
+				let detail = if layout.docked {
+					"register-inspector"
+				} else {
+					"register-detail-sheet"
+				};
+				appeared(&mut tester, &Finder::test_id(detail)).await;
+				assert_eq!(
+					!nodes(&tester, "budget-sidebar").is_empty(),
+					layout.navigation == widths::Navigation::Sidebar,
+					"{width}"
+				);
+				let payees = nodes(&tester, "register-cell-payee");
+				assert!(payees.len() >= 2, "{width}");
+				for (_, cell, _) in &payees {
+					assert!(cell.size.width >= 144.0, "{width}: payee {cell:?}");
+				}
+				for (id, row, texts) in nodes(&tester, "register-row-") {
+					assert!(
+						row.x + row.size.width <= width + 0.5,
+						"{width}: {id} {row:?}"
+					);
+					for text in texts {
+						assert!(!text.wraps(), "{width}: {id} wraps {text:?}");
+					}
 				}
 			}
 		})

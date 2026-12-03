@@ -13,12 +13,16 @@ use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::amount_pad;
+use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::navigation;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -212,20 +216,20 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let close_button = close.clone();
 	let checking = matches!(value, Phase::Checking);
 	let already_done = matches!(value, Phase::Matched(_));
-	let mut body = View().class("gap-3").child(
-		View()
-			.class("flex-row items-center justify-between gap-2")
-			.child(calm::title("Reconcile"))
-			.child(
-				ledger_layout::icon_button("Close reconcile", Icon::Close)
-					.on_press(move || close_button.close_sheet()),
-			),
-	);
+	let header = View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(calm::title("Reconcile"))
+		.child(
+			ledger_layout::icon_button("Close reconcile", Icon::Close)
+				.on_press(move || close_button.close_sheet()),
+		);
+	let mut body = View().class("gap-3");
+	let footer;
+	let mut submit_key = None;
 	if let Phase::Matched(message) = value {
 		let finish = close.clone();
-		body = body
-			.child(Text(message).role(Role::Status))
-			.child(SketchPrimary("Done").on_press(move || finish.close_sheet()));
+		body = body.child(Text(message).role(Role::Status));
+		footer = SketchPrimary("Done").on_press(move || finish.close_sheet());
 	} else {
 		let statement_label = format!("Statement balance · {code}");
 		let check = flow.clone();
@@ -241,45 +245,84 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		};
-		body = body
-			.child(
-				Heading(2, "What does your bank say the balance is?")
-					.class(DISPLAY)
-					.class("text-lg"),
-			)
-			.child(labeled(
+		let date = labeled(
+			"Statement date",
+			field("Statement date", &flow.day)
+				.unavailable(checking.then_some("Checking the statement…"))
+				.on_change(move |value| {
+					day.set(value.to_owned());
+					phase.set(Phase::Entry);
+				}),
+		);
+		body = body.child(
+			Heading(2, "What does your bank say the balance is?")
+				.class(DISPLAY)
+				.class("text-lg"),
+		);
+		body = if navigation::table_width() {
+			body.child(labeled(
 				&statement_label,
 				field(&statement_label, &statement.get())
-					.enabled(!checking)
+					.unavailable(checking.then_some("Checking the statement…"))
 					.keyboard(calm_forms::amount_keyboard(code))
 					.on_change(move |value| {
 						statement.set(value.to_owned());
 						phase.set(Phase::Entry);
 					}),
 			))
-			.child(labeled(
-				"Statement date",
-				field("Statement date", &flow.day)
-					.enabled(!checking)
-					.on_change(move |value| {
-						day.set(value.to_owned());
-						phase.set(Phase::Entry);
-					}),
-			))
-			.child(calm::primary_with_reason(
-				SketchPrimary("Check balance")
-					.enabled(reason.is_none())
-					.on_press(move || check.run(None, false)),
-				reason,
-			))
-			.on_key(move |key| {
-				if key.key == "Enter" && (key.meta || key.ctrl) {
-					submit.run(None, false);
-					EventOutcome::Handled
-				} else {
-					EventOutcome::Unhandled
-				}
-			});
+			.child(date)
+		} else {
+			// The date is the one text field, so it comes first, in the top
+			// of the sheet above the system keyboard; the balance is typed
+			// on the app keypad below it.
+			let decimals = openbudget_money::currency_decimals_for_code(code);
+			let submit_pad = flow.clone();
+			let ready = reason.is_none();
+			body.child(date).child(
+				View()
+					.class("gap-1")
+					.child(Text(statement_label.clone()).class("text-sm font-semibold"))
+					.child(
+						AmountPad {
+							label: &statement_label,
+							currency_code: code,
+							text: &statement.get(),
+							signed: true,
+							id: None,
+							focus: None,
+						}
+						.render(
+							move |key| {
+								if checking {
+									return;
+								}
+								statement
+									.update(|text| *text = amount_pad::press(text, key, decimals));
+								phase.set(Phase::Entry);
+							},
+							move || {
+								if ready {
+									submit_pad.run(None, false);
+								}
+							},
+						),
+					),
+			)
+		};
+		footer = calm::primary_with_reason(
+			SketchPrimary("Check balance")
+				.enabled(reason.is_none())
+				.on_press(move || check.run(None, false)),
+			reason,
+		);
+		submit_key = Some(move |key: &leptoskit::native::KeyPress| {
+			if key.key == "Enter" && (key.meta || key.ctrl) {
+				submit.run(None, false);
+				EventOutcome::Handled
+			} else {
+				EventOutcome::Unhandled
+			}
+		});
 		if let Phase::Mismatch {
 			difference,
 			uncleared,
@@ -335,17 +378,23 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			body = body.child(Text(error).role(Role::Alert).class("text-sm"));
 		}
 	}
-	ledger_layout::sheet(
+	let sheet = ledger_layout::sheet(
 		"Reconcile",
 		"register-reconcile-sheet",
-		super::FORM_PANEL,
-		ledger_layout::pane(body),
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::new(ledger_layout::pane(body))
+			.header(header)
+			.footer(footer),
 		move || {
 			if !checking || already_done {
 				close.close_sheet();
 			}
 		},
-	)
+	);
+	match submit_key {
+		Some(submit) => sheet.on_key(submit),
+		None => sheet,
+	}
 }
 
 #[cfg(test)]
