@@ -251,6 +251,10 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			let opener = take_opener(&jot);
 			intake::pick(session, navigation, intake::Source::File, opener);
 		}
+		Act::Photo => {
+			let opener = take_opener(&jot);
+			intake::pick(session, navigation, intake::Source::Camera, opener);
+		}
 		Act::Wallet(text) => {
 			let opener = take_opener(&jot);
 			intake::arrive(session, navigation, Incoming::Text(text), 0, opener);

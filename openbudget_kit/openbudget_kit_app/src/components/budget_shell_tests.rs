@@ -236,11 +236,16 @@ fn links_point_to_the_typed_routes() {
 	assert_eq!(tester.get(&jot).unwrap().props.test_id(), Some("jot-tab"));
 	tester.tap(&jot).unwrap();
 	assert_eq!(navigation.current(), Plan::new("studio").into());
-	tester.get(&Finder::test_id("jot-pad")).unwrap();
+	tester.get(&Finder::test_id("jot-capture")).unwrap();
 	tester
 		.tap(&Finder::aria_role(Role::Button, "Close Jot"))
 		.unwrap();
-	assert!(tester.query(&Finder::test_id("jot-pad")).unwrap().is_none());
+	assert!(
+		tester
+			.query(&Finder::test_id("jot-capture"))
+			.unwrap()
+			.is_none()
+	);
 	tester.tap(&link("Accounts")).unwrap();
 	assert!(matches!(navigation.current(), Route::Accounts(_)));
 	tester.resize(1440.0, 900.0).unwrap();

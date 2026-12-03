@@ -23,6 +23,8 @@ use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkShape;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
 use reactive_graph::signal::ArcRwSignal;
 use reactive_graph::traits::UpdateUntracked;
@@ -230,6 +232,8 @@ pub(crate) struct Destination {
 pub(crate) struct Place {
 	/// Whether the budget keeps books, which is where receipts go.
 	pub(crate) books: bool,
+	/// Whether it is a personal budget, which keeps no receipts yet.
+	pub(crate) personal: bool,
 	/// The accounts a CSV can go into, or `None` while they load.
 	pub(crate) accounts: Option<Vec<Destination>>,
 	/// The account whose register is open.
@@ -283,6 +287,9 @@ impl Place {
 		};
 		Self {
 			books: entity.is_some_and(books_available),
+			personal: entity.is_some_and(|entity| {
+				entity.kind == openbudget_serverpod_client::EntityKind::Individual
+			}),
 			accounts,
 			open_account: match route {
 				Route::Accounts(route) => route.initial_account_id.clone(),
@@ -467,7 +474,11 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 		}
 		Reading::Receipt(_) => {
 			Plan {
-				sentence: if unsure { said } else { BY_HAND_RECEIPT.into() },
+				sentence: match (unsure, place.personal) {
+					(true, _) => said,
+					(false, true) => En.jot_receipt_personal().into(),
+					(false, false) => BY_HAND_RECEIPT.into(),
+				},
 				primary: Some(Step::new("Add the spending by hand", Act::ByHand)),
 				secondary: switch,
 				also: None,

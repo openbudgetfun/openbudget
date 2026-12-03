@@ -8,6 +8,7 @@ use leptoskit::native::Live;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
@@ -267,6 +268,9 @@ pub(crate) fn pad(
 		let navigation = navigation.clone();
 		move |act: Act| act::run(&session, &navigation, accounts, act)
 	};
+	if phone && pad.capture {
+		return Some(Shown::Sheet(capture_sheet(session, run)));
+	}
 	let input_focus = FocusRequest::new();
 	if pad.focus_input {
 		jot.pad.update_untracked(|pad| {
@@ -332,6 +336,215 @@ pub(crate) fn pad(
 			.child(live),
 	))
 }
+
+/// The phone's capture sheet: the camera first, then a file, then the line
+/// to write in, then the form. Nothing here reads anything until a photo or
+/// a file arrives at the file door.
+fn capture_sheet(session: &Session, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
+	let jot = session.jot.clone();
+	// Tests stand in for a phone with a camera, as the file door's picked
+	// file stands in for the picker.
+	let camera = cfg!(test) || crate::receipt_entry::can_take_photo();
+	let corner = |seed: i64, place: &'static str| {
+		let mark = Ink::outline(
+			InkShape::Rectangle,
+			Canvas::new(34.0, 34.0),
+			seed,
+			OPENBUDGET,
+		)
+		.outlined(VIEWFINDER_MARK);
+		// Each corner shows one quarter of a small drawn square.
+		View()
+			.aria_hidden(true)
+			.class("absolute size-[17px] overflow-hidden")
+			.class(place)
+			.child(
+				View()
+					.class("absolute size-[34px]")
+					.class(if place.contains("right") {
+						"right-0"
+					} else {
+						"left-0"
+					})
+					.class(if place.contains("bottom") {
+						"bottom-0"
+					} else {
+						"top-0"
+					})
+					.child(layer(&mark.drawing())),
+			)
+	};
+	let viewfinder = View()
+		.test_id("jot-viewfinder")
+		.aria_hidden(true)
+		.class(
+			"relative min-h-[12rem] flex-1 items-center justify-center gap-3 rounded-[16px] px-6",
+		)
+		.class(tone_class("bg", VIEWFINDER))
+		.child(
+			Text(En.jot_capture_prompt())
+				.class("absolute top-3 left-4 right-4 text-center text-[0.8125rem]")
+				.class(tone_class("text", ON_VIEWFINDER)),
+		)
+		.child(corner(91, "top-10 left-4"))
+		.child(corner(92, "top-10 right-4"))
+		.child(corner(93, "bottom-4 left-4"))
+		.child(corner(94, "bottom-4 right-4"))
+		.child(Icon::Camera.draw("size-12", ON_VIEWFINDER));
+	let shutter = {
+		let run = run.clone();
+		let ring =
+			Ink::outline(InkShape::Ellipse, Canvas::new(72.0, 72.0), 95, OPENBUDGET).outlined(INK);
+		let disc = Ink::outline(InkShape::Ellipse, Canvas::new(54.0, 54.0), 96, OPENBUDGET)
+			.outlined(BRAND)
+			.filled(FillStyle::Solid, BRAND);
+		let control = Pressable(En.jot_take_photo())
+			.test_id("jot-shutter")
+			.class("relative size-[72px] items-center justify-center")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("absolute inset-0")
+					.child(layer(&ring.drawing())),
+			)
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("size-[54px]")
+					.child(layer(&disc.drawing())),
+			)
+			.on_press(move || run(Act::Photo));
+		draws_focus(session, "jot-shutter", control, InkShape::Ellipse, 97)
+	};
+	let file = {
+		let run = run.clone();
+		let control = Pressable(En.jot_file())
+			.test_id("jot-capture-file")
+			.class("relative min-h-14 min-w-14 items-center justify-center gap-1 px-2")
+			.child(Icon::Paperclip.draw("size-[22px]", INK))
+			.child(Text(En.jot_file()).class("text-sm font-bold"))
+			.on_press(move || run(Act::File));
+		draws_focus(
+			session,
+			"jot-capture-file",
+			control,
+			InkShape::Rectangle,
+			98,
+		)
+	};
+	let controls = if camera {
+		View()
+			.class("relative min-h-[5.5rem] shrink-0 flex-row items-center justify-center")
+			// The camera comes first to a screen reader too.
+			.child(shutter)
+			.child(file.class("absolute left-6"))
+	} else {
+		View()
+			.class("relative min-h-[5.5rem] shrink-0 flex-row items-center justify-center")
+			.child(file)
+	};
+	let write = {
+		let jot = jot.clone();
+		let edge = Ink::outline(
+			InkShape::Rectangle,
+			Canvas::new(360.0, 52.0),
+			99,
+			OPENBUDGET,
+		)
+		.outlined(INK);
+		let control = Pressable(En.jot_write_it())
+			.test_id("jot-write-it")
+			.class("relative min-h-[3.25rem] shrink-0 flex-row items-center gap-2.5 px-3.5")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("absolute inset-0")
+					.child(layer(&edge.drawing())),
+			)
+			.child(Icon::Pen.draw("size-[18px]", INK_2))
+			.child(
+				Text(En.jot_write_it())
+					.class("min-w-0 flex-1 text-[0.9375rem]")
+					.class(tone_class("text", INK_3)),
+			)
+			.on_press(move || {
+				jot.change(|pad| {
+					pad.capture = false;
+					pad.focus_input = true;
+				});
+			});
+		draws_focus(session, "jot-write-it", control, InkShape::Rectangle, 100)
+	};
+	let by_hand = {
+		let rule = Ink::outline(
+			InkShape::Underline,
+			Canvas::new(220.0, 8.0),
+			103,
+			OPENBUDGET,
+		)
+		.outlined(INK);
+		let control = Pressable(En.jot_by_hand())
+			.test_id("jot-capture-by-hand")
+			.class("relative min-h-11 shrink-0 items-center justify-center self-center px-2")
+			.child(
+				View()
+					.class("relative pb-1")
+					.child(
+						Text(En.jot_by_hand())
+							.class("text-[0.9375rem] font-bold")
+							.class(tone_class("text", INK)),
+					)
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("absolute left-0 right-0 bottom-0 h-1.5")
+							.child(layer(&rule.drawing())),
+					),
+			)
+			.on_press(move || run(Act::Form(None)));
+		draws_focus(
+			session,
+			"jot-capture-by-hand",
+			control,
+			InkShape::Underline,
+			101,
+		)
+	};
+	let closing = jot.clone();
+	let close = jot.clone();
+	ledger_layout::sheet(
+		En.jot_name(),
+		CAPTURE,
+		ledger_layout::Form::Full,
+		ledger_layout::Parts::new(
+			View()
+				.class("min-h-0 flex-1 gap-2 px-4 pb-safe-offset-3")
+				.children(camera.then_some(viewfinder))
+				.child(controls)
+				.child(write)
+				.child(by_hand),
+		)
+		.header(
+			View()
+				.class("flex-row items-center gap-2 px-4 pt-2 pb-1")
+				.child(calm::sheet_title(En.jot_name()))
+				.child(draws_focus(
+					session,
+					"jot-capture-close",
+					ledger_layout::icon_button(En.jot_close(), Icon::Close)
+						.test_id("jot-capture-close")
+						.class("relative")
+						.on_press(move || close.close()),
+					InkShape::Ellipse,
+					102,
+				)),
+		),
+		move || closing.close(),
+	)
+}
+
+/// The test id of the phone's capture sheet.
+pub(crate) const CAPTURE: &str = "jot-capture";
 
 /// The keys that work anywhere in the pad: Escape closes the chooser, then
 /// Jot; `⌘Enter` opens the form filled from the note; the arrows move
@@ -497,7 +710,9 @@ fn body(
 		);
 	}
 	if !note.rows.is_empty() {
-		body = body.child(rows(session, note, pad.highlight, run.clone()));
+		// A phone's keyboard has no Enter that picks a row.
+		let highlight = (!budget.phone).then_some(pad.highlight);
+		body = body.child(rows(session, note, highlight, run.clone()));
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
@@ -508,7 +723,7 @@ fn body(
 fn rows(
 	session: &Session,
 	note: &Note,
-	highlight: usize,
+	highlight: Option<usize>,
 	run: impl Fn(Act) + Clone + Send + Sync + 'static,
 ) -> Element {
 	const IDS: [&str; 4] = ["jot-row-0", "jot-row-1", "jot-row-2", "jot-row-3"];
@@ -523,7 +738,7 @@ fn rows(
 				.map(|(index, row)| {
 					let act = row.act.clone();
 					let run = run.clone();
-					let lit = index == highlight;
+					let lit = highlight == Some(index);
 					let item = Pressable(row.label.clone())
 						.test_id(IDS[index])
 						.class("relative min-h-10 flex-row items-center gap-3 rounded-lg px-2")

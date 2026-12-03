@@ -1109,8 +1109,36 @@ mod screen {
 			.await;
 	}
 
+	fn household() -> openbudget_serverpod_client::Entity {
+		serde_json::from_value(json!({
+			"id":"home","ownerId":"user","name":"Household","kind":"individual",
+			"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London",
+			"accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,
+			"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"
+		}))
+		.unwrap()
+	}
+
+	/// The controls in the capture sheet, in the order they are reached.
+	fn controls_in(tester: &WidgetTester, id: &str) -> Vec<String> {
+		let surface = tester.surface();
+		let mut pending = vec![node(tester, id)];
+		let mut found = Vec::new();
+		while let Some(node) = pending.pop() {
+			let props = surface.props(node);
+			if surface.kind(node) == leptoskit::native::NativeKind::Pressable
+				&& props.aria().hidden != Some(true)
+				&& let Some(label) = &props.accessibility_label
+			{
+				found.push(label.clone());
+			}
+			pending.extend(surface.children(node).iter().rev().copied());
+		}
+		found
+	}
+
 	#[tokio::test(flavor = "current_thread")]
-	async fn a_phone_opens_jot_from_its_centre_tab_as_a_sheet() {
+	async fn a_phone_opens_jot_camera_first_and_writing_is_one_tap_away() {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let (session, _) = server().await;
@@ -1119,10 +1147,132 @@ mod screen {
 				appeared(&mut tester, &tab).await;
 				assert_eq!(tester.get(&tab).unwrap().props.aria().expanded, Some(false));
 				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				assert_eq!(tester.get(&tab).unwrap().props.aria().expanded, Some(true));
+				// The camera, a file, the line, then the form. Nothing to
+				// speak into: no device takes speech yet.
+				let controls = controls_in(&tester, "jot-capture");
+				let wanted = [
+					"Take photo",
+					"File",
+					"Or write it: coffee 4.50",
+					"Add a transaction by hand",
+				];
+				let order: Vec<_> = wanted
+					.iter()
+					.map(|label| controls.iter().position(|found| found == label))
+					.collect();
+				assert!(order.iter().all(Option::is_some), "{controls:?}");
+				assert!(order.is_sorted(), "{controls:?}");
+				assert!(!controls.iter().any(|label| label.contains("Speak")));
+				tester
+					.get_by_text("Point at a receipt, a bill or a statement")
+					.unwrap();
+				// The line: the sheet becomes Jot's line, which takes focus.
+				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
-				// Nothing written: a file, and the form.
+				assert!(
+					tester
+						.query(&Finder::test_id("jot-capture"))
+						.unwrap()
+						.is_none()
+				);
+				assert!(focus_serial(&tester, &Finder::label(INPUT)).is_some());
+				tester
+					.enter_text(&Finder::label(INPUT), "coffee 4.50")
+					.unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				tester.tap(&button("Close Jot")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-pad")).await;
+				assert!(focus_serial(&tester, &tab).is_some());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn closing_the_capture_sheet_gives_focus_back_to_the_tab() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = server().await;
+				let (_, mut tester) = mount(register(), session, 390.0);
+				let tab = Finder::test_id("jot-tab");
+				appeared(&mut tester, &tab).await;
+				let before = focus_serial(&tester, &tab);
+				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				tester
+					.press_key(&button("Take photo"), KeyPress::new("Escape"))
+					.unwrap();
+				gone(&mut tester, &Finder::test_id("jot-capture")).await;
+				let after = focus_serial(&tester, &tab);
+				assert!(after.is_some() && after != before, "{before:?} {after:?}");
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_photo_in_a_personal_budget_is_added_by_hand_and_the_photo_kept_by_you() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = server().await;
+				session.remember_entities([household()]);
+				let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
+				let tab = Finder::test_id("jot-tab");
+				appeared(&mut tester, &tab).await;
+				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
+				crate::components::intake::TEST_PICKED.set(Some(Ok(Some(
+					crate::services::intake::Incoming::File(
+						crate::services::intake::IncomingFile {
+							name: "Receipt photo.jpg".into(),
+							mime: Some("image/jpeg".into()),
+							size: jpeg.len() as u64,
+							bytes: Some(Arc::new(jpeg)),
+						},
+					),
+				))));
+				tester.tap(&button("Take photo")).unwrap();
+				appeared(
+					&mut tester,
+					&Finder::text(
+						"OpenBudget can't keep receipts for personal budgets yet. Add the spending \
+						 and keep the photo yourself.",
+					),
+				)
+				.await;
+				assert!(
+					tester
+						.query(&Finder::test_id("jot-capture"))
+						.unwrap()
+						.is_none()
+				);
+				tester.tap(&button("Add the spending by hand")).unwrap();
+				let Route::Accounts(route) = navigation.current() else {
+					panic!("{:?}", navigation.current());
+				};
+				assert_eq!(route.sheet.as_deref(), Some("add"));
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_phone_opens_jot_from_its_centre_tab_as_a_sheet() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = server().await;
+				let (_, mut tester) = mount(register(), session, 390.0);
+				let tab = Finder::test_id("jot-tab");
+				appeared(&mut tester, &tab).await;
+				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				tester.tap(&button("Or write it: coffee 4.50")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				// Nothing written: a file, and the form, with no Enter mark on
+				// a phone.
 				tester.get(&button("Choose a file")).unwrap();
 				tester.get(&button("Add a transaction by hand")).unwrap();
+				assert!(tester.find_all(&Finder::text("↵")).is_empty());
 				tester.tap(&button("Close Jot")).unwrap();
 				gone(&mut tester, &Finder::test_id("jot-pad")).await;
 				assert!(focus_serial(&tester, &tab).is_some());

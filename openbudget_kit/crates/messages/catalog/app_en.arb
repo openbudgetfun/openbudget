@@ -4297,5 +4297,10 @@
       }
     }
   },
-  "jotWatchWallet": "Watch a wallet"
+  "jotWatchWallet": "Watch a wallet",
+  "jotCapturePrompt": "Point at a receipt, a bill or a statement",
+  "jotTakePhoto": "Take photo",
+  "jotFile": "File",
+  "jotWriteIt": "Or write it: coffee 4.50",
+  "jotReceiptPersonal": "OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep the photo yourself."
 }

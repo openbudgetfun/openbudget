@@ -88,6 +88,13 @@ struct Pad {
 	focus_chooser: bool,
 	/// The blank focus goes back to in the next build, its chooser closed.
 	refocus: Option<Field>,
+	/// Whether the phone's capture sheet shows, camera first, rather than
+	/// the line.
+	capture: bool,
+	/// Whether the phone's tab opened it. Focus goes back to the tab the
+	/// way it does from the Add sheet, through the shell, which asks for it
+	/// in the build after Jot closes.
+	from_tab: bool,
 }
 
 /// What the budget holds that Jot reads names and figures from.
@@ -151,9 +158,15 @@ impl Jot {
 		let opener = self
 			.pad
 			.with_untracked(|pad| pad.as_ref().and_then(|pad| pad.opener));
+		let from_tab = self
+			.pad
+			.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.from_tab));
+		if from_tab {
+			crate::components::budget_shell::focus_add_tab();
+		}
 		self.pad.set(None);
 		self.focus.set(None);
-		if let Some(opener) = opener {
+		if let (Some(opener), false) = (opener, from_tab) {
 			opener.request();
 		}
 	}
@@ -188,6 +201,24 @@ pub(crate) fn open(
 	text: &str,
 	opener: Option<FocusRequest>,
 ) {
+	start(session, navigation, text, opener, false);
+}
+
+/// Opens Jot from the phone's tab: the capture sheet, camera first, with
+/// the line one tap below it.
+pub(crate) fn capture(session: &Session, navigation: &Navigation, opener: FocusRequest) {
+	let capture = crate::navigation::phone_width();
+	start(session, navigation, "", Some(opener), capture);
+	session.jot.change(|pad| pad.from_tab = capture);
+}
+
+fn start(
+	session: &Session,
+	navigation: &Navigation,
+	text: &str,
+	opener: Option<FocusRequest>,
+	capture: bool,
+) {
 	let Some(entity_id) = crate::navigation::entity_id(&navigation.current()) else {
 		return;
 	};
@@ -204,9 +235,11 @@ pub(crate) fn open(
 		error: None,
 		typed: 0,
 		settled: 0,
-		focus_input: true,
+		focus_input: !capture,
 		focus_chooser: false,
 		refocus: None,
+		capture,
+		from_tab: false,
 	}));
 }
 

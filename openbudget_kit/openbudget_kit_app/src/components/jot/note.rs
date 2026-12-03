@@ -230,6 +230,8 @@ pub(crate) enum Act {
 	Date(NaiveDate),
 	/// Opens the file chooser.
 	File,
+	/// Opens the camera.
+	Photo,
 	/// Hands a wallet address to the file door.
 	Wallet(String),
 	/// Watches a wallet: the door's address line.

@@ -360,7 +360,7 @@ impl Shell<'_> {
 					.class("text-xs text-center leading-4")
 					.class("font-bold"),
 			)
-			.on_press(move || jot::open(&session, &navigation, "", Some(opener)));
+			.on_press(move || jot::capture(&session, &navigation, opener));
 		jot::draws_focus(self.session, id, item, InkShape::Rectangle, 19)
 	}
 
