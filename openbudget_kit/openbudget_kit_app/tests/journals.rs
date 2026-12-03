@@ -43,7 +43,7 @@ fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Err
 		844.0,
 	)?;
 	tester.get_by_text("Date: 2026-11-30 · Status: posted")?;
-	tester.get_by_text("Period locked through 2026-11-30 · This journal date is locked")?;
+	tester.get_by_text("Period locked through 2026-11-30 · This entry date is locked")?;
 	tester.get_by_text("100 · Cash ·  · Debit £123.45 · Credit £0.00 (GBP)")?;
 	tester.get_by_text("200 · Bank ·  · Debit £0.00 · Credit £123.45 (GBP)")?;
 	Ok(())
@@ -88,13 +88,13 @@ fn list_empty_and_error_are_visible() -> Result<(), Box<dyn std::error::Error>> 
 		390.0,
 		844.0,
 	)?;
-	empty.get_by_text("No journals yet.")?;
+	empty.get_by_text("No book entries yet.")?;
 	let error = WidgetTester::new(
-		|| JournalStatus("Could not load journals. Try again.".into()),
+		|| JournalStatus("Could not load book entries. Try again.".into()),
 		390.0,
 		844.0,
 	)?;
-	error.get_by_text("Could not load journals. Try again.")?;
+	error.get_by_text("Could not load book entries. Try again.")?;
 	Ok(())
 }
 
@@ -119,5 +119,35 @@ fn list_opens_entity_scoped_detail() -> Result<(), Box<dyn std::error::Error>> {
 			journal_id: "j".into()
 		})
 	);
+	Ok(())
+}
+
+#[test]
+fn entry_without_optional_details_has_a_title_and_date() -> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			let mut entry = journal();
+			entry.reference = String::new();
+			entry.narration = None;
+			let nav = Navigation::new(Route::Journals(Journals {
+				entity_id: "e".into(),
+			}));
+			leptoskit::prelude::View()
+				.child(JournalList(vec![entry.clone()], nav, "e".into()))
+				.child(Detail(DetailData {
+					journal: entry,
+					lines: vec![],
+					accounts: vec![],
+					lock: None,
+					base_currency: "GBP".into(),
+				}))
+		},
+		390.0,
+		844.0,
+	)?;
+	tester.get_by_text("Book entry · 2026-11-30 · posted")?;
+	tester.get_by_text("Date: 2026-11-30 · Status: posted")?;
+	assert!(tester.query_by_text("Reference: ")?.is_none());
+	assert!(tester.query_by_text("Note: ")?.is_none());
 	Ok(())
 }

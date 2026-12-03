@@ -1,5 +1,6 @@
 //! Shared create/edit screen and the two-step journal posting lifecycle.
 
+mod calendar;
 mod model;
 mod view;
 
@@ -7,6 +8,7 @@ mod view;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::EntityKind;
@@ -15,8 +17,10 @@ use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::ledger::JournalDraftConfirmation;
 use openbudget_serverpod_client::ledger::SaveDraftJournal;
 
+use self::calendar::DatePicker;
 use self::model::Chart;
 use self::model::Draft;
+use self::model::entity_today;
 use self::model::stored_date;
 use self::model::wire_date;
 use crate::components::sketch::SketchButton;
@@ -33,7 +37,7 @@ use crate::services::session::SessionError;
 use crate::services::session::{self};
 use crate::services::tasks;
 
-const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Journals before creating another entry. New drafts for this entity are paused for this session.";
+const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Book entries before creating another entry. New drafts for this entity are paused for this session.";
 const DRAFT_CHANGED: &str =
 	"This draft changed before posting. Open the journal to review the latest version.";
 
@@ -64,6 +68,9 @@ struct Screen {
 	generation: u64,
 	stage: RwSignal<Stage>,
 	draft: RwSignal<Option<Draft>>,
+	date_picker: RwSignal<Option<DatePicker>>,
+	date_focus: FocusRequest,
+	show_details: RwSignal<bool>,
 	message: RwSignal<Option<&'static str>>,
 	dirty: RwSignal<bool>,
 	discard_open: RwSignal<bool>,
@@ -101,6 +108,9 @@ impl Screen {
 
 			match result {
 				Ok(Loaded::Editable(chart, draft)) => {
+					screen.show_details.set(
+						!draft.reference.trim().is_empty() || !draft.narration.trim().is_empty(),
+					);
 					screen.draft.set(Some(draft));
 					if screen.journal_id.is_none()
 						&& screen
@@ -142,7 +152,7 @@ impl Screen {
 			})
 			.transpose()?;
 
-		let draft = if let Some(id) = &self.journal_id {
+		let edit = if let Some(id) = &self.journal_id {
 			let Some(journal) = find_journal(&client, &token, &self.entity_id, id).await? else {
 				return Ok(Loaded::ReadOnly("Journal not found in this entity.".into()));
 			};
@@ -171,9 +181,9 @@ impl Screen {
 				return Err(Error::InvalidPayload);
 			}
 
-			Draft::edit(journal, date, source, lines, currency)
+			Some(Draft::edit(journal, date, source, lines, currency))
 		} else {
-			Draft::new()
+			None
 		};
 
 		let mut accounts = client
@@ -186,6 +196,10 @@ impl Screen {
 			return Err(Error::InvalidPayload);
 		}
 		accounts.sort_by(|left, right| left.code.cmp(&right.code));
+		let draft = match edit {
+			Some(draft) => draft,
+			None => Draft::new(entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?),
+		};
 
 		Ok(Loaded::Editable(
 			Chart {
@@ -197,11 +211,14 @@ impl Screen {
 		))
 	}
 
-	fn change(&self, mutate: impl FnOnce(&mut Draft)) {
-		if self.active()
+	fn editing(&self) -> bool {
+		self.active()
 			&& !self.discard_open.get_untracked()
 			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
-		{
+	}
+
+	fn change(&self, mutate: impl FnOnce(&mut Draft)) {
+		if self.editing() {
 			self.draft.update(|value| {
 				if let Some(draft) = value {
 					mutate(draft);
@@ -212,16 +229,22 @@ impl Screen {
 	}
 
 	fn pick_account(&self, key: Option<usize>) {
-		if self.active()
-			&& !self.discard_open.get_untracked()
-			&& matches!(self.stage.get_untracked(), Stage::Editing(_))
-		{
+		if self.editing() {
 			self.draft.update(|draft| {
 				if let Some(draft) = draft {
 					draft.picking = key;
 				}
 			});
 		}
+	}
+
+	fn dismiss_date_picker(&self) -> bool {
+		if !self.editing() || self.date_picker.get_untracked().is_none() {
+			return false;
+		}
+		self.date_picker.set(None);
+		self.date_focus.request();
+		true
 	}
 
 	fn exit_enabled(&self) -> bool {
@@ -233,6 +256,9 @@ impl Screen {
 			|| (self.active()
 				&& matches!(self.stage.get_untracked(), Stage::Saving | Stage::Posting))
 		{
+			return;
+		}
+		if self.dismiss_date_picker() {
 			return;
 		}
 
@@ -273,6 +299,9 @@ impl Screen {
 	fn handle_system_back(&self) -> bool {
 		if !self.is_current() {
 			return false;
+		}
+		if self.dismiss_date_picker() {
+			return true;
 		}
 
 		if self.discard_open.get_untracked() {
@@ -628,6 +657,9 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		generation,
 		stage: remember_keyed(&key, || Stage::Loading),
 		draft: remember_keyed(&key, || None),
+		date_picker: remember_keyed(&key, || None),
+		date_focus: FocusRequest::new(),
+		show_details: remember_keyed(&key, || false),
 		message: remember_keyed(&key, || None),
 		dirty: remember_keyed(&key, || false),
 		discard_open: remember_keyed(&key, || false),

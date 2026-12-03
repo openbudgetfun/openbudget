@@ -28,17 +28,18 @@ pub fn JournalStatus(message: String) -> Element {
 pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: String) -> Element {
 	let mut view = View().class("gap-4");
 	if items.is_empty() {
-		view = view.child(Text("No journals yet."));
+		view = view.child(Text("No book entries yet."));
 	}
 	for journal in items {
 		if let Some(id) = journal.id {
 			let nav = navigation.clone();
 			let entity = entity_id.clone();
 			let date = journal.date.get(..10).unwrap_or(&journal.date);
-			let title = if journal.reference.is_empty() {
-				date
+			let reference = journal.reference.trim();
+			let title = if reference.is_empty() {
+				"Book entry"
 			} else {
-				&journal.reference
+				reference
 			};
 			let label = format!(
 				"{} · {} · {}{}",
@@ -47,7 +48,8 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 				journal.status,
 				journal
 					.narration
-					.as_ref()
+					.as_deref()
+					.map(str::trim)
 					.filter(|s| !s.is_empty())
 					.map(|s| format!(" · {s}"))
 					.unwrap_or_default()
@@ -82,11 +84,11 @@ fn load(
 		None
 	};
 	if append && next.is_none() {
-		status.set("Could not continue the journal list.".into());
+		status.set("Could not load more book entries.".into());
 		return;
 	}
 	busy.set(true);
-	status.set("Loading journals…".into());
+	status.set("Loading book entries…".into());
 	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = entity_id.clone();
@@ -123,7 +125,7 @@ fn load(
 				items.set(all);
 				status.set(String::new());
 			}
-			_ => status.set("Could not load journals. Try again.".into()),
+			_ => status.set("Could not load book entries. Try again.".into()),
 		}
 	});
 }
@@ -136,7 +138,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	if !session.is_signed_in() {
 		let nav = navigation.clone();
 		return View()
-			.child(Text("Sign in to see journals."))
+			.child(Text("Sign in to see book entries."))
 			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
 	}
 	let key = (&route.entity_id, session.generation());
@@ -174,11 +176,11 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let mut view = ScrollView()
 		.class("gap-4 p-6")
 		.child(
-			Heading(1, "Journals")
+			Heading(1, "Book entries")
 				.class("text-3xl")
 				.class(crate::theme::DISPLAY),
 		)
-		.child(SketchButton("New journal").on_press(move || create.navigate(new.clone())))
+		.child(SketchButton("New book entry").on_press(move || create.navigate(new.clone())))
 		.child(JournalStatus(status.get()));
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
