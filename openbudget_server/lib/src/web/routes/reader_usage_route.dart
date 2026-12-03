@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress;
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/helpers.dart';
@@ -7,36 +9,89 @@ import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
 
-/// Service-only entry point for the reader's managed provider attempts.
-class ReaderUsageRoute extends Route {
-  ReaderUsageRoute() : super(methods: {Method.post});
+/// Reader metering accepts traffic only on a separate loopback listener. The
+/// colocated proxy must restrict access to the reader service over private TLS.
+/// A caller with network access and the key can check plans and spend any
+/// asserted owner's managed allowance.
+final class ReaderUsageRoute {
+  ReaderUsageRoute._(this._pod, this._keyDigest, this._requestLimit);
 
   static const String routePath = '/internal/reader/usage';
-  static const String _password = 'readerUsageServiceKey';
+  static const String passwordKey = 'readerUsageServiceKey';
   static const _credentialHeader = HeaderName.custom('x-reader-usage-key');
   static const int _maxBodyBytes = 1024;
+  static const int _maxInFlight = 32;
+  static const int _failedAuthLimit = 60;
+  static const Duration _window = Duration(minutes: 1);
+  static final RegExp _keyPattern = RegExp(r'^[A-Za-z0-9_-]{32,256}$');
 
-  @override
-  Future<Result> handleCall(Session session, Request request) async {
+  final Serverpod _pod;
+  final List<int> _keyDigest;
+  final int _requestLimit;
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration _windowOpenedAt = Duration.zero;
+  int _failedAuth = 0;
+  int _accepted = 0;
+  int _inFlight = 0;
+
+  /// An unset or invalid key leaves the private port closed.
+  static Future<RelicServer?> start({
+    required Serverpod pod,
+    required int port,
+    required String? serviceKey,
+    int requestLimit = 600,
+  }) async {
+    final key = serviceKey?.trim();
+    if (key == null || !_keyPattern.hasMatch(key)) return null;
+
+    final route = ReaderUsageRoute._(pod, _digest(key), requestLimit);
+    final app = RelicApp()..post(routePath, route._handle);
+    return app.serve(address: InternetAddress.loopbackIPv4, port: port);
+  }
+
+  Future<Result> _handle(Request request) async {
+    if (request.target.originForm != routePath) return _error(404, 'not_found');
+
+    final now = _clock.elapsed;
+    if (now - _windowOpenedAt >= _window) {
+      _windowOpenedAt = now;
+      _failedAuth = 0;
+      _accepted = 0;
+    }
+
     final provided = request.headers[_credentialHeader];
-    final expected = session.passwords[_password];
-
-    if (provided == null ||
+    if (request.headers[HeaderName.authorization] != null ||
+        provided == null ||
         provided.length != 1 ||
-        expected == null ||
-        expected.length < 32 ||
-        !_matches(provided.single, expected)) {
+        !_matches(provided.single)) {
+      if (_failedAuth >= _failedAuthLimit) return _error(429, 'rate_limited');
+      _failedAuth++;
       return _error(401, 'unauthorized');
     }
-
-    if (request.headers.contentType?.mimeType != MimeType.json) {
-      return _error(415, 'unsupported_media_type');
+    if (_accepted >= _requestLimit || _inFlight >= _maxInFlight) {
+      return _error(429, 'rate_limited');
     }
+    _accepted++;
+    _inFlight++;
+
+    try {
+      return await _apply(request);
+    } finally {
+      _inFlight--;
+    }
+  }
+
+  Future<Result> _apply(Request request) async {
+    if (!_isJson(request.headers)) return _error(415, 'unsupported_media_type');
 
     final _ReaderUsageCommand command;
     try {
-      final raw = await request.body.readAll(maxLength: _maxBodyBytes);
+      final raw = await Future.value(
+        request.body.readAll(maxLength: _maxBodyBytes),
+      ).timeout(const Duration(seconds: 5));
       command = _ReaderUsageCommand.parse(utf8.decode(raw));
+    } on TimeoutException {
+      return _error(408, 'request_timeout');
     } on MaxBodySizeExceeded {
       return _error(413, 'request_too_large');
     } on FormatException {
@@ -44,7 +99,10 @@ class ReaderUsageRoute extends Route {
     }
 
     try {
-      final result = await command.apply(session);
+      final result = await _pod.withSession(
+        command.apply,
+        enableLogging: false,
+      );
       return _json(200, {
         'state': result.state.name,
         'expiresAt': result.expiresAt.toUtc().toIso8601String(),
@@ -53,6 +111,8 @@ class ReaderUsageRoute extends Route {
       return _error(403, 'entitlement_required');
     } on AgentAllowanceExhaustedException {
       return _error(429, 'allowance_exhausted');
+    } on DatabaseException {
+      return _error(503, 'metering_unavailable');
     } on AgentUsageReservationFailure catch (failure) {
       return switch (failure) {
         AgentUsageReservationFailure.byoRequired => _error(403, 'byo_required'),
@@ -68,11 +128,23 @@ class ReaderUsageRoute extends Route {
     }
   }
 
-  static bool _matches(String provided, String expected) =>
-      constantTimeBytesEquality.equals(
-        sha256.convert(utf8.encode(provided)).bytes,
-        sha256.convert(utf8.encode(expected)).bytes,
-      );
+  bool _matches(String provided) =>
+      _keyPattern.hasMatch(provided) &&
+      constantTimeBytesEquality.equals(_digest(provided), _keyDigest);
+
+  static List<int> _digest(String key) =>
+      sha256.convert(utf8.encode(key)).bytes;
+
+  static bool _isJson(Headers headers) {
+    try {
+      return headers[HeaderName.contentType]?.length == 1 &&
+          headers.contentType?.mimeType == MimeType.json;
+    } on FormatException {
+      return false;
+    } on HeaderException {
+      return false;
+    }
+  }
 
   static Response _error(int status, String code) =>
       _json(status, {'code': code});

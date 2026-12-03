@@ -123,8 +123,6 @@ Future<void> run(List<String> args) async {
   pod.webServer.addRoute(StripeWebhookRoute(), '/webhooks/stripe');
   pod.webServer.addRoute(RevenueCatWebhookRoute(), '/webhooks/revenuecat');
 
-  pod.webServer.addRoute(ReaderUsageRoute(), ReaderUsageRoute.routePath);
-
   // MCP server for external agents, authorised by personal access tokens.
   pod.webServer.addRoute(AgentMcpRoute(), '/mcp');
 
@@ -170,6 +168,25 @@ Future<void> run(List<String> args) async {
 
   // Start the server.
   await pod.start();
+  final readerPortSetting =
+      Platform.environment['OPENBUDGET_READER_USAGE_PORT'];
+  if (readerPortSetting != null) {
+    final port = int.tryParse(readerPortSetting);
+    if (port == null || port < 1 || port > 65535) {
+      throw ArgumentError('OPENBUDGET_READER_USAGE_PORT must be a valid port.');
+    }
+    final listener = await ReaderUsageRoute.start(
+      pod: pod,
+      port: port,
+      serviceKey: pod.getPassword(ReaderUsageRoute.passwordKey),
+    );
+    if (listener != null) {
+      pod.experimental.shutdownTasks.addTask(
+        'reader-usage-listener',
+        listener.close,
+      );
+    }
+  }
 
   // Ensure institution catalog seed data exists for account linking/search.
   await _seedInstitutions(pod);

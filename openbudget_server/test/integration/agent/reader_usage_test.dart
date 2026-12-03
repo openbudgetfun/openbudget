@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Socket;
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -657,45 +658,24 @@ void main() {
     late UuidValue attemptId;
     late http.Client client;
     late Map<String, Object?> input;
-    late bool authenticatedUserBearer;
+    late RelicServer listener;
 
     setUpAll(() async {
       session = sessionBuilder.build();
-      await session.server.shutdown();
-      expect(
-        await session.server.start(
-          authenticationHandler: (_, bearer) async {
-            if (bearer != _userBearer) return null;
-            authenticatedUserBearer = true;
-            return AuthenticationInfo(
-              userId.uuid,
-              const {},
-              authId: 'fixture-user',
-            );
-          },
-        ),
-        isTrue,
-      );
-      final web = session.serverpod.webServer;
-      if (web.running) await web.stop();
-      web.addRoute(ReaderUsageRoute(), ReaderUsageRoute.routePath);
-      expect(await web.start(), isTrue);
-      url = Uri.http('127.0.0.1:${web.port}', ReaderUsageRoute.routePath);
-      client = http.Client();
     });
-
-    tearDownAll(() async {
-      client.close();
-      await session.serverpod.webServer.stop();
-      await session.close();
-    });
+    tearDownAll(() async => session.close());
 
     setUp(() async {
       final user = await createAuthenticatedUser(sessionBuilder);
       userId = user.userId;
       attemptId = const Uuid().v4obj();
-      authenticatedUserBearer = false;
-      session.passwords['readerUsageServiceKey'] = _serviceKey;
+      listener = (await ReaderUsageRoute.start(
+        pod: session.serverpod,
+        port: 0,
+        serviceKey: ' $_serviceKey\n',
+      ))!;
+      url = Uri.http('127.0.0.1:${listener.port}', ReaderUsageRoute.routePath);
+      client = http.Client();
       input = {
         'operation': 'reserve',
         'attemptId': attemptId.uuid,
@@ -704,15 +684,19 @@ void main() {
       };
     });
 
-    tearDown(() => session.passwords.remove('readerUsageServiceKey'));
+    tearDown(() async {
+      client.close();
+      await listener.close();
+    });
 
     Future<http.Response> post({
       String? credential = _serviceKey,
       String? bearer,
       String? body,
       String contentType = 'application/json',
+      Uri? target,
     }) => client.post(
-      url,
+      target ?? url,
       headers: {
         'content-type': contentType,
         _keyHeader: ?credential,
@@ -738,7 +722,7 @@ void main() {
     }
 
     test(
-      'requires its own credential even with an authenticated user bearer',
+      'requires its own credential and declines a user bearer',
       () async {
         await subscribe();
         expectError(await post(credential: null), 401, 'unauthorized');
@@ -752,7 +736,6 @@ void main() {
           401,
           'unauthorized',
         );
-        expect(authenticatedUserBearer, isTrue);
         expect(
           (await client.get(
             url,
@@ -760,9 +743,7 @@ void main() {
           )).statusCode,
           405,
         );
-        session.passwords.remove('readerUsageServiceKey');
-        expectError(await post(), 401, 'unauthorized');
-        session.passwords['readerUsageServiceKey'] = _serviceKey;
+        expectError(await post(bearer: _userBearer), 401, 'unauthorized');
         final reserved = await post();
         expect(reserved.statusCode, 200);
         expect(jsonDecode(reserved.body), {
@@ -771,6 +752,66 @@ void main() {
         });
       },
     );
+
+    test(
+      'public listener has no metering route under normalized path variants',
+      () async {
+        final web = session.serverpod.webServer
+          ..addRoute(_HealthRouteForTest());
+        expect(await web.start(), isTrue);
+        addTearDown(web.stop);
+        final publicUri = url.replace(port: web.port);
+        expect((await post(target: publicUri)).statusCode, 404);
+
+        for (final path in [
+          '${ReaderUsageRoute.routePath}/',
+          '//internal/reader/usage',
+          '/app/../internal/reader/usage',
+          '/%69nternal/reader/usage',
+        ]) {
+          expect(
+            await _rawPost(port: web.port!, path: path),
+            startsWith('HTTP/1.1 404'),
+          );
+        }
+      },
+    );
+
+    test(
+      'invalid configuration leaves the port closed and requests are throttled',
+      () async {
+        for (final key in [null, '', ' ' * 40, 'short']) {
+          expect(
+            await ReaderUsageRoute.start(
+              pod: session.serverpod,
+              port: 0,
+              serviceKey: key,
+            ),
+            isNull,
+          );
+        }
+        final limited = (await ReaderUsageRoute.start(
+          pod: session.serverpod,
+          port: 0,
+          serviceKey: _serviceKey,
+          requestLimit: 1,
+        ))!;
+        addTearDown(limited.close);
+        final target = url.replace(port: limited.port);
+        expectError(await post(target: target), 403, 'entitlement_required');
+        expectError(await post(target: target), 429, 'rate_limited');
+      },
+    );
+
+    test('malformed Content-Type returns 415 over the socket', () async {
+      final response = await _rawPost(
+        port: listener.port,
+        path: ReaderUsageRoute.routePath,
+        contentType: ';;;',
+      );
+      expect(response, startsWith('HTTP/1.1 415'));
+      expect(response, contains('"code":"unsupported_media_type"'));
+    });
 
     test(
       'settles and replays over HTTP, with fixed codes for lifecycle failures',
@@ -962,6 +1003,32 @@ void main() {
       },
     );
   }, rollbackDatabase: RollbackDatabase.disabled);
+}
+
+class _HealthRouteForTest extends Route {
+  @override
+  Result handleCall(Session session, Request request) => Response.ok();
+}
+
+Future<String> _rawPost({
+  required int port,
+  required String path,
+  String contentType = 'application/json',
+}) async {
+  final socket = await Socket.connect('127.0.0.1', port);
+  socket.write(
+    'POST $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n'
+    'Connection: close\r\nContent-Type: $contentType\r\n'
+    'X-Reader-Usage-Key: $_serviceKey\r\nContent-Length: 2\r\n\r\n{}',
+  );
+  try {
+    return await utf8.decoder
+        .bind(socket)
+        .join()
+        .timeout(const Duration(seconds: 5));
+  } finally {
+    socket.destroy();
+  }
 }
 
 Future<void> _subscribe(
