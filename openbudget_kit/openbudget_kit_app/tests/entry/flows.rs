@@ -1961,6 +1961,16 @@ async fn back_closes_the_sheet_then_the_selection_then_the_screen() {
 			navigation.navigate(Route::parse(selected).unwrap());
 			navigation.navigate(Route::parse(filling).unwrap());
 			wait_for(&mut tester, &Finder::test_id("plan-sheet-panel")).await;
+			// The sheet's read of the month is answered before Back closes
+			// it, so no request is left half sent when the test ends.
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while !server.is_finished() {
+					tokio::time::sleep(Duration::from_millis(10)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.expect("the sheet read the category's month");
 			assert!(
 				available(&navigation, Some(&session))
 					.split(',')
