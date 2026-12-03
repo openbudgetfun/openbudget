@@ -1,7 +1,9 @@
 //! Unframed page structure and rows for the paper interface.
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredDivider;
@@ -187,19 +189,25 @@ pub(crate) fn on_arrival(key: &str, focus: FocusRequest) -> FocusRequest {
 	focus
 }
 
-/// A focus request carried out once each time the part of the page that
-/// holds it comes into view, such as a confirmation that replaces a form,
-/// so keyboard and screen-reader users land on it. While it stays in view,
-/// rebuilds leave focus where the person put it.
+/// `element`, given focus and scrolled into view once each time the part
+/// of the page that holds it comes into view, such as a confirmation that
+/// replaces a form: keyboard and screen-reader users land on it, and a
+/// native scroll view the longer form had scrolled does not leave it out
+/// of sight. While it stays in view, rebuilds leave focus and scrolling
+/// where the person put them.
 #[track_caller]
-pub(crate) fn on_show() -> FocusRequest {
+pub(crate) fn arrives(element: Element) -> Element {
 	let focus = FocusRequest::new();
+	let reveal = Reveal::new();
 	let shown = remember(|| false);
 	if !shown.get_untracked() {
 		shown.set(true);
 		focus.request();
+		reveal.request();
 	}
-	focus
+	element
+		.focus_on(focus)
+		.reveal_on(reveal, ScrollAlign::Nearest)
 }
 
 /// A page title that takes focus when the page is reached. Hosts give a

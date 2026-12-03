@@ -718,11 +718,9 @@ fn confirmation(
 		.class("gap-3 rounded-xl border p-3")
 		.class(tone_class("border", BALLPOINT))
 		.class(tone_class("bg", BALLPOINT_MIST))
-		.child(
-			Heading(3, question)
-				.class("text-base font-bold")
-				.focus_on(calm::on_show()),
-		)
+		.child(calm::arrives(
+			Heading(3, question).class("text-base font-bold"),
+		))
 		.child(Text(consequence.to_owned()).class("text-sm"))
 		.child(
 			View()

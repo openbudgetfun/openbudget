@@ -228,12 +228,11 @@ fn discard_confirmation(screen: &Screen) -> Element {
 	let new_entry = screen.journal_id.is_none();
 	View()
 		.class("gap-3")
-		.child(
+		.child(calm::arrives(
 			Heading(2, "Discard unsaved changes?")
 				.class("text-2xl")
-				.class(DISPLAY)
-				.focus_on(calm::on_show()),
-		)
+				.class(DISPLAY),
+		))
 		.children(new_entry.then(|| {
 			Text("Keep the entry for later to finish it before you sign out, or discard it.")
 		}))
@@ -570,9 +569,14 @@ fn account_field(
 	let picker = screen.clone();
 	// Focus returns to the account control when Escape closes its choices.
 	let opener = FocusRequest::new();
+	// Choosing closes the list under the control; the control comes back
+	// into view, so a scroll view the list made longer is not left past
+	// its end.
+	let shown = Reveal::new();
 	let mut button = Pressable(format!("Account for line {number}"))
 		.aria_expanded(picking)
 		.focus_on(opener)
+		.reveal_on(shown, ScrollAlign::Center)
 		.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3 py-2")
 		.class(tone_class("bg", MIST))
 		.class(tone_class("hover:bg", MIST_2))
@@ -606,7 +610,9 @@ fn account_field(
 	}
 	let mut choosing = View().class("gap-2").child(button);
 	if picking {
-		choosing = choosing.child(account_search(screen, chart, account, key, find, opener));
+		choosing = choosing.child(account_search(
+			screen, chart, account, key, find, opener, shown,
+		));
 	}
 	let close = screen.clone();
 	calm::closes_on_escape(choosing, Some(opener), move || {
@@ -625,6 +631,7 @@ fn account_search(
 	key: usize,
 	find: FocusRequest,
 	opener: FocusRequest,
+	shown: Reveal,
 ) -> Element {
 	let query = screen.find.get();
 	let mut matches: Vec<&LedgerAccount> = chart
@@ -648,6 +655,7 @@ fn account_search(
 				choose_account(&submit, key, first);
 				// Back to the account control, so typing goes on from there.
 				opener.request();
+				shown.request();
 			}
 		},
 	);
@@ -662,6 +670,7 @@ fn account_search(
 			.on_press(move || {
 				choose_account(&select, key, &option_id);
 				opener.request();
+				shown.request();
 			}),
 		)
 	});
@@ -1026,12 +1035,11 @@ fn confirmation(chart: &Chart, draft: &Draft) -> Element {
 		.class("gap-3")
 		.role(Role::Group)
 		.aria_label("Confirm journal posting")
-		.child(
+		.child(calm::arrives(
 			Heading(2, "Post this journal?")
 				.class("text-2xl")
-				.class(DISPLAY)
-				.focus_on(calm::on_show()),
-		)
+				.class(DISPLAY),
+		))
 		.child(Text(
 			"Posting adds this entry to the ledger. A posted journal is immutable.",
 		))
