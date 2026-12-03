@@ -270,6 +270,7 @@ impl Drop for Harness {
 async fn decode<T: serde::de::DeserializeOwned>(response: Response, status: StatusCode) -> T {
 	assert_eq!(response.status(), status);
 	assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+	assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
 	let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
 	serde_json::from_slice(&body).unwrap()
 }
@@ -1111,4 +1112,39 @@ fn startup_requires_a_header_safe_zen_key() {
 		checked_zen_key(" synthetic-key\n").unwrap(),
 		"synthetic-key"
 	);
+}
+
+#[tokio::test]
+async fn upload_rejects_long_prompts_and_duplicate_content_types_before_admission() {
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(NoAllowanceSource),
+		JobLimits::default(),
+	)
+	.await;
+	let long = "a".repeat(MAX_PROMPT_BYTES + 1);
+	assert_problem(
+		harness.submit(USER, BUDGET, sentence(&long)).await,
+		StatusCode::PAYLOAD_TOO_LARGE,
+		InputTooLarge,
+	)
+	.await;
+	let request = Request::builder()
+		.method("POST")
+		.uri(SUBMIT)
+		.header(AUTHORIZATION, format!("Bearer {}", test_token(USER)))
+		.header(CONTENT_TYPE, "application/json")
+		.header(CONTENT_TYPE, "text/plain")
+		.extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
+		.body(Body::from(
+			serde_json::to_vec(&sentence("coffee 4.50")).unwrap(),
+		))
+		.unwrap();
+	assert_problem(
+		harness.router.clone().oneshot(request).await.unwrap(),
+		StatusCode::BAD_REQUEST,
+		InvalidRequest,
+	)
+	.await;
+	assert!(harness.reader.0.jobs.lock().unwrap().is_empty());
 }

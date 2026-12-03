@@ -31,6 +31,7 @@ async fn exchange(
 	assert_eq!(line, format!("{method} {path} HTTP/1.1\r\n"));
 	let mut length = 0;
 	let mut signed = false;
+	let mut content_type = None;
 	loop {
 		line.clear();
 		socket.read_line(&mut line).await.unwrap();
@@ -41,10 +42,15 @@ async fn exchange(
 		match name.to_ascii_lowercase().as_str() {
 			"content-length" => length = value.trim().parse().unwrap(),
 			"authorization" => signed = value.trim() == "Bearer test-access-token",
+			"content-type" => content_type = Some(value.trim().to_owned()),
 			_ => {}
 		}
 	}
 	assert!(signed);
+	assert_eq!(
+		content_type.as_deref(),
+		(method == "POST").then_some("application/json")
+	);
 	let mut body = vec![0; length];
 	socket.read_exact(&mut body).await.unwrap();
 	let reply = reply.to_string();

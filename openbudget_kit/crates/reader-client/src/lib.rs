@@ -227,6 +227,16 @@ impl Client {
 			path.push('/');
 			path.push_str(&job.to_string());
 		}
+		let mut headers = vec![Header {
+			name: "authorization".into(),
+			value: format!("Bearer {token}").into_bytes(),
+		}];
+		if matches!(method, Method::Post) {
+			headers.push(Header {
+				name: "content-type".into(),
+				value: b"application/json".to_vec(),
+			});
+		}
 		let request = Request {
 			method,
 			url: self
@@ -234,16 +244,7 @@ impl Client {
 				.join(&path)
 				.map_err(|_| Error::InvalidOrigin)?
 				.to_string(),
-			headers: vec![
-				Header {
-					name: "authorization".into(),
-					value: format!("Bearer {token}").into_bytes(),
-				},
-				Header {
-					name: "content-type".into(),
-					value: b"application/json".to_vec(),
-				},
-			],
+			headers,
 			body,
 		};
 		let Response { status, body, .. } = self.execute(request).await?;

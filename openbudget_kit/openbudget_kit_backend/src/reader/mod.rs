@@ -36,6 +36,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::header::CACHE_CONTROL;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::header::WWW_AUTHENTICATE;
+use axum::http::header::X_CONTENT_TYPE_OPTIONS;
 use axum::middleware::Next;
 use axum::middleware::{self};
 use axum::response::IntoResponse;
@@ -57,6 +58,7 @@ use openbudget_reader_client::ProblemCode;
 use openbudget_reader_client::Progress;
 use openbudget_reader_client::Submission;
 pub use prepare::DOCUMENT_WORKER_ARGUMENT;
+use prepare::MAX_PROMPT_BYTES;
 use prepare::parse_sentence;
 use prepare::prepare;
 pub use prepare::run_document_worker;
@@ -239,6 +241,9 @@ async fn no_store(request: Request, next: Next) -> Response {
 		.headers_mut()
 		.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
 	response
+		.headers_mut()
+		.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+	response
 }
 
 async fn submit(
@@ -251,8 +256,11 @@ async fn submit(
 	let _peer_slot = service.uploads.peer(peer(&request)?.ip())?;
 	let budget = service.auth.check(token, entity).await?;
 	let _owner_slot = service.uploads.owner(budget.owner_id)?;
-	let (parts, body) = request.into_parts();
-	let submission = read_submission(&parts.headers, body).await?;
+	check_content_type(request.headers())?;
+	let submission = read_submission(request.into_body()).await?;
+	if matches!(&submission.input, Input::Text { text } if text.len() > MAX_PROMPT_BYTES) {
+		return Err(InputTooLarge.into());
+	}
 	validate_context(&submission.context)?;
 	if submission.context.currency != budget.base_currency_code {
 		return Err(InvalidRequest.into());
@@ -380,18 +388,24 @@ fn caller<'a>(headers: &'a HeaderMap, entity: &str) -> Result<(&'a str, Uuid), P
 	Ok((token, entity))
 }
 
-async fn read_submission(headers: &HeaderMap, body: Body) -> Result<Submission, ProblemCode> {
-	let content_type = headers
-		.get(CONTENT_TYPE)
-		.and_then(|value| value.to_str().ok());
-	if !content_type.is_some_and(|value| {
-		value
-			.split(';')
-			.next()
-			.is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
-	}) {
+fn check_content_type(headers: &HeaderMap) -> Result<(), ProblemCode> {
+	let mut values = headers.get_all(CONTENT_TYPE).iter();
+	let is_json = values
+		.next()
+		.and_then(|value| value.to_str().ok())
+		.is_some_and(|value| {
+			value
+				.split(';')
+				.next()
+				.is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+		});
+	if !is_json || values.next().is_some() {
 		return Err(InvalidRequest);
 	}
+	Ok(())
+}
+
+async fn read_submission(body: Body) -> Result<Submission, ProblemCode> {
 	let body = timeout(BODY_TIMEOUT, to_bytes(body, MAX_REQUEST_BYTES))
 		.await
 		.map_err(|_| TimedOut)?

@@ -44,7 +44,7 @@ use tokio::time::timeout;
 use super::pdf::extract_pdf;
 
 pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
-const MAX_PROMPT_BYTES: usize = 4096;
+pub(super) const MAX_PROMPT_BYTES: usize = 4096;
 const MAX_IMAGE_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 12_000_000;
 const MAX_IMAGE_SIDE: u32 = 6000;
@@ -61,12 +61,7 @@ pub(super) enum Evidence {
 
 pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidence, ProblemCode> {
 	match input {
-		Input::Text { text } => {
-			if text.len() > MAX_PROMPT_BYTES {
-				return Err(InputTooLarge);
-			}
-			read_text(text.as_bytes()).map(Evidence::Sentence)
-		}
+		Input::Text { text } => read_text(text.as_bytes()).map(Evidence::Sentence),
 		Input::File { mime, data } => {
 			let file = tokio::task::spawn_blocking(move || prepare_file(mime, data))
 				.await
