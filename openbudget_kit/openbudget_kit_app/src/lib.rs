@@ -7,6 +7,8 @@ mod receipt_entry;
 pub mod routes;
 pub mod services;
 pub mod theme;
+#[cfg(feature = "ssr")]
+mod web_security;
 
 #[cfg(test)]
 mod entry_tests;
@@ -97,6 +99,8 @@ pub fn App() -> impl leptos::prelude::IntoView {
 pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::IntoView {
 	use leptos::prelude::*;
 
+	#[cfg(feature = "ssr")]
+	web_security::install();
 	let chrome = theme::budget_chrome_css();
 	leptos::view! {
 		<!DOCTYPE html>
