@@ -123,3 +123,77 @@ pub(crate) fn table_row(label: String, debit: String, credit: String, total: boo
 		row
 	}
 }
+
+/// The narrow figure columns of [`line_row`], in `rem` so they grow with
+/// the text.
+const LINE_FIGURE: &str = "w-[5.5rem] shrink-0 items-end";
+
+/// The column names of a journal's lines, for sighted readers; each row
+/// already says which figure is which.
+pub(crate) fn line_header() -> Element {
+	View()
+		.aria_hidden(true)
+		.class("relative flex-row items-end gap-2 py-2")
+		.child(row_rule(Rule::Light))
+		.child(Text("Account").class("min-w-0 flex-1 text-sm font-bold"))
+		.child(
+			View()
+				.class(LINE_FIGURE)
+				.child(Text("Debit").class("text-sm font-bold")),
+		)
+		.child(
+			View()
+				.class(LINE_FIGURE)
+				.child(Text("Credit").class("text-sm font-bold")),
+		)
+}
+
+/// One line of a journal in a narrow column: the account takes what the
+/// figures leave and wraps, so the debit and credit columns stay straight
+/// down the table. Read as "account, debit amount, credit amount".
+pub(crate) fn line_row(
+	label: String,
+	note: Option<Element>,
+	debit: String,
+	credit: String,
+	total: bool,
+) -> Element {
+	let mut phrase = label.clone();
+	for (side, amount) in [("debit", &debit), ("credit", &credit)] {
+		if !amount.is_empty() {
+			let amount = crate::components::calm::spoken_amount(amount);
+			phrase.push_str(&format!(", {side} {amount}"));
+		}
+	}
+	let figure = |value: String| {
+		View()
+			.class(LINE_FIGURE)
+			.child(Text(value).class(FIGURES).class(if total {
+				"text-base font-bold"
+			} else {
+				"text-base"
+			}))
+	};
+	let row = View()
+		.role(Role::Row)
+		.class("relative flex-row items-start gap-2 py-2")
+		.child(row_rule(if total { Rule::Strong } else { Rule::Light }))
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-0.5")
+				.child(Text(label).class(if total {
+					"text-base font-bold"
+				} else {
+					"text-base"
+				}))
+				.children(note),
+		)
+		.child(figure(debit))
+		.child(figure(credit));
+	let row = crate::components::calm::spoken(row, phrase);
+	if total {
+		View().child(rule(Rule::Strong)).child(row)
+	} else {
+		row
+	}
+}

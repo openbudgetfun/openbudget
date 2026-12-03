@@ -97,6 +97,7 @@ pub struct Session {
 	pub(crate) entry_email: ArcRwSignal<String>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
 	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
+	pub(crate) books_memory: crate::services::books::BooksMemory,
 	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
 	/// The answers to an unfinished budget setup, and the welcome sketch.
 	pub(crate) setup: crate::services::setup::SetupMemory,
@@ -144,6 +145,7 @@ impl Session {
 			sidebar_collapsed: ArcRwSignal::new(false),
 			plan_history: crate::components::plan_money::SessionHistory::default(),
 			register_memory: crate::components::account_register::RegisterMemory::default(),
+			books_memory: crate::services::books::BooksMemory::default(),
 			setup: crate::services::setup::SetupMemory::default(),
 		}
 	}
@@ -256,6 +258,7 @@ impl Session {
 			(switched, reauthenticated)
 		};
 		if switched {
+			self.books_memory.clear();
 			self.register_memory.clear();
 			self.setup.clear();
 			self.entry_email.set(String::new());

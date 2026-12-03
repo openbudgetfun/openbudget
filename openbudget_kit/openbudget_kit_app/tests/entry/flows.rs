@@ -531,7 +531,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals",
 			"No book entries yet.",
-			Some("Back to Books"),
+			Some("Back to More"),
 			vec![ok(
 				"ledger/listJournals",
 				json!({"entityId":"company","limit":100,"cursor":null}),
@@ -683,8 +683,11 @@ async fn resting_routes_keep_actions_quiet() {
 						}
 						pending.extend(surface.children(id).iter().rev().copied());
 					}
+					// A wide window opens an entry beside Book entries, closed
+					// rather than left by a back button.
+					let beside = path.ends_with("/journals/entry") && width >= 900.0;
 					let expected_back =
-						back.filter(|label| *label != "Back to More" || width < 600.0);
+						back.filter(|label| (*label != "Back to More" || width < 600.0) && !beside);
 					if let Some(expected) = expected_back {
 						assert_eq!(
 							buttons.first().map(|button| button.0.as_str()),

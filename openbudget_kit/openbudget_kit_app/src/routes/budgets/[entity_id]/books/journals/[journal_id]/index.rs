@@ -1,30 +1,62 @@
-//! Read-only journal detail.
+//! One book entry: its lines as debits and credits, its receipts, and what
+//! can be done with it under the ledger's rules.
+//!
+//! A draft can be edited or posted; a posted entry never changes, so it can
+//! only be reversed by a new entry that swaps every debit and credit. A
+//! date inside the locked period blocks both, and the entry says why. On a
+//! wide window the entry sits beside the register it was chosen from; on a
+//! phone it has the page to itself.
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::ServerException;
 use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::ledger::JournalLine;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 use openbudget_serverpod_client::ledger::LedgerPeriodLock;
 use openbudget_serverpod_client::receipt::ReceiptSummary;
 
-use crate::components::calm;
+use crate::components::books_chrome;
+use crate::components::books_chrome::Segment;
+use crate::components::calm::Rule;
+use crate::components::calm::{self};
 use crate::components::calm_ledger;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout::{self};
+use crate::components::sketch::HandButton;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
+use crate::components::widths;
+use crate::navigation;
 use crate::routes::JournalEdit;
 use crate::routes::JournalReceipt;
 use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::budgets::entity_id::books::journals::index::JournalStatus;
-use crate::services::books::find_journal;
+use crate::routes::budgets::entity_id::books::journals::index::register;
+use crate::routes::budgets::entity_id::books::journals::index::status_tag;
+use crate::routes::budgets::entity_id::books::journals::index::tools;
+use crate::services::books::find_journal_keeping;
+use crate::services::books::stored_date;
+use crate::services::books::wire_date;
+use crate::services::entity_today;
 use crate::services::session;
+use crate::services::session::SessionError;
 use crate::services::tasks;
+use crate::theme::*;
+
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct JournalDetail {
 	pub entity_id: String,
 	pub journal_id: String,
 }
+
 #[derive(Clone)]
 pub struct DetailData {
 	pub journal: Journal,
@@ -34,6 +66,23 @@ pub struct DetailData {
 	pub base_currency: String,
 }
 
+impl DetailData {
+	fn lock_date(&self) -> Option<NaiveDate> {
+		self.lock
+			.as_ref()
+			.and_then(|lock| stored_date(&lock.lock_date))
+	}
+
+	fn date(&self) -> Option<NaiveDate> {
+		stored_date(&self.journal.date)
+	}
+
+	/// Whether the entry's own date is inside the locked period.
+	fn locked(&self) -> bool {
+		matches!((self.date(), self.lock_date()), (Some(date), Some(lock)) if date <= lock)
+	}
+}
+
 #[derive(Clone)]
 enum ReceiptLoad {
 	Loading,
@@ -41,61 +90,79 @@ enum ReceiptLoad {
 	Failed,
 }
 
-fn detail_row(label: &str, value: &str, figures: bool) -> Element {
-	let value = Text(value.to_owned()).class("text-base");
-	View()
-		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-3 py-2")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
-		.child(
-			Text(label.to_owned())
-				.class(crate::theme::BODY)
-				.class("text-base"),
-		)
-		.child(if figures {
-			value.class(crate::theme::FIGURES)
-		} else {
-			value.class(crate::theme::BODY)
-		})
+/// What the entry's actions are doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Act {
+	Idle,
+	ConfirmPost,
+	ConfirmReverse,
+	Posting,
+	Reversing,
+	Failed(&'static str),
 }
 
+fn detail_row(label: &str, value: &str, figures: bool) -> Element {
+	let text = Text(value.to_owned()).class("text-base");
+	calm::spoken(
+		View()
+			.role(Role::Group)
+			.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2")
+			.child(calm::row_rule(Rule::Light))
+			.child(
+				Text(label.to_owned())
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+			)
+			.child(if figures { text.class(FIGURES) } else { text }),
+		format!("{label}: {value}"),
+	)
+}
+
+/// The entry's facts and its lines as a debit and credit table with totals.
 #[component]
 pub fn Detail(data: DetailData) -> Element {
 	let date = data.journal.date.get(..10).unwrap_or(&data.journal.date);
 	let reference = data.journal.reference.trim();
 	let note = data.journal.narration.as_deref().map(str::trim);
+	let locked = data.locked();
 	let mut view = View()
 		.class("gap-4")
-		.child(detail_row(
-			"Date",
-			&crate::components::calm_forms::display_date(date),
-			true,
-		))
-		.child(detail_row(
-			"Status",
-			calm_ledger::display_kind(&data.journal.status),
-			false,
-		))
-		.child(detail_row(
-			"Note",
-			note.filter(|note| !note.is_empty()).unwrap_or("No note"),
-			false,
-		))
-		.children((!reference.is_empty()).then(|| detail_row("Reference", reference, false)))
-		.children(
-			data.lock
-				.as_ref()
-				.filter(|lock| date <= lock.lock_date.get(..10).unwrap_or(&lock.lock_date))
-				.map(|lock| {
+		.child(
+			View()
+				.class("gap-0")
+				.child(detail_row(
+					"Date",
+					&crate::components::calm_forms::display_date(date),
+					true,
+				))
+				.child(detail_row(
+					"Status",
+					calm_ledger::display_kind(&data.journal.status),
+					false,
+				))
+				.child(detail_row(
+					"Note",
+					note.filter(|note| !note.is_empty()).unwrap_or("No note"),
+					false,
+				))
+				.children(
+					(!reference.is_empty()).then(|| detail_row("Reference", reference, false)),
+				),
+		)
+		.children(data.lock.as_ref().filter(|_| locked).map(|lock| {
+			View()
+				.class("flex-row items-start gap-1.5")
+				.child(Icon::Lock.draw("size-4 shrink-0", INK_2))
+				.child(
 					Text(format!(
 						"Period locked through {} · This entry date is locked",
 						crate::components::calm_forms::display_date(&lock.lock_date)
 					))
-				}),
-		)
+					.class("min-w-0 shrink text-sm"),
+				)
+		}))
 		.child(calm::section_heading("Accounts"))
-		.child(calm_ledger::table_header());
+		.child(calm_ledger::line_header());
 	if data.lines.is_empty() {
 		view = view.child(Text("No account lines in this entry."));
 	}
@@ -109,7 +176,10 @@ pub fn Detail(data: DetailData) -> Element {
 		.iter()
 		.map(|line| i128::from(line.base_credit_minor))
 		.sum();
-	for line in data.lines {
+	let mut lines = data.lines.clone();
+	lines.sort_by_key(|line| line.line_number);
+	let mut table = View().role(Role::Table).aria_label("Lines").class("gap-0");
+	for line in lines {
 		let account = data
 			.accounts
 			.iter()
@@ -124,20 +194,22 @@ pub fn Detail(data: DetailData) -> Element {
 				openbudget_money::format_minor_for_code(value, &line.currency_code)
 			}
 		};
-		let mut entry = View()
-			.class("gap-2")
-			.child(calm_ledger::table_row(
-				label,
-				amount(line.debit_minor),
-				amount(line.credit_minor),
-				false,
-			))
-			.children(
-				line.description
-					.as_deref()
-					.filter(|value| !value.is_empty())
-					.map(|value| Text(value.to_owned())),
-			);
+		let note = line
+			.description
+			.as_deref()
+			.filter(|value| !value.is_empty())
+			.map(|value| {
+				Text(value.to_owned())
+					.class("text-sm")
+					.class(tone_class("text", INK_2))
+			});
+		let mut entry = View().class("gap-0").child(calm_ledger::line_row(
+			label,
+			note,
+			amount(line.debit_minor),
+			amount(line.credit_minor),
+			false,
+		));
 		if line.currency_code != data.base_currency {
 			let base_amount = |value| {
 				if value == 0 {
@@ -147,49 +219,73 @@ pub fn Detail(data: DetailData) -> Element {
 				}
 			};
 			entry = entry
-				.child(calm_ledger::table_row(
+				.child(calm_ledger::line_row(
 					format!("Base {}", data.base_currency),
+					None,
 					base_amount(line.base_debit_minor),
 					base_amount(line.base_credit_minor),
 					false,
 				))
 				.child(calm::data_row("Exchange rate", None, &line.fx_rate));
 		}
-		view = view.child(entry);
+		table = table.child(entry);
 	}
-	view.child(calm_ledger::table_row(
+	view.child(table).child(calm_ledger::line_row(
 		"Totals".into(),
+		None,
 		openbudget_money::format_minor_total_for_code(total_debit, &data.base_currency),
 		openbudget_money::format_minor_total_for_code(total_credit, &data.base_currency),
 		true,
 	))
 }
-fn load(
-	session: session::Session,
-	navigation: Navigation,
-	route: JournalDetail,
+
+/// The signals one open entry keeps while it is on screen.
+#[derive(Clone, Copy)]
+struct Entry {
 	data: RwSignal<Option<DetailData>>,
 	receipts: RwSignal<ReceiptLoad>,
 	status: RwSignal<String>,
 	busy: RwSignal<bool>,
-) {
+	/// The budget's today, for dating a reversal.
+	today: RwSignal<Option<NaiveDate>>,
+	act: RwSignal<Act>,
+}
+
+fn load(session: session::Session, navigation: Navigation, route: JournalDetail, entry: Entry) {
+	let Entry {
+		data,
+		receipts,
+		status,
+		busy,
+		today,
+		act,
+	} = entry;
 	if busy.get_untracked() {
 		return;
 	}
 	busy.set(true);
 	data.set(None);
+	act.set(Act::Idle);
 	receipts.set(ReceiptLoad::Loading);
 	status.set("Loading book entry…".into());
 	let generation = session.generation();
+	let memory = session.books_memory.clone();
 	tasks::spawn(async move {
 		let expected = route.clone();
 		let result = session
 			.request(move |client, token| {
 				let route = route.clone();
+				let memory = memory.clone();
 				async move {
 					// Locate the journal in this entity before requesting its lines.
-					let Some(journal) =
-						find_journal(&client, &token, &route.entity_id, &route.journal_id).await?
+					let Some(journal) = find_journal_keeping(
+						&client,
+						&token,
+						&route.entity_id,
+						&route.journal_id,
+						|page| memory.offer(&route.entity_id, page),
+					)
+					.await?
 					else {
 						return Ok(None);
 					};
@@ -202,26 +298,29 @@ fn load(
 						.into_iter()
 						.find(|e| e.id.as_deref() == Some(&route.entity_id))
 					else {
-						return Err(openbudget_serverpod_client::Error::InvalidPayload);
+						return Err(Error::InvalidPayload);
 					};
 					if accounts.iter().any(|a| a.entity_id != route.entity_id)
 						|| lock
 							.as_ref()
 							.is_some_and(|l| l.entity_id != route.entity_id)
 					{
-						return Err(openbudget_serverpod_client::Error::InvalidPayload);
+						return Err(Error::InvalidPayload);
 					}
 					let lines = client.journal_lines(&token, &route.journal_id).await?;
 					if lines.iter().any(|line| line.journal_id != route.journal_id) {
-						return Err(openbudget_serverpod_client::Error::InvalidPayload);
+						return Err(Error::InvalidPayload);
 					}
-					Ok(Some(DetailData {
-						journal,
-						lines,
-						accounts,
-						lock,
-						base_currency: entity.base_currency_code,
-					}))
+					Ok(Some((
+						DetailData {
+							journal,
+							lines,
+							accounts,
+							lock,
+							base_currency: entity.base_currency_code,
+						},
+						entity_today(&entity.time_zone),
+					)))
 				}
 			})
 			.await;
@@ -237,8 +336,9 @@ fn load(
 			return;
 		}
 		match result {
-			Ok(Some(value)) => {
+			Ok(Some((value, day))) => {
 				data.set(Some(value));
+				today.set(day);
 				status.set(String::new());
 			}
 			Ok(None) | Err(_) => {
@@ -274,109 +374,347 @@ fn load(
 		}
 	});
 }
-#[component]
-pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
-	let Some(session) = session::current() else {
-		return Text("The server URL is invalid.");
-	};
-	if !session.is_signed_in() {
-		let nav = navigation.clone();
-		return View()
-			.child(Text("Sign in to see this book entry."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
+
+/// Why a server refused or failed a change, in words.
+fn mutation_message(error: &SessionError, posting: bool) -> &'static str {
+	match error {
+		SessionError::Request(Error::Server {
+			exception: Some(ServerException::JournalDraftChanged),
+			..
+		}) => "This draft changed since it was opened. Reload it to review the latest version.",
+		SessionError::Request(Error::Server { .. }) if posting => {
+			"The server refused to post this entry. Review it and try again."
+		}
+		SessionError::Request(Error::Server { .. }) => {
+			"The server refused to reverse this entry. Review it and try again."
+		}
+		_ if posting => "Could not post the entry. Check your connection and try again.",
+		_ => "Could not reverse the entry. Check your connection and try again.",
 	}
-	let key = (&route.entity_id, &route.journal_id, session.generation());
-	let data = remember_keyed(&key, || None::<DetailData>);
-	let receipts = remember_keyed(&key, || ReceiptLoad::Loading);
-	let status = remember_keyed(&key, String::new);
-	let busy = remember_keyed(&key, || false);
-	let init_session = session.clone();
-	let init_nav = navigation.clone();
-	let init_route = route.clone();
-	let _started = remember_keyed(&key, move || {
-		load(
-			init_session,
-			init_nav,
-			init_route,
-			data,
-			receipts,
-			status,
-			busy,
-		);
-		true
-	});
-	let retry = navigation.clone();
-	let retry_route = route.clone();
-	let message = status.get();
-	let mut view = View().class("gap-4");
-	if busy.get() && !message.is_empty() {
-		view = view.child(calm::status(message.clone()));
-	} else if !message.is_empty() && data.get().is_some() {
-		view = view.child(JournalStatus(message.clone()));
+}
+
+/// Post the draft on screen with the confirmation the editor would send.
+fn post(
+	session: &session::Session,
+	navigation: &Navigation,
+	route: &JournalDetail,
+	entry: Entry,
+	reviewed: Arc<crate::journal_editor::Reviewed>,
+) {
+	if entry.act.get_untracked() != Act::ConfirmPost {
+		return;
 	}
-	if let Some(value) = data.get() {
-		let draft = value.journal.status == "draft";
-		view = view.child(Detail(value));
-		let receipt_session = session.clone();
-		let receipt_navigation = navigation.clone();
-		let receipt_route = route.clone();
-		view = view.child(receipt_section(
-			route,
-			navigation,
-			&session,
-			&receipts.get(),
-			status,
-			move || {
-				if !busy.get_untracked() {
-					load(
-						receipt_session.clone(),
-						receipt_navigation.clone(),
-						receipt_route.clone(),
-						data,
-						receipts,
-						status,
-						busy,
-					)
+	entry.act.set(Act::Posting);
+	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let id = route.journal_id.clone();
+		let result = session
+			.request_once(generation, |client, token| {
+				let (id, reviewed, entity) = (&id, &reviewed, &route.entity_id);
+				async move {
+					let journal = client
+						.post_reviewed_journal(&token, id, &reviewed.confirmation())
+						.await?;
+					if &journal.entity_id == entity
+						&& journal.id.as_ref() == Some(id)
+						&& journal.status == "posted"
+					{
+						Ok(journal)
+					} else {
+						Err(Error::InvalidPayload)
+					}
 				}
-			},
-		));
-		if draft {
+			})
+			.await;
+		if entry.act.try_get_untracked().is_none()
+			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
+		{
+			return;
+		}
+		match result {
+			Ok(journal) => {
+				session
+					.books_memory
+					.for_budget(&route.entity_id)
+					.update(|state| {
+						for kept in &mut state.journals {
+							if kept.id == journal.id {
+								*kept = journal.clone();
+							}
+						}
+					});
+				entry.busy.set(false);
+				load(session, navigation, route, entry);
+			}
+			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, true))),
+		}
+	});
+}
+
+/// Reverse the posted entry on screen with a new entry dated `date`, then
+/// open the reversal.
+fn reverse(
+	session: &session::Session,
+	navigation: &Navigation,
+	route: &JournalDetail,
+	entry: Entry,
+	date: NaiveDate,
+) {
+	if entry.act.get_untracked() != Act::ConfirmReverse {
+		return;
+	}
+	entry.act.set(Act::Reversing);
+	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let id = route.journal_id.clone();
+		let result = session
+			.request_once(generation, |client, token| {
+				let (id, entity) = (&id, &route.entity_id);
+				async move {
+					let journal = client.reverse_journal(&token, id, &wire_date(date)).await?;
+					if &journal.entity_id == entity
+						&& journal.id.is_some()
+						&& journal.reversal_of_journal_id.as_ref() == Some(id)
+					{
+						Ok(journal)
+					} else {
+						Err(Error::InvalidPayload)
+					}
+				}
+			})
+			.await;
+		if entry.act.try_get_untracked().is_none()
+			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
+		{
+			return;
+		}
+		match result {
+			Ok(journal) => {
+				let reversal = journal.id.clone().unwrap_or_default();
+				session
+					.books_memory
+					.for_budget(&route.entity_id)
+					.update(|state| state.journals.insert(0, journal));
+				navigation.replace(JournalDetail {
+					entity_id: route.entity_id.clone(),
+					journal_id: reversal,
+				});
+			}
+			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, false))),
+		}
+	});
+}
+
+/// The reversal of `id` among the entries read, if there is one.
+fn reversed_by(session: &session::Session, entity_id: &str, id: &str) -> Option<Journal> {
+	session
+		.books_memory
+		.for_budget(entity_id)
+		.with_untracked(|state| {
+			state
+				.journals
+				.iter()
+				.find(|journal| journal.reversal_of_journal_id.as_deref() == Some(id))
+				.cloned()
+		})
+}
+
+/// What can be done with the entry, each blocked action with its reason.
+fn actions(
+	session: &session::Session,
+	navigation: &Navigation,
+	route: &JournalDetail,
+	entry: Entry,
+	data: &DetailData,
+) -> Element {
+	let act = entry.act.get();
+	let journal = &data.journal;
+	let lock = data.lock_date();
+	let lock_words = |lock: NaiveDate| lock.format("%-d %b %Y").to_string();
+	let mut view = View().class("gap-3").test_id("journal-actions");
+	if journal.status == "draft" {
+		let reviewed = crate::journal_editor::review_draft(
+			journal,
+			&data.lines,
+			&data.accounts,
+			lock,
+			&data.base_currency,
+		);
+		match act {
+			Act::ConfirmPost | Act::Posting => {
+				let Ok(reviewed) = reviewed else {
+					entry.act.set(Act::Idle);
+					return view;
+				};
+				let busy = act == Act::Posting;
+				let reviewed = Arc::new(reviewed);
+				let confirm = {
+					let (session, navigation, route) =
+						(session.clone(), navigation.clone(), route.clone());
+					move || post(&session, &navigation, &route, entry, reviewed.clone())
+				};
+				return view.child(confirmation(
+					"Post this entry?",
+					"Posting locks it. You can reverse it later, never edit it.",
+					if busy { "Posting…" } else { "Confirm post" },
+					busy,
+					confirm,
+					move || entry.act.set(Act::Idle),
+				));
+			}
+			_ => {}
+		}
+		let edit = {
 			let navigation = navigation.clone();
-			let edit = JournalEdit {
+			let target = JournalEdit {
 				entity_id: route.entity_id.clone(),
 				journal_id: route.journal_id.clone(),
 			};
+			SketchButton("Edit book entry").on_press(move || navigation.navigate(target.clone()))
+		};
+		let post = SketchPrimary("Post entry").on_press(move || entry.act.set(Act::ConfirmPost));
+		let reason = reviewed.err().map(|reason| {
+			if reason.starts_with("The period is locked") {
+				format!("{reason} Edit the draft to move it out of the locked period.")
+			} else {
+				reason
+			}
+		});
+		view = view
+			.child(calm::primary_with_reason(post, reason))
+			.child(edit);
+	} else if journal.status == "posted" {
+		if let Some(original) = &journal.reversal_of_journal_id {
+			let navigation = navigation.clone();
+			let target = JournalDetail {
+				entity_id: route.entity_id.clone(),
+				journal_id: original.clone(),
+			};
 			view = view.child(
-				SketchPrimary("Edit book entry")
-					.on_press(move || navigation.navigate(edit.clone())),
+				View()
+					.class("gap-1")
+					.child(
+						Text("This entry reverses an earlier one, so the two cancel out.")
+							.class("text-sm"),
+					)
+					.child(
+						ledger_layout::quiet_action("Open the original entry", Icon::Right)
+							.on_press(move || navigation.replace(target.clone())),
+					),
 			);
+		} else if let Some(reversal) = reversed_by(session, &route.entity_id, &route.journal_id) {
+			let navigation = navigation.clone();
+			let target = JournalDetail {
+				entity_id: route.entity_id.clone(),
+				journal_id: reversal.id.clone().unwrap_or_default(),
+			};
+			view = view.child(
+				View()
+					.class("gap-1")
+					.child(
+						Text(format!(
+							"Reversed by the entry dated {}.",
+							crate::components::calm_forms::display_date(&reversal.date)
+						))
+						.class("text-sm"),
+					)
+					.child(
+						ledger_layout::quiet_action("Open the reversal", Icon::Right)
+							.on_press(move || navigation.replace(target.clone())),
+					),
+			);
+		} else {
+			let today = entry.today.get();
+			if matches!(act, Act::ConfirmReverse | Act::Reversing)
+				&& let Some(day) = today
+			{
+				let busy = act == Act::Reversing;
+				let confirm = {
+					let (session, navigation, route) =
+						(session.clone(), navigation.clone(), route.clone());
+					move || reverse(&session, &navigation, &route, entry, day)
+				};
+				return view.child(confirmation(
+					"Reverse this entry?",
+					&format!(
+						"A new posted entry dated {} swaps every debit and credit, so the two cancel out. This entry stays as it is.",
+						day.format("%-d %b %Y")
+					),
+					if busy { "Reversing…" } else { "Confirm reversal" },
+					busy,
+					confirm,
+					move || entry.act.set(Act::Idle),
+				));
+			}
+			let reason = match (today, lock) {
+				(None, _) => {
+					Some(
+						"The budget’s date could not be read, so a reversal cannot be dated."
+							.to_owned(),
+					)
+				}
+				(Some(day), Some(lock)) if day <= lock => {
+					Some(format!(
+						"The period is locked through {}, so a reversal cannot be dated {}.",
+						lock_words(lock),
+						day.format("%-d %b %Y")
+					))
+				}
+				_ => None,
+			};
+			let mut button =
+				SketchButton("Reverse entry").on_press(move || entry.act.set(Act::ConfirmReverse));
+			if let Some(reason) = &reason {
+				button = button.enabled(false).aria_description(reason.clone());
+			}
+			view = view
+				.child(
+					Text(
+						"Posted entries never change. To correct one, reverse it and record the right entry.",
+					)
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+				)
+				.child(button)
+				.children(reason.map(calm::disabled_reason));
 		}
 	}
-	if !busy.get() && !message.is_empty() && data.get().is_none() {
-		view = view.child(calm::error_retry(message, move || {
-			load(
-				session.clone(),
-				retry.clone(),
-				retry_route.clone(),
-				data,
-				receipts,
-				status,
-				busy,
-			)
-		}));
+	if let Act::Failed(message) = act {
+		view = view.child(Alert(message.to_owned()).class("text-sm"));
 	}
-	calm::page(
-		Some(calm::back(
-			navigation,
-			"Book entries",
-			Journals {
-				entity_id: route.entity_id.clone(),
-			},
-		)),
-		None,
-		"Book entry",
-		view,
-	)
+	view
+}
+
+/// A change spelled out before it is made, with the way to make it and the
+/// way back.
+fn confirmation(
+	question: &str,
+	consequence: &str,
+	confirm_label: &str,
+	busy: bool,
+	confirm: impl Fn() + Send + Sync + 'static,
+	cancel: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	View()
+		.role(Role::Group)
+		.aria_label(question.to_owned())
+		.class("gap-3 rounded-xl border p-3")
+		.class(tone_class("border", BALLPOINT))
+		.class(tone_class("bg", BALLPOINT_MIST))
+		.child(Heading(3, question).class("text-base font-bold"))
+		.child(Text(consequence.to_owned()).class("text-sm"))
+		.child(
+			View()
+				.class("gap-2")
+				.child(
+					SketchPrimary(confirm_label)
+						.enabled(!busy)
+						.on_press(confirm),
+				)
+				.child(SketchButton("Cancel").enabled(!busy).on_press(cancel)),
+		)
 }
 
 fn receipt_section(
@@ -392,10 +730,15 @@ fn receipt_section(
 		journal_id: Some(route.journal_id.clone()),
 	};
 	let nav = navigation.clone();
-	let mut view = View()
-		.class("gap-2")
-		.child(calm::section_heading("Receipts"))
-		.child(SketchButton("Attach a receipt").on_press(move || nav.navigate(attach.clone())));
+	let mut view = View().class("gap-2").child(
+		View()
+			.class("flex-row flex-wrap items-center justify-between gap-x-3")
+			.child(calm::section_heading("Receipts"))
+			.child(
+				ledger_layout::quiet_action("Attach a receipt", Icon::Add)
+					.on_press(move || nav.navigate(attach.clone())),
+			),
+	);
 	let receipts = match receipts {
 		ReceiptLoad::Loading => return view.child(calm::status("Loading receipts…")),
 		ReceiptLoad::Failed => {
@@ -403,6 +746,13 @@ fn receipt_section(
 		}
 		ReceiptLoad::Ready(receipts) => receipts,
 	};
+	if receipts.is_empty() {
+		view = view.child(
+			Text("No receipt attached.")
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		);
+	}
 	for receipt in receipts {
 		let route = route.clone();
 		let receipt_id = receipt.id.clone();
@@ -410,11 +760,11 @@ fn receipt_section(
 		let nav = navigation.clone();
 		view = view.child(
 			View()
-				.class("flex-row items-center justify-between")
-				.child(crate::components::calm::row_rule(
-					crate::components::calm::Rule::Light,
-				))
-				.child(Text(receipt.file_name.clone()).class("flex-1"))
+				.class("relative min-h-11 flex-row items-center justify-between gap-3")
+				.child(calm::row_rule(Rule::Light))
+				.child(
+					calm::one_line(receipt.file_name.clone(), calm::Line::Body, "").class("flex-1"),
+				)
 				.child(
 					calm::action("Download")
 						.aria_label(format!("Download {}", receipt.file_name))
@@ -467,4 +817,194 @@ fn receipt_section(
 		);
 	}
 	view
+}
+
+/// The entry's own header. Its date, note and reference are the first rows
+/// under it, so they are not repeated here.
+fn heading(data: &DetailData, close: Option<Element>) -> Element {
+	View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			View()
+				.class("min-w-0 shrink flex-row flex-wrap items-center gap-x-3 gap-y-1")
+				.child(Heading(2, "Book entry").class(DISPLAY).class("text-xl"))
+				.child(status_tag(&data.journal)),
+		)
+		.children(close)
+}
+
+#[component]
+pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Text(session::unavailable_message());
+	};
+	if !session.is_signed_in() {
+		let navigation = navigation.clone();
+		return View()
+			.class("gap-3 p-4")
+			.child(calm::title("Book entry"))
+			.child(Text("Sign in to see this book entry."))
+			.child(
+				HandButton::builder()
+					.label("Sign in")
+					.theme(OPENBUDGET)
+					.variant(leptoskit_skribble::ButtonVariant::Primary)
+					.class(format!("{HAND} min-h-11 px-3 py-2"))
+					.on_press(move || navigation.replace(Login))
+					.build(),
+			);
+	}
+	let key = (&route.entity_id, &route.journal_id, session.generation());
+	let entry = Entry {
+		data: remember_keyed(&key, || None::<DetailData>),
+		receipts: remember_keyed(&key, || ReceiptLoad::Loading),
+		status: remember_keyed(&key, String::new),
+		busy: remember_keyed(&key, || false),
+		today: remember_keyed(&key, || None::<NaiveDate>),
+		act: remember_keyed(&key, || Act::Idle),
+	};
+	{
+		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+		let _started = remember_keyed(&key, move || {
+			load(session, navigation, route, entry);
+			true
+		});
+	}
+	let reload = {
+		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+		move || {
+			if !entry.busy.get_untracked() {
+				load(session.clone(), navigation.clone(), route.clone(), entry)
+			}
+		}
+	};
+	let message = entry.status.get();
+	let data = entry.data.get();
+	let wide = navigation::table_width();
+	let close = || {
+		let navigation = navigation.clone();
+		let target = Journals::new(route.entity_id.clone());
+		ledger_layout::icon_button("Close book entry", Icon::Close)
+			.on_press(move || navigation.replace(target.clone()))
+	};
+	let header = data.as_ref().map(|data| heading(data, wide.then(close)));
+	let mut body = View().class("gap-6");
+	if entry.busy.get() && !message.is_empty() {
+		body = body.child(calm::status(message.clone()));
+	} else if !message.is_empty() && data.is_some() {
+		body = body.child(JournalStatus(message.clone()));
+	}
+	if let Some(value) = &data {
+		body = body
+			.child(actions(&session, navigation, route, entry, value))
+			.child(Detail(value.clone()));
+		body = body.child(receipt_section(
+			route,
+			navigation,
+			&session,
+			&entry.receipts.get(),
+			entry.status,
+			reload.clone(),
+		));
+	}
+	if !entry.busy.get() && !message.is_empty() && data.is_none() {
+		body = body.child(calm::error_retry(message, reload.clone()));
+	}
+
+	if !wide {
+		let back = calm::back(
+			navigation,
+			"Book entries",
+			Journals::new(route.entity_id.clone()),
+		);
+		let title = match &data {
+			Some(data) => heading(data, None),
+			None => Heading(2, "Book entry").class(DISPLAY).class("text-xl"),
+		};
+		let content = View()
+			.class("w-full gap-4 px-4 py-4 min-[600px]:px-5")
+			.child(back)
+			.child(title)
+			.child(body);
+		return View()
+			.class(BODY)
+			.class("relative h-full min-h-0 w-full")
+			.class(tone_class("bg", PAPER))
+			.child(ScrollView().class("min-h-0 min-w-0 flex-1").child(content));
+	}
+
+	// Wide: the register stays, and the entry sits beside it, or over it in
+	// a sheet where the window cannot spare the inspector's width.
+	let state = session.books_memory.for_budget(&route.entity_id);
+	let current = state.get();
+	let register_view = if current.loaded {
+		register(
+			&current,
+			navigation,
+			&route.entity_id,
+			Some(&route.journal_id),
+			None,
+		)
+	} else {
+		crate::routes::budgets::entity_id::books::journals::index::pencil()
+	};
+	let page_header = books_chrome::header_beside_entry(
+		navigation,
+		&route.entity_id,
+		Some(Segment::Entries),
+		(current.loaded && !current.journals.is_empty()).then(|| tools(&state, true)),
+	);
+	let header = header.unwrap_or_else(|| {
+		View()
+			.class("flex-row items-center justify-between gap-2")
+			.child(Heading(2, "Book entry").class(DISPLAY).class("text-xl"))
+			.child(close())
+	});
+	let docked = View()
+		.role(Role::Complementary)
+		.aria_label("Book entry")
+		.test_id("journal-inspector")
+		.class(widths::DOCKED)
+		.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute top-0 bottom-0 left-0 w-px")
+				.class(tone_class("bg", RULE)),
+		)
+		.child(ledger_layout::docked_header(header.clone()))
+		.child(ledger_layout::pane(body.clone()).class("grow"));
+	let sheet = (!navigation::inspector_docks()).then(|| {
+		let navigation = navigation.clone();
+		let target = Journals::new(route.entity_id.clone());
+		ledger_layout::sheet(
+			"Book entry",
+			"journal-sheet",
+			ledger_layout::Form::Full,
+			ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),
+			move || navigation.replace(target.clone()),
+		)
+		.class(widths::UNDOCKED)
+	});
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	{
+		let navigation = navigation.clone();
+		let target = Journals::new(route.entity_id.clone());
+		crate::navigation::on_system_back(move || {
+			if !navigation::table_width() {
+				return false;
+			}
+			navigation.replace(target.clone());
+			true
+		});
+	}
+	crate::routes::budgets::entity_id::books::journals::index::page(
+		navigation,
+		&route.entity_id,
+		Segment::Entries,
+		page_header,
+		register_view,
+		Some(docked),
+	)
+	.children(sheet)
 }

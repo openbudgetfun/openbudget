@@ -655,5 +655,62 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 
 pub(crate) use view::frame;
 
+/// A draft checked by the editor's own rules and ready to post from its
+/// details without opening the editor: the server receives exactly the
+/// confirmation the editor would send for the same draft.
+pub(crate) struct Reviewed {
+	date: String,
+	reference: String,
+	narration: Option<String>,
+	source: openbudget_serverpod_client::ledger::DraftJournalSource,
+	lines: Vec<openbudget_serverpod_client::ledger::JournalLineInput>,
+}
+
+impl Reviewed {
+	pub(crate) fn confirmation(&self) -> JournalDraftConfirmation<'_> {
+		JournalDraftConfirmation {
+			date: &self.date,
+			reference: &self.reference,
+			narration: self.narration.as_deref(),
+			source: self.source,
+			lines: &self.lines,
+		}
+	}
+}
+
+/// Check `journal`, a stored draft with its `lines`, as the editor would
+/// before posting it. The error says why it cannot be posted as it stands.
+pub(crate) fn review_draft(
+	journal: &openbudget_serverpod_client::ledger::Journal,
+	lines: &[openbudget_serverpod_client::ledger::JournalLine],
+	accounts: &[openbudget_serverpod_client::ledger::LedgerAccount],
+	lock: Option<chrono::NaiveDate>,
+	base_currency: &str,
+) -> Result<Reviewed, String> {
+	if journal.status != "draft" {
+		return Err("Only drafts can be posted.".into());
+	}
+	let date = stored_date(&journal.date).ok_or("This draft’s date could not be read.")?;
+	let source = model::source(journal).ok_or("This journal’s source is read-only in Kit.")?;
+	let currency = openbudget_money::currency_for_code(base_currency)
+		.ok_or("This budget’s currency could not be read.")?;
+	let mut accounts = accounts.to_vec();
+	accounts.sort_by(|left, right| left.code.cmp(&right.code));
+	let chart = Chart {
+		currency,
+		accounts,
+		lock,
+	};
+	let prepared =
+		Draft::edit(journal.clone(), date, source, lines.to_vec(), currency).prepare(&chart)?;
+	Ok(Reviewed {
+		date: wire_date(prepared.date),
+		reference: prepared.reference,
+		narration: prepared.narration,
+		source: prepared.source,
+		lines: prepared.lines,
+	})
+}
+
 #[cfg(test)]
 mod tests;

@@ -1383,7 +1383,7 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			press(&mut tester, "Back to Book entries");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
-			press(&mut tester, "Add entry");
+			press(&mut tester, "New entry");
 			shown(&mut tester, "Add entry").await;
 			press(&mut tester, "Enter manually");
 			assert_eq!(navigation.current().href().as_str(), NEW);

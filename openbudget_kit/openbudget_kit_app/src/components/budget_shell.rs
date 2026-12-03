@@ -541,6 +541,7 @@ impl Shell<'_> {
 			Route::Plan(_) => true,
 			Route::Reflect(route) => route.cat.is_some(),
 			Route::Books(route) => route.account.is_some(),
+			Route::JournalDetail(_) => true,
 			Route::Recurring(route) => route.id.is_some(),
 			Route::Accounts(route) => {
 				route.txn.is_some() && !matches!(route.sheet.as_deref(), Some("add"))

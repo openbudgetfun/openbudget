@@ -104,8 +104,8 @@ fn segments(navigation: &Navigation, entity_id: &str, current: Segment, compact:
 /// The one action every Books view leads with: start a book entry. Wide
 /// windows fill it with the brand; phones draw it in outline, because the
 /// tab bar's Add is already the brand-filled button on screen.
-pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str) -> Element {
-	let variant = if navigation::table_width() {
+pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str, filled: bool) -> Element {
+	let variant = if filled {
 		ButtonVariant::Primary
 	} else {
 		ButtonVariant::Secondary
@@ -137,6 +137,33 @@ pub(crate) fn header(
 	current: Option<Segment>,
 	tools: Option<Element>,
 ) -> Element {
+	header_with(
+		navigation,
+		entity_id,
+		current,
+		tools,
+		navigation::table_width(),
+	)
+}
+
+/// [`header`] beside an open entry, whose own action leads: New entry then
+/// steps back to an outline.
+pub(crate) fn header_beside_entry(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+	tools: Option<Element>,
+) -> Element {
+	header_with(navigation, entity_id, current, tools, false)
+}
+
+fn header_with(
+	navigation: &Navigation,
+	entity_id: &str,
+	current: Option<Segment>,
+	tools: Option<Element>,
+	filled: bool,
+) -> Element {
 	let heading = Heading(1, "Books")
 		.class(DISPLAY)
 		.class("text-3xl")
@@ -157,7 +184,7 @@ pub(crate) fn header(
 				View()
 					.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
 					.children(tools)
-					.children(current.map(|_| new_entry(navigation, entity_id))),
+					.children(current.map(|_| new_entry(navigation, entity_id, filled))),
 			);
 	}
 	View()
@@ -167,7 +194,7 @@ pub(crate) fn header(
 			View()
 				.class("w-full flex-row items-center justify-between gap-3")
 				.child(heading)
-				.children(current.map(|_| new_entry(navigation, entity_id))),
+				.children(current.map(|_| new_entry(navigation, entity_id, filled))),
 		)
 		.children(tools)
 }
