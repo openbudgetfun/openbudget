@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.window.OnBackInvokedDispatcher
 import dev.leptoskit.bridge.NativeActivityResult
 import dev.leptoskit.bridge.NativeActivityResultBroker
@@ -67,9 +68,25 @@ class MainActivity :
             // Android 13 and later deliver Back only here: the manifest opts in
             // with enableOnBackInvokedCallback, and Android 16 requires it.
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-                offerSystemBack()
+                if (!putKeyboardAway()) offerSystemBack()
             }
         }
+    }
+
+    /**
+     * Back puts a showing keyboard away before it closes anything. Android 16
+     * gives that Back to the keyboard itself, but Android 14 hands it to this
+     * callback with the keyboard still up, so without this one Back closed the
+     * sheet under the field and left the keyboard over the next screen. True
+     * when the keyboard was showing and this Back was spent putting it away.
+     */
+    private fun putKeyboardAway(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val insets = window.decorView.rootWindowInsets ?: return false
+        if (!insets.isVisible(WindowInsets.Type.ime())) return false
+
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        return true
     }
 
     /**

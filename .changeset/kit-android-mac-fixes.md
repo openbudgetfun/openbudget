@@ -12,3 +12,4 @@ openbudget_app: user_fix
 - The search box above book entries keeps its text clear of its border on Android.
 - Back now puts the amount keypad away and keeps the amount as it was, before it closes the sheet the keypad is in. Before, Back left the plan altogether.
 - On the Mac, rounded buttons and labels appear again. These include the filter and currency choices, the appearance choice in Settings, the day numbers in the recurring calendar, and the plan's "Change target" and "This month" buttons.
+- On Android 14, Back puts the keyboard away first. Before, it closed the form you were typing in and left the keyboard open over the next screen.
