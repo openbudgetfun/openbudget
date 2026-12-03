@@ -2,8 +2,10 @@ package com.openbudget.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewTreeObserver
 import android.window.OnBackInvokedDispatcher
 import dev.leptoskit.bridge.NativeActivityResult
 import dev.leptoskit.bridge.NativeActivityResultBroker
@@ -46,8 +48,10 @@ class MainActivity :
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         requests.restoreState(state)
-        content = applicationView(this)
-        setContentView(content)
+        content = applicationView(this).also { view ->
+            setContentView(view)
+            startInSystemAppearance(view)
+        }
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
 
@@ -58,6 +62,31 @@ class MainActivity :
                 offerSystemBack()
             }
         }
+    }
+
+    /**
+     * The guest starts light: the generated host's start call carries no
+     * appearance, and only a later resize does. When the system is dark at
+     * launch, hand the view its configuration again once it has laid out and
+     * started the guest, which resizes it with the dark flag, so the first
+     * screen is drawn in the system's appearance. A later switch reaches the
+     * view as a configuration change, which the manifest keeps in this
+     * activity (`uiMode` in `configChanges`) rather than recreating it.
+     */
+    private fun startInSystemAppearance(view: LeptosKitApplicationView) {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (night != Configuration.UI_MODE_NIGHT_YES) return
+
+        view.viewTreeObserver.addOnGlobalLayoutListener(
+            object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (view.width <= 0 || view.height <= 0) return
+                    view.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    // Posted behind the start the guest view queued while laying out.
+                    view.post { view.dispatchConfigurationChanged(resources.configuration) }
+                }
+            },
+        )
     }
 
     @Deprecated("Android 12 and earlier deliver Back here; later versions use the callback registered in onCreate")
