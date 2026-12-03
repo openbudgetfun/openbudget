@@ -52,14 +52,17 @@ async fn recurring_requests_use_serverpod_method_names_and_identifiers() {
 	let (url, capture) = server(200, &schedule.to_string()).await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
 	let updated = client
-		.skip_recurring_occurrence("test-token", "schedule")
+		.skip_recurring_occurrence("test-token", "schedule", &items[0].next_date)
 		.await
 		.unwrap();
 	assert_eq!(updated.id.as_deref(), Some("schedule"));
 	assert_recurring_request(
 		capture,
 		"skipOccurrence",
-		json!({"recurringTransactionId": "schedule"}),
+		json!({
+			"recurringTransactionId": "schedule",
+			"expectedOccurrenceDate": "2027-01-31T00:00:00.000Z",
+		}),
 	)
 	.await;
 }
@@ -75,13 +78,16 @@ async fn recurring_mutations_propagate_server_and_payload_failures() {
 	let (url, captured) = server(200, "null").await;
 	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
 	let result = client
-		.skip_recurring_occurrence("test-token", "schedule")
+		.skip_recurring_occurrence("test-token", "schedule", "2027-01-31T00:00:00.000Z")
 		.await;
 	assert!(matches!(result, Err(Error::InvalidPayload)));
 	assert_recurring_request(
 		captured,
 		"skipOccurrence",
-		json!({"recurringTransactionId": "schedule"}),
+		json!({
+			"recurringTransactionId": "schedule",
+			"expectedOccurrenceDate": "2027-01-31T00:00:00.000Z",
+		}),
 	)
 	.await;
 }

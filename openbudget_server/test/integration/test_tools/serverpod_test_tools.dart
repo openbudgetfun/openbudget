@@ -4506,8 +4506,9 @@ class _RecurringTransactionEndpoint {
 
   _ida.Future<_i6lbncsb.RecurringTransaction> skipOccurrence(
     _ist.TestSessionBuilder sessionBuilder,
-    _is.UuidValue recurringTransactionId,
-  ) async {
+    _is.UuidValue recurringTransactionId, {
+    DateTime? expectedOccurrenceDate,
+  }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
           (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
@@ -4521,6 +4522,7 @@ class _RecurringTransactionEndpoint {
           methodName: 'skipOccurrence',
           parameters: _ist.testObjectToJson({
             'recurringTransactionId': recurringTransactionId,
+            'expectedOccurrenceDate': expectedOccurrenceDate,
           }),
           serializationManager: _serializationManager,
         );

@@ -97,12 +97,16 @@ class RecurringTransactionEndpoint extends Endpoint {
   );
 
   /// Advances the schedule by one occurrence without posting it.
+  /// When [expectedOccurrenceDate] is supplied, it must match the schedule's
+  /// current UTC civil date.
   Future<RecurringTransaction> skipOccurrence(
     Session session,
-    UuidValue recurringTransactionId,
-  ) => RecurringTransactionService.skipOccurrence(
+    UuidValue recurringTransactionId, {
+    DateTime? expectedOccurrenceDate,
+  }) => RecurringTransactionService.skipOccurrence(
     session,
     recurringTransactionId: recurringTransactionId,
+    expectedOccurrenceDate: expectedOccurrenceDate,
   );
 
   /// Posts every due occurrence for one entity and returns the actual count.

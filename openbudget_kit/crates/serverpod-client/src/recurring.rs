@@ -68,15 +68,20 @@ impl Client {
 		.await
 	}
 
+	/// Skips only the occurrence on the confirmed UTC civil date.
 	pub async fn skip_recurring_occurrence(
 		&self,
 		token: &str,
 		recurring_id: &str,
+		expected_occurrence_date: &str,
 	) -> Result<RecurringTransaction, Error> {
 		self.call(
 			"recurringTransaction",
 			"skipOccurrence",
-			&json!({"recurringTransactionId": recurring_id}),
+			&json!({
+				"recurringTransactionId": recurring_id,
+				"expectedOccurrenceDate": expected_occurrence_date,
+			}),
 			Some(token),
 		)
 		.await
