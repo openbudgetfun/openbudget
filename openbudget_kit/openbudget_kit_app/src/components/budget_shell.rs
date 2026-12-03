@@ -37,6 +37,19 @@ use crate::services::session::Session;
 use crate::theme::*;
 
 const PHONE: &str = "min-[600px]:hidden";
+
+thread_local! {
+	/// Whether the phone tab bar's Add takes focus in the next build: the
+	/// add sheet it opened has closed. The sheet asks before the route
+	/// changes, and the tab bar after it is built for the new route.
+	static FOCUS_ADD_TAB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Gives focus back to the phone tab bar's Add once the add sheet closes.
+/// Wider windows hide the tab bar, and the request does nothing there.
+pub(crate) fn focus_add_tab() {
+	FOCUS_ADD_TAB.set(true);
+}
 const SIDE: &str = "max-[600px]:hidden";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -177,6 +190,10 @@ impl Shell<'_> {
 			.children(pages);
 		let full_height_add =
 			matches!(self.route, Route::Accounts(route) if route.sheet.as_deref() == Some("add"));
+		let add_tab = FocusRequest::new();
+		if !full_height_add && FOCUS_ADD_TAB.replace(false) {
+			add_tab.request();
+		}
 
 		View()
 			.test_id("budget-shell")
@@ -189,7 +206,7 @@ impl Shell<'_> {
 					.children((!collapsed).then(|| self.sidebar()))
 					.child(main),
 			)
-			.children((!full_height_add).then(|| self.tab_bar()))
+			.children((!full_height_add).then(|| self.tab_bar(add_tab)))
 			.children(sheets)
 	}
 
@@ -505,7 +522,7 @@ impl Shell<'_> {
 			.child(
 				View()
 					.class("flex-row items-center justify-between")
-					.child(crate::components::calm::title("Search budget"))
+					.child(crate::components::calm::sheet_title("Search budget"))
 					.child(
 						crate::components::ledger_layout::icon_button("Close search", Icon::Close)
 							.on_press(move || active.set(None)),
@@ -539,7 +556,7 @@ impl Shell<'_> {
 		)
 	}
 
-	fn tab_bar(&self) -> Element {
+	fn tab_bar(&self, add_tab: FocusRequest) -> Element {
 		View()
 			.test_id("budget-tabs")
 			.role(Role::Navigation)
@@ -557,7 +574,14 @@ impl Shell<'_> {
 						Section::Reflect,
 						Section::More,
 					]
-					.map(|section| self.link(section, NavMode::Tab)),
+					.map(|section| {
+						let link = self.link(section, NavMode::Tab);
+						if section == Section::Add {
+							link.focus_on(add_tab)
+						} else {
+							link
+						}
+					}),
 				),
 			)
 	}

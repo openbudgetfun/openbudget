@@ -133,9 +133,11 @@ pub(crate) fn keypad(
 		.class("flex-row gap-1")
 		.child(digits)
 		.children(done.map(|done| {
+			// Done stays in the Tab order, unlike the keys: a keyboard puts
+			// the keypad away with it, and a sheet's Tab, which wraps after
+			// its last control, needs a last control it can reach.
 			Pressable("Done")
 				.aria_description("Puts the keypad away.".to_owned())
-				.tab_index(-1)
 				.test_id("keypad-done")
 				.class("min-w-0 flex-1 items-center justify-center rounded-lg")
 				.class(tone_class("bg", SELECT))

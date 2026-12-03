@@ -248,6 +248,23 @@ pub(crate) fn title(text: &str) -> Element {
 		.focus_on(on_arrival(text, FocusRequest::new()))
 }
 
+/// A sheet's title. It takes focus once each time the sheet opens, so
+/// keyboard and screen-reader users start inside the sheet, and then leaves
+/// focus where the person puts it.
+///
+/// It stays out of [`on_arrival`], which follows one page at a time: a sheet
+/// over a page would build two arrivals in every build, each taking focus
+/// back from the other and rebuilding the screen again, so Tab could never
+/// leave the sheet's title.
+#[track_caller]
+pub(crate) fn sheet_title(text: &str) -> Element {
+	arrives(
+		Heading(1, text)
+			.class(DISPLAY)
+			.class(crate::theme::TITLE),
+	)
+}
+
 /// A scrollable page with the standard width, spacing and title.
 pub(crate) fn page(
 	back: Option<Element>,

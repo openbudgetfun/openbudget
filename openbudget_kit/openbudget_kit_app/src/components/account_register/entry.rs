@@ -1364,7 +1364,7 @@ impl Entry {
 		};
 		let header = View()
 			.class("flex-row items-center justify-between")
-			.child(calm::title("Add transaction"))
+			.child(calm::sheet_title("Add transaction"))
 			.child(
 				ledger_layout::icon_button("Close add transaction", Icon::Close)
 					.on_press(move || close_button.close_sheet()),

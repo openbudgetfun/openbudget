@@ -543,6 +543,97 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 		.await;
 }
 
+/// Every widget asked for focus, by its label or text, with the serial of
+/// the latest request.
+fn focus_requests(tester: &WidgetTester) -> Vec<(String, u64)> {
+	let surface = tester.surface();
+	let mut found = Vec::new();
+	let mut pending: Vec<_> = surface.root().into_iter().collect();
+	while let Some(id) = pending.pop() {
+		let props = surface.props(id);
+		if let Some(serial) = props.focus_request {
+			let name = props
+				.accessibility_label
+				.clone()
+				.or_else(|| props.text.clone())
+				.unwrap_or_default();
+			found.push((name, serial));
+		}
+		pending.extend(surface.children(id).iter().copied());
+	}
+	found.sort();
+	found
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_phone_sheet_over_a_page_takes_focus_once_and_lets_it_go() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for in_app in [false, true] {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, 390.0, 844.0);
+				appeared(&mut tester, &button("Add transaction")).await;
+				tap(&mut tester, "Add transaction");
+				appeared(&mut tester, &Finder::test_id("register-keypad")).await;
+				// The sheet's title takes focus as the sheet opens.
+				let opened = focus_requests(&tester);
+				let title = opened
+					.iter()
+					.find(|(name, _)| name == "Add transaction")
+					.map(|(_, serial)| *serial);
+				assert!(title.is_some(), "{opened:?}");
+				// Then the screen settles: the page's title and the sheet's
+				// do not take focus back from each other on every build,
+				// which held Tab on the sheet's title.
+				for _ in 0..3 {
+					tester.pump();
+				}
+				assert_eq!(focus_requests(&tester), opened, "in app: {in_app}");
+				// Focus moving to another control in the sheet, as Tab does,
+				// stays there.
+				let surface = tester.surface();
+				let mut pending: Vec<_> = surface.root().into_iter().collect();
+				while let Some(id) = pending.pop() {
+					if surface.props(id).accessibility_label.as_deref()
+						== Some("Close add transaction")
+					{
+						surface.dispatch_event(id, &leptoskit::native::NativeEvent::Focus);
+						break;
+					}
+					pending.extend(surface.children(id).iter().copied());
+				}
+				tester.pump();
+				tester.pump();
+				assert_eq!(focus_requests(&tester), opened, "in app: {in_app}");
+
+				// Opened from the tab bar's Add, Escape closes the sheet and
+				// gives focus back to Add.
+				let (session, _) = fixture(false).await;
+				let (navigation, mut tester) =
+					mount(path().with_sheet("add"), session, 390.0, 844.0);
+				let panel = Finder::test_id("register-add-sheet-panel");
+				appeared(&mut tester, &panel).await;
+				tester.press_key(&panel, KeyPress::new("Escape")).unwrap();
+				for _ in 0..3 {
+					tester.pump();
+				}
+				assert!(tester.query(&panel).unwrap().is_none());
+				let Route::Accounts(route) = navigation.current() else {
+					panic!("left the register");
+				};
+				assert_eq!(route.sheet, None);
+				let latest = focus_requests(&tester)
+					.into_iter()
+					.max_by_key(|(_, serial)| *serial)
+					.map(|(name, _)| name);
+				assert_eq!(latest.as_deref(), Some("Add"), "in app: {in_app}");
+			}
+			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
+		})
+		.await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 	tokio::task::LocalSet::new()
