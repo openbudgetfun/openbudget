@@ -38,6 +38,7 @@ pub(crate) fn budget_navigation(navigation: &Navigation, entity_id: &str) -> Ele
 			"Accounts",
 			Accounts {
 				entity_id: entity_id.clone(),
+				initial_account_id: None,
 			}
 			.into(),
 		),

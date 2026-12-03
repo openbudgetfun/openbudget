@@ -55,6 +55,45 @@ pub struct TransactionPage {
 	pub next_cursor: Option<String>,
 }
 
+/// A CSV posting in the target account's minor units.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRow {
+	#[serde(rename = "__className__")]
+	class_name: &'static str,
+	pub date: String,
+	pub amount_minor: i64,
+	pub description: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub external_id: Option<String>,
+}
+
+impl ImportRow {
+	pub fn new(
+		date: String,
+		amount_minor: i64,
+		description: String,
+		external_id: Option<String>,
+	) -> Self {
+		Self {
+			class_name: "ImportRow",
+			date,
+			amount_minor,
+			description,
+			external_id,
+		}
+	}
+}
+
+/// Serverpod returns aggregate counts and errors indexed into the submitted batch.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+	pub inserted_count: usize,
+	pub skipped_duplicate_count: usize,
+	pub errors: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransactionLineInput {
@@ -181,6 +220,22 @@ pub struct FxQuoteView {
 }
 
 impl Client {
+	/// Imports one ordered batch. Missing external IDs are derived by Serverpod.
+	pub async fn import_rows(
+		&self,
+		token: &str,
+		account_id: &str,
+		rows: &[ImportRow],
+	) -> Result<ImportResult, Error> {
+		self.call(
+			"transaction",
+			"importRows",
+			&serde_json::json!({"accountId": account_id, "rows": rows}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn list_accounts(&self, token: &str, entity_id: &str) -> Result<Vec<Account>, Error> {
 		self.call(
 			"account",
