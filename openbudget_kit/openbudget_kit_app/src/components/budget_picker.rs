@@ -15,6 +15,7 @@ use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::sign_out;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::sketch::HandButton;
 use crate::navigation;
 use crate::routes::Accounts;
@@ -210,7 +211,14 @@ pub(crate) fn page(
 		.child(new_budget.class("w-full md:w-auto"));
 
 	let body = match state.get() {
-		BudgetsState::Loading => calm::status("Loading budgets…"),
+		BudgetsState::Loading => {
+			ledger_layout::sketch(
+				"picker",
+				"Loading budgets",
+				"Sketching your budgets while they arrive…",
+				ledger_layout::sketch_rows(3),
+			)
+		}
 		BudgetsState::Failed => {
 			let retry = session.clone();
 			let nav = navigation.clone();

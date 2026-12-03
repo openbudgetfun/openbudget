@@ -56,7 +56,6 @@ use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
-use crate::components::ledger_layout::pencil_mark;
 use crate::components::ledger_layout::quiet_action;
 use crate::components::ledger_layout::{self};
 use crate::components::sketch::SketchButton;
@@ -2430,21 +2429,12 @@ fn form(
 // ── The page ────────────────────────────────────────────────────────────
 
 fn pencil() -> Element {
-	View()
-		.test_id("recurring-pencil")
-		.class("w-full gap-3")
-		.child(Status("Reading your schedules…").class("text-sm"))
-		.children((0..5).map(|_| {
-			View()
-				.class("h-12 gap-2")
-				.child(
-					View()
-						.class("flex-row justify-between")
-						.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-1/3"))
-						.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-1/6")),
-				)
-				.child(pencil_mark("M1 12 Q44 10 99 12", "h-3 w-full"))
-		}))
+	ledger_layout::sketch(
+		"recurring",
+		"Loading schedules",
+		"Reading your schedules…",
+		ledger_layout::sketch_rows(5),
+	)
 }
 
 fn due_banner(screen: &Screen, snapshot: &Snapshot, busy: Option<&'static str>) -> Option<Element> {

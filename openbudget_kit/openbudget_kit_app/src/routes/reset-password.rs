@@ -13,6 +13,7 @@ use openbudget_serverpod_client::ServerException;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::entry_form::Failure;
+use crate::components::entry_form::Fields;
 use crate::components::entry_form::Part;
 use crate::components::entry_form::Problem;
 use crate::components::entry_form::check_email;
@@ -60,6 +61,7 @@ struct Form {
 	busy: RwSignal<bool>,
 	problem: RwSignal<Problem>,
 	notice: RwSignal<Option<String>>,
+	fields: Fields,
 }
 
 enum Outcome {
@@ -79,6 +81,7 @@ impl Form {
 			busy: remember(|| false),
 			problem: remember(|| None),
 			notice: remember(|| None),
+			fields: Fields::new(),
 		}
 	}
 
@@ -108,8 +111,8 @@ impl Form {
 			return;
 		}
 		let email = session.entry_email.get_untracked().trim().to_owned();
-		if let Some(problem) = self.problem(step, &email) {
-			self.problem.set(Some(problem));
+		if let Some((part, message)) = self.problem(step, &email) {
+			self.fields.report(self.problem, part, message);
 			return;
 		}
 		self.busy.set(true);
@@ -189,10 +192,11 @@ impl Form {
 				}
 				Err(error) => {
 					self.busy.set(false);
-					self.problem.set(Some(match failure(&error) {
+					let (part, message) = match failure(&error) {
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(exception) => refused(step, exception),
-					}));
+					};
+					self.fields.report(self.problem, part, message);
 				}
 			}
 		});
@@ -310,7 +314,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let main = match step {
 		Step::Email => {
-			email_field(&session, form.problem, {
+			email_field(&session, form.problem, form.fields.email, {
 				let submit = submit.clone();
 				move || submit()
 			})
@@ -320,6 +324,8 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.class(FIGURES)
 				.keyboard(Keyboard::Number)
 				.autocomplete("one-time-code")
+				.aria_description("Type the code from the email.")
+				.focus_on(form.fields.code)
 				.value(form.code.get())
 				.on_change(move |value| {
 					form.code.set(value.to_owned());
@@ -345,10 +351,17 @@ pub fn Page(navigation: &Navigation) -> Element {
 				))
 		}
 		_ => {
-			password_field("New password", form.password, true, form.problem, {
-				let submit = submit.clone();
-				move || submit()
-			})
+			password_field(
+				"New password",
+				form.password,
+				true,
+				form.problem,
+				form.fields.password,
+				{
+					let submit = submit.clone();
+					move || submit()
+				},
+			)
 		}
 	};
 	let (label, busy_label) = match step {

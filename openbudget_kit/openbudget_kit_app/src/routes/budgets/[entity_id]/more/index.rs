@@ -650,7 +650,14 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 				move || screen.load(),
 			)
 		}
-		_ => calm::status("Loading this budget…"),
+		_ => {
+			ledger_layout::sketch(
+				"settings",
+				"Loading this budget's settings",
+				"Sketching your settings while they arrive…",
+				ledger_layout::sketch_rows(4),
+			)
+		}
 	};
 	let keyboard = navigation::table_width().then(|| {
 		let open = screen.shortcuts;

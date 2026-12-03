@@ -50,6 +50,8 @@ pub(crate) fn brand_mark(size: &str) -> Element {
 
 /// A quiet action that leads to another screen. The chevron is drawn for
 /// sight only, so the accessible name is the label alone.
+/// A quiet way on: a link where it leads to another screen (give it
+/// `Role::Link`), a button where it acts here.
 pub(crate) fn onward(label: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(HAND)
@@ -192,7 +194,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.build()
 				.test_id("primary-action"),
 		)
-		.child(onward("I already have an account").on_press(move || to_login.navigate(Login)));
+		.child(
+			onward("I already have an account")
+				.role(Role::Link)
+				.on_press(move || to_login.navigate(Login)),
+		);
 
 	entry_page(intro, envelope_demo(), Some(actions))
 }

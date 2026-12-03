@@ -733,8 +733,17 @@ impl Shell<'_> {
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let mut item = if crate::services::register::is_writable(account, self.entity_id) {
-			navigation_link(self.navigation, route, &account.name)
-				.class(tone_class("hover:bg", MIST_2))
+			// The name carries the balance, so the link reads as the row does.
+			navigation_link(
+				self.navigation,
+				route,
+				&format!(
+					"{}, {}",
+					account.name,
+					crate::components::calm::spoken_amount(&balance)
+				),
+			)
+			.class(tone_class("hover:bg", MIST_2))
 		} else {
 			View()
 		}

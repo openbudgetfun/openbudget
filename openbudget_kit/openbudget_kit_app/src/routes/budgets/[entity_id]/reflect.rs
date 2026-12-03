@@ -1872,10 +1872,8 @@ fn transactions(
 /// Pencil strokes in the page's shape while the figures arrive.
 fn pencil() -> Element {
 	let line = "M1 12 Q44 10 99 12";
-	View()
-		.test_id("reflect-pencil")
+	let shape = View()
 		.class("w-full gap-5")
-		.child(Status("Reading your months…").class("text-sm"))
 		.child(
 			View()
 				.class("flex-row flex-wrap gap-3")
@@ -1885,7 +1883,8 @@ fn pencil() -> Element {
 			"M1 2 Q49 1 99 2 L99 24 Q49 25 1 24 Z M8 24 L8 14 M14 24 L14 10 M30 24 L30 12 M36 24 L36 9 M52 24 L52 13 M58 24 L58 11 M74 24 L74 8 M80 24 L80 12",
 			"h-48 w-full",
 		))
-		.children((0..5).map(|_| pencil_mark(line, "h-6 w-full")))
+		.children((0..5).map(|_| pencil_mark(line, "h-6 w-full")));
+	ledger_layout::sketch("reflect", "Loading months", "Reading your months…", shape)
 }
 
 #[component]

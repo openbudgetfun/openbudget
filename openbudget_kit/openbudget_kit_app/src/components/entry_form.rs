@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
@@ -44,6 +45,38 @@ pub(crate) enum Part {
 }
 
 pub(crate) type Problem = Option<(Part, String)>;
+
+/// Where focus goes when an error appears beside a field, so a keyboard or
+/// screen-reader user lands on the field that needs fixing.
+#[derive(Clone, Copy)]
+pub(crate) struct Fields {
+	pub(crate) email: FocusRequest,
+	pub(crate) code: FocusRequest,
+	pub(crate) password: FocusRequest,
+}
+
+impl Fields {
+	pub(crate) fn new() -> Self {
+		Self {
+			email: FocusRequest::new(),
+			code: FocusRequest::new(),
+			password: FocusRequest::new(),
+		}
+	}
+
+	/// Shows `message` beside `part` and moves focus to that field. An error
+	/// about the whole form leaves focus on the button that was pressed; it
+	/// is announced instead.
+	pub(crate) fn report(self, problem: RwSignal<Problem>, part: Part, message: String) {
+		problem.set(Some((part, message)));
+		match part {
+			Part::Email => self.email.request(),
+			Part::Code => self.code.request(),
+			Part::Password => self.password.request(),
+			Part::Form => {}
+		}
+	}
+}
 
 /// How a request failed, as far as the next step goes.
 pub(crate) enum Failure {
@@ -113,12 +146,14 @@ pub(crate) fn field(label: &str, input: Element, error: Option<String>, seed: i6
 pub(crate) fn email_field(
 	session: &Session,
 	problem: RwSignal<Problem>,
+	focus: FocusRequest,
 	submit: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	let email = session.entry_email.clone();
 	let input = TextInput()
 		.keyboard(Keyboard::Email)
 		.autocomplete("email")
+		.focus_on(focus)
 		.value(email.get())
 		.on_change(move |value| {
 			email.set(value.to_owned());
@@ -145,6 +180,7 @@ pub(crate) fn password_field(
 	value: RwSignal<String>,
 	new: bool,
 	problem: RwSignal<Problem>,
+	focus: FocusRequest,
 	submit: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	let input = PasswordInput()
@@ -153,6 +189,7 @@ pub(crate) fn password_field(
 		} else {
 			"current-password"
 		})
+		.focus_on(focus)
 		.value(value.get())
 		.on_change(move |text| {
 			value.set(text.to_owned());
@@ -206,6 +243,7 @@ pub(crate) struct SignIn {
 	password: RwSignal<String>,
 	busy: RwSignal<bool>,
 	problem: RwSignal<Problem>,
+	fields: Fields,
 }
 
 impl SignIn {
@@ -214,6 +252,7 @@ impl SignIn {
 			password: remember_keyed(&(key.to_owned(), "password"), String::new),
 			busy: remember_keyed(&(key.to_owned(), "busy"), || false),
 			problem: remember_keyed(&(key.to_owned(), "problem"), || None),
+			fields: Fields::new(),
 		}
 	}
 }
@@ -234,7 +273,7 @@ pub(crate) fn sign_in_form(
 	let form_error = error_for(&state.problem.get(), Part::Form);
 	View()
 		.class("gap-4")
-		.child(email_field(session, state.problem, {
+		.child(email_field(session, state.problem, state.fields.email, {
 			let submit = submit.clone();
 			move || submit()
 		}))
@@ -243,6 +282,7 @@ pub(crate) fn sign_in_form(
 			state.password,
 			false,
 			state.problem,
+			state.fields.password,
 			{
 				let submit = submit.clone();
 				move || submit()
@@ -259,13 +299,13 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 	let email = session.entry_email.get_untracked().trim().to_owned();
 	let password = state.password.get_untracked();
 	if let Some(message) = check_email(&email) {
-		state.problem.set(Some((Part::Email, message)));
+		state.fields.report(state.problem, Part::Email, message);
 		return;
 	}
 	if password.is_empty() {
 		state
-			.problem
-			.set(Some((Part::Password, "Enter your password.".into())));
+			.fields
+			.report(state.problem, Part::Password, "Enter your password.".into());
 		return;
 	}
 	state.busy.set(true);
@@ -288,7 +328,7 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 			Ok(credentials) => credentials,
 			Err(error) => {
 				state.busy.set(false);
-				state.problem.set(Some(match failure(&error) {
+				let (part, message) = match failure(&error) {
 					Failure::Away(message) => (Part::Form, message.into()),
 					Failure::Refused(_) => {
 						(
@@ -298,7 +338,8 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 								.into(),
 						)
 					}
-				}));
+				};
+				state.fields.report(state.problem, part, message);
 				return;
 			}
 		};

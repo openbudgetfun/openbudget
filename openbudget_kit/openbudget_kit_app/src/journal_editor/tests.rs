@@ -673,7 +673,7 @@ async fn clean_direct_entry_returns_through_the_chooser_from_the_compact_header(
 			assert!(!navigation.can_go_back());
 			tester.find(&button("Choose a bank transaction")).unwrap();
 			tester.find(&button("Enter manually")).unwrap();
-			press(&mut tester, "‹ Book entries");
+			press(&mut tester, "Back to Book entries");
 			assert_eq!(navigation.current().href().as_str(), LIST);
 			assert!(!navigation.can_go_back());
 			fixture.lookup(json!([])).await;
@@ -743,7 +743,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert_eq!(navigation.current(), chooser);
 			assert_eq!(navigation.previous(), Some(journal_list.clone()));
 			assert!(!handle_system_back());
-			press(&mut tester, "‹ Book entries");
+			press(&mut tester, "Back to Book entries");
 			assert_eq!(navigation.current(), journal_list);
 			assert_eq!(navigation.previous(), Some(Route::Home));
 			assert!(!handle_system_back());
@@ -854,13 +854,13 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			assert_scroll_targets(
 				&mut tester,
 				"Books",
-				"‹ More",
+				"Back to More",
 				&[(Some(Role::Button), &label(previous)), (None, "Totals")],
 				false,
 			);
 			fixture.quiet().await;
 			tester.resize(390.0, 400.0).unwrap();
-			press(&mut tester, "‹ More");
+			press(&mut tester, "Back to More");
 			assert_eq!(navigation.current().href().as_str(), "/budgets/book/more");
 			assert!(!navigation.can_go_back());
 		})
@@ -1375,7 +1375,7 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 
 			press(&mut tester, "‹ Add entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
-			press(&mut tester, "‹ Book entries");
+			press(&mut tester, "Back to Book entries");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
 			press(&mut tester, "Add entry");

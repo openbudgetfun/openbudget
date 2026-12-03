@@ -3,6 +3,7 @@
 //! An error sits beside the field it is about and says what to do next;
 //! nothing typed is cleared by one. "Forgot your password?" keeps the email
 //! typed here.
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
@@ -79,10 +80,13 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 				.class("gap-1 md:flex-row md:flex-wrap md:gap-x-6")
 				.child(
 					onward("Forgot your password?")
+						.role(Role::Link)
 						.on_press(move || to_reset.navigate(ResetPassword)),
 				)
 				.child(
-					onward("Create an account").on_press(move || to_register.navigate(Register)),
+					onward("Create an account")
+						.role(Role::Link)
+						.on_press(move || to_register.navigate(Register)),
 				),
 		);
 

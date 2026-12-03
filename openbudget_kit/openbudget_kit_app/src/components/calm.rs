@@ -156,7 +156,10 @@ pub(crate) fn navigation_row(label: impl Into<String>) -> Element {
 pub(crate) fn back(navigation: &Navigation, label: &str, parent: impl Into<Route>) -> Element {
 	let navigation = navigation.clone();
 	let parent = parent.into();
-	action(format!("‹ {label}")).on_press(move || return_to(&navigation, parent.clone()))
+	// The chevron is drawn, not read: the name says where the button goes.
+	action(format!("‹ {label}"))
+		.aria_label(format!("Back to {label}"))
+		.on_press(move || return_to(&navigation, parent.clone()))
 }
 
 thread_local! {
@@ -573,7 +576,7 @@ mod tests {
 		tester.tap(&action).unwrap();
 		assert!(pressed.load(Ordering::SeqCst));
 		tester
-			.tap(&Finder::aria_role(Role::Button, "‹ Home"))
+			.tap(&Finder::aria_role(Role::Button, "Back to Home"))
 			.unwrap();
 		assert_eq!(navigation.current(), Home.into());
 	}
@@ -652,7 +655,7 @@ mod tests {
 		)
 		.unwrap();
 		let back = tester
-			.find(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.find(&Finder::aria_role(Role::Button, "Back to Your budgets"))
 			.unwrap();
 		let title = tester
 			.find(&Finder::aria_role(Role::Heading, "Page not found"))
@@ -666,7 +669,7 @@ mod tests {
 		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
 		tester.pump();
 		tester
-			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
+			.tap(&Finder::aria_role(Role::Button, "Back to Your budgets"))
 			.unwrap();
 		assert_eq!(navigation.current(), Budgets::new().into());
 	}

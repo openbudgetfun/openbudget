@@ -334,6 +334,39 @@ pub(crate) fn pencil_mark(path: &str, class: &str) -> Element {
 		.child(layer(&drawing))
 }
 
+/// A screen's shape in pencil while its figures arrive. `name` gives the
+/// test ids `{name}-pencil` and `{name}-pencil-slow`, which the chrome uses
+/// to show nothing for the first 150 ms and to add `slow` only after 1.5 s;
+/// hosts without the chrome show both at once. The sketch is named `label`.
+pub(crate) fn sketch(name: &str, label: &str, slow: &str, shape: Element) -> Element {
+	View()
+		.test_id(format!("{name}-pencil"))
+		.aria_label(label.to_owned())
+		.class("w-full gap-3")
+		.child(
+			Status(slow.to_owned())
+				.test_id(format!("{name}-pencil-slow"))
+				.class("text-sm"),
+		)
+		.child(shape)
+}
+
+/// Pencil rows in a list's shape: a name and a figure above a rule.
+pub(crate) fn sketch_rows(rows: usize) -> Element {
+	let line = "M1 12 Q44 10 99 12";
+	View().class("w-full gap-3").children((0..rows).map(|_| {
+		View()
+			.class("h-12 gap-2")
+			.child(
+				View()
+					.class("flex-row justify-between")
+					.child(pencil_mark(line, "h-3 w-1/3"))
+					.child(pencil_mark(line, "h-3 w-1/6")),
+			)
+			.child(pencil_mark(line, "h-3 w-full"))
+	}))
+}
+
 pub(crate) fn notice(
 	message: String,
 	progress: Option<Element>,

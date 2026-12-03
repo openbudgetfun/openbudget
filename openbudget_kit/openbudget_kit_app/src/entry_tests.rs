@@ -37,6 +37,15 @@ fn value(tester: &WidgetTester, label: &str) -> Option<String> {
 		.clone()
 }
 
+/// The latest request for focus on the field labelled `label`.
+fn focus_of(tester: &WidgetTester, label: &str) -> Option<u64> {
+	tester
+		.find(&Finder::label(label))
+		.unwrap()
+		.props
+		.focus_request
+}
+
 fn type_in(tester: &mut WidgetTester, label: &str, text: &str) {
 	tester.enter_text(&Finder::label(label), text).unwrap();
 }
@@ -99,9 +108,13 @@ async fn sign_in_checks_each_field_before_sending_and_says_what_to_do_beside_it(
 		.run_until(async {
 			let mut api = Fixture::signed_out().await;
 			let (mut tester, _) = entry(&api, Login).await;
+			assert_eq!(focus_of(&tester, "Email"), None);
 
 			tester.tap(&button("Sign in")).unwrap();
 			tester.find(&alert("Enter your email address.")).unwrap();
+			// Focus moves to the field the error is about.
+			let first = focus_of(&tester, "Email");
+			assert!(first.is_some());
 			// The field itself says it is wrong, and why.
 			let email = tester.find(&Finder::label("Email")).unwrap();
 			assert_eq!(
@@ -118,10 +131,20 @@ async fn sign_in_checks_each_field_before_sending_and_says_what_to_do_beside_it(
 					"Check the email address. It needs an @, as in sam@example.com.",
 				))
 				.unwrap();
+			// Each new error asks again.
+			let to_email = focus_of(&tester, "Email");
+			assert_ne!(to_email, first);
 
 			type_in(&mut tester, "Email", EMAIL);
+			assert_eq!(focus_of(&tester, "Password"), None);
 			tester.tap(&button("Sign in")).unwrap();
 			tester.find(&alert("Enter your password.")).unwrap();
+			assert!(focus_of(&tester, "Password").is_some());
+			assert_eq!(
+				focus_of(&tester, "Email"),
+				to_email,
+				"an error about the password leaves the email alone"
+			);
 			api.quiet().await;
 		})
 		.await;
@@ -136,6 +159,7 @@ async fn a_refused_sign_in_keeps_what_was_typed_and_leads_to_a_reset() {
 			type_in(&mut tester, "Email", EMAIL);
 			type_in(&mut tester, "Password", "wrong horse");
 			tester.tap(&button("Sign in")).unwrap();
+			let before = focus_of(&tester, "Password");
 			api.expect(
 				"emailIdp/login",
 				None,
@@ -144,6 +168,9 @@ async fn a_refused_sign_in_keeps_what_was_typed_and_leads_to_a_reset() {
 			.await
 			.fail(400, json!({}));
 			wait_for_widget(&mut tester, &alert(REFUSED)).await;
+			// The refusal is said beside the password, and focus goes there.
+			assert_ne!(focus_of(&tester, "Password"), before);
+			assert!(focus_of(&tester, "Password").is_some());
 			assert_eq!(value(&tester, "Email").as_deref(), Some(EMAIL));
 			assert_eq!(
 				api.session.entry_email.get_untracked(),
@@ -153,7 +180,7 @@ async fn a_refused_sign_in_keeps_what_was_typed_and_leads_to_a_reset() {
 			// No resting Retry: Sign in is the way to try again.
 			absent(&tester, &button("Retry"));
 
-			tester.tap(&button("Forgot your password?")).unwrap();
+			tester.tap(&link("Forgot your password?")).unwrap();
 			assert_eq!(navigation.current(), ResetPassword.into());
 			wait_for_widget(&mut tester, &Finder::label("Email")).await;
 			assert_eq!(value(&tester, "Email").as_deref(), Some(EMAIL));
@@ -216,9 +243,16 @@ async fn registration_says_where_the_code_went_and_can_send_another() {
 			)
 			.await;
 			tester.get_by_text("Step 2 of 3").unwrap();
+			let code = tester.find(&Finder::label("Verification code")).unwrap();
+			assert_eq!(
+				code.props.aria.as_ref().unwrap().description.as_deref(),
+				Some("Type the code from the email."),
+				"the field says what goes in it"
+			);
 
 			type_in(&mut tester, "Verification code", "1111");
 			tester.tap(&button("Continue")).unwrap();
+			let before = focus_of(&tester, "Verification code");
 			api.expect(
 				"emailIdp/verifyRegistrationCode",
 				None,
@@ -228,6 +262,7 @@ async fn registration_says_where_the_code_went_and_can_send_another() {
 			.fail(400, json!({}));
 			let wrong = "That code did not work. Check the newest email, or send a new code.";
 			wait_for_widget(&mut tester, &alert(wrong)).await;
+			assert_ne!(focus_of(&tester, "Verification code"), before);
 			assert_eq!(value(&tester, "Verification code").as_deref(), Some("1111"));
 
 			tester.tap(&button("Send a new code")).unwrap();
@@ -284,7 +319,7 @@ async fn a_refused_password_says_to_try_a_longer_one() {
 			tester.tap(&button("Create account")).unwrap();
 			api.next().await.reply(auth("new-account"));
 			// Home opens the budgets once it is drawn.
-			wait_for(&mut tester, "Loading budgets…").await;
+			wait_for_widget(&mut tester, &Finder::test_id("picker-pencil")).await;
 			api.wanted("entity/list").await.reply(json!([]));
 			wait_for_widget(
 				&mut tester,
@@ -387,7 +422,7 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 			.await
 			.reply(auth("after-reset"));
 			// Home opens the budgets once it is drawn.
-			wait_for(&mut tester, "Loading budgets…").await;
+			wait_for_widget(&mut tester, &Finder::test_id("picker-pencil")).await;
 			api.wanted("entity/list").await.reply(json!([]));
 			wait_for_widget(
 				&mut tester,
@@ -528,7 +563,7 @@ async fn someone_else_signing_in_on_the_sheet_starts_from_their_own_budgets() {
 				.reply(signed_in_as("someone-else", "theirs"));
 			// Their own budgets are read, not the screen the other session
 			// was on.
-			wait_for(&mut tester, "Loading budgets…").await;
+			wait_for_widget(&mut tester, &Finder::test_id("picker-pencil")).await;
 			let list = api.wanted("entity/list").await;
 			assert_eq!(list.token.as_deref(), Some("Bearer theirs"));
 			list.reply(json!([]));

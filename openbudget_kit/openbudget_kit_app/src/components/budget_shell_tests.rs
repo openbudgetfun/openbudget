@@ -260,7 +260,10 @@ fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
 		("Savings account", "£67.89"),
 		("Travel account", "¥1,200"),
 	] {
-		let link = tester.get_by_role(Role::Link, name).unwrap();
+		// The link is named with its balance, as the row reads.
+		let link = tester
+			.get_by_role(Role::Link, &format!("{name}, {amount}"))
+			.unwrap();
 		let matching = tester.query_all_by_text(amount);
 		assert!(
 			matching.iter().any(|text| {

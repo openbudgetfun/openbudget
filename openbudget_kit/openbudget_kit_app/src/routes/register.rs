@@ -4,6 +4,7 @@
 //! Each error sits beside its field and says what to do next. Nothing typed
 //! is cleared by an error, and going back to change the email keeps it.
 use leptoskit::native::Keyboard;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -14,6 +15,7 @@ use openbudget_serverpod_client::AuthSuccess;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::entry_form::Failure;
+use crate::components::entry_form::Fields;
 use crate::components::entry_form::Part;
 use crate::components::entry_form::Problem;
 use crate::components::entry_form::check_email;
@@ -59,6 +61,7 @@ struct Form {
 	problem: RwSignal<Problem>,
 	/// Said quietly after a new code is sent.
 	notice: RwSignal<Option<String>>,
+	fields: Fields,
 }
 
 enum Outcome {
@@ -78,6 +81,7 @@ impl Form {
 			busy: remember(|| false),
 			problem: remember(|| None),
 			notice: remember(|| None),
+			fields: Fields::new(),
 		}
 	}
 
@@ -106,8 +110,8 @@ impl Form {
 			self.step.get_untracked()
 		};
 		let email = session.entry_email.get_untracked().trim().to_owned();
-		if let Some(problem) = self.problem(step, &email) {
-			self.problem.set(Some(problem));
+		if let Some((part, message)) = self.problem(step, &email) {
+			self.fields.report(self.problem, part, message);
 			return;
 		}
 		self.busy.set(true);
@@ -170,10 +174,11 @@ impl Form {
 					navigation.replace(Home);
 				}
 				Err(error) => {
-					self.problem.set(Some(match failure(&error) {
+					let (part, message) = match failure(&error) {
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(_) => refused(step),
-					}));
+					};
+					self.fields.report(self.problem, part, message);
 				}
 			}
 		});
@@ -250,7 +255,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let main = match step {
 		Step::Email => {
-			email_field(&session, form.problem, {
+			email_field(&session, form.problem, form.fields.email, {
 				let submit = submit.clone();
 				move || submit()
 			})
@@ -260,6 +265,8 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.class(FIGURES)
 				.keyboard(Keyboard::Number)
 				.autocomplete("one-time-code")
+				.aria_description("Type the code from the email.")
+				.focus_on(form.fields.code)
 				.value(form.code.get())
 				.on_change(move |value| {
 					form.code.set(value.to_owned());
@@ -284,10 +291,17 @@ pub fn Page(navigation: &Navigation) -> Element {
 				))
 		}
 		Step::Password => {
-			password_field("Password", form.password, true, form.problem, {
-				let submit = submit.clone();
-				move || submit()
-			})
+			password_field(
+				"Password",
+				form.password,
+				true,
+				form.problem,
+				form.fields.password,
+				{
+					let submit = submit.clone();
+					move || submit()
+				},
+			)
 		}
 	};
 	let (label, busy_label) = match step {
@@ -319,7 +333,9 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(primary(label, busy_label, busy, submit))
 		.children(again)
 		.child(
-			onward("Already have an account? Sign in").on_press(move || to_login.navigate(Login)),
+			onward("Already have an account? Sign in")
+				.role(Role::Link)
+				.on_press(move || to_login.navigate(Login)),
 		);
 
 	entry_page(intro, body, None)

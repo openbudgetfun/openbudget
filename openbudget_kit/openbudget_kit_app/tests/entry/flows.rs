@@ -416,7 +416,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/tax",
 			"Studio · GB",
-			Some("‹ More"),
+			Some("Back to More"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
@@ -437,7 +437,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/assistant",
 			"Fixture conversation",
-			Some("‹ More"),
+			Some("Back to More"),
 			vec![
 				ok(
 					"entity/list",
@@ -489,20 +489,20 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/more/recurring",
 			RECURRING_EMPTY,
-			Some("‹ More"),
+			Some("Back to More"),
 			recurring_reads(),
 		),
 		// The calendar is part of Recurring now; its old address opens it.
 		(
 			"/budgets/company/more/recurring/calendar",
 			RECURRING_EMPTY,
-			Some("‹ More"),
+			Some("Back to More"),
 			recurring_reads(),
 		),
 		(
 			"/budgets/company/tax/profile",
 			"United Kingdom",
-			Some("‹ Taxes"),
+			Some("Back to Taxes"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
@@ -511,7 +511,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books",
 			"No posted balances for this period.",
-			Some("‹ More"),
+			Some("Back to More"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
@@ -532,7 +532,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals",
 			"No book entries yet.",
-			Some("‹ Books"),
+			Some("Back to Books"),
 			vec![ok(
 				"ledger/listJournals",
 				json!({"entityId":"company","limit":100,"cursor":null}),
@@ -542,7 +542,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/new",
 			"Start with a receipt.",
-			Some("‹ Book entries"),
+			Some("Back to Book entries"),
 			vec![],
 		),
 		(
@@ -585,13 +585,13 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/entry",
 			"fixture.pdf",
-			Some("‹ Book entries"),
+			Some("Back to Book entries"),
 			detail_requests(&company, "draft"),
 		),
 		(
 			"/budgets/company/books/journals/entry",
 			"fixture.pdf",
-			Some("‹ Book entries"),
+			Some("Back to Book entries"),
 			detail_requests(&company, "posted"),
 		),
 	];
@@ -684,7 +684,8 @@ async fn resting_routes_keep_actions_quiet() {
 						}
 						pending.extend(surface.children(id).iter().rev().copied());
 					}
-					let expected_back = back.filter(|label| *label != "‹ More" || width < 600.0);
+					let expected_back =
+						back.filter(|label| *label != "Back to More" || width < 600.0);
 					if let Some(expected) = expected_back {
 						assert_eq!(
 							buttons.first().map(|button| button.0.as_str()),
@@ -693,8 +694,8 @@ async fn resting_routes_keep_actions_quiet() {
 						);
 					} else {
 						assert!(
-							tester.query(&button("‹ More")).unwrap().is_none()
-								&& tester.query(&button("‹ Budget")).unwrap().is_none(),
+							tester.query(&button("Back to More")).unwrap().is_none()
+								&& tester.query(&button("Back to Budget")).unwrap().is_none(),
 							"{path} at {width}"
 						);
 					}
@@ -1207,7 +1208,7 @@ async fn picker_lists_budgets_by_section_and_switching_keeps_the_screen() {
 			tester.tap(&button("New budget")).unwrap();
 			wait_for(&mut tester, &Finder::aria_role(Role::Heading, "New budget")).await;
 			assert_eq!(navigation.current().href().as_str(), "/entities/create");
-			tester.get(&button("‹ Budgets")).unwrap();
+			tester.get(&button("Back to Budgets")).unwrap();
 		})
 		.await;
 
@@ -1324,7 +1325,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				.get_by_role(Role::Heading, "Give your money a job.")
 				.unwrap();
 			tester.get_by_text("OpenBudget").unwrap();
-			tester.tap(&button("I already have an account")).unwrap();
+			tester.tap(&Finder::aria_role(Role::Link, "I already have an account")).unwrap();
 			log_in(&mut tester);
 			wait_for(
 				&mut tester,
@@ -1428,7 +1429,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				navigation.current().href().as_str(),
 				"/budgets/company/books"
 			);
-			tester.tap(&button("‹ More")).unwrap();
+			tester.tap(&button("Back to More")).unwrap();
 			assert_eq!(
 				navigation.current().href().as_str(),
 				"/budgets/company/more"
@@ -1488,7 +1489,9 @@ async fn sole_personal_budget_opens_even_with_a_business_budget() {
 		.run_until(async {
 			let navigation = Navigation::new(Route::parse("/").unwrap());
 			let mut tester = mount(navigation.clone(), session);
-			tester.tap(&button("I already have an account")).unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Link, "I already have an account"))
+				.unwrap();
 			log_in(&mut tester);
 			wait_for(&mut tester, &Finder::aria_role(Role::Table, "Categories")).await;
 			tester.get_by_text("Household budget").unwrap();
@@ -1757,7 +1760,9 @@ async fn plan_coaches_a_new_budget_through_its_first_payday() {
 				.get(&Finder::test_id("plan-category-groceries"))
 				.unwrap();
 			tester.get(&button("Add group")).unwrap();
-			tester.tap(&button("Skip Give every pound a job")).unwrap();
+			tester
+				.tap(&button("Skip step 2: Give every pound a job"))
+				.unwrap();
 			tester
 				.get(&Finder::label("Step 3 of 3, Plan for what's coming, next"))
 				.unwrap();

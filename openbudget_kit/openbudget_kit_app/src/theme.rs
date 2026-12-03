@@ -301,13 +301,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
-		 [data-testid=plan-pencil]{{animation:plan-show 0s 150ms both}}
-		 [data-testid=plan-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
-		 [data-testid=register-pencil]{{animation:plan-show 0s 150ms both}}
-		 [data-testid=register-pencil-slow]{{animation:plan-show 0s 1500ms both}}
+		 [data-testid$=-pencil]{{animation:plan-show 0s 150ms both}}
+		 [data-testid$=-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
@@ -672,5 +670,29 @@ mod source_tests {
 				assert!(ring.contrast(surface.get(appearance)) >= 3.0);
 			}
 		}
+	}
+
+	/// A loading sketch shows nothing for its first 150 ms and says why it is
+	/// slow only after 1.5 s, on every screen that sketches in pencil.
+	#[test]
+	fn every_pencil_sketch_waits_then_says_it_is_slow() {
+		let css = crate::theme::budget_chrome_css();
+		assert!(css.contains("[data-testid$=-pencil]{animation:plan-show 0s 150ms both}"));
+		assert!(css.contains("[data-testid$=-pencil-slow]{animation:plan-show 0s 1500ms both}"));
+
+		let sketch = crate::components::ledger_layout::sketch(
+			"picker",
+			"Loading budgets",
+			"Sketching your budgets while they arrive…",
+			leptoskit::prelude::View(),
+		);
+		assert_eq!(sketch.props.test_id(), Some("picker-pencil"));
+		assert_eq!(
+			sketch.props.accessibility_label.as_deref(),
+			Some("Loading budgets")
+		);
+		let slow = &sketch.children[0];
+		assert_eq!(slow.props.test_id(), Some("picker-pencil-slow"));
+		assert!(format!("{slow:?}").contains("Sketching your budgets while they arrive…"));
 	}
 }
