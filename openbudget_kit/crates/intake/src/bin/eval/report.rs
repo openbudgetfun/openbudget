@@ -44,11 +44,13 @@ pub struct Record {
 pub struct Report {
 	dir: PathBuf,
 	records: Vec<Record>,
+	_lock: Option<RunLock>,
 }
 
 impl Report {
 	pub fn new(dir: &Path) -> Result<Self> {
 		fs::create_dir_all(dir)?;
+		let lock = RunLock::acquire(dir)?;
 		File::options()
 			.create_new(true)
 			.write(true)
@@ -57,7 +59,54 @@ impl Report {
 		Ok(Self {
 			dir: dir.to_owned(),
 			records: Vec::new(),
+			_lock: Some(lock),
 		})
+	}
+
+	pub fn resume_full(dir: &Path, prior_attempts: usize) -> Result<Self> {
+		let lock = RunLock::acquire(dir)?;
+		let log = fs::read_to_string(dir.join("runs.jsonl"))?;
+		let records = log
+			.lines()
+			.map(serde_json::from_str::<Record>)
+			.collect::<serde_json::Result<Vec<_>>>()?;
+		let observed: std::collections::BTreeSet<_> = records
+			.iter()
+			.map(|record| (&record.stage, &record.route, &record.id, record.repeat))
+			.collect();
+		ensure!(
+			records.len() == prior_attempts
+				&& observed.len() == prior_attempts
+				&& records.iter().all(|record| {
+					matches!(
+						record.stage.as_str(),
+						"v1-smoke" | "v1-probe" | "v1-stress" | "v2-stress" | "v3-stress"
+					) && record.transport_error.is_none()
+						&& record.observation.as_ref().is_some_and(|observation| {
+							MODEL.strip_prefix("opencode-go/") == Some(observation.model.as_str())
+						})
+				}),
+			"resume requires a completed smoke, probe and stress checkpoint with no provider error or full-matrix attempts"
+		);
+
+		Ok(Self {
+			dir: dir.to_owned(),
+			records,
+			_lock: Some(lock),
+		})
+	}
+
+	pub fn probe_media_sent(&self, route: &str) -> Result<bool> {
+		let observation = self
+			.records
+			.iter()
+			.find(|record| record.stage == "v1-probe" && record.route == route)
+			.and_then(|record| record.observation.as_ref());
+		let Some(observation) = observation else {
+			anyhow::bail!("saved attachment probe is missing for {route}");
+		};
+
+		Ok(!observation.media.is_empty())
 	}
 
 	pub fn rescore(
@@ -96,6 +145,7 @@ impl Report {
 		let report = Self {
 			dir: dir.to_owned(),
 			records,
+			_lock: None,
 		};
 		let blocker = report
 			.records
@@ -322,6 +372,23 @@ impl Report {
 		}
 
 		groups
+	}
+}
+
+struct RunLock(PathBuf);
+
+impl RunLock {
+	fn acquire(dir: &Path) -> Result<Self> {
+		let path = dir.join(".run.lock");
+		File::options().create_new(true).write(true).open(&path)?;
+
+		Ok(Self(path))
+	}
+}
+
+impl Drop for RunLock {
+	fn drop(&mut self) {
+		let _ = fs::remove_file(&self.0);
 	}
 }
 

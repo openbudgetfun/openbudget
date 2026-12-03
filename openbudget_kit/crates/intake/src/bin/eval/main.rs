@@ -4,6 +4,7 @@ mod opencode;
 mod report;
 
 use std::env;
+use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -70,19 +71,43 @@ fn main() -> Result<()> {
 		[flag] if flag == "--validate-media" => {
 			for fixture in fixtures::load()? {
 				let dir = tempfile::tempdir()?;
-				let media = Media::render(dir.path(), &fixture)?;
-				let pdf_text = media.pdf_text()?;
-				let ocr = media.ocr_text(&fixture.locale)?;
+				let mut media = Media::render(dir.path(), &fixture)?;
+				media.prepare_text(true, true, &fixture.locale)?;
 				println!(
 					"{}: {} page(s), {} text-layer bytes, {} OCR bytes",
 					fixture.id,
 					media.images().count(),
-					pdf_text.len(),
-					ocr.len()
+					media.pdf_text.as_ref().map_or(0, String::len),
+					media.ocr_text.as_ref().map_or(0, String::len)
 				);
 			}
 		}
-		[flag, dir] if flag == "--live" => live(PathBuf::from(dir))?,
+		[flag, dir] if flag == "--live" => live(PathBuf::from(dir), None)?,
+		[flag, dir, media_dir] if flag == "--prepare-full" => {
+			let fixtures = fixtures::load()?;
+			let (_report, routes) = full_checkpoint(Path::new(dir), &fixtures)?;
+			let root = Path::new(media_dir);
+			prepare_full(root, &fixtures, routes)?;
+			let prepared = load_full(root, &fixtures, routes)?;
+
+			for case in &prepared {
+				println!(
+					"{}: verified PDF, {} PNG page(s), {} PDF text bytes, {} OCR bytes",
+					case.fixture.id,
+					case.media.images().count(),
+					case.media.pdf_text.as_ref().map_or(0, String::len),
+					case.media.ocr_text.as_ref().map_or(0, String::len)
+				);
+			}
+			println!(
+				"Verified {} prepared documents for {} calls",
+				prepared.len(),
+				prepared.len() * routes.len() * REPEATS
+			);
+		}
+		[flag, dir, media_dir] if flag == "--resume-full" => {
+			live(PathBuf::from(dir), Some(Path::new(media_dir)))?
+		}
 		[flag, dir] if flag == "--rescore" => {
 			let fixtures = fixtures::load()?;
 			Report::rescore(Path::new(dir), |record, text| {
@@ -100,7 +125,7 @@ fn main() -> Result<()> {
 		}
 		_ => {
 			bail!(
-				"usage: intake-eval --schema | --validate | --validate-media | --preflight | --live OUTPUT_DIR | --rescore OUTPUT_DIR"
+				"usage: intake-eval --schema | --validate | --validate-media | --preflight | --live OUTPUT_DIR | --prepare-full OUTPUT_DIR MEDIA_DIR | --resume-full OUTPUT_DIR MEDIA_DIR | --rescore OUTPUT_DIR"
 			)
 		}
 	}
@@ -108,13 +133,23 @@ fn main() -> Result<()> {
 	Ok(())
 }
 
-fn live(output: PathBuf) -> Result<()> {
+fn live(output: PathBuf, prepared_dir: Option<&Path>) -> Result<()> {
 	let fixtures = fixtures::load()?;
+	let (mut report, resume) = if let Some(dir) = prepared_dir {
+		let (report, routes) = full_checkpoint(&output, &fixtures)?;
+		let prepared = load_full(dir, &fixtures, routes)?;
+		(report, Some((prepared, routes)))
+	} else {
+		(Report::new(&output)?, None)
+	};
 	let key =
 		env::var_os("OPENCODE_API_KEY").context("Monosecret did not supply OPENCODE_API_KEY")?;
 	let runner = Runner::new(key)?;
-	let mut report = Report::new(&output)?;
-	let result = evaluate(&runner, &mut report, &fixtures);
+	let result = if let Some((prepared, routes)) = resume {
+		evaluate_full(&runner, &mut report, &prepared, routes)
+	} else {
+		evaluate(&runner, &mut report, &fixtures)
+	};
 	report.summary(
 		result
 			.as_ref()
@@ -123,6 +158,16 @@ fn live(output: PathBuf) -> Result<()> {
 			.as_deref(),
 	)?;
 	result
+}
+
+fn full_checkpoint(output: &Path, fixtures: &[Fixture]) -> Result<(Report, [Route; 3])> {
+	let prior_attempts =
+		SMOKE.len() + 2 + fixtures.iter().filter(|fixture| fixture.stress).count() * REPEATS * 3;
+	let report = Report::resume_full(output, prior_attempts)?;
+	let pdf = report.probe_media_sent(Route::PdfAttachment.label())?;
+	let image = report.probe_media_sent(Route::ImageAttachment.label())?;
+
+	Ok((report, full_routes(pdf, image)))
 }
 
 fn evaluate(runner: &Runner, report: &mut Report, fixtures: &[Fixture]) -> Result<()> {
@@ -173,16 +218,10 @@ fn evaluate(runner: &Runner, report: &mut Report, fixtures: &[Fixture]) -> Resul
 	}
 	.run(runner, report, dir.path(), Some(&media))?;
 
-	let pdf_route = if pdf.media_sent {
-		Route::PdfAttachment
-	} else {
-		Route::PdfText
-	};
-	let image_route = if image.media_sent {
-		Route::ImageAttachment
-	} else {
-		Route::ImageOcr
-	};
+	let routes = full_routes(pdf.media_sent, image.media_sent);
+	let full_dir = runner.case_dir()?;
+	prepare_full(full_dir.path(), fixtures, routes)?;
+	let prepared = load_full(full_dir.path(), fixtures, routes)?;
 
 	for (stage, version) in [("v1-stress", 1), ("v2-stress", 2), ("v3-stress", 3)] {
 		for fixture in fixtures.iter().filter(|fixture| fixture.stress) {
@@ -201,20 +240,89 @@ fn evaluate(runner: &Runner, report: &mut Report, fixtures: &[Fixture]) -> Resul
 		}
 	}
 
-	for fixture in fixtures {
-		let dir = runner.case_dir()?;
-		let media = Media::render(dir.path(), fixture)?;
+	evaluate_full(runner, report, &prepared, routes)
+}
 
-		for route in [Route::Text, pdf_route, image_route] {
+fn full_routes(pdf: bool, image: bool) -> [Route; 3] {
+	[
+		Route::Text,
+		if pdf {
+			Route::PdfAttachment
+		} else {
+			Route::PdfText
+		},
+		if image {
+			Route::ImageAttachment
+		} else {
+			Route::ImageOcr
+		},
+	]
+}
+
+struct Prepared<'a> {
+	fixture: &'a Fixture,
+	media: Media,
+}
+
+fn text_routes(routes: [Route; 3]) -> (bool, bool) {
+	(
+		routes.iter().any(|route| matches!(route, Route::PdfText)),
+		routes.iter().any(|route| matches!(route, Route::ImageOcr)),
+	)
+}
+
+/// Media generators can disappear during a long run, for example after store GC.
+/// Finish local processing before beginning the lengthy matrix of model calls.
+fn prepare_full(root: &Path, fixtures: &[Fixture], routes: [Route; 3]) -> Result<()> {
+	let (pdf, ocr) = text_routes(routes);
+
+	for fixture in fixtures {
+		let dir = root.join(&fixture.id);
+		fs::create_dir(&dir)?;
+		let mut media = Media::render(&dir, fixture).with_context(|| fixture.id.clone())?;
+		media
+			.prepare_text(pdf, ocr, &fixture.locale)
+			.with_context(|| fixture.id.clone())?;
+		media.save()?;
+	}
+
+	Ok(())
+}
+
+fn load_full<'a>(
+	root: &Path,
+	fixtures: &'a [Fixture],
+	routes: [Route; 3],
+) -> Result<Vec<Prepared<'a>>> {
+	let (pdf, ocr) = text_routes(routes);
+
+	fixtures
+		.iter()
+		.map(|fixture| {
+			let media = Media::load(&root.join(&fixture.id), fixture, pdf, ocr)
+				.with_context(|| fixture.id.clone())?;
+			Ok(Prepared { fixture, media })
+		})
+		.collect()
+}
+
+fn evaluate_full(
+	runner: &Runner,
+	report: &mut Report,
+	prepared: &[Prepared<'_>],
+	routes: [Route; 3],
+) -> Result<()> {
+	for case in prepared {
+		for route in routes {
 			for repeat in 1..=REPEATS {
 				Call {
-					fixture,
+					fixture: case.fixture,
 					stage: "v3-full",
 					route,
 					repeat,
 					version: 3,
 				}
-				.run(runner, report, dir.path(), Some(&media))?;
+				.run(runner, report, case.media.directory(), Some(&case.media))?;
 			}
 		}
 	}
@@ -255,16 +363,20 @@ impl Call<'_> {
 			}
 			Route::PdfText => {
 				(
-					document_prompt(&media.context("missing PDF")?.pdf_text()?),
+					document_prompt(
+						media
+							.and_then(|media| media.pdf_text.as_deref())
+							.context("missing extracted PDF text")?,
+					),
 					vec![],
 				)
 			}
 			Route::ImageOcr => {
 				(
 					document_prompt(
-						&media
-							.context("missing page render")?
-							.ocr_text(&self.fixture.locale)?,
+						media
+							.and_then(|media| media.ocr_text.as_deref())
+							.context("missing OCR text")?,
 					),
 					vec![],
 				)
