@@ -1,10 +1,19 @@
 //! Drawn frames for OpenBudget controls.
+//!
+//! Every control drawn here follows Skribble's focus rule: a focused control
+//! redraws its own hand-drawn outline in the ballpoint at a heavier stroke,
+//! and no browser or platform focus ring is drawn around it.
+use std::hash::Hash;
+
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::FocusOutline;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::components;
 
+use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::CONTROL;
 use crate::theme::OPENBUDGET;
@@ -27,12 +36,59 @@ pub fn SketchPrimary(label: impl Into<String>) -> Element {
 
 fn button(label: String, variant: ButtonVariant) -> Element {
 	let ink = components::button(variant, 1, OPENBUDGET);
-	Pressable(label.clone())
-		.class("w-full items-center justify-center min-h-11 px-5 py-3")
-		.class(BODY)
-		.class(tone_class("text", ink.content_tone()))
+	drawn_control(
+		Pressable(label.clone())
+			.class("w-full items-center justify-center min-h-11 px-5 py-3")
+			.class(BODY)
+			.class(tone_class("text", ink.content_tone())),
+		&ink,
+		FocusIndicator::WhileFocusVisible,
+		&label,
+	)
+	.child(Text(label).class(LABEL))
+}
+
+/// `control` framed by `ink`, with its focus drawn by hand: the frame's
+/// outline is redrawn in the ballpoint at a heavier stroke while `shows`
+/// says so, and the host draws no focus ring of its own. `key` names the
+/// control on its screen; its accessible name is a good key.
+///
+/// The frame and its focus outline become the control's first children, so
+/// add the rest after.
+pub(crate) fn drawn_control(
+	control: Element,
+	ink: &Ink,
+	shows: FocusIndicator,
+	key: impl Hash,
+) -> Element {
+	let focus = FocusOutline::new(ink, BALLPOINT, shows, key);
+	focus.control(
+		control
+			.child(layer(&ink.drawing()))
+			.child(focus.indicator()),
+	)
+}
+
+/// `frame` drawn with `ink` around `field`, which takes focus: the frame's
+/// outline turns heavier and blue while the field holds focus.
+fn framed_field(frame: Element, ink: &Ink, field: Element, key: impl Hash) -> Element {
+	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
+	frame
 		.child(layer(&ink.drawing()))
-		.child(Text(label).class(LABEL))
+		.child(focus.indicator())
+		.child(focus.control(field))
+}
+
+/// What names a framed field on its screen: its accessible name, else its
+/// test id, else its placeholder.
+fn field_key(field: &Element) -> String {
+	let props = &field.props;
+	props
+		.accessibility_label
+		.clone()
+		.or_else(|| props.test_id().map(str::to_owned))
+		.or_else(|| props.placeholder.clone())
+		.unwrap_or_default()
 }
 
 const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
@@ -50,33 +106,35 @@ const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
 /// Frame the existing native field without changing its input behavior.
 pub fn sketch_input(field: Element) -> Element {
 	let ink = components::input(1, INPUT_THEME);
-	View()
-		.class("justify-center px-4")
-		.child(layer(&ink.drawing()))
-		.child(
-			// The field fills its frame, so a tap anywhere inside it lands.
-			field
-				.class("min-h-11 w-full border-0 py-3 text-base")
-				.class(tone_class("bg", TRANSPARENT))
-				.class(BODY)
-				.class(tone_class("text", OPENBUDGET.ink())),
-		)
+	let key = (1, field_key(&field));
+	framed_field(
+		View().class("justify-center px-4"),
+		&ink,
+		// The field fills its frame, so a tap anywhere inside it lands.
+		field
+			.class("min-h-11 w-full border-0 py-3 text-base")
+			.class(tone_class("bg", TRANSPARENT))
+			.class(BODY)
+			.class(tone_class("text", OPENBUDGET.ink())),
+		key,
+	)
 }
 
 /// Draw the frame around a single-line editor with room for native insets.
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
-	View()
-		.class("w-full px-4")
-		.child(layer(&ink.drawing()))
-		.child(
-			// Android's EditText retains its insets after the background is removed.
-			field
-				.class("min-h-11 w-full border-0 py-3 text-base")
-				.class(tone_class("bg", TRANSPARENT))
-				.class(BODY)
-				.class(tone_class("text", OPENBUDGET.ink())),
-		)
+	let key = (seed, field_key(&field));
+	framed_field(
+		View().class("w-full px-4"),
+		&ink,
+		// Android's EditText retains its insets after the background is removed.
+		field
+			.class("min-h-11 w-full border-0 py-3 text-base")
+			.class(tone_class("bg", TRANSPARENT))
+			.class(BODY)
+			.class(tone_class("text", OPENBUDGET.ink())),
+		key,
+	)
 }
 
 /// Give the editor the same visible and accessible name.
@@ -113,14 +171,18 @@ pub fn HandButton(
 	class: Option<String>,
 ) -> Element {
 	let ink = components::button(variant, seed, theme);
-	let button = Pressable(label.clone())
-		.class("self-start items-center justify-center min-h-11 px-5 py-3")
-		.class(BODY)
-		.class(tone_class("text", ink.content_tone()))
-		.enabled(!disabled)
-		.child(layer(&ink.drawing()))
-		.child(Text(label).class(LABEL))
-		.on_press(on_press);
+	let button = drawn_control(
+		Pressable(label.clone())
+			.class("self-start items-center justify-center min-h-11 px-5 py-3")
+			.class(BODY)
+			.class(tone_class("text", ink.content_tone()))
+			.enabled(!disabled),
+		&ink,
+		FocusIndicator::WhileFocusVisible,
+		(seed, &label),
+	)
+	.child(Text(label).class(LABEL))
+	.on_press(on_press);
 	let button = if disabled {
 		button.class("opacity-50")
 	} else {
@@ -129,5 +191,55 @@ pub fn HandButton(
 	match class {
 		Some(class) => button.class(class),
 		None => button,
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// How many drawn focus indicators `element` holds, itself included.
+	fn indicators(element: &Element) -> usize {
+		usize::from(element.props.focus_indicator().is_some())
+			+ element.children.iter().map(indicators).sum::<usize>()
+	}
+
+	/// Skribble's focus rule, for the controls this app draws: each turns the
+	/// host's focus ring off and carries exactly one drawn indicator, which
+	/// redraws its frame. It does not check what the indicator looks like
+	/// (LeptosKit's own tests do) or that the browser hides its outline.
+	#[test]
+	fn drawn_controls_draw_their_own_focus() {
+		let buttons = [
+			("secondary", SketchButton("Cancel")),
+			("primary", SketchPrimary("Sign in")),
+			(
+				"hand",
+				HandButton::builder()
+					.label("Continue")
+					.on_press(|| {})
+					.build(),
+			),
+			(
+				"checkbox",
+				crate::components::calm_forms::check("Keep", true, |_| {}),
+			),
+		];
+		for (name, button) in buttons {
+			assert!(button.props.draws_own_focus(), "{name} keeps the host ring");
+			assert_eq!(indicators(&button), 1, "{name}");
+		}
+
+		let framed = sketch_input(TextInput().aria_label("Email"));
+		let [frame, indicator, field] = framed.children.as_slice() else {
+			panic!("a framed field is its frame, its focus outline and the field");
+		};
+		assert_eq!(frame.props.focus_indicator(), None);
+		assert_eq!(
+			indicator.props.focus_indicator(),
+			Some(FocusIndicator::WhileFocused)
+		);
+		assert!(field.props.draws_own_focus());
+		assert!(!framed.props.draws_own_focus());
 	}
 }

@@ -339,16 +339,20 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		54,
 		OPENBUDGET,
 	);
-	Pressable(label.clone())
-		.class("relative min-h-[44px] max-w-full justify-center items-center px-2 py-1")
-		.class(tone_class("text", ink.content_tone()))
-		.child(leptoskit_skribble::ink::layer(&ink.drawing()))
-		.child(
-			Text(label)
-				.class(BODY)
-				.class("text-sm text-center font-bold max-[600px]:text-xs"),
-		)
-		.on_press(on_press)
+	crate::components::sketch::drawn_control(
+		Pressable(label.clone())
+			.class("relative min-h-[44px] max-w-full justify-center items-center px-2 py-1")
+			.class(tone_class("text", ink.content_tone())),
+		&ink,
+		FocusIndicator::WhileFocusVisible,
+		("banner", &label),
+	)
+	.child(
+		Text(label)
+			.class(BODY)
+			.class("text-sm text-center font-bold max-[600px]:text-xs"),
+	)
+	.on_press(on_press)
 }
 
 /// The line under Ready to assign: what the figure means for this month and

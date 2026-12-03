@@ -294,7 +294,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_3d"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "leptoskit_log",
  "log",
@@ -303,7 +303,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_agent_ui"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -314,12 +314,12 @@ dependencies = [
 [[package]]
 name = "leptoskit_animation"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 
 [[package]]
 name = "leptoskit_log"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "cc",
  "log",
@@ -328,7 +328,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_native"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_animation",
@@ -342,7 +342,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "cc",
  "thiserror",
@@ -351,7 +351,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_testing"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -362,7 +362,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_yoga"
 version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=a0399f3a1c40ad842cd0b73067e0b1fb56425e62#a0399f3a1c40ad842cd0b73067e0b1fb56425e62"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 
 [[package]]
 name = "libc"

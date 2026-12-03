@@ -264,8 +264,13 @@ pub fn paper_ground() -> String {
 /// ballpoint ring sits outside it. The paper band keeps the ring apart from
 /// a blue primary button, and the ring stands clear of paper, mist and the
 /// selected tint around it.
+///
+/// A hand-drawn control draws its own focus, redrawing its outline in the
+/// ballpoint, so the ring skips it and the frame around a drawn field.
 #[cfg(any(test, feature = "web"))]
 pub(crate) fn budget_chrome_css() -> String {
+	// LeptosKit marks a control that draws its own focus with this attribute.
+	const DRAWN: &str = "[data-lk-focus-ring=drawn]";
 	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba, shadow: Rgba| {
 		format!(
 			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{}}}",
@@ -301,16 +306,16 @@ pub(crate) fn budget_chrome_css() -> String {
 	);
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
-		 [data-lk-root] :focus-visible,
-		 [data-lk-root] :has(> :is(input, textarea):focus-visible){{
+		 [data-lk-root] :focus-visible:not({DRAWN}),
+		 [data-lk-root] :has(> :is(input, textarea):focus-visible:not({DRAWN})){{
 		     outline:3px solid var(--budget-focus);outline-offset:2px;
 		     box-shadow:0 0 0 2px var(--budget-focus-gap);border-radius:6px
 		 }}
 		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6, [role=heading]):focus-visible{{
 		     outline:none;box-shadow:none
 		 }}
-		 [data-lk-root] [data-testid=budget-nav-link]:focus-visible,
-		 [data-lk-root] [data-testid=budget-sidebar-toggle]:focus-visible{{
+		 [data-lk-root] [data-testid=budget-nav-link]:focus-visible:not({DRAWN}),
+		 [data-lk-root] [data-testid=budget-sidebar-toggle]:focus-visible:not({DRAWN}){{
 		     outline-offset:-3px;box-shadow:inset 0 0 0 5px var(--budget-focus-gap)
 		 }}
 		 [data-lk-root] [data-testid=jot-line]:focus-visible,
@@ -737,6 +742,23 @@ mod source_tests {
 			.map(|(location, _)| location)
 			.collect();
 		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// A hand-drawn control draws its own focus, so the app's ring skips it,
+	/// the frame around a drawn field, and a framed navigation link.
+	#[test]
+	fn the_web_ring_leaves_hand_drawn_controls_to_draw_their_own_focus() {
+		use super::*;
+
+		let css = budget_chrome_css();
+		for selector in [
+			"[data-lk-root] :focus-visible:not([data-lk-focus-ring=drawn])",
+			"[data-lk-root] :has(> :is(input, textarea):focus-visible:not([data-lk-focus-ring=drawn]))",
+			"[data-testid=budget-nav-link]:focus-visible:not([data-lk-focus-ring=drawn])",
+		] {
+			assert!(css.contains(selector), "missing {selector}");
+		}
+		assert!(!css.contains("[data-lk-root] :focus-visible,"));
 	}
 
 	/// The placeholder and two-tone focus ring remain legible on both

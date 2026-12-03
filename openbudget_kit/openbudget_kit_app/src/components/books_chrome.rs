@@ -8,7 +8,6 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::components;
 
@@ -125,16 +124,21 @@ pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str, filled: bool) 
 	let target = JournalNew {
 		entity_id: entity_id.to_owned(),
 	};
-	Pressable("New entry")
-		.test_id("books-new-entry")
-		.class(
-			"relative min-h-11 shrink-0 flex-row items-center justify-center gap-1.5 px-3 py-1.5",
-		)
-		.class(tone_class("text", ink.content_tone()))
-		.child(layer(&ink.drawing()))
-		.child(Icon::Add.draw("size-4", ink.content_tone()))
-		.child(Text("New entry").class(BODY).class("text-sm font-bold"))
-		.on_press(move || navigation.navigate(target.clone()))
+	crate::components::sketch::drawn_control(
+		Pressable("New entry")
+			.test_id("books-new-entry")
+			.class(
+				"relative min-h-11 shrink-0 flex-row items-center justify-center gap-1.5 px-3 \
+				 py-1.5",
+			)
+			.class(tone_class("text", ink.content_tone())),
+		&ink,
+		FocusIndicator::WhileFocusVisible,
+		"New entry",
+	)
+	.child(Icon::Add.draw("size-4", ink.content_tone()))
+	.child(Text("New entry").class(BODY).class("text-sm font-bold"))
+	.on_press(move || navigation.navigate(target.clone()))
 }
 
 /// The top of a Books view. `tools` sit beside the segments on a wide

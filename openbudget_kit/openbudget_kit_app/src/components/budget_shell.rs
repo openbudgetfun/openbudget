@@ -12,6 +12,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_skribble::FillStyle;
+use leptoskit_skribble::FocusOutline;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
@@ -294,7 +295,7 @@ impl Shell<'_> {
 				.class(tone_class("bg", SELECT))
 				.class("rounded-lg");
 			if mode != NavMode::Tab {
-				link = link.child(frame(BALLPOINT, None, 11));
+				link = framed_link(link, BALLPOINT, None, 11, label);
 			}
 		}
 
@@ -388,30 +389,39 @@ impl Shell<'_> {
 		let link = navigation_link(self.navigation, picker, &format!("Switch budget: {name}"));
 		match mode {
 			NavMode::Sidebar => {
-				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
-					.class(tone_class("bg", PAPER))
-					.child(frame(OPENBUDGET.ink(), None, 15))
-					.child(
-						View()
-							.class("min-w-0 flex-1")
-							.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
-							.children(detail.map(|detail| {
-								Text(detail)
-									.class("text-xs")
-									.class(tone_class("text", INK_3))
-							})),
-					)
-					.child(Icon::Down.draw("size-4", INK_2))
+				framed_link(
+					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
+						.class(tone_class("bg", PAPER)),
+					OPENBUDGET.ink(),
+					None,
+					15,
+					name,
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1")
+						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
+						.children(detail.map(|detail| {
+							Text(detail)
+								.class("text-xs")
+								.class(tone_class("text", INK_3))
+						})),
+				)
+				.child(Icon::Down.draw("size-4", INK_2))
 			}
 			NavMode::Rail => {
 				// The rail is too narrow for a name: the budget's initials
 				// stand for it, and the accessible name says which it is.
-				link.class("min-h-11 gap-1 items-center justify-center px-1 py-2")
+				let ink = frame_ink(OPENBUDGET.ink(), Some(SELECT), 15);
+				let focus = nav_focus(&ink, 15, name);
+				focus
+					.control(link.class("min-h-11 gap-1 items-center justify-center px-1 py-2"))
 					.child(
 						View()
 							.aria_hidden(true)
 							.class("relative size-10 items-center justify-center")
-							.child(frame(OPENBUDGET.ink(), Some(SELECT), 15))
+							.child(layer(&ink.drawing()))
+							.child(focus.indicator())
 							.child(Text(monogram(name)).class("text-sm leading-5 font-bold")),
 					)
 					.child(Icon::Down.draw("size-3", INK_2))
@@ -719,10 +729,14 @@ impl Shell<'_> {
 		.class(tone_class("hover:bg", MIST_2))
 		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 px-2 py-1");
 		if current {
-			item = item
-				.aria_current(Current::Page)
-				.class(tone_class("bg", SELECT))
-				.child(frame(BALLPOINT, None, 28));
+			item = framed_link(
+				item.aria_current(Current::Page)
+					.class(tone_class("bg", SELECT)),
+				BALLPOINT,
+				None,
+				28,
+				&account.name,
+			);
 		}
 		item.child(
 			View()
@@ -761,8 +775,8 @@ impl Shell<'_> {
 		if current {
 			item = item
 				.aria_current(Current::Page)
-				.class(tone_class("bg", SELECT))
-				.child(frame(BALLPOINT, None, 28));
+				.class(tone_class("bg", SELECT));
+			item = framed_link(item, BALLPOINT, None, 28, &account.name);
 		}
 		if let Some(description) =
 			crate::components::calm::overdrawn(account.balance_minor, &account.currency_code)
@@ -783,11 +797,16 @@ impl Shell<'_> {
 		let current = self.route == &more;
 		let mut settings = navigation_link(self.navigation, more, "Settings").class(mode.classes());
 		if current {
-			settings = settings
-				.aria_current(Current::Page)
-				.class(tone_class("bg", SELECT))
-				.class("rounded-lg")
-				.child(frame(BALLPOINT, None, 35));
+			settings = framed_link(
+				settings
+					.aria_current(Current::Page)
+					.class(tone_class("bg", SELECT))
+					.class("rounded-lg"),
+				BALLPOINT,
+				None,
+				35,
+				"Settings",
+			);
 		}
 		let settings = settings
 			.child(Icon::Settings.draw("size-4", INK_2))
@@ -891,7 +910,7 @@ fn disc(pen: Tone, fill: Tone, seed: i64) -> Element {
 
 /// A drawn frame around a navigation item in `pen`, filled with `fill` when
 /// one is given.
-fn frame(pen: Tone, fill: Option<Tone>, seed: i64) -> Element {
+fn frame_ink(pen: Tone, fill: Option<Tone>, seed: i64) -> Ink {
 	let ink = Ink::outline(
 		InkShape::Rectangle,
 		Canvas::new(120.0, 40.0),
@@ -899,11 +918,29 @@ fn frame(pen: Tone, fill: Option<Tone>, seed: i64) -> Element {
 		OPENBUDGET,
 	)
 	.outlined(pen);
-	let ink = match fill {
+	match fill {
 		Some(fill) => ink.filled(FillStyle::Solid, fill),
 		None => ink,
-	};
-	layer(&ink.drawing())
+	}
+}
+
+/// The focus outline of a navigation item's frame drawn with `ink`.
+fn nav_focus(ink: &Ink, seed: i64, key: &str) -> FocusOutline {
+	FocusOutline::new(
+		ink,
+		BALLPOINT,
+		FocusIndicator::WhileFocusVisible,
+		(seed, key),
+	)
+}
+
+/// `link` drawn around by a frame that is also its focus: the frame's
+/// outline turns heavier and blue on keyboard focus, and the link draws no
+/// focus ring of its own.
+fn framed_link(link: Element, pen: Tone, fill: Option<Tone>, seed: i64, key: &str) -> Element {
+	let ink = frame_ink(pen, fill, seed);
+	let focus = nav_focus(&ink, seed, key);
+	focus.control(link.child(layer(&ink.drawing())).child(focus.indicator()))
 }
 
 /// A balance below zero is written in the overspent pen as well as with its

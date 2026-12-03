@@ -330,10 +330,11 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 		);
 		// The prominent Add tab is filled with the brand blue in both
 		// appearances, never an ink or paper-white slab.
-		let primary = frame(OPENBUDGET.ink(), Some(BRAND), 3).resolved(&StyleContext {
-			dark,
-			..StyleContext::default()
-		});
+		let primary =
+			layer(&frame_ink(OPENBUDGET.ink(), Some(BRAND), 3).drawing()).resolved(&StyleContext {
+				dark,
+				..StyleContext::default()
+			});
 		let fill = primary
 			.children
 			.first()
