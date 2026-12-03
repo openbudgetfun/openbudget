@@ -3,7 +3,10 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_serverpod_client::ledger::Journal;
 
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
 use crate::routes::Books;
 use crate::routes::JournalDetail;
 use crate::routes::JournalNew;
@@ -26,7 +29,7 @@ pub fn JournalStatus(message: String) -> Element {
 
 #[component]
 pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: String) -> Element {
-	let mut view = View().class("gap-4");
+	let mut view = View();
 	if items.is_empty() {
 		view = view.child(Text("No book entries yet."));
 	}
@@ -34,32 +37,33 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 		if let Some(id) = journal.id {
 			let nav = navigation.clone();
 			let entity = entity_id.clone();
-			let date = journal.date.get(..10).unwrap_or(&journal.date);
-			let reference = journal.reference.trim();
-			let title = if reference.is_empty() {
-				"Book entry"
-			} else {
-				reference
-			};
-			let label = format!(
-				"{} · {} · {}{}",
-				title,
-				date,
-				journal.status,
-				journal
-					.narration
-					.as_deref()
-					.map(str::trim)
-					.filter(|s| !s.is_empty())
-					.map(|s| format!(" · {s}"))
-					.unwrap_or_default()
+			let date = calm_ledger::date(&journal.date);
+			let title = journal
+				.narration
+				.as_deref()
+				.map(str::trim)
+				.filter(|note| !note.is_empty())
+				.unwrap_or("No note")
+				.to_owned();
+			view = view.child(
+				Pressable(title.clone())
+					.class(
+						"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
+					)
+					.child(
+						View()
+							.class("gap-1")
+							.child(Text(title).class("text-base"))
+							.child(Text(format!("{date} · {}", journal.status)).class("text-sm")),
+					)
+					.child(Text("›").aria_hidden(true).class("text-xl"))
+					.on_press(move || {
+						nav.navigate(JournalDetail {
+							entity_id: entity.clone(),
+							journal_id: id.clone(),
+						})
+					}),
 			);
-			view = view.child(SketchButton(label).on_press(move || {
-				nav.navigate(JournalDetail {
-					entity_id: entity.clone(),
-					journal_id: id.clone(),
-				})
-			}));
 		}
 	}
 	view
@@ -167,20 +171,13 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 	let reload_session = session.clone();
 	let next = navigation.clone();
 	let next_entity = route.entity_id.clone();
-	let back = navigation.clone();
-	let back_entity = route.entity_id.clone();
 	let new = JournalNew {
 		entity_id: route.entity_id.clone(),
 	};
 	let create = navigation.clone();
-	let mut view = ScrollView()
-		.class("gap-4 p-6")
-		.child(
-			Heading(1, "Book entries")
-				.class("text-3xl")
-				.class(crate::theme::DISPLAY),
-		)
-		.child(SketchButton("Add entry").on_press(move || create.navigate(new.clone())))
+	let mut view = View()
+		.class("gap-4")
+		.child(SketchPrimary("Add entry").on_press(move || create.navigate(new.clone())))
 		.child(JournalStatus(status.get()));
 	if !busy.get() && status.get().is_empty() {
 		view = view.child(JournalList(
@@ -189,20 +186,22 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			route.entity_id.clone(),
 		));
 	}
-	view = view.child(SketchButton("Retry / refresh").on_press(move || {
-		load(
-			reload_session.clone(),
-			reload.clone(),
-			reload_entity.clone(),
-			false,
-			items,
-			status,
-			busy,
-			more,
-		)
-	}));
+	if !busy.get() && !status.get().is_empty() {
+		view = view.child(calm::action("Retry").on_press(move || {
+			load(
+				reload_session.clone(),
+				reload.clone(),
+				reload_entity.clone(),
+				false,
+				items,
+				status,
+				busy,
+				more,
+			)
+		}));
+	}
 	if more.get() {
-		view = view.child(SketchButton("Load more").on_press(move || {
+		view = view.child(calm::action("Load more").on_press(move || {
 			load(
 				session.clone(),
 				next.clone(),
@@ -215,12 +214,16 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			)
 		}));
 	}
-	view.child(SketchButton("Books").on_press(move || {
-		crate::navigation::return_to(
-			&back,
+	calm::page(
+		Some(calm::back(
+			navigation,
+			"Books",
 			Books {
-				entity_id: back_entity.clone(),
+				entity_id: route.entity_id.clone(),
 			},
-		)
-	}))
+		)),
+		None,
+		"Book entries",
+		view,
+	)
 }

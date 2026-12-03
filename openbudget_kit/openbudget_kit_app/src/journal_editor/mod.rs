@@ -161,7 +161,8 @@ impl Screen {
 			let date = stored_date(&journal.date).ok_or(Error::InvalidPayload)?;
 			if let Some(lock) = lock.filter(|&lock| date <= lock) {
 				return Ok(Loaded::ReadOnly(format!(
-					"This draft is in a period locked through {lock}."
+					"This draft is in a period locked through {}.",
+					lock.format("%-d %b %Y")
 				)));
 			}
 

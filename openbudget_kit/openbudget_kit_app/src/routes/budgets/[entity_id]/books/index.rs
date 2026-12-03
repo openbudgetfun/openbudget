@@ -12,9 +12,9 @@ use openbudget_serverpod_client::ledger::TrialBalance;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::calendar::DatePicker;
-use crate::components::calendar::date_label;
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::sketch_card;
 use crate::journal_editor::frame_with_back_label;
 use crate::routes::Journals;
 use crate::routes::Login;
@@ -38,26 +38,7 @@ pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
 }
 
 fn overview(accounts: &[LedgerAccount], report: &TrialBalance) -> Element {
-	let mut content = View()
-		.class("gap-4")
-		.child(Heading(2, "Chart of accounts").class(crate::theme::DISPLAY));
-	if accounts.is_empty() {
-		content = content.child(Text("No accounts yet."));
-	}
-	for account in accounts {
-		let currency = account.currency_code.as_deref().unwrap_or("base currency");
-		content = content.child(sketch_card(Text(format!(
-			"{} · {} · {} · {}",
-			account.code, account.name, account.account_type, currency
-		))));
-	}
-	content = content
-		.child(Heading(2, "Trial balance").class(crate::theme::DISPLAY))
-		.child(Text(format!(
-			"Through {} · {}",
-			report.as_of.get(..10).unwrap_or(&report.as_of),
-			report.currency_code
-		)));
+	let mut content = View().class("gap-4").child(calm_ledger::table_header());
 	if report.total_debit_minor != report.total_credit_minor {
 		return content.child(Text("The trial balance is unbalanced. Please try again."));
 	}
@@ -65,31 +46,53 @@ fn overview(accounts: &[LedgerAccount], report: &TrialBalance) -> Element {
 		content = content.child(Text("No posted balances for this period."));
 	}
 	for row in &report.rows {
-		content = content.child(sketch_card(
-			Text(format!(
-				"{} · {} · Debit {} · Credit {}",
-				row.account_code,
-				row.account_name,
-				openbudget_money::format_minor_for_code(row.debit_minor, &report.currency_code),
-				openbudget_money::format_minor_for_code(row.credit_minor, &report.currency_code)
-			))
-			.class(crate::theme::FIGURES),
+		let amount = |minor| {
+			if minor == 0 {
+				String::new()
+			} else {
+				openbudget_money::format_minor_for_code(minor, &report.currency_code)
+			}
+		};
+		content = content.child(calm_ledger::table_row(
+			format!("{} {}", row.account_code, row.account_name),
+			amount(row.debit_minor),
+			amount(row.credit_minor),
+			false,
 		));
 	}
-	content.child(sketch_card(
-		Text(format!(
-			"Totals · Debit {} · Credit {}",
+	content = content
+		.child(calm_ledger::table_row(
+			"Totals".into(),
 			openbudget_money::format_minor_for_code(
 				report.total_debit_minor,
-				&report.currency_code
+				&report.currency_code,
 			),
 			openbudget_money::format_minor_for_code(
 				report.total_credit_minor,
-				&report.currency_code
-			)
+				&report.currency_code,
+			),
+			true,
 		))
-		.class(crate::theme::FIGURES),
-	))
+		.child(calm::section_heading("Chart of accounts"));
+	if accounts.is_empty() {
+		content = content.child(Text("No accounts yet."));
+	}
+	for account in accounts {
+		let secondary = match account
+			.currency_code
+			.as_deref()
+			.filter(|code| *code != report.currency_code)
+		{
+			Some(currency) => format!("{} · {currency}", account.account_type),
+			None => account.account_type.clone(),
+		};
+		content = content.child(calm::data_row(
+			&format!("{} {}", account.code, account.name),
+			Some(Text(secondary).class("text-sm")),
+			"",
+		));
+	}
+	content
 }
 
 struct Snapshot {
@@ -215,19 +218,18 @@ impl Screen {
 		let change = self.clone();
 		if let Some(calendar) =
 			self.calendar
-				.render("Choose trial balance date", snapshot.date, move |date| {
+				.render_calm("Choose trial balance date", snapshot.date, move |date| {
 					change.change_date(date)
 				}) {
 			return calendar;
 		}
-		let mut body = View().class("gap-4").child(
-			self.calendar
-				.button(
-					format!("Trial balance through · {}", date_label(snapshot.date)),
-					snapshot.date,
-				)
-				.enabled(!matches!(request, ReportRequest::Loading)),
-		);
+		let mut body = View()
+			.class("gap-4")
+			.child(calm::section_heading("Trial balance"))
+			.child(
+				calm_ledger::date_picker(self.calendar, "As of", snapshot.date)
+					.enabled(!matches!(request, ReportRequest::Loading)),
+			);
 		match request {
 			ReportRequest::Current => {}
 			ReportRequest::Loading => {
@@ -300,7 +302,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				let entity_id = route.entity_id.clone();
 				View()
 					.class("gap-4")
-					.child(SketchButton("Book entries").on_press(move || {
+					.child(calm::navigation_row("Book entries").on_press(move || {
 						journals.navigate(Journals {
 							entity_id: entity_id.clone(),
 						});
@@ -313,9 +315,9 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		entity_id: route.entity_id.clone(),
 	};
 	let label = if screen.calendar.is_open() {
-		"Close calendar"
+		"‹ Close calendar"
 	} else {
-		"Back to more"
+		"‹ More"
 	};
 	frame_with_back_label("Books", body, label, true, move || {
 		if !screen.calendar.dismiss() {

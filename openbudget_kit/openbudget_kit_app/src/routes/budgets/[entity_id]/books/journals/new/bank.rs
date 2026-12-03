@@ -10,9 +10,10 @@ use openbudget_serverpod_client::ledger::BankJournalSelection;
 use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::ledger::LedgerAccount;
 
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::sketch_card;
 use crate::journal_editor::frame;
 use crate::navigation::return_to;
 use crate::routes::Accounts;
@@ -319,11 +320,8 @@ fn title(row: &TransactionView) -> &str {
 		.unwrap_or("Bank transaction")
 }
 
-fn date(row: &TransactionView) -> &str {
-	row.transaction
-		.date
-		.get(..10)
-		.unwrap_or(&row.transaction.date)
+fn date(row: &TransactionView) -> String {
+	calm_ledger::date(&row.transaction.date)
 }
 
 fn amount(row: &TransactionView) -> String {
@@ -345,16 +343,17 @@ fn category_label(category: &LedgerAccount, money_in: bool) -> &'static str {
 fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 	let row = review.row;
 	let money_in = row.transaction.amount_minor > 0;
-	let mut body = View().class("gap-3").child(sketch_card(
+	let mut body = View().class("gap-3").child(
 		View()
 			.class("gap-2")
-			.child(Heading(2, title(&row).to_owned()).class(theme::DISPLAY))
-			.child(Text(format!("{} · {}", row.account_name, date(&row))))
+			.child(calm::section_heading(title(&row)))
+			.child(Text(row.account_name.clone()))
+			.child(Text(date(&row)))
 			.child(
 				Text(format!("{} {}", amount(&row), row.account_currency_code))
 					.class(theme::FIGURES),
 			),
-	));
+	);
 
 	if let Some(journal) = review.journal {
 		let Some(journal_id) = journal.id else {
@@ -377,9 +376,9 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 		} else {
 			"View existing book entry"
 		};
-		return body
-			.child(Text(status))
-			.child(SketchPrimary(action).on_press(move || navigation.navigate(detail.clone())));
+		return body.child(Text(status)).child(
+			calm::navigation_row(action).on_press(move || navigation.navigate(detail.clone())),
+		);
 	}
 
 	if review.categories.is_empty() {
@@ -389,7 +388,7 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 	}
 
 	body = body
-		.child(Heading(2, "How should this appear in Books?").class(theme::DISPLAY))
+		.child(calm::section_heading("How should this appear in Books?"))
 		.child(Text(
 			"Record income, expenses and refunds here. Transfers need separate review.",
 		));
@@ -404,13 +403,17 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 			label
 		};
 		let state = screen.review;
-		body = body.child(SketchButton(label).enabled(!busy).on_press(move || {
-			state.update(|review| {
-				if let Some(review) = review {
-					review.category_id.clone_from(&id);
-				}
-			});
-		}));
+		body = body.child(
+			calm::navigation_row(label)
+				.enabled(!busy)
+				.on_press(move || {
+					state.update(|review| {
+						if let Some(review) = review {
+							review.category_id.clone_from(&id);
+						}
+					});
+				}),
+		);
 	}
 
 	if let Some(category) = review
@@ -441,7 +444,7 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	let mut body = View()
 		.class("gap-3")
-		.child(Heading(2, account.name.clone()).class(theme::DISPLAY));
+		.child(calm::section_heading(&account.name));
 	let rows = screen.rows.get();
 	let empty = rows.is_empty();
 
@@ -453,16 +456,27 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		body = body
 			.child(Text("This register has no imported bank transactions yet."))
 			.child(
-				SketchPrimary("Import a bank CSV")
+				calm::navigation_row("Import a bank CSV")
 					.on_press(move || navigation.navigate(route.clone())),
 			);
 	}
 
 	for row in rows {
-		let label = format!("{} · {} · {}", title(&row), date(&row), amount(&row));
+		let label = title(&row).to_owned();
 		let action = screen.clone();
 		body = body.child(
-			SketchButton(label)
+			Pressable(label.clone())
+				.class(
+					"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
+				)
+				.child(
+					View()
+						.class("gap-1")
+						.child(Text(label))
+						.child(Text(date(&row)).class("text-sm")),
+				)
+				.child(Text(amount(&row)).class(theme::FIGURES))
+				.child(Text("›").aria_hidden(true))
 				.enabled(!busy)
 				.on_press(move || action.resolve(row.clone(), None)),
 		);
@@ -471,7 +485,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	if screen.cursor.get().is_some() {
 		let action = screen.clone();
 		body = body.child(
-			SketchButton("Load more")
+			calm::action("Load more")
 				.enabled(!busy)
 				.on_press(move || action.load_rows(true)),
 		);
@@ -489,6 +503,9 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 
 fn accounts_view(screen: &Screen, busy: bool) -> Element {
 	let Some(accounts) = screen.accounts.get() else {
+		if busy {
+			return View();
+		}
 		let retry = screen.clone();
 		return SketchButton("Reload accounts")
 			.enabled(!busy)
@@ -507,16 +524,16 @@ fn accounts_view(screen: &Screen, busy: bool) -> Element {
 				"Add a checking, savings or credit card account before importing bank transactions.",
 			))
 			.child(
-				SketchPrimary("Go to accounts")
+				calm::navigation_row("Go to accounts")
 					.on_press(move || navigation.navigate(route.clone())),
 			);
 	}
 
-	body = body.child(Heading(2, "Choose a bank account").class(theme::DISPLAY));
+	body = body.child(calm::section_heading("Choose a bank account"));
 	for account in accounts {
 		let action = screen.clone();
 		body = body.child(
-			SketchButton(&account.name)
+			calm::navigation_row(&account.name)
 				.enabled(!busy)
 				.on_press(move || action.select_account(account.clone())),
 		);

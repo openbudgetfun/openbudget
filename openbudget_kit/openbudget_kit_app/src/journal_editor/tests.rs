@@ -356,10 +356,12 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 					"amountMinor":-1250, "description":"Statement text"}, "accountName":"Checking",
 					"accountCurrencyCode":"GBP", "payeeName":"Synthetic merchant", "lines":[]}]}),
 			).await;
-			let bank_date = &DATE[..10];
-			let row = format!("Synthetic merchant · {bank_date} · {}", openbudget_money::format_minor_for_code(-1250, "GBP"));
-			shown(&mut tester, &row).await;
-			press(&mut tester, &row);
+			let bank_date = "2 Dec 2026";
+			let row = "Synthetic merchant";
+			shown(&mut tester, row).await;
+			tester.get_by_text(bank_date).unwrap();
+			tester.get_by_text("-£12.50").unwrap();
+			press(&mut tester, row);
 			let lookup = json!({"entityId":"book", "accountId":"bank", "transactionId":"bank-row", "revision":2, "categoryId":null});
 			reply(fixture.ledger("bankJournal", lookup.clone()).await, 200, Value::Null).await;
 			reply(
@@ -372,7 +374,8 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 			).await;
 			shown(&mut tester, "How should this appear in Books?").await;
 			tester.get_by_text("Synthetic merchant").unwrap();
-			tester.get_by_text(&format!("Checking · {bank_date}")).unwrap();
+			tester.get_by_text("Checking").unwrap();
+			tester.get_by_text(bank_date).unwrap();
 			assert!(tester.find(&button("Record in Books")).is_err());
 			press(&mut tester, "Expense · Supplies");
 			let mut record = lookup.clone();
@@ -380,8 +383,8 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 			press(&mut tester, "Record in Books");
 			reply(fixture.ledger("bankJournal", record).await, 200, journal("posted", "transaction", DATE, "")).await;
 			shown(&mut tester, "Book entry recorded.").await;
-			press(&mut tester, "Back");
-			press(&mut tester, &row);
+			press(&mut tester, "‹ Add entry");
+			press(&mut tester, row);
 			reply(fixture.ledger("bankJournal", lookup).await, 200, journal("posted", "transaction", DATE, "")).await;
 			shown(&mut tester, "This transaction already has a book entry.").await;
 			fixture.quiet().await;
@@ -552,7 +555,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			assert_scroll_targets(
 				&mut tester,
 				"New book entry",
-				"Back",
+				"‹ Add entry",
 				&[
 					(Some(Role::Radio), "100 · Cash"),
 					(Some(Role::Button), "Add line"),
@@ -577,7 +580,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			assert_scroll_targets(
 				&mut tester,
 				"New book entry",
-				"Back",
+				"‹ Add entry",
 				&[
 					(Some(Role::Heading), "Line 3"),
 					(Some(Role::Button), "Save draft"),
@@ -590,11 +593,12 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 				Some(false)
 			);
 			press(&mut tester, "Post entry");
-			tester.get_by_text("1 December 2026 · 3 lines").unwrap();
+			tester.get_by_text("1 Dec 2026").unwrap();
+			tester.get_by_text("3 lines").unwrap();
 			assert_scroll_targets(
 				&mut tester,
 				"New book entry",
-				"Back",
+				"‹ Add entry",
 				&[
 					(Some(Role::Heading), "Post this journal?"),
 					(Some(Role::Button), "Confirm post"),
@@ -641,16 +645,16 @@ async fn clean_direct_entry_returns_through_the_chooser_from_the_compact_header(
 			shown(&mut tester, "Accounts").await;
 			let today = entity_today("Europe/London").unwrap();
 			open_calendar(&mut tester, today);
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Add entry");
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			assert!(tester.find(&button("Next month")).is_err());
 			tester.resize(390.0, 400.0).unwrap();
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Add entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
 			assert!(!navigation.can_go_back());
 			tester.find(&button("Choose a bank transaction")).unwrap();
 			tester.find(&button("Enter manually")).unwrap();
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Book entries");
 			assert_eq!(navigation.current().href().as_str(), LIST);
 			assert!(!navigation.can_go_back());
 			fixture.lookup(json!([])).await;
@@ -683,7 +687,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert!(handle_system_back());
 			tester.pump();
 			tester
-				.find(&button(&format!("Date · {}", today.format("%-d %B %Y"))))
+				.find(&button(&format!("Date {}", today.format("%-d %b %Y"))))
 				.unwrap();
 			assert!(tester.find(&button("Next month")).is_err());
 			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
@@ -704,7 +708,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			tester.pump();
 			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
 
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Add entry");
 			press(&mut tester, "Keep editing");
 			let reference = tester.find(&Finder::label("Reference")).unwrap();
 			assert_eq!(
@@ -714,12 +718,12 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert_eq!(navigation.previous(), Some(chooser.clone()));
 			fixture.quiet().await;
 
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Add entry");
 			press(&mut tester, "Discard changes");
 			assert_eq!(navigation.current(), chooser);
 			assert_eq!(navigation.previous(), Some(journal_list.clone()));
 			assert!(!handle_system_back());
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Book entries");
 			assert_eq!(navigation.current(), journal_list);
 			assert_eq!(navigation.previous(), Some(Route::Home));
 			assert!(!handle_system_back());
@@ -758,7 +762,7 @@ fn day(year: i32, month: u32, day: u32) -> NaiveDate {
 }
 
 fn open_calendar(tester: &mut WidgetTester, date: NaiveDate) {
-	press(tester, &format!("Date · {}", date.format("%-d %B %Y")));
+	press(tester, &format!("Date {}", date.format("%-d %b %Y")));
 }
 
 #[tokio::test]
@@ -794,9 +798,10 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			});
 			let args = |date| json!({"entityId":"book", "asOf":wire_date(date)});
 			reply(fixture.ledger("trialBalance", args(today)).await, 200, trial(today, 12345)).await;
-			shown(&mut tester, "Totals · Debit £123.45 · Credit £123.45").await;
+			shown(&mut tester, "Totals").await;
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
 			assert!(tester.find(&Finder::label("Trial balance date")).is_err());
-			let label = |date: NaiveDate| format!("Trial balance through · {}", date.format("%-d %B %Y"));
+			let label = |date: NaiveDate| format!("As of {}", date.format("%-d %b %Y"));
 			let current = label(today);
 
 			press(&mut tester, &current);
@@ -811,7 +816,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			press(&mut tester, "Cancel");
 			press(&mut tester, &current);
 			press(&mut tester, &format!("Use {}", today.format("%-d %B %Y")));
-			tester.get_by_text("Totals · Debit £123.45 · Credit £123.45").unwrap();
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
 			fixture.quiet().await;
 
 			let previous = today.pred_opt().unwrap();
@@ -822,20 +827,20 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			press(&mut tester, &previous.format("%A, %-d %B %Y").to_string());
 			press(&mut tester, &format!("Use {}", previous.format("%-d %B %Y")));
 			shown(&mut tester, "Loading trial balance…").await;
-			tester.get_by_text("Totals · Debit £123.45 · Credit £123.45").unwrap();
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
-			shown(&mut tester, "Totals · Debit £100.00 · Credit £100.00").await;
+			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 4 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
 			tester.find(&button(&label(previous))).unwrap();
 			assert_scroll_targets(
 				&mut tester,
 				"Books",
-				"Back to more",
-				&[(Some(Role::Button), &label(previous)), (None, "Totals · Debit £100.00 · Credit £100.00")],
-				true,
+				"‹ More",
+				&[(Some(Role::Button), &label(previous)), (None, "Totals")],
+				false,
 			);
 			fixture.quiet().await;
 			tester.resize(390.0, 400.0).unwrap();
-			press(&mut tester, "Back to more");
+			press(&mut tester, "‹ More");
 			assert_eq!(navigation.current().href().as_str(), "/budgets/book/more");
 			assert!(!navigation.can_go_back());
 		})
@@ -928,7 +933,7 @@ async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fi
 			shown(&mut tester, "January 2028").await;
 			press(&mut tester, "Saturday, 1 January 2028");
 			press(&mut tester, "Cancel");
-			shown(&mut tester, "Date · 31 December 2027").await;
+			shown(&mut tester, "31 Dec 2027 ›").await;
 
 			open_calendar(&mut tester, december);
 			press(&mut tester, "Next month");
@@ -944,7 +949,7 @@ async fn date_picker_taps_across_new_year_and_saves_leap_day_without_optional_fi
 			);
 			press(&mut tester, "Tuesday, 29 February 2028");
 			press(&mut tester, "Use 29 February 2028");
-			shown(&mut tester, "Date · 29 February 2028").await;
+			shown(&mut tester, "29 Feb 2028 ›").await;
 			fill_accounts(&mut tester).await;
 			press(&mut tester, "Save draft");
 			let date = "2028-02-29T00:00:00.000Z";
@@ -976,12 +981,13 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 		.run_until(async {
 			let fixture = Fixture::new().await;
 			let (mut tester, navigation) = mount(fixture.session.clone(), NEW);
+			tester.resize(390.0, TALL_VIEWPORT).unwrap();
 			fill(&mut tester, &fixture).await;
 
 			select_date(&mut tester, day(2026, 12, 2), day(2026, 11, 30));
 			shown(
 				&mut tester,
-				"The period is locked through 2026-11-30. Choose a later date.",
+				"The period is locked through 30 Nov 2026. Choose a later date.",
 			)
 			.await;
 			select_date(&mut tester, day(2026, 11, 30), day(2026, 12, 2));
@@ -1061,10 +1067,87 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 					json!([stored(&lines[0], 0), stored(&lines[1], 1)]),
 				)
 				.await;
-			shown(&mut tester, "Date: 2026-12-02 · Status: posted").await;
+			shown(&mut tester, "2 Dec 2026").await;
 			assert_eq!(navigation.current().href().as_str(), DETAIL);
 			assert!(tester.find(&button("Edit book entry")).is_err());
+			assert!(tester.find(&button("Retry")).is_err());
 			fixture.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn journal_detail_offers_retry_after_a_load_error() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone(), DETAIL);
+			reply(
+				fixture
+					.ledger(
+						"listJournals",
+						json!({"entityId":"book", "limit":100, "cursor":null}),
+					)
+					.await,
+				500,
+				json!({}),
+			)
+			.await;
+			shown(&mut tester, "Could not load journal. Try again.").await;
+			tester.find(&button("Retry")).unwrap();
+			press(&mut tester, "Retry");
+			fixture
+				.detail(journal("posted", "manual", DATE, "J1"), json!([]))
+				.await;
+			shown(&mut tester, "2 Dec 2026").await;
+			assert!(tester.find(&button("Retry")).is_err());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn journal_detail_offers_retry_after_receipts_fail() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, _) = mount(fixture.session.clone(), DETAIL);
+			fixture
+				.lookup(json!([journal("posted", "manual", DATE, "J1")]))
+				.await;
+			fixture.chart().await;
+			reply(
+				fixture.ledger("getLockDate", entity_arg()).await,
+				200,
+				lock(),
+			)
+			.await;
+			reply(
+				fixture
+					.expect("entity/list", json!({"includeArchived":true}))
+					.await,
+				200,
+				json!([entity()]),
+			)
+			.await;
+			fixture.lines(json!([])).await;
+			reply(
+				fixture
+					.expect(
+						"receipt/listForJournal",
+						json!({"entityId":"book", "journalId":"saved"}),
+					)
+					.await,
+				500,
+				json!({}),
+			)
+			.await;
+			shown(&mut tester, "Could not load attachments. Try again.").await;
+			press(&mut tester, "Retry");
+			fixture
+				.detail(journal("posted", "manual", DATE, "J1"), json!([]))
+				.await;
+			shown(&mut tester, "2 Dec 2026").await;
+			assert!(tester.find(&button("Retry")).is_err());
 		})
 		.await;
 }
@@ -1134,7 +1217,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				assert_eq!(navigation.current().href().as_str(), DETAIL);
 				shown(&mut tester, "Loading book entry…").await;
 				fixture.detail(latest.clone(), stored_lines.clone()).await;
-				shown(&mut tester, "Reference: J2").await;
+				shown(&mut tester, "J2").await;
 				press(&mut tester, "Edit book entry");
 				shown(&mut tester, "Loading journal editor…").await;
 				fixture.settings().await;
@@ -1159,7 +1242,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				fixture
 					.detail(journal("posted", "manual", DATE, "J2"), stored_lines)
 					.await;
-				shown(&mut tester, "Date: 2026-12-02 · Status: posted").await;
+				shown(&mut tester, "2 Dec 2026").await;
 				fixture.quiet().await;
 			}
 		})
@@ -1190,8 +1273,10 @@ async fn editing_an_imported_draft_preserves_fx_and_existing_line_metadata() {
 				.await;
 			fixture.chart().await;
 			shown(&mut tester, "Balanced").await;
-			shown(&mut tester, "JPY · Debit ¥123 · Credit ¥0").await;
-			shown(&mut tester, "Rate 0.0065 · market · 2026-11-30").await;
+			shown(&mut tester, "¥123").await;
+			shown(&mut tester, "0.0065").await;
+			shown(&mut tester, "market").await;
+			shown(&mut tester, "30 Nov 2026").await;
 			assert!(
 				tester
 					.find(&Finder::label("Amount for line 1 (GBP)"))
@@ -1267,9 +1352,9 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			assert!(tester.find(&button("Post entry")).is_err());
 			fixture.quiet().await;
 
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Add entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
-			press(&mut tester, "Back");
+			press(&mut tester, "‹ Book entries");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
 			press(&mut tester, "Add entry");
@@ -1336,7 +1421,7 @@ async fn locked_and_posted_drafts_refuse_edit_before_fetching_lines() {
 				(
 					"draft",
 					LOCK,
-					"This draft is in a period locked through 2026-11-30.",
+					"This draft is in a period locked through 30 Nov 2026.",
 				),
 				(
 					"posted",

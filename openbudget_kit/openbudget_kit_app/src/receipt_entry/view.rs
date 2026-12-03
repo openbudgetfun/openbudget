@@ -12,11 +12,11 @@ use super::files::Source;
 use super::files::{self};
 use super::review::Review;
 use super::review::eligible;
-use crate::components::calendar::date_label;
+use crate::components::calm;
+use crate::components::calm_ledger;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
-use crate::components::sketch::sketch_card;
 use crate::theme;
 
 pub(super) fn render(screen: &Screen) -> Element {
@@ -28,15 +28,29 @@ pub(super) fn render(screen: &Screen) -> Element {
 			"Add a receipt"
 		};
 		let exit = screen.clone();
-		let header = View()
-			.class("shrink-0 gap-3 px-6 pt-6 pb-3")
-			.child(Heading(1, title).class("text-3xl").class(theme::DISPLAY))
-			.child(
-				SketchButton("Cancel")
-					.enabled(state.busy != Busy::Saving)
-					.on_press(move || exit.leave()),
-			);
-		let mut body = View().class("gap-4 px-6 pb-6");
+		let back_label = if state.step != Step::Choose {
+			"‹ Receipt"
+		} else if attach {
+			"‹ Book entry"
+		} else {
+			"‹ Add entry"
+		};
+		let back = calm::action(back_label)
+			.enabled(state.busy != Busy::Saving)
+			.on_press(move || {
+				if exit
+					.state
+					.with_untracked(|state| state.step == Step::Choose)
+				{
+					exit.leave();
+				} else {
+					exit.state.update(|state| {
+						state.step = Step::Choose;
+						state.message = None;
+					});
+				}
+			});
+		let mut body = View().class("gap-4");
 		if let Some(message) = state.message {
 			body = body.child(Text(message).role(Role::Status));
 		}
@@ -49,7 +63,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 						.class("h-48 w-full"),
 				);
 			}
-			body = body.child(sketch_card(file_card));
+			body = body.child(file_card);
 		}
 		let content = if let Some(message) = working(state.busy) {
 			let status = Text(message).role(Role::Status);
@@ -58,7 +72,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 				View()
 					.class("gap-3")
 					.child(status)
-					.child(SketchButton("Enter details").on_press(move || enter.review()))
+					.child(calm::action("Enter details").on_press(move || enter.review()))
 			} else {
 				status
 			}
@@ -75,12 +89,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 				Step::Existing => existing(screen, state),
 			}
 		};
-		View().class("flex-1 min-h-0").child(header).child(
-			ScrollView()
-				.test_id("receipt-scroll")
-				.class("flex-1 min-h-0")
-				.child(body.child(content)),
-		)
+		calm::page(Some(back), None, title, body.child(content)).test_id("receipt-scroll")
 	})
 }
 
@@ -111,12 +120,12 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 			body = body
 				.child(SketchPrimary("Enter details").on_press(move || enter.review()))
 				.child(
-					SketchButton("Read with OpenBudget server")
+					calm::action("Read with OpenBudget server")
 						.on_press(move || action.read_server()),
 				)
 				.child(Text("Server reading uploads the original to OpenBudget."))
 				.child(
-					SketchButton("Attach to a book entry instead")
+					calm::action("Attach to a book entry instead ›")
 						.on_press(move || existing.find_journals(false)),
 				);
 		}
@@ -129,11 +138,18 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 	} else {
 		"Choose a file"
 	};
-	body = body.child(SketchButton(file_label).on_press(move || choose.select(Source::File)));
+	body = body.child(
+		if state.selected.is_some() {
+			calm::action(file_label)
+		} else {
+			SketchPrimary(file_label)
+		}
+		.on_press(move || choose.select(Source::File)),
+	);
 	if files::can_take_photo() {
 		let camera = screen.clone();
 		body = body
-			.child(SketchButton("Take a photo").on_press(move || camera.select(Source::Camera)));
+			.child(calm::action("Take a photo").on_press(move || camera.select(Source::Camera)));
 	}
 	body
 }
@@ -147,55 +163,40 @@ fn local_reading(screen: &Screen, state: &State, mime: &str) -> Element {
 			let screen = screen.clone();
 			View()
 				.class("gap-2")
-				.child(SketchButton("Read on this device").on_press(move || screen.read_local()))
+				.child(calm::action("Read on this device").on_press(move || screen.read_local()))
 				.child(Text("The photo stays on this device while it’s read."))
 		}
 		Some(Availability::ModelAbsent) if state.show_model => {
 			let install = screen.clone();
 			let cancel = screen.clone();
 			let model_gb = MODEL.size_bytes.div_ceil(100_000_000);
-			sketch_card(
-				View()
-					.class("gap-2")
-					.child(Heading(3, format!("Install {}", MODEL.name)))
-					.child(Text(format!(
-						"The model takes about {}.{} GB. Download {} from the model page, then select it here.",
-						model_gb / 10,
-						model_gb % 10,
-						MODEL.file_name
-					)))
-					.child(SketchButton("Open model page").on_press(|| {
-						crate::services::tasks::spawn(async {
-							let _ = files::open_download(MODEL.source_url).await;
-						});
-					}))
-					.child(
-						SketchButton("Choose model file").on_press(move || install.install_model()),
-					)
-					.child(
-						SketchButton("Hide model setup").on_press(move || {
-							cancel.state.update(|state| state.show_model = false)
-						}),
-					),
-			)
+			View()
+				.class("gap-2")
+				.child(Heading(3, format!("Install {}", MODEL.name)))
+				.child(Text(format!(
+					"The model takes about {}.{} GB. Download {} from the model page, then select it here.",
+					model_gb / 10,
+					model_gb % 10,
+					MODEL.file_name
+				)))
+				.child(calm::action("Open model page ›").on_press(|| {
+					crate::services::tasks::spawn(async {
+						let _ = files::open_download(MODEL.source_url).await;
+					});
+				}))
+				.child(calm::action("Choose model file").on_press(move || install.install_model()))
+				.child(
+					calm::action("Hide model setup")
+						.on_press(move || cancel.state.update(|state| state.show_model = false)),
+				)
 		}
 		Some(Availability::ModelAbsent) => {
 			let screen = screen.clone();
-			SketchButton("Set up on-device reading")
+			calm::action("Set up on-device reading")
 				.on_press(move || screen.state.update(|state| state.show_model = true))
 		}
 		_ => View(),
 	}
-}
-
-fn back_to_receipt(screen: &Screen) -> Element {
-	let screen = screen.clone();
-	SketchButton("Back to receipt").on_press(move || {
-		screen.state.update(|state| {
-			state.step = Step::Choose;
-			state.message = None;
-		});
-	})
 }
 
 fn existing(screen: &Screen, state: &State) -> Element {
@@ -206,12 +207,13 @@ fn existing(screen: &Screen, state: &State) -> Element {
 		return view
 			.child(Heading(2, "Attach to this entry?").class(theme::DISPLAY))
 			.child(Text(journal_label(journal)))
+			.child(Text(calm_ledger::date(&journal.date)))
+			.child(Text(journal_status(journal)))
 			.child(SketchPrimary("Attach receipt").on_press(move || attach.save()))
 			.child(
-				SketchButton("Choose another entry")
+				calm::action("Choose another entry")
 					.on_press(move || other.state.update(|state| state.existing = None)),
-			)
-			.child(back_to_receipt(screen));
+			);
 	}
 	view = view.child(Heading(2, "Choose an entry").class(theme::DISPLAY));
 	if state.journals.is_empty() {
@@ -220,35 +222,50 @@ fn existing(screen: &Screen, state: &State) -> Element {
 	for journal in &state.journals {
 		let target = journal.clone();
 		let select = screen.clone();
-		view = view.child(SketchButton(journal_label(journal)).on_press(move || {
-			select
-				.state
-				.update(|state| state.existing = Some(target.clone()))
-		}));
+		let label = journal_label(journal);
+		view = view.child(
+			Pressable(label.clone())
+				.class(
+					"min-h-11 flex-row items-center justify-between border-b border-[#72668138] py-2",
+				)
+				.child(
+					View()
+						.class("gap-1")
+						.child(Text(label))
+						.child(Text(calm_ledger::date(&journal.date)))
+						.child(Text(journal_status(journal))),
+				)
+				.child(Text("›").aria_hidden(true))
+				.on_press(move || {
+					select
+						.state
+						.update(|state| state.existing = Some(target.clone()))
+				}),
+		);
 	}
 	if state.more {
 		let more = screen.clone();
 		view = view
-			.child(SketchButton("Show older entries").on_press(move || more.find_journals(true)));
+			.child(calm::action("Show older entries").on_press(move || more.find_journals(true)));
 	}
-	view.child(back_to_receipt(screen))
+	view
 }
 
 fn journal_label(journal: &openbudget_serverpod_client::ledger::Journal) -> String {
-	let date = journal.date.get(..10).unwrap_or(&journal.date);
-	let title = journal
+	journal
 		.narration
 		.as_deref()
 		.filter(|value| !value.is_empty())
-		.or_else(|| (!journal.reference.is_empty()).then_some(journal.reference.as_str()));
-	let status = if journal.status == "draft" {
+		.or_else(|| (!journal.reference.is_empty()).then_some(journal.reference.as_str()))
+		.unwrap_or("No note")
+		.to_owned()
+}
+
+fn journal_status(journal: &openbudget_serverpod_client::ledger::Journal) -> &'static str {
+	if journal.status == "draft" {
 		"Draft"
 	} else {
 		"Recorded"
-	};
-	match title {
-		Some(title) => format!("{title} · {date} · {status}"),
-		None => format!("{date} · {status}"),
 	}
 }
 
@@ -261,11 +278,12 @@ fn review(screen: &Screen, state: &State) -> Element {
 		.date
 		.or(state.chart.as_ref().and_then(|chart| chart.today));
 	if let Some(date) = date
-		&& let Some(calendar) = screen
-			.calendar
-			.render("Choose purchase date", date, move |date| {
-				choose_date.change_review(|review| review.date = Some(date));
-			}) {
+		&& let Some(calendar) =
+			screen
+				.calendar
+				.render_calm("Choose purchase date", date, move |date| {
+					choose_date.change_review(|review| review.date = Some(date));
+				}) {
 		return calendar;
 	}
 
@@ -275,11 +293,7 @@ fn review(screen: &Screen, state: &State) -> Element {
 		.child(field(screen, review, "Supplier", "Optional", |r| {
 			&mut r.supplier
 		}))
-		.children(date.map(|date| {
-			screen
-				.calendar
-				.button(format!("Date · {}", date_label(date)), date)
-		}))
+		.children(date.map(|date| calm_ledger::date_picker(screen.calendar, "Date", date)))
 		.child(amount(screen, review, "Total paid", |r| &mut r.total))
 		.child(account(screen, state, true, "Paid from", &review.payment))
 		.child(account(
@@ -290,7 +304,7 @@ fn review(screen: &Screen, state: &State) -> Element {
 			&review.category,
 		))
 		.child(
-			SketchButton("Optional details")
+			calm::action("Optional details")
 				.aria_expanded(state.show_details)
 				.on_press(move || {
 					details
@@ -338,13 +352,11 @@ fn review(screen: &Screen, state: &State) -> Element {
 			|r| &mut r.rate,
 		));
 	}
-	fields
-		.child(
-			SketchPrimary("Save draft with receipt")
-				.enabled(state.busy == Busy::Idle)
-				.on_press(move || save.save()),
-		)
-		.children((state.busy == Busy::Idle).then(|| back_to_receipt(screen)))
+	fields.child(
+		SketchPrimary("Save draft with receipt")
+			.enabled(state.busy == Busy::Idle)
+			.on_press(move || save.save()),
+	)
 }
 
 fn field(
@@ -404,7 +416,7 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 		.class("gap-2")
 		.child(Text(label).class("font-semibold"))
 		.child(
-			SketchButton(selected_label)
+			calm::navigation_row(selected_label)
 				.aria_label(label)
 				.on_press(move || {
 					toggle.state.update(|state| {
@@ -426,17 +438,19 @@ fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected:
 			found = true;
 			let pick = screen.clone();
 			fields = fields.child(
-				SketchButton(format!("{} · {}", account.name, account.code)).on_press(move || {
-					pick.state.update(|state| {
-						if payment {
-							state.review.payment = id.clone();
-						} else {
-							state.review.category = id.clone();
-						}
-						state.picking_account = None;
-						state.message = None;
-					});
-				}),
+				calm::navigation_row(format!("{} · {}", account.name, account.code)).on_press(
+					move || {
+						pick.state.update(|state| {
+							if payment {
+								state.review.payment = id.clone();
+							} else {
+								state.review.category = id.clone();
+							}
+							state.picking_account = None;
+							state.message = None;
+						});
+					},
+				),
 			);
 		}
 		if !found {

@@ -7,7 +7,7 @@ use openbudget_agent_views::Widgets;
 use serde_json::Value;
 
 use super::assistant_document;
-use crate::theme::DISPLAY;
+use crate::components::calm;
 
 /// Context in which a reply was requested.
 #[derive(Clone, Debug)]
@@ -107,9 +107,14 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 /// Render trusted rows independently of a model document and its local inputs.
 pub fn render(view: ValidatedView, key: &str) -> Element {
 	let mut card = View()
-		.class("gap-2 rounded-xl bg-white p-4")
-		.child(Heading(3, "Budget data").class(DISPLAY))
-		.child(Text(format!("{} · {}", view.month, view.currency)));
+		.class("gap-2")
+		.child(calm::section_heading("Budget data"))
+		.child(Text(
+			chrono::NaiveDate::from_ymd_opt(view.month / 100, (view.month % 100) as u32, 1)
+				.map(|date| date.format("%B %Y").to_string())
+				.unwrap_or_default(),
+		))
+		.child(Text(view.currency.clone()));
 	if view.rows.is_empty() {
 		card = card.child(Text("No envelopes match."));
 	}
@@ -118,7 +123,7 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 			.class("gap-1")
 			.child(Text(name).class("font-semibold"));
 		for (label, value) in cells {
-			row = row.child(Text(format!("{label}: {value}")));
+			row = row.child(calm::data_row(&label, None, &value));
 		}
 		card = card.child(row);
 	}
@@ -147,11 +152,11 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 	}
 	if let Some(document) = rendered_document {
 		card = card
-			.child(Heading(3, "Assistant view").class(DISPLAY))
+			.child(calm::section_heading("Assistant view"))
 			.child(document);
 	} else {
 		card = card
-			.child(Heading(3, "Budget summary").class(DISPLAY))
+			.child(calm::section_heading("Budget summary"))
 			.child(Text(view.fallback));
 	}
 	card

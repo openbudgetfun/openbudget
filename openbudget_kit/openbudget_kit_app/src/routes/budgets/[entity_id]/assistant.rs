@@ -7,9 +7,9 @@ use serde_json::Value;
 
 use crate::components::assistant_view;
 use crate::components::assistant_view::ViewContext;
+use crate::components::calm;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::sketch_card;
 use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -277,7 +277,7 @@ fn message_view(
 			card = card.child(Text(disclosure));
 		}
 	}
-	sketch_card(card)
+	card.class("border-b border-[#72668138] pb-4")
 }
 #[component]
 pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
@@ -310,7 +310,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			let nav = navigation.clone();
 			let entity = entity.clone();
 			history = history.child(
-				SketchButton(conversation.title)
+				calm::navigation_row(conversation.title)
 					.enabled(!snapshot.busy)
 					.on_press(move || {
 						open(
@@ -346,26 +346,24 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let refresh_nav = navigation.clone();
 	let refresh_entity = entity.clone();
 	let plan = navigation.clone();
-	ScrollView().class("flex-1").child(
+	let retry = !snapshot.busy && !snapshot.status.is_empty();
+	calm::page(
+		Some(calm::action("‹ Plan").on_press(move || {
+			plan.navigate(Plan {
+				entity_id: entity.clone(),
+			})
+		})),
+		None,
+		"Money Guide",
 		View()
-			.class("gap-4 p-6")
-			.child(
-				Heading(1, "Money Guide")
-					.class("text-3xl")
-					.class(crate::theme::DISPLAY),
-			)
+			.class("gap-4")
 			.child(Text(
 				"Ask about your money and return to earlier conversations.",
 			))
-			.child(SketchButton("Back to plan").on_press(move || {
-				plan.navigate(Plan {
-					entity_id: entity.clone(),
-				})
-			}))
-			.child(Heading(2, "Conversations").class(crate::theme::DISPLAY))
+			.child(calm::section_heading("Conversations"))
 			.child(history)
 			.child(
-				SketchButton("New conversation")
+				calm::action("New conversation")
 					.enabled(!snapshot.busy)
 					.on_press(move || {
 						state.update(|s| {
@@ -377,8 +375,8 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 						})
 					}),
 			)
-			.child(
-				SketchButton("Refresh conversations")
+			.children(retry.then(|| {
+				calm::action("Refresh conversations")
 					.enabled(!snapshot.busy)
 					.on_press(move || {
 						refresh(
@@ -387,10 +385,11 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 							refresh_entity.clone(),
 							state,
 						)
-					}),
-			)
+					})
+			}))
 			.child(messages)
 			.child(Status(snapshot.status))
+			.child(Text("Message Money Guide").class("font-semibold"))
 			.child(sketch_input(
 				TextArea()
 					.aria_label("Message Money Guide")
@@ -479,10 +478,12 @@ mod tests {
 				let view = serde_json::json!({"version":1,"dataset":"envelope_funding","source":{"type":"budget_month","entityId":"entity"},"period":{"month":202611},"currencyCode":"GBP","documentTrust":"model","fields":["assignedMinor"],"truncated":false,"textFallback":"Groceries: assigned £50.00.","document":"<Var name=\"extra\" value={0} />\n\n<Stepper bind=\"extra\" min={0} max={2} step={1} label=\"Extra\" />\n\nHypothetical extra: {extra}\n","data":{"envelopes":[{"id":"1","name":"Groceries","assignedMinor":"5000","assignedDisplay":"£50.00"}]}});
 				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1)
 			}), 390.0, 844.0)?;
-			tester.get_by_text("Assigned: £50.00")?;
+			tester.get_by_text("Assigned")?;
+			tester.get_by_text("£50.00")?;
 			tester.tap(&Finder::label("Increase by 1"))?;
 			tester.get_by_text("Hypothetical extra: 1")?;
-			tester.get_by_text("Assigned: £50.00")?;
+			tester.get_by_text("Assigned")?;
+			tester.get_by_text("£50.00")?;
 			Ok(())
 		})
 	}

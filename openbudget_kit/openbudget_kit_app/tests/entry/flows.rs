@@ -352,7 +352,7 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 				assert!(!navigation.back());
 
 				if path == BANK {
-					tester.tap(&button("Back")).unwrap();
+					tester.tap(&button("‹ Add entry")).unwrap();
 					assert_eq!(
 						navigation.current().href().as_str(),
 						"/budgets/studio/books/journals/new"
@@ -659,7 +659,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				navigation.current().href().as_str(),
 				"/budgets/company/books"
 			);
-			tester.tap(&button("Back to more")).unwrap();
+			tester.tap(&button("‹ More")).unwrap();
 			assert_eq!(
 				navigation.current().href().as_str(),
 				"/budgets/company/more"
