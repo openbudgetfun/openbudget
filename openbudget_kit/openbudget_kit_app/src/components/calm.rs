@@ -256,12 +256,21 @@ pub(crate) fn title(text: &str) -> Element {
 /// over a page would build two arrivals in every build, each taking focus
 /// back from the other and rebuilding the screen again, so Tab could never
 /// leave the sheet's title.
+///
+/// It shares a row with the sheet's close control. It fills the space the
+/// control leaves and wraps inside it. Without that, a browser lays a heading
+/// out at its one-line width, and nothing in a web row shrinks unless it says
+/// so: a long title on a phone pushed past the sheet, and taking focus slid
+/// the sheet's content sideways after it. A zero basis rather than a plain
+/// `shrink` keeps native layout from measuring the title at exactly its
+/// one-line width and breaking it onto a second line by a rounding error.
 #[track_caller]
 pub(crate) fn sheet_title(text: &str) -> Element {
 	arrives(
 		Heading(1, text)
 			.class(DISPLAY)
-			.class(crate::theme::TITLE),
+			.class(crate::theme::SHEET_TITLE)
+			.class("min-w-0 flex-1"),
 	)
 }
 
@@ -827,6 +836,42 @@ mod tests {
 		let tester = WidgetTester::new(move || navigation_row(label), 320.0, 844.0).unwrap();
 		let text = tester.find(&Finder::text(label)).unwrap();
 		assert!(text.frame.width <= 320.0, "{:?}", text.frame);
+	}
+
+	#[test]
+	fn a_sheet_title_fills_the_space_beside_its_close_control() {
+		use leptoskit::native::NativeProps;
+		use leptoskit::native::StyleContext;
+		use leptoskit::yoga::Dimension;
+		use leptoskit::yoga::Size;
+		use leptoskit::yoga::Style;
+
+		// Native layout wraps text in the space its siblings leave, but a
+		// browser lays a heading out at its one-line width, so on the web
+		// only the title's own style lets it wrap on a phone: a zero basis
+		// that may shrink below its longest line.
+		let owner = reactive_graph::owner::Owner::new();
+		let state = owner.with(leptoskit::remember::ScreenState::new);
+		let title = owner.with(|| {
+			state.provide();
+			state.build(|| sheet_title("Add a spending account"))
+		});
+		for width in [320.0, 390.0, 430.0, 1440.0] {
+			let mut style = Style::default();
+			let mut props = NativeProps::default();
+			let context = StyleContext {
+				viewport: Size {
+					width,
+					height: 844.0,
+				},
+				..StyleContext::default()
+			};
+			title.classes().apply(&mut style, &mut props, &context);
+			assert_eq!(style.flex_basis, Dimension::Percent(0.0), "width: {width}");
+			assert_eq!(style.flex_grow, 1.0, "width: {width}");
+			assert_eq!(style.flex_shrink, 1.0, "width: {width}");
+			assert_eq!(style.min_width, Dimension::Points(0.0), "width: {width}");
+		}
 	}
 
 	/// Builds `screen` inside a remembering screen, the way the renderers do.

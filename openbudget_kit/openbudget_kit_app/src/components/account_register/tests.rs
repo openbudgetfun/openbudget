@@ -131,6 +131,8 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			capture.lock().unwrap().push((path.clone(), body.clone()));
 			let mut status = "200 OK";
 			let response = match path.as_str() {
+				// A budget with no accounts yet.
+				"/account/list" if body["entityId"] == json!("empty") => json!([]),
 				"/account/list" => {
 					json!([
 						account("bank", "Everyday", "GBP"),
@@ -628,6 +630,44 @@ async fn a_phone_sheet_over_a_page_takes_focus_once_and_lets_it_go() {
 					.max_by_key(|(_, serial)| *serial)
 					.map(|(name, _)| name);
 				assert_eq!(latest.as_deref(), Some("Add"), "in app: {in_app}");
+			}
+			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_long_sheet_title_wraps_beside_its_close_control_on_a_phone() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			// A budget with no accounts opens Add on a new account. Drawn by
+			// the browser and drawn in the app as native hosts do.
+			for (in_app, width) in [
+				(false, 320.0),
+				(false, 390.0),
+				(false, 430.0),
+				(true, 320.0),
+				(true, 390.0),
+			] {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(
+					Accounts::new("empty").with_sheet("add"),
+					session,
+					width,
+					844.0,
+				);
+				let title = Finder::text("Add a spending account");
+				appeared(&mut tester, &title).await;
+				let title = tester.get(&title).unwrap().frame;
+				let close = tester.get(&button("Close account settings")).unwrap().frame;
+				// The title wraps instead of pushing past the sheet's edge,
+				// and the close control stays beside it, on screen.
+				let case =
+					format!("in app: {in_app}, width: {width}, title: {title:?}, close: {close:?}");
+				assert!(title.x >= 0.0, "{case}");
+				assert!(title.x + title.width <= close.x + 0.5, "{case}");
+				assert!(close.x + close.width <= width + 0.5, "{case}");
 			}
 			crate::components::ledger_layout::IN_APP_SHEETS.set(false);
 		})
