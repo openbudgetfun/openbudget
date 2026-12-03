@@ -103,13 +103,16 @@ class MainActivity :
     }
 
     /**
-     * Paints the window in the app's ground for the current appearance. It
-     * shows behind the navigation buttons, where the scrim is off, and the
-     * activity outlives a light or dark switch, so the theme's window
-     * background from launch would otherwise stay in the old appearance.
+     * Paints the window and the navigation bar in the app's ground for the
+     * current appearance. The bar is drawn in the window's bar colour, which
+     * the theme sets at launch; the activity outlives a light or dark
+     * switch, so without this the bar would keep the launch appearance.
      */
     private fun paintWindowGround() {
-        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.openbudget_ground)))
+        val ground = getColor(R.color.openbudget_ground)
+        window.setBackgroundDrawable(ColorDrawable(ground))
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = ground
     }
 
     @Deprecated("Android 12 and earlier deliver Back here; later versions use the callback registered in onCreate")
