@@ -961,6 +961,41 @@ class _AgentEndpoint {
     return _localTestStreamManager.outputStreamController.stream;
   }
 
+  _ida.Future<_is.UuidValue> chatComplete(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue? conversationId,
+    String message,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agent',
+            method: 'chatComplete',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agent',
+          methodName: 'chatComplete',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'conversationId': conversationId,
+            'message': message,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_is.UuidValue>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<List<_ihq3j0fx.AgentConversation>> listConversations(
     _ist.TestSessionBuilder sessionBuilder,
     _is.UuidValue entityId,

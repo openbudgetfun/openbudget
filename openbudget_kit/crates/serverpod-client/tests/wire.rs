@@ -286,3 +286,39 @@ async fn redirect_does_not_forward_credentials() {
 			.is_err()
 	);
 }
+
+#[tokio::test]
+async fn assistant_uses_authenticated_existing_agent_endpoints() {
+	let (url, capture) = server(200, r#""conversation-1""#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.agent_chat("access-secret", "entity-1", None, "Hello")
+			.await
+			.unwrap(),
+		"conversation-1"
+	);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/agent/chatComplete HTTP/1.1"));
+	assert!(
+		headers
+			.to_ascii_lowercase()
+			.contains("authorization: bearer access-secret")
+	);
+	assert_eq!(
+		body,
+		json!({"entityId":"entity-1", "conversationId":null, "message":"Hello"})
+	);
+
+	let (url, capture) = server(200, r#"[{"id":"message-1","conversationId":"conversation-1","role":"assistant","content":"Hello","touchesTaxOrInvestment":true}]"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let messages = client
+		.agent_messages("access-secret", "conversation-1")
+		.await
+		.unwrap();
+	assert_eq!(messages[0].content, "Hello");
+	assert!(messages[0].touches_tax_or_investment);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/agent/getMessages HTTP/1.1"));
+	assert_eq!(body, json!({"conversationId":"conversation-1"}));
+}

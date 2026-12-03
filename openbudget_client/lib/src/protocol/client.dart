@@ -369,6 +369,23 @@ class EndpointAgent extends _isc.EndpointRef {
         {},
       );
 
+  /// Completes the same chat turn for clients without streaming transport.
+  /// Only the conversation identifier is returned; callers load the retained
+  /// messages with [getMessages]. An interrupted turn propagates its error.
+  _ida.Future<_isc.UuidValue> chatComplete(
+    _isc.UuidValue entityId,
+    _isc.UuidValue? conversationId,
+    String message,
+  ) => caller.callServerEndpoint<_isc.UuidValue>(
+    'agent',
+    'chatComplete',
+    {
+      'entityId': entityId,
+      'conversationId': conversationId,
+      'message': message,
+    },
+  );
+
   /// Lists the user's conversations in one entity, newest first.
   _ida.Future<List<_in44ixo7.AgentConversation>> listConversations(
     _isc.UuidValue entityId,

@@ -602,6 +602,37 @@ class Endpoints extends _is.EndpointDispatch {
       name: 'agent',
       endpoint: endpoints['agent']!,
       methodConnectors: {
+        'chatComplete': _is.MethodConnector(
+          name: 'chatComplete',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'conversationId': _is.ParameterDescription(
+              name: 'conversationId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+            'message': _is.ParameterDescription(
+              name: 'message',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agent'] as _i6aufbii.AgentEndpoint).chatComplete(
+                    session,
+                    params['entityId'],
+                    params['conversationId'],
+                    params['message'],
+                  ),
+        ),
         'listConversations': _is.MethodConnector(
           name: 'listConversations',
           params: {
