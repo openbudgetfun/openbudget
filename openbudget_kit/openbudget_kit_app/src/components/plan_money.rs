@@ -697,6 +697,7 @@ impl Money {
 					}
 				}
 			};
+			let done = submit.clone();
 			AmountPad {
 				label: "Assigned amount",
 				currency_code: &self.currency,
@@ -705,7 +706,7 @@ impl Money {
 				id: None,
 				focus: takes_focus.then_some(self.edit_focus),
 			}
-			.render(
+			.render_with_done(
 				move |key| {
 					signal.update(|draft| {
 						if let Some(draft) = draft {
@@ -721,6 +722,7 @@ impl Money {
 					})
 				},
 				submit,
+				Box::new(done),
 			)
 			.test_id("plan-assigned-pad")
 			.on_key(on_key)
@@ -781,14 +783,19 @@ impl Money {
 					.class(tone_class("text", OVERSPENT_PEN)),
 			);
 		}
+		// On a phone the keypad's Done key saves, beside the digits; a
+		// hardware keyboard's field keeps its Save.
+		let save = navigation::table_width().then(|| {
+			calm::action("Save").on_press(move || {
+				if finish() {
+					on_step(0, false);
+				}
+			})
+		});
 		region.child(
 			View()
 				.class("flex-row justify-end gap-2")
-				.child(calm::action("Save").on_press(move || {
-					if finish() {
-						on_step(0, false);
-					}
-				}))
+				.children(save)
 				.child(plan_inspector::close_button("Cancel edit", {
 					let money = self.clone();
 					move || {

@@ -1895,7 +1895,12 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 				.unwrap();
 			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
 			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");
-			tester.tap(&button("Save")).unwrap();
+			// The keypad's own Done key saves the figure, beside the digits.
+			assert!(
+				tester.query(&button("Save")).unwrap().is_none(),
+				"a phone saves with the keypad's Done"
+			);
+			tester.tap(&button("Done")).unwrap();
 			wait_for(&mut tester, &button("Undo")).await;
 			tester
 				.get(&button("Assigned £250.00 to Groceries. Press to change."))

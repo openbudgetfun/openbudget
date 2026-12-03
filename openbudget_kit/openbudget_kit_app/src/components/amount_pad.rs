@@ -172,6 +172,27 @@ impl AmountPad<'_> {
 		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 		on_submit: impl Fn() + Send + Sync + 'static,
 	) -> Element {
+		self.draw(on_key, on_submit, None)
+	}
+
+	/// As [`Self::render`], with the keypad's tall Done key running `done`:
+	/// for an amount typed in place, where finishing the figure is what
+	/// commits it, as leaving a spreadsheet cell does.
+	pub(crate) fn render_with_done(
+		self,
+		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
+		on_submit: impl Fn() + Send + Sync + 'static,
+		done: Done,
+	) -> Element {
+		self.draw(on_key, on_submit, Some(done))
+	}
+
+	fn draw(
+		self,
+		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
+		on_submit: impl Fn() + Send + Sync + 'static,
+		done: Option<Done>,
+	) -> Element {
 		let decimals = openbudget_money::currency_decimals_for_code(self.currency_code);
 		let symbol = openbudget_money::currency_symbol_for_code(self.currency_code);
 		let empty = self.text.is_empty();
@@ -247,7 +268,7 @@ impl AmountPad<'_> {
 					.child(figure)
 					.children(sign),
 			)
-			.child(keypad("amount-keypad", decimals, on_key, None))
+			.child(keypad("amount-keypad", decimals, on_key, done))
 	}
 }
 
