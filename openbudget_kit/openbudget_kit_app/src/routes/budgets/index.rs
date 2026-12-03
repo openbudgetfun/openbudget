@@ -8,8 +8,20 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
 
-#[derive(Route, Clone, Debug, PartialEq)]
-pub struct Budgets;
+/// The budget list. Opened from inside a budget it carries that budget
+/// (`from`) and the screen it was on (`to`), so the one open now is marked
+/// and choosing another keeps the screen.
+#[derive(Route, Clone, Debug, PartialEq, Default)]
+pub struct Budgets {
+	pub from: Option<String>,
+	pub to: Option<String>,
+}
+
+impl Budgets {
+	pub fn new() -> Self {
+		Self::default()
+	}
+}
 
 #[component]
 pub fn Page(navigation: &Navigation) -> Element {

@@ -108,7 +108,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		content.child(
 			View()
 				.class("mt-6 gap-1")
-				.child(navigation_row(navigation, "Switch budget", Budgets))
+				.child(navigation_row(navigation, "Switch budget", Budgets::new()))
 				.child(sign_out(navigation, session)),
 		),
 	)

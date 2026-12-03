@@ -540,7 +540,8 @@ fn budget_step(
 			.children(problem_for(Field::Zone))
 	});
 
-	let back = (!draft.first_run).then(|| calm::back(&context.navigation, "Budgets", Budgets));
+	let back =
+		(!draft.first_run).then(|| calm::back(&context.navigation, "Budgets", Budgets::new()));
 	let body = View()
 		.class("gap-4 md:gap-5")
 		.child(name)
@@ -995,9 +996,7 @@ fn making(
 			(None, INK_3, "waiting")
 		};
 		let what = made.describe(draft);
-		let what = what
-			.strip_prefix("the ")
-			.map_or(what.clone(), capitalise);
+		let what = what.strip_prefix("the ").map_or(what.clone(), capitalise);
 		View()
 			.role(Role::ListItem)
 			.aria_label(format!("{what}, {state}"))

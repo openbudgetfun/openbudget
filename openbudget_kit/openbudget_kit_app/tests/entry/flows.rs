@@ -1130,6 +1130,76 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn picker_lists_budgets_by_section_and_switching_keeps_the_screen() {
+	let budgets = json!([
+		entity("home", "Household budget"),
+		entity("other", "Personal budget"),
+		company("studio", "Studio Ltd")
+	]);
+	let list = json!({"includeArchived":null});
+	let (session, server) = fixture(vec![ok("entity/list", list, budgets)]);
+	session.sign_in(serde_json::from_value(credentials()).unwrap());
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation =
+				Navigation::new(Route::parse("/budgets?from=home&to=accounts").unwrap());
+			let mut tester = mount(navigation.clone(), session);
+			let open_now = Finder::aria_role(Role::Link, "Household budget, open now");
+			wait_for(&mut tester, &open_now).await;
+			tester
+				.get_by_text("Choose a budget. You stay on the same screen.")
+				.unwrap();
+			let href = |tester: &WidgetTester, name: &str| {
+				tester
+					.get(&Finder::aria_role(Role::Link, name))
+					.unwrap()
+					.props
+					.href()
+					.map(str::to_owned)
+			};
+			assert_eq!(
+				href(&tester, "Personal budget").as_deref(),
+				Some("/budgets/other/accounts")
+			);
+			assert_eq!(
+				href(&tester, "Studio Ltd").as_deref(),
+				Some("/budgets/studio/accounts")
+			);
+			let row = tester
+				.get(&Finder::aria_role(Role::Link, "Studio Ltd"))
+				.unwrap();
+			assert_eq!(
+				row.props.aria().description.as_deref(),
+				Some("Company, counted in British Pound (GBP), Europe/London")
+			);
+
+			// Books is kept where the budget keeps books, and Plan stands in
+			// where it does not.
+			navigation.replace(Route::parse("/budgets?from=studio&to=books").unwrap());
+			let studio = Finder::aria_role(Role::Link, "Studio Ltd, open now");
+			wait_for(&mut tester, &studio).await;
+			assert_eq!(
+				href(&tester, "Studio Ltd, open now").as_deref(),
+				Some("/budgets/studio/books")
+			);
+			assert_eq!(
+				href(&tester, "Personal budget").as_deref(),
+				Some("/budgets/other/plan")
+			);
+
+			// A new budget is set up in the same steps, with a way back.
+			tester.tap(&button("New budget")).unwrap();
+			wait_for(&mut tester, &Finder::aria_role(Role::Heading, "New budget")).await;
+			assert_eq!(navigation.current().href().as_str(), "/entities/create");
+			tester.get(&button("‹ Budgets")).unwrap();
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 	let home = entity("home", "Household budget");
 	let other = entity("other", "Personal budget");
@@ -1249,11 +1319,10 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.get(&Finder::aria_role(Role::Link, "Personal budget"))
 				.unwrap();
-			assert!(
-				tester
-					.find_all(&Finder::aria_role(Role::Link, "Studio Ltd"))
-					.is_empty()
-			);
+			// Business budgets are their own section of the same list.
+			tester
+				.get(&Finder::aria_role(Role::List, "Business budgets"))
+				.unwrap();
 			assert_eq!(navigation.current(), Route::Home);
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Household budget"))
@@ -1318,9 +1387,15 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Switch budget"))
 				.unwrap();
-			assert_eq!(navigation.current(), Budgets.into());
-			wait_for(&mut tester, &button("Business budgets")).await;
-			tester.tap(&button("Business budgets")).unwrap();
+			assert_eq!(navigation.current(), Budgets::new().into());
+			// Personal and business budgets are listed together, by section.
+			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Studio Ltd")).await;
+			tester
+				.get(&Finder::aria_role(Role::List, "Personal budgets"))
+				.unwrap();
+			tester
+				.get(&Finder::aria_role(Role::List, "Business budgets"))
+				.unwrap();
 			tester
 				.tap(&Finder::aria_role(Role::Link, "Studio Ltd"))
 				.unwrap();

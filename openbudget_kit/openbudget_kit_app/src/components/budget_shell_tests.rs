@@ -255,7 +255,8 @@ fn links_point_to_the_typed_routes_and_announce_the_current_section() {
 			.unwrap()
 			.props
 			.href(),
-		Some("/budgets")
+		// The picker marks this budget and keeps this screen.
+		Some("/budgets?from=studio&to=accounts")
 	);
 }
 

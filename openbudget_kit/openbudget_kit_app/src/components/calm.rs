@@ -553,7 +553,7 @@ mod tests {
 		let pressed = Arc::new(AtomicBool::new(false));
 		let callback = pressed.clone();
 		let navigation = Navigation::new(Home);
-		navigation.navigate(Budgets);
+		navigation.navigate(Budgets::new());
 		let screen_navigation = navigation.clone();
 		let mut tester = WidgetTester::new(
 			move || {
@@ -642,7 +642,7 @@ mod tests {
 
 	#[test]
 	fn not_found_offers_a_back_link_and_a_way_home() {
-		let navigation = Navigation::new(Budgets);
+		let navigation = Navigation::new(Budgets::new());
 		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
 		let screen = navigation.clone();
 		let mut tester = WidgetTester::new(
@@ -668,7 +668,7 @@ mod tests {
 		tester
 			.tap(&Finder::aria_role(Role::Button, "‹ Your budgets"))
 			.unwrap();
-		assert_eq!(navigation.current(), Budgets.into());
+		assert_eq!(navigation.current(), Budgets::new().into());
 	}
 
 	/// Every rule is a filled view (which every host paints) along the bottom

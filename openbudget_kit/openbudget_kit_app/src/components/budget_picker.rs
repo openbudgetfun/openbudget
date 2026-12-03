@@ -1,27 +1,84 @@
-//! Personal budget selection and access to business budgets.
+//! Choosing a budget, and starting a new one.
+//!
+//! The picker is one list request: each row says what the budget is from
+//! the list alone (its kind, the currency it counts in and its time zone),
+//! so opening the picker never costs a request per budget. Switching from
+//! inside a budget keeps the screen: Accounts opens Accounts in the budget
+//! chosen, where that budget has it.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
-use crate::components::budget_navigation::destination;
-use crate::components::budget_navigation::navigation_row;
+use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::sign_out;
 use crate::components::calm;
+use crate::components::ledger_icons::Icon;
+use crate::components::sketch::HandButton;
+use crate::navigation;
+use crate::routes::Accounts;
+use crate::routes::Assistant;
+use crate::routes::Books;
 use crate::routes::Create;
 use crate::routes::Login;
+use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Plan;
+use crate::routes::Recurring;
+use crate::routes::Reflect;
+use crate::routes::Route;
+use crate::routes::Tax;
+use crate::routes::index::brand_mark;
 use crate::services::session;
 use crate::services::setup::Step;
 use crate::services::tasks;
-use crate::theme::DISPLAY;
+use crate::theme::*;
 
 #[derive(Clone)]
 enum BudgetsState {
 	Loading,
 	Failed,
 	Ready(Vec<Entity>),
+}
+
+/// The screens a switch can keep, by the name the switcher passes.
+pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
+	let entity_id = budget.id.clone().unwrap_or_default();
+	match section {
+		Some("accounts") => Accounts::new(entity_id).into(),
+		Some("reflect") => Reflect { entity_id }.into(),
+		Some("recurring") => Recurring { entity_id }.into(),
+		Some("guide") => Assistant { entity_id }.into(),
+		Some("taxes") => Tax { entity_id }.into(),
+		Some("books") if books_available(budget) => Books { entity_id }.into(),
+		Some("more") => More { entity_id }.into(),
+		_ => Plan::new(entity_id).into(),
+	}
+}
+
+/// The name of the screen a route shows, for the switcher to pass on.
+pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
+	Some(match route {
+		Route::Plan(_) => "plan",
+		Route::Accounts(_) | Route::Import(_) | Route::Transfer(_) | Route::Spending(_) => {
+			"accounts"
+		}
+		Route::Reflect(_) => "reflect",
+		Route::Recurring(_) | Route::RecurringCalendar(_) => "recurring",
+		Route::Assistant(_) => "guide",
+		Route::Tax(_) | Route::TaxProfile(_) => "taxes",
+		Route::Books(_)
+		| Route::Journals(_)
+		| Route::JournalDetail(_)
+		| Route::JournalEdit(_)
+		| Route::JournalNew(_)
+		| Route::JournalManual(_)
+		| Route::JournalBank(_)
+		| Route::JournalReceipt(_) => "books",
+		Route::More(_) => "more",
+		_ => return None,
+	})
 }
 
 fn load(
@@ -98,89 +155,231 @@ pub(crate) fn page(
 ) -> Element {
 	let generation = session.generation();
 	let state = remember_keyed(&generation, || BudgetsState::Loading);
-	let work = remember_keyed(&generation, || false);
 	let initial = session.clone();
 	let nav = navigation.clone();
 	let _started = remember_keyed(&generation, move || {
 		load(initial, nav, state, open_single);
 		true
 	});
+	let (current, section) = match navigation.current() {
+		Route::Budgets(route) => (route.from, route.to),
+		_ => (None, None),
+	};
 
-	let showing_work = work.get();
-	let mut content = View()
-		.class("w-full max-w-md self-center gap-4 py-8")
-		.class(crate::theme::GUTTER)
+	let new_budget = {
+		let navigation = navigation.clone();
+		HandButton::builder()
+			.label("New budget")
+			.theme(OPENBUDGET)
+			.variant(leptoskit_skribble::ButtonVariant::Primary)
+			.class(format!("{HAND} min-h-11 md:px-8"))
+			.on_press(move || navigation.navigate(Create::new()))
+			.build()
+			.test_id("primary-action")
+	};
+	let header = View()
+		.class("w-full flex-row flex-wrap items-end justify-between gap-x-6 gap-y-3")
 		.child(
-			Heading(
-				1,
-				if showing_work {
-					"Business budgets"
-				} else {
-					"Your budgets"
-				},
-			)
-			.class(DISPLAY)
-			.class(crate::theme::TITLE),
-		);
+			View()
+				.class("min-w-0 gap-2")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(brand_mark("size-8 md:size-10"))
+						.child(
+							Heading(1, "Your budgets")
+								.class(DISPLAY)
+								.class("text-[1.75rem] md:text-4xl")
+								.class(LARGE_LEADING)
+								.focus_on(calm::on_arrival(
+									"Your budgets",
+									leptoskit::native::FocusRequest::new(),
+								)),
+						),
+				)
+				.child(
+					Text(if section.is_some() {
+						"Choose a budget. You stay on the same screen."
+					} else {
+						"Choose a budget, or start a new one."
+					})
+					.class("text-base")
+					.class(tone_class("text", INK_2)),
+				),
+		)
+		.child(new_budget.class("w-full md:w-auto"));
 
-	match state.get() {
-		BudgetsState::Loading => content = content.child(calm::status("Loading budgets…")),
+	let body = match state.get() {
+		BudgetsState::Loading => calm::status("Loading budgets…"),
 		BudgetsState::Failed => {
 			let retry = session.clone();
 			let nav = navigation.clone();
-			content = content.child(calm::error_retry(
-				"Could not load your budgets.",
-				move || load(retry.clone(), nav.clone(), state, open_single),
-			));
+			calm::error_retry("Could not load your budgets.", move || {
+				load(retry.clone(), nav.clone(), state, open_single)
+			})
 		}
 		BudgetsState::Ready(budgets) => {
-			let has_business = budgets
-				.iter()
-				.any(|budget| budget.kind != EntityKind::Individual);
-			let mut count = 0;
-			let mut list = View().role(Role::Navigation).aria_label("Budgets");
-
-			for budget in budgets
+			let (personal, business): (Vec<_>, Vec<_>) = budgets
 				.into_iter()
-				.filter(|budget| (budget.kind != EntityKind::Individual) == showing_work)
-			{
-				let Some(entity_id) = budget.id else { continue };
-				count += 1;
-				list = list.child(navigation_row(
-					navigation,
-					budget.name,
-					Plan::new(entity_id),
-				));
-			}
-			content = content.child(list);
-
-			if !showing_work {
-				if count == 0 {
-					content = content.child(Text("You don’t have a personal budget yet."));
-				}
-
-				content = content.child(destination(
-					navigation,
-					"Create a personal budget",
-					Create::new(),
-					false,
-				));
-			}
-
-			if has_business {
-				content = content.child(
-					calm::action(if showing_work {
-						"Personal budgets"
-					} else {
-						"Business budgets"
-					})
-					.on_press(move || work.set(!showing_work)),
-				);
-			}
+				.partition(|budget| budget.kind == EntityKind::Individual);
+			let both = !personal.is_empty() && !business.is_empty();
+			let section_list = |title: &str, budgets: Vec<Entity>| {
+				(!budgets.is_empty()).then(|| {
+					list(
+						navigation,
+						title,
+						budgets,
+						current.as_deref(),
+						section.as_deref(),
+					)
+				})
+			};
+			let empty = (personal.is_empty() && business.is_empty()).then(|| {
+				calm::empty(
+					"No budgets yet. Start one and give every pound a job.",
+					None,
+				)
+			});
+			View()
+				.class("w-full gap-8")
+				.class(if both {
+					"min-[1210px]:grid min-[1210px]:grid-cols-2 min-[1210px]:gap-x-12"
+				} else {
+					""
+				})
+				.children(section_list("Personal", personal))
+				.children(section_list("Business", business))
+				.children(empty)
 		}
-	}
+	};
 
+	let mut column = View()
+		.class(BODY)
+		.class("w-full max-w-[44rem] gap-8 self-center py-8 md:py-14")
+		.class(GUTTER)
+		.class("md:px-12");
+	if matches!(state.get_untracked(), BudgetsState::Ready(ref budgets) if has_both(budgets)) {
+		column = column.class("min-[1210px]:max-w-[80rem]");
+	}
 	ScrollView()
 		.class("h-screen w-full shrink-0")
-		.child(content.child(sign_out(navigation, session)))
+		.class(paper_ground())
+		.child(
+			column
+				.child(header)
+				.child(body)
+				.child(sign_out(navigation, session).class("self-start")),
+		)
+}
+
+fn has_both(budgets: &[Entity]) -> bool {
+	budgets
+		.iter()
+		.any(|budget| budget.kind == EntityKind::Individual)
+		&& budgets
+			.iter()
+			.any(|budget| budget.kind != EntityKind::Individual)
+}
+
+/// A section of budgets as ruled rows.
+fn list(
+	navigation: &Navigation,
+	title: &str,
+	budgets: Vec<Entity>,
+	current: Option<&str>,
+	section: Option<&str>,
+) -> Element {
+	let wide = navigation::table_width();
+	// The section already says "Personal", so a kind column earns its place
+	// only where kinds differ.
+	let kinds_differ = budgets
+		.iter()
+		.any(|budget| budget.kind != EntityKind::Individual);
+	let rows = budgets.into_iter().map(|budget| {
+		let here = budget.id.as_deref() == current && current.is_some();
+		let route = section_route(section, &budget);
+		let kind = kind_name(budget.kind);
+		let currency = openbudget_money::currency_for_code(&budget.base_currency_code).map_or_else(
+			|| budget.base_currency_code.clone(),
+			|currency| format!("{} ({})", currency.display_name, currency.code),
+		);
+		let zone = budget.time_zone.replace('_', " ");
+		// Named by the budget alone, so it can be spoken or found by name;
+		// what it is follows as its description.
+		let spoken = if here {
+			format!("{}, open now", budget.name)
+		} else {
+			budget.name.clone()
+		};
+		let described = format!("{kind}, counted in {currency}, {zone}");
+		let name = View()
+			.class("min-w-[11rem] flex-1 gap-0.5")
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-2")
+					.child(Text(budget.name.clone()).class("min-w-0 text-lg font-semibold"))
+					.children(here.then(|| {
+						Text("Open now")
+							.class("rounded-full px-2 text-xs leading-5")
+							.class(tone_class("bg", SELECT))
+							.class(tone_class("text", BALLPOINT))
+					})),
+			)
+			// Phones say what the budget is under its name; wide windows give
+			// kind and currency their own columns and keep the zone here.
+			.child(
+				Text(if wide {
+					zone
+				} else if kinds_differ {
+					format!("{kind} · {}", budget.base_currency_code)
+				} else {
+					format!("{} · {zone}", budget.base_currency_code)
+				})
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+			);
+		let mut row = navigation
+			.link(route, spoken)
+			.role(Role::Link)
+			.aria_description(described)
+			.test_id("budget-row")
+			.class("relative min-h-14 flex-row items-center gap-4 rounded-lg px-2 py-2")
+			.class(tone_class("hover:bg", MIST))
+			.child(calm::row_rule(calm::Rule::Light))
+			.child(name);
+		if here {
+			row = row.class(tone_class("bg", MIST));
+		}
+		if wide {
+			let cell = |text: String, width: &str| {
+				Text(text)
+					.class("shrink-0 text-sm")
+					.class(width)
+					.class(tone_class("text", INK_2))
+			};
+			if kinds_differ {
+				row = row.child(cell(kind.to_owned(), "w-24"));
+			}
+			row = row.child(cell(currency, "w-44"));
+		}
+		row.child(Icon::Right.draw("size-4", INK_2))
+	});
+	View()
+		.class("w-full gap-1")
+		.child(calm::section_heading(title))
+		.child(
+			View()
+				.role(Role::List)
+				.aria_label(format!("{title} budgets"))
+				.class("w-full")
+				.children(rows.map(|row| View().role(Role::ListItem).child(row))),
+		)
+}
+
+fn kind_name(kind: EntityKind) -> &'static str {
+	match kind {
+		EntityKind::Individual => "Personal",
+		EntityKind::SoleTrader => "Sole trader",
+		EntityKind::Company => "Company",
+	}
 }

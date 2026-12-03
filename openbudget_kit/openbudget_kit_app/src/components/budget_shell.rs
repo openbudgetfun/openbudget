@@ -251,7 +251,13 @@ impl Shell<'_> {
 			}
 			None => ("Budget", None),
 		};
-		let link = navigation_link(self.navigation, Budgets, &format!("Switch budget: {name}"));
+		// The picker marks this budget and keeps this screen when another
+		// is chosen.
+		let picker = Budgets {
+			from: Some(self.entity_id.to_owned()),
+			to: crate::components::budget_picker::section_of(self.route).map(str::to_owned),
+		};
+		let link = navigation_link(self.navigation, picker, &format!("Switch budget: {name}"));
 		match mode {
 			NavMode::Sidebar => {
 				link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
