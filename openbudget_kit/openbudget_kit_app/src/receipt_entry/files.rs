@@ -61,7 +61,7 @@ impl SelectedFile {
 	}
 }
 
-pub(super) fn can_take_photo() -> bool {
+pub(crate) fn can_take_photo() -> bool {
 	cfg!(any(feature = "web", feature = "ios", feature = "android"))
 }
 
@@ -277,5 +277,123 @@ mod browser {
 			self.0.set_onchange(None);
 			self.0.remove();
 		}
+	}
+}
+
+/// What a file dropped on the receipt page does with what was read from it.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(super) type Deliver = std::sync::Arc<dyn Fn(Result<Option<SelectedFile>, &'static str>)>;
+
+/// A receipt dropped from the computer onto the page, while `here` says the
+/// page is still choosing a file: `active` is true while one is held over
+/// the window, and `deliver` receives it as the picker would.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(super) fn drop_target(
+	active: leptoskit::prelude::RwSignal<bool>,
+	here: std::sync::Arc<dyn Fn() -> bool>,
+	deliver: Deliver,
+) {
+	drop_zone::register(drop_zone::Target {
+		active,
+		here,
+		deliver,
+	});
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod drop_zone {
+	use std::cell::OnceCell;
+	use std::cell::RefCell;
+	use std::sync::Arc;
+
+	use leptos::leptos_dom::helpers::WindowListenerHandle;
+	use leptos::leptos_dom::helpers::window_event_listener_untyped;
+	use leptoskit::prelude::*;
+	use leptoskit_plugin_document_picker::web::read_file;
+	use wasm_bindgen::JsCast;
+
+	use super::Deliver;
+	use super::picked;
+	use super::picker_options;
+
+	#[derive(Clone)]
+	pub(super) struct Target {
+		pub(super) active: RwSignal<bool>,
+		pub(super) here: Arc<dyn Fn() -> bool>,
+		pub(super) deliver: Deliver,
+	}
+
+	thread_local! {
+		static CURRENT: RefCell<Option<Target>> = const { RefCell::new(None) };
+		static LISTENERS: OnceCell<[WindowListenerHandle; 3]> = const { OnceCell::new() };
+	}
+
+	pub(super) fn register(target: Target) {
+		CURRENT.replace(Some(target));
+		// The listeners belong to the browser window, whose page can rebuild
+		// while a file is over it.
+		LISTENERS.with(|listeners| {
+			listeners.get_or_init(|| {
+				[
+					window_event_listener_untyped("dragover", drag_over),
+					window_event_listener_untyped("dragleave", |_| {
+						if let Some(target) = CURRENT.with_borrow(Clone::clone) {
+							let _ = target.active.try_set(false);
+						}
+					}),
+					window_event_listener_untyped("drop", drop_file),
+				]
+			});
+		});
+	}
+
+	fn current() -> Option<Target> {
+		CURRENT
+			.with_borrow(Clone::clone)
+			.filter(|target| (target.here)())
+	}
+
+	fn drag_over(event: web_sys::Event) {
+		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+			return;
+		};
+		let Some(target) = current() else {
+			return;
+		};
+		let has_files = drag.data_transfer().is_some_and(|data| {
+			data.types()
+				.iter()
+				.any(|kind| kind.as_string().as_deref() == Some("Files"))
+		});
+		if has_files {
+			event.prevent_default();
+			if target.active.try_get_untracked() == Some(false) {
+				target.active.set(true);
+			}
+		}
+	}
+
+	fn drop_file(event: web_sys::Event) {
+		let Some(drag) = event.dyn_ref::<web_sys::DragEvent>() else {
+			return;
+		};
+		let Some(target) = current() else {
+			return;
+		};
+		let Some(file) = drag
+			.data_transfer()
+			.and_then(|data| data.files())
+			.and_then(|files| files.get(0))
+		else {
+			return;
+		};
+		event.prevent_default();
+		let _ = target.active.try_set(false);
+		crate::services::tasks::spawn(async move {
+			let result = picked(read_file(&file, picker_options()).await);
+			if (target.here)() {
+				(target.deliver)(result);
+			}
+		});
 	}
 }

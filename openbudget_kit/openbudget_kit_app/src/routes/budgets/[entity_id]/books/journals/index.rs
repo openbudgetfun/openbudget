@@ -291,14 +291,16 @@ pub(crate) enum Request {
 	Failed(&'static str),
 }
 
-/// Read the first page of entries, or the next after those read.
-fn load(
+/// Read the first page of entries, or the next after those read, for the
+/// page `here`: a page that is left before the entries arrive drops them.
+pub(crate) fn load(
 	session: session::Session,
 	navigation: Navigation,
 	entity_id: String,
 	append: bool,
 	state: ArcRwSignal<BooksState>,
 	request: RwSignal<Request>,
+	here: crate::routes::Route,
 ) {
 	if matches!(request.get_untracked(), Request::Busy) {
 		return;
@@ -323,9 +325,7 @@ fn load(
 				async move { client.journals(&token, &entity_id, next.as_deref()).await }
 			})
 			.await;
-		if request.try_get_untracked().is_none()
-			|| navigation.current() != crate::routes::Route::Journals(Journals::new(&expected))
-		{
+		if request.try_get_untracked().is_none() || navigation.current() != here {
 			return;
 		}
 		if session.generation() != generation {
@@ -455,6 +455,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 				append,
 				state.clone(),
 				request,
+				crate::routes::Route::Journals(Journals::new(&entity)),
 			)
 		}
 	};

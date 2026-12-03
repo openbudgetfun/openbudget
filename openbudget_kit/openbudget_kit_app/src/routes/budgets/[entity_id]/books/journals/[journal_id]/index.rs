@@ -367,9 +367,19 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 			.await;
 		if busy.try_get_untracked().is_some()
 			&& session.generation() == generation
-			&& navigation.current() == crate::routes::Route::JournalDetail(expected)
+			&& navigation.current() == crate::routes::Route::JournalDetail(expected.clone())
 		{
 			busy.set(false);
+			if let Ok(list) = &result {
+				session
+					.books_memory
+					.for_budget(&expected.entity_id)
+					.update(|state| {
+						state
+							.receipts
+							.insert(expected.journal_id.clone(), list.clone());
+					});
+			}
 			receipts.set(result.map_or(ReceiptLoad::Failed, ReceiptLoad::Ready));
 		}
 	});
@@ -754,10 +764,6 @@ fn receipt_section(
 		);
 	}
 	for receipt in receipts {
-		let route = route.clone();
-		let receipt_id = receipt.id.clone();
-		let session = session.clone();
-		let nav = navigation.clone();
 		view = view.child(
 			View()
 				.class("relative min-h-11 flex-row items-center justify-between gap-3")
@@ -765,58 +771,75 @@ fn receipt_section(
 				.child(
 					calm::one_line(receipt.file_name.clone(), calm::Line::Body, "").class("flex-1"),
 				)
-				.child(
-					calm::action("Download")
-						.aria_label(format!("Download {}", receipt.file_name))
-						.on_press(move || {
-							let (route, receipt_id, session, nav) = (
-								route.clone(),
-								receipt_id.clone(),
-								session.clone(),
-								nav.clone(),
-							);
-							status.set("Opening original…".into());
-							tasks::spawn(async move {
-								let entity_id = route.entity_id.clone();
-								let result = session
-									.request(move |client, token| {
-										let (entity_id, receipt_id) =
-											(entity_id.clone(), receipt_id.clone());
-										async move {
-											client
-												.receipt_download_url(
-													&token,
-													&entity_id,
-													&receipt_id,
-												)
-												.await
-										}
-									})
-									.await;
-								if status.try_get_untracked().is_none()
-									|| nav.current() != crate::routes::Route::JournalDetail(route)
-								{
-									return;
-								}
-								let opened = match result {
-									Ok(url) => {
-										crate::receipt_entry::open_download(&url).await.is_ok()
-									}
-									Err(_) => false,
-								};
-								if status.try_get_untracked().is_some() {
-									status.set(if opened {
-										String::new()
-									} else {
-										"Could not open the original. Try again.".into()
-									});
-								}
-							});
-						}),
-				),
+				.child(download(
+					session,
+					navigation,
+					&route.entity_id,
+					receipt,
+					status,
+					crate::routes::Route::JournalDetail(route.clone()),
+				)),
 		);
 	}
 	view
+}
+
+/// Opens a receipt's original through the private storage capability the
+/// server issues for that one receipt, saying "Opening original…" while it
+/// is fetched and so if it fails. `here` is the page the action is on: a
+/// result that arrives after the reader has left is dropped.
+pub(crate) fn download(
+	session: &session::Session,
+	navigation: &Navigation,
+	entity_id: &str,
+	receipt: &ReceiptSummary,
+	status: RwSignal<String>,
+	here: crate::routes::Route,
+) -> Element {
+	let (session, navigation, entity_id, receipt_id) = (
+		session.clone(),
+		navigation.clone(),
+		entity_id.to_owned(),
+		receipt.id.clone(),
+	);
+	calm::action("Download")
+		.aria_label(format!("Download {}", receipt.file_name))
+		.on_press(move || {
+			let (here, receipt_id, session, navigation, entity_id) = (
+				here.clone(),
+				receipt_id.clone(),
+				session.clone(),
+				navigation.clone(),
+				entity_id.clone(),
+			);
+			status.set("Opening original…".into());
+			tasks::spawn(async move {
+				let result = session
+					.request(move |client, token| {
+						let (entity_id, receipt_id) = (entity_id.clone(), receipt_id.clone());
+						async move {
+							client
+								.receipt_download_url(&token, &entity_id, &receipt_id)
+								.await
+						}
+					})
+					.await;
+				if status.try_get_untracked().is_none() || navigation.current() != here {
+					return;
+				}
+				let opened = match result {
+					Ok(url) => crate::receipt_entry::open_download(&url).await.is_ok(),
+					Err(_) => false,
+				};
+				if status.try_get_untracked().is_some() {
+					status.set(if opened {
+						String::new()
+					} else {
+						"Could not open the original. Try again.".into()
+					});
+				}
+			});
+		})
 }
 
 /// The entry's own header. Its date, note and reference are the first rows

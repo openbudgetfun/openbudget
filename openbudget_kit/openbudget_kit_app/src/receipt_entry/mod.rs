@@ -6,6 +6,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
 use futures::future::AbortHandle;
 use futures::future::AbortRegistration;
@@ -201,27 +202,55 @@ impl Screen {
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = selection.await;
-			if !screen.active() {
-				return;
-			}
-			match result {
-				Ok(Some(selected)) => {
-					screen.discard_current();
-					screen.state.update(|state| {
-						state.busy = Busy::Idle;
-						state.selected = Some(selected);
-						state.review = Review::default();
-						state.step = Step::Choose;
-						state.message = None;
-						state.existing = None;
-						state.show_model = false;
-						state.show_details = false;
-					});
-				}
-				Ok(None) => screen.finish(None),
-				Err(message) => screen.finish(Some(message)),
-			}
+			screen.receive(result);
 		});
+	}
+
+	/// Takes the file the picker, the camera or a drop gave, as the
+	/// original to review. Nothing is uploaded yet.
+	fn receive(&self, result: Result<Option<SelectedFile>, &'static str>) {
+		if !self.active() {
+			return;
+		}
+		match result {
+			Ok(Some(selected)) => {
+				self.discard_current();
+				self.state.update(|state| {
+					state.busy = Busy::Idle;
+					state.selected = Some(selected);
+					state.review = Review::default();
+					state.step = Step::Choose;
+					state.message = None;
+					state.existing = None;
+					state.show_model = false;
+					state.show_details = false;
+				});
+			}
+			Ok(None) => self.finish(None),
+			Err(message) => self.finish(Some(message)),
+		}
+	}
+
+	/// Accepts a receipt dropped onto the window while the page is choosing
+	/// a file, on the web.
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	fn accept_drops(&self, active: RwSignal<bool>) {
+		let here = self.clone();
+		let deliver = self.clone();
+		files::drop_target(
+			active,
+			std::sync::Arc::new(move || {
+				here.active()
+					&& here.state.with_untracked(|state| {
+						state.step == Step::Choose && state.busy == Busy::Idle
+					})
+			}),
+			std::sync::Arc::new(move |result| {
+				if deliver.start(Busy::Picking) {
+					deliver.receive(result);
+				}
+			}),
+		);
 	}
 
 	fn start(&self, busy: Busy) -> bool {

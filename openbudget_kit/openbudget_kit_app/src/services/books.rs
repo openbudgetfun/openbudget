@@ -75,6 +75,13 @@ pub(crate) struct BooksState {
 	pub(crate) filter: StatusFilter,
 	/// A new entry started and not yet saved.
 	pub(crate) kept: Option<crate::journal_editor::KeptDraft>,
+	/// The receipts of each entry whose receipts have been read, by the
+	/// entry's id. The server lists receipts per entry only, so Receipts is
+	/// built from these.
+	pub(crate) receipts: std::collections::BTreeMap<
+		String,
+		Vec<openbudget_serverpod_client::receipt::ReceiptSummary>,
+	>,
 }
 
 impl BooksState {

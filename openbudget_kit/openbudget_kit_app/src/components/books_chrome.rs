@@ -22,6 +22,7 @@ use crate::routes::Books;
 use crate::routes::JournalNew;
 use crate::routes::Journals;
 use crate::routes::Navigation;
+use crate::routes::Receipts;
 use crate::routes::Route;
 use crate::theme::DISPLAY;
 use crate::theme::HAND;
@@ -34,16 +35,23 @@ pub(crate) enum Segment {
 	TrialBalance,
 	Chart,
 	Entries,
+	Receipts,
 }
 
 impl Segment {
-	const ALL: [Self; 3] = [Self::TrialBalance, Self::Chart, Self::Entries];
+	const ALL: [Self; 4] = [
+		Self::TrialBalance,
+		Self::Chart,
+		Self::Entries,
+		Self::Receipts,
+	];
 
 	fn label(self) -> &'static str {
 		match self {
 			Self::TrialBalance => "Trial balance",
 			Self::Chart => "Chart of accounts",
 			Self::Entries => "Book entries",
+			Self::Receipts => "Receipts",
 		}
 	}
 
@@ -54,6 +62,7 @@ impl Segment {
 			Self::TrialBalance => "Balance",
 			Self::Chart => "Accounts",
 			Self::Entries => "Entries",
+			Self::Receipts => "Receipts",
 		}
 	}
 
@@ -68,6 +77,7 @@ impl Segment {
 				.into()
 			}
 			Self::Entries => Journals::new(entity_id).into(),
+			Self::Receipts => Receipts::new(entity_id).into(),
 		}
 	}
 }

@@ -3,6 +3,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma::Availability;
 use leptoskit_plugin_gemma::MODEL;
+use leptoskit_skribble::ink::tone_class;
 
 use super::Busy;
 use super::Screen;
@@ -13,12 +14,31 @@ use super::files::{self};
 use super::review::Review;
 use super::review::eligible;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
+use crate::components::ledger_icons::Icon;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::sketch_editor;
 use crate::theme;
+use crate::theme::*;
 
 pub(super) fn render(screen: &Screen) -> Element {
+	// A receipt dropped from the computer is taken as the picker would take
+	// it, while the page is choosing a file.
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	let dropping = {
+		let key = (
+			&screen.route.entity_id,
+			&screen.route.journal_id,
+			screen.generation,
+		);
+		let active = remember_keyed(&key, || false);
+		screen.accept_drops(active);
+		active.get()
+	};
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	let dropping = false;
+	let wide = crate::navigation::table_width();
 	screen.state.with(|state| {
 		let attach = screen.route.journal_id.is_some();
 		let title = if attach {
@@ -35,7 +55,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 			"‹ Add entry"
 		};
 		let back = calm::action(back_label)
-			.enabled(state.busy != Busy::Saving)
+			.unavailable((state.busy == Busy::Saving).then_some("Wait until the receipt is saved."))
 			.on_press(move || {
 				if exit
 					.state
@@ -49,22 +69,11 @@ pub(super) fn render(screen: &Screen) -> Element {
 					});
 				}
 			});
-		let mut body = View().class("gap-4");
+		let mut body = View().class("min-w-0 flex-1 gap-4");
 		let load_failed =
 			working(state.busy).is_none() && state.chart.is_none() && state.message.is_some();
 		if let Some(message) = state.message.filter(|_| !load_failed) {
 			body = body.child(Text(message).role(Role::Status));
-		}
-		if let Some(file) = &state.selected {
-			let mut file_card = View().class("gap-2").child(Text(&file.name));
-			if let Some(source) = file.preview() {
-				file_card = file_card.child(
-					Image(source)
-						.aria_label("Selected receipt")
-						.class("h-48 w-full"),
-				);
-			}
-			body = body.child(file_card);
 		}
 		let content = if let Some(message) = working(state.busy) {
 			let status = Text(message).role(Role::Status);
@@ -85,13 +94,91 @@ pub(super) fn render(screen: &Screen) -> Element {
 			}
 		} else {
 			match state.step {
-				Step::Choose => choices(screen, state, attach),
+				Step::Choose => choices(screen, state, attach, dropping),
 				Step::Review => review(screen, state),
 				Step::Existing => existing(screen, state),
 			}
 		};
-		calm::page(Some(back), None, title, body.child(content)).test_id("receipt-scroll")
+		let body = body.child(content);
+		// The original stays in view beside what is read from it on a wide
+		// window, and above it on a phone.
+		let original = state.selected.as_ref().map(|file| original(file, wide));
+		let layout = if wide {
+			View()
+				.class("w-full flex-row items-start gap-8")
+				.children(
+					original.map(|card| card.class("w-[22rem] shrink-0 min-[1440px]:w-[26rem]")),
+				)
+				.child(body)
+		} else {
+			View().class("w-full gap-4").children(original).child(body)
+		};
+		ScrollView()
+			.class("h-screen w-full shrink-0")
+			.test_id("receipt-scroll")
+			.child(
+				calm::column(if wide && state.selected.is_some() {
+					"max-w-[64rem]"
+				} else {
+					"max-w-[36rem]"
+				})
+				.class("gap-4")
+				.child(back)
+				.child(calm::title(title))
+				.child(layout),
+			)
 	})
+}
+
+/// The chosen original: its name, type and size, and the picture where the
+/// host can show one.
+fn original(file: &files::SelectedFile, wide: bool) -> Element {
+	let kind = match file.mime {
+		"application/pdf" => "PDF",
+		"image/png" => "PNG image",
+		_ => "JPEG image",
+	};
+	let size = file.bytes.len();
+	let size = if size >= 1024 * 1024 {
+		format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
+	} else {
+		format!("{} KB", size.div_ceil(1024))
+	};
+	let mut card = View()
+		.role(Role::Group)
+		.aria_label("Original receipt")
+		.test_id("receipt-original")
+		.class("gap-3 rounded-xl p-3")
+		.class(tone_class("bg", MIST))
+		.child(
+			View()
+				.class("flex-row items-center gap-3")
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-11 shrink-0 items-center justify-center rounded-lg")
+						.class(tone_class("bg", SELECT))
+						.child(Icon::Import.draw("size-5", BALLPOINT)),
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(calm::one_line(file.name.clone(), calm::Line::Body, ""))
+						.child(
+							Text(format!("{kind} · {size} · not saved yet"))
+								.class("text-sm")
+								.class(tone_class("text", INK_2)),
+						),
+				),
+		);
+	if let Some(source) = file.preview() {
+		card = card.child(Image(source).aria_label("Selected receipt").class(if wide {
+			"h-[28rem] w-full rounded-lg"
+		} else {
+			"h-48 w-full rounded-lg"
+		}));
+	}
+	card
 }
 
 fn working(busy: Busy) -> Option<&'static str> {
@@ -106,7 +193,7 @@ fn working(busy: Busy) -> Option<&'static str> {
 	}
 }
 
-fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
+fn choices(screen: &Screen, state: &State, attach: bool, dropping: bool) -> Element {
 	let mut body = View().class("gap-3");
 	if let Some(file) = &state.selected {
 		let action = screen.clone();
@@ -131,21 +218,43 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 				);
 		}
 	} else {
-		body = body.child(Text("Choose a JPEG, PNG or PDF up to 4 MB."));
+		// With nothing chosen yet, the page is a place to put a receipt: the
+		// way to choose one sits inside it.
+		let hint = if cfg!(feature = "web") {
+			"Choose a JPEG, PNG or PDF up to 4 MB, or drop one here."
+		} else {
+			"Choose a JPEG, PNG or PDF up to 4 MB."
+		};
+		let choose = screen.clone();
+		let mut zone = View()
+			.test_id("receipt-drop")
+			.class("items-center gap-3 rounded-xl px-4 py-8")
+			.class(tone_class("bg", if dropping { SELECT } else { MIST }))
+			.child(Icon::Import.draw("size-8", BALLPOINT).aria_hidden(true))
+			.child(
+				Text(if dropping {
+					"Drop to use this receipt"
+				} else {
+					hint
+				})
+				.role(Role::Status)
+				.class("text-center")
+				.class(tone_class("text", INK_2)),
+			)
+			.child(View().class("w-full max-w-[20rem]").child(
+				SketchPrimary("Choose a file").on_press(move || choose.select(Source::File)),
+			));
+		if files::can_take_photo() {
+			let camera = screen.clone();
+			zone = zone.child(
+				calm::action("Take a photo").on_press(move || camera.select(Source::Camera)),
+			);
+		}
+		return body.child(zone);
 	}
 	let choose = screen.clone();
-	let file_label = if state.selected.is_some() {
-		"Choose a different file"
-	} else {
-		"Choose a file"
-	};
 	body = body.child(
-		if state.selected.is_some() {
-			calm::action(file_label)
-		} else {
-			SketchPrimary(file_label)
-		}
-		.on_press(move || choose.select(Source::File)),
+		calm::action("Choose a different file").on_press(move || choose.select(Source::File)),
 	);
 	if files::can_take_photo() {
 		let camera = screen.clone();

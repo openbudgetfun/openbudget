@@ -1034,7 +1034,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						.child(in_words)
 						.child(chart_list(accounts, report, Some(&open)))
 				}
-				(Segment::Entries, _) => View(),
+				(Segment::Entries | Segment::Receipts, _) => View(),
 			}
 		}
 	};

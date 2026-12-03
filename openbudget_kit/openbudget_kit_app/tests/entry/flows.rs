@@ -539,6 +539,33 @@ async fn resting_routes_keep_actions_quiet() {
 			)],
 		),
 		(
+			"/budgets/company/books/receipts",
+			"No receipts are kept with the book entries read so far.",
+			Some("Back to More"),
+			vec![ok(
+				"ledger/listJournals",
+				json!({"entityId":"company","limit":100,"cursor":null}),
+				json!([]),
+			)],
+		),
+		(
+			"/budgets/company/books/receipts",
+			"fixture.pdf",
+			Some("Back to More"),
+			vec![
+				ok(
+					"ledger/listJournals",
+					json!({"entityId":"company","limit":100,"cursor":null}),
+					json!([{"id":"entry","entityId":"company","date":wire_date(),"reference":"", "status":"posted","source":"manual"}]),
+				),
+				ok(
+					"receipt/listForJournal",
+					json!({"entityId":"company","journalId":"entry"}),
+					json!([{"id":"receipt","fileName":"fixture.pdf","mimeType":"application/pdf","sizeBytes":1}]),
+				),
+			],
+		),
+		(
 			"/budgets/company/books/journals/new",
 			"Start with a receipt.",
 			Some("Back to Book entries"),

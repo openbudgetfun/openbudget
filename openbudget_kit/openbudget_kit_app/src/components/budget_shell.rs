@@ -68,7 +68,8 @@ impl Section {
 			| Route::JournalNew(_)
 			| Route::JournalManual(_)
 			| Route::JournalBank(_)
-			| Route::JournalReceipt(_) => Self::Books,
+			| Route::JournalReceipt(_)
+			| Route::Receipts(_) => Self::Books,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
 			Route::More(_) => Self::More,
 			_ => return None,
@@ -123,7 +124,10 @@ impl Shell<'_> {
 		use_shortcut(Shortcut::key("n").unless_typing(), move || {
 			match navigation.current() {
 				// In the books, N starts a book entry rather than a transaction.
-				Route::Books(_) | Route::Journals(_) | Route::JournalDetail(_) => {
+				Route::Books(_)
+				| Route::Journals(_)
+				| Route::JournalDetail(_)
+				| Route::Receipts(_) => {
 					navigation.navigate(new_entry.clone());
 				}
 				Route::Accounts(active) if active.sheet.is_none() => {
