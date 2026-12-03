@@ -110,7 +110,7 @@ fn renders_empty_loading_and_error_states() -> Result<(), Box<dyn std::error::Er
 		390.0,
 		844.0,
 	)?;
-	empty.get_by_text("No envelopes for this month yet.")?;
+	empty.get_by_text("No categories yet.")?;
 	let loading = WidgetTester::new(|| BalanceList(BalanceState::Loading), 390.0, 844.0)?;
 	loading.find(&Finder::aria_role(Role::Status, "Loading balances…"))?;
 	let failed = WidgetTester::new(|| BalanceList(BalanceState::Failed), 390.0, 844.0)?;
@@ -118,5 +118,26 @@ fn renders_empty_loading_and_error_states() -> Result<(), Box<dyn std::error::Er
 		Role::Alert,
 		"Could not load balances. Please try again.",
 	))?;
+	Ok(())
+}
+
+#[test]
+fn disambiguates_shared_currency_symbols() -> Result<(), Box<dyn std::error::Error>> {
+	let tester = WidgetTester::new(
+		|| {
+			BalanceList(BalanceState::Ready {
+				month: &month(serde_json::json!([{
+					"envelope": {"id":"food","entityId":"entity","categoryId":"c","name":"Food",
+						"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,
+					"availableMinor":1234,"goalUnderfundedMinor":0
+				}])),
+				currency_code: "SEK",
+			})
+		},
+		320.0,
+		620.0,
+	)?;
+	tester.get_by_text("SEK kr 12.34")?;
 	Ok(())
 }

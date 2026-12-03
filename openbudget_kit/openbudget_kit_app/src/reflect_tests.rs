@@ -352,17 +352,9 @@ async fn reflect_bootstraps_from_the_entity_month_and_filters_with_exact_base_fi
 				tester.get_by_text(label).unwrap();
 			}
 			assert_eq!(tester.query_all_by_text("¥6").len(), 2);
-			for label in [
-				"Entities",
-				"Plan",
-				"Accounts",
-				"Books",
-				"Taxes",
-				"Money Guide",
-			] {
-				tester.find(&button(label)).unwrap();
-			}
-			tester.tap(&button("Plan")).unwrap();
+			tester.find(&button("More")).unwrap();
+			assert!(tester.find_all(&button("Books")).is_empty());
+			tester.tap(&button("Budget")).unwrap();
 			assert!(matches!(nav.current(), Route::Plan(plan) if plan.entity_id == "studio"));
 		})
 		.await;

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
-use jiff::Timestamp;
 use openbudget_money::Currency;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::convert_minor_units;
@@ -29,34 +28,6 @@ pub(super) fn usable(account: &LedgerAccount) -> bool {
 			account.system_role.as_deref(),
 			Some("accountsReceivable" | "accountsPayable" | "vatControl" | "payrollLiabilities")
 		)
-}
-
-pub(super) fn entity_today(zone: &str) -> Option<NaiveDate> {
-	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	let now = {
-		// Zero means the native host has never supplied time.
-		let now = leptoskit::query::now_ms();
-		if now == 0 {
-			return None;
-		}
-		i64::try_from(now).ok()?
-	};
-	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	let now = chrono::Utc::now().timestamp_millis();
-	entity_date_at(now, zone)
-}
-
-pub(super) fn entity_date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
-	let day = Timestamp::from_millisecond(unix_ms)
-		.ok()?
-		.in_tz(zone)
-		.ok()?
-		.date();
-	NaiveDate::from_ymd_opt(
-		day.year().into(),
-		day.month().try_into().ok()?,
-		day.day().try_into().ok()?,
-	)
 }
 
 pub(super) fn stored_date(text: &str) -> Option<NaiveDate> {
