@@ -138,12 +138,27 @@ impl BooksMemory {
 		self.0.lock().expect("books lock poisoned").clear();
 	}
 
-	/// Keep a page another screen read, unless the register already holds
-	/// more.
+	/// Keep the first page another screen read, so an entry saved since the
+	/// register was read is listed beside it. When more pages were read,
+	/// those stay, and only the entries they lack are added in date order.
 	pub(crate) fn offer(&self, id: &str, page: &[Journal]) {
 		self.for_budget(id).update(|state| {
-			if !state.loaded {
+			if !state.loaded || state.journals.len() <= JOURNAL_PAGE_SIZE {
 				state.receive(page.to_vec(), false);
+				return;
+			}
+			let missing: Vec<Journal> = page
+				.iter()
+				.filter(|journal| !state.journals.iter().any(|kept| kept.id == journal.id))
+				.cloned()
+				.collect();
+			if !missing.is_empty() {
+				state.journals.extend(missing);
+				// Newest first, as the server pages them; a stable sort keeps
+				// the server's order within a day.
+				state
+					.journals
+					.sort_by(|a, b| b.date.get(..10).cmp(&a.date.get(..10)));
 			}
 		});
 	}
@@ -205,6 +220,8 @@ pub(crate) async fn find_journal_keeping(
 
 #[cfg(test)]
 mod tests {
+	use reactive_graph::traits::GetUntracked;
+
 	use super::*;
 
 	fn journal(id: &str, status: &str, date: &str, reference: &str, note: Option<&str>) -> Journal {
@@ -237,6 +254,35 @@ mod tests {
 			.into_iter()
 			.filter_map(|journal| journal.id)
 			.collect()
+	}
+
+	#[test]
+	fn a_page_read_beside_an_entry_lists_entries_saved_since_and_keeps_the_search() {
+		let memory = BooksMemory::default();
+		let first = vec![journal("a", "posted", "2026-11-30", "INV-7", None)];
+		memory.offer("book", &first);
+		memory
+			.for_budget("book")
+			.update(|state| state.query = "inv".to_owned());
+		let saved = journal("new", "draft", "2026-12-03", "", Some("Receipt"));
+		memory.offer("book", &[saved.clone(), first[0].clone()]);
+		let state = memory.for_budget("book").get_untracked();
+		let ids: Vec<_> = state.journals.iter().filter_map(|j| j.id.clone()).collect();
+		assert_eq!(ids, ["new", "a"]);
+		assert_eq!(state.query, "inv");
+
+		// With more pages read, those stay and the new entry joins by date.
+		let pages: Vec<_> = (0..JOURNAL_PAGE_SIZE + 1)
+			.map(|day| journal(&format!("old{day}"), "posted", "2026-01-01", "", None))
+			.collect();
+		memory
+			.for_budget("book")
+			.update(|state| state.journals = pages.clone());
+		memory.offer("book", &[saved, pages[0].clone()]);
+		let state = memory.for_budget("book").get_untracked();
+		assert_eq!(state.journals.len(), JOURNAL_PAGE_SIZE + 2);
+		assert_eq!(state.journals[0].id.as_deref(), Some("new"));
+		assert_eq!(state.journals[1].id.as_deref(), Some("old0"));
 	}
 
 	#[test]
