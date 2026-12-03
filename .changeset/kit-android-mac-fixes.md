@@ -10,3 +10,4 @@ openbudget_app: user_fix
 - On Android in dark mode, the strip behind the navigation buttons is now dark too, and the app no longer flashes white as it opens.
 - On Android in dark mode, the hint text in search boxes and the Money Guide message box is readable again.
 - The search box above book entries keeps its text clear of its border on Android.
+- Back now puts the amount keypad away before it closes the sheet the keypad is in, instead of leaving the keypad open on the plan.
