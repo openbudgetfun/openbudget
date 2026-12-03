@@ -17,6 +17,7 @@ import 'package:clock/clock.dart' as _io0w16m8;
 import 'package:serverpod/serverpod.dart' as _is;
 
 import '../accounts/balance_verify_future_call.dart' as _i3hgsuzd;
+import '../agent/agent_usage_prune_future_call.dart' as _i7o7whim;
 import '../billing/solana_billing_collector_future_call.dart' as _i6oeyfz6;
 import '../fx_rates/fx_backfill_future_call.dart' as _idsel8od;
 import '../fx_rates/fx_refresh_future_call.dart' as _i1ol5dhc;
@@ -70,6 +71,7 @@ class FutureCalls extends _is.FutureCallDispatch<_FutureCallRef> {
   ) {
     var registeredFutureCalls = <String, _is.InvokableFutureCall>{
       'BalanceVerifyVerifyFutureCall': BalanceVerifyVerifyFutureCall(),
+      'AgentUsagePrunePruneFutureCall': AgentUsagePrunePruneFutureCall(),
       'SolanaBillingCollectorCollectFutureCall':
           SolanaBillingCollectorCollectFutureCall(),
       'FxBackfillFetchFutureCall': FxBackfillFetchFutureCall(),
@@ -200,6 +202,10 @@ class _FutureCallRef {
     _invokeFutureCall,
   );
 
+  late final agentUsagePrune = _AgentUsagePruneFutureCallDispatcher(
+    _invokeFutureCall,
+  );
+
   late final solanaBillingCollector =
       _SolanaBillingCollectorFutureCallDispatcher(_invokeFutureCall);
 
@@ -224,6 +230,19 @@ class _BalanceVerifyFutureCallDispatcher {
   Future<void> verify() {
     return _invokeFutureCall(
       'BalanceVerifyVerifyFutureCall',
+      null,
+    );
+  }
+}
+
+class _AgentUsagePruneFutureCallDispatcher {
+  _AgentUsagePruneFutureCallDispatcher(this._invokeFutureCall);
+
+  final _InvokeFutureCall _invokeFutureCall;
+
+  Future<void> prune() {
+    return _invokeFutureCall(
+      'AgentUsagePrunePruneFutureCall',
       null,
     );
   }
@@ -304,6 +323,17 @@ class BalanceVerifyVerifyFutureCall extends _is.FutureCall
     _is.SerializableModel? object,
   ) async {
     await _i3hgsuzd.BalanceVerifyFutureCall().verify(session);
+  }
+}
+
+class AgentUsagePrunePruneFutureCall extends _is.FutureCall
+    implements _is.InvokableFutureCall {
+  @override
+  _ida.Future<void> invoke(
+    _is.Session session,
+    _is.SerializableModel? object,
+  ) async {
+    await _i7o7whim.AgentUsagePruneFutureCall().prune(session);
   }
 }
 

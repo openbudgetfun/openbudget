@@ -28,6 +28,8 @@ Send a UTF-8 `application/json` object of at most 1,024 bytes with `operation`, 
 
 All successful operations return HTTP 200 and `{"state":"reserved|settled|released","expiresAt":"<UTC timestamp>"}`. An expired attempt can still report `reserved` with its original expiry. A call crossing renewal settles against the period that admitted it. Overlapping entitlement windows share spend and holds.
 
+Retry late settlement promptly, including after reconnects. Replay records are retained until at least 30 days after lease expiry, when an hourly future call prunes them. Settled usage remains in the allowance ledger. Callers must never reserve an old attempt again after its replay window.
+
 Errors return a single `code` field.
 
 | Status | Code                     | Meaning                                                                                                                                           |

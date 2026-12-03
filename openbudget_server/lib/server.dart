@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:openbudget_server/src/accounts/balance_verify_future_call.dart';
+import 'package:openbudget_server/src/agent/agent_usage_prune_future_call.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_route.dart';
 import 'package:openbudget_server/src/auth/apple_oauth_callback_route.dart';
 import 'package:openbudget_server/src/auth/email_sender.dart';
@@ -190,6 +191,13 @@ Future<void> run(List<String> args) async {
 
   // Ensure institution catalog seed data exists for account linking/search.
   await _seedInstitutions(pod);
+
+  await pod.futureCalls.cancel(AgentUsagePruneFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: AgentUsagePruneFutureCall.identifier)
+      .every(AgentUsagePruneFutureCall.interval)
+      .agentUsagePrune
+      .prune();
 
   // Refresh today's daily FX rows every hour.
   const fxRefreshIdentifier = 'fx-refresh-hourly';

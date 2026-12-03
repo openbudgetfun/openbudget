@@ -36,6 +36,7 @@ abstract final class AgentUsageService {
 
   /// Longer than the reader's 210-second provider deadline.
   static const Duration reservationLifetime = Duration(minutes: 5);
+  static const Duration reservationRetention = Duration(days: 30);
 
   /// Uncached input and maximum output give the most this reader can report.
   static final int readerReservationMicroUsd = AgentPricing.costMicroUsd(
@@ -70,25 +71,36 @@ abstract final class AgentUsageService {
     required Entitlement? entitlement,
     Transaction? transaction,
   }) async {
-    final rows = await AgentUsageRecord.db.find(
-      session,
-      where: (t) {
-        final ownerSpend =
-            t.userId.equals(userId) & t.provider.equals(AgentProvider.zen);
-        if (entitlement == null) return ownerSpend;
-
-        return ownerSpend &
-            (((t.allowancePeriodStart < entitlement.currentPeriodEnd) &
-                    (t.allowancePeriodEnd > entitlement.currentPeriodStart)) |
-                (t.allowancePeriodStart.equals(null) &
-                    (t.createdAt >= entitlement.currentPeriodStart)));
-      },
+    // The legacy and attributed ranges can each use their own owner/time index.
+    final query = entitlement == null
+        ? '''
+SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint
+FROM agent_usage_record WHERE "userId" = @owner::uuid AND provider = 'zen'
+'''
+        : '''
+SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
+  SELECT "costMicroUsd" FROM agent_usage_record
+  WHERE "userId" = @owner::uuid AND provider = 'zen'
+    AND "allowancePeriodStart" IS NULL AND "createdAt" >= @start::timestamp
+  UNION ALL
+  SELECT "costMicroUsd" FROM agent_usage_record
+  WHERE "userId" = @owner::uuid AND provider = 'zen'
+    AND "allowancePeriodEnd" > @start::timestamp
+    AND "allowancePeriodStart" < @end::timestamp
+) AS charges
+''';
+    final rows = await session.db.unsafeQuery(
+      query,
+      parameters: QueryParameters.named({
+        'owner': userId.uuid,
+        if (entitlement != null) ...{
+          'start': entitlement.currentPeriodStart,
+          'end': entitlement.currentPeriodEnd,
+        },
+      }),
       transaction: transaction,
     );
-    return rows.fold<int>(
-      0,
-      (total, row) => total + row.costMicroUsd,
-    );
+    return rows.single.first as int;
   }
 
   /// Persists a BYO chat call for display without applying an allowance charge.
@@ -217,35 +229,24 @@ abstract final class AgentUsageService {
       transaction: transaction,
     );
     final balance = _remainingAfterSpend(spent);
-    final holds = await AgentUsageReservation.db.find(
+    final holds = await _liveHolds(
       session,
-      where: (t) =>
-          t.userId.equals(userId) &
-          t.state.equals(AgentUsageReservationState.reserved) &
-          (t.expiresAt > at),
-      transaction: transaction,
+      userId,
+      entitlement,
+      at,
+      transaction,
     );
     final int reserved;
     if (purpose == AgentUsagePurpose.chat) {
-      if (holds.any((row) => row.purpose == AgentUsagePurpose.chat)) {
+      if (holds.chatCount > 0) {
         throw const _ChatInFlight();
       }
       reserved = math.min(balance, chatReservationMicroUsd);
     } else {
-      final periodHolds = holds.where(
-        (row) =>
-            row.periodStart.isBefore(entitlement.currentPeriodEnd) &&
-            row.periodEnd.isAfter(entitlement.currentPeriodStart),
-      );
-      final remaining =
-          balance -
-          periodHolds.fold<int>(0, (sum, row) => sum + row.reservedMicroUsd);
-      if (holds
-                  .where((row) => row.purpose == AgentUsagePurpose.reader)
-                  .length >=
-              _maxReaderHolds ||
+      final remaining = balance - holds.periodMicroUsd;
+      if (holds.readerCount >= _maxReaderHolds ||
           remaining <= 0 ||
-          (remaining < readerReservationMicroUsd && periodHolds.isNotEmpty)) {
+          (remaining < readerReservationMicroUsd && holds.periodMicroUsd > 0)) {
         throw AgentAllowanceExhaustedException();
       }
       reserved = math.min(remaining, readerReservationMicroUsd);
@@ -268,6 +269,40 @@ abstract final class AgentUsageService {
       transaction: transaction,
     );
   });
+
+  static Future<({int periodMicroUsd, int chatCount, int readerCount})>
+  _liveHolds(
+    Session session,
+    UuidValue userId,
+    Entitlement entitlement,
+    DateTime at,
+    Transaction transaction,
+  ) async {
+    final rows = await session.db.unsafeQuery(
+      '''
+SELECT COALESCE(SUM("reservedMicroUsd") FILTER (
+  WHERE "periodStart" < @end::timestamp AND "periodEnd" > @start::timestamp
+), 0)::bigint,
+COUNT(*) FILTER (WHERE purpose = 'chat'),
+COUNT(*) FILTER (WHERE purpose = 'reader')
+FROM agent_usage_reservation
+WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::timestamp
+''',
+      parameters: QueryParameters.named({
+        'owner': userId.uuid,
+        'start': entitlement.currentPeriodStart,
+        'end': entitlement.currentPeriodEnd,
+        'at': at,
+      }),
+      transaction: transaction,
+    );
+    final row = rows.single;
+    return (
+      periodMicroUsd: row[0] as int,
+      chatCount: row[1] as int,
+      readerCount: row[2] as int,
+    );
+  }
 
   /// Charges a completion once, in the period that funded its reservation.
   static Future<AgentUsageReservation> settle(
@@ -391,6 +426,7 @@ abstract final class AgentUsageService {
       session,
       where: (t) => t.attemptId.equals(attemptId),
       transaction: transaction,
+      lockMode: LockMode.forUpdate,
     );
     if (reservation != null &&
         (reservation.userId != userId || reservation.purpose != purpose)) {
@@ -415,6 +451,34 @@ abstract final class AgentUsageService {
     final remaining = BillingPlan.includedAgentUsageMicroUsd - spent;
     if (remaining <= 0) throw AgentAllowanceExhaustedException();
     return remaining;
+  }
+
+  /// Removes old attempt IDs in bounded transactions, keeping their charges.
+  static Future<void> pruneReservations(
+    Session session, {
+    DateTime? now,
+  }) async {
+    const batchSize = 1000;
+    final cutoff = (now ?? DateTime.now()).toUtc().subtract(
+      reservationRetention,
+    );
+    int deleted;
+    do {
+      deleted = await session.db.unsafeExecute(
+        '''
+WITH old_attempts AS (
+  SELECT id FROM agent_usage_reservation WHERE "expiresAt" < @cutoff::timestamp
+  ORDER BY "expiresAt" LIMIT @limit FOR UPDATE SKIP LOCKED
+)
+DELETE FROM agent_usage_reservation AS reservation USING old_attempts
+WHERE reservation.id = old_attempts.id
+''',
+        parameters: QueryParameters.named({
+          'cutoff': cutoff,
+          'limit': batchSize,
+        }),
+      );
+    } while (deleted == batchSize);
   }
 
   /// The total metered cost of each of the user's most recent conversations,

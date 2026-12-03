@@ -482,6 +482,8 @@ class _InternalTestEndpoints extends TestEndpoints
 class _FutureCalls {
   late final balanceVerify = _BalanceVerifyFutureCall();
 
+  late final agentUsagePrune = _AgentUsagePruneFutureCall();
+
   late final solanaBillingCollector = _SolanaBillingCollectorFutureCall();
 
   late final fxBackfill = _FxBackfillFutureCall();
@@ -6656,6 +6658,21 @@ class _BalanceVerifyFutureCall {
         (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild();
     try {
       await _iwv90kfd.BalanceVerifyVerifyFutureCall().invoke(
+        _localUniqueSession,
+        null,
+      );
+    } finally {
+      await _localUniqueSession.close();
+    }
+  }
+}
+
+class _AgentUsagePruneFutureCall {
+  Future<void> prune(_ist.TestSessionBuilder sessionBuilder) async {
+    var _localUniqueSession =
+        (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild();
+    try {
+      await _iwv90kfd.AgentUsagePrunePruneFutureCall().invoke(
         _localUniqueSession,
         null,
       );

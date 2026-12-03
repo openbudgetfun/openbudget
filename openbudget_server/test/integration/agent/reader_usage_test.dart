@@ -8,6 +8,7 @@ import 'package:logging/logging.dart' as logging;
 import 'package:openbudget_core/openbudget_core.dart' show EntityKind;
 import 'package:openbudget_server/src/agent/agent_pricing.dart';
 import 'package:openbudget_server/src/agent/agent_service.dart';
+import 'package:openbudget_server/src/agent/agent_usage_prune_future_call.dart';
 import 'package:openbudget_server/src/agent/agent_usage_service.dart';
 import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/billing/billing_plan.dart';
@@ -614,6 +615,42 @@ void main() {
       await expectLater(
         reserve(purpose: AgentUsagePurpose.chat),
         throwsA(isA<EntitlementRequiredException>()),
+      );
+    });
+
+    test('pruning retains recent replay IDs and all settled spend', () async {
+      await subscribe(now.subtract(const Duration(days: 60)));
+      final old = now.subtract(const Duration(days: 32));
+      final settled = await reserve(at: old);
+      await settle(at: old);
+      final expired = await reserve(id: const Uuid().v4obj(), at: old);
+      final recent = await reserve(
+        id: const Uuid().v4obj(),
+        at: now.subtract(const Duration(days: 1)),
+      );
+
+      await AgentUsagePruneFutureCall().prune(session);
+      await AgentUsagePruneFutureCall().prune(session);
+
+      expect(
+        await AgentUsageReservation.db.findById(session, settled.id!),
+        isNull,
+      );
+      expect(
+        await AgentUsageReservation.db.findById(session, expired.id!),
+        isNull,
+      );
+      expect(
+        await AgentUsageReservation.db.findById(session, recent.id!),
+        isNotNull,
+      );
+      expect(
+        (await AgentUsageService.view(session, userId, now: now)).usedMicroUsd,
+        393,
+      );
+      await expectLater(
+        settle(),
+        throwsA(AgentUsageReservationFailure.reservationMissing),
       );
     });
 
