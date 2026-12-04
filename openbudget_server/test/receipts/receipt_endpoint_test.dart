@@ -133,6 +133,7 @@ void main() {
     final download = await _binary(server, url);
     expect(download.status, 200);
     expect(download.bytes, bytes);
+    expect(download.contentType, 'application/pdf');
     expect(download.contentDisposition, contains('attachment'));
     final publicUrl = Uri.parse(url).replace(
       queryParameters: {
@@ -402,6 +403,7 @@ void main() {
 
     for (final (name, mime, original) in [
       ('Camera photo.jpg', 'image/jpeg', () => img.encodeJpg(_receiptImage())),
+      ('Saved scan.png', 'image/png', () => img.encodePng(_receiptImage())),
       ('Receipt scan.pdf', 'application/pdf', _scannedPdf),
     ]) {
       test(
@@ -463,10 +465,17 @@ void main() {
           final url = await endpoint.getInboxDownload(reopened, personalId, id);
           final download = await _binary(server, url);
           expect(download.status, HttpStatus.ok);
-          expect(
-            Uri.decodeComponent(download.contentDisposition!),
-            contains(name),
-          );
+          expect(download.contentType, mime);
+          if (mime == 'application/pdf') {
+            expect(
+              Uri.decodeComponent(download.contentDisposition!),
+              contains(name),
+            );
+          } else {
+            // Browsers and native viewers render an image whose response is
+            // not an attachment.
+            expect(download.contentDisposition, isNull);
+          }
           expect(download.bytes, bytes);
         },
       );
@@ -821,11 +830,15 @@ String _uploadUrl(ReceiptUpload receipt) {
   return descriptor['url']! as String;
 }
 
-Future<({int status, Uint8List bytes, String? contentDisposition})> _binary(
-  PgTestServer server,
-  String signedUrl, {
-  Uint8List? bytes,
-}) async {
+Future<
+  ({
+    int status,
+    Uint8List bytes,
+    String? contentType,
+    String? contentDisposition,
+  })
+>
+_binary(PgTestServer server, String signedUrl, {Uint8List? bytes}) async {
   final client = HttpClient();
   try {
     final url = Uri.parse(signedUrl)
@@ -845,6 +858,7 @@ Future<({int status, Uint8List bytes, String? contentDisposition})> _binary(
     return (
       status: response.statusCode,
       bytes: result.takeBytes(),
+      contentType: response.headers.contentType?.mimeType,
       contentDisposition: response.headers.value('content-disposition'),
     );
   } finally {

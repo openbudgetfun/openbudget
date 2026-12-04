@@ -16,3 +16,4 @@ leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev =
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_plugin_document_picker = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
 leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
+leptoskit_plugin_web_browser = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }

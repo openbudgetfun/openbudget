@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use chrono::Datelike;
 use chrono::NaiveDate;
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
 
 use super::import_csv;
@@ -50,6 +51,8 @@ pub(crate) struct IncomingFile {
 	pub(crate) size: u64,
 	/// The contents, absent when the file is larger than [`READ_LIMIT`].
 	pub(crate) bytes: Option<Arc<Vec<u8>>>,
+	/// Values decoded by the native camera from these exact JPEG bytes.
+	pub(crate) receipt_qr_codes: ReceiptCodes,
 }
 
 /// What OpenBudget made of what arrived. A closed set: every source
@@ -92,6 +95,7 @@ pub(crate) struct Receipt {
 	pub(crate) name: String,
 	pub(crate) mime: &'static str,
 	pub(crate) bytes: Arc<Vec<u8>>,
+	pub(crate) receipt_qr_codes: ReceiptCodes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +254,11 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 				name: receipt_name(&file.name, mime),
 				mime,
 				bytes,
+				receipt_qr_codes: if found == Some(Magic::Jpeg) {
+					file.receipt_qr_codes.clone()
+				} else {
+					ReceiptCodes::default()
+				},
 			})
 		})
 	};

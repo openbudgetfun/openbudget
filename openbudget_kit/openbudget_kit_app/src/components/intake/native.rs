@@ -93,5 +93,6 @@ async fn read(file: DroppedFile) -> Incoming {
 		mime: file.info.mime_type,
 		size: bytes.as_ref().map_or(file.size, |bytes| bytes.len() as u64),
 		bytes,
+		receipt_qr_codes: Default::default(),
 	})
 }

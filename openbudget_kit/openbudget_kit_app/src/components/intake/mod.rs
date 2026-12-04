@@ -243,7 +243,7 @@ pub(crate) struct Destination {
 pub(crate) struct Place {
 	/// Whether the budget keeps books, which is where receipts go.
 	pub(crate) books: bool,
-	/// Whether it is a personal budget, which keeps no receipts yet.
+	/// Whether originals can be kept in this budget's receipt inbox.
 	pub(crate) personal: bool,
 	/// The accounts a CSV can go into, or `None` while they load.
 	pub(crate) accounts: Option<Vec<Destination>>,
@@ -298,9 +298,8 @@ impl Place {
 		};
 		Self {
 			books: entity.is_some_and(books_available),
-			personal: entity.is_some_and(|entity| {
-				entity.kind == openbudget_serverpod_client::EntityKind::Individual
-			}),
+			personal: entity
+				.is_some_and(crate::components::budget_navigation::receipt_inbox_available),
 			accounts,
 			open_account: match route {
 				Route::Accounts(route) => route.initial_account_id.clone(),
@@ -366,6 +365,8 @@ pub(crate) enum Act {
 	},
 	/// Opens the receipt review with the file chosen.
 	Receipt,
+	/// Keeps the chosen original in the budget's inbox before reading it.
+	SaveReceipt,
 	/// Opens Add transaction.
 	ByHand,
 	/// Takes the other of two readings.
@@ -391,9 +392,6 @@ pub(crate) enum Act {
 	/// Reads it with the model, in Jot.
 	Read,
 }
-
-const BY_HAND_RECEIPT: &str =
-	"This looks like a receipt, but only business budgets with Books keep receipts so far.";
 
 /// What the door says and offers for `offer` in `place`.
 pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
@@ -495,6 +493,19 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				accounts: false,
 			}
 		}
+		Reading::Receipt(_) if place.personal => {
+			Plan {
+				sentence: if unsure {
+					said
+				} else {
+					En.receipt_save_offer().into()
+				},
+				primary: Some(Step::new(En.receipt_save(), Act::SaveReceipt)),
+				secondary: switch,
+				also: Some(Step::new(En.jot_add_it_by_hand(), Act::ByHand)),
+				accounts: false,
+			}
+		}
 		Reading::Receipt(_) => {
 			let by_hand = Step::new("Add the spending by hand", Act::ByHand);
 			let (primary, secondary) = if readable {
@@ -503,11 +514,7 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				(by_hand, switch)
 			};
 			Plan {
-				sentence: match (unsure, place.personal) {
-					(true, _) => said,
-					(false, true) => En.jot_receipt_personal().into(),
-					(false, false) => BY_HAND_RECEIPT.into(),
-				},
+				sentence: said,
 				primary: Some(primary),
 				secondary,
 				also: None,
@@ -515,6 +522,8 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 			}
 		}
 		Reading::NotYet(not_yet @ (NotYet::StatementPdf | NotYet::Screenshot)) if readable => {
+			let also = (place.personal && switch.is_none())
+				.then(|| Step::new(En.receipt_save(), Act::SaveReceipt));
 			Plan {
 				sentence: if unsure {
 					said
@@ -525,7 +534,7 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				},
 				primary: Some(read()),
 				secondary: switch.or_else(|| Some(pick())),
-				also: None,
+				also,
 				accounts: false,
 			}
 		}
@@ -605,9 +614,7 @@ pub(crate) fn arrive(
 		Incoming::Text(_) => "Pasted text".into(),
 	};
 	let preview = match recognition.likely() {
-		Some(Reading::Receipt(receipt)) => {
-			SelectedFile::new(receipt.name.clone(), receipt.bytes.to_vec()).ok()
-		}
+		Some(Reading::Receipt(receipt)) => SelectedFile::from_receipt(receipt).ok(),
 		_ => None,
 	};
 	// A file that replaces another in the open door keeps where the door
@@ -702,24 +709,27 @@ pub(crate) fn pick(
 	source: Source,
 	opener: Option<FocusRequest>,
 ) {
-	if budget_here(session, navigation).is_none() {
+	let Some(entity_id) = budget_here(session, navigation) else {
 		return;
-	}
-	let picked = sources::pick(source);
+	};
+	let generation = session.generation();
+	let picked = pick_source(source);
 	let session = session.clone();
 	let navigation = navigation.clone();
 	tasks::spawn(async move {
-		let door = &session.door;
-		match picked.await {
+		let picked = picked.await;
+		if session.generation() != generation
+			|| budget_here(&session, &navigation).as_deref() != Some(&entity_id)
+		{
+			return;
+		}
+		match picked {
 			Ok(Some(incoming)) => arrive(&session, &navigation, incoming, 0, opener),
 			// Cancelling leaves the door as it was.
 			Ok(None) => {}
 			Err(message) => {
-				let Some(entity_id) = budget_here(&session, &navigation) else {
-					return;
-				};
-				door.offer.set(Some(Offer {
-					generation: session.generation(),
+				session.door.offer.set(Some(Offer {
+					generation,
 					entity_id,
 					opener,
 					..Offer::new("Add from a file or photo", Found::Failed(message))
@@ -727,6 +737,13 @@ pub(crate) fn pick(
 			}
 		}
 	});
+}
+
+/// Begins the same picker for Jot's explicit receipt capture.
+pub(crate) fn pick_source(
+	source: Source,
+) -> impl Future<Output = Result<Option<Incoming>, &'static str>> {
+	sources::pick(source)
 }
 
 mod sources {
@@ -769,6 +786,7 @@ mod sources {
 								mime: document.mime_type,
 								size: document.bytes.len() as u64,
 								bytes: Some(std::sync::Arc::new(document.bytes.to_vec())),
+								receipt_qr_codes: Default::default(),
 							},
 						)))
 					}
@@ -984,6 +1002,13 @@ pub(crate) fn panel(
 		.child(header)
 		.children(field)
 		.children(preview(&offer))
+		.children(
+			offer
+				.material
+				.as_ref()
+				.filter(|material| material.has_receipt_codes())
+				.map(|_| Text(En.jot_receipt_qr_detected()).class("text-sm")),
+		)
 		.child(
 			if matches!(plan.primary, Some(Step { act: Act::Busy, .. }))
 				|| (is_wallet
@@ -1050,10 +1075,14 @@ pub(crate) fn panel(
 		.secondary
 		.clone()
 		.map(|step| calm::action(step.label).on_press(run(step.act)));
-	let also = plan
-		.also
-		.clone()
-		.map(|step| ledger_layout::quiet_action(&step.label, Icon::Wallet).on_press(run(step.act)));
+	let also = plan.also.clone().map(|step| {
+		let icon = match step.act {
+			Act::SaveReceipt => Icon::Paperclip,
+			Act::ByHand => Icon::Pen,
+			_ => Icon::Wallet,
+		};
+		ledger_layout::quiet_action(&step.label, icon).on_press(run(step.act))
+	});
 	let footer = (primary.is_some() || secondary.is_some() || also.is_some()).then(|| {
 		View()
 			.class("gap-1")
@@ -1179,6 +1208,52 @@ fn run(
 			door.offer.set(None);
 			receipt_entry::hand_over(navigation, entity_id, offer.generation, receipt.clone());
 		}
+		Act::SaveReceipt => {
+			let Some(Material::File {
+				name,
+				bytes,
+				receipt_qr_codes,
+				..
+			}) = &offer.material
+			else {
+				return;
+			};
+			if !place.personal
+				|| offer.generation != session.generation()
+				|| budget_here(session, navigation).as_deref() != Some(entity_id)
+			{
+				return;
+			}
+			let file = match &offer.preview {
+				Some(file) => file.clone(),
+				None => {
+					let Ok(file) = SelectedFile::from_scanned(
+						name.clone(),
+						bytes.clone(),
+						receipt_qr_codes.clone(),
+					) else {
+						return;
+					};
+					file
+				}
+			};
+			// Only the offer holding this pick can start the upload. A stale
+			// press after the door closes or another pick arrives has no effect.
+			let chosen = door
+				.offer
+				.try_update(|current| {
+					current
+						.take_if(|current| {
+							matches!(&current.material, Some(Material::File { bytes: picked, .. })
+						if std::sync::Arc::ptr_eq(bytes, picked))
+						})
+						.is_some()
+				})
+				.unwrap_or(false);
+			if chosen {
+				crate::components::jot::save_file(session, navigation, file, offer.opener);
+			}
+		}
 		Act::ByHand => {
 			door.offer.set(None);
 			navigation.navigate(Accounts::for_account(entity_id, open_account).with_sheet("add"));
@@ -1236,6 +1311,11 @@ fn material(incoming: &Incoming, recognition: &Recognition) -> Option<Material> 
 				name: file.name.clone(),
 				mime,
 				bytes,
+				receipt_qr_codes: if mime == MediaType::Jpeg {
+					file.receipt_qr_codes.clone()
+				} else {
+					Default::default()
+				},
 			})
 		}
 		Incoming::Text(text) if matches!(recognition, Recognition::Unusable(Unusable::Text)) => {

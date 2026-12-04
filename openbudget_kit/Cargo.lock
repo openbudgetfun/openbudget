@@ -3682,6 +3682,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_plugin_web_browser"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
+dependencies = [
+ "leptoskit_bridge",
+ "url",
+]
+
+[[package]]
 name = "leptoskit_plugin_websocket"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b#447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
@@ -4612,6 +4621,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_browser",
 ]
 
 [[package]]
@@ -4633,6 +4643,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_browser",
  "leptoskit_router",
  "leptoskit_skribble",
  "leptoskit_testing",
@@ -4699,6 +4710,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_browser",
 ]
 
 [[package]]
@@ -4713,6 +4725,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_browser",
 ]
 
 [[package]]
@@ -4726,6 +4739,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_browser",
 ]
 
 [[package]]

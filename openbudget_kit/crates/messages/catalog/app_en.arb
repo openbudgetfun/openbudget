@@ -4299,7 +4299,40 @@
   },
   "jotWatchWallet": "Watch a wallet",
   "jotTakePhoto": "Take a photo",
-  "jotReceiptPersonal": "OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep the photo yourself.",
+  "receiptScanSave": "Scan and save receipt",
+  "receiptChooseSave": "Choose and save a receipt",
+  "receiptSave": "Save receipt",
+  "receiptSaveOffer": "Keep this original in your budget’s Receipts.",
+  "receiptChoosing": "Opening the picker…",
+  "receiptSaving": "Saving your receipt…",
+  "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
+  "receiptKeepFailed": "Could not confirm the receipt was saved. Try again to check the same receipt.",
+  "receiptFileType": "Choose a JPEG, PNG or PDF receipt.",
+  "receiptSaved": "Saved to Receipts · {name}",
+  "@receiptSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptInboxTitle": "Receipts",
+  "receiptInboxMoreLabel": "More",
+  "receiptInboxLoading": "Loading receipts…",
+  "receiptInboxEmpty": "Your saved receipts will appear here.",
+  "receiptInboxLoadFailed": "Could not load receipts. Try again.",
+  "receiptInboxMore": "Load older receipts",
+  "receiptInboxOpen": "Open original",
+  "receiptInboxOpenNamed": "Open original for {name}",
+  "@receiptInboxOpenNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptInboxOpening": "Opening original…",
+  "receiptInboxOpenFailed": "Could not open the original. Try again.",
   "jotLabelMove": "Move money",
   "jotCoverAll": "Cover {count} overspent categories from {source}: {total} in all.",
   "@jotCoverAll": {
@@ -4510,6 +4543,9 @@
   "jotDisclosure": "To read this, OpenBudget sends it to an AI model.",
   "jotDisclosureModel": "The model is DeepSeek, run through OpenCode. It reads what you send and sends back what it found. Nothing is added until you check it.",
   "jotDisclosureTyped": "Typed entries like “coffee 4.50” are read by OpenBudget itself.",
+  "jotReceiptQrDetected": "QR found in this photo.",
+  "jotReceiptQrDisclosure": "OpenBudget sends this photo and its decoded QR contents to the AI model to read.",
+  "jotReceiptQrLabel": "Before reading the photo",
   "jotReadIt": "Read it",
   "jotAddItByHand": "Add it by hand",
   "jotLabelReading": "Reading",

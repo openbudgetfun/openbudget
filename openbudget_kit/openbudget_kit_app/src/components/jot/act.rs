@@ -160,7 +160,12 @@ pub(super) fn reload_facts(session: &Session, entity_id: &str) {
 pub(super) fn type_text(jot: &Jot, text: &str) {
 	let mut typed = 0;
 	jot.change(|pad| {
-		if pad.text == text {
+		if pad.text == text
+			|| pad
+				.receipt
+				.as_ref()
+				.is_some_and(|receipt| receipt.in_progress())
+		{
 			return;
 		}
 		pad.text = text.to_owned();
@@ -267,6 +272,8 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			let opener = take_opener(&jot);
 			intake::pick(session, navigation, intake::Source::Camera, opener);
 		}
+		Act::CaptureReceipt { camera } => super::receipt::pick(session, navigation, camera),
+		Act::RetryReceipt => super::receipt::retry(session, navigation),
 		Act::Wallet(text) => {
 			let opener = take_opener(&jot);
 			intake::arrive(session, navigation, Incoming::Text(text), 0, opener);
@@ -298,11 +305,20 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			}
 		}
 		Act::Consent => {
-			let session = session.clone();
-			tasks::spawn(async move {
-				reader::remember_consent().await;
-				send(&session, accounts, None);
+			let serial = jot.read.with_untracked(|read| {
+				read.as_ref()
+					.filter(|read| {
+						read.state == ReadState::Asking && read.generation == session.generation()
+					})
+					.map(|read| read.serial)
 			});
+			if let Some(serial) = serial {
+				let session = session.clone();
+				tasks::spawn(async move {
+					reader::remember_consent().await;
+					send(&session, accounts, Some(serial));
+				});
+			}
 		}
 		Act::ReadAgain => send(session, accounts, None),
 		Act::StopRead => {
@@ -332,22 +348,28 @@ pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: 
 	else {
 		return;
 	};
-	let serial = jot
-		.read
-		.with_untracked(|read| read.as_ref().map_or(0, |read| read.serial))
-		+ 1;
+	let serial = jot.read_serial.with_untracked(|serial| serial + 1);
+	jot.read_serial.set(serial);
+	let has_receipt_codes = material.has_receipt_codes();
 	jot.read.set(Some(ModelRead {
 		generation: session.generation(),
 		entity_id,
 		serial,
 		material,
-		state: ReadState::Checking,
+		state: if has_receipt_codes {
+			ReadState::Asking
+		} else {
+			ReadState::Checking
+		},
 	}));
 	jot.change(|pad| {
 		pad.reading = true;
 		pad.edits = Default::default();
 		pad.choosing = None;
 	});
+	if has_receipt_codes {
+		return;
+	}
 	let session = session.clone();
 	tasks::spawn(async move {
 		// Nothing is sent before the person said yes on this device.
@@ -365,9 +387,18 @@ fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
 	let jot = session.jot.clone();
 	let generation = session.generation();
 	let Some(read) = jot.read.with_untracked(|read| {
-		read.clone().filter(|read| {
-			read.generation == generation && serial.is_none_or(|serial| read.serial == serial)
-		})
+		read.as_ref()
+			.filter(|read| {
+				read.generation == generation
+					&& match serial {
+						Some(serial) => {
+							read.serial == serial
+								&& matches!(read.state, ReadState::Checking | ReadState::Asking)
+						}
+						None => matches!(read.state, ReadState::Refused(_)),
+					}
+			})
+			.cloned()
 	}) else {
 		return;
 	};
@@ -377,6 +408,9 @@ fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
 	let context = read_context(session, &read.entity_id, accounts);
 	let session = session.clone();
 	tasks::spawn(async move {
+		if !current_read(&session, serial) {
+			return;
+		}
 		let Some((currency, today, account_names, category_names)) = context else {
 			settle_read(&session, serial, ReadState::Refused(Refusal::Failed));
 			return;

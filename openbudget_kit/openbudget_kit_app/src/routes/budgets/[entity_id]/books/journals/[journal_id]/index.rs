@@ -846,7 +846,7 @@ pub(crate) fn download(
 					return;
 				}
 				let opened = match result {
-					Ok(url) => crate::receipt_entry::open_download(&url).await.is_ok(),
+					Ok(url) => crate::receipt_entry::open_link(&url).await.is_ok(),
 					Err(_) => false,
 				};
 				if status.try_get_untracked().is_some() {

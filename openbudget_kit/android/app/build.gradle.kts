@@ -97,7 +97,13 @@ android {
 }
 
 dependencies {
+    val cameraX = "1.5.3"
+    implementation("androidx.activity:activity:1.11.0")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
+    implementation("androidx.camera:camera-view:$cameraX")
     implementation("androidx.core:core:1.17.0")
+    implementation("com.google.zxing:core:3.5.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     file("../../.leptoskit/android/plugin-dependencies.txt").readLines().forEach {
         implementation(it)
@@ -105,4 +111,5 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    testImplementation("junit:junit:4.13.2")
 }

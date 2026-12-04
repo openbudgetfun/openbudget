@@ -262,6 +262,10 @@ pub(crate) enum Act {
 	File,
 	/// Opens the camera.
 	Photo,
+	/// Picks a receipt to keep before reading it. True uses the camera.
+	CaptureReceipt { camera: bool },
+	/// Retries the current receipt save.
+	RetryReceipt,
 	/// Hands a wallet address to the file door.
 	Wallet(String),
 	/// Watches a wallet: the door's address line.

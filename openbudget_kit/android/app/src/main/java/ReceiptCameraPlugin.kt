@@ -1,12 +1,16 @@
 package com.openbudget.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import dev.leptoskit.bridge.NativeActivityResultHost
+import dev.leptoskit.bridge.NativePermissionHost
 import dev.leptoskit.bridge.NativePlugin
 import dev.leptoskit.bridge.PluginException
 import kotlinx.coroutines.Dispatchers
@@ -19,27 +23,22 @@ import java.nio.ByteBuffer
 internal class ReceiptCameraPlugin(
     private val activity: Activity,
     private val host: NativeActivityResultHost,
+    private val permissions: NativePermissionHost,
 ) : NativePlugin {
     override val name = "receipt-camera"
-    override val methods = intArrayOf(0)
+    override val methods = intArrayOf(0, 1)
     private var busy = false
 
     override suspend fun invoke(
         method: Int,
         payload: ByteBuffer,
     ): ByteArray {
-        if (method != 0 || payload.hasRemaining()) throw PluginException(PluginException.INVALID_ARGUMENT)
+        if (method !in methods || payload.hasRemaining()) throw PluginException(PluginException.INVALID_ARGUMENT)
         if (busy) throw PluginException(PluginException.BUSY)
         busy = true
         try {
-            val directory = File(activity.cacheDir, "receipt-capture")
-            if (!directory.isDirectory && !directory.mkdirs()) throw PluginException(PluginException.NATIVE)
-            val file = File.createTempFile("receipt-", ".jpg", directory)
-            try {
-                return capture(file)
-            } finally {
-                file.delete()
-            }
+            requireCameraPermission()
+            return if (method == 0) photo() else scan()
         } catch (error: ActivityNotFoundException) {
             throw PluginException(PluginException.UNAVAILABLE, error)
         } catch (error: SecurityException) {
@@ -48,6 +47,54 @@ internal class ReceiptCameraPlugin(
             throw PluginException(PluginException.NATIVE, error)
         } finally {
             busy = false
+        }
+    }
+
+    private suspend fun requireCameraPermission() {
+        val camera = Manifest.permission.CAMERA
+        if (ContextCompat.checkSelfPermission(activity, camera) == PackageManager.PERMISSION_GRANTED) return
+        // Android requires this grant for ACTION_IMAGE_CAPTURE once CAMERA is declared.
+        val grant = permissions.requestNativePermissions(arrayOf(camera)).singleOrNull()
+        if (grant != PackageManager.PERMISSION_GRANTED) throw PluginException(PluginException.PERMISSION_DENIED)
+    }
+
+    private suspend fun photo(): ByteArray {
+        val directory = File(activity.cacheDir, "receipt-capture")
+        if (!directory.isDirectory && !directory.mkdirs()) throw PluginException(PluginException.NATIVE)
+        val file = File.createTempFile("receipt-", ".jpg", directory)
+        try {
+            return capture(file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private suspend fun scan(): ByteArray {
+        val session = ReceiptScanSession.open() ?: throw PluginException(PluginException.BUSY)
+        try {
+            val intent = Intent(activity, ReceiptScanActivity::class.java).putExtra(ReceiptScanActivity.EXTRA_SESSION, session.token)
+            val result = host.launchPluginActivity(intent)
+            return when (result.resultCode) {
+                Activity.RESULT_OK -> {
+                    val scan = session.takeResult() ?: throw PluginException(PluginException.NATIVE)
+                    withContext(Dispatchers.Default) { scan.encode() }
+                }
+
+                Activity.RESULT_CANCELED -> {
+                    throw PluginException(PluginException.CANCELLED)
+                }
+
+                Activity.RESULT_FIRST_USER -> {
+                    val code = result.data?.getIntExtra(ReceiptScanActivity.EXTRA_FAILURE, PluginException.NATIVE)
+                    throw PluginException(code ?: PluginException.NATIVE)
+                }
+
+                else -> {
+                    throw PluginException(PluginException.NATIVE)
+                }
+            }
+        } finally {
+            session.close()
         }
     }
 
@@ -71,7 +118,7 @@ internal class ReceiptCameraPlugin(
 
         return withContext(Dispatchers.IO) {
             val length = file.length()
-            if (length > MAX_BYTES) throw PluginException(PluginException.TOO_LARGE)
+            if (length > ReceiptScanResult.MAX_JPEG_BYTES) throw PluginException(PluginException.TOO_LARGE)
             val bytes =
                 file.inputStream().buffered().use { input ->
                     val buffer = ByteArray(length.toInt())
@@ -87,9 +134,5 @@ internal class ReceiptCameraPlugin(
             if (bytes.isEmpty()) throw PluginException(PluginException.NATIVE)
             bytes
         }
-    }
-
-    private companion object {
-        const val MAX_BYTES = 4 * 1024 * 1024L
     }
 }

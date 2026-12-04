@@ -21,6 +21,7 @@ fn file(name: &str, bytes: &[u8]) -> Incoming {
 		mime: None,
 		size: bytes.len() as u64,
 		bytes: Some(Arc::new(bytes.to_vec())),
+		receipt_qr_codes: Default::default(),
 	})
 }
 
@@ -30,6 +31,7 @@ fn unread(name: &str, size: u64) -> Incoming {
 		mime: None,
 		size,
 		bytes: None,
+		receipt_qr_codes: Default::default(),
 	})
 }
 
@@ -68,6 +70,7 @@ fn a_csv_is_recognised_by_its_contents_whatever_its_name() {
 		mime: Some("text/csv".into()),
 		size: STATEMENT.len() as u64,
 		bytes: Some(Arc::new(STATEMENT.as_bytes().to_vec())),
+		receipt_qr_codes: Default::default(),
 	};
 	assert!(matches!(
 		recognise(&Incoming::File(declared.clone())),

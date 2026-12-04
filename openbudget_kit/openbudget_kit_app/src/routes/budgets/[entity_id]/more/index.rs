@@ -13,6 +13,8 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
@@ -22,6 +24,7 @@ use serde_json::json;
 use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
+use crate::components::budget_navigation::receipt_inbox_available;
 use crate::components::budget_navigation::sign_out;
 use crate::components::budget_picker::kind_name;
 use crate::components::calm::Rule;
@@ -39,6 +42,7 @@ use crate::navigation;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
+use crate::routes::InboxReceipts;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -318,36 +322,50 @@ fn error(screen: &Screen, part: Part) -> Option<Element> {
 }
 
 /// On a phone, the screens its tab bar has no room for.
-fn destinations(navigation: &Navigation, entity_id: &str, books: bool) -> Element {
+fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts: bool) -> Element {
 	let id = || entity_id.to_owned();
 	View()
-		.class("w-full gap-1 min-[600px]:hidden")
+		.class("w-full gap-1")
+		.class(if receipts { "" } else { "min-[600px]:hidden" })
 		.child(calm::section_heading("Go to"))
 		.child(
 			View()
 				.role(Role::Navigation)
 				.aria_label("More screens")
-				.child(navigation_row(
-					navigation,
-					"Recurring",
-					Recurring::new(id()),
-				))
-				.child(navigation_row(
-					navigation,
-					"Money Guide",
-					Assistant { entity_id: id() },
-				))
-				.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
-				.children(books.then(|| navigation_row(navigation, "Books", Books::new(id()))))
-				// The list marks this budget, and choosing another comes back here.
-				.child(navigation_row(
-					navigation,
-					"Switch budget",
-					Budgets {
-						from: Some(id()),
-						to: Some("more".to_owned()),
-					},
-				)),
+				.children(receipts.then(|| {
+					navigation_row(
+						navigation,
+						En.receipt_inbox_title(),
+						InboxReceipts { entity_id: id() },
+					)
+				}))
+				.child(
+					View()
+						.class("min-[600px]:hidden")
+						.child(navigation_row(
+							navigation,
+							"Recurring",
+							Recurring::new(id()),
+						))
+						.child(navigation_row(
+							navigation,
+							"Money Guide",
+							Assistant { entity_id: id() },
+						))
+						.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
+						.children(
+							books.then(|| navigation_row(navigation, "Books", Books::new(id()))),
+						)
+						// The list marks this budget, and choosing another comes back here.
+						.child(navigation_row(
+							navigation,
+							"Switch budget",
+							Budgets {
+								from: Some(id()),
+								to: Some("more".to_owned()),
+							},
+						)),
+				),
 		)
 }
 
@@ -635,6 +653,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		_ => (None, None),
 	};
 	let books = entity.as_ref().is_some_and(books_available);
+	let receipts = entity.as_ref().is_some_and(receipt_inbox_available);
 
 	let toast = screen.toast.get().map(|toast| {
 		let undo = toast.undo.clone().map(|undo| {
@@ -683,7 +702,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 
 	let content = View()
 		.class("w-full gap-8")
-		.child(destinations(navigation, &route.entity_id, books))
+		.child(destinations(navigation, &route.entity_id, books, receipts))
 		.child(
 			View()
 				.class(

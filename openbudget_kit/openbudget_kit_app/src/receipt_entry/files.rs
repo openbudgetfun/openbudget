@@ -1,20 +1,41 @@
 use std::sync::Arc;
 
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+
+use crate::services::intake::Receipt;
+
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+mod scanner;
+
+#[cfg(test)]
+pub(crate) use scanner::TEST_SCAN_REPLY;
 
 /// A receipt chosen, photographed or dropped, with its contents, before
 /// anything is uploaded.
 #[derive(Clone)]
 pub(crate) struct SelectedFile {
-	pub(super) name: String,
-	pub(super) mime: &'static str,
-	pub(super) bytes: Arc<Vec<u8>>,
+	pub(crate) name: String,
+	pub(crate) mime: &'static str,
+	pub(crate) bytes: Arc<Vec<u8>>,
+	pub(crate) receipt_qr_codes: ReceiptCodes,
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	preview: Option<Arc<browser::Preview>>,
 }
 
 impl SelectedFile {
 	pub(crate) fn new(name: String, bytes: Vec<u8>) -> Result<Self, &'static str> {
+		Self::from_bytes(name, Arc::new(bytes))
+	}
+
+	pub(crate) fn from_bytes(name: String, bytes: Arc<Vec<u8>>) -> Result<Self, &'static str> {
 		if bytes.len() > MAX_RECEIPT_BYTES {
 			return Err("Choose a receipt up to 4 MB.");
 		}
@@ -47,12 +68,33 @@ impl SelectedFile {
 				.then(|| browser::Preview::new(&bytes, mime))
 				.flatten()
 				.map(Arc::new),
-			bytes: Arc::new(bytes),
+			bytes,
+			receipt_qr_codes: ReceiptCodes::default(),
 		})
 	}
 }
 
 impl SelectedFile {
+	/// Keeps the decoded QR values that belong to these exact image bytes.
+	pub(crate) fn from_scanned(
+		name: String,
+		bytes: Arc<Vec<u8>>,
+		receipt_qr_codes: ReceiptCodes,
+	) -> Result<Self, &'static str> {
+		let mut selected = Self::from_bytes(name, bytes)?;
+		selected.receipt_qr_codes = receipt_qr_codes;
+		Ok(selected)
+	}
+
+	/// Carries any scanner metadata along with the same receipt image.
+	pub(crate) fn from_receipt(receipt: &Receipt) -> Result<Self, &'static str> {
+		Self::from_scanned(
+			receipt.name.clone(),
+			Arc::clone(&receipt.bytes),
+			receipt.receipt_qr_codes.clone(),
+		)
+	}
+
 	/// The file as it arrives at the file door.
 	pub(crate) fn into_incoming(self) -> crate::services::intake::Incoming {
 		crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
@@ -60,6 +102,7 @@ impl SelectedFile {
 			mime: Some(self.mime.to_owned()),
 			size: self.bytes.len() as u64,
 			bytes: Some(self.bytes),
+			receipt_qr_codes: self.receipt_qr_codes,
 		})
 	}
 
@@ -85,6 +128,7 @@ pub(super) enum Source {
 #[cfg(test)]
 thread_local! {
 	pub(super) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
+	pub(crate) static TEST_OPENED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(super) fn pick(
@@ -97,6 +141,13 @@ pub(super) fn pick(
 		if let Some(selected) = TEST_PICKED.with(|current| current.borrow_mut().take()) {
 			return selected;
 		}
+		#[cfg(test)]
+		if matches!(source, Source::Camera)
+			&& let Some(reply) = TEST_SCAN_REPLY.take()
+		{
+			let bytes = reply.await.map_err(|_| scanner::INVALID_SCAN)?;
+			return scanner::selected(&bytes).map(Some);
+		}
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		return picked(match started {
 			Ok(future) => future.await,
@@ -106,22 +157,10 @@ pub(super) fn pick(
 		#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 		return match source {
 			Source::File => picked(leptoskit_plugin_document_picker::pick(picker_options()).await),
-			Source::Camera => {
-				use leptoskit_bridge::MethodId;
-				use leptoskit_bridge::guest::Client;
-				let capture = async {
-					let reply = Client::new("receipt-camera")?
-						.call(MethodId(0), &[])?
-						.await?;
-					Ok(leptoskit_plugin_document_picker::Document {
-						name: "Receipt photo.jpg".into(),
-						mime_type: Some("image/jpeg".into()),
-						bytes: reply,
-					})
-				}
-				.await;
-				picked(capture)
-			}
+			#[cfg(any(feature = "ios", feature = "android"))]
+			Source::Camera => scanner::capture().await,
+			#[cfg(not(any(feature = "ios", feature = "android")))]
+			Source::Camera => Err("This picker is unavailable here. Try another option."),
 		};
 
 		#[cfg(not(all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
@@ -142,20 +181,39 @@ fn picker_options() -> leptoskit_plugin_document_picker::Options {
 fn picked(
 	result: Result<leptoskit_plugin_document_picker::Document, leptoskit_bridge::Error>,
 ) -> Result<Option<SelectedFile>, &'static str> {
-	use leptoskit_bridge::Error;
 	match result {
 		Ok(document) => SelectedFile::new(document.name, document.bytes.to_vec()).map(Some),
-		Err(Error::Cancelled) => Ok(None),
-		Err(Error::PermissionDenied) => {
-			Err("Access was blocked. Check permissions or choose a file.")
-		}
-		Err(Error::TooLarge) => Err("Choose a receipt up to 4 MB."),
-		Err(Error::Unavailable) => Err("This picker is unavailable here. Try another option."),
-		Err(_) => Err("Could not open the receipt. Try again or choose a different file."),
+		Err(error) => pick_error(error),
 	}
 }
 
-pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
+#[cfg(target_arch = "wasm32")]
+fn pick_error(error: leptoskit_bridge::Error) -> Result<Option<SelectedFile>, &'static str> {
+	use leptoskit_bridge::Error;
+	match error {
+		Error::Cancelled => Ok(None),
+		Error::PermissionDenied => Err("Access was blocked. Check permissions or choose a file."),
+		Error::TooLarge => Err("Choose a receipt up to 4 MB."),
+		Error::Unavailable => Err("This picker is unavailable here. Try another option."),
+		_ => Err("Could not open the receipt. Try again or choose a different file."),
+	}
+}
+
+/// Opens an HTTP(S) address the page cannot render itself, such as a private
+/// original or a model's page. Native hosts present a dismissible in-app
+/// browser when one is available and otherwise hand the address to the
+/// system browser; the web build navigates the page.
+pub(crate) async fn open_link(url: &str) -> Result<(), ()> {
+	#[cfg(test)]
+	if TEST_OPENED.with_borrow_mut(|opened| {
+		opened
+			.as_mut()
+			.map(|opened| opened.push(url.to_owned()))
+			.is_some()
+	}) {
+		return Ok(());
+	}
+
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	return web_sys::window()
 		.ok_or(())?
@@ -165,6 +223,9 @@ pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
 
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	{
+		if in_app_browser(url).await {
+			return Ok(());
+		}
 		use leptoskit_plugin_linking::Link;
 		use leptoskit_plugin_linking::guest::Linking;
 		let link = Link::parse(url).map_err(|_| ())?;
@@ -180,6 +241,25 @@ pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
 		let _ = url;
 		Err(())
 	}
+}
+
+/// A sheet the reader can close to come straight back to the receipt.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+async fn in_app_browser(url: &str) -> bool {
+	use leptoskit_plugin_web_browser::Availability;
+	use leptoskit_plugin_web_browser::Open;
+	use leptoskit_plugin_web_browser::guest::WebBrowser;
+
+	let Ok(open) = Open::url(url) else {
+		return false;
+	};
+	let Ok(browser) = WebBrowser::new() else {
+		return false;
+	};
+	if !matches!(browser.availability().await, Ok(Availability::Ready)) {
+		return false;
+	}
+	browser.open(&open).await.is_ok()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

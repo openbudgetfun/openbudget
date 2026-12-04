@@ -15,6 +15,7 @@ fn found(name: &str, bytes: &[u8]) -> Found {
 		mime: None,
 		size: bytes.len() as u64,
 		bytes: Some(Arc::new(bytes.to_vec())),
+		receipt_qr_codes: Default::default(),
 	})))
 }
 
@@ -163,7 +164,7 @@ fn columns_that_need_matching_open_the_import_before_its_review() {
 }
 
 #[test]
-fn a_receipt_goes_to_books_or_is_honest_about_a_personal_budget() {
+fn a_receipt_goes_to_books_or_the_personal_inbox() {
 	let receipt = offer("lunch.jpg", JPEG);
 	let business = Place {
 		books: true,
@@ -174,14 +175,16 @@ fn a_receipt_goes_to_books_or_is_honest_about_a_personal_budget() {
 	assert_eq!(books.primary, step("Review and add to Books", Act::Receipt));
 	assert_eq!(books.secondary, None);
 
-	let personal = plan(&receipt, &place(&[], None));
-	assert_eq!(personal.sentence, BY_HAND_RECEIPT);
+	let unavailable = plan(&receipt, &place(&[], None));
 	assert_eq!(
-		personal.primary,
+		unavailable.sentence,
+		"This looks like a photo of a receipt."
+	);
+	assert_eq!(
+		unavailable.primary,
 		step("Add the spending by hand", Act::ByHand)
 	);
 
-	// A personal budget is told it keeps no receipts yet, and what to do.
 	let household = plan(
 		&receipt,
 		&Place {
@@ -191,13 +194,10 @@ fn a_receipt_goes_to_books_or_is_honest_about_a_personal_budget() {
 	);
 	assert_eq!(
 		household.sentence,
-		"OpenBudget can't keep receipts for personal budgets yet. Add the spending and keep \
-		 the photo yourself."
+		"Keep this original in your budget’s Receipts."
 	);
-	assert_eq!(
-		household.primary,
-		step("Add the spending by hand", Act::ByHand)
-	);
+	assert_eq!(household.primary, step("Save receipt", Act::SaveReceipt));
+	assert_eq!(household.also, step("Add it by hand", Act::ByHand));
 }
 
 #[test]

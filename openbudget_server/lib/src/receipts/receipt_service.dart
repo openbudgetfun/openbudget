@@ -416,13 +416,18 @@ abstract final class ReceiptService {
     Session session,
     ReceiptAttachment receipt,
   ) async {
+    // The kept bytes were checked against their declared framing, so the
+    // viewer receives the media type it can display. Images open inline;
+    // a PDF keeps its file name as a download for the system document viewer.
     final url = await session.storage.temporaryDownloadUrl(
       storageId: _storage,
       path: _path(receipt),
       options: TemporaryDownloadUrlOptions(
         expirationDuration: const Duration(minutes: 2),
-        downloadFileName: receipt.fileName,
-        contentType: 'application/octet-stream',
+        contentType: receipt.mimeType,
+        downloadFileName: receipt.mimeType == 'application/pdf'
+            ? receipt.fileName
+            : null,
       ),
     );
     return url.toString();

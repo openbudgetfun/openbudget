@@ -21,6 +21,10 @@ pub(crate) fn books_available(entity: &Entity) -> bool {
 		&& entity.archived_at.is_none()
 }
 
+pub(crate) fn receipt_inbox_available(entity: &Entity) -> bool {
+	entity.kind == EntityKind::Individual && entity.archived_at.is_none()
+}
+
 pub(crate) fn destination(
 	navigation: &Navigation,
 	label: impl Into<String>,
