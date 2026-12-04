@@ -1,5 +1,6 @@
 //! Per-app authentication and rotating session persistence.
 
+pub(crate) mod hint;
 mod lifecycle;
 #[cfg(test)]
 mod persistence_tests;
@@ -245,6 +246,7 @@ impl Session {
 	}
 
 	fn accept(&self, credentials: Credentials, binding: Option<SavedLogin>) {
+		SavedLogin::note(binding.as_ref());
 		let (switched, reauthenticated) = {
 			let mut state = self.state.lock().expect("session lock poisoned");
 			let switched = state

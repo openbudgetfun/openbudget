@@ -166,8 +166,22 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	screen
 }
 
+/// Screens anyone can open signed out.
+fn entry(route: &Route) -> bool {
+	matches!(
+		route,
+		Route::Home | Route::Login | Route::Register | Route::ResetPassword | Route::NotFound(_)
+	)
+}
+
 fn render_route(navigation: &Navigation) -> Element {
-	if session::current().is_some_and(|session| session.restoring()) {
+	// While a saved sign-in is restored, a screen that needs one waits. A
+	// browser that holds none draws the entry screens straight away, and so
+	// does the server, which sends them drawn instead of a status that stays
+	// up until the whole client has downloaded.
+	if session::current().is_some_and(|session| session.restoring())
+		&& (session::hint::present() || !entry(&navigation.current()))
+	{
 		return View()
 			.class("h-screen w-screen items-center justify-center")
 			.child(Text("Opening OpenBudget…").role(leptoskit::native::Role::Status));
@@ -205,11 +219,7 @@ fn render_route(navigation: &Navigation) -> Element {
 		}
 		None => route.render(navigation),
 	};
-	let entry = matches!(
-		route,
-		Route::Home | Route::Login | Route::Register | Route::ResetPassword | Route::NotFound(_)
-	);
-	let Some(session) = session::current().filter(|_| !entry) else {
+	let Some(session) = session::current().filter(|_| !entry(&route)) else {
 		return screen;
 	};
 	// A session that ends without anyone signing out opens a sign-in sheet
