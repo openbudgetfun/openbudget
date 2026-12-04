@@ -350,7 +350,7 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 	.child(
 		Text(label)
 			.class(BODY)
-			.class("text-sm text-center font-bold max-[600px]:text-xs"),
+			.class("text-sm text-center font-bold max-[600px]:text-[0.8125rem]"),
 	)
 	.on_press(on_press)
 }
@@ -387,7 +387,12 @@ fn banner_explanation(month: &BudgetMonth, current: Option<i32>) -> String {
 		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
-		std::cmp::Ordering::Greater => "Ready to assign. Give every pound a job.".into(),
+		std::cmp::Ordering::Greater => {
+			format!(
+				"Ready to assign. {}.",
+				crate::components::envelope_demo::give_every_unit_a_job(currency)
+			)
+		}
 	}
 }
 
@@ -501,7 +506,7 @@ fn banner_panel(
 						.children(stats.map(|(label, value)| {
 							View()
 								.class("gap-1")
-								.child(Text(label).class("text-xs"))
+								.child(Text(label).class("text-[0.8125rem]"))
 								.child(
 									Text(budget_amount(value, &month.currency_code)).class(FIGURES),
 								)
@@ -809,7 +814,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 									View()
 										.class("rounded-[0.6875rem] border px-3 py-1")
 										.class(tone_class("border", CONTROL))
-										.child(Text("This month").class("text-xs font-semibold")),
+										.child(
+											Text("This month")
+												.class("text-[0.8125rem] font-semibold"),
+										),
 								)
 								.on_press(move || load_month(key))
 						}),

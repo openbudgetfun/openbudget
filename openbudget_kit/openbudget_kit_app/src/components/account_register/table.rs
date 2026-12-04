@@ -584,7 +584,9 @@ impl Ledger {
 				last_date = day;
 				list = list.children(day.map(|day| {
 					Heading(3, day.format("%-d %b %Y").to_string())
-						.class("px-4 py-2 text-xs font-bold min-[600px]:px-6 min-[900px]:hidden")
+						.class(
+							"px-4 py-2 text-[0.8125rem] font-bold min-[600px]:px-6 min-[900px]:hidden",
+						)
 						.class(tone_class("bg", MIST))
 				}));
 			}

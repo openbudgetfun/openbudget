@@ -830,3 +830,51 @@ async fn reflect_keeps_one_primary_and_fits_at_every_width() {
 		})
 		.await;
 }
+
+/// Every screen's header names its budget, even one opened straight from
+/// its address, before anything on the screen itself has been read.
+#[tokio::test]
+async fn the_header_names_the_budget_on_a_screen_opened_by_its_address() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::layout::READS_ENTITY.set(true);
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			// The screen's own reads wait; only the header's is answered.
+			let mut waiting = Vec::new();
+			loop {
+				let request = api.next_request("current").await;
+				if request.path == "entity/get" {
+					assert_eq!(request.body, json!({"entityId": "home"}));
+					request.reply(entity("home", "Household", "GBP"));
+					break;
+				}
+				waiting.push(request);
+			}
+			wait_for_widget(&mut tester, &link("Switch budget: Household")).await;
+			// It is read once, however often the screen is built.
+			for _ in 0..5 {
+				tokio::time::sleep(Duration::from_millis(10)).await;
+				tester.pump();
+			}
+			while let Ok(request) = api.requests.try_recv() {
+				assert_ne!(request.path, "entity/get");
+			}
+			drop(waiting);
+		})
+		.await;
+}
+
+/// Reflect reads the budget with its month, and the header names it from
+/// that read.
+#[tokio::test]
+async fn reflect_names_its_budget_in_the_header() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+			tester.find(&link("Switch budget: Household")).unwrap();
+		})
+		.await;
+}

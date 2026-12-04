@@ -446,7 +446,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 			.class("min-w-0 gap-1")
 			.child(
 				Text(label.to_owned())
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			)
 			.children(value.map(|minor| {
@@ -488,7 +488,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 				))
 				.children(calm::overdrawn(minor, currency).map(|meaning| {
 					Text(meaning)
-						.class("text-xs")
+						.class("text-[0.8125rem]")
 						.class(tone_class("text", OVERSPENT_PEN))
 				}))
 		}))
@@ -616,7 +616,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 										.class(tone_class("bg", MIST_2))
 										.child(
 											Text(account.currency_code.clone())
-												.class("text-xs font-bold"),
+												.class("text-[0.8125rem] font-bold"),
 										),
 								)
 								.child(

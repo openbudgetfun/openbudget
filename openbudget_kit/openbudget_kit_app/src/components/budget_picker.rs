@@ -243,12 +243,8 @@ pub(crate) fn page(
 					)
 				})
 			};
-			let empty = (personal.is_empty() && business.is_empty()).then(|| {
-				calm::empty(
-					"No budgets yet. Start one and give every pound a job.",
-					None,
-				)
-			});
+			let empty = (personal.is_empty() && business.is_empty())
+				.then(|| calm::empty("No budgets yet. Start one and give your money a job.", None));
 			View()
 				.class("w-full gap-8")
 				.class(if both {
@@ -329,7 +325,7 @@ fn list(
 					.child(Text(budget.name.clone()).class("min-w-0 text-lg font-semibold"))
 					.children(here.then(|| {
 						Text("Open now")
-							.class("rounded-[0.625rem] px-2 text-xs leading-5")
+							.class("rounded-[0.625rem] px-2 text-[0.8125rem] leading-5")
 							.class(tone_class("bg", SELECT))
 							.class(tone_class("text", BALLPOINT))
 					})),

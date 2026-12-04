@@ -81,7 +81,7 @@ pub(crate) enum Line {
 impl Line {
 	fn classes(self) -> (&'static str, &'static str) {
 		match self {
-			Self::Small => ("text-xs leading-4", "h-4"),
+			Self::Small => ("text-[0.8125rem] leading-4", "h-4"),
 			Self::Body => ("text-sm leading-5", "h-5"),
 		}
 	}

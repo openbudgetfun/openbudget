@@ -118,11 +118,14 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 		} else {
 			"Sign in to set up a budget."
 		};
-		return View()
-			.class("w-full max-w-md self-center gap-5 py-8")
-			.class(GUTTER)
-			.child(Text(sentence))
-			.child(
+		// A title says where this is, and Home is a way out, as on every
+		// signed-out page.
+		let back = calm::back(&navigation, "Home", crate::routes::Home);
+		return calm::page(
+			Some(back),
+			None,
+			"Set up your budget",
+			View().class("gap-5").child(Text(sentence)).child(
 				HandButton::builder()
 					.label("Sign in")
 					.theme(OPENBUDGET)
@@ -130,7 +133,9 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 					.class(BODY)
 					.on_press(move || navigation.navigate(Login))
 					.build(),
-			);
+			),
+		)
+		.class(GUTTER);
 	}
 
 	let generation = session.generation();
@@ -247,7 +252,8 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 		lead.replace(
 			"pound",
 			openbudget_money::currency_for_code(&draft.currency)
-				.map_or("pound", |currency| unit_word(currency.code)),
+				.and_then(|currency| crate::components::envelope_demo::unit_name(currency.code))
+				.unwrap_or("pound"),
 		)
 	} else {
 		lead.to_owned()
@@ -266,18 +272,6 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 				.class(LARGE_LEADING),
 		)
 		.child(Text(lead).class("text-base md:text-lg"))
-}
-
-/// The word for one unit of a currency, for the first-run sentence.
-fn unit_word(code: &str) -> &'static str {
-	match code {
-		"USD" | "CAD" | "AUD" | "NZD" | "HKD" | "SGD" => "dollar",
-		"EUR" => "euro",
-		"JPY" => "yen",
-		"NGN" => "naira",
-		"INR" => "rupee",
-		_ => "pound",
-	}
 }
 
 /// Where the person is in setup: three named steps, the current one marked.
@@ -540,8 +534,14 @@ fn budget_step(
 			.children(problem_for(Field::Zone))
 	});
 
-	let back =
-		(!draft.first_run).then(|| calm::back(&context.navigation, "Budgets", Budgets::new()));
+	// Setting up a first budget has nowhere to go back to, so its way out is
+	// signing out: the wrong account, or not now.
+	let back = Some(if draft.first_run {
+		crate::components::budget_navigation::sign_out(&context.navigation, context.session.clone())
+			.test_id("setup-sign-out")
+	} else {
+		calm::back(&context.navigation, "Budgets", Budgets::new())
+	});
 	let body = View()
 		.class("gap-4 md:gap-5")
 		.child(name)

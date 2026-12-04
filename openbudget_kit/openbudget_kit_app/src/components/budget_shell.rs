@@ -311,7 +311,7 @@ impl Shell<'_> {
 				.class(if mode == NavMode::Sidebar {
 					"text-sm"
 				} else {
-					"text-xs text-center leading-4"
+					"text-[0.8125rem] text-center leading-4"
 				})
 				.class(if selected {
 					"font-bold"
@@ -365,7 +365,7 @@ impl Shell<'_> {
 			)
 			.child(
 				Text(En.jot_name())
-					.class("text-xs text-center leading-4")
+					.class("text-[0.8125rem] text-center leading-4")
 					.class("font-bold"),
 			)
 			.on_press(move || jot::capture(&session, &navigation, opener));
@@ -410,7 +410,7 @@ impl Shell<'_> {
 						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
 						.children(detail.map(|detail| {
 							Text(detail)
-								.class("text-xs")
+								.class("text-[0.8125rem]")
 								.class(tone_class("text", INK_3))
 						})),
 				)
@@ -607,7 +607,7 @@ impl Shell<'_> {
 
 	fn account_balances(&self) -> Element {
 		let header = Text("ACCOUNTS")
-			.class("px-2 text-xs font-bold tracking-wider")
+			.class("px-2 text-[0.8125rem] font-bold tracking-wider")
 			.class(tone_class("text", INK_3));
 		let list = View()
 			.test_id("budget-sidebar-accounts")
@@ -617,12 +617,12 @@ impl Shell<'_> {
 			AccountsState::Initial | AccountsState::Loading => {
 				list.child(
 					Text("Loading accounts…")
-						.class("px-2 text-xs")
+						.class("px-2 text-[0.8125rem]")
 						.role(Role::Status),
 				)
 			}
 			AccountsState::Failed => {
-				list.child(Text("Could not load accounts.").class("px-2 text-xs"))
+				list.child(Text("Could not load accounts.").class("px-2 text-[0.8125rem]"))
 			}
 			AccountsState::Ready(accounts) => {
 				let mut groups = BTreeMap::<&str, Vec<&Account>>::new();
@@ -646,7 +646,7 @@ impl Shell<'_> {
 						.class("gap-0.5")
 						.child(
 							Text(currency.to_owned())
-								.class("px-2 text-xs font-bold")
+								.class("px-2 text-[0.8125rem] font-bold")
 								.class(tone_class("text", INK_3)),
 						)
 						.children(
@@ -663,7 +663,7 @@ impl Shell<'_> {
 								.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 								.child(
 									Text(format!("{currency} subtotal"))
-										.class("text-xs")
+										.class("text-[0.8125rem]")
 										.class(tone_class("text", INK_3)),
 								)
 								.child(
@@ -699,12 +699,12 @@ impl Shell<'_> {
 					.class("flex-row items-center justify-between gap-2 px-2")
 					.child(
 						Text("WALLETS")
-							.class("text-xs font-bold tracking-wider")
+							.class("text-[0.8125rem] font-bold tracking-wider")
 							.class(tone_class("text", INK_3)),
 					)
 					.child(
 						Text("Outside budget")
-							.class("text-xs")
+							.class("text-[0.8125rem]")
 							.class(tone_class("text", INK_3)),
 					),
 			)
@@ -832,14 +832,14 @@ impl Shell<'_> {
 		}
 		let settings = settings
 			.child(Icon::Settings.draw("size-4", INK_2))
-			.child(Text("Settings").class("text-xs font-semibold"));
+			.child(Text("Settings").class("text-[0.8125rem] font-semibold"));
 
 		let sign_out = on_sign_out(
 			focus_framed(
 				Pressable("Sign out")
 					.class(mode.classes())
 					.child(Icon::SignOut.draw("size-4", INK_2))
-					.child(Text("Sign out").class("text-xs font-semibold")),
+					.child(Text("Sign out").class("text-[0.8125rem] font-semibold")),
 				36,
 				(mode, "Sign out"),
 			),

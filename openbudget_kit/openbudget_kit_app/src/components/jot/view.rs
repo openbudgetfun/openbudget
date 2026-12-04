@@ -172,7 +172,7 @@ fn kbd(key: &str) -> Element {
 		.class(tone_class("bg", PAPER))
 		.child(
 			Text(key.to_owned())
-				.class("text-xs leading-5")
+				.class("text-[0.8125rem] leading-5")
 				.class(tone_class("text", INK_3)),
 		)
 }
@@ -680,7 +680,7 @@ fn hints(note: &Note) -> Element {
 			.child(kbd(key))
 			.child(
 				Text(words.to_owned())
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			)
 	};
@@ -791,7 +791,7 @@ fn slip(
 		slip = slip.child(
 			Text(note.label.clone())
 				.test_id("jot-label")
-				.class("text-xs font-bold tracking-wide")
+				.class("text-[0.8125rem] font-bold tracking-wide")
 				.class(tone_class("text", INK_3)),
 		);
 	}

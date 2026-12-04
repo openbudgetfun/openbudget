@@ -42,7 +42,7 @@ pub(crate) fn token() -> Element {
 		.class(tone_class("text", BALLPOINT))
 		.child(layer(&drawing))
 		.child(Icon::Move.draw("size-4 shrink-0", BALLPOINT))
-		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-xs min-[600px]:text-sm"))
+		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-[0.8125rem] min-[600px]:text-sm"))
 }
 
 pub(crate) fn configure(month: &BudgetMonth, money: &Money) {

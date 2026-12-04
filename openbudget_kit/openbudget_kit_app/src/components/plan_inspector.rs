@@ -172,7 +172,7 @@ pub(crate) fn inspector(
 			View()
 				.class("rounded-[0.6875rem] border px-3 py-1")
 				.class(tone_class("border", CONTROL))
-				.child(Text(target_label).class("text-xs font-semibold")),
+				.child(Text(target_label).class("text-[0.8125rem] font-semibold")),
 		)
 		.on_press(move || target.open_sheet("target", target_id.as_deref()));
 	if let Some(goal) = &row.goal {

@@ -430,7 +430,7 @@ pub(crate) fn account_row(
 				.child(Text(label.to_owned()).class("font-semibold"))
 				.children(metadata.map(|text| {
 					Text(text)
-						.class("text-xs")
+						.class("text-[0.8125rem]")
 						.class(tone_class("text", crate::theme::INK_3))
 				})),
 		)

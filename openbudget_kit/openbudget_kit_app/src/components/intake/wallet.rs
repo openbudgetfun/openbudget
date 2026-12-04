@@ -760,7 +760,7 @@ pub(super) fn address_preview(address: &Address) -> Element {
 		.class(tone_class("bg", MIST))
 		.child(
 			Text(format!("{} address", address.chain.name()))
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_3)),
 		)
 		.child(
