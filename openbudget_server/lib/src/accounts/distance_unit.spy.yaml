@@ -1,0 +1,6 @@
+### The unit a vehicle agreement's mileage allowance is written in.
+enum: DistanceUnit
+serialized: byName
+values:
+  - miles
+  - kilometres

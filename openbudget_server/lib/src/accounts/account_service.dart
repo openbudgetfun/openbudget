@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/accounts/account_balance_service.dart';
+import 'package:openbudget_server/src/accounts/account_terms_service.dart';
 import 'package:openbudget_server/src/accounts/account_valuation_service.dart';
 import 'package:openbudget_server/src/common/currency_validation.dart';
 import 'package:openbudget_server/src/entities/entity_access.dart';
@@ -56,6 +57,7 @@ abstract final class AccountService {
     DateTime? openingDate,
     UuidValue? institutionId,
     String? note,
+    AccountTermsInput? terms,
   }) async {
     final result = await TransactionWriter.inTransaction(
       session,
@@ -72,6 +74,7 @@ abstract final class AccountService {
         openingDate: openingDate,
         institutionId: institutionId,
         note: note,
+        terms: terms,
       ),
     );
 
@@ -128,8 +131,12 @@ abstract final class AccountService {
     DateTime? openingDate,
     UuidValue? institutionId,
     String? note,
+    AccountTermsInput? terms,
   }) async {
     final accountName = _requireName(name);
+    if (terms != null) {
+      AccountTermsService.validate(kind, terms);
+    }
     final currency = requireSupportedCurrency(currencyCode);
     final source = _requireSource(kind, balanceSource);
     final budgeted = onBudget ?? false;
@@ -179,6 +186,10 @@ abstract final class AccountService {
         account: account,
         actorId: EntityAccess.userId(session),
       );
+    }
+
+    if (terms != null) {
+      await AccountTermsService.setInTransaction(session, tx, account, terms);
     }
 
     if (openingBalanceMinor != null) {

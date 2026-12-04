@@ -1,0 +1,26 @@
+### Why a fee or charge was added to an account. The names match the Rust
+### app's `openbudget_debt::Charge`.
+enum: AccountChargeKind
+serialized: byName
+values:
+  - interest
+  - latePayment
+  - missedPayment
+  ### A payment that bounced or was returned unpaid.
+  - returnedPayment
+  - overLimit
+  - cashAdvance
+  - foreignTransaction
+  - balanceTransfer
+  - annualFee
+  ### Arranging or administering the agreement.
+  - arrangement
+  ### Damage found when a vehicle or item went back.
+  - damage
+  - excessMileage
+  ### Documentation, collection or option-to-purchase fees at the end.
+  - endOfAgreement
+  - earlySettlement
+  ### Debt collection or recovery costs.
+  - collection
+  - other

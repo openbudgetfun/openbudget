@@ -1,0 +1,16 @@
+### Why one transaction on an account is a fee or charge. The transaction
+### carries the amount and date; deleting it deletes this row.
+class: AccountCharge
+table: account_charge
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  accountId: UuidValue, relation(parent=account, onDelete=Cascade)
+  transactionId: UuidValue, relation(parent=transaction, onDelete=Cascade)
+  kind: AccountChargeKind
+  createdAt: DateTime, default=now
+indexes:
+  account_charge_transaction_unique_idx:
+    fields: transactionId
+    unique: true
+  account_charge_account_idx:
+    fields: accountId

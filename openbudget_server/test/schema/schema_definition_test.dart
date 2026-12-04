@@ -23,9 +23,9 @@ void main() {
 
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
-    'receipt attachment and reader usage migrations, in order',
+    'receipt attachment, reader usage and account terms migrations, in order',
     () {
-      expect(migrations, hasLength(7));
+      expect(migrations, hasLength(8));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -33,8 +33,28 @@ void main() {
       expect(migrations[4].path, endsWith('wallet-preview-rate-window'));
       expect(migrations[5].path, endsWith('receipt-attachment'));
       expect(migrations[6].path, endsWith('reader-usage'));
+      expect(migrations[7].path, endsWith('account-terms-and-charges'));
     },
   );
+
+  test('account terms and charges belong to one account each', () {
+    expect(tableSql('account_terms'), contains('"product" text NOT NULL'));
+    expect(
+      sql,
+      contains(
+        'CREATE UNIQUE INDEX "account_terms_account_unique_idx" ON '
+        '"account_terms" USING btree ("accountId");',
+      ),
+    );
+    expect(
+      sql,
+      contains(
+        'CREATE UNIQUE INDEX "account_charge_transaction_unique_idx" ON '
+        '"account_charge" USING btree ("transactionId");',
+      ),
+    );
+    expect(sql, contains('ON DELETE CASCADE'));
+  });
 
   test('reader holds have unique attempts and preserve legacy usage rows', () {
     expect(
@@ -49,7 +69,8 @@ void main() {
       ),
     );
     final migrationSql = File(
-      '${migrations.last.path}/migration.sql',
+      '${migrations.singleWhere((m) => m.path.endsWith('reader-usage')).path}'
+      '/migration.sql',
     ).readAsStringSync();
     expect(
       migrationSql,

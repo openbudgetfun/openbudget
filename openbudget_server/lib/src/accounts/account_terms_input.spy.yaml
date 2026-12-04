@@ -1,0 +1,53 @@
+### The terms to store for one account, replacing any stored before.
+class: AccountTermsInput
+fields:
+  product: AccountProduct
+  ### The bank, lender, retailer or person.
+  lender: String?
+  ### Annual rate in basis points (24.9% is 2490): the APR on a debt or an
+  ### overdraft, the AER on savings.
+  rateBps: int?
+  ### A promotional rate in basis points until promoEndsOn.
+  promoRateBps: int?
+  ### The last calendar day of the promotional rate, at UTC midnight.
+  promoEndsOn: DateTime?
+  ### Whether interest for the whole promotional period is charged back if
+  ### anything is left when it ends.
+  deferredInterest: bool, default=false
+  ### The credit limit, or a current account's arranged overdraft, in
+  ### account minor units.
+  creditLimitMinor: int?
+  ### A card's minimum payment: this share of the balance in basis points,
+  minimumPercentBps: int?
+  ### plus that month's interest when true,
+  minimumPlusInterest: bool, default=false
+  ### and never less than this, in account minor units.
+  minimumFloorMinor: int?
+  ### Day of the month payments are due (1 to 31; short months use their
+  ### last day).
+  paymentDay: int?
+  ### Day of the month statements are drawn.
+  statementDay: int?
+  ### The regular monthly payment or instalment.
+  scheduledPaymentMinor: int?
+  ### The amount borrowed or financed, after any deposit.
+  principalMinor: int?
+  depositMinor: int?
+  ### The agreement's length in monthly payments.
+  termMonths: int?
+  ### The date of the first monthly payment, at UTC midnight.
+  firstPaymentOn: DateTime?
+  ### A final, balloon or optional final payment, or an option-to-purchase
+  ### fee, due after the last instalment.
+  finalPaymentMinor: int?
+  distanceUnit: DistanceUnit?
+  ### Distance allowed a year.
+  annualDistance: int?
+  ### Charge per unit over the allowance, in thousandths of a minor unit
+  ### (7.2p a mile is 7200).
+  excessDistanceMilliMinor: int?
+  ### The odometer when the agreement started.
+  distanceAtStart: int?
+  ### The latest odometer reading, and when it was read.
+  distanceNow: int?
+  distanceNowOn: DateTime?

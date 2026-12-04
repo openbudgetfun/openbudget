@@ -1,0 +1,39 @@
+### What an account is to the person who holds it, beyond its accounting
+### class: a store card rather than any card, a PCP rather than any loan.
+###
+### The product decides the terms asked for, the charges offered and the
+### screen the app shows. Each product belongs to exactly one AccountKind
+### (`AccountProductRules.kind`). The names match the Rust app's
+### `openbudget_debt::Product`.
+enum: AccountProduct
+serialized: byName
+values:
+  ### An everyday bank account, possibly with an arranged overdraft.
+  - current
+  - savings
+  - cash
+  - creditCard
+  ### A card or account usable only with one retailer.
+  - storeCard
+  ### A card whose balance is due in full every month.
+  - chargeCard
+  ### Pay later or pay in instalments at checkout, as an account.
+  - buyNowPayLater
+  ### Revolving credit that is not a card, including a retailer's line.
+  - lineOfCredit
+  - personalLoan
+  ### A loan for a vehicle the borrower owns from the start.
+  - autoLoan
+  ### Fixed instalments; the vehicle is owned after the last one.
+  - hirePurchase
+  ### Instalments, an optional final payment and a mileage allowance.
+  - personalContractPurchase
+  ### A lease or contract hire; the vehicle goes back at the end.
+  - vehicleLease
+  ### A fixed-sum credit agreement for goods from a retailer.
+  - retailFinance
+  - studentLoan
+  - mortgage
+  ### Money owed to family or friends.
+  - familyLoan
+  - otherDebt

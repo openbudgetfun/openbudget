@@ -1,0 +1,14 @@
+### One fee or charge with the transaction that records it.
+class: AccountChargeView
+fields:
+  id: UuidValue
+  accountId: UuidValue
+  transactionId: UuidValue
+  kind: AccountChargeKind
+  ### Calendar date, at UTC midnight.
+  date: DateTime
+  ### What it added to the balance, as a positive amount in account minor
+  ### units.
+  amountMinor: int
+  description: String
+  memo: String?
