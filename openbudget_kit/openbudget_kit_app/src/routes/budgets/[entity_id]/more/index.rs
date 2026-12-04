@@ -22,6 +22,7 @@ use openbudget_serverpod_client::ServerException;
 use serde_json::json;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;
+use crate::components::ai_connections;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_navigation::receipt_inbox_available;
@@ -700,6 +701,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			)
 	});
 
+	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
+
 	let content = View()
 		.class("w-full gap-8")
 		.child(destinations(navigation, &route.entity_id, books, receipts))
@@ -718,6 +721,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.class("min-w-0 gap-8 min-[1024px]:w-[22rem] min-[1024px]:shrink-0")
 						.child(appearance_choice())
 						.children(keyboard)
+						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session)),
 				),
 		);
@@ -736,4 +740,9 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.class(tone_class("bg", PAPER))
 		.child(page)
 		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
+		.children(
+			ai_apps
+				.get()
+				.then(|| ai_connections::sheet(&session, ai_apps)),
+		)
 }

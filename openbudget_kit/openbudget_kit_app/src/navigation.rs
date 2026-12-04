@@ -207,7 +207,12 @@ fn render_route(navigation: &Navigation) -> Element {
 	};
 	let entry = matches!(
 		route,
-		Route::Home | Route::Login | Route::Register | Route::ResetPassword | Route::NotFound(_)
+		Route::Home
+			| Route::Login
+			| Route::Register
+			| Route::ResetPassword
+			| Route::Connect(_)
+			| Route::NotFound(_)
 	);
 	let Some(session) = session::current().filter(|_| !entry) else {
 		return screen;

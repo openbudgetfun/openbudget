@@ -427,3 +427,61 @@ async fn settings_keeps_one_primary_and_fits_at_every_width() {
 		})
 		.await;
 }
+
+/// Connected AI apps are read only when their sheet opens, and each one
+/// disconnects by itself.
+#[tokio::test]
+async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("Connected AI apps")).await;
+			let read = api.next().await;
+			assert_eq!(read.path, "agentOAuth/listConnections");
+			assert_eq!(read.token.as_deref(), Some("Bearer test-token"));
+			read.reply(json!([
+				{
+					"__className__": "AgentConnectionView", "id": "grant-1", "kind": "oauth",
+					"name": "Claude", "accessLevel": "propose",
+					"createdAt": "2026-12-04T10:00:00.000Z",
+					"lastUsedAt": "2026-12-04T11:00:00.000Z"
+				},
+				{
+					"id": "token-1", "kind": "token", "name": "Home server",
+					"accessLevel": "read", "createdAt": "2026-12-01T10:00:00.000Z"
+				},
+				{
+					"id": "grant-0", "kind": "oauth", "name": "Old app", "accessLevel": "write",
+					"createdAt": "2026-11-01T10:00:00.000Z",
+					"revokedAt": "2026-11-02T10:00:00.000Z"
+				}
+			]));
+			wait_for(&mut tester, "Suggest changes, signed in").await;
+			tester
+				.find(&Finder::text("Read only, access token"))
+				.unwrap();
+			absent(&tester, &Finder::text("Old app"));
+
+			press(&mut tester, &button("Disconnect Claude")).await;
+			let gone = api.next().await;
+			assert_eq!(gone.path, "agentOAuth/disconnect");
+			assert_eq!(gone.body, json!({"kind": "oauth", "id": "grant-1"}));
+			gone.reply(Value::Null);
+			wait_gone(&mut tester, &button("Disconnect Claude")).await;
+			tester.find(&button("Disconnect Home server")).unwrap();
+
+			press(&mut tester, &button("Disconnect Home server")).await;
+			api.next().await.fail(503, json!({}));
+			wait_for(
+				&mut tester,
+				"Could not disconnect Home server. Check your connection and try again.",
+			)
+			.await;
+			tester.find(&button("Disconnect Home server")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
