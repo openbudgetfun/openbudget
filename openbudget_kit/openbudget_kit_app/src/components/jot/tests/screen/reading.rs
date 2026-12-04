@@ -844,7 +844,12 @@ async fn scanner_photo_review_sends_exact_codes_as_file_data_after_consent() {
 				.unwrap();
 
 			appeared(&mut tester, &Finder::test_id("jot-receipt-saved")).await;
+			assert_eq!(
+				requests_for(&requests, "/receipt/beginInboxUpload").len(),
+				1
+			);
 			assert_eq!(requests_for(&requests, "/receipt/keepInInbox").len(), 1);
+			assert!(requests_for(&requests, "/receipt/discardInboxUpload").is_empty());
 			assert!(tester.find_all(&Finder::text(codes[0])).is_empty());
 			assert!(submissions(&requests).is_empty());
 			appeared(&mut tester, &Finder::test_id("jot-consent")).await;
@@ -865,6 +870,9 @@ async fn scanner_photo_review_sends_exact_codes_as_file_data_after_consent() {
 			reader.then(receipt("Hollow Oak Grocers", 2380, Some("Coffee")));
 			appeared(&mut tester, &Finder::test_id("jot-add")).await;
 			assert!(requests_for(&requests, "/transaction/create").is_empty());
+			tester.tap(&button("Add")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-toast")).await;
+			assert_eq!(requests_for(&requests, "/transaction/create").len(), 1);
 		})
 		.await;
 }
