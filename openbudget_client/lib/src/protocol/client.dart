@@ -17,6 +17,14 @@ import 'package:openbudget_client/src/protocol/accounts/account.dart'
     as _iqudaadl;
 import 'package:openbudget_client/src/protocol/accounts/account_balances_view.dart'
     as _i83280l7;
+import 'package:openbudget_client/src/protocol/accounts/account_charge_kind.dart'
+    as _ivgtg6i8;
+import 'package:openbudget_client/src/protocol/accounts/account_charge_view.dart'
+    as _isp6lwpf;
+import 'package:openbudget_client/src/protocol/accounts/account_terms.dart'
+    as _iulsuhx5;
+import 'package:openbudget_client/src/protocol/accounts/account_terms_input.dart'
+    as _izoy3vva;
 import 'package:openbudget_client/src/protocol/accounts/account_valuation.dart'
     as _idms9t2z;
 import 'package:openbudget_client/src/protocol/agent/agent_conversation.dart'
@@ -194,6 +202,7 @@ class EndpointAccount extends _isc.EndpointRef {
     DateTime? openingDate,
     _isc.UuidValue? institutionId,
     String? note,
+    _izoy3vva.AccountTermsInput? terms,
   }) => caller.callServerEndpoint<_iqudaadl.Account>(
     'account',
     'create',
@@ -208,6 +217,7 @@ class EndpointAccount extends _isc.EndpointRef {
       'openingDate': openingDate,
       'institutionId': institutionId,
       'note': note,
+      'terms': terms,
     },
   );
 
@@ -338,6 +348,82 @@ class EndpointAccount extends _isc.EndpointRef {
         'account',
         'deleteValuation',
         {'valuationId': valuationId},
+      );
+
+  /// The product and terms stored for one account, if any.
+  _ida.Future<_iulsuhx5.AccountTerms?> getTerms(_isc.UuidValue accountId) =>
+      caller.callServerEndpoint<_iulsuhx5.AccountTerms?>(
+        'account',
+        'getTerms',
+        {'accountId': accountId},
+      );
+
+  /// The terms of every account of one entity.
+  _ida.Future<List<_iulsuhx5.AccountTerms>> listTerms(
+    _isc.UuidValue entityId,
+  ) => caller.callServerEndpoint<List<_iulsuhx5.AccountTerms>>(
+    'account',
+    'listTerms',
+    {'entityId': entityId},
+  );
+
+  /// Replaces one account's product and terms. The product must belong to
+  /// the account's kind.
+  _ida.Future<_iulsuhx5.AccountTerms> setTerms(
+    _isc.UuidValue accountId,
+    _izoy3vva.AccountTermsInput terms,
+  ) => caller.callServerEndpoint<_iulsuhx5.AccountTerms>(
+    'account',
+    'setTerms',
+    {
+      'accountId': accountId,
+      'terms': terms,
+    },
+  );
+
+  /// Removes one account's terms.
+  _ida.Future<void> clearTerms(_isc.UuidValue accountId) =>
+      caller.callServerEndpoint<void>(
+        'account',
+        'clearTerms',
+        {'accountId': accountId},
+      );
+
+  /// Adds a fee or charge of [amountMinor] (positive, account minor units)
+  /// to an account, as a transaction dated [date].
+  _ida.Future<_isp6lwpf.AccountChargeView> addCharge(
+    _isc.UuidValue accountId,
+    _ivgtg6i8.AccountChargeKind kind,
+    int amountMinor,
+    DateTime date, {
+    String? memo,
+  }) => caller.callServerEndpoint<_isp6lwpf.AccountChargeView>(
+    'account',
+    'addCharge',
+    {
+      'accountId': accountId,
+      'kind': kind,
+      'amountMinor': amountMinor,
+      'date': date,
+      'memo': memo,
+    },
+  );
+
+  /// Lists one account's fees and charges, newest first.
+  _ida.Future<List<_isp6lwpf.AccountChargeView>> listCharges(
+    _isc.UuidValue accountId,
+  ) => caller.callServerEndpoint<List<_isp6lwpf.AccountChargeView>>(
+    'account',
+    'listCharges',
+    {'accountId': accountId},
+  );
+
+  /// Deletes a charge and its transaction.
+  _ida.Future<void> deleteCharge(_isc.UuidValue chargeId) =>
+      caller.callServerEndpoint<void>(
+        'account',
+        'deleteCharge',
+        {'chargeId': chargeId},
       );
 }
 

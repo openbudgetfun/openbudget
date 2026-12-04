@@ -19,6 +19,14 @@ import 'package:openbudget_server/src/generated/accounts/account.dart'
     as _i3fh9aci;
 import 'package:openbudget_server/src/generated/accounts/account_balances_view.dart'
     as _icm7c3fq;
+import 'package:openbudget_server/src/generated/accounts/account_charge_kind.dart'
+    as _ifuaahtj;
+import 'package:openbudget_server/src/generated/accounts/account_charge_view.dart'
+    as _ibjx9i2j;
+import 'package:openbudget_server/src/generated/accounts/account_terms.dart'
+    as _iy35yk64;
+import 'package:openbudget_server/src/generated/accounts/account_terms_input.dart'
+    as _ixgjarq0;
 import 'package:openbudget_server/src/generated/accounts/account_valuation.dart'
     as _itqzh2rv;
 import 'package:openbudget_server/src/generated/agent/agent_conversation.dart'
@@ -517,6 +525,7 @@ class _AccountEndpoint {
     DateTime? openingDate,
     _is.UuidValue? institutionId,
     String? note,
+    _ixgjarq0.AccountTermsInput? terms,
   }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
@@ -540,6 +549,7 @@ class _AccountEndpoint {
             'openingDate': openingDate,
             'institutionId': institutionId,
             'note': note,
+            'terms': terms,
           }),
           serializationManager: _serializationManager,
         );
@@ -916,6 +926,223 @@ class _AccountEndpoint {
           endpointPath: 'account',
           methodName: 'deleteValuation',
           parameters: _ist.testObjectToJson({'valuationId': valuationId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iy35yk64.AccountTerms?> getTerms(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue accountId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'getTerms',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'getTerms',
+          parameters: _ist.testObjectToJson({'accountId': accountId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iy35yk64.AccountTerms?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_iy35yk64.AccountTerms>> listTerms(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'listTerms',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'listTerms',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_iy35yk64.AccountTerms>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iy35yk64.AccountTerms> setTerms(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue accountId,
+    _ixgjarq0.AccountTermsInput terms,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'setTerms',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'setTerms',
+          parameters: _ist.testObjectToJson({
+            'accountId': accountId,
+            'terms': terms,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iy35yk64.AccountTerms>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> clearTerms(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue accountId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'clearTerms',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'clearTerms',
+          parameters: _ist.testObjectToJson({'accountId': accountId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ibjx9i2j.AccountChargeView> addCharge(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue accountId,
+    _ifuaahtj.AccountChargeKind kind,
+    int amountMinor,
+    DateTime date, {
+    String? memo,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'addCharge',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'addCharge',
+          parameters: _ist.testObjectToJson({
+            'accountId': accountId,
+            'kind': kind,
+            'amountMinor': amountMinor,
+            'date': date,
+            'memo': memo,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ibjx9i2j.AccountChargeView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_ibjx9i2j.AccountChargeView>> listCharges(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue accountId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'listCharges',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'listCharges',
+          parameters: _ist.testObjectToJson({'accountId': accountId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_ibjx9i2j.AccountChargeView>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> deleteCharge(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue chargeId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'account',
+            method: 'deleteCharge',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'account',
+          methodName: 'deleteCharge',
+          parameters: _ist.testObjectToJson({'chargeId': chargeId}),
           serializationManager: _serializationManager,
         );
         var _localReturnValue = await (_localCallContext.method.call(

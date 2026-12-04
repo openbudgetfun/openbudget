@@ -12,6 +12,13 @@ account:
   - listValuations:
   - setValuation:
   - deleteValuation:
+  - getTerms:
+  - listTerms:
+  - setTerms:
+  - clearTerms:
+  - addCharge:
+  - listCharges:
+  - deleteCharge:
 agent:
   - chat:
   - chatComplete:

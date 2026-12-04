@@ -13,6 +13,10 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:openbudget_client/src/protocol/accounts/account.dart'
     as _iqudaadl;
+import 'package:openbudget_client/src/protocol/accounts/account_charge_view.dart'
+    as _isp6lwpf;
+import 'package:openbudget_client/src/protocol/accounts/account_terms.dart'
+    as _iulsuhx5;
 import 'package:openbudget_client/src/protocol/accounts/account_valuation.dart'
     as _idms9t2z;
 import 'package:openbudget_client/src/protocol/agent/agent_conversation.dart'
@@ -91,7 +95,14 @@ import 'package:serverpod_client/serverpod_client.dart' as _isc;
 
 import 'accounts/account.dart' as _iz2jf14v;
 import 'accounts/account_balances_view.dart' as _i53yl4yp;
+import 'accounts/account_charge.dart' as _iuhrhllo;
+import 'accounts/account_charge_kind.dart' as _ii6gm4yu;
+import 'accounts/account_charge_view.dart' as _i5g4rpux;
+import 'accounts/account_product.dart' as _iimut2pk;
+import 'accounts/account_terms.dart' as _ihvy7br5;
+import 'accounts/account_terms_input.dart' as _iyziatrc;
 import 'accounts/account_valuation.dart' as _i87oqvv1;
+import 'accounts/distance_unit.dart' as _ilac3sww;
 import 'accounts/valuation_source.dart' as _ig9cy6ku;
 import 'agent/agent_citation.dart' as _i8g2gx4m;
 import 'agent/agent_conversation.dart' as _isfmgqgu;
@@ -227,7 +238,14 @@ import 'wallets/wallet_tax_year_summary.dart' as _ivsmsmw6;
 import 'wallets/wallet_transaction.dart' as _i6m1jx15;
 export 'accounts/account.dart';
 export 'accounts/account_balances_view.dart';
+export 'accounts/account_charge.dart';
+export 'accounts/account_charge_kind.dart';
+export 'accounts/account_charge_view.dart';
+export 'accounts/account_product.dart';
+export 'accounts/account_terms.dart';
+export 'accounts/account_terms_input.dart';
 export 'accounts/account_valuation.dart';
+export 'accounts/distance_unit.dart';
 export 'accounts/valuation_source.dart';
 export 'agent/agent_citation.dart';
 export 'agent/agent_conversation.dart';
@@ -378,7 +396,14 @@ class Protocol extends _isc.SerializationManager
         types: const [
           _isc.getType<_iz2jf14v.Account>,
           _isc.getType<_i53yl4yp.AccountBalancesView>,
+          _isc.getType<_iuhrhllo.AccountCharge>,
+          _isc.getType<_ii6gm4yu.AccountChargeKind>,
+          _isc.getType<_i5g4rpux.AccountChargeView>,
+          _isc.getType<_iimut2pk.AccountProduct>,
+          _isc.getType<_ihvy7br5.AccountTerms>,
+          _isc.getType<_iyziatrc.AccountTermsInput>,
           _isc.getType<_i87oqvv1.AccountValuation>,
+          _isc.getType<_ilac3sww.DistanceUnit>,
           _isc.getType<_ig9cy6ku.ValuationSource>,
           _isc.getType<_i8g2gx4m.AgentCitation>,
           _isc.getType<_isfmgqgu.AgentConversation>,
@@ -514,7 +539,14 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i6m1jx15.WalletTransaction>,
           _isc.getType<_iz2jf14v.Account?>,
           _isc.getType<_i53yl4yp.AccountBalancesView?>,
+          _isc.getType<_iuhrhllo.AccountCharge?>,
+          _isc.getType<_ii6gm4yu.AccountChargeKind?>,
+          _isc.getType<_i5g4rpux.AccountChargeView?>,
+          _isc.getType<_iimut2pk.AccountProduct?>,
+          _isc.getType<_ihvy7br5.AccountTerms?>,
+          _isc.getType<_iyziatrc.AccountTermsInput?>,
           _isc.getType<_i87oqvv1.AccountValuation?>,
+          _isc.getType<_ilac3sww.DistanceUnit?>,
           _isc.getType<_ig9cy6ku.ValuationSource?>,
           _isc.getType<_i8g2gx4m.AgentCitation?>,
           _isc.getType<_isfmgqgu.AgentConversation?>,
@@ -683,6 +715,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iqudaadl.Account>>,
           _isc.getType<List<_isc.UuidValue>>,
           _isc.getType<List<_idms9t2z.AccountValuation>>,
+          _isc.getType<List<_iulsuhx5.AccountTerms>>,
+          _isc.getType<List<_isp6lwpf.AccountChargeView>>,
           _isc.getType<List<_in44ixo7.AgentConversation>>,
           _isc.getType<List<_i8fbky0c.AgentMessage>>,
           _isc.getType<List<_icv7zzda.AgentProposal>>,
@@ -731,7 +765,14 @@ class Protocol extends _isc.SerializationManager
         classNames: const [
           'Account',
           'AccountBalancesView',
+          'AccountCharge',
+          'AccountChargeKind',
+          'AccountChargeView',
+          'AccountProduct',
+          'AccountTerms',
+          'AccountTermsInput',
           'AccountValuation',
+          'DistanceUnit',
           'ValuationSource',
           'AgentCitation',
           'AgentConversation',
@@ -898,8 +939,29 @@ class Protocol extends _isc.SerializationManager
     if (t == _i53yl4yp.AccountBalancesView) {
       return _i53yl4yp.AccountBalancesView.fromJson(data) as T;
     }
+    if (t == _iuhrhllo.AccountCharge) {
+      return _iuhrhllo.AccountCharge.fromJson(data) as T;
+    }
+    if (t == _ii6gm4yu.AccountChargeKind) {
+      return _ii6gm4yu.AccountChargeKind.fromJson(data) as T;
+    }
+    if (t == _i5g4rpux.AccountChargeView) {
+      return _i5g4rpux.AccountChargeView.fromJson(data) as T;
+    }
+    if (t == _iimut2pk.AccountProduct) {
+      return _iimut2pk.AccountProduct.fromJson(data) as T;
+    }
+    if (t == _ihvy7br5.AccountTerms) {
+      return _ihvy7br5.AccountTerms.fromJson(data) as T;
+    }
+    if (t == _iyziatrc.AccountTermsInput) {
+      return _iyziatrc.AccountTermsInput.fromJson(data) as T;
+    }
     if (t == _i87oqvv1.AccountValuation) {
       return _i87oqvv1.AccountValuation.fromJson(data) as T;
+    }
+    if (t == _ilac3sww.DistanceUnit) {
+      return _ilac3sww.DistanceUnit.fromJson(data) as T;
     }
     if (t == _ig9cy6ku.ValuationSource) {
       return _ig9cy6ku.ValuationSource.fromJson(data) as T;
@@ -1309,9 +1371,35 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_iuhrhllo.AccountCharge?>()) {
+      return (data != null ? _iuhrhllo.AccountCharge.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ii6gm4yu.AccountChargeKind?>()) {
+      return (data != null ? _ii6gm4yu.AccountChargeKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i5g4rpux.AccountChargeView?>()) {
+      return (data != null ? _i5g4rpux.AccountChargeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iimut2pk.AccountProduct?>()) {
+      return (data != null ? _iimut2pk.AccountProduct.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ihvy7br5.AccountTerms?>()) {
+      return (data != null ? _ihvy7br5.AccountTerms.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_iyziatrc.AccountTermsInput?>()) {
+      return (data != null ? _iyziatrc.AccountTermsInput.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_i87oqvv1.AccountValuation?>()) {
       return (data != null ? _i87oqvv1.AccountValuation.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_ilac3sww.DistanceUnit?>()) {
+      return (data != null ? _ilac3sww.DistanceUnit.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_ig9cy6ku.ValuationSource?>()) {
       return (data != null ? _ig9cy6ku.ValuationSource.fromJson(data) : null)
@@ -2090,6 +2178,18 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iulsuhx5.AccountTerms>) {
+      return (data as List)
+              .map((e) => deserialize<_iulsuhx5.AccountTerms>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_isp6lwpf.AccountChargeView>) {
+      return (data as List)
+              .map((e) => deserialize<_isp6lwpf.AccountChargeView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_in44ixo7.AgentConversation>) {
       return (data as List)
               .map((e) => deserialize<_in44ixo7.AgentConversation>(e))
@@ -2340,7 +2440,14 @@ class Protocol extends _isc.SerializationManager
     return switch (type) {
       _iz2jf14v.Account => 'Account',
       _i53yl4yp.AccountBalancesView => 'AccountBalancesView',
+      _iuhrhllo.AccountCharge => 'AccountCharge',
+      _ii6gm4yu.AccountChargeKind => 'AccountChargeKind',
+      _i5g4rpux.AccountChargeView => 'AccountChargeView',
+      _iimut2pk.AccountProduct => 'AccountProduct',
+      _ihvy7br5.AccountTerms => 'AccountTerms',
+      _iyziatrc.AccountTermsInput => 'AccountTermsInput',
       _i87oqvv1.AccountValuation => 'AccountValuation',
+      _ilac3sww.DistanceUnit => 'DistanceUnit',
       _ig9cy6ku.ValuationSource => 'ValuationSource',
       _i8g2gx4m.AgentCitation => 'AgentCitation',
       _isfmgqgu.AgentConversation => 'AgentConversation',
@@ -2498,8 +2605,22 @@ class Protocol extends _isc.SerializationManager
         return 'Account';
       case _i53yl4yp.AccountBalancesView():
         return 'AccountBalancesView';
+      case _iuhrhllo.AccountCharge():
+        return 'AccountCharge';
+      case _ii6gm4yu.AccountChargeKind():
+        return 'AccountChargeKind';
+      case _i5g4rpux.AccountChargeView():
+        return 'AccountChargeView';
+      case _iimut2pk.AccountProduct():
+        return 'AccountProduct';
+      case _ihvy7br5.AccountTerms():
+        return 'AccountTerms';
+      case _iyziatrc.AccountTermsInput():
+        return 'AccountTermsInput';
       case _i87oqvv1.AccountValuation():
         return 'AccountValuation';
+      case _ilac3sww.DistanceUnit():
+        return 'DistanceUnit';
       case _ig9cy6ku.ValuationSource():
         return 'ValuationSource';
       case _i8g2gx4m.AgentCitation():
@@ -2798,8 +2919,29 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'AccountBalancesView') {
       return deserialize<_i53yl4yp.AccountBalancesView>(data['data']);
     }
+    if (dataClassName == 'AccountCharge') {
+      return deserialize<_iuhrhllo.AccountCharge>(data['data']);
+    }
+    if (dataClassName == 'AccountChargeKind') {
+      return deserialize<_ii6gm4yu.AccountChargeKind>(data['data']);
+    }
+    if (dataClassName == 'AccountChargeView') {
+      return deserialize<_i5g4rpux.AccountChargeView>(data['data']);
+    }
+    if (dataClassName == 'AccountProduct') {
+      return deserialize<_iimut2pk.AccountProduct>(data['data']);
+    }
+    if (dataClassName == 'AccountTerms') {
+      return deserialize<_ihvy7br5.AccountTerms>(data['data']);
+    }
+    if (dataClassName == 'AccountTermsInput') {
+      return deserialize<_iyziatrc.AccountTermsInput>(data['data']);
+    }
     if (dataClassName == 'AccountValuation') {
       return deserialize<_i87oqvv1.AccountValuation>(data['data']);
+    }
+    if (dataClassName == 'DistanceUnit') {
+      return deserialize<_ilac3sww.DistanceUnit>(data['data']);
     }
     if (dataClassName == 'ValuationSource') {
       return deserialize<_ig9cy6ku.ValuationSource>(data['data']);

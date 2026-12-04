@@ -14,6 +14,10 @@
 import 'package:openbudget_core/openbudget_core.dart' as _ifz8weqz;
 import 'package:openbudget_server/src/generated/accounts/account.dart'
     as _i3fh9aci;
+import 'package:openbudget_server/src/generated/accounts/account_charge_view.dart'
+    as _ibjx9i2j;
+import 'package:openbudget_server/src/generated/accounts/account_terms.dart'
+    as _iy35yk64;
 import 'package:openbudget_server/src/generated/accounts/account_valuation.dart'
     as _itqzh2rv;
 import 'package:openbudget_server/src/generated/agent/agent_conversation.dart'
@@ -92,7 +96,14 @@ import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
 
 import 'accounts/account.dart' as _iz2jf14v;
 import 'accounts/account_balances_view.dart' as _i53yl4yp;
+import 'accounts/account_charge.dart' as _iuhrhllo;
+import 'accounts/account_charge_kind.dart' as _ii6gm4yu;
+import 'accounts/account_charge_view.dart' as _i5g4rpux;
+import 'accounts/account_product.dart' as _iimut2pk;
+import 'accounts/account_terms.dart' as _ihvy7br5;
+import 'accounts/account_terms_input.dart' as _iyziatrc;
 import 'accounts/account_valuation.dart' as _i87oqvv1;
+import 'accounts/distance_unit.dart' as _ilac3sww;
 import 'accounts/valuation_source.dart' as _ig9cy6ku;
 import 'agent/agent_citation.dart' as _i8g2gx4m;
 import 'agent/agent_conversation.dart' as _isfmgqgu;
@@ -241,7 +252,14 @@ import 'wallets/wallet_tax_year_summary.dart' as _ivsmsmw6;
 import 'wallets/wallet_transaction.dart' as _i6m1jx15;
 export 'accounts/account.dart';
 export 'accounts/account_balances_view.dart';
+export 'accounts/account_charge.dart';
+export 'accounts/account_charge_kind.dart';
+export 'accounts/account_charge_view.dart';
+export 'accounts/account_product.dart';
+export 'accounts/account_terms.dart';
+export 'accounts/account_terms_input.dart';
 export 'accounts/account_valuation.dart';
+export 'accounts/distance_unit.dart';
 export 'accounts/valuation_source.dart';
 export 'agent/agent_citation.dart';
 export 'agent/agent_conversation.dart';
@@ -402,7 +420,14 @@ class Protocol extends _is.DatabaseSerializationManager
         types: const [
           _is.getType<_iz2jf14v.Account>,
           _is.getType<_i53yl4yp.AccountBalancesView>,
+          _is.getType<_iuhrhllo.AccountCharge>,
+          _is.getType<_ii6gm4yu.AccountChargeKind>,
+          _is.getType<_i5g4rpux.AccountChargeView>,
+          _is.getType<_iimut2pk.AccountProduct>,
+          _is.getType<_ihvy7br5.AccountTerms>,
+          _is.getType<_iyziatrc.AccountTermsInput>,
           _is.getType<_i87oqvv1.AccountValuation>,
+          _is.getType<_ilac3sww.DistanceUnit>,
           _is.getType<_ig9cy6ku.ValuationSource>,
           _is.getType<_i8g2gx4m.AgentCitation>,
           _is.getType<_isfmgqgu.AgentConversation>,
@@ -550,7 +575,14 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6m1jx15.WalletTransaction>,
           _is.getType<_iz2jf14v.Account?>,
           _is.getType<_i53yl4yp.AccountBalancesView?>,
+          _is.getType<_iuhrhllo.AccountCharge?>,
+          _is.getType<_ii6gm4yu.AccountChargeKind?>,
+          _is.getType<_i5g4rpux.AccountChargeView?>,
+          _is.getType<_iimut2pk.AccountProduct?>,
+          _is.getType<_ihvy7br5.AccountTerms?>,
+          _is.getType<_iyziatrc.AccountTermsInput?>,
           _is.getType<_i87oqvv1.AccountValuation?>,
+          _is.getType<_ilac3sww.DistanceUnit?>,
           _is.getType<_ig9cy6ku.ValuationSource?>,
           _is.getType<_i8g2gx4m.AgentCitation?>,
           _is.getType<_isfmgqgu.AgentConversation?>,
@@ -731,6 +763,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i3fh9aci.Account>>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<_itqzh2rv.AccountValuation>>,
+          _is.getType<List<_iy35yk64.AccountTerms>>,
+          _is.getType<List<_ibjx9i2j.AccountChargeView>>,
           _is.getType<List<_ihq3j0fx.AgentConversation>>,
           _is.getType<List<_ixbh63dx.AgentMessage>>,
           _is.getType<List<_iqa5uoc4.AgentProposal>>,
@@ -780,7 +814,14 @@ class Protocol extends _is.DatabaseSerializationManager
         classNames: const [
           'Account',
           'AccountBalancesView',
+          'AccountCharge',
+          'AccountChargeKind',
+          'AccountChargeView',
+          'AccountProduct',
+          'AccountTerms',
+          'AccountTermsInput',
           'AccountValuation',
+          'DistanceUnit',
           'ValuationSource',
           'AgentCitation',
           'AgentConversation',
@@ -1147,6 +1188,306 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'ledgerAccountId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'account_charge',
+      dartName: 'AccountCharge',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accountId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'transactionId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AccountChargeKind',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'account_charge_fk_0',
+          columns: ['accountId'],
+          referenceTable: 'account',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'account_charge_fk_1',
+          columns: ['transactionId'],
+          referenceTable: 'transaction',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'account_charge_transaction_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'transactionId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'account_charge_account_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'accountId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'account_terms',
+      dartName: 'AccountTerms',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accountId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'product',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AccountProduct',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lender',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'rateBps',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'promoRateBps',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'promoEndsOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'deferredInterest',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'creditLimitMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'minimumPercentBps',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'minimumPlusInterest',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'minimumFloorMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paymentDay',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'statementDay',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'scheduledPaymentMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'principalMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'depositMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'termMonths',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'firstPaymentOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'finalPaymentMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'distanceUnit',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'protocol:DistanceUnit?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'annualDistance',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'excessDistanceMilliMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'distanceAtStart',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'distanceNow',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'distanceNowOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'account_terms_fk_0',
+          columns: ['accountId'],
+          referenceTable: 'account',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'account_terms_account_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'accountId',
             ),
           ],
           type: 'btree',
@@ -6135,8 +6476,29 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i53yl4yp.AccountBalancesView) {
       return _i53yl4yp.AccountBalancesView.fromJson(data) as T;
     }
+    if (t == _iuhrhllo.AccountCharge) {
+      return _iuhrhllo.AccountCharge.fromJson(data) as T;
+    }
+    if (t == _ii6gm4yu.AccountChargeKind) {
+      return _ii6gm4yu.AccountChargeKind.fromJson(data) as T;
+    }
+    if (t == _i5g4rpux.AccountChargeView) {
+      return _i5g4rpux.AccountChargeView.fromJson(data) as T;
+    }
+    if (t == _iimut2pk.AccountProduct) {
+      return _iimut2pk.AccountProduct.fromJson(data) as T;
+    }
+    if (t == _ihvy7br5.AccountTerms) {
+      return _ihvy7br5.AccountTerms.fromJson(data) as T;
+    }
+    if (t == _iyziatrc.AccountTermsInput) {
+      return _iyziatrc.AccountTermsInput.fromJson(data) as T;
+    }
     if (t == _i87oqvv1.AccountValuation) {
       return _i87oqvv1.AccountValuation.fromJson(data) as T;
+    }
+    if (t == _ilac3sww.DistanceUnit) {
+      return _ilac3sww.DistanceUnit.fromJson(data) as T;
     }
     if (t == _ig9cy6ku.ValuationSource) {
       return _ig9cy6ku.ValuationSource.fromJson(data) as T;
@@ -6582,9 +6944,35 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_iuhrhllo.AccountCharge?>()) {
+      return (data != null ? _iuhrhllo.AccountCharge.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ii6gm4yu.AccountChargeKind?>()) {
+      return (data != null ? _ii6gm4yu.AccountChargeKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i5g4rpux.AccountChargeView?>()) {
+      return (data != null ? _i5g4rpux.AccountChargeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iimut2pk.AccountProduct?>()) {
+      return (data != null ? _iimut2pk.AccountProduct.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ihvy7br5.AccountTerms?>()) {
+      return (data != null ? _ihvy7br5.AccountTerms.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iyziatrc.AccountTermsInput?>()) {
+      return (data != null ? _iyziatrc.AccountTermsInput.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_i87oqvv1.AccountValuation?>()) {
       return (data != null ? _i87oqvv1.AccountValuation.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_ilac3sww.DistanceUnit?>()) {
+      return (data != null ? _ilac3sww.DistanceUnit.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_ig9cy6ku.ValuationSource?>()) {
       return (data != null ? _ig9cy6ku.ValuationSource.fromJson(data) : null)
@@ -7421,6 +7809,18 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iy35yk64.AccountTerms>) {
+      return (data as List)
+              .map((e) => deserialize<_iy35yk64.AccountTerms>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ibjx9i2j.AccountChargeView>) {
+      return (data as List)
+              .map((e) => deserialize<_ibjx9i2j.AccountChargeView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_ihq3j0fx.AgentConversation>) {
       return (data as List)
               .map((e) => deserialize<_ihq3j0fx.AgentConversation>(e))
@@ -7671,7 +8071,14 @@ class Protocol extends _is.DatabaseSerializationManager
     return switch (type) {
       _iz2jf14v.Account => 'Account',
       _i53yl4yp.AccountBalancesView => 'AccountBalancesView',
+      _iuhrhllo.AccountCharge => 'AccountCharge',
+      _ii6gm4yu.AccountChargeKind => 'AccountChargeKind',
+      _i5g4rpux.AccountChargeView => 'AccountChargeView',
+      _iimut2pk.AccountProduct => 'AccountProduct',
+      _ihvy7br5.AccountTerms => 'AccountTerms',
+      _iyziatrc.AccountTermsInput => 'AccountTermsInput',
       _i87oqvv1.AccountValuation => 'AccountValuation',
+      _ilac3sww.DistanceUnit => 'DistanceUnit',
       _ig9cy6ku.ValuationSource => 'ValuationSource',
       _i8g2gx4m.AgentCitation => 'AgentCitation',
       _isfmgqgu.AgentConversation => 'AgentConversation',
@@ -7842,8 +8249,22 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Account';
       case _i53yl4yp.AccountBalancesView():
         return 'AccountBalancesView';
+      case _iuhrhllo.AccountCharge():
+        return 'AccountCharge';
+      case _ii6gm4yu.AccountChargeKind():
+        return 'AccountChargeKind';
+      case _i5g4rpux.AccountChargeView():
+        return 'AccountChargeView';
+      case _iimut2pk.AccountProduct():
+        return 'AccountProduct';
+      case _ihvy7br5.AccountTerms():
+        return 'AccountTerms';
+      case _iyziatrc.AccountTermsInput():
+        return 'AccountTermsInput';
       case _i87oqvv1.AccountValuation():
         return 'AccountValuation';
+      case _ilac3sww.DistanceUnit():
+        return 'DistanceUnit';
       case _ig9cy6ku.ValuationSource():
         return 'ValuationSource';
       case _i8g2gx4m.AgentCitation():
@@ -8170,8 +8591,29 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'AccountBalancesView') {
       return deserialize<_i53yl4yp.AccountBalancesView>(data['data']);
     }
+    if (dataClassName == 'AccountCharge') {
+      return deserialize<_iuhrhllo.AccountCharge>(data['data']);
+    }
+    if (dataClassName == 'AccountChargeKind') {
+      return deserialize<_ii6gm4yu.AccountChargeKind>(data['data']);
+    }
+    if (dataClassName == 'AccountChargeView') {
+      return deserialize<_i5g4rpux.AccountChargeView>(data['data']);
+    }
+    if (dataClassName == 'AccountProduct') {
+      return deserialize<_iimut2pk.AccountProduct>(data['data']);
+    }
+    if (dataClassName == 'AccountTerms') {
+      return deserialize<_ihvy7br5.AccountTerms>(data['data']);
+    }
+    if (dataClassName == 'AccountTermsInput') {
+      return deserialize<_iyziatrc.AccountTermsInput>(data['data']);
+    }
     if (dataClassName == 'AccountValuation') {
       return deserialize<_i87oqvv1.AccountValuation>(data['data']);
+    }
+    if (dataClassName == 'DistanceUnit') {
+      return deserialize<_ilac3sww.DistanceUnit>(data['data']);
     }
     if (dataClassName == 'ValuationSource') {
       return deserialize<_ig9cy6ku.ValuationSource>(data['data']);
@@ -8685,6 +9127,10 @@ class Protocol extends _is.DatabaseSerializationManager
     switch (t) {
       case _iz2jf14v.Account:
         return _iz2jf14v.Account.t;
+      case _iuhrhllo.AccountCharge:
+        return _iuhrhllo.AccountCharge.t;
+      case _ihvy7br5.AccountTerms:
+        return _ihvy7br5.AccountTerms.t;
       case _i87oqvv1.AccountValuation:
         return _i87oqvv1.AccountValuation.t;
       case _isfmgqgu.AgentConversation:

@@ -11,6 +11,10 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:openbudget_core/openbudget_core.dart' as _ifz8weqz;
+import 'package:openbudget_server/src/generated/accounts/account_charge_kind.dart'
+    as _ifuaahtj;
+import 'package:openbudget_server/src/generated/accounts/account_terms_input.dart'
+    as _ixgjarq0;
 import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
     as _inwbkajl;
 import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kind.dart'
@@ -302,6 +306,11 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<String?>(),
               nullable: true,
             ),
+            'terms': _is.ParameterDescription(
+              name: 'terms',
+              type: _is.getType<_ixgjarq0.AccountTermsInput?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -320,6 +329,7 @@ class Endpoints extends _is.EndpointDispatch {
                     openingDate: params['openingDate'],
                     institutionId: params['institutionId'],
                     note: params['note'],
+                    terms: params['terms'],
                   ),
         ),
         'list': _is.MethodConnector(
@@ -605,6 +615,169 @@ class Endpoints extends _is.EndpointDispatch {
                   .deleteValuation(
                     session,
                     params['valuationId'],
+                  ),
+        ),
+        'getTerms': _is.MethodConnector(
+          name: 'getTerms',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['account'] as _izzfgwyn.AccountEndpoint).getTerms(
+                    session,
+                    params['accountId'],
+                  ),
+        ),
+        'listTerms': _is.MethodConnector(
+          name: 'listTerms',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['account'] as _izzfgwyn.AccountEndpoint).listTerms(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'setTerms': _is.MethodConnector(
+          name: 'setTerms',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'terms': _is.ParameterDescription(
+              name: 'terms',
+              type: _is.getType<_ixgjarq0.AccountTermsInput>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['account'] as _izzfgwyn.AccountEndpoint).setTerms(
+                    session,
+                    params['accountId'],
+                    params['terms'],
+                  ),
+        ),
+        'clearTerms': _is.MethodConnector(
+          name: 'clearTerms',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .clearTerms(
+                    session,
+                    params['accountId'],
+                  ),
+        ),
+        'addCharge': _is.MethodConnector(
+          name: 'addCharge',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'kind': _is.ParameterDescription(
+              name: 'kind',
+              type: _is.getType<_ifuaahtj.AccountChargeKind>(),
+              nullable: false,
+            ),
+            'amountMinor': _is.ParameterDescription(
+              name: 'amountMinor',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'date': _is.ParameterDescription(
+              name: 'date',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+            'memo': _is.ParameterDescription(
+              name: 'memo',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['account'] as _izzfgwyn.AccountEndpoint).addCharge(
+                    session,
+                    params['accountId'],
+                    params['kind'],
+                    params['amountMinor'],
+                    params['date'],
+                    memo: params['memo'],
+                  ),
+        ),
+        'listCharges': _is.MethodConnector(
+          name: 'listCharges',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .listCharges(
+                    session,
+                    params['accountId'],
+                  ),
+        ),
+        'deleteCharge': _is.MethodConnector(
+          name: 'deleteCharge',
+          params: {
+            'chargeId': _is.ParameterDescription(
+              name: 'chargeId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .deleteCharge(
+                    session,
+                    params['chargeId'],
                   ),
         ),
       },
