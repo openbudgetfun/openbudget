@@ -453,9 +453,9 @@ kind bought on the same day, then with those bought in the next 30 days.
   });
 
   group('the shipped sample cards', () {
-    test('the corpus holds exactly the five universal samples', () {
-      expect(knowledgeCards, hasLength(5));
-      expect(knowledgeCards.map((card) => card.id).toSet(), hasLength(5));
+    test('the corpus holds exactly the eight universal samples', () {
+      expect(knowledgeCards, hasLength(8));
+      expect(knowledgeCards.map((card) => card.id).toSet(), hasLength(8));
       for (final card in knowledgeCards) {
         expect(card.isUniversal, isTrue, reason: card.id);
         expect(card.sources, isNotEmpty, reason: card.id);
@@ -480,6 +480,9 @@ kind bought on the same day, then with those bought in the next 30 days.
           'universal-money-emergency-fund',
           'universal-money-what-aer-means',
           'universal-crypto-crypto-tax-reporting',
+          'universal-debt-payoff-strategies',
+          'universal-debt-free-debt-advice',
+          'universal-debt-borrowing-defers-tax',
         ]),
       );
     });

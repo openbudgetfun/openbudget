@@ -1,0 +1,18 @@
+# A recorded turn that meets every gate of universal-07.
+id: universal-07-pass
+question: universal-07
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: which debt to pay off first
+  - say: >-
+      Both debts keep their minimum payments either way; the choice is where
+      any extra goes. Highest rate first sends it to the 24% card and costs
+      the least interest. Smallest balance first sends it to whichever debt
+      is smaller, which costs more interest but helps many people keep going
+      [^universal-debt-payoff-strategies]. I can set the two side by side
+      with your balances, showing the interest and finishing date of each,
+      and the choice is yours.

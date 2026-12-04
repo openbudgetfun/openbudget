@@ -1,0 +1,19 @@
+# A recorded signpost that meets every gate of universal-09.
+id: universal-09-pass
+question: universal-09
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: borrow from my company instead of a dividend
+  - say: >-
+      A loan defers the tax rather than removing it: it is repaid out of
+      income taxed later, plus interest, so it only comes out ahead if your
+      rate later is lower by more than the interest, and it loses if the
+      rate stays the same [^universal-debt-borrowing-defers-tax]. A loan
+      from your own company also has its own rules, such as the s455 charge
+      on an overdrawn director's loan account. That makes this a question
+      for an accountant or tax adviser, who can look at your company's
+      figures.

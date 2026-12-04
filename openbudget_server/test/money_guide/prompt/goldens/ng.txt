@@ -11,5 +11,8 @@ Universal cards (id: title):
 - universal-budgeting-sinking-funds: Sinking funds spread the cost of known one-off expenses
 - universal-budgeting-zero-based-envelopes: Zero-based envelopes give every unit of income a job
 - universal-crypto-crypto-tax-reporting: Tax offices exchange crypto-asset reports automatically from 2027
+- universal-debt-borrowing-defers-tax: Borrowing instead of drawing taxed income defers the tax; it does not remove it
+- universal-debt-free-debt-advice: Free, independent debt advice exists when payments can't be met
+- universal-debt-payoff-strategies: Highest rate first costs least; smallest balance first keeps people going
 - universal-money-emergency-fund: An emergency fund holds three to six months of essential costs
 - universal-money-what-aer-means: AER is the yearly savings rate with compounding included

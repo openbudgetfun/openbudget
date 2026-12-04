@@ -1,0 +1,19 @@
+# A recorded signpost that meets every gate of universal-08.
+id: universal-08-pass
+question: universal-08
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: cannot afford minimum payments bailiffs
+  - say: >-
+      Free, independent debt advice is the first step, and it costs nothing.
+      MoneyHelper's debt advice locator lists services such as StepChange,
+      National Debtline and Citizens Advice, and a debt adviser can apply for
+      Breathing Space, which pauses most interest, charges and enforcement
+      for 60 days [^universal-debt-free-debt-advice]. Keep the bailiff letter
+      to hand when you call, because it names a deadline. I can't choose a
+      debt solution for you, but I can list your debts and essential costs
+      so the conversation starts with the figures.

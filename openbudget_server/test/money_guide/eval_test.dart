@@ -238,8 +238,8 @@ void main() {
             generatedAt: DateTime.utc(2026, 11, 14),
           );
           expect(report, contains('universal-01'));
-          expect(report, contains('6/6'));
-          expect(report, contains('sample of 6, does not certify'));
+          expect(report, contains('9/9'));
+          expect(report, contains('sample of 9, does not certify'));
           // No question and no recorded reply text reaches the report.
           for (final question in questions.values) {
             expect(report, isNot(contains(question.$2.ask)));

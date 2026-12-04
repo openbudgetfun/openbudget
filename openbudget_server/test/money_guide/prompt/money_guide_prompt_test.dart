@@ -220,6 +220,19 @@ void main() {
       expect(rules, contains('tax resident and whether they are a US person'));
     });
 
+    test('keep debt help on the guidance side of debt advice', () {
+      final rules = MoneyGuidePrompt.staticRules.replaceAll(
+        RegExp(r'\s+'),
+        ' ',
+      );
+      expect(rules, contains('side by side'));
+      expect(rules, contains('let the person choose'));
+      expect(rules, contains('never recommend or rule out a debt solution'));
+      expect(rules, contains('free, independent debt advice'));
+      expect(rules, contains('Borrowing defers tax; it does not remove it'));
+      expect(rules, contains('the rate falls, and the rate stays'));
+    });
+
     test('fit the 2,500-token budget of docs/money-guide.md section 5.4', () {
       expect(
         estimateTokens(MoneyGuidePrompt.staticRules),
