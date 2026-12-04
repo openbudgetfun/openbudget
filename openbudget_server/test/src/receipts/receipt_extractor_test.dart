@@ -56,6 +56,27 @@ void main() {
       expect(receipt.totalMinor, 1800);
     });
 
+    test('reads a durable WebP through a transient PNG', () async {
+      final receipt = await extractReceipt(
+        img.encodeWebP(
+          _picture([
+            'Juniper Market',
+            'Date: 2026-12-01',
+            'Net: GBP 20.00',
+            'Total: GBP 24.00',
+          ]),
+        ),
+        mimeType: 'image/webp',
+        baseCurrencyCode: 'GBP',
+      );
+
+      expect(receipt.supplier, 'Juniper Market');
+      expect(receipt.date, '2026-12-01');
+      expect(receipt.currencyCode, 'GBP');
+      expect(receipt.netMinor, 2000);
+      expect(receipt.totalMinor, 2400);
+    });
+
     test('reads text-layer PDF pages in document order', () async {
       final receipt = await _extractPdf(
         _pdf([

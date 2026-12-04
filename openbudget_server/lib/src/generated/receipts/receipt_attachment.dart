@@ -31,6 +31,7 @@ abstract class ReceiptAttachment
     bool? inboxUpload,
     this.inboxKeptAt,
     this.digest,
+    this.storagePath,
     bool? optimized,
     this.originalSizeBytes,
     this.review,
@@ -50,6 +51,7 @@ abstract class ReceiptAttachment
     bool? inboxUpload,
     DateTime? inboxKeptAt,
     String? digest,
+    String? storagePath,
     bool? optimized,
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
@@ -82,6 +84,7 @@ abstract class ReceiptAttachment
               jsonSerialization['inboxKeptAt'],
             ),
       digest: jsonSerialization['digest'] as String?,
+      storagePath: jsonSerialization['storagePath'] as String?,
       optimized: jsonSerialization['optimized'] == null
           ? null
           : _is.BoolJsonExtension.fromJson(jsonSerialization['optimized']),
@@ -123,10 +126,14 @@ abstract class ReceiptAttachment
   /// Set only after a verified original has been kept in the inbox.
   DateTime? inboxKeptAt;
 
-  /// SHA-256 of the immutable stored original (or optimised JPEG).
+  /// SHA-256 of the immutable stored original (or optimised image).
   String? digest;
 
-  /// True when the stored photo was normalised to a compact JPEG. Prior
+  /// The private storage object that holds the kept bytes. Null while staged
+  /// and for originals kept exactly at the upload path.
+  String? storagePath;
+
+  /// True when the stored photo was normalised to a compact image. Prior
   /// originals keep false and their exact uploaded bytes.
   bool optimized;
 
@@ -154,6 +161,7 @@ abstract class ReceiptAttachment
     bool? inboxUpload,
     DateTime? inboxKeptAt = const _is.$UndefinedDateTime(),
     String? digest,
+    String? storagePath,
     bool? optimized,
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review =
@@ -174,6 +182,7 @@ abstract class ReceiptAttachment
       'inboxUpload': inboxUpload,
       if (inboxKeptAt != null) 'inboxKeptAt': inboxKeptAt?.toJson(),
       if (digest != null) 'digest': digest,
+      if (storagePath != null) 'storagePath': storagePath,
       'optimized': optimized,
       if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
       if (review != null) 'review': review?.toJson(),
@@ -233,6 +242,7 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     bool? inboxUpload,
     DateTime? inboxKeptAt,
     String? digest,
+    String? storagePath,
     bool? optimized,
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
@@ -248,6 +258,7 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
          inboxUpload: inboxUpload,
          inboxKeptAt: inboxKeptAt,
          digest: digest,
+         storagePath: storagePath,
          optimized: optimized,
          originalSizeBytes: originalSizeBytes,
          review: review,
@@ -269,6 +280,7 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     bool? inboxUpload,
     DateTime? inboxKeptAt = const _is.$UndefinedDateTime(),
     Object? digest = _Undefined,
+    Object? storagePath = _Undefined,
     bool? optimized,
     Object? originalSizeBytes = _Undefined,
     _i0jtpr6i.ReceiptReview? review =
@@ -292,6 +304,7 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
           ? this.inboxKeptAt
           : inboxKeptAt,
       digest: digest is String? ? digest : this.digest,
+      storagePath: storagePath is String? ? storagePath : this.storagePath,
       optimized: optimized ?? this.optimized,
       originalSizeBytes: originalSizeBytes is int?
           ? originalSizeBytes
@@ -355,6 +368,11 @@ class ReceiptAttachmentUpdateTable
 
   _is.ColumnValue<String, String> digest(String? value) => _is.ColumnValue(
     table.digest,
+    value,
+  );
+
+  _is.ColumnValue<String, String> storagePath(String? value) => _is.ColumnValue(
+    table.storagePath,
     value,
   );
 
@@ -423,6 +441,10 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
       'digest',
       this,
     );
+    storagePath = _is.ColumnString(
+      'storagePath',
+      this,
+    );
     optimized = _is.ColumnBool(
       'optimized',
       this,
@@ -464,10 +486,14 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
   /// Set only after a verified original has been kept in the inbox.
   late final _is.ColumnDateTime inboxKeptAt;
 
-  /// SHA-256 of the immutable stored original (or optimised JPEG).
+  /// SHA-256 of the immutable stored original (or optimised image).
   late final _is.ColumnString digest;
 
-  /// True when the stored photo was normalised to a compact JPEG. Prior
+  /// The private storage object that holds the kept bytes. Null while staged
+  /// and for originals kept exactly at the upload path.
+  late final _is.ColumnString storagePath;
+
+  /// True when the stored photo was normalised to a compact image. Prior
   /// originals keep false and their exact uploaded bytes.
   late final _is.ColumnBool optimized;
 
@@ -490,6 +516,7 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
     inboxUpload,
     inboxKeptAt,
     digest,
+    storagePath,
     optimized,
     originalSizeBytes,
     review,

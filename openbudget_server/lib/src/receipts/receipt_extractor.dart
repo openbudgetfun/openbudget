@@ -56,7 +56,7 @@ const int _maxErrorBytes = 16 * 1024;
 const _timeLimit = Duration(seconds: 25);
 final _readableText = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
-/// Recognizes a PNG, JPEG or PDF receipt locally. [baseCurrencyCode] can
+/// Recognizes a PNG, JPEG, WebP or PDF receipt locally. [baseCurrencyCode] can
 /// resolve a matching ambiguous currency symbol when one is printed.
 Future<ReceiptExtraction> extractReceipt(
   Uint8List bytes, {
@@ -69,16 +69,18 @@ Future<ReceiptExtraction> extractReceipt(
     );
   }
 
-  final extension = switch (mimeType.trim().toLowerCase()) {
+  final mime = mimeType.trim().toLowerCase();
+  final extension = switch (mime) {
     'image/png' => 'png',
     'image/jpeg' => 'jpg',
+    'image/webp' => 'webp',
     'application/pdf' => 'pdf',
     _ => throw const ReceiptExtractionException(
       'Upload a PNG, JPEG or PDF receipt.',
     ),
   };
 
-  _validateFile(bytes, extension);
+  _validateFile(bytes, mime);
 
   final clock = Stopwatch()..start();
 
@@ -88,10 +90,15 @@ Future<ReceiptExtraction> extractReceipt(
     try {
       // Leptonica rejects absolute image paths through symlinked directories.
       final path = await directory.resolveSymbolicLinks();
-      final prepared = extension == 'pdf'
-          ? bytes
-          : await _shrinkForReading(bytes, mimeType);
-      final file = await File('$path/input.$extension').writeAsBytes(prepared);
+      final prepared = switch (mime) {
+        'application/pdf' => bytes,
+        'image/webp' => await _webpForReading(bytes),
+        _ => await _shrinkForReading(bytes, mime),
+      };
+      final readableExtension = mime == 'image/webp' ? 'png' : extension;
+      final file = await File(
+        '$path/input.$readableExtension',
+      ).writeAsBytes(prepared);
       final rawText = extension == 'pdf'
           ? await _readPdf(file, clock)
           : await _recognizeImage(file, clock);
@@ -114,22 +121,24 @@ Future<ReceiptExtraction> extractReceipt(
 }
 
 /// Checks the MIME signature and bounds raster dimensions before native decode.
-void _validateFile(Uint8List bytes, String extension) {
-  if (extension == 'pdf' &&
+void _validateFile(Uint8List bytes, String mimeType) {
+  if (mimeType == 'application/pdf' &&
       bytes.length >= 5 &&
       ascii.decode(bytes.sublist(0, 5), allowInvalid: true) == '%PDF-') {
     return;
   }
 
-  final size = switch (extension) {
-    'png' => receiptImageSize(bytes, 'image/png'),
-    'jpg' => receiptImageSize(bytes, 'image/jpeg'),
+  final size = switch (mimeType) {
+    'image/png' || 'image/jpeg' || 'image/webp' => receiptImageSize(
+      bytes,
+      mimeType,
+    ),
     _ => null,
   };
 
   if (size == null || size.width == 0 || size.height == 0) {
     throw ReceiptExtractionException(
-      'The ${extension.toUpperCase()} receipt is malformed.',
+      'The ${_imageLabel(mimeType)} receipt is malformed.',
     );
   }
 
@@ -143,8 +152,15 @@ void _validateFile(Uint8List bytes, String extension) {
   }
 }
 
-/// Sends the reader the same compact photo the inbox will keep, rather than
-/// decoding a 5 to 8 MB camera frame that Tesseract does not need.
+String _imageLabel(String mimeType) => switch (mimeType) {
+  'image/png' => 'PNG',
+  'image/jpeg' => 'JPEG',
+  'image/webp' => 'WebP',
+  _ => 'image',
+};
+
+/// Sends the reader a bounded JPEG, rather than decoding a 5 to 8 MB camera
+/// frame that Tesseract does not need.
 Future<Uint8List> _shrinkForReading(Uint8List bytes, String mimeType) async {
   try {
     return (await optimizeReceiptImage(
@@ -152,12 +168,23 @@ Future<Uint8List> _shrinkForReading(Uint8List bytes, String mimeType) async {
           mimeType,
           side: 2600,
           quality: 90,
+          format: ReceiptImageFormat.jpeg,
         ))?.bytes ??
         bytes;
   } on ReceiptImageException {
     throw const ReceiptExtractionException(
       'Could not prepare this receipt photo. Try a different JPEG or PNG.',
     );
+  }
+}
+
+/// Decodes a durable WebP receipt to a transient PNG. Tesseract builds vary in
+/// WebP support, so recognition never depends on the native loader.
+Future<Uint8List> _webpForReading(Uint8List bytes) async {
+  try {
+    return await receiptImageForReader(bytes, 'image/webp');
+  } on ReceiptImageException catch (error) {
+    throw ReceiptExtractionException(error.message);
   }
 }
 

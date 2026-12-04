@@ -63,7 +63,7 @@ abstract class ReceiptSummary
 
   int sizeBytes;
 
-  /// True when a new photo was normalised to a compact JPEG. Prior
+  /// True when a new photo was normalised to a compact image. Prior
   /// originals are false and download byte for byte.
   bool optimized;
 

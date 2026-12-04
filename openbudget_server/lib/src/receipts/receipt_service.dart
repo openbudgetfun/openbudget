@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:meta/meta.dart';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
@@ -21,6 +22,13 @@ abstract final class ReceiptService {
   static const _inboxPageSize = 50;
   static const _maxTextLength = 16000;
   static int _activeExtractions = 0;
+
+  /// Fires after the durable object is written but before the row records it.
+  ///
+  /// Tests use it to simulate a rollback or a process stop at the one point
+  /// where the storage write is not covered by the database transaction.
+  @visibleForTesting
+  static void Function()? debugAfterDurableWrite;
 
   static Future<ReceiptUpload> beginUpload(
     Session session,
@@ -127,30 +135,33 @@ abstract final class ReceiptService {
     Session session,
     UuidValue entityId,
     UuidValue receiptId,
-  ) => session.db.transaction((transaction) async {
-    await _inboxEntity(session, entityId, transaction);
-    final receipt = await _receipt(
-      session,
-      entityId,
-      receiptId,
-      transaction: transaction,
-      inboxUpload: true,
-    );
+  ) async {
+    final kept = await session.db.transaction((transaction) async {
+      await _inboxEntity(session, entityId, transaction);
+      final receipt = await _receipt(
+        session,
+        entityId,
+        receiptId,
+        transaction: transaction,
+        inboxUpload: true,
+      );
 
-    if (receipt.inboxKeptAt != null) return _inboxSummary(receipt);
+      if (receipt.inboxKeptAt != null) return receipt;
 
-    _requirePending(receipt);
-    final bytes = await _validatedBytes(session, receipt);
-    final kept = await _storeDurable(
-      session,
-      receipt,
-      bytes,
-      inboxKeptAt: DateTime.now().toUtc(),
-      transaction: transaction,
-    );
+      _requirePending(receipt);
+      final bytes = await _validatedBytes(session, receipt);
+      return _storeDurable(
+        session,
+        receipt,
+        bytes,
+        inboxKeptAt: DateTime.now().toUtc(),
+        transaction: transaction,
+      );
+    });
 
+    await _discardSupersededSource(session, kept);
     return _inboxSummary(kept);
-  });
+  }
 
   static Future<List<InboxReceipt>> listInbox(
     Session session,
@@ -290,7 +301,7 @@ abstract final class ReceiptService {
             message: 'This receipt is already attached to a journal.',
           );
         }
-        return (journal: journal, created: false);
+        return (journal: journal, created: false, receipt: receipt);
       }
       _requirePending(receipt);
       _requireReview(review, lines);
@@ -303,9 +314,17 @@ abstract final class ReceiptService {
         narration: review.supplier,
         transaction: transaction,
       );
-      await _link(session, receipt, journal.id!, bytes, review, transaction);
-      return (journal: journal, created: true);
+      final linked = await _link(
+        session,
+        receipt,
+        journal.id!,
+        bytes,
+        review,
+        transaction,
+      );
+      return (journal: journal, created: true, receipt: linked);
     });
+    await _discardSupersededSource(session, result.receipt);
     if (result.created) {
       await EntityRealtimeNotifier.notify(
         session,
@@ -321,32 +340,34 @@ abstract final class ReceiptService {
     UuidValue entityId,
     UuidValue receiptId,
     UuidValue journalId,
-  ) => session.db.transaction((transaction) async {
-    await _entity(session, entityId, transaction);
-    final receipt = await _receipt(
-      session,
-      entityId,
-      receiptId,
-      transaction: transaction,
-    );
-    await _journal(session, entityId, journalId, transaction);
-    if (receipt.journalId == journalId) return _summary(receipt);
-    _requirePending(receipt);
-    final count = await ReceiptAttachment.db.count(
-      session,
-      where: (t) => t.journalId.equals(journalId),
-      transaction: transaction,
-    );
-    if (count >= _maxPerJournal) {
-      throw ValidationException(
-        message: 'This journal has reached its receipt limit.',
+  ) async {
+    final receipt = await session.db.transaction((transaction) async {
+      await _entity(session, entityId, transaction);
+      final receipt = await _receipt(
+        session,
+        entityId,
+        receiptId,
+        transaction: transaction,
       );
-    }
-    final bytes = await _validatedBytes(session, receipt);
-    return _summary(
-      await _link(session, receipt, journalId, bytes, null, transaction),
-    );
-  });
+      await _journal(session, entityId, journalId, transaction);
+      if (receipt.journalId == journalId) return receipt;
+      _requirePending(receipt);
+      final count = await ReceiptAttachment.db.count(
+        session,
+        where: (t) => t.journalId.equals(journalId),
+        transaction: transaction,
+      );
+      if (count >= _maxPerJournal) {
+        throw ValidationException(
+          message: 'This journal has reached its receipt limit.',
+        );
+      }
+      final bytes = await _validatedBytes(session, receipt);
+      return _link(session, receipt, journalId, bytes, null, transaction);
+    });
+    await _discardSupersededSource(session, receipt);
+    return _summary(receipt);
+  }
 
   static Future<void> discard(
     Session session,
@@ -373,7 +394,7 @@ abstract final class ReceiptService {
     // A capability used just before expiry can still be writing. Retain a
     // tombstone for the cleanup on the next upload; a cancelled file is never
     // linkable again.
-    await session.storage.deleteFile(storageId: _storage, path: _path(receipt));
+    await _deleteTemporaryObjects(session, receipt);
     await ReceiptAttachment.db.updateRow(
       session,
       receipt.copyWith(expiresAt: DateTime.now().toUtc()),
@@ -420,7 +441,7 @@ abstract final class ReceiptService {
     // a PDF keeps its file name as a download for the system document viewer.
     final url = await session.storage.temporaryDownloadUrl(
       storageId: _storage,
-      path: _path(receipt),
+      path: _storedPath(receipt),
       options: TemporaryDownloadUrlOptions(
         expirationDuration: const Duration(minutes: 2),
         contentType: receipt.mimeType,
@@ -578,7 +599,7 @@ abstract final class ReceiptService {
     Session session,
     ReceiptAttachment receipt,
   ) async {
-    final path = _path(receipt);
+    final path = _storedPath(receipt);
     await session.storage.verifyUpload(storageId: _storage, path: path);
     final ByteData file;
     try {
@@ -603,10 +624,13 @@ abstract final class ReceiptService {
 
   /// Stores the bytes that will live beside a book entry or in the inbox.
   ///
-  /// New phone photos are replaced in place by a compact JPEG, so the
-  /// original 5 to 8 MB frame and its derivative never both live on the
-  /// server. A null optimisation keeps the uploaded bytes exactly as they
-  /// arrived, which is the path for prior originals, small scans and PDFs.
+  /// A new phone photo is written to its own compact object; the uploaded
+  /// original is never overwritten. The row starts pointing at the compact
+  /// object, and only after that row commits is the original removed. A
+  /// rollback or a stop before the commit therefore leaves the staged upload
+  /// exactly as it arrived and fully retriable. A null optimisation keeps the
+  /// uploaded bytes in place, which is the path for prior originals, small
+  /// scans and PDFs.
   static Future<ReceiptAttachment> _storeDurable(
     Session session,
     ReceiptAttachment receipt,
@@ -623,18 +647,21 @@ abstract final class ReceiptService {
       throw ValidationException(message: error.message);
     }
 
+    String? storagePath;
     if (optimized != null) {
+      storagePath = _compactPath(receipt, optimized.format);
       await session.storage.storeFile(
         storageId: _storage,
-        path: _path(receipt),
+        path: storagePath,
         byteData: ByteData.sublistView(optimized.bytes),
-        options: const StoreFileOptions(
+        options: StoreFileOptions(
           metadata: FileMetadata(
-            contentType: 'image/jpeg',
+            contentType: optimized.format.mimeType,
             cacheControl: 'private, no-store',
           ),
         ),
       );
+      debugAfterDurableWrite?.call();
     }
 
     final stored = optimized?.bytes ?? bytes;
@@ -642,9 +669,10 @@ abstract final class ReceiptService {
       journalId: journalId,
       fileName: optimized == null
           ? receipt.fileName
-          : _jpegName(receipt.fileName),
-      mimeType: optimized == null ? receipt.mimeType : 'image/jpeg',
+          : _withExtension(receipt.fileName, optimized.format.extension),
+      mimeType: optimized?.format.mimeType ?? receipt.mimeType,
       sizeBytes: stored.length,
+      storagePath: storagePath,
       expiresAt: null,
       digest: sha256.convert(stored).toString(),
       optimized: optimized != null,
@@ -653,32 +681,11 @@ abstract final class ReceiptService {
       inboxKeptAt: inboxKeptAt,
     );
 
-    try {
-      return await ReceiptAttachment.db.updateRow(
-        session,
-        updated,
-        transaction: transaction,
-      );
-    } on Object catch (_) {
-      // The storage write is not part of the transaction. Put the uploaded
-      // bytes back so a failed row update cannot leave a size that does not
-      // match what a later download returns.
-      if (optimized != null) {
-        try {
-          await session.storage.storeFile(
-            storageId: _storage,
-            path: _path(receipt),
-            byteData: ByteData.sublistView(bytes),
-            options: const StoreFileOptions(
-              metadata: FileMetadata(cacheControl: 'private, no-store'),
-            ),
-          );
-        } on Object {
-          // Keep the original error; the abandoned staging row expires.
-        }
-      }
-      rethrow;
-    }
+    return ReceiptAttachment.db.updateRow(
+      session,
+      updated,
+      transaction: transaction,
+    );
   }
 
   static Future<ReceiptAttachment> _link(
@@ -697,9 +704,38 @@ abstract final class ReceiptService {
     transaction: transaction,
   );
 
-  static String _jpegName(String name) {
+  /// Removes the staged upload after the row that points at its compact
+  /// replacement has committed.
+  ///
+  /// The delete is deliberately outside the transaction: a rollback before
+  /// this point keeps the original for a retry. A stop between commit and
+  /// delete leaves an unreferenced object, and a repeated save runs this
+  /// cleanup again.
+  static Future<void> _discardSupersededSource(
+    Session session,
+    ReceiptAttachment receipt,
+  ) async {
+    final storagePath = receipt.storagePath;
+    if (storagePath == null || storagePath == _path(receipt)) return;
+
+    try {
+      await session.storage.deleteFile(
+        storageId: _storage,
+        path: _path(receipt),
+      );
+    } on Object catch (error, stackTrace) {
+      session.log(
+        'Could not remove the superseded receipt upload.',
+        level: LogLevel.warning,
+        exception: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static String _withExtension(String name, String extension) {
     final dot = name.lastIndexOf('.');
-    return '${dot > 0 ? name.substring(0, dot) : name}.jpg';
+    return '${dot > 0 ? name.substring(0, dot) : name}.$extension';
   }
 
   static Future<void> _deleteTemporary(
@@ -712,12 +748,31 @@ abstract final class ReceiptService {
         _uploadLifetime * 2) {
       return;
     }
-    await session.storage.deleteFile(storageId: _storage, path: _path(receipt));
+    await _deleteTemporaryObjects(session, receipt);
     await ReceiptAttachment.db.deleteRow(
       session,
       receipt,
       transaction: transaction,
     );
+  }
+
+  /// Removes a staged object and any compact object left by a stopped save.
+  ///
+  /// Pending rows never reference a compact object themselves: their bytes
+  /// live at [_path]. A durable object can only exist there when an earlier
+  /// save wrote it and then failed before its row committed, so deleting the
+  /// candidate paths reclaims that abandoned attempt.
+  static Future<void> _deleteTemporaryObjects(
+    Session session,
+    ReceiptAttachment receipt,
+  ) async {
+    await session.storage.deleteFile(storageId: _storage, path: _path(receipt));
+    for (final format in ReceiptImageFormat.values) {
+      await session.storage.deleteFile(
+        storageId: _storage,
+        path: _compactPath(receipt, format),
+      );
+    }
   }
 
   static ReceiptSummary _summary(ReceiptAttachment receipt) => ReceiptSummary(
@@ -742,6 +797,19 @@ abstract final class ReceiptService {
 
   static String _path(ReceiptAttachment receipt) =>
       'receipts/${receipt.entityId}/${receipt.id}';
+
+  /// The object a committed receipt reads from. Rows kept before compact
+  /// storage existed have no [ReceiptAttachment.storagePath] and stay at the
+  /// original upload path.
+  static String _storedPath(ReceiptAttachment receipt) =>
+      receipt.storagePath ?? _path(receipt);
+
+  /// The compact object for one normalisation attempt. The path is stable so a
+  /// retry overwrites its own abandoned object instead of accumulating copies.
+  static String _compactPath(
+    ReceiptAttachment receipt,
+    ReceiptImageFormat format,
+  ) => '${_path(receipt)}.${format.extension}';
 
   static String? _clip(String? text, int length) =>
       text != null && text.length > length ? text.substring(0, length) : text;

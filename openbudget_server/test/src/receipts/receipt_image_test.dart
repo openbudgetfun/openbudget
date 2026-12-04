@@ -2,15 +2,25 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:openbudget_server/src/receipts/receipt_image.dart';
+import 'package:openbudget_server/src/receipts/receipt_media.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('recognises durable WebP framing', () {
+    final webp = img.encodeWebP(_photo(width: 1200, height: 800));
+    expect(isReceiptMedia(webp, 'image/webp'), isTrue);
+    expect(
+      isReceiptMedia(Uint8List.sublistView(webp, 0, 20), 'image/webp'),
+      isFalse,
+    );
+  });
+
   test('keeps a small photo exactly', () async {
     final bytes = img.encodeJpg(_photo(width: 1200, height: 800));
     expect(await optimizeReceiptImage(bytes, 'image/jpeg'), isNull);
   });
 
-  test('shrinks a 12 megapixel photo to a durable JPEG', () async {
+  test('shrinks a 12 megapixel photo to a durable WebP', () async {
     final bytes = img.encodeJpg(
       _photo(width: 3024, height: 4032, amplitude: 16),
       quality: 92,
@@ -19,21 +29,39 @@ void main() {
 
     final optimized = await optimizeReceiptImage(bytes, 'image/jpeg');
     expect(optimized, isNotNull);
-    expect(optimized!.bytes.length, lessThan(bytes.length));
+    expect(optimized!.format, ReceiptImageFormat.webp);
+    expect(optimized.format.mimeType, 'image/webp');
+    expect(optimized.bytes.length, lessThan(bytes.length));
     expect(optimized.width, lessThanOrEqualTo(durableReceiptImageSide));
     expect(optimized.height, lessThanOrEqualTo(durableReceiptImageSide));
-    expect(
-      optimized.width <= durableReceiptImageSide &&
-          optimized.height <= durableReceiptImageSide,
-      isTrue,
-    );
     expect(
       optimized.width * optimized.height,
       lessThanOrEqualTo(durableReceiptImagePixels),
     );
-    final decoded = img.decodeJpg(optimized.bytes)!;
+    expect(receiptImageSize(optimized.bytes, 'image/webp'), (
+      width: optimized.width,
+      height: optimized.height,
+    ));
+    final decoded = img.decodeWebP(optimized.bytes)!;
     expect(decoded.width, optimized.width);
     expect(decoded.height, optimized.height);
+  });
+
+  test('can still write the JPEG candidate for comparison', () async {
+    final bytes = img.encodeJpg(
+      _photo(width: 3024, height: 4032, amplitude: 16),
+      quality: 92,
+    );
+    final optimized = await optimizeReceiptImage(
+      bytes,
+      'image/jpeg',
+      format: ReceiptImageFormat.jpeg,
+      quality: 82,
+    );
+
+    expect(optimized, isNotNull);
+    expect(optimized!.format, ReceiptImageFormat.jpeg);
+    expect(img.decodeJpg(optimized.bytes), isNotNull);
   });
 
   test('bakes the EXIF orientation into the pixels', () async {
@@ -48,14 +76,11 @@ void main() {
     expect(optimized!.height, greaterThan(optimized.width));
     expect(optimized.height, durableReceiptImageSide);
     expect(optimized.width, lessThan(optimized.height));
+    expect(img.decodeWebP(optimized.bytes), isNotNull);
   });
 
-  test('flattens a transparent PNG onto white before saving a JPEG', () async {
-    final image = img.Image(
-      width: 3000,
-      height: 1800,
-      numChannels: 4,
-    );
+  test('flattens a transparent PNG onto white before saving', () async {
+    final image = img.Image(width: 3000, height: 1800, numChannels: 4);
     img.fill(image, color: img.ColorRgba8(0, 0, 0, 0));
     img.drawString(
       image,
@@ -72,11 +97,38 @@ void main() {
     );
     expect(optimized, isNotNull);
 
-    final decoded = img.decodeJpg(optimized!.bytes)!;
+    final decoded = img.decodeWebP(optimized!.bytes)!;
     final corner = decoded.getPixel(0, 0);
     expect(corner.r, greaterThan(245));
     expect(corner.g, greaterThan(245));
     expect(corner.b, greaterThan(245));
+  });
+
+  test('decodes a durable WebP to a transient PNG for OCR', () async {
+    final optimized = await optimizeReceiptImage(
+      img.encodeJpg(
+        _photo(width: 3024, height: 4032, amplitude: 16),
+        quality: 92,
+      ),
+      'image/jpeg',
+    );
+
+    final png = await receiptImageForReader(
+      optimized!.bytes,
+      'image/webp',
+    );
+    expect(receiptImageSize(png, 'image/png'), (
+      width: optimized.width,
+      height: optimized.height,
+    ));
+    final decoded = img.decodePng(png)!;
+    expect(decoded.width, optimized.width);
+    expect(decoded.height, optimized.height);
+  });
+
+  test('returns JPEG and PNG bytes unchanged to a reader', () async {
+    final bytes = img.encodePng(_photo(width: 1200, height: 800));
+    expect(await receiptImageForReader(bytes, 'image/png'), bytes);
   });
 
   test('rejects malformed and oversized images', () async {
@@ -88,6 +140,13 @@ void main() {
       optimizeReceiptImage(
         _pngHeader(width: 8000, height: 7000),
         'image/png',
+      ),
+      throwsA(isA<ReceiptImageException>()),
+    );
+    await expectLater(
+      receiptImageForReader(
+        Uint8List.fromList([1, 2, 3]),
+        'image/webp',
       ),
       throwsA(isA<ReceiptImageException>()),
     );

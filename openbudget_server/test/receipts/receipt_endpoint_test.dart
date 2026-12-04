@@ -12,6 +12,7 @@ import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/receipts/receipt_endpoint.dart';
 import 'package:openbudget_server/src/receipts/receipt_extractor.dart';
 import 'package:openbudget_server/src/receipts/receipt_image.dart';
+import 'package:openbudget_server/src/receipts/receipt_service.dart';
 import 'package:serverpod/serverpod.dart' show UuidValue;
 import 'package:test/test.dart';
 
@@ -48,6 +49,7 @@ void main() {
   tearDown(() {
     EntityRealtimeNotifier.resetForTests();
     AccountService.resetForTests();
+    ReceiptService.debugAfterDurableWrite = null;
   });
 
   List<JournalLineInput> lines(int amount) {
@@ -565,6 +567,43 @@ void main() {
       },
     );
 
+    test('archived budgets reopen a kept compact WebP exactly', () async {
+      final bytes = _retriablePhoto();
+      final upload = await uploadInbox(bytes, 'image/jpeg', 'Saved photo.jpg');
+      final kept = await endpoint.keepInInbox(
+        book.session,
+        personalId,
+        upload.receiptId,
+      );
+      expect(kept.mimeType, 'image/webp');
+      final stored = (await ReceiptAttachment.db.findById(
+        server.session,
+        kept.id,
+      ))!;
+      await EntityService.setArchived(book.session, personalId, archived: true);
+
+      final reopened = book.newSession();
+      final listed = await endpoint.listInbox(reopened, personalId);
+      expect(listed.single.toJson(), kept.toJson());
+      final url = await endpoint.getInboxDownload(
+        reopened,
+        personalId,
+        kept.id,
+      );
+      final download = await _binary(server, url);
+      expect(download.status, HttpStatus.ok);
+      expect(download.bytes.length, kept.sizeBytes);
+      expect(sha256.convert(download.bytes).toString(), stored.digest);
+      expect(img.decodeWebP(download.bytes), isNotNull);
+      expect(
+        await server.session.storage.fileExists(
+          storageId: 'private',
+          path: stored.storagePath!,
+        ),
+        isTrue,
+      );
+    });
+
     test('archived budgets let their owner reopen kept receipts', () async {
       final bytes = _scannedPdf();
       final savedId = (await uploadInbox(
@@ -745,7 +784,7 @@ void main() {
     });
 
     test(
-      'keeps a 5 to 8 MB phone photo as one compact readable JPEG',
+      'keeps a 5 to 8 MB phone photo as one compact readable WebP',
       timeout: const Timeout(Duration(minutes: 2)),
       () async {
         final bytes = _largePhonePhoto();
@@ -758,6 +797,9 @@ void main() {
           'image/jpeg',
           'Camera photo.jpg',
         );
+        final sourcePath = Uri.parse(
+          _uploadUrl(upload),
+        ).queryParameters['path']!;
 
         final kept = await endpoint.keepInInbox(
           book.session,
@@ -767,18 +809,22 @@ void main() {
         expect(kept.optimized, isTrue);
         expect(kept.originalSizeBytes, bytes.length);
         expect(kept.sizeBytes, lessThan(bytes.length ~/ 2));
-        expect(kept.fileName, 'Camera photo.jpg');
-        expect(kept.mimeType, 'image/jpeg');
+        expect(kept.fileName, 'Camera photo.webp');
+        expect(kept.mimeType, 'image/webp');
 
         final url = await endpoint.getInboxDownload(
           book.newSession(),
           personalId,
           kept.id,
         );
+        expect(
+          Uri.parse(url).queryParameters['path'],
+          isNot(sourcePath),
+        );
         final download = await _binary(server, url);
         expect(download.status, HttpStatus.ok);
         expect(download.bytes.length, kept.sizeBytes);
-        final decoded = img.decodeJpg(download.bytes)!;
+        final decoded = img.decodeWebP(download.bytes)!;
         expect(decoded.width, lessThanOrEqualTo(durableReceiptImageSide));
         expect(decoded.height, lessThanOrEqualTo(durableReceiptImageSide));
         expect(
@@ -788,7 +834,7 @@ void main() {
 
         final read = await extractReceipt(
           download.bytes,
-          mimeType: 'image/jpeg',
+          mimeType: kept.mimeType,
           baseCurrencyCode: 'GBP',
         );
         expect(read.totalMinor, 2400, reason: read.rawText);
@@ -799,19 +845,51 @@ void main() {
         ))!;
         expect(stored.optimized, isTrue);
         expect(stored.originalSizeBytes, bytes.length);
+        expect(stored.storagePath, isNotNull);
+        expect(stored.storagePath, isNot(sourcePath));
         expect(stored.digest, sha256.convert(download.bytes).toString());
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isFalse,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: stored.storagePath!,
+          ),
+          isTrue,
+        );
+
+        // A repeated keep returns the same row and does not recreate the
+        // superseded upload or a second durable copy.
+        final replay = await endpoint.keepInInbox(
+          book.newSession(),
+          personalId,
+          upload.receiptId,
+        );
+        expect(replay.toJson(), kept.toJson());
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isFalse,
+        );
         expect(
           (await endpoint.listInbox(
             book.newSession(),
             personalId,
-          )).single.optimized,
-          isTrue,
+          )).single.toJson(),
+          kept.toJson(),
         );
       },
     );
 
     test(
-      'turns a large PNG photo into the same compact JPEG',
+      'turns a large PNG photo into the same compact WebP',
       timeout: const Timeout(Duration(minutes: 2)),
       () async {
         final bytes = _largePngPhoto();
@@ -825,8 +903,8 @@ void main() {
         );
         expect(kept.optimized, isTrue);
         expect(kept.originalSizeBytes, bytes.length);
-        expect(kept.mimeType, 'image/jpeg');
-        expect(kept.fileName, 'Photo.jpg');
+        expect(kept.mimeType, 'image/webp');
+        expect(kept.fileName, 'Photo.webp');
         expect(kept.sizeBytes, lessThan(bytes.length ~/ 2));
 
         final download = await _binary(
@@ -837,7 +915,107 @@ void main() {
             kept.id,
           ),
         );
-        expect(img.decodeJpg(download.bytes), isNotNull);
+        expect(img.decodeWebP(download.bytes), isNotNull);
+      },
+    );
+
+    test(
+      'a rollback after the durable write leaves the upload retriable',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _retriablePhoto();
+        expect(bytes.length, greaterThan(2 * 1024 * 1024));
+        final upload = await uploadInbox(bytes, 'image/jpeg', 'Retry.jpg');
+        final sourcePath = Uri.parse(
+          _uploadUrl(upload),
+        ).queryParameters['path']!;
+        final compactPath = '$sourcePath.webp';
+        final staged = (await ReceiptAttachment.db.findById(
+          server.session,
+          upload.receiptId,
+        ))!;
+
+        var interrupted = false;
+        ReceiptService.debugAfterDurableWrite = () {
+          if (interrupted) return;
+          interrupted = true;
+          throw StateError('simulated process interruption');
+        };
+        await expectLater(
+          endpoint.keepInInbox(book.session, personalId, upload.receiptId),
+          throwsA(isA<StateError>()),
+        );
+        expect(interrupted, isTrue);
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isTrue,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: compactPath,
+          ),
+          isTrue,
+        );
+
+        final unchanged = (await ReceiptAttachment.db.findById(
+          server.session,
+          upload.receiptId,
+        ))!;
+        expect(unchanged.expiresAt, staged.expiresAt);
+        expect(unchanged.storagePath, isNull);
+        expect(unchanged.optimized, isFalse);
+        expect(unchanged.sizeBytes, bytes.length);
+        expect(unchanged.mimeType, 'image/jpeg');
+
+        ReceiptService.debugAfterDurableWrite = null;
+        final kept = await endpoint.keepInInbox(
+          book.session,
+          personalId,
+          upload.receiptId,
+        );
+        expect(kept.mimeType, 'image/webp');
+        final stored = (await ReceiptAttachment.db.findById(
+          server.session,
+          kept.id,
+        ))!;
+        expect(stored.storagePath, compactPath);
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isFalse,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: compactPath,
+          ),
+          isTrue,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: '$sourcePath.jpg',
+          ),
+          isFalse,
+        );
+
+        final download = await _binary(
+          server,
+          await endpoint.getInboxDownload(
+            book.newSession(),
+            personalId,
+            kept.id,
+          ),
+        );
+        expect(download.bytes.length, kept.sizeBytes);
+        expect(img.decodeWebP(download.bytes), isNotNull);
+        expect(sha256.convert(download.bytes).toString(), stored.digest);
       },
     );
 
@@ -1047,6 +1225,31 @@ Uint8List _phonePhoto() {
   final jpeg = img.encodeJpg(image, quality: 75);
   expect(jpeg.length, inInclusiveRange(524289, 2 * 1024 * 1024));
   return jpeg;
+}
+
+/// A photo above the 2 MB shrink threshold, small enough to keep the rollback
+/// test quick.
+Uint8List _retriablePhoto() {
+  final image = img.Image(width: 2400, height: 1800);
+  var state = 1;
+  for (final pixel in image) {
+    state = (state * 1664525 + 1013904223) & 0xffffffff;
+    final red = ((state >> 24) & 49) - 24;
+    final green = ((state >> 16) & 49) - 24;
+    final blue = ((state >> 8) & 49) - 24;
+    pixel.setRgb(
+      (160 + red).clamp(0, 255),
+      (150 + green).clamp(0, 255),
+      (140 + blue).clamp(0, 255),
+    );
+  }
+  img.compositeImage(
+    image,
+    img.copyResize(_receiptImage(), width: 1400),
+    dstX: 100,
+    dstY: 100,
+  );
+  return img.encodeJpg(image, quality: 96);
 }
 
 /// A 12-megapixel photo with enough camera-like texture to land in the

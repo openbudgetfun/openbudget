@@ -16,19 +16,37 @@ const int maxReceiptImageSide = 12000;
 /// camera frame forever.
 const int durableReceiptImageSide = 2400;
 const int durableReceiptImagePixels = 6000000;
-const int durableReceiptImageQuality = 82;
+const int durableReceiptImageQuality = 80;
 
-/// One normalised JPEG ready to replace the uploaded original.
+/// The codec kept beside a receipt once its photo is normalised.
+enum ReceiptImageFormat {
+  jpeg('image/jpeg', 'jpg'),
+  webp('image/webp', 'webp');
+
+  const ReceiptImageFormat(this.mimeType, this.extension);
+
+  final String mimeType;
+  final String extension;
+}
+
+/// WebP is smaller than the equivalent-quality JPEG on receipt photos, and
+/// the benchmark showed no OCR or QR regression on the held-out cases. The
+/// extractor decodes it to a transient PNG for Tesseract.
+const ReceiptImageFormat durableReceiptImageFormat = ReceiptImageFormat.webp;
+
+/// One normalised receipt image ready to be kept.
 final class OptimizedReceiptImage {
   const OptimizedReceiptImage({
     required this.bytes,
     required this.width,
     required this.height,
+    required this.format,
   });
 
   final Uint8List bytes;
   final int width;
   final int height;
+  final ReceiptImageFormat format;
 }
 
 /// The image could not be decoded or normalised.
@@ -43,15 +61,17 @@ final class ReceiptImageException implements Exception {
 
 const int _maxStderrBytes = 16 * 1024;
 const int _maxOutputBytes = 6 * 1024 * 1024;
+const int _maxReadableBytes = 24 * 1024 * 1024;
 const _timeLimit = Duration(seconds: 20);
 
-/// Reads a PNG or JPEG header without decoding the image.
+/// Reads a PNG, JPEG or WebP header without decoding the image.
 ({int width, int height})? receiptImageSize(
   Uint8List bytes,
   String mimeType,
 ) => switch (mimeType) {
   'image/png' => _pngSize(bytes),
   'image/jpeg' => _jpegSize(bytes),
+  'image/webp' => _webpSize(bytes),
   _ => null,
 };
 
@@ -62,13 +82,14 @@ const _timeLimit = Duration(seconds: 20);
 /// uploaded bytes are already small enough and must be kept exactly as they
 /// arrived. That is the path for prior originals and small scans.
 ///
-/// [side] and [quality] are overridable for the transient copy handed to OCR;
-/// durable saves use the defaults.
+/// [side], [quality] and [format] are overridable for the transient copy
+/// handed to OCR; durable saves use the defaults.
 Future<OptimizedReceiptImage?> optimizeReceiptImage(
   Uint8List bytes,
   String mimeType, {
   int side = durableReceiptImageSide,
   int quality = durableReceiptImageQuality,
+  ReceiptImageFormat format = durableReceiptImageFormat,
 }) async {
   if (mimeType != 'image/jpeg' && mimeType != 'image/png') return null;
 
@@ -101,7 +122,7 @@ Future<OptimizedReceiptImage?> optimizeReceiptImage(
     final input = File('${directory.path}/input.$extension');
     await input.writeAsBytes(bytes, flush: true);
     final scaled = File('${directory.path}/scaled.v');
-    final output = File('${directory.path}/output.jpg');
+    final output = File('${directory.path}/output.${format.extension}');
 
     await _runVips([
       'thumbnail',
@@ -113,13 +134,33 @@ Future<OptimizedReceiptImage?> optimizeReceiptImage(
       '--size',
       'down',
     ]);
+    // WebP keeps an alpha channel, so flatten transparency onto white before
+    // encoding. JPEG would flatten it implicitly, but both paths use the same
+    // prepared pixels.
+    final bands = await _vipsBands(scaled);
+    final pixels = bands == 2 || bands == 4
+        ? File('${directory.path}/flattened.v')
+        : scaled;
+    if (pixels != scaled) {
+      await _runVips([
+        'flatten',
+        scaled.path,
+        pixels.path,
+        '--background=255 255 255',
+      ]);
+    }
     await _runVips([
-      'jpegsave',
-      scaled.path,
+      ...switch (format) {
+        ReceiptImageFormat.jpeg => ['jpegsave'],
+        ReceiptImageFormat.webp => ['webpsave'],
+      },
+      pixels.path,
       output.path,
       '--Q=$quality',
-      '--keep=none',
-      '--optimize-coding',
+      ...switch (format) {
+        ReceiptImageFormat.jpeg => ['--keep=none', '--optimize-coding'],
+        ReceiptImageFormat.webp => ['--strip'],
+      },
       '--background=255 255 255',
     ]);
 
@@ -132,7 +173,7 @@ Future<OptimizedReceiptImage?> optimizeReceiptImage(
     final normalized = await output.readAsBytes();
     if (normalized.length >= bytes.length) return null;
 
-    final normalizedSize = receiptImageSize(normalized, 'image/jpeg');
+    final normalizedSize = receiptImageSize(normalized, format.mimeType);
     if (normalizedSize == null ||
         normalizedSize.width > side ||
         normalizedSize.height > side ||
@@ -146,10 +187,110 @@ Future<OptimizedReceiptImage?> optimizeReceiptImage(
       bytes: normalized,
       width: normalizedSize.width,
       height: normalizedSize.height,
+      format: format,
     );
   } finally {
     await directory.delete(recursive: true);
   }
+}
+
+/// Renders a durable WebP receipt as a PNG for readers that need JPEG or PNG.
+///
+/// Other formats are returned unchanged. The conversion is transient: the
+/// caller writes it to its own temporary workspace and nothing extra is kept.
+Future<Uint8List> receiptImageForReader(
+  Uint8List bytes,
+  String mimeType,
+) async {
+  if (mimeType != 'image/webp') return bytes;
+
+  final size = receiptImageSize(bytes, 'image/webp');
+  if (size == null || size.width < 1 || size.height < 1) {
+    throw const ReceiptImageException('The WebP receipt is malformed.');
+  }
+  if (size.width > maxReceiptImageSide ||
+      size.height > maxReceiptImageSide ||
+      size.width * size.height > maxReceiptImagePixels) {
+    throw const ReceiptImageException(
+      'Receipt image exceeds 50 megapixels or 12,000 pixels on one side.',
+    );
+  }
+
+  final directory = await Directory.systemTemp.createTemp('receipt-read-');
+
+  try {
+    final input = File('${directory.path}/input.webp');
+    await input.writeAsBytes(bytes, flush: true);
+    final output = File('${directory.path}/output.png');
+
+    await _runVips([
+      'thumbnail',
+      input.path,
+      output.path,
+      '$durableReceiptImageSide',
+      '--height',
+      '$durableReceiptImageSide',
+      '--size',
+      'down',
+    ]);
+
+    if (await output.length() > _maxReadableBytes) {
+      throw const ReceiptImageException(
+        'The receipt photo is too large to read.',
+      );
+    }
+
+    final png = await output.readAsBytes();
+    final pngSize = receiptImageSize(png, 'image/png');
+    if (pngSize == null ||
+        pngSize.width > maxReceiptImageSide ||
+        pngSize.height > maxReceiptImageSide ||
+        pngSize.width * pngSize.height > maxReceiptImagePixels) {
+      throw const ReceiptImageException(
+        'The receipt photo has unexpected dimensions.',
+      );
+    }
+
+    return png;
+  } finally {
+    await directory.delete(recursive: true);
+  }
+}
+
+/// Reads the band count of a prepared image without decoding it.
+Future<int> _vipsBands(File image) async {
+  final ProcessResult result;
+  try {
+    result = await Process.run(
+      'vipsheader',
+      ['-f', 'bands', image.path],
+      environment: {'LC_ALL': 'C'},
+    ).timeout(_timeLimit);
+  } on ProcessException {
+    throw const ReceiptImageException(
+      'Receipt photo preparation is unavailable. Check the server installation of vips.',
+    );
+  } on TimeoutException {
+    throw const ReceiptImageException(
+      'Preparing the receipt photo timed out. Try a smaller photo.',
+    );
+  }
+
+  if (result.exitCode != 0) {
+    throw const ReceiptImageException(
+      'Could not prepare this receipt photo. Try a different JPEG or PNG.',
+    );
+  }
+
+  final bands = int.tryParse('${result.stdout}'.trim());
+
+  if (bands == null) {
+    throw const ReceiptImageException(
+      'Could not prepare this receipt photo. Try a different JPEG or PNG.',
+    );
+  }
+
+  return bands;
 }
 
 /// Runs one libvips worker with a single thread, capped caches and one
@@ -210,6 +351,45 @@ Future<void> _collect(Stream<List<int>> stream, [BytesBuilder? keep]) async {
       );
     }
     keep?.add(chunk);
+  }
+}
+
+/// Reads the RIFF container and the first WebP image chunk.
+({int width, int height})? _webpSize(Uint8List bytes) {
+  if (bytes.length < 30 ||
+      String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
+      String.fromCharCodes(bytes, 8, 12) != 'WEBP') {
+    return null;
+  }
+
+  final data = ByteData.sublistView(bytes);
+
+  switch (String.fromCharCodes(bytes, 12, 16)) {
+    // Lossy: the start code is followed by 14-bit width and height.
+    case 'VP8 ':
+      if (bytes[23] != 0x9d || bytes[24] != 0x01 || bytes[25] != 0x2a) {
+        return null;
+      }
+      return (
+        width: data.getUint16(26, Endian.little) & 0x3fff,
+        height: data.getUint16(28, Endian.little) & 0x3fff,
+      );
+    // Lossless: one signature byte, then two packed 14-bit dimensions.
+    case 'VP8L':
+      if (bytes[20] != 0x2f) return null;
+      final packed = data.getUint32(21, Endian.little);
+      return (
+        width: (packed & 0x3fff) + 1,
+        height: ((packed >> 14) & 0x3fff) + 1,
+      );
+    // Extended: 24-bit canvas dimensions minus one.
+    case 'VP8X':
+      return (
+        width: (bytes[24] | bytes[25] << 8 | bytes[26] << 16) + 1,
+        height: (bytes[27] | bytes[28] << 8 | bytes[29] << 16) + 1,
+      );
+    default:
+      return null;
   }
 }
 

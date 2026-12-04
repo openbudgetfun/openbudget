@@ -24,6 +24,9 @@ void main() {
   final receiptImage = migrations.singleWhere(
     (m) => m.path.endsWith('receipt-image'),
   );
+  final receiptStorage = migrations.singleWhere(
+    (m) => m.path.endsWith('receipt-storage'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -32,10 +35,10 @@ void main() {
 
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
-    'receipt attachment, reader usage, receipt inbox and receipt image '
-    'migrations, in order',
+    'receipt attachment, reader usage, receipt inbox, receipt image and '
+    'receipt storage migrations, in order',
     () {
-      expect(migrations, hasLength(9));
+      expect(migrations, hasLength(10));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -45,6 +48,7 @@ void main() {
       expect(migrations[6], readerUsage);
       expect(migrations[7], receiptInbox);
       expect(migrations[8], receiptImage);
+      expect(migrations[9], receiptStorage);
     },
   );
 
@@ -87,6 +91,25 @@ void main() {
       migrationSql,
       contains(
         'ALTER TABLE "receipt_attachment" ADD COLUMN "originalSizeBytes" bigint;',
+      ),
+    );
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(migrationSql, isNot(contains('UPDATE "receipt_attachment"')));
+  });
+
+  test('the receipt storage migration adds a nullable object path', () {
+    expect(
+      tableSql('receipt_attachment'),
+      contains('"storagePath" text'),
+    );
+
+    final migrationSql = File(
+      '${receiptStorage.path}/migration.sql',
+    ).readAsStringSync();
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "receipt_attachment" ADD COLUMN "storagePath" text;',
       ),
     );
     expect(migrationSql, isNot(contains('DROP ')));
