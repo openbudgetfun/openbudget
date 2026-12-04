@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import Darwin
 import ImageIO
 import LeptosKitBridge
 import UIKit
@@ -157,6 +158,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 try GeneratedPlugins.register(bridge, dispatcher, context)
                 try dispatcher.register(SessionInstallPlugin(), on: bridge)
                 try dispatcher.register(ReceiptCameraPlugin(context: context), on: bridge)
+                try dispatcher.register(ReceiptFilePlugin(context: context), on: bridge)
             }
         )
     }
@@ -164,6 +166,448 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidDisconnect(_: UIScene) {
         (window?.rootViewController as? LeptosKitApplicationController)?.close()
         window = nil
+    }
+}
+
+/// One bounded receipt file: picked into app storage, then streamed to the
+/// server's private upload capability when the person keeps it.
+///
+/// Files that fit one bridge reply still arrive as bytes, so small receipts
+/// take the same path they always did. Larger files cross as a token and
+/// their bytes never enter the guest. The picker owns the copy only until
+/// the upload finishes.
+@MainActor
+private final class ReceiptFilePlugin: NSObject, NativePlugin {
+    let name = "receipt-file"
+    let methods: [UInt32] = [0, 1, 2]
+
+    private nonisolated(unsafe) static let smallBytes = 4 * 1024 * 1024
+    private nonisolated(unsafe) static let maxBytes = 12 * 1024 * 1024
+    private nonisolated(unsafe) static let maxNameBytes = 4096
+    private nonisolated(unsafe) static let maxMimeBytes = 256
+    private nonisolated(unsafe) static let chunkBytes = 65536
+    private nonisolated(unsafe) static let tokenPattern = try! NSRegularExpression(pattern: "^[A-Za-z0-9._-]{1,128}$")
+
+    private let context: NativePluginContext
+    private var closed = false
+    private var busy = false
+    private var picker: UIDocumentPickerViewController?
+    private var selection: CheckedContinuation<URL, Error>?
+    private var selectionID: UUID?
+
+    init(context: NativePluginContext) {
+        self.context = context
+    }
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard !closed else { throw PluginError.cancelled }
+        let request = payload.withUnsafeBytes { Data($0) }
+        switch method {
+        case 0:
+            let limit = try readLimit(request)
+            return try await pick(limit: limit)
+        case 1:
+            let upload = try decodeUpload(request)
+            try await stream(upload)
+            return Self.littleEndian(UInt64(upload.size))
+        case 2:
+            let token = try decodeToken(request)
+            try forget(token)
+            return Data()
+        default:
+            throw PluginError.unavailable
+        }
+    }
+
+    func close() {
+        closed = true
+        finish(.failure(PluginError.cancelled))
+    }
+
+    // MARK: picking
+
+    private func readLimit(_ request: Data) throws -> Int {
+        guard request.count == 4 else { throw PluginError.invalidArgument }
+        let limit = Int(UInt32(littleEndian: request.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
+        guard limit >= 0, limit <= Self.maxBytes else { throw PluginError.tooLarge }
+        return limit
+    }
+
+    private func pick(limit: Int) async throws -> Data {
+        guard !busy else { throw PluginError.busy }
+        busy = true
+        defer {
+            busy = false
+            picker = nil
+            selection = nil
+            selectionID = nil
+        }
+        let owner = try context.requirePresentationOwner()
+        guard owner.presentedViewController == nil else { throw PluginError.busy }
+
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = self
+        self.picker = picker
+        let identifier = UUID()
+        selectionID = identifier
+
+        let url = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                selection = continuation
+                owner.present(picker, animated: true)
+                picker.presentationController?.delegate = self
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.selectionID == identifier else { return }
+                self.finish(.failure(PluginError.cancelled))
+            }
+        }
+        try Task.checkCancellation()
+        guard !closed else { throw PluginError.cancelled }
+
+        let picked = try await Task.detached(priority: .userInitiated) {
+            try Self.copy(url, limit: limit)
+        }.value
+        try Task.checkCancellation()
+        guard !closed else { throw PluginError.cancelled }
+        return picked
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        guard let selection else { return }
+        self.selection = nil
+        selectionID = nil
+        picker?.delegate = nil
+        if let picker, picker.presentingViewController != nil {
+            picker.dismiss(animated: true) { selection.resume(with: result) }
+        } else {
+            selection.resume(with: result)
+        }
+        picker = nil
+    }
+
+    private nonisolated static func copy(_ url: URL, limit: Int) throws -> Data {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
+        let name = url.lastPathComponent
+        let mime = values.contentType?.preferredMIMEType ?? ""
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let coordinator = NSFileCoordinator()
+        var coordinationError: NSError?
+        var result: Result<Data, Error> = .failure(PluginError.native)
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+            result = Result {
+                try copyCoordinated(coordinated, name: name, mime: mime, limit: limit)
+            }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        return try result.get()
+    }
+
+    private nonisolated static func copyCoordinated(
+        _ url: URL,
+        name: String,
+        mime: String,
+        limit: Int
+    ) throws -> Data {
+        let descriptor = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        }
+        guard descriptor >= 0 else {
+            throw errno == EACCES || errno == EPERM ? PluginError.permissionDenied : PluginError.native
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0 else { throw PluginError.native }
+        guard attributes.st_mode & S_IFMT == S_IFREG else { throw PluginError.invalidArgument }
+        let size = Int(attributes.st_size)
+        let nameData = Data(name.utf8)
+        let mimeData = Data(mime.utf8)
+        guard !nameData.isEmpty,
+              nameData.count <= Self.maxNameBytes,
+              mimeData.count <= Self.maxMimeBytes
+        else { throw PluginError.invalidArgument }
+        if size > limit {
+            return Self.encodeTooLarge(name: name, mime: mime, size: size)
+        }
+        if size <= 0 {
+            throw PluginError.invalidArgument
+        }
+
+        if size <= Self.smallBytes {
+            var bytes = Data()
+            while true {
+                try Task.checkCancellation()
+                let chunk = try handle.read(upToCount: min(Self.chunkBytes, size - bytes.count + 1)) ?? Data()
+                if chunk.isEmpty {
+                    break
+                }
+                guard chunk.count <= size - bytes.count else { throw PluginError.tooLarge }
+                bytes.append(chunk)
+            }
+            guard bytes.count == size else { throw PluginError.native }
+            return Self.encodeBytes(name: name, mime: mime, bytes: bytes)
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("receipt-file", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let extensionName = extensionOf(name: name, mime: mime)
+        let token = "\(UUID().uuidString).\(extensionName)"
+        let destination = directory.appendingPathComponent(token)
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+            throw PluginError.native
+        }
+        do {
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? output.close() }
+            var written = 0
+            while true {
+                try Task.checkCancellation()
+                let chunk = try handle.read(upToCount: min(Self.chunkBytes, limit - written + 1)) ?? Data()
+                if chunk.isEmpty {
+                    break
+                }
+                guard chunk.count <= limit - written else { throw PluginError.tooLarge }
+                try output.write(contentsOf: chunk)
+                written += chunk.count
+            }
+            guard written == size else { throw PluginError.native }
+            return Self.encodeStaged(name: name, mime: mime, size: size, token: token)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+    }
+
+    private nonisolated static func extensionOf(name: String, mime: String) -> String {
+        let candidate = (name as NSString).pathExtension.lowercased()
+        if candidate.count >= 1, candidate.count <= 8,
+           candidate.allSatisfy({ $0.isLetter || $0.isNumber })
+        {
+            return candidate
+        }
+        switch mime {
+        case "image/jpeg": return "jpg"
+        case "image/png": return "png"
+        case "application/pdf": return "pdf"
+        default: return "bin"
+        }
+    }
+
+    // MARK: upload
+
+    private struct Upload {
+        let origin: String
+        let url: String
+        let token: String
+        let size: Int
+    }
+
+    private func decodeUpload(_ request: Data) throws -> Upload {
+        var reader = WireReader(request)
+        let origin = try reader.text(max: Self.maxNameBytes)
+        let url = try reader.text(max: Self.maxNameBytes)
+        let token = try reader.text(max: Self.maxNameBytes)
+        let size = try Int(reader.u64())
+        guard reader.done, size > 0, size <= Self.maxBytes, validToken(token) else {
+            throw PluginError.invalidArgument
+        }
+        return Upload(origin: origin, url: url, token: token, size: size)
+    }
+
+    private func decodeToken(_ request: Data) throws -> String {
+        var reader = WireReader(request)
+        let token = try reader.text(max: Self.maxNameBytes)
+        guard reader.done, validToken(token) else { throw PluginError.invalidArgument }
+        return token
+    }
+
+    private func stream(_ upload: Upload) async throws {
+        let destination = try destinationURL(upload.url, origin: upload.origin)
+        let file = directory().appendingPathComponent(upload.token)
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.fileSize == upload.size else {
+            throw PluginError.invalidArgument
+        }
+        var request = URLRequest(url: destination)
+        request.httpMethod = "POST"
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 60
+        let (_, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 || http.statusCode == 204 else {
+            throw PluginError.native
+        }
+    }
+
+    private func destinationURL(_ raw: String, origin: String) throws -> URL {
+        guard let allowed = URLComponents(string: origin),
+              let destination = URLComponents(string: raw),
+              let allowedScheme = allowed.scheme,
+              let destinationScheme = destination.scheme,
+              allowedScheme == destinationScheme,
+              allowed.host?.lowercased() == destination.host?.lowercased(),
+              effectivePort(allowed) == effectivePort(destination),
+              destination.path == "/serverpod_cloud_storage"
+        else { throw PluginError.invalidArgument }
+        if destinationScheme != "https" {
+            let host = destination.host?.lowercased()
+            guard destinationScheme == "http",
+                  host == "localhost" || host == "127.0.0.1" || host == "::1"
+            else { throw PluginError.invalidArgument }
+        }
+        let query = Dictionary(
+            uniqueKeysWithValues: (destination.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        )
+        guard query["method"] == "upload", query["storage"] == "private", query["key"] != nil, let url = destination.url else { throw PluginError.invalidArgument }
+        return url
+    }
+
+    private func effectivePort(_ components: URLComponents) -> Int? {
+        if let port = components.port {
+            return port
+        }
+        switch components.scheme {
+        case "https": return 443
+        case "http": return 80
+        default: return nil
+        }
+    }
+
+    private func forget(_ token: String) throws {
+        guard validToken(token) else { throw PluginError.invalidArgument }
+        let file = directory().appendingPathComponent(token)
+        guard file.deletingLastPathComponent().standardizedFileURL == directory().standardizedFileURL else {
+            throw PluginError.invalidArgument
+        }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func directory() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("receipt-file", isDirectory: true)
+    }
+
+    private func validToken(_ token: String) -> Bool {
+        guard !token.contains(".."), token.utf8.count <= 128 else { return false }
+        let range = NSRange(token.startIndex ..< token.endIndex, in: token)
+        return Self.tokenPattern.firstMatch(in: token, range: range) != nil
+    }
+
+    // MARK: wire
+
+    private nonisolated static func encodeBytes(name: String, mime: String, bytes: Data) -> Data {
+        var reply = Data()
+        reply.append(Self.littleEndian(UInt32(0)))
+        Self.appendText(name, to: &reply)
+        Self.appendText(mime, to: &reply)
+        reply.append(Self.littleEndian(UInt64(bytes.count)))
+        reply.append(Self.littleEndian(UInt32(bytes.count)))
+        reply.append(bytes)
+        return reply
+    }
+
+    private nonisolated static func encodeStaged(name: String, mime: String, size: Int, token: String) -> Data {
+        var reply = Data()
+        reply.append(Self.littleEndian(UInt32(1)))
+        Self.appendText(name, to: &reply)
+        Self.appendText(mime, to: &reply)
+        reply.append(Self.littleEndian(UInt64(size)))
+        Self.appendText(token, to: &reply)
+        return reply
+    }
+
+    private nonisolated static func encodeTooLarge(name: String, mime: String, size: Int) -> Data {
+        var reply = Data()
+        reply.append(Self.littleEndian(UInt32(2)))
+        Self.appendText(name, to: &reply)
+        Self.appendText(mime, to: &reply)
+        reply.append(Self.littleEndian(UInt64(size)))
+        return reply
+    }
+
+    private nonisolated static func appendText(_ text: String, to data: inout Data) {
+        let bytes = Data(text.utf8)
+        data.append(Self.littleEndian(UInt32(bytes.count)))
+        data.append(bytes)
+    }
+
+    private nonisolated static func littleEndian(_ value: UInt32) -> Data {
+        var value = value.littleEndian
+        return withUnsafeBytes(of: &value) { Data($0) }
+    }
+
+    private nonisolated static func littleEndian(_ value: UInt64) -> Data {
+        var value = value.littleEndian
+        return withUnsafeBytes(of: &value) { Data($0) }
+    }
+}
+
+extension ReceiptFilePlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard controller === picker else { return }
+        guard urls.count == 1, let url = urls.first else {
+            finish(.failure(PluginError.invalidArgument))
+            return
+        }
+        finish(.success(url))
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard controller === picker else { return }
+        finish(.failure(PluginError.cancelled))
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard presentationController.presentedViewController === picker else { return }
+        finish(.failure(PluginError.cancelled))
+    }
+}
+
+private struct WireReader {
+    let data: Data
+    var offset = 0
+    init(_ data: Data) {
+        self.data = data
+    }
+
+    var done: Bool {
+        offset == data.count
+    }
+
+    mutating func u32() throws -> UInt32 {
+        guard offset + 4 <= data.count else { throw PluginError.invalidArgument }
+        let value = data[offset ..< offset + 4].withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))
+        }
+        offset += 4
+        return value
+    }
+
+    mutating func u64() throws -> UInt64 {
+        let low = try UInt64(u32())
+        let high = try UInt64(u32())
+        return low | (high << 32)
+    }
+
+    mutating func text(max: Int) throws -> String {
+        let length = try Int(u32())
+        guard length > 0, length <= max, offset + length <= data.count,
+              let text = String(data: data[offset ..< offset + length], encoding: .utf8)
+        else { throw PluginError.invalidArgument }
+        offset += length
+        return text
     }
 }
 

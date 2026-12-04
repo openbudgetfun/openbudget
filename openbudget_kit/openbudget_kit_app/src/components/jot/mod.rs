@@ -376,7 +376,7 @@ pub(crate) fn check_read(session: &Session, navigation: &Navigation) {
 			.map(|read| {
 				match &read.material {
 					Material::Text(text) => text.clone(),
-					Material::File { .. } => String::new(),
+					Material::File { .. } | Material::Receipt { .. } => String::new(),
 				}
 			})
 	});

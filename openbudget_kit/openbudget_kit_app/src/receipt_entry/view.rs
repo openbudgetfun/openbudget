@@ -125,7 +125,7 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 		"image/png" => "PNG image",
 		_ => "JPEG image",
 	};
-	let size = file.bytes.len();
+	let size = file.size();
 	let size = if size >= 1024 * 1024 {
 		format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
 	} else {
@@ -191,7 +191,9 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 		} else {
 			let enter = screen.clone();
 			let existing = screen.clone();
-			body = body.child(local_reading(screen, state, file.mime));
+			if file.bytes.is_some() {
+				body = body.child(local_reading(screen, state, file.mime));
+			}
 			body = body
 				.child(
 					SketchPrimary("Enter details")
@@ -212,9 +214,9 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 		// With nothing chosen yet, the page is a place to put a receipt: the
 		// way to choose one sits inside it.
 		let hint = if cfg!(feature = "web") {
-			"Choose a JPEG, PNG or PDF up to 4 MB, or drop one here."
+			"Choose a JPEG, PNG or PDF up to 12 MB, or drop one here."
 		} else {
-			"Choose a JPEG, PNG or PDF up to 4 MB."
+			"Choose a JPEG, PNG or PDF up to 12 MB."
 		};
 		let choose = screen.clone();
 		let mut zone = View()

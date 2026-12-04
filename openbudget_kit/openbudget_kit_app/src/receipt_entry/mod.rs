@@ -11,8 +11,22 @@ pub(crate) use files::SelectedFile;
 pub(crate) use files::TEST_OPENED;
 #[cfg(test)]
 pub(crate) use files::TEST_SCAN_REPLY;
+pub(crate) use files::Upload;
 pub(crate) use files::can_take_photo;
 pub(crate) use files::open_link;
+#[allow(unused_imports)]
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+pub(crate) use files::pick_file_for_intake;
+#[cfg(test)]
+pub(crate) use files::test_staged;
+pub(crate) use files::upload;
 use futures::future::AbortHandle;
 use futures::future::AbortRegistration;
 use futures::future::Abortable;
@@ -394,23 +408,14 @@ impl Screen {
 			return Ok(id);
 		}
 		let selected = selected.ok_or(Error::InvalidPayload)?;
-		let entity_id = self.route.entity_id.clone();
-		let id = self
-			.session
-			.request_once(self.generation, move |client, token| {
-				async move {
-					client
-						.upload_receipt(
-							&token,
-							&entity_id,
-							&selected.name,
-							selected.mime,
-							&selected.bytes,
-						)
-						.await
-				}
-			})
-			.await?;
+		let id = upload(
+			&self.session,
+			&self.route.entity_id,
+			&selected,
+			Upload::Books,
+		)
+		.await
+		.map_err(|_| Error::InvalidPayload)?;
 		if !self.active() {
 			self.discard(id).await;
 			return Err(session::SessionError::Changed);
@@ -494,11 +499,16 @@ impl Screen {
 		if !self.start(Busy::ReadingOnDevice) {
 			return;
 		}
+		let Some(bytes) = file.bytes.clone() else {
+			self.finish(Some(
+				"Read this large photo with OpenBudget server, or enter the details yourself.",
+			));
+			return;
+		};
 		let registration = self.local_cancellation();
 		let screen = self.clone();
 		tasks::spawn(async move {
-			let Ok(response) = Abortable::new(local_suggestion(&file.bytes), registration).await
-			else {
+			let Ok(response) = Abortable::new(local_suggestion(&bytes), registration).await else {
 				return;
 			};
 			if !screen.active()

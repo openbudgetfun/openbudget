@@ -4,4 +4,9 @@ fields:
   fileName: String
   mimeType: String
   sizeBytes: int
+  ### True when a new photo was normalised to a compact image. Prior
+  ### originals are false and download byte for byte.
+  optimized: bool
+  ### The uploaded photo's size before normalisation, when optimized is true.
+  originalSizeBytes: int?
   review: ReceiptReview?

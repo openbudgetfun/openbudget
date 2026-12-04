@@ -13,7 +13,7 @@ axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 http-body-util = "0.1"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
@@ -32,6 +32,7 @@ rlimit = "0.11"
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
+image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
 sha2 = "0.10"
 tempfile = "3"

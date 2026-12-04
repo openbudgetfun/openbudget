@@ -58,12 +58,15 @@ use openbudget_reader_types::MediaType;
 use openbudget_reader_types::Problem;
 use openbudget_reader_types::ProblemCode;
 use openbudget_reader_types::Progress;
+use openbudget_reader_types::ReceiptCodes;
 use openbudget_reader_types::Submission;
 pub use prepare::DOCUMENT_WORKER_ARGUMENT;
 use prepare::MAX_PROMPT_BYTES;
 use prepare::parse_sentence;
 use prepare::prepare;
+use prepare::prepare_kept;
 pub use prepare::run_document_worker;
+use reqwest::Url;
 use provider::CallFailure;
 use provider::Prompt;
 use provider::Provider;
@@ -140,6 +143,17 @@ struct Job {
 	entity: Uuid,
 	expires: Instant,
 	progress: Progress,
+}
+
+/// What one job prepares. A wire input carries its own bytes; a kept receipt
+/// carries only the private capability resolved while the caller's token was
+/// available.
+enum Source {
+	Wire(Input),
+	Kept {
+		url: Url,
+		receipt_qr_codes: ReceiptCodes,
+	},
 }
 
 // Constructed before spawning so dropping an unpolled task also returns its slot.
@@ -259,8 +273,9 @@ async fn submit(
 ) -> Result<impl IntoResponse, ApiError> {
 	let service = &reader.0;
 	let (token, entity) = caller(request.headers(), &entity)?;
+	let token = token.to_owned();
 	let _peer_slot = service.uploads.peer(peer(&request)?.ip())?;
-	let budget = service.auth.check(token, entity).await?;
+	let budget = service.auth.check(&token, entity).await?;
 	let _owner_slot = service.uploads.owner(budget.owner_id)?;
 	check_content_type(request.headers())?;
 	let submission = read_submission(request.into_body()).await?;
@@ -286,6 +301,19 @@ async fn submit(
 			}),
 		));
 	}
+	// Resolve the one reference the reader may fetch while the caller's
+	// token is still in this request. The job gets the short-lived private
+	// capability, never the bearer.
+	let kept_scan = match &submission.input {
+		Input::Receipt { receipt_id, .. } => Some(
+			service
+				.auth
+				.kept_scan_url(&token, entity, *receipt_id)
+				.await?,
+		),
+		_ => None,
+	};
+
 	let job_id = Uuid::new_v4();
 	let deadline = Instant::now() + JOB_DEADLINE;
 	service.admit(
@@ -302,7 +330,13 @@ async fn submit(
 		service: Arc::clone(service),
 		id: job_id,
 	};
-	tokio::spawn(run_job(lease, budget.owner_id, submission, deadline));
+	tokio::spawn(run_job(
+		lease,
+		budget.owner_id,
+		submission,
+		kept_scan,
+		deadline,
+	));
 	Ok((
 		StatusCode::ACCEPTED,
 		Json(Accepted {
@@ -313,10 +347,16 @@ async fn submit(
 	))
 }
 
-async fn run_job(lease: JobLease, owner: Uuid, submission: Submission, deadline: Instant) {
+async fn run_job(
+	lease: JobLease,
+	owner: Uuid,
+	submission: Submission,
+	kept_scan: Option<Url>,
+	deadline: Instant,
+) {
 	let progress = match lease
 		.service
-		.process(lease.id, owner, submission, deadline)
+		.process(lease.id, owner, submission, kept_scan, deadline)
 		.await
 	{
 		Ok(result) => {
@@ -430,10 +470,18 @@ async fn read_submission(body: Body) -> Result<Submission, ProblemCode> {
 fn decode_submission(body: &[u8]) -> Result<Submission, ProblemCode> {
 	let submission: Submission = serde_json::from_slice(body).map_err(|_| InvalidRequest)?;
 
-	if matches!(&submission.input, Input::File { mime, receipt_qr_codes, .. }
-		if *mime != MediaType::Jpeg && !receipt_qr_codes.is_empty())
-	{
-		return Err(InvalidRequest);
+	match &submission.input {
+		Input::File {
+			mime,
+			receipt_qr_codes,
+			..
+		} if *mime != MediaType::Jpeg && !receipt_qr_codes.is_empty() => {
+			return Err(InvalidRequest);
+		}
+		Input::Receipt { receipt_id, .. } if receipt_id.is_nil() => {
+			return Err(InvalidRequest);
+		}
+		_ => {}
 	}
 
 	Ok(submission)
@@ -540,22 +588,46 @@ impl Service {
 		job: Uuid,
 		owner: Uuid,
 		submission: Submission,
+		kept_scan: Option<Url>,
+		deadline: Instant,
+	) -> Result<openbudget_intake::Intake, ProblemCode> {
+		let Submission { input, context } = submission;
+		let source = match (input, kept_scan) {
+			(Input::Receipt { receipt_qr_codes, .. }, Some(url)) => Source::Kept {
+				url,
+				receipt_qr_codes,
+			},
+			(Input::Receipt { .. }, None) => return Err(InvalidRequest),
+			(input, None) => Source::Wire(input),
+			(_, Some(_)) => return Err(InvalidRequest),
+		};
+		self.process_source(job, owner, source, context, deadline)
+			.await
+	}
+
+	async fn process_source(
+		&self,
+		job: Uuid,
+		owner: Uuid,
+		source: Source,
+		context: Context,
 		deadline: Instant,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
 		// Binary workers only run after Dart grants the first attempt. Keep that
 		// exact lease for inference so preparing an upload never spends twice.
 		let mut first = if matches!(
-			submission.input,
-			Input::File {
-				mime: MediaType::Png | MediaType::Jpeg | MediaType::Pdf,
-				..
-			}
+			&source,
+			Source::Kept { .. }
+				| Source::Wire(Input::File {
+					mime: MediaType::Png | MediaType::Jpeg | MediaType::Pdf,
+					..
+				})
 		) {
 			Some(self.reserve(owner, deadline).await?)
 		} else {
 			None
 		};
-		let prepared = self.prepare_model(submission, deadline).await;
+		let prepared = self.prepare_model(source, context, deadline).await;
 		let (prompt, context, _slot) = match prepared {
 			Ok(prepared) => prepared,
 			Err(code) => {
@@ -592,7 +664,8 @@ impl Service {
 
 	async fn prepare_model(
 		&self,
-		submission: Submission,
+		source: Source,
+		context: Context,
 		deadline: Instant,
 	) -> Result<(Arc<Prompt>, Arc<Context>, tokio::sync::SemaphorePermit<'_>), ProblemCode> {
 		let evidence = before(deadline, async {
@@ -601,7 +674,18 @@ impl Service {
 				.acquire()
 				.await
 				.map_err(|_| ServiceUnavailable)?;
-			prepare(submission.input, self.document_executable.clone()).await
+			match source {
+				Source::Kept {
+					url,
+					receipt_qr_codes,
+				} => {
+					let bytes = self.auth.kept_scan(&url).await?;
+					prepare_kept(bytes, receipt_qr_codes, self.document_executable.clone()).await
+				}
+				Source::Wire(input) => {
+					prepare(input, self.document_executable.clone()).await
+				}
+			}
 		})
 		.await?;
 		let slot = before(deadline, async {
@@ -611,7 +695,7 @@ impl Service {
 				.map_err(|_| ServiceUnavailable)
 		})
 		.await?;
-		let context = Arc::new(submission.context);
+		let context = Arc::new(context);
 		let prompt_context = Arc::clone(&context);
 		let prompt = before(deadline, async move {
 			tokio::task::spawn_blocking(move || Arc::new(Prompt::new(&prompt_context, evidence)))

@@ -13,7 +13,7 @@ use serde::de;
 use uuid::Uuid;
 
 /// Maximum decoded file size.
-pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_FILE_BYTES: usize = 12 * 1024 * 1024;
 /// Maximum reader response body.
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 /// Maximum number of distinct QR codes in one captured receipt.
@@ -118,6 +118,13 @@ pub enum Input {
 		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
 		receipt_qr_codes: ReceiptCodes,
 	},
+	/// A receipt already kept in the budget's private inbox. The reader
+	/// fetches the scan itself; no receipt bytes cross the device bridge.
+	Receipt {
+		receipt_id: Uuid,
+		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
+		receipt_qr_codes: ReceiptCodes,
+	},
 }
 
 impl Input {
@@ -141,6 +148,21 @@ impl Input {
 		Ok(Self::File {
 			mime,
 			data: STANDARD.encode(bytes),
+			receipt_qr_codes,
+		})
+	}
+
+	/// Point at one kept inbox receipt and the QR values decoded from its
+	/// original capture. Bytes stay in the budget's private storage.
+	pub fn receipt(
+		receipt_id: Uuid,
+		receipt_qr_codes: ReceiptCodes,
+	) -> Result<Self, ProblemCode> {
+		if receipt_id.is_nil() {
+			return Err(ProblemCode::InvalidRequest);
+		}
+		Ok(Self::Receipt {
+			receipt_id,
 			receipt_qr_codes,
 		})
 	}

@@ -4,6 +4,7 @@ use openbudget_reader_client::Input;
 use openbudget_reader_client::MediaType;
 use openbudget_reader_client::ProblemCode;
 use openbudget_reader_client::Progress;
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_reader_client::Submission;
 use serde_json::Value;
 use serde_json::json;
@@ -146,6 +147,25 @@ async fn submit_upload_and_poll_use_the_versioned_bearer_wire_contract() {
 		matches!(error, Error::Rejected { status: 404, problem, .. } if problem.code == ProblemCode::JobUnavailable)
 	);
 	server.await.unwrap();
+}
+
+#[test]
+fn a_kept_receipt_is_a_reference_without_file_data() {
+	let receipt = Uuid::from_u128(77);
+	let codes = ReceiptCodes::new(vec!["Receipt £23.80".into()]).unwrap();
+	let input = Input::receipt(receipt, codes.clone()).unwrap();
+	assert_eq!(
+		serde_json::to_value(input).unwrap(),
+		json!({
+			"type": "receipt",
+			"receipt_id": receipt,
+			"receipt_qr_codes": codes,
+		})
+	);
+	assert!(matches!(
+		Input::receipt(Uuid::nil(), ReceiptCodes::default()),
+		Err(ProblemCode::InvalidRequest)
+	));
 }
 
 #[tokio::test]

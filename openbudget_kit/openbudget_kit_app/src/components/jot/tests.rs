@@ -915,6 +915,9 @@ mod screen {
 	/// The household's id: a UUID, as the reader service requires.
 	const HOME: &str = "01a237d8-0000-7000-8000-00000000a001";
 
+	/// One kept inbox receipt: a UUID, as the reader reference requires.
+	const INBOX_ID: &str = "01a237d8-0000-7000-8000-0000000000c1";
+
 	/// A household with one pound account and a Coffee category holding
 	/// £10.00, served as the API would.
 	async fn server() -> (session::Session, Requests) {
@@ -987,6 +990,9 @@ mod screen {
 	struct ReceiptMock {
 		staged: Arc<Mutex<Value>>,
 		kept: Arc<Mutex<Option<Value>>>,
+		/// The compact scan the server kept, served through the private
+		/// download capability after keeping.
+		kept_bytes: Arc<Mutex<Option<Vec<u8>>>>,
 		lose_keep_reply: Arc<std::sync::atomic::AtomicBool>,
 		keep_gate: Option<Arc<tokio::sync::Semaphore>>,
 		/// Holds an original's capability until the test lets it through.
@@ -1000,21 +1006,43 @@ mod screen {
 			match path {
 				"/receipt/beginInboxUpload" => {
 					let mut file = body.clone();
-					file["id"] = json!("inbox-1");
+					file["id"] = json!(INBOX_ID);
 					file["keptAt"] = json!("2026-12-04T09:00:00.000Z");
 					*self.staged.lock().unwrap() = file;
 					let description = json!({"type":"binary","method":"POST",
 						"url":"https://upstream.invalid/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"});
 					(
 						"200 OK",
-						json!({"receiptId":"inbox-1", "uploadDescription":description.to_string()}),
+						json!({"receiptId":INBOX_ID, "uploadDescription":description.to_string()}),
 					)
 				}
 				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability" => {
 					("200 OK", Value::Null)
 				}
 				"/receipt/keepInInbox" => {
-					let file = self.staged.lock().unwrap().clone();
+					let mut file = self.staged.lock().unwrap().clone();
+					if let Some(bytes) = self.kept_bytes.lock().unwrap().clone() {
+						// The durable scan the real inbox keeps is WebP.
+						file["mimeType"] = json!("image/webp");
+						file["optimized"] = json!(true);
+						file["originalSizeBytes"] = file["sizeBytes"].clone();
+						file["sizeBytes"] = json!(bytes.len());
+						file["fileName"] = json!(
+							file["fileName"]
+								.as_str()
+								.unwrap_or("Receipt")
+								.rsplit_once('.')
+								.map_or_else(
+									|| {
+										format!(
+											"{}.jpg",
+											file["fileName"].as_str().unwrap_or("Receipt")
+										)
+									},
+									|(stem, _)| format!("{stem}.jpg")
+								)
+						);
+					}
 					*self.kept.lock().unwrap() = Some(file.clone());
 					if let Some(gate) = &self.keep_gate {
 						gate.acquire().await.unwrap().forget();
@@ -1043,6 +1071,12 @@ mod screen {
 						json!(
 							"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
 						),
+					)
+				}
+				_ if path.contains("method=temporaryFile") => {
+					(
+						"200 OK",
+						json!(self.kept_bytes.lock().unwrap().clone().unwrap_or_default()),
 					)
 				}
 				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
@@ -1211,12 +1245,17 @@ mod screen {
 						"/transaction/delete" => ("200 OK", Value::Null),
 						_ => receipts.respond(&path, &body).await,
 					};
-					let response = response.to_string();
+					let response = if path.contains("method=temporaryFile") {
+						serde_json::from_value::<Vec<u8>>(response).unwrap()
+					} else {
+						response.to_string().into_bytes()
+					};
 					let header = format!(
-						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
 						response.len()
 					);
 					socket.write_all(header.as_bytes()).await.unwrap();
+					socket.write_all(&response).await.unwrap();
 				});
 			}
 		});
@@ -1266,6 +1305,7 @@ mod screen {
 				mime: Some(mime.into()),
 				size: bytes.len() as u64,
 				bytes: Some(Arc::new(bytes.to_vec())),
+				staged: None,
 				receipt_qr_codes: Default::default(),
 			}),
 		))));
@@ -1757,19 +1797,19 @@ mod screen {
 				appeared(&mut tester, &receipts).await;
 				tester.tap(&receipts).unwrap();
 				assert!(matches!(navigation.current(), Route::InboxReceipts(_)));
-				let original = button("Open original for receipt.pdf");
+				let original = button("Open scan for receipt.pdf");
 				appeared(&mut tester, &original).await;
 				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [json!({"entityId":HOME})]);
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
-				gone(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
 				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
 				assert!(urls[0].ends_with("/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
-					json!({"entityId":HOME,"receiptId":"inbox-1"})
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
 			})
 			.await;
@@ -1849,15 +1889,15 @@ mod screen {
 					ReceiptMock::default(),
 				)
 				.await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [
 					json!({"entityId":HOME})
 				]);
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
-				gone(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
 				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
@@ -1865,11 +1905,70 @@ mod screen {
 					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
 				));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
-					json!({"entityId":HOME,"receiptId":"inbox-1"})
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
 				assert!(
 					tester
-						.query(&Finder::text("Could not open the original. Try again."))
+						.query(&Finder::text("Could not open the scan. Try again."))
+						.unwrap()
+						.is_none()
+				);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn an_optimized_scan_is_named_webp_and_opens_from_the_inbox() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let receipts = ReceiptMock::default();
+				*receipts.kept.lock().unwrap() = Some(json!({
+					"id":INBOX_ID,
+					"fileName":"Camera photo.webp",
+					"mimeType":"image/webp",
+					"sizeBytes":491_520,
+					"keptAt":"2026-12-04T09:00:00.000Z",
+					"optimized":true,
+					"originalSizeBytes":6_291_456
+				}));
+				let (session, requests) = serve_with_receipts(
+					vec![("coffee", "Coffee", 1000)],
+					Reader::default(),
+					Vec::new(),
+					receipts,
+				)
+				.await;
+				session.remember_entities([household()]);
+				let (_navigation, mut tester) = mount(
+					Route::InboxReceipts(crate::routes::InboxReceipts {
+						entity_id: HOME.into(),
+					}),
+					session,
+					390.0,
+				);
+				let scan = button("Open scan for Camera photo.webp");
+				appeared(&mut tester, &scan).await;
+				tester.get(&Finder::text("Camera photo.webp")).unwrap();
+				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [
+					json!({"entityId":HOME})
+				]);
+
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&scan).unwrap();
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
+				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
+				assert_eq!(urls.len(), 1);
+				assert!(urls[0].starts_with("http://127.0.0.1:"));
+				assert!(urls[0].ends_with(
+					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+				));
+				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
+				]);
+				assert!(
+					tester
+						.query(&Finder::text("Could not open the scan. Try again."))
 						.unwrap()
 						.is_none()
 				);
@@ -1888,11 +1987,11 @@ mod screen {
 				let retry = receipts.clone();
 				let (_session, _requests, _navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				let failed = Finder::text("Could not open the original. Try again.");
+				let failed = Finder::text("Could not open the scan. Try again.");
 				appeared(&mut tester, &failed).await;
 				assert!(crate::receipt_entry::TEST_OPENED.take().unwrap().is_empty());
 
@@ -1924,11 +2023,11 @@ mod screen {
 				};
 				let (session, requests, navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
 
 				session.sign_in(next_credentials());
 				navigation.replace(crate::routes::Login);
@@ -1957,11 +2056,11 @@ mod screen {
 				};
 				let (_session, _requests, navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
 				assert!(tester.tap(&original).is_err());
 
 				tester.tap(&button("Back to More")).unwrap();

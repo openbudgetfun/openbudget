@@ -85,6 +85,10 @@ optional-plugins = ["gemma"]
 [native.plugin-options.http]
 origins = ["https://api.openbudget.app", "https://api-staging.openbudget.app"]
 timeout_ms = 180000
+# The bridge caps one encoded reply at 8 MiB. Keep the body under that with
+# room for response headers, so a compact kept scan can be read back after a
+# large photo was streamed straight to storage by the native picker.
+max_body_bytes = 8290304
 
 [codepush]
 enabled = false

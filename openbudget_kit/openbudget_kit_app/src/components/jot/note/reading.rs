@@ -76,7 +76,9 @@ fn reading(material: &Material) -> Note {
 			mime: MediaType::Pdf,
 			..
 		} => (En.jot_reading_pdf(), En.jot_reading_wait_long()),
-		Material::File { .. } => (En.jot_reading_photo(), En.jot_reading_wait()),
+		Material::File { .. } | Material::Receipt { .. } => {
+			(En.jot_reading_photo(), En.jot_reading_wait())
+		}
 	};
 	Note::new(Kind::Working, En.jot_label_reading())
 		.words(words)
@@ -207,7 +209,9 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 					mime: MediaType::Pdf | MediaType::Text,
 					..
 				} => En.jot_label_read_file(),
-				Material::File { .. } => En.jot_label_read_photo(),
+				Material::File { .. } | Material::Receipt { .. } => {
+					En.jot_label_read_photo()
+				}
 			}
 			.into();
 		}

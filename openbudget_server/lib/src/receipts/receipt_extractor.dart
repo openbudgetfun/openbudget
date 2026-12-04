@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:openbudget_core/openbudget_core.dart' show CurrencyCode;
+import 'package:openbudget_server/src/receipts/receipt_image.dart';
 
 /// Fields read from a receipt for human review. Null indicates missing or
 /// ambiguous evidence. Amounts use the minor units of [currencyCode].
@@ -45,9 +46,9 @@ final class ReceiptExtractionException implements Exception {
   String toString() => message;
 }
 
-const int _maxInputBytes = 10 * 1024 * 1024;
-const _maxImagePixels = 16000000;
-const _maxImageSide = 10000;
+const int _maxInputBytes = maxReceiptBytes;
+const int _maxImagePixels = maxReceiptImagePixels;
+const int _maxImageSide = maxReceiptImageSide;
 const _maxPdfPages = 5;
 const _maxRasterSide = 2400;
 const int _maxTextBytes = 256 * 1024;
@@ -55,7 +56,7 @@ const int _maxErrorBytes = 16 * 1024;
 const _timeLimit = Duration(seconds: 25);
 final _readableText = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
-/// Recognizes a PNG, JPEG or PDF receipt locally. [baseCurrencyCode] can
+/// Recognizes a PNG, JPEG, WebP or PDF receipt locally. [baseCurrencyCode] can
 /// resolve a matching ambiguous currency symbol when one is printed.
 Future<ReceiptExtraction> extractReceipt(
   Uint8List bytes, {
@@ -64,20 +65,22 @@ Future<ReceiptExtraction> extractReceipt(
 }) async {
   if (bytes.isEmpty || bytes.length > _maxInputBytes) {
     throw const ReceiptExtractionException(
-      'Receipt must be nonempty and no larger than 10 MiB.',
+      'Receipt must be nonempty and no larger than 12 MiB.',
     );
   }
 
-  final extension = switch (mimeType.trim().toLowerCase()) {
+  final mime = mimeType.trim().toLowerCase();
+  final extension = switch (mime) {
     'image/png' => 'png',
     'image/jpeg' => 'jpg',
+    'image/webp' => 'webp',
     'application/pdf' => 'pdf',
     _ => throw const ReceiptExtractionException(
       'Upload a PNG, JPEG or PDF receipt.',
     ),
   };
 
-  _validateFile(bytes, extension);
+  _validateFile(bytes, mime);
 
   final clock = Stopwatch()..start();
 
@@ -87,7 +90,15 @@ Future<ReceiptExtraction> extractReceipt(
     try {
       // Leptonica rejects absolute image paths through symlinked directories.
       final path = await directory.resolveSymbolicLinks();
-      final file = await File('$path/input.$extension').writeAsBytes(bytes);
+      final prepared = switch (mime) {
+        'application/pdf' => bytes,
+        'image/webp' => await _webpForReading(bytes),
+        _ => await _shrinkForReading(bytes, mime),
+      };
+      final readableExtension = mime == 'image/webp' ? 'png' : extension;
+      final file = await File(
+        '$path/input.$readableExtension',
+      ).writeAsBytes(prepared);
       final rawText = extension == 'pdf'
           ? await _readPdf(file, clock)
           : await _recognizeImage(file, clock);
@@ -110,22 +121,24 @@ Future<ReceiptExtraction> extractReceipt(
 }
 
 /// Checks the MIME signature and bounds raster dimensions before native decode.
-void _validateFile(Uint8List bytes, String extension) {
-  if (extension == 'pdf' &&
+void _validateFile(Uint8List bytes, String mimeType) {
+  if (mimeType == 'application/pdf' &&
       bytes.length >= 5 &&
       ascii.decode(bytes.sublist(0, 5), allowInvalid: true) == '%PDF-') {
     return;
   }
 
-  final size = switch (extension) {
-    'png' => _pngSize(bytes),
-    'jpg' => _jpegSize(bytes),
+  final size = switch (mimeType) {
+    'image/png' || 'image/jpeg' || 'image/webp' => receiptImageSize(
+      bytes,
+      mimeType,
+    ),
     _ => null,
   };
 
   if (size == null || size.width == 0 || size.height == 0) {
     throw ReceiptExtractionException(
-      'The ${extension.toUpperCase()} receipt is malformed.',
+      'The ${_imageLabel(mimeType)} receipt is malformed.',
     );
   }
 
@@ -133,66 +146,46 @@ void _validateFile(Uint8List bytes, String extension) {
       size.height > _maxImageSide ||
       size.width * size.height > _maxImagePixels) {
     throw const ReceiptExtractionException(
-      'Receipt image exceeds 16 megapixels or 10,000 pixels on one side. '
+      'Receipt image exceeds 50 megapixels or 12,000 pixels on one side. '
       'Resize it and try again.',
     );
   }
 }
 
-/// Reads the PNG signature and mandatory initial IHDR chunk.
-({int width, int height})? _pngSize(Uint8List bytes) {
-  if (bytes.length < 33) return null;
+String _imageLabel(String mimeType) => switch (mimeType) {
+  'image/png' => 'PNG',
+  'image/jpeg' => 'JPEG',
+  'image/webp' => 'WebP',
+  _ => 'image',
+};
 
-  final data = ByteData.sublistView(bytes);
-
-  if (data.getUint32(0) != 0x89504e47 ||
-      data.getUint32(4) != 0x0d0a1a0a ||
-      data.getUint32(8) != 13 ||
-      data.getUint32(12) != 0x49484452) {
-    return null;
+/// Sends the reader a bounded JPEG, rather than decoding a 5 to 8 MB camera
+/// frame that Tesseract does not need.
+Future<Uint8List> _shrinkForReading(Uint8List bytes, String mimeType) async {
+  try {
+    return (await optimizeReceiptImage(
+          bytes,
+          mimeType,
+          side: 2600,
+          quality: 90,
+          format: ReceiptImageFormat.jpeg,
+        ))?.bytes ??
+        bytes;
+  } on ReceiptImageException {
+    throw const ReceiptExtractionException(
+      'Could not prepare this receipt photo. Try a different JPEG or PNG.',
+    );
   }
-
-  return (width: data.getUint32(16), height: data.getUint32(20));
 }
 
-/// Searches the JPEG header segments for a Start of Frame marker.
-({int width, int height})? _jpegSize(Uint8List bytes) {
-  if (bytes.length < 4 || bytes[0] != 0xff || bytes[1] != 0xd8) return null;
-
-  final data = ByteData.sublistView(bytes);
-  var offset = 2;
-
-  while (offset < bytes.length && bytes[offset++] == 0xff) {
-    while (offset < bytes.length && bytes[offset] == 0xff) {
-      offset++;
-    }
-
-    if (offset + 2 >= bytes.length) return null;
-
-    final marker = bytes[offset++];
-    final length = data.getUint16(offset);
-
-    if (marker == 0xda || length < 2 || offset + length > bytes.length) {
-      return null;
-    }
-
-    if (marker >= 0xc0 &&
-        marker <= 0xcf &&
-        marker != 0xc4 &&
-        marker != 0xc8 &&
-        marker != 0xcc) {
-      if (length < 8) return null;
-
-      return (
-        width: data.getUint16(offset + 5),
-        height: data.getUint16(offset + 3),
-      );
-    }
-
-    offset += length;
+/// Decodes a durable WebP receipt to a transient PNG. Tesseract builds vary in
+/// WebP support, so recognition never depends on the native loader.
+Future<Uint8List> _webpForReading(Uint8List bytes) async {
+  try {
+    return await receiptImageForReader(bytes, 'image/webp');
+  } on ReceiptImageException catch (error) {
+    throw ReceiptExtractionException(error.message);
   }
-
-  return null;
 }
 
 /// Keeps searchable text on each page and OCRs pages without readable text.

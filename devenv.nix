@@ -42,6 +42,9 @@ in
       nixfmt
       poppler-utils
       (tesseract.override { enableLanguages = [ "eng" ]; })
+      # Shrink receipt photos before they are kept. libvips is the server's
+      # image worker, alongside poppler and Tesseract.
+      vips
       # Rasterise and compress the platform icons for
       # openbudget_scripts:render_brand.
       oxipng

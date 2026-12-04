@@ -6,7 +6,9 @@ use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::Error;
+use uuid::Uuid;
 
 use super::act;
 use crate::components::budget_navigation::receipt_inbox_available;
@@ -14,11 +16,12 @@ use crate::components::calm;
 use crate::components::intake;
 use crate::components::ledger_icons::Icon;
 use crate::receipt_entry::SelectedFile;
+use crate::receipt_entry::Upload;
+use crate::receipt_entry::upload;
 use crate::routes::Navigation;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
 use crate::services::reader::Material;
-use crate::services::reader::MediaType;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::BALLPOINT;
@@ -180,28 +183,10 @@ impl Scope {
 		let receipt_id = match stage {
 			Some(id) => id,
 			None => {
-				let uploaded = self
-					.session
-					.request(|client, token| {
-						let (scope, selected) = (self.clone(), file.clone());
-						async move {
-							if !scope.in_budget() {
-								return Err(Error::InvalidPayload);
-							}
-							// Session only replays a login 401. The private binary
-							// transfer reports capability failures separately.
-							client
-								.upload_inbox_receipt(
-									&token,
-									&scope.entity_id,
-									&selected.name,
-									selected.mime,
-									&selected.bytes,
-								)
-								.await
-						}
-					})
-					.await;
+				if !self.in_budget() {
+					return;
+				}
+				let uploaded = upload(&self.session, &self.entity_id, &file, Upload::Inbox).await;
 				let Ok(id) = uploaded else {
 					self.show(Some(Step::Retry(file, None)));
 					return;
@@ -214,6 +199,7 @@ impl Scope {
 							async move { client.discard_inbox_upload(&token, &entity_id, &id).await }
 						})
 						.await;
+					file.forget_staged().await;
 					return;
 				}
 				id
@@ -240,6 +226,7 @@ impl Scope {
 			self.show(Some(Step::Retry(file, Some(receipt_id))));
 			return;
 		};
+		file.forget_staged().await;
 
 		if !self.in_budget() {
 			return;
@@ -248,22 +235,43 @@ impl Scope {
 			.jot
 			.receipts_revision
 			.update(|revision| *revision += 1);
-		if self.show(Some(Step::Saved(kept.file_name))) {
-			let mime = match file.mime {
-				"image/jpeg" => MediaType::Jpeg,
-				"image/png" => MediaType::Png,
-				"application/pdf" => MediaType::Pdf,
-				_ => return,
-			};
-			let material = Material::File {
-				name: file.name,
-				mime,
-				bytes: file.bytes,
-				receipt_qr_codes: file.receipt_qr_codes,
-			};
-			let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
-			act::begin_read(&self.session, accounts, material);
+		if self.show(Some(Step::Saved(kept.file_name.clone()))) {
+			self.read_kept(kept, file.receipt_qr_codes);
 		}
+	}
+
+	/// Reads the compact scan the server kept by reference. The reader fetches
+	/// it from private storage, so neither the original nor the durable scan
+	/// crosses the native bridge a second time.
+	fn read_kept(
+		&self,
+		kept: openbudget_serverpod_client::receipt::InboxReceipt,
+		receipt_qr_codes: ReceiptCodes,
+	) {
+		// The media types the receipt inbox keeps: an optimized scan is WebP,
+		// a small original keeps its JPEG or PNG, and a PDF keeps its type.
+		let readable = matches!(
+			kept.mime_type.as_str(),
+			"image/jpeg" | "image/png" | "image/webp" | "application/pdf"
+		);
+		if !self.in_budget() || !readable {
+			return;
+		}
+		let Ok(receipt_id) = Uuid::parse_str(&kept.id) else {
+			return;
+		};
+		if receipt_id.is_nil() {
+			return;
+		}
+		let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
+		act::begin_read(
+			&self.session,
+			accounts,
+			Material::Receipt {
+				receipt_id,
+				receipt_qr_codes,
+			},
+		);
 	}
 }
 
@@ -282,8 +290,14 @@ pub(super) fn pick(session: &Session, navigation: &Navigation, camera: bool) {
 			match incoming {
 				None => Ok(None),
 				Some(Incoming::File(file)) => {
-					let bytes = file.bytes.ok_or(En.receipt_file_type())?;
-					SelectedFile::from_scanned(file.name, bytes, file.receipt_qr_codes).map(Some)
+					if let Some(bytes) = file.bytes {
+						SelectedFile::from_scanned(file.name, bytes, file.receipt_qr_codes)
+							.map(Some)
+					} else if let Some(staged) = file.staged {
+						SelectedFile::from_staged(staged).map(Some)
+					} else {
+						Err(En.receipt_file_type())
+					}
 				}
 				_ => Err(En.receipt_file_type()),
 			}

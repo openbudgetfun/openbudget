@@ -76,6 +76,7 @@ tokio = { version = "1", features = ["rt"] }
 leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false }
 
 [dev-dependencies]
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b" }
 leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 

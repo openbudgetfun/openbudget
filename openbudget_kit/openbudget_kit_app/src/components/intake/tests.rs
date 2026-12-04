@@ -15,6 +15,7 @@ fn found(name: &str, bytes: &[u8]) -> Found {
 		mime: None,
 		size: bytes.len() as u64,
 		bytes: Some(Arc::new(bytes.to_vec())),
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})))
 }
@@ -270,7 +271,7 @@ fn what_cannot_be_read_says_so_and_offers_another_file() {
 					limit: crate::services::intake::RECEIPT_LIMIT,
 				}),
 			),
-			"This file is 6.2 MB. Receipts can be up to 4 MB.",
+			"This file is 6.2 MB. Receipts can be up to 12 MB.",
 		),
 		(
 			Offer::new(

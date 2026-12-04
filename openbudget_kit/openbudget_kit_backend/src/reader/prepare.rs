@@ -41,8 +41,31 @@ const MAX_IMAGE_PIXELS: u64 = 12_000_000;
 const MAX_IMAGE_SIDE: u32 = 6000;
 const MODEL_IMAGE_SIDE: u32 = 1600;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const WEBP_RIFF: &[u8] = b"RIFF";
+const WEBP_TAG: &[u8] = b"WEBP";
 
 pub const DOCUMENT_WORKER_ARGUMENT: &str = "--reader-document-worker";
+
+/// The binary formats the worker accepts. WebP is only reachable through a
+/// kept-inbox reference, never through the public file declaration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Format {
+	Pdf,
+	Png,
+	Jpeg,
+	Webp,
+}
+
+impl Format {
+	fn from_media(mime: MediaType) -> Option<Self> {
+		match mime {
+			MediaType::Pdf => Some(Self::Pdf),
+			MediaType::Png => Some(Self::Png),
+			MediaType::Jpeg => Some(Self::Jpeg),
+			MediaType::Text => None,
+		}
+	}
+}
 
 pub(super) enum Evidence {
 	Sentence(String),
@@ -67,11 +90,33 @@ pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidenc
 			match file {
 				File::Prepared(evidence) => Ok(evidence),
 				File::Binary(bytes) => {
-					read_in_worker(executable, mime, &bytes, receipt_qr_codes).await
+					let format = Format::from_media(mime).ok_or(TypeMismatch)?;
+					read_in_worker(executable, format, &bytes, receipt_qr_codes).await
 				}
 			}
 		}
+		// A receipt reference is resolved to bytes by the service before
+		// preparation, so this layer never sees the id.
+		Input::Receipt { .. } => Err(InvalidRequest),
 	}
+}
+
+/// Prepares a scan fetched from the budget's private inbox. This is the one
+/// path that accepts WebP; the bytes are sniffed and bounded here rather than
+/// trusted from the caller or the storage response.
+pub(super) async fn prepare_kept(
+	bytes: Vec<u8>,
+	receipt_qr_codes: ReceiptCodes,
+	executable: PathBuf,
+) -> Result<Evidence, ProblemCode> {
+	if bytes.len() > MAX_FILE_BYTES {
+		return Err(InputTooLarge);
+	}
+	if bytes.is_empty() {
+		return Err(BlankInput);
+	}
+	let format = sniff_format(&bytes).ok_or(UnreadableDocument)?;
+	read_in_worker(executable, format, &bytes, receipt_qr_codes).await
 }
 
 enum File {
@@ -112,6 +157,29 @@ fn sniff(bytes: &[u8]) -> Option<MediaType> {
 	}
 	let text = std::str::from_utf8(bytes).ok()?;
 	text.chars().all(is_text_char).then_some(MediaType::Text)
+}
+
+/// Sniffs the binary formats the worker accepts, including the durable WebP
+/// a kept receipt can hold. The RIFF length must match the file exactly so a
+/// polyglot cannot hide data after the image.
+fn sniff_format(bytes: &[u8]) -> Option<Format> {
+	if bytes.starts_with(PNG_SIGNATURE) {
+		return Some(Format::Png);
+	}
+	if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+		return Some(Format::Jpeg);
+	}
+	if bytes.starts_with(b"%PDF-") {
+		return Some(Format::Pdf);
+	}
+	let riff = bytes.get(..12)?;
+	if &riff[..4] == WEBP_RIFF && &riff[8..] == WEBP_TAG {
+		let declared = u32::from_le_bytes(riff[4..8].try_into().ok()?) as usize;
+		if declared.checked_add(8) == Some(bytes.len()) {
+			return Some(Format::Webp);
+		}
+	}
+	None
 }
 
 fn is_text_char(character: char) -> bool {
@@ -221,23 +289,24 @@ fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, Problem
 }
 
 fn read_binary(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
-	match sniff(bytes) {
-		Some(MediaType::Pdf) => extract_pdf(bytes).map(String::into_bytes),
-		Some(MediaType::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
-		Some(MediaType::Jpeg) if bytes.ends_with(&[0xff, 0xd9]) => {
+	match sniff_format(bytes) {
+		Some(Format::Pdf) => extract_pdf(bytes).map(String::into_bytes),
+		Some(Format::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
+		Some(Format::Jpeg) if bytes.ends_with(&[0xff, 0xd9]) => {
 			normalize_image(bytes, ImageFormat::Jpeg)
 		}
+		Some(Format::Webp) => normalize_image(bytes, ImageFormat::WebP),
 		_ => Err(UnreadableDocument),
 	}
 }
 
 async fn read_in_worker(
 	executable: PathBuf,
-	mime: MediaType,
+	format: Format,
 	bytes: &[u8],
 	receipt_qr_codes: ReceiptCodes,
 ) -> Result<Evidence, ProblemCode> {
-	let reply_limit = if mime == MediaType::Pdf {
+	let reply_limit = if format == Format::Pdf {
 		MAX_TEXT_BYTES
 	} else {
 		MAX_IMAGE_REPLY_BYTES
@@ -247,7 +316,7 @@ async fn read_in_worker(
 	let output =
 		Bytes::from(run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?);
 	match output.split_first() {
-		Some((0, document)) if mime == MediaType::Pdf => {
+		Some((0, document)) if format == Format::Pdf => {
 			std::str::from_utf8(document)
 				.map(|text| Evidence::Document(text.to_owned()))
 				.map_err(|_| UnreadableDocument)
@@ -538,6 +607,66 @@ mod tests {
 		let mut polyglot = image;
 		polyglot.extend_from_slice(b"PK\x03\x04 archive");
 		assert_eq!(read_binary(&polyglot), Err(UnreadableDocument));
+	}
+
+	fn webp_fixture(width: u32, height: u32) -> Vec<u8> {
+		let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+		for index in 0..(width * height) {
+			let value = if index == 0 { 0 } else { 255 };
+			pixels.extend_from_slice(&[value, value, value]);
+		}
+		let mut webp = Vec::new();
+		image_webp::WebPEncoder::new(&mut webp)
+			.encode(&pixels, width, height, image_webp::ColorType::Rgb8)
+			.unwrap();
+		webp
+	}
+
+	fn lossy_webp_fixture(width: u32, height: u32) -> Vec<u8> {
+		let mut pixels = vec![255_u8; (width * height * 3) as usize];
+		pixels[..3].copy_from_slice(&[0, 0, 0]);
+		let mut webp = Vec::new();
+		let mut encoder = image_webp::WebPEncoder::new(&mut webp);
+		let mut params = image_webp::EncoderParams::default();
+		params.use_lossy = true;
+		params.lossy_quality = 80;
+		encoder.set_params(params);
+		encoder
+			.encode(&pixels, width, height, image_webp::ColorType::Rgb8)
+			.unwrap();
+		webp
+	}
+
+	#[test]
+	fn lossy_webp_from_the_durable_encoder_is_accepted() {
+		let webp = lossy_webp_fixture(24, 16);
+		assert_eq!(sniff_format(&webp), Some(Format::Webp));
+		let png = read_binary(&webp).unwrap();
+		assert_eq!(
+			image::load_from_memory(&png)
+				.unwrap()
+				.into_rgb8()
+				.dimensions(),
+			(24, 16)
+		);
+	}
+
+	#[test]
+	fn durable_webp_is_decoded_and_sent_to_the_provider_as_png() {
+		let webp = webp_fixture(2, 1);
+		assert_eq!(sniff_format(&webp), Some(Format::Webp));
+		// The public file contract cannot smuggle WebP past its declaration.
+		assert_eq!(sniff(&webp), None);
+		let png = read_binary(&webp).unwrap();
+		assert!(png.starts_with(PNG_SIGNATURE));
+		let decoded = image::load_from_memory(&png).unwrap().into_rgb8();
+		assert_eq!(decoded.dimensions(), (2, 1));
+		assert_eq!(decoded.get_pixel(0, 0).0, [0, 0, 0]);
+		assert_eq!(decoded.get_pixel(1, 0).0, [255, 255, 255]);
+
+		let mut trailing = webp;
+		trailing.push(0);
+		assert_eq!(read_binary(&trailing), Err(UnreadableDocument));
 	}
 
 	#[test]
