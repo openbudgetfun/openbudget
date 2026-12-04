@@ -12,6 +12,7 @@ mod payee;
 mod proposals;
 mod recurring;
 mod register;
+mod terms;
 mod wallet;
 use std::fmt;
 
@@ -22,6 +23,7 @@ pub use payee::Payee;
 pub use proposals::*;
 pub use recurring::*;
 pub use register::*;
+pub use terms::*;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

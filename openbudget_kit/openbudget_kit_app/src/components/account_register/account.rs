@@ -145,6 +145,7 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 										opening_date: Some(&date),
 										institution_id: None,
 										note: None,
+										terms: None,
 									},
 								)
 								.await

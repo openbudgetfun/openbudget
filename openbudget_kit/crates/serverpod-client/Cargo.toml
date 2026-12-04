@@ -8,6 +8,7 @@ publish = false
 leptoskit-guest = ["leptoskit_plugin_http/guest"]
 
 [dependencies]
+openbudget-debt = { path = "../debt" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

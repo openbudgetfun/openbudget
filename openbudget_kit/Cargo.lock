@@ -4593,6 +4593,7 @@ name = "openbudget-serverpod-client"
 version = "0.1.0"
 dependencies = [
  "leptoskit_plugin_http",
+ "openbudget-debt",
  "reqwest",
  "serde",
  "serde_json",

@@ -49,6 +49,9 @@ pub struct CreateAccount<'a> {
 	pub opening_date: Option<&'a str>,
 	pub institution_id: Option<&'a str>,
 	pub note: Option<&'a str>,
+	/// The product and terms, stored with the account in one write.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub terms: Option<crate::AccountTermsInput>,
 }
 
 /// Mutable account fields. A null field normally preserves its value.

@@ -1832,6 +1832,7 @@ async fn account_calls_cover_opening_balance_editing_and_lifecycle() {
 		opening_date: Some(DATE),
 		institution_id: Some(PEER_ID),
 		note: Some("Bills"),
+		terms: None,
 	};
 	let created = wire_call(
 		"account/create",
@@ -2506,4 +2507,96 @@ async fn wallet_sync_and_disconnect_name_the_wallet() {
 		json!({"walletId": "wallet", "deleteAccount": true}),
 	)
 	.await;
+}
+
+#[tokio::test]
+async fn account_terms_and_charges_use_generated_shapes() {
+	use openbudget_serverpod_client::AccountChargeKind;
+	use openbudget_serverpod_client::AccountProduct;
+	use openbudget_serverpod_client::AccountTerms;
+	use openbudget_serverpod_client::AccountTermsInput;
+	use openbudget_serverpod_client::DistanceUnit;
+	use openbudget_serverpod_client::Terms;
+
+	let input = AccountTermsInput::new(
+		AccountProduct::PersonalContractPurchase,
+		Terms {
+			lender: Some("Black Horse".into()),
+			rate_bps: Some(990),
+			scheduled_payment_minor: Some(28_900),
+			term_months: Some(48),
+			final_payment_minor: Some(745_000),
+			distance_unit: Some(DistanceUnit::Miles),
+			annual_distance: Some(8_000),
+			excess_distance_milli_minor: Some(8_000),
+			..Terms::default()
+		},
+	);
+	let stored = json!({
+		"__className__": "AccountTerms", "id": PEER_ID, "accountId": ACCOUNT_ID,
+		"product": "personalContractPurchase", "lender": "Black Horse", "rateBps": 990,
+		"deferredInterest": false, "minimumPlusInterest": false, "scheduledPaymentMinor": 28900,
+		"termMonths": 48, "finalPaymentMinor": 745000, "distanceUnit": "miles",
+		"annualDistance": 8000, "excessDistanceMilliMinor": 8000,
+		"createdAt": "2026-12-04T00:00:00.000Z", "updatedAt": "2026-12-04T00:00:00.000Z",
+	});
+	let saved: AccountTerms = wire_call(
+		"account/setTerms",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID,
+			"terms": {
+				"__className__": "AccountTermsInput", "product": "personalContractPurchase",
+				"lender": "Black Horse", "rateBps": 990, "deferredInterest": false,
+				"minimumPlusInterest": false, "scheduledPaymentMinor": 28900, "termMonths": 48,
+				"finalPaymentMinor": 745000, "distanceUnit": "miles", "annualDistance": 8000,
+				"excessDistanceMilliMinor": 8000,
+			},
+		}),
+		stored.clone(),
+		async |client| client.set_account_terms("token", ACCOUNT_ID, &input).await,
+	)
+	.await;
+	assert_eq!(saved.product, AccountProduct::PersonalContractPurchase);
+	assert_eq!(saved.terms, input.terms);
+
+	let none = wire_call(
+		"account/getTerms",
+		Some("token"),
+		json!({"accountId": ACCOUNT_ID}),
+		Value::Null,
+		async |client| client.account_terms("token", ACCOUNT_ID).await,
+	)
+	.await;
+	assert_eq!(none, None);
+
+	let charge = json!({
+		"__className__": "AccountChargeView", "id": PEER_ID, "accountId": ACCOUNT_ID,
+		"transactionId": PEER_ID, "kind": "missedPayment", "date": DATE, "amountMinor": 1200,
+		"description": "Missed payment fee",
+	});
+	let added = wire_call(
+		"account/addCharge",
+		Some("token"),
+		json!({
+			"accountId": ACCOUNT_ID, "kind": "missedPayment", "amountMinor": 1200,
+			"date": DATE, "memo": null,
+		}),
+		charge,
+		async |client| {
+			client
+				.add_account_charge(
+					"token",
+					ACCOUNT_ID,
+					AccountChargeKind::MissedPayment,
+					1200,
+					DATE,
+					None,
+				)
+				.await
+		},
+	)
+	.await;
+	assert_eq!(added.kind, AccountChargeKind::MissedPayment);
+	assert_eq!(added.amount_minor, 1200);
 }
