@@ -803,9 +803,9 @@ fn receipt_section(
 }
 
 /// Opens a receipt's original through the private storage capability the
-/// server issues for that one receipt, saying "Opening original…" while it
-/// is fetched and so if it fails. `here` is the page the action is on: a
-/// result that arrives after the reader has left is dropped.
+/// server issues for that one receipt, saying "Opening scan…" while it is
+/// fetched and so if it fails. `here` is the page the action is on: a result
+/// that arrives after the reader has left is dropped.
 pub(crate) fn download(
 	session: &session::Session,
 	navigation: &Navigation,
@@ -830,7 +830,7 @@ pub(crate) fn download(
 				navigation.clone(),
 				entity_id.clone(),
 			);
-			status.set("Opening original…".into());
+			status.set("Opening scan…".into());
 			tasks::spawn(async move {
 				let result = session
 					.request(move |client, token| {
@@ -853,7 +853,7 @@ pub(crate) fn download(
 					status.set(if opened {
 						String::new()
 					} else {
-						"Could not open the original. Try again.".into()
+						"Could not open the scan. Try again.".into()
 					});
 				}
 			});

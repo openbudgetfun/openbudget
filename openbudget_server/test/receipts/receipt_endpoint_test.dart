@@ -50,6 +50,8 @@ void main() {
     EntityRealtimeNotifier.resetForTests();
     AccountService.resetForTests();
     ReceiptService.debugAfterDurableWrite = null;
+    ReceiptService.debugAfterCommit = null;
+    ReceiptService.debugBeforeSourceDelete = null;
   });
 
   List<JournalLineInput> lines(int amount) {
@@ -594,6 +596,8 @@ void main() {
       expect(download.status, HttpStatus.ok);
       expect(download.bytes.length, kept.sizeBytes);
       expect(sha256.convert(download.bytes).toString(), stored.digest);
+      expect(download.contentType, 'image/webp');
+      expect(download.contentDisposition, isNull);
       expect(img.decodeWebP(download.bytes), isNotNull);
       expect(
         await server.session.storage.fileExists(
@@ -824,6 +828,10 @@ void main() {
         final download = await _binary(server, url);
         expect(download.status, HttpStatus.ok);
         expect(download.bytes.length, kept.sizeBytes);
+        // The viewer renders the kept bytes because the response carries the
+        // compact photo's own media type and is not an attachment.
+        expect(download.contentType, 'image/webp');
+        expect(download.contentDisposition, isNull);
         final decoded = img.decodeWebP(download.bytes)!;
         expect(decoded.width, lessThanOrEqualTo(durableReceiptImageSide));
         expect(decoded.height, lessThanOrEqualTo(durableReceiptImageSide));
@@ -1016,6 +1024,167 @@ void main() {
         expect(download.bytes.length, kept.sizeBytes);
         expect(img.decodeWebP(download.bytes), isNotNull);
         expect(sha256.convert(download.bytes).toString(), stored.digest);
+      },
+    );
+
+    test(
+      'a stop after the row commits cleans the source on the next keep',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _retriablePhoto();
+        final upload = await uploadInbox(bytes, 'image/jpeg', 'Stopped.jpg');
+        final sourcePath = Uri.parse(
+          _uploadUrl(upload),
+        ).queryParameters['path']!;
+        final compactPath = '$sourcePath.webp';
+
+        var stopped = false;
+        ReceiptService.debugAfterCommit = () {
+          if (stopped) return;
+          stopped = true;
+          throw StateError('simulated stop after commit');
+        };
+        await expectLater(
+          endpoint.keepInInbox(book.session, personalId, upload.receiptId),
+          throwsA(isA<StateError>()),
+        );
+        expect(stopped, isTrue);
+
+        // The database already points at the compact object, so the interrupted
+        // call cannot undo it; only the superseded upload is left behind.
+        final committed = (await ReceiptAttachment.db.findById(
+          server.session,
+          upload.receiptId,
+        ))!;
+        expect(committed.inboxKeptAt, isNotNull);
+        expect(committed.optimized, isTrue);
+        expect(committed.storagePath, compactPath);
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isTrue,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: compactPath,
+          ),
+          isTrue,
+        );
+
+        // The retry returns the same committed row and finishes the cleanup.
+        ReceiptService.debugAfterCommit = null;
+        final kept = await endpoint.keepInInbox(
+          book.newSession(),
+          personalId,
+          upload.receiptId,
+        );
+        expect(kept.id, upload.receiptId);
+        expect(kept.mimeType, 'image/webp');
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isFalse,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: compactPath,
+          ),
+          isTrue,
+        );
+
+        final download = await _binary(
+          server,
+          await endpoint.getInboxDownload(
+            book.newSession(),
+            personalId,
+            kept.id,
+          ),
+        );
+        expect(download.status, HttpStatus.ok);
+        expect(download.contentType, 'image/webp');
+        expect(download.contentDisposition, isNull);
+        expect(download.bytes.length, kept.sizeBytes);
+        expect(img.decodeWebP(download.bytes), isNotNull);
+      },
+    );
+
+    test(
+      'a failed source delete keeps the receipt and retries later',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _retriablePhoto();
+        final upload = await uploadInbox(
+          bytes,
+          'image/jpeg',
+          'Failed delete.jpg',
+        );
+        final sourcePath = Uri.parse(
+          _uploadUrl(upload),
+        ).queryParameters['path']!;
+        final compactPath = '$sourcePath.webp';
+
+        var failed = false;
+        ReceiptService.debugBeforeSourceDelete = () {
+          if (failed) return;
+          failed = true;
+          throw StateError('simulated storage failure');
+        };
+        final kept = await endpoint.keepInInbox(
+          book.session,
+          personalId,
+          upload.receiptId,
+        );
+        expect(failed, isTrue);
+        expect(kept.mimeType, 'image/webp');
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isTrue,
+        );
+
+        ReceiptService.debugBeforeSourceDelete = null;
+        final replay = await endpoint.keepInInbox(
+          book.newSession(),
+          personalId,
+          upload.receiptId,
+        );
+        expect(replay.toJson(), kept.toJson());
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: sourcePath,
+          ),
+          isFalse,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: compactPath,
+          ),
+          isTrue,
+        );
+
+        final download = await _binary(
+          server,
+          await endpoint.getInboxDownload(
+            book.newSession(),
+            personalId,
+            kept.id,
+          ),
+        );
+        expect(download.status, HttpStatus.ok);
+        expect(download.contentType, 'image/webp');
+        expect(download.contentDisposition, isNull);
+        expect(download.bytes.length, kept.sizeBytes);
+        expect(img.decodeWebP(download.bytes), isNotNull);
       },
     );
 

@@ -215,18 +215,18 @@ fn financial_files_the_app_cannot_read_yet_say_so() {
 
 #[test]
 fn files_over_the_limit_name_the_limit() {
-	let receipt = recognise(&unread("Big scan.jpg", 6_500_000));
+	let receipt = recognise(&unread("Big scan.jpg", 13_000_000));
 	assert_eq!(
 		receipt,
 		Recognition::TooLarge {
 			kind: Kind::Receipt,
-			size: 6_500_000,
+			size: 13_000_000,
 			limit: RECEIPT_LIMIT
 		}
 	);
 	assert_eq!(
 		sentence(&receipt),
-		"This file is 6.2 MB. Receipts can be up to 12 MB."
+		"This file is 12.4 MB. Receipts can be up to 12 MB."
 	);
 	let csv = recognise(&unread("Year.csv", 2_400_000));
 	assert_eq!(

@@ -4322,8 +4322,8 @@
   "receiptInboxEmpty": "Your saved receipts will appear here.",
   "receiptInboxLoadFailed": "Could not load receipts. Try again.",
   "receiptInboxMore": "Load older receipts",
-  "receiptInboxOpen": "Open original",
-  "receiptInboxOpenNamed": "Open original for {name}",
+  "receiptInboxOpen": "Open scan",
+  "receiptInboxOpenNamed": "Open scan for {name}",
   "@receiptInboxOpenNamed": {
     "placeholders": {
       "name": {
@@ -4331,8 +4331,8 @@
       }
     }
   },
-  "receiptInboxOpening": "Opening original…",
-  "receiptInboxOpenFailed": "Could not open the original. Try again.",
+  "receiptInboxOpening": "Opening scan…",
+  "receiptInboxOpenFailed": "Could not open the scan. Try again.",
   "jotLabelMove": "Move money",
   "jotCoverAll": "Cover {count} overspent categories from {source}: {total} in all.",
   "@jotCoverAll": {

@@ -141,6 +141,7 @@ fn kind(receipt: &ReceiptSummary) -> String {
 		"application/pdf" => "PDF",
 		"image/png" => "PNG",
 		"image/jpeg" => "JPEG",
+		"image/webp" => "WebP",
 		_ => "File",
 	};
 	format!(
@@ -574,10 +575,27 @@ mod tests {
 	#[test]
 	fn an_optimized_scan_names_the_original_size() {
 		let receipt: ReceiptSummary = serde_json::from_value(json!({
-			"id":"a", "fileName":"Camera.jpg", "mimeType":"image/jpeg",
+			"id":"a", "fileName":"Camera.webp", "mimeType":"image/webp",
 			"sizeBytes":491_520, "optimized":true, "originalSizeBytes":6_291_456,
 		}))
 		.unwrap();
-		assert_eq!(kind(&receipt), "JPEG · 480 KB · optimized from 6.0 MB");
+		assert_eq!(kind(&receipt), "WebP · 480 KB · optimized from 6.0 MB");
+	}
+
+	#[test]
+	fn a_legacy_receipt_keeps_its_own_type_label() {
+		let photo: ReceiptSummary = serde_json::from_value(json!({
+			"id":"a", "fileName":"Receipt photo.png", "mimeType":"image/png",
+			"sizeBytes":768_000, "optimized":false, "originalSizeBytes":null,
+		}))
+		.unwrap();
+		assert_eq!(kind(&photo), "PNG · 750 KB");
+
+		let pdf: ReceiptSummary = serde_json::from_value(json!({
+			"id":"b", "fileName":"Saved.pdf", "mimeType":"application/pdf",
+			"sizeBytes":38_000, "optimized":false, "originalSizeBytes":null,
+		}))
+		.unwrap();
+		assert_eq!(kind(&pdf), "PDF · 38 KB");
 	}
 }

@@ -30,6 +30,20 @@ abstract final class ReceiptService {
   @visibleForTesting
   static void Function()? debugAfterDurableWrite;
 
+  /// Fires after the row commits but before the superseded upload is removed.
+  ///
+  /// Throwing simulates the process stopping at the one point the database can
+  /// no longer undo; the next save retries the cleanup.
+  @visibleForTesting
+  static void Function()? debugAfterCommit;
+
+  /// Fires just before the superseded upload is deleted.
+  ///
+  /// Throwing simulates a storage failure after the row is already committed;
+  /// the next save retries the cleanup.
+  @visibleForTesting
+  static void Function()? debugBeforeSourceDelete;
+
   static Future<ReceiptUpload> beginUpload(
     Session session,
     UuidValue entityId,
@@ -718,7 +732,10 @@ abstract final class ReceiptService {
     final storagePath = receipt.storagePath;
     if (storagePath == null || storagePath == _path(receipt)) return;
 
+    debugAfterCommit?.call();
+
     try {
+      debugBeforeSourceDelete?.call();
       await session.storage.deleteFile(
         storageId: _storage,
         path: _path(receipt),

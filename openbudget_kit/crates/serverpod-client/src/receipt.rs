@@ -40,7 +40,7 @@ pub struct ReceiptSummary {
 	pub file_name: String,
 	pub mime_type: String,
 	pub size_bytes: usize,
-	/// True when the server normalised a new photo to a compact JPEG.
+	/// True when the server normalised a new photo to a compact image.
 	#[serde(default)]
 	pub optimized: bool,
 	/// The uploaded size before normalisation, when `optimized` is true.

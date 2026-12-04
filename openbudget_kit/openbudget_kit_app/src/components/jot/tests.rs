@@ -1757,13 +1757,13 @@ mod screen {
 				appeared(&mut tester, &receipts).await;
 				tester.tap(&receipts).unwrap();
 				assert!(matches!(navigation.current(), Route::InboxReceipts(_)));
-				let original = button("Open original for receipt.pdf");
+				let original = button("Open scan for receipt.pdf");
 				appeared(&mut tester, &original).await;
 				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [json!({"entityId":HOME})]);
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
-				gone(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
 				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
@@ -1849,15 +1849,15 @@ mod screen {
 					ReceiptMock::default(),
 				)
 				.await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [
 					json!({"entityId":HOME})
 				]);
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
-				gone(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
 				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
@@ -1869,7 +1869,66 @@ mod screen {
 				]);
 				assert!(
 					tester
-						.query(&Finder::text("Could not open the original. Try again."))
+						.query(&Finder::text("Could not open the scan. Try again."))
+						.unwrap()
+						.is_none()
+				);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn an_optimized_scan_is_named_webp_and_opens_from_the_inbox() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let receipts = ReceiptMock::default();
+				*receipts.kept.lock().unwrap() = Some(json!({
+					"id":"inbox-1",
+					"fileName":"Camera photo.webp",
+					"mimeType":"image/webp",
+					"sizeBytes":491_520,
+					"keptAt":"2026-12-04T09:00:00.000Z",
+					"optimized":true,
+					"originalSizeBytes":6_291_456
+				}));
+				let (session, requests) = serve_with_receipts(
+					vec![("coffee", "Coffee", 1000)],
+					Reader::default(),
+					Vec::new(),
+					receipts,
+				)
+				.await;
+				session.remember_entities([household()]);
+				let (_navigation, mut tester) = mount(
+					Route::InboxReceipts(crate::routes::InboxReceipts {
+						entity_id: HOME.into(),
+					}),
+					session,
+					390.0,
+				);
+				let scan = button("Open scan for Camera photo.webp");
+				appeared(&mut tester, &scan).await;
+				tester.get(&Finder::text("Camera photo.webp")).unwrap();
+				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [
+					json!({"entityId":HOME})
+				]);
+
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&scan).unwrap();
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
+				gone(&mut tester, &Finder::text("Opening scan…")).await;
+				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
+				assert_eq!(urls.len(), 1);
+				assert!(urls[0].starts_with("http://127.0.0.1:"));
+				assert!(urls[0].ends_with(
+					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+				));
+				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
+					json!({"entityId":HOME,"receiptId":"inbox-1"})
+				]);
+				assert!(
+					tester
+						.query(&Finder::text("Could not open the scan. Try again."))
 						.unwrap()
 						.is_none()
 				);
@@ -1888,11 +1947,11 @@ mod screen {
 				let retry = receipts.clone();
 				let (_session, _requests, _navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				let failed = Finder::text("Could not open the original. Try again.");
+				let failed = Finder::text("Could not open the scan. Try again.");
 				appeared(&mut tester, &failed).await;
 				assert!(crate::receipt_entry::TEST_OPENED.take().unwrap().is_empty());
 
@@ -1924,11 +1983,11 @@ mod screen {
 				};
 				let (session, requests, navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
 
 				session.sign_in(next_credentials());
 				navigation.replace(crate::routes::Login);
@@ -1957,11 +2016,11 @@ mod screen {
 				};
 				let (_session, _requests, navigation, mut tester) =
 					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
-				let original = button("Open original for Receipt photo.png");
+				let original = button("Open scan for Receipt photo.png");
 				appeared(&mut tester, &original).await;
 				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 				tester.tap(&original).unwrap();
-				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				appeared(&mut tester, &Finder::text("Opening scan…")).await;
 				assert!(tester.tap(&original).is_err());
 
 				tester.tap(&button("Back to More")).unwrap();
