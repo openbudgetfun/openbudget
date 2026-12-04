@@ -5,8 +5,6 @@
 //! `axum`, `tokio`, and `leptos_axum` are re-exported there, so this package
 //! depends on `leptoskit` alone.
 
-use std::path::Path;
-
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
 use leptoskit::server::axum::Router;
@@ -59,6 +57,8 @@ fn app_router(
 ) -> leptoskit::server::axum::Router {
 	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
 	let assets_dir = format!("{}/assets", options.site_root);
+	// The web typefaces' WOFF2 slices, which `public/` puts in the site root.
+	let fonts_dir = format!("{}/fonts", options.site_root);
 	let routes = leptoskit_router::ssr::route_listings(
 		routes::axum_route_list()
 			.into_iter()
@@ -68,9 +68,9 @@ fn app_router(
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
 	backend
-		.route_service(
-			"/leptoskit-fonts.css",
-			leptoskit::server::static_files(Path::new(options.site_root.as_ref())),
+		.nest_service(
+			"/fonts",
+			leptoskit::server::static_files(fonts_dir.as_ref()),
 		)
 		.nest_service(
 			"/pkg",
