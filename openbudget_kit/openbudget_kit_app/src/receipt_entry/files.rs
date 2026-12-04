@@ -199,7 +199,11 @@ fn pick_error(error: leptoskit_bridge::Error) -> Result<Option<SelectedFile>, &'
 	}
 }
 
-pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
+/// Opens an HTTP(S) address the page cannot render itself, such as a private
+/// original or a model's page. Native hosts present a dismissible in-app
+/// browser when one is available and otherwise hand the address to the
+/// system browser; the web build navigates the page.
+pub(crate) async fn open_link(url: &str) -> Result<(), ()> {
 	#[cfg(test)]
 	if TEST_OPENED.with_borrow_mut(|opened| {
 		opened
@@ -219,6 +223,9 @@ pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
 
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	{
+		if in_app_browser(url).await {
+			return Ok(());
+		}
 		use leptoskit_plugin_linking::Link;
 		use leptoskit_plugin_linking::guest::Linking;
 		let link = Link::parse(url).map_err(|_| ())?;
@@ -234,6 +241,25 @@ pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
 		let _ = url;
 		Err(())
 	}
+}
+
+/// A sheet the reader can close to come straight back to the receipt.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+async fn in_app_browser(url: &str) -> bool {
+	use leptoskit_plugin_web_browser::Availability;
+	use leptoskit_plugin_web_browser::Open;
+	use leptoskit_plugin_web_browser::guest::WebBrowser;
+
+	let Ok(open) = Open::url(url) else {
+		return false;
+	};
+	let Ok(browser) = WebBrowser::new() else {
+		return false;
+	};
+	if !matches!(browser.availability().await, Ok(Availability::Ready)) {
+		return false;
+	}
+	browser.open(&open).await.is_ok()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

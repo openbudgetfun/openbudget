@@ -16,6 +16,7 @@ native = [
   "openbudget-serverpod-client/leptoskit-guest",
   "openbudget-reader-client/leptoskit-guest",
   "dep:leptoskit_plugin_linking",
+  "dep:leptoskit_plugin_web_browser",
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
   "dep:leptoskit_plugin_secure_store",
@@ -99,6 +100,12 @@ rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_linking]
+optional = true
+git = "https://github.com/leptoskit/leptoskit"
+rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_web_browser]
 optional = true
 git = "https://github.com/leptoskit/leptoskit"
 rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b"

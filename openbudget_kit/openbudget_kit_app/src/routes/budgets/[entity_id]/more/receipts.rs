@@ -15,7 +15,7 @@ use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::ledger_icons::Icon;
 use crate::navigation;
-use crate::receipt_entry::open_download;
+use crate::receipt_entry::open_link;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route as AppRoute;
@@ -45,7 +45,8 @@ struct State {
 	before: Option<String>,
 	load: Load,
 	opening: Option<String>,
-	open_failed: bool,
+	/// The receipt whose last attempt failed, so its row can explain why.
+	failed: Option<String>,
 }
 
 #[derive(Clone)]
@@ -126,7 +127,7 @@ impl Screen {
 					return false;
 				}
 				state.opening = Some(receipt_id.clone());
-				state.open_failed = false;
+				state.failed = None;
 				true
 			})
 			.unwrap_or(false);
@@ -134,6 +135,7 @@ impl Screen {
 			return;
 		}
 		let screen = self.clone();
+		let failed_id = receipt_id.clone();
 		tasks::spawn(async move {
 			let url = screen
 				.session
@@ -151,13 +153,15 @@ impl Screen {
 				return;
 			}
 			let opened = match url {
-				Ok(url) => open_download(&url).await.is_ok(),
+				Ok(url) => open_link(&url).await.is_ok(),
 				Err(_) => false,
 			};
 			if screen.active() {
 				screen.state.update(|state| {
 					state.opening = None;
-					state.open_failed = !opened;
+					if !opened {
+						state.failed = Some(failed_id);
+					}
 				});
 			}
 		});
@@ -207,14 +211,12 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 	let list = View()
 		.role(Role::List)
 		.aria_label(En.receipt_inbox_title())
-		.children(state.rows.iter().map(|receipt| {
-			row(
-				&screen,
-				receipt,
-				zone.as_deref().unwrap_or("UTC"),
-				state.opening.is_some(),
-			)
-		}));
+		.children(
+			state
+				.rows
+				.iter()
+				.map(|receipt| row(&screen, receipt, zone.as_deref().unwrap_or("UTC"), &state)),
+		);
 	let paging = match state.load {
 		Load::Pending => Some(calm::status(En.receipt_inbox_loading())),
 		Load::Failed => {
@@ -239,25 +241,17 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 			.class("gap-4")
 			.child(back.class("self-start"))
 			.child(calm::title(En.receipt_inbox_title()))
-			.children(
-				state
-					.opening
-					.is_some()
-					.then(|| calm::status(En.receipt_inbox_opening())),
-			)
-			.children(
-				state
-					.open_failed
-					.then(|| Alert(En.receipt_inbox_open_failed())),
-			)
 			.children((!state.rows.is_empty()).then_some(list))
 			.children(paging),
 	)
 }
 
-fn row(screen: &Screen, receipt: &InboxReceipt, zone: &str, opening: bool) -> Element {
+fn row(screen: &Screen, receipt: &InboxReceipt, zone: &str, state: &State) -> Element {
 	let screen = screen.clone();
 	let id = receipt.id.clone();
+	let opening = state.opening.as_deref() == Some(receipt.id.as_str());
+	let failed = state.failed.as_deref() == Some(receipt.id.as_str());
+	let busy = state.opening.is_some();
 	let date = chrono::DateTime::parse_from_rfc3339(&receipt.kept_at)
 		.ok()
 		.and_then(|time| entity_date_at(time.timestamp_millis(), zone))
@@ -280,9 +274,15 @@ fn row(screen: &Screen, receipt: &InboxReceipt, zone: &str, opening: bool) -> El
 				),
 		)
 		.child(
-			calm::action(En.receipt_inbox_open())
-				.aria_label(En.receipt_inbox_open_named(&receipt.file_name))
-				.enabled(!opening)
-				.on_press(move || screen.open(id.clone())),
+			View()
+				.class("flex-row items-center gap-2")
+				.children(opening.then(|| calm::status(En.receipt_inbox_opening())))
+				.child(
+					calm::action(En.receipt_inbox_open())
+						.aria_label(En.receipt_inbox_open_named(&receipt.file_name))
+						.enabled(!busy)
+						.on_press(move || screen.open(id.clone())),
+				),
 		)
+		.children(failed.then(|| Alert(En.receipt_inbox_open_failed()).class("w-full")))
 }

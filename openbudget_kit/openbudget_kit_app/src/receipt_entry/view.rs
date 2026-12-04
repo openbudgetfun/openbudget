@@ -278,7 +278,7 @@ fn local_reading(screen: &Screen, state: &State, mime: &str) -> Element {
 				)))
 				.child(calm::forward_action("Open model page").on_press(|| {
 					crate::services::tasks::spawn(async {
-						let _ = files::open_download(MODEL.source_url).await;
+						let _ = files::open_link(MODEL.source_url).await;
 					});
 				}))
 				.child(calm::action("Choose model file").on_press(move || install.install_model()))

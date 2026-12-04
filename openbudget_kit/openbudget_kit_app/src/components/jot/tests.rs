@@ -989,6 +989,10 @@ mod screen {
 		kept: Arc<Mutex<Option<Value>>>,
 		lose_keep_reply: Arc<std::sync::atomic::AtomicBool>,
 		keep_gate: Option<Arc<tokio::sync::Semaphore>>,
+		/// Holds an original's capability until the test lets it through.
+		download_gate: Option<Arc<tokio::sync::Semaphore>>,
+		/// Refuses the original as a missing or expired file once.
+		lose_download_reply: Arc<std::sync::atomic::AtomicBool>,
 	}
 
 	impl ReceiptMock {
@@ -1025,6 +1029,15 @@ mod screen {
 				}
 				"/receipt/listInbox" => ("200 OK", json!(self.kept.lock().unwrap().as_slice())),
 				"/receipt/getInboxDownload" => {
+					if let Some(gate) = &self.download_gate {
+						gate.acquire().await.unwrap().forget();
+					}
+					if self
+						.lose_download_reply
+						.swap(false, std::sync::atomic::Ordering::SeqCst)
+					{
+						return ("404 Not Found", Value::Null);
+					}
 					(
 						"200 OK",
 						json!(
@@ -1758,6 +1771,204 @@ mod screen {
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
 					json!({"entityId":HOME,"receiptId":"inbox-1"})
 				]);
+			})
+			.await;
+	}
+
+	/// A real 1x1 PNG: the nonempty image bytes a camera or picker gives.
+	const PHOTO: &[u8] = &[
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+		0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+		0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
+		0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00,
+		0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+	];
+
+	/// Saves one original from Jot and leaves the tester on More → Receipts.
+	async fn inbox_with(
+		name: &str,
+		mime: &str,
+		bytes: &[u8],
+		receipts: ReceiptMock,
+	) -> (session::Session, Requests, Navigation, WidgetTester) {
+		crate::services::reader::TEST_CONSENT.with(|consent| consent.set(false));
+		let (session, requests) = serve_with_receipts(
+			vec![("coffee", "Coffee", 1000)],
+			Reader::default(),
+			Vec::new(),
+			receipts,
+		)
+		.await;
+		session.remember_entities([household()]);
+		let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
+		let tab = Finder::test_id("jot-tab");
+		appeared(&mut tester, &tab).await;
+		tester.tap(&tab).unwrap();
+		appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+		pick_receipt(name, mime, bytes);
+		tester.tap(&button("Choose a file")).unwrap();
+		appeared(&mut tester, &button("Save receipt")).await;
+		tester.tap(&button("Save receipt")).unwrap();
+		appeared(
+			&mut tester,
+			&Finder::text(format!("Saved to Receipts · {name}")),
+		)
+		.await;
+		tester.tap(&button("Close Jot")).unwrap();
+		navigation.navigate(crate::routes::More {
+			entity_id: HOME.into(),
+		});
+		let link = Finder::aria_role(Role::Link, "Receipts");
+		appeared(&mut tester, &link).await;
+		tester.tap(&link).unwrap();
+		(session, requests, navigation, tester)
+	}
+
+	fn next_credentials() -> openbudget_serverpod_client::AuthSuccess {
+		serde_json::from_value(
+			json!({"authStrategy":"jwt","token":"next","authUserId":"user","scopeNames":[]}),
+		)
+		.unwrap()
+	}
+
+	async fn settle(tester: &mut WidgetTester) {
+		for _ in 0..10 {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_kept_photo_opens_its_private_capability_from_more() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (_session, requests, _navigation, mut tester) = inbox_with(
+					"Receipt photo.png",
+					"image/png",
+					PHOTO,
+					ReceiptMock::default(),
+				)
+				.await;
+				let original = button("Open original for Receipt photo.png");
+				appeared(&mut tester, &original).await;
+				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [
+					json!({"entityId":HOME})
+				]);
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				gone(&mut tester, &Finder::text("Opening original…")).await;
+				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
+				assert_eq!(urls.len(), 1);
+				assert!(urls[0].starts_with("http://127.0.0.1:"));
+				assert!(urls[0].ends_with(
+					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+				));
+				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
+					json!({"entityId":HOME,"receiptId":"inbox-1"})
+				]);
+				assert!(
+					tester
+						.query(&Finder::text("Could not open the original. Try again."))
+						.unwrap()
+						.is_none()
+				);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_missing_original_marks_its_row_and_a_retry_opens_it() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let receipts = ReceiptMock {
+					lose_download_reply: Arc::new(true.into()),
+					..ReceiptMock::default()
+				};
+				let retry = receipts.clone();
+				let (_session, _requests, _navigation, mut tester) =
+					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
+				let original = button("Open original for Receipt photo.png");
+				appeared(&mut tester, &original).await;
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				let failed = Finder::text("Could not open the original. Try again.");
+				appeared(&mut tester, &failed).await;
+				assert!(crate::receipt_entry::TEST_OPENED.take().unwrap().is_empty());
+
+				retry
+					.lose_download_reply
+					.store(false, std::sync::atomic::Ordering::SeqCst);
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				until(&mut tester, "the retry opens the original", |_| {
+					crate::receipt_entry::TEST_OPENED.with_borrow(|opened| {
+						opened.as_ref().is_some_and(|urls| urls.len() == 1)
+					})
+				})
+				.await;
+				gone(&mut tester, &failed).await;
+				assert_eq!(crate::receipt_entry::TEST_OPENED.take().unwrap().len(), 1);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn replacing_the_session_during_an_open_never_opens_the_old_original() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let gate = Arc::new(tokio::sync::Semaphore::new(0));
+				let receipts = ReceiptMock {
+					download_gate: Some(gate.clone()),
+					..ReceiptMock::default()
+				};
+				let (session, requests, navigation, mut tester) =
+					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
+				let original = button("Open original for Receipt photo.png");
+				appeared(&mut tester, &original).await;
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				appeared(&mut tester, &Finder::text("Opening original…")).await;
+
+				session.sign_in(next_credentials());
+				navigation.replace(crate::routes::Login);
+				tester.pump();
+				gate.add_permits(1);
+				settle(&mut tester).await;
+
+				navigation.navigate(Route::InboxReceipts(crate::routes::InboxReceipts {
+					entity_id: HOME.into(),
+				}));
+				appeared(&mut tester, &original).await;
+				assert!(crate::receipt_entry::TEST_OPENED.take().unwrap().is_empty());
+				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload").len(), 1);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn leaving_receipts_during_an_open_cancels_it() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let gate = Arc::new(tokio::sync::Semaphore::new(0));
+				let receipts = ReceiptMock {
+					download_gate: Some(gate.clone()),
+					..ReceiptMock::default()
+				};
+				let (_session, _requests, navigation, mut tester) =
+					inbox_with("Receipt photo.png", "image/png", PHOTO, receipts).await;
+				let original = button("Open original for Receipt photo.png");
+				appeared(&mut tester, &original).await;
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				assert!(tester.tap(&original).is_err());
+
+				tester.tap(&button("Back to More")).unwrap();
+				assert!(matches!(navigation.current(), Route::More(_)));
+				gate.add_permits(1);
+				settle(&mut tester).await;
+				assert!(crate::receipt_entry::TEST_OPENED.take().unwrap().is_empty());
 			})
 			.await;
 	}

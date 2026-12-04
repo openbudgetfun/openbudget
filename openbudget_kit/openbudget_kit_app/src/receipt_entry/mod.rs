@@ -12,7 +12,7 @@ pub(crate) use files::TEST_OPENED;
 #[cfg(test)]
 pub(crate) use files::TEST_SCAN_REPLY;
 pub(crate) use files::can_take_photo;
-pub(crate) use files::open_download;
+pub(crate) use files::open_link;
 use futures::future::AbortHandle;
 use futures::future::AbortRegistration;
 use futures::future::Abortable;
