@@ -1636,6 +1636,7 @@ mod screen {
 							mime: Some("image/jpeg".into()),
 							size: jpeg.len() as u64,
 							bytes: Some(Arc::new(jpeg)),
+							receipt_qr_codes: Default::default(),
 						},
 					),
 				))));

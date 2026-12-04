@@ -7,6 +7,8 @@ mod view;
 mod tests;
 
 pub(crate) use files::SelectedFile;
+#[cfg(test)]
+pub(crate) use files::TEST_SCAN_REPLY;
 pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
 use futures::future::AbortHandle;
@@ -298,9 +300,8 @@ impl Screen {
 
 	/// Takes a receipt the file door recognised, as the picker would.
 	fn take(&self, receipt: crate::services::intake::Receipt) {
-		let selected = SelectedFile::new(receipt.name, receipt.bytes.to_vec()).map(Some);
 		if self.start(Busy::Picking) {
-			self.receive(selected);
+			self.receive(SelectedFile::from_receipt(&receipt).map(Some));
 		}
 	}
 

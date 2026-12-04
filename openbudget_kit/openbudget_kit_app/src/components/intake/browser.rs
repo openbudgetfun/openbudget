@@ -243,6 +243,7 @@ async fn read(file: &web_sys::File) -> Incoming {
 		mime: (!mime.is_empty()).then_some(mime),
 		size,
 		bytes,
+		receipt_qr_codes: Default::default(),
 	})
 }
 

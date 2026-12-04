@@ -26,6 +26,7 @@ use openbudget_reader_types::Input;
 use openbudget_reader_types::MAX_FILE_BYTES;
 use openbudget_reader_types::MediaType;
 use openbudget_reader_types::ProblemCode;
+use openbudget_reader_types::ReceiptCodes;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -46,19 +47,28 @@ pub const DOCUMENT_WORKER_ARGUMENT: &str = "--reader-document-worker";
 pub(super) enum Evidence {
 	Sentence(String),
 	Document(String),
-	Png(Bytes),
+	Png {
+		bytes: Bytes,
+		receipt_qr_codes: ReceiptCodes,
+	},
 }
 
 pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidence, ProblemCode> {
 	match input {
 		Input::Text { text } => read_text(text.as_bytes()).map(Evidence::Sentence),
-		Input::File { mime, data } => {
+		Input::File {
+			mime,
+			data,
+			receipt_qr_codes,
+		} => {
 			let file = tokio::task::spawn_blocking(move || prepare_file(mime, data))
 				.await
 				.map_err(|_| UnreadableDocument)??;
 			match file {
 				File::Prepared(evidence) => Ok(evidence),
-				File::Binary(bytes) => read_in_worker(executable, mime, &bytes).await,
+				File::Binary(bytes) => {
+					read_in_worker(executable, mime, &bytes, receipt_qr_codes).await
+				}
 			}
 		}
 	}
@@ -225,6 +235,7 @@ async fn read_in_worker(
 	executable: PathBuf,
 	mime: MediaType,
 	bytes: &[u8],
+	receipt_qr_codes: ReceiptCodes,
 ) -> Result<Evidence, ProblemCode> {
 	let reply_limit = if mime == MediaType::Pdf {
 		MAX_TEXT_BYTES
@@ -241,7 +252,12 @@ async fn read_in_worker(
 				.map(|text| Evidence::Document(text.to_owned()))
 				.map_err(|_| UnreadableDocument)
 		}
-		Some((0, _)) => Ok(Evidence::Png(output.slice(1..))),
+		Some((0, _)) => {
+			Ok(Evidence::Png {
+				bytes: output.slice(1..),
+				receipt_qr_codes,
+			})
+		}
 		Some((1, failure)) => Err(serde_json::from_slice(failure).map_err(|_| UnreadableDocument)?),
 		_ => Err(UnreadableDocument),
 	}

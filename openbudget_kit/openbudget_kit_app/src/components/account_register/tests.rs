@@ -1284,6 +1284,7 @@ fn dropped_csv(name: &str, csv: &str) -> crate::services::intake::Incoming {
 		mime: Some("text/csv".into()),
 		size: csv.len() as u64,
 		bytes: Some(Arc::new(csv.as_bytes().to_vec())),
+		receipt_qr_codes: Default::default(),
 	})
 }
 
@@ -1492,6 +1493,7 @@ async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 					mime: Some("image/jpeg".into()),
 					size: jpeg.len() as u64,
 					bytes: Some(Arc::new(jpeg)),
+					receipt_qr_codes: Default::default(),
 				}),
 				0,
 				None,
@@ -1525,6 +1527,7 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 					mime: Some("application/pdf".into()),
 					size: 18,
 					bytes: Some(Arc::new(b"%PDF-1.7\nsynthetic".to_vec())),
+					receipt_qr_codes: Default::default(),
 				}),
 				0,
 				None,

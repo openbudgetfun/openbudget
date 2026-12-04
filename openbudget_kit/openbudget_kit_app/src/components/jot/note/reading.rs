@@ -48,15 +48,20 @@ pub(crate) fn note(
 ) -> Note {
 	match state {
 		ReadState::Checking | ReadState::Reading => reading(material),
-		ReadState::Asking => disclosure(),
+		ReadState::Asking => disclosure(material),
 		ReadState::Read(intake) => read(material, intake, edits, budget),
 		ReadState::Refused(refusal) => refused(*refusal),
 	}
 }
 
-fn disclosure() -> Note {
-	Note::new(Kind::Consent, En.jot_label_disclosure())
-		.words(En.jot_disclosure())
+fn disclosure(material: &Material) -> Note {
+	let (label, words) = if material.has_receipt_codes() {
+		(En.jot_receipt_qr_label(), En.jot_receipt_qr_disclosure())
+	} else {
+		(En.jot_label_disclosure(), En.jot_disclosure())
+	};
+	Note::new(Kind::Consent, label)
+		.words(words)
 		.line(En.jot_disclosure_model())
 		.line(En.jot_disclosure_typed())
 		.primary(Button::new(En.jot_read_it(), Act::Consent))

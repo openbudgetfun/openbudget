@@ -1,6 +1,22 @@
 use std::sync::Arc;
 
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+
+use crate::services::intake::Receipt;
+
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+mod scanner;
+
+#[cfg(test)]
+pub(crate) use scanner::TEST_SCAN_REPLY;
 
 /// A receipt chosen, photographed or dropped, with its contents, before
 /// anything is uploaded.
@@ -9,12 +25,17 @@ pub(crate) struct SelectedFile {
 	pub(super) name: String,
 	pub(super) mime: &'static str,
 	pub(super) bytes: Arc<Vec<u8>>,
+	receipt_qr_codes: ReceiptCodes,
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	preview: Option<Arc<browser::Preview>>,
 }
 
 impl SelectedFile {
 	pub(crate) fn new(name: String, bytes: Vec<u8>) -> Result<Self, &'static str> {
+		Self::from_bytes(name, Arc::new(bytes))
+	}
+
+	fn from_bytes(name: String, bytes: Arc<Vec<u8>>) -> Result<Self, &'static str> {
 		if bytes.len() > MAX_RECEIPT_BYTES {
 			return Err("Choose a receipt up to 4 MB.");
 		}
@@ -47,12 +68,20 @@ impl SelectedFile {
 				.then(|| browser::Preview::new(&bytes, mime))
 				.flatten()
 				.map(Arc::new),
-			bytes: Arc::new(bytes),
+			bytes,
+			receipt_qr_codes: ReceiptCodes::default(),
 		})
 	}
 }
 
 impl SelectedFile {
+	/// Carries any scanner metadata along with the same receipt image.
+	pub(crate) fn from_receipt(receipt: &Receipt) -> Result<Self, &'static str> {
+		let mut selected = Self::from_bytes(receipt.name.clone(), Arc::clone(&receipt.bytes))?;
+		selected.receipt_qr_codes = receipt.receipt_qr_codes.clone();
+		Ok(selected)
+	}
+
 	/// The file as it arrives at the file door.
 	pub(crate) fn into_incoming(self) -> crate::services::intake::Incoming {
 		crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
@@ -60,6 +89,7 @@ impl SelectedFile {
 			mime: Some(self.mime.to_owned()),
 			size: self.bytes.len() as u64,
 			bytes: Some(self.bytes),
+			receipt_qr_codes: self.receipt_qr_codes,
 		})
 	}
 
@@ -97,6 +127,13 @@ pub(super) fn pick(
 		if let Some(selected) = TEST_PICKED.with(|current| current.borrow_mut().take()) {
 			return selected;
 		}
+		#[cfg(test)]
+		if matches!(source, Source::Camera)
+			&& let Some(reply) = TEST_SCAN_REPLY.take()
+		{
+			let bytes = reply.await.map_err(|_| scanner::INVALID_SCAN)?;
+			return scanner::selected(&bytes).map(Some);
+		}
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		return picked(match started {
 			Ok(future) => future.await,
@@ -106,22 +143,10 @@ pub(super) fn pick(
 		#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 		return match source {
 			Source::File => picked(leptoskit_plugin_document_picker::pick(picker_options()).await),
-			Source::Camera => {
-				use leptoskit_bridge::MethodId;
-				use leptoskit_bridge::guest::Client;
-				let capture = async {
-					let reply = Client::new("receipt-camera")?
-						.call(MethodId(0), &[])?
-						.await?;
-					Ok(leptoskit_plugin_document_picker::Document {
-						name: "Receipt photo.jpg".into(),
-						mime_type: Some("image/jpeg".into()),
-						bytes: reply,
-					})
-				}
-				.await;
-				picked(capture)
-			}
+			#[cfg(any(feature = "ios", feature = "android"))]
+			Source::Camera => scanner::capture().await,
+			#[cfg(not(any(feature = "ios", feature = "android")))]
+			Source::Camera => Err("This picker is unavailable here. Try another option."),
 		};
 
 		#[cfg(not(all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
@@ -142,16 +167,21 @@ fn picker_options() -> leptoskit_plugin_document_picker::Options {
 fn picked(
 	result: Result<leptoskit_plugin_document_picker::Document, leptoskit_bridge::Error>,
 ) -> Result<Option<SelectedFile>, &'static str> {
-	use leptoskit_bridge::Error;
 	match result {
 		Ok(document) => SelectedFile::new(document.name, document.bytes.to_vec()).map(Some),
-		Err(Error::Cancelled) => Ok(None),
-		Err(Error::PermissionDenied) => {
-			Err("Access was blocked. Check permissions or choose a file.")
-		}
-		Err(Error::TooLarge) => Err("Choose a receipt up to 4 MB."),
-		Err(Error::Unavailable) => Err("This picker is unavailable here. Try another option."),
-		Err(_) => Err("Could not open the receipt. Try again or choose a different file."),
+		Err(error) => pick_error(error),
+	}
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_error(error: leptoskit_bridge::Error) -> Result<Option<SelectedFile>, &'static str> {
+	use leptoskit_bridge::Error;
+	match error {
+		Error::Cancelled => Ok(None),
+		Error::PermissionDenied => Err("Access was blocked. Check permissions or choose a file."),
+		Error::TooLarge => Err("Choose a receipt up to 4 MB."),
+		Error::Unavailable => Err("This picker is unavailable here. Try another option."),
+		_ => Err("Could not open the receipt. Try again or choose a different file."),
 	}
 }
 

@@ -605,9 +605,7 @@ pub(crate) fn arrive(
 		Incoming::Text(_) => "Pasted text".into(),
 	};
 	let preview = match recognition.likely() {
-		Some(Reading::Receipt(receipt)) => {
-			SelectedFile::new(receipt.name.clone(), receipt.bytes.to_vec()).ok()
-		}
+		Some(Reading::Receipt(receipt)) => SelectedFile::from_receipt(receipt).ok(),
 		_ => None,
 	};
 	// A file that replaces another in the open door keeps where the door
@@ -702,24 +700,28 @@ pub(crate) fn pick(
 	source: Source,
 	opener: Option<FocusRequest>,
 ) {
-	if budget_here(session, navigation).is_none() {
+	let Some(entity_id) = budget_here(session, navigation) else {
 		return;
-	}
+	};
+	let generation = session.generation();
 	let picked = sources::pick(source);
 	let session = session.clone();
 	let navigation = navigation.clone();
 	tasks::spawn(async move {
+		let result = picked.await;
+		if session.generation() != generation
+			|| budget_here(&session, &navigation).as_deref() != Some(entity_id.as_str())
+		{
+			return;
+		}
 		let door = &session.door;
-		match picked.await {
+		match result {
 			Ok(Some(incoming)) => arrive(&session, &navigation, incoming, 0, opener),
 			// Cancelling leaves the door as it was.
 			Ok(None) => {}
 			Err(message) => {
-				let Some(entity_id) = budget_here(&session, &navigation) else {
-					return;
-				};
 				door.offer.set(Some(Offer {
-					generation: session.generation(),
+					generation,
 					entity_id,
 					opener,
 					..Offer::new("Add from a file or photo", Found::Failed(message))
@@ -769,6 +771,7 @@ mod sources {
 								mime: document.mime_type,
 								size: document.bytes.len() as u64,
 								bytes: Some(std::sync::Arc::new(document.bytes.to_vec())),
+								receipt_qr_codes: Default::default(),
 							},
 						)))
 					}
@@ -984,6 +987,13 @@ pub(crate) fn panel(
 		.child(header)
 		.children(field)
 		.children(preview(&offer))
+		.children(
+			offer
+				.material
+				.as_ref()
+				.filter(|material| material.has_receipt_codes())
+				.map(|_| Text(En.jot_receipt_qr_detected()).class("text-sm")),
+		)
 		.child(
 			if matches!(plan.primary, Some(Step { act: Act::Busy, .. }))
 				|| (is_wallet
@@ -1236,6 +1246,11 @@ fn material(incoming: &Incoming, recognition: &Recognition) -> Option<Material> 
 				name: file.name.clone(),
 				mime,
 				bytes,
+				receipt_qr_codes: if mime == MediaType::Jpeg {
+					file.receipt_qr_codes.clone()
+				} else {
+					Default::default()
+				},
 			})
 		}
 		Incoming::Text(text) if matches!(recognition, Recognition::Unusable(Unusable::Text)) => {

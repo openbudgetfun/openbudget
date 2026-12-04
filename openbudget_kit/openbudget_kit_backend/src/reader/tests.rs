@@ -1394,6 +1394,89 @@ async fn upload_body_reads_have_a_deadline() {
 }
 
 #[test]
+fn reader_accepts_only_bounded_jpeg_qr_metadata_and_sends_it_as_a_data_part() {
+	let qr = ["  https://receipt.invalid/#example\n ", "Receipt £8.20"];
+	let decode_file = |mime: MediaType, codes: Option<Value>| {
+		let mut input = json!({"type": "file", "mime": mime, "data": "/9j/2Q=="});
+		if let Some(codes) = codes {
+			input["receipt_qr_codes"] = codes;
+		}
+		decode_submission(
+			&serde_json::to_vec(&json!({"input":input, "context":context()})).unwrap(),
+		)
+	};
+
+	let input = decode_file(MediaType::Jpeg, Some(json!(qr))).unwrap().input;
+	let Input::File {
+		receipt_qr_codes, ..
+	} = input
+	else {
+		panic!("expected a typed JPEG submission");
+	};
+	assert_eq!(serde_json::to_value(&receipt_qr_codes).unwrap(), json!(qr));
+	for (mime, codes) in [
+		(MediaType::Pdf, json!(qr)),
+		(MediaType::Jpeg, json!([""])),
+		(MediaType::Jpeg, json!(["x", "x"])),
+		(MediaType::Jpeg, json!(["1", "2", "3", "4", "5"])),
+		(MediaType::Jpeg, json!(["é".repeat(1025)])),
+		(MediaType::Jpeg, json!("not an array")),
+	] {
+		assert!(matches!(
+			decode_file(mime, Some(codes)),
+			Err(InvalidRequest)
+		));
+	}
+
+	let input_bytes = |submission: Submission| serde_json::to_vec(&submission.input).unwrap();
+	let ordinary = decode_file(MediaType::Jpeg, None).unwrap();
+	assert_eq!(
+		input_bytes(ordinary),
+		br#"{"type":"file","mime":"image/jpeg","data":"/9j/2Q=="}"#
+	);
+	assert_eq!(
+		input_bytes(decode_file(MediaType::Jpeg, Some(json!([]))).unwrap()),
+		input_bytes(decode_file(MediaType::Jpeg, None).unwrap()),
+	);
+
+	let payload = |receipt_qr_codes| {
+		Prompt::new(
+			&context(),
+			prepare::Evidence::Png {
+				bytes: Bytes::from_static(b"test png"),
+				receipt_qr_codes,
+			},
+		)
+		.payload(None)
+	};
+	let plain = payload(Default::default());
+	let scanned = payload(receipt_qr_codes);
+	let standard_parts = plain["messages"][1]["content"].as_array().unwrap();
+	let scanned_parts = scanned["messages"][1]["content"].as_array().unwrap();
+	assert_eq!(standard_parts.len(), 2);
+	assert_eq!(&scanned_parts[..2], standard_parts.as_slice());
+	assert_eq!(
+		&scanned_parts[2..],
+		&[json!({
+			"type": "text",
+			"text": json!({"receipt_qr_codes": qr}).to_string(),
+		})]
+	);
+	assert!(
+		!plain["messages"][0]["content"]
+			.as_str()
+			.unwrap()
+			.contains("receipt_qr_codes")
+	);
+	assert!(
+		!scanned["messages"][0]["content"]
+			.as_str()
+			.unwrap()
+			.contains("receipt.invalid")
+	);
+}
+
+#[test]
 fn provider_prompt_filters_ineligible_names() {
 	let mut context = context();
 	for name in [

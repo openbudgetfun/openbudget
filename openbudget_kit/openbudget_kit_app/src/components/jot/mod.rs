@@ -61,6 +61,8 @@ pub(crate) struct Jot {
 	/// The read by the model under way or finished, one at a time. It goes
 	/// on when Jot closes, and says so when it is done.
 	read: ArcRwSignal<Option<ModelRead>>,
+	/// Keeps stopped reads from reusing a serial while their tasks can still finish.
+	read_serial: ArcRwSignal<u64>,
 }
 
 /// A read by the model: what was sent, and where it stands.
@@ -79,7 +81,7 @@ pub(crate) struct ModelRead {
 pub(crate) enum ReadState {
 	/// Finding out whether the person said yes on this device.
 	Checking,
-	/// Asking the person, the first time, before anything is sent.
+	/// Asking before the first read on this device or a photo with decoded codes.
 	Asking,
 	Reading,
 	Read(Box<Intake>),
@@ -114,6 +116,7 @@ impl Default for Jot {
 			request: ArcRwSignal::new(None),
 			marks: ArcRwSignal::new(None),
 			read: ArcRwSignal::new(None),
+			read_serial: ArcRwSignal::new(0),
 		}
 	}
 }
