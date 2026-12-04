@@ -987,7 +987,22 @@ mod screen {
 		envelopes: Vec<(&'static str, &'static str, i64)>,
 		reader_service: Reader,
 	) -> (session::Session, Requests) {
+		serve_reading_with_accounts(envelopes, reader_service, Vec::new()).await
+	}
+
+	async fn serve_reading_with_accounts(
+		envelopes: Vec<(&'static str, &'static str, i64)>,
+		reader_service: Reader,
+		extra_accounts: Vec<Value>,
+	) -> (session::Session, Requests) {
 		let state = Arc::new(Mutex::new((0_i64, envelopes)));
+		let mut accounts = vec![json!({
+			"id":"everyday","name":"Everyday","currencyCode":"GBP","entityId":HOME,
+			"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,
+			"onBudget":true
+		})];
+		accounts.extend(extra_accounts);
+		let accounts = json!(accounts);
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}", listener.local_addr().unwrap());
 		crate::services::reader::TEST_ORIGIN.with(|origin| {
@@ -1001,6 +1016,7 @@ mod screen {
 				let state = state.clone();
 				let capture = capture.clone();
 				let reader_service = reader_service.clone();
+				let accounts = accounts.clone();
 				tokio::spawn(async move {
 					let mut reader = BufReader::new(&mut socket);
 					let mut request = String::new();
@@ -1041,16 +1057,7 @@ mod screen {
 								.unwrap_or(json!({"status":"reading"}));
 							("200 OK", progress)
 						}
-						"/account/list" => {
-							(
-								"200 OK",
-								json!([{
-									"id":"everyday","name":"Everyday","currencyCode":"GBP","entityId":HOME,
-									"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,
-									"onBudget":true
-								}]),
-							)
-						}
+						"/account/list" => ("200 OK", accounts),
 						"/account/getBalances" => {
 							(
 								"200 OK",
@@ -1095,6 +1102,7 @@ mod screen {
 						}
 						"/payee/list" => ("200 OK", json!([])),
 						"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
+						"/transaction/findDuplicates" => ("200 OK", json!([])),
 						"/transaction/create" => {
 							let input = &body["input"];
 							(

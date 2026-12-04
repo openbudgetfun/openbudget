@@ -1,7 +1,5 @@
 //! What Jot does: reading the budget's names, typing, and the note's acts.
 
-use std::sync::Arc;
-
 use chrono::Datelike;
 use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
@@ -29,7 +27,6 @@ use crate::routes::Route;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
-use crate::services::intake::IncomingFile;
 use crate::services::reader;
 use crate::services::reader::Material;
 use crate::services::reader::Refusal;
@@ -316,21 +313,10 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 				pad.focus_input = true;
 			});
 		}
-		Act::Review(csv) => {
+		Act::Review { csv, currency } => {
 			let opener = take_opener(&jot);
 			jot.read.set(None);
-			intake::arrive(
-				session,
-				navigation,
-				Incoming::File(IncomingFile {
-					name: En.jot_read_statement_name().into(),
-					mime: Some("text/csv".into()),
-					size: csv.len() as u64,
-					bytes: Some(Arc::new(csv.into_bytes())),
-				}),
-				0,
-				opener,
-			);
+			intake::review_statement(session, navigation, csv, currency, opener);
 		}
 	}
 }
