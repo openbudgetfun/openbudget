@@ -7,6 +7,7 @@
 /// each jurisdiction.
 library;
 
+export 'borrowing.dart';
 export 'disclaimer.dart';
 export 'guidance_perimeter.dart';
 export 'never_suggest.dart';
