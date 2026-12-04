@@ -614,9 +614,7 @@ pub(crate) fn arrive(
 		Incoming::Text(_) => "Pasted text".into(),
 	};
 	let preview = match recognition.likely() {
-		Some(Reading::Receipt(receipt)) => {
-			SelectedFile::from_bytes(receipt.name.clone(), receipt.bytes.clone()).ok()
-		}
+		Some(Reading::Receipt(receipt)) => SelectedFile::from_receipt(receipt).ok(),
 		_ => None,
 	};
 	// A file that replaces another in the open door keeps where the door
@@ -788,6 +786,7 @@ mod sources {
 								mime: document.mime_type,
 								size: document.bytes.len() as u64,
 								bytes: Some(std::sync::Arc::new(document.bytes.to_vec())),
+								receipt_qr_codes: Default::default(),
 							},
 						)))
 					}
@@ -1003,6 +1002,13 @@ pub(crate) fn panel(
 		.child(header)
 		.children(field)
 		.children(preview(&offer))
+		.children(
+			offer
+				.material
+				.as_ref()
+				.filter(|material| material.has_receipt_codes())
+				.map(|_| Text(En.jot_receipt_qr_detected()).class("text-sm")),
+		)
 		.child(
 			if matches!(plan.primary, Some(Step { act: Act::Busy, .. }))
 				|| (is_wallet
@@ -1203,7 +1209,13 @@ fn run(
 			receipt_entry::hand_over(navigation, entity_id, offer.generation, receipt.clone());
 		}
 		Act::SaveReceipt => {
-			let Some(Material::File { name, bytes, .. }) = &offer.material else {
+			let Some(Material::File {
+				name,
+				bytes,
+				receipt_qr_codes,
+				..
+			}) = &offer.material
+			else {
 				return;
 			};
 			if !place.personal
@@ -1215,7 +1227,11 @@ fn run(
 			let file = match &offer.preview {
 				Some(file) => file.clone(),
 				None => {
-					let Ok(file) = SelectedFile::from_bytes(name.clone(), bytes.clone()) else {
+					let Ok(file) = SelectedFile::from_scanned(
+						name.clone(),
+						bytes.clone(),
+						receipt_qr_codes.clone(),
+					) else {
 						return;
 					};
 					file
@@ -1295,6 +1311,11 @@ fn material(incoming: &Incoming, recognition: &Recognition) -> Option<Material> 
 				name: file.name.clone(),
 				mime,
 				bytes,
+				receipt_qr_codes: if mime == MediaType::Jpeg {
+					file.receipt_qr_codes.clone()
+				} else {
+					Default::default()
+				},
 			})
 		}
 		Incoming::Text(text) if matches!(recognition, Recognition::Unusable(Unusable::Text)) => {

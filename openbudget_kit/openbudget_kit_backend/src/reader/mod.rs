@@ -428,7 +428,15 @@ async fn read_submission(body: Body) -> Result<Submission, ProblemCode> {
 }
 
 fn decode_submission(body: &[u8]) -> Result<Submission, ProblemCode> {
-	serde_json::from_slice(body).map_err(|_| InvalidRequest)
+	let submission: Submission = serde_json::from_slice(body).map_err(|_| InvalidRequest)?;
+
+	if matches!(&submission.input, Input::File { mime, receipt_qr_codes, .. }
+		if *mime != MediaType::Jpeg && !receipt_qr_codes.is_empty())
+	{
+		return Err(InvalidRequest);
+	}
+
+	Ok(submission)
 }
 
 async fn parse_submission(body: Bytes) -> Result<Submission, ProblemCode> {

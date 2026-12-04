@@ -1253,6 +1253,7 @@ mod screen {
 				mime: Some(mime.into()),
 				size: bytes.len() as u64,
 				bytes: Some(Arc::new(bytes.to_vec())),
+				receipt_qr_codes: Default::default(),
 			}),
 		))));
 	}

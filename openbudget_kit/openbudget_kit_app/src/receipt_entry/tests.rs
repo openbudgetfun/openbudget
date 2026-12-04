@@ -559,6 +559,7 @@ async fn a_receipt_from_the_file_door_opens_already_chosen_and_uploads_nothing()
 					bytes: std::sync::Arc::new(
 						b"%PDF-1.4\n% Synthetic taxi receipt\n%%EOF\n".to_vec(),
 					),
+					receipt_qr_codes: Default::default(),
 				}
 			};
 			// A hand-over from another session is not taken.

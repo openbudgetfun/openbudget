@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use futures::channel::oneshot;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -14,6 +17,31 @@ use super::*;
 use crate::services::reader::TEST_CONSENT;
 
 const SUBMIT: &str = "/api/reader/v1/budgets/01a237d8-0000-7000-8000-00000000a001/jobs";
+const SCANNED_JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic\xff\xd9";
+
+fn scanner_reply(codes: &[&str]) -> Vec<u8> {
+	let mut reply = (SCANNED_JPEG.len() as u32).to_le_bytes().to_vec();
+	reply.extend_from_slice(SCANNED_JPEG);
+	reply.push(codes.len() as u8);
+	for code in codes {
+		reply.extend_from_slice(&(code.len() as u16).to_le_bytes());
+		reply.extend_from_slice(code.as_bytes());
+	}
+	reply
+}
+
+async fn start_scan(tester: &mut WidgetTester) -> oneshot::Sender<Vec<u8>> {
+	let (reply, pending) = oneshot::channel();
+	crate::receipt_entry::TEST_SCAN_REPLY.set(Some(pending));
+	let tab = Finder::test_id("jot-tab");
+	appeared(tester, &tab).await;
+	tester.tap(&tab).unwrap();
+	appeared(tester, &Finder::test_id("jot-capture")).await;
+	tester.tap(&button("Scan and save receipt")).unwrap();
+	tokio::task::yield_now().await;
+	assert!(crate::receipt_entry::TEST_SCAN_REPLY.with_borrow(Option::is_none));
+	reply
+}
 
 fn submissions(requests: &Requests) -> Vec<Value> {
 	requests_for(requests, SUBMIT)
@@ -443,6 +471,7 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 					mime: Some("application/pdf".into()),
 					size: pdf.len() as u64,
 					bytes: Some(Arc::new(pdf)),
+					receipt_qr_codes: Default::default(),
 				}),
 				0,
 				None,
@@ -640,8 +669,12 @@ async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blank
 			appeared(&mut tester, &Finder::test_id("jot-working")).await;
 			assert!(text_of(&tester, "jot-working").contains("Reading the photo."));
 			assert_eq!(
-				sent(&mut tester, &requests).await[0]["input"]["mime"],
-				"image/jpeg"
+				sent(&mut tester, &requests).await[0]["input"],
+				json!({
+					"type": "file",
+					"mime": "image/jpeg",
+					"data": STANDARD.encode(b"\xff\xd8\xff\xe0\0\x10JFIF synthetic"),
+				})
 			);
 			// No category from the reader: the note asks rather than guesses.
 			reader.then(receipt("Hollow Oak Grocers", 2380, None));
@@ -792,6 +825,86 @@ async fn a_keep_in_flight_never_reports_success_in_another_budget_or_session() {
 				assert!(requests_for(&requests, "/receipt/discardInboxUpload").is_empty());
 				assert_eq!(requests_for(&requests, "/receipt/keepInInbox").len(), 1);
 			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scanner_photo_review_sends_exact_codes_as_file_data_after_consent() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(false));
+			let reader = Reader::default();
+			let (session, requests) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session, 390.0);
+			let codes = [" https://receipt.invalid/#check\n ", "Receipt £23.80"];
+			start_scan(&mut tester)
+				.await
+				.send(scanner_reply(&codes))
+				.unwrap();
+
+			appeared(&mut tester, &Finder::test_id("jot-receipt-saved")).await;
+			assert_eq!(requests_for(&requests, "/receipt/keepInInbox").len(), 1);
+			assert!(tester.find_all(&Finder::text(codes[0])).is_empty());
+			assert!(submissions(&requests).is_empty());
+			appeared(&mut tester, &Finder::test_id("jot-consent")).await;
+			assert!(text_of(&tester, "jot-consent").contains(
+				"OpenBudget sends this photo and its decoded QR contents to the AI model to read."
+			));
+			assert!(submissions(&requests).is_empty());
+			tester.tap(&button("Read it")).unwrap();
+			assert_eq!(
+				sent(&mut tester, &requests).await[0]["input"],
+				json!({
+					"type": "file",
+					"mime": "image/jpeg",
+					"data": STANDARD.encode(SCANNED_JPEG),
+					"receipt_qr_codes": codes,
+				}),
+			);
+			reader.then(receipt("Hollow Oak Grocers", 2380, Some("Coffee")));
+			appeared(&mut tester, &Finder::test_id("jot-add")).await;
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn scanner_rejects_a_malformed_reply_and_drops_a_reply_from_an_obsolete_session() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = household_with(Reader::default()).await;
+			let (_, mut tester) = mount(register(), session.clone(), 390.0);
+			start_scan(&mut tester)
+				.await
+				.send(scanner_reply(&["duplicate", "duplicate"]))
+				.unwrap();
+			appeared(
+				&mut tester,
+				&Finder::text("Could not read the captured photo. Try again or choose a file."),
+			)
+			.await;
+			assert!(
+				tester
+					.query(&Finder::test_id("jot-consent"))
+					.unwrap()
+					.is_none()
+			);
+			tester.tap(&button("Close Jot")).unwrap();
+
+			let pending = start_scan(&mut tester).await;
+			session.sign_in(
+				serde_json::from_value(json!({
+					"authStrategy":"jwt","token":"replacement","authUserId":"user","scopeNames":[]
+				}))
+				.unwrap(),
+			);
+			session.remember_entities([household()]);
+			pending.send(scanner_reply(&["obsolete"])).unwrap();
+			tokio::task::yield_now().await;
+			tester.pump();
+			assert!(session.door.offer().is_none());
+			assert!(submissions(&requests).is_empty());
 		})
 		.await;
 }

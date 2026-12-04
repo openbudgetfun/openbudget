@@ -14,6 +14,7 @@ pub(crate) use openbudget_reader_client::Intake;
 pub(crate) use openbudget_reader_client::MediaType;
 use openbudget_reader_client::ProblemCode;
 use openbudget_reader_client::Progress;
+use openbudget_reader_client::ReceiptCodes;
 use uuid::Uuid;
 
 use crate::services::session::Session;
@@ -27,7 +28,15 @@ pub(crate) enum Material {
 		name: String,
 		mime: MediaType,
 		bytes: Arc<Vec<u8>>,
+		receipt_qr_codes: ReceiptCodes,
 	},
+}
+
+impl Material {
+	/// Whether this photo carries separately decoded QR values.
+	pub(crate) fn has_receipt_codes(&self) -> bool {
+		matches!(self, Self::File { receipt_qr_codes, .. } if !receipt_qr_codes.is_empty())
+	}
 }
 
 /// Why a read did not happen or did not finish. Every answer the reader can
@@ -222,7 +231,12 @@ fn submission(
 
 	let input = match material {
 		Material::Text(text) => Input::Text { text: text.clone() },
-		Material::File { mime, bytes, .. } => Input::file(*mime, bytes).ok()?,
+		Material::File {
+			mime,
+			bytes,
+			receipt_qr_codes,
+			..
+		} => Input::file_with_receipt_codes(*mime, bytes, receipt_qr_codes.clone()).ok()?,
 	};
 	let destinations = |names: &[(&str, &str)]| {
 		names
@@ -449,6 +463,7 @@ mod tests {
 			name: "Statement.pdf".into(),
 			mime: MediaType::Pdf,
 			bytes: Arc::new(vec![0; openbudget_reader_client::MAX_FILE_BYTES + 1]),
+			receipt_qr_codes: ReceiptCodes::default(),
 		};
 		assert!(submission(&large, &facts).is_none());
 		let text = submission(&Material::Text("lunch with Sam".into()), &facts).unwrap();

@@ -1,5 +1,7 @@
 //! The shared reader wire contract. This crate has no HTTP transport.
 
+use std::fmt;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 pub use openbudget_intake::CurrencyCode;
@@ -7,14 +9,95 @@ pub use openbudget_intake::Date;
 pub use openbudget_intake::Intake;
 use serde::Deserialize;
 use serde::Serialize;
+use serde::de;
 use uuid::Uuid;
 
 /// Maximum decoded file size.
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
-/// Maximum request body, including base64 overhead and context.
-pub const MAX_REQUEST_BYTES: usize = MAX_FILE_BYTES.div_ceil(3) * 4 + 64 * 1024;
 /// Maximum reader response body.
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// Maximum number of distinct QR codes in one captured receipt.
+pub const MAX_RECEIPT_CODES: usize = 4;
+/// Maximum UTF-8 byte length of each receipt QR code.
+pub const MAX_RECEIPT_CODE_BYTES: usize = 2048;
+/// Maximum request body, including base64, context and JSON-escaped QR codes.
+pub const MAX_REQUEST_BYTES: usize =
+	MAX_FILE_BYTES.div_ceil(3) * 4 + 64 * 1024 + MAX_RECEIPT_CODES * MAX_RECEIPT_CODE_BYTES * 6;
+
+/// Exact UTF-8 values decoded from a single receipt photo.
+#[derive(Clone, Default, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ReceiptCodes(Vec<String>);
+
+impl ReceiptCodes {
+	/// Validates the count, byte lengths and uniqueness of the decoded values.
+	pub fn new(codes: Vec<String>) -> Result<Self, &'static str> {
+		if codes.len() > MAX_RECEIPT_CODES {
+			return Err("too many receipt QR codes");
+		}
+
+		for (index, code) in codes.iter().enumerate() {
+			if !(1..=MAX_RECEIPT_CODE_BYTES).contains(&code.len()) {
+				return Err("invalid receipt QR code length");
+			}
+			if codes[..index].contains(code) {
+				return Err("duplicate receipt QR code");
+			}
+		}
+
+		Ok(Self(codes))
+	}
+
+	/// Whether the photo arrived without decoded codes.
+	pub fn is_empty(&self) -> bool {
+		self.0.is_empty()
+	}
+}
+
+impl fmt::Debug for ReceiptCodes {
+	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter
+			.debug_tuple("ReceiptCodes")
+			.field(&self.0.len())
+			.finish()
+	}
+}
+
+impl<'de> Deserialize<'de> for ReceiptCodes {
+	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		struct Codes;
+
+		impl<'de> de::Visitor<'de> for Codes {
+			type Value = ReceiptCodes;
+
+			fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+				formatter.write_str("an array of up to four distinct receipt QR codes")
+			}
+
+			fn visit_seq<A: de::SeqAccess<'de>>(
+				self,
+				mut items: A,
+			) -> Result<Self::Value, A::Error> {
+				let mut codes = Vec::new();
+
+				while codes.len() < MAX_RECEIPT_CODES {
+					let Some(code) = items.next_element()? else {
+						return ReceiptCodes::new(codes).map_err(de::Error::custom);
+					};
+					codes.push(code);
+				}
+
+				if items.next_element::<de::IgnoredAny>()?.is_some() {
+					return Err(de::Error::custom("too many receipt QR codes"));
+				}
+
+				ReceiptCodes::new(codes).map_err(de::Error::custom)
+			}
+		}
+
+		deserializer.deserialize_seq(Codes)
+	}
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,19 +109,39 @@ pub struct Submission {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
-	Text { text: String },
-	File { mime: MediaType, data: String },
+	Text {
+		text: String,
+	},
+	File {
+		mime: MediaType,
+		data: String,
+		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
+		receipt_qr_codes: ReceiptCodes,
+	},
 }
 
 impl Input {
 	/// Encode one source file without including its filename or local path.
 	pub fn file(mime: MediaType, bytes: &[u8]) -> Result<Self, ProblemCode> {
+		Self::file_with_receipt_codes(mime, bytes, ReceiptCodes::default())
+	}
+
+	/// Encode a source file and the QR values decoded from that JPEG capture.
+	pub fn file_with_receipt_codes(
+		mime: MediaType,
+		bytes: &[u8],
+		receipt_qr_codes: ReceiptCodes,
+	) -> Result<Self, ProblemCode> {
+		if mime != MediaType::Jpeg && !receipt_qr_codes.is_empty() {
+			return Err(ProblemCode::InvalidRequest);
+		}
 		if bytes.len() > MAX_FILE_BYTES {
 			return Err(ProblemCode::InputTooLarge);
 		}
 		Ok(Self::File {
 			mime,
 			data: STANDARD.encode(bytes),
+			receipt_qr_codes,
 		})
 	}
 }

@@ -259,6 +259,7 @@ impl Scope {
 				name: file.name,
 				mime,
 				bytes: file.bytes,
+				receipt_qr_codes: file.receipt_qr_codes,
 			};
 			let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
 			act::begin_read(&self.session, accounts, material);
@@ -282,7 +283,7 @@ pub(super) fn pick(session: &Session, navigation: &Navigation, camera: bool) {
 				None => Ok(None),
 				Some(Incoming::File(file)) => {
 					let bytes = file.bytes.ok_or(En.receipt_file_type())?;
-					SelectedFile::from_bytes(file.name, bytes).map(Some)
+					SelectedFile::from_scanned(file.name, bytes, file.receipt_qr_codes).map(Some)
 				}
 				_ => Err(En.receipt_file_type()),
 			}
