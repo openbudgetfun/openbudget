@@ -6,7 +6,8 @@ fields:
   ### The token's first 12 characters, so the user can recognise it.
   tokenPrefix: String
   canPropose: bool
-  canWrite: bool
+  ### Whether the token may change data directly. Older clients omit it.
+  canWrite: bool, default=false
   createdAt: DateTime
   lastUsedAt: DateTime?
   revokedAt: DateTime?

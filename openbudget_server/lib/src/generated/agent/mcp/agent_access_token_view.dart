@@ -20,18 +20,18 @@ abstract class AgentAccessTokenView
     required this.name,
     required this.tokenPrefix,
     required this.canPropose,
-    required this.canWrite,
+    bool? canWrite,
     required this.createdAt,
     this.lastUsedAt,
     this.revokedAt,
-  });
+  }) : canWrite = canWrite ?? false;
 
   factory AgentAccessTokenView({
     required _is.UuidValue id,
     required String name,
     required String tokenPrefix,
     required bool canPropose,
-    required bool canWrite,
+    bool? canWrite,
     required DateTime createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
@@ -47,7 +47,9 @@ abstract class AgentAccessTokenView
       canPropose: _is.BoolJsonExtension.fromJson(
         jsonSerialization['canPropose'],
       ),
-      canWrite: _is.BoolJsonExtension.fromJson(jsonSerialization['canWrite']),
+      canWrite: jsonSerialization['canWrite'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['canWrite']),
       createdAt: _is.DateTimeJsonExtension.fromJson(
         jsonSerialization['createdAt'],
       ),
@@ -69,6 +71,7 @@ abstract class AgentAccessTokenView
 
   bool canPropose;
 
+  /// Whether the token may change data directly. Older clients omit it.
   bool canWrite;
 
   DateTime createdAt;
@@ -132,7 +135,7 @@ class _AgentAccessTokenViewImpl extends AgentAccessTokenView {
     required String name,
     required String tokenPrefix,
     required bool canPropose,
-    required bool canWrite,
+    bool? canWrite,
     required DateTime createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
