@@ -10,19 +10,19 @@ The Rust app's numbers were measured on 2026-12-04, the rest on 2026-11-25, in a
 
 First load of `/login` from the app's own SSR server, with an empty cache, on slow 4G (Lighthouse's mobile preset: 150 ms round trip, 1.6 Mbps down). Medians of 5 runs.
 
-| Metric                                | Value                                 |
-| ------------------------------------- | ------------------------------------- |
-| Bytes on the wire                     | 1.95 MB                               |
-| Bytes after decoding                  | 7.63 MB                               |
-| Requests                              | 7                                     |
-| WebAssembly client                    | 7.13 MiB, 1.76 MiB brotli             |
-| Fonts downloaded                      | 2 WOFF2 slices, 85 KB                 |
-| First contentful paint                | 356 ms                                |
-| Client downloaded (`wasmMs`)          | 9.19 s                                |
-| Fonts downloaded (`fontsMs`)          | 9.91 s                                |
-| Largest contentful paint              | 9.36 s                                |
-| TrueType faces for the native hosts   | 3 files, 1.10 MiB                     |
-| WOFF2 slices in web builds            | 14 files, 557 KiB, 121 KiB Latin-only |
+| Metric                              | Value                                 |
+| ----------------------------------- | ------------------------------------- |
+| Bytes on the wire                   | 1.95 MB                               |
+| Bytes after decoding                | 7.63 MB                               |
+| Requests                            | 7                                     |
+| WebAssembly client                  | 7.13 MiB, 1.76 MiB brotli             |
+| Fonts downloaded                    | 2 WOFF2 slices, 85 KB                 |
+| First contentful paint              | 356 ms                                |
+| Client downloaded (`wasmMs`)        | 9.19 s                                |
+| Fonts downloaded (`fontsMs`)        | 9.91 s                                |
+| Largest contentful paint            | 9.36 s                                |
+| TrueType faces for the native hosts | 3 files, 1.10 MiB                     |
+| WOFF2 slices in web builds          | 14 files, 557 KiB, 121 KiB Latin-only |
 
 The SSR document has an empty body, so nothing but the background draws until the client has downloaded and rendered (see the first item under "Where the time goes next"). Fonts are only requested once it has.
 
