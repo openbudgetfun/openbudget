@@ -31,8 +31,8 @@ rlimit = "0.11"
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
-image-webp = "0.2"
 hmac = "0.12"
+image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
 sha2 = "0.10"
 tempfile = "3"
