@@ -33,7 +33,7 @@ void main() {
       expect(migrations[4].path, endsWith('wallet-preview-rate-window'));
       expect(migrations[5].path, endsWith('receipt-attachment'));
       expect(migrations[6].path, endsWith('reader-usage'));
-      expect(migrations[7].path, endsWith('account-terms-and-charges'));
+      expect(migrations[7].path, endsWith('account-terms-charges-and-documents'));
     },
   );
 
@@ -54,6 +54,14 @@ void main() {
       ),
     );
     expect(sql, contains('ON DELETE CASCADE'));
+  });
+
+  test('account documents belong to one account and expire while staged', () {
+    expect(tableSql('account_document'), contains('"accountId" uuid NOT NULL'));
+    expect(
+      tableSql('account_document'),
+      contains('"expiresAt" timestamp without time zone,'),
+    );
   });
 
   test('reader holds have unique attempts and preserve legacy usage rows', () {

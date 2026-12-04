@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/accounts/account_balance_service.dart';
+import 'package:openbudget_server/src/accounts/account_document_service.dart';
 import 'package:openbudget_server/src/accounts/account_terms_service.dart';
 import 'package:openbudget_server/src/accounts/account_valuation_service.dart';
 import 'package:openbudget_server/src/common/currency_validation.dart';
@@ -449,6 +450,7 @@ abstract final class AccountService {
         tx,
       );
       await _requireJournalFree(session, account, tx);
+      await AccountDocumentService.deleteFilesOf(session, accountId, tx);
       await Account.db.deleteRow(session, account, transaction: tx);
       return entity.id!;
     });

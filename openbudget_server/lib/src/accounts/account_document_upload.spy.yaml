@@ -1,0 +1,5 @@
+### Where to send the bytes of a document before keeping it.
+class: AccountDocumentUpload
+fields:
+  documentId: UuidValue
+  uploadDescription: String

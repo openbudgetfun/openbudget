@@ -1,5 +1,6 @@
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/accounts/account_charge_service.dart';
+import 'package:openbudget_server/src/accounts/account_document_service.dart';
 import 'package:openbudget_server/src/accounts/account_service.dart';
 import 'package:openbudget_server/src/accounts/account_terms_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
@@ -174,4 +175,40 @@ class AccountEndpoint extends Endpoint {
   /// Deletes a charge and its transaction.
   Future<void> deleteCharge(Session session, UuidValue chargeId) =>
       AccountChargeService.delete(session, chargeId);
+
+  /// Starts keeping a document with an account: answers where to upload
+  /// its bytes. Keep it with [keepDocument] once uploaded.
+  Future<AccountDocumentUpload> beginDocumentUpload(
+    Session session,
+    UuidValue accountId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => AccountDocumentService.beginUpload(
+    session,
+    accountId,
+    fileName,
+    mimeType,
+    sizeBytes,
+  );
+
+  /// Keeps an uploaded document with its account.
+  Future<AccountDocumentView> keepDocument(
+    Session session,
+    UuidValue documentId,
+  ) => AccountDocumentService.keep(session, documentId);
+
+  /// The documents kept with one account, oldest first.
+  Future<List<AccountDocumentView>> listDocuments(
+    Session session,
+    UuidValue accountId,
+  ) => AccountDocumentService.list(session, accountId);
+
+  /// A short-lived download address for one kept document.
+  Future<String> getDocumentDownload(Session session, UuidValue documentId) =>
+      AccountDocumentService.download(session, documentId);
+
+  /// Deletes one document and its file.
+  Future<void> deleteDocument(Session session, UuidValue documentId) =>
+      AccountDocumentService.delete(session, documentId);
 }

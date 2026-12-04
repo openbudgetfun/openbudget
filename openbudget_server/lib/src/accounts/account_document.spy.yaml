@@ -1,0 +1,22 @@
+### An original kept with one account: the credit agreement, a finance
+### contract, a statement of terms. The file lives in private storage.
+class: AccountDocument
+table: account_document
+serverOnly: true
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  accountId: UuidValue, relation(parent=account, onDelete=Cascade)
+  fileName: String
+  mimeType: String
+  sizeBytes: int
+  ### Set while an upload waits to be kept. Null once the file is kept.
+  expiresAt: DateTime?
+  ### SHA-256 of the kept original.
+  digest: String?
+  createdAt: DateTime, default=now
+indexes:
+  account_document_account_idx:
+    fields: accountId, createdAt
+  account_document_expiry_idx:
+    fields: entityId, expiresAt

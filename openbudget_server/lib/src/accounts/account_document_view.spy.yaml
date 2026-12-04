@@ -1,0 +1,9 @@
+### A kept original of one account, without its contents.
+class: AccountDocumentView
+fields:
+  id: UuidValue
+  accountId: UuidValue
+  fileName: String
+  mimeType: String
+  sizeBytes: int
+  createdAt: DateTime
