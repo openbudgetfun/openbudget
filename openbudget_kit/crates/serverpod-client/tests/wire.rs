@@ -21,6 +21,108 @@ use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
+const INBOX_RECEIPT: &str = r#"{"__className__":"InboxReceipt","id":"receipt","fileName":"lunch.png","mimeType":"image/png","sizeBytes":42,"keptAt":"2026-12-04T08:00:00.000Z"}"#;
+
+#[tokio::test]
+async fn receipt_inbox_calls_are_scoped_and_use_the_receipt_id_as_cursor() {
+	let (url, capture) = server(200, INBOX_RECEIPT).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let kept = client
+		.keep_inbox_receipt("test-token", "home", "receipt")
+		.await
+		.unwrap();
+	assert_eq!(kept.id, "receipt");
+	assert_eq!(kept.file_name, "lunch.png");
+	assert_eq!(kept.mime_type, "image/png");
+	assert_eq!(kept.size_bytes, 42);
+	assert_eq!(kept.kept_at, "2026-12-04T08:00:00.000Z");
+	assert_receipt_request(
+		capture,
+		"keepInInbox",
+		json!({"entityId":"home","receiptId":"receipt"}),
+	)
+	.await;
+
+	for before in [None, Some("newer")] {
+		let (url, capture) = server(200, &format!("[{INBOX_RECEIPT}]")).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let items = client
+			.list_inbox_receipts("test-token", "home", before)
+			.await
+			.unwrap();
+		assert_eq!(items.len(), 1);
+		assert_eq!(items[0].id, "receipt");
+		let mut expected = json!({"entityId":"home"});
+		if let Some(before) = before {
+			expected["beforeReceiptId"] = json!(before);
+		}
+		assert_receipt_request(capture, "listInbox", expected).await;
+	}
+
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.discard_inbox_upload("test-token", "home", "stage")
+		.await
+		.unwrap();
+	assert_receipt_request(
+		capture,
+		"discardInboxUpload",
+		json!({"entityId":"home","receiptId":"stage"}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn receipt_inbox_download_requires_a_private_storage_capability() {
+	for (query, valid) in [
+		("method=temporaryFile&storage=private&key=opaque", true),
+		("method=temporaryFile&storage=public&key=opaque", false),
+		("method=upload&storage=private&key=opaque", false),
+	] {
+		let capability = json!(format!(
+			"https://upstream.invalid/serverpod_cloud_storage?{query}"
+		));
+		let (url, capture) = server(200, &capability.to_string()).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let result = client
+			.inbox_receipt_download_url("test-token", "home", "receipt")
+			.await;
+		if valid {
+			assert_eq!(
+				result.unwrap(),
+				format!(
+					"{}/serverpod_cloud_storage?{query}",
+					url.trim_end_matches("/api")
+				)
+			);
+		} else {
+			assert!(matches!(result, Err(Error::InvalidPayload)));
+		}
+		assert_receipt_request(
+			capture,
+			"getInboxDownload",
+			json!({"entityId":"home","receiptId":"receipt"}),
+		)
+		.await;
+	}
+}
+
+async fn assert_receipt_request(
+	capture: tokio::task::JoinHandle<(String, Value)>,
+	method: &str,
+	expected: Value,
+) {
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with(&format!("POST /api/receipt/{method} ")));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer test-token")
+	);
+	assert_eq!(body, expected);
+}
+
 #[tokio::test]
 async fn recurring_requests_use_serverpod_method_names_and_identifiers() {
 	let schedule = json!({

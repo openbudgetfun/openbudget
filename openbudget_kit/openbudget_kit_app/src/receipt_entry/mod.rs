@@ -7,6 +7,8 @@ mod view;
 mod tests;
 
 pub(crate) use files::SelectedFile;
+#[cfg(test)]
+pub(crate) use files::TEST_OPENED;
 pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
 use futures::future::AbortHandle;

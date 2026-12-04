@@ -13,6 +13,7 @@
 
 mod act;
 mod note;
+mod receipt;
 mod view;
 
 #[cfg(test)]
@@ -26,6 +27,7 @@ use reactive_graph::signal::ArcRwSignal;
 
 use self::note::Edits;
 pub(crate) use self::note::Field;
+pub(crate) use self::receipt::save_file;
 pub(crate) use self::view::Line;
 pub(crate) use self::view::Shown;
 pub(crate) use self::view::draws_focus;
@@ -61,6 +63,7 @@ pub(crate) struct Jot {
 	/// The read by the model under way or finished, one at a time. It goes
 	/// on when Jot closes, and says so when it is done.
 	read: ArcRwSignal<Option<ModelRead>>,
+	receipts_revision: ArcRwSignal<u64>,
 }
 
 /// A read by the model: what was sent, and where it stands.
@@ -114,6 +117,7 @@ impl Default for Jot {
 			request: ArcRwSignal::new(None),
 			marks: ArcRwSignal::new(None),
 			read: ArcRwSignal::new(None),
+			receipts_revision: ArcRwSignal::new(0),
 		}
 	}
 }
@@ -154,6 +158,7 @@ struct Pad {
 	/// Whether the note shows the read by the model rather than what the
 	/// line says. Typing on the line goes back to the line's note.
 	reading: bool,
+	receipt: Option<receipt::Capture>,
 }
 
 /// What the budget holds that Jot reads names and figures from.
@@ -243,6 +248,11 @@ impl Jot {
 	/// Counts the changes Jot made to money, read by screens that show it.
 	pub(crate) fn revision(&self) -> u64 {
 		self.revision.get()
+	}
+
+	/// Invalidates an open inbox after Jot keeps a receipt.
+	pub(crate) fn receipts_revision(&self) -> u64 {
+		self.receipts_revision.get()
 	}
 
 	/// Whether the pad is open.
@@ -347,18 +357,25 @@ fn start(
 		capture,
 		from_tab: false,
 		reading: false,
+		receipt: None,
 	}));
 }
 
 /// Opens Jot on the read by the model, from the notice that it finished.
 pub(crate) fn check_read(session: &Session, navigation: &Navigation) {
+	let entity_id = crate::navigation::entity_id(&navigation.current());
 	let text = session.jot.read.with_untracked(|read| {
-		read.as_ref().map(|read| {
-			match &read.material {
-				Material::Text(text) => text.clone(),
-				Material::File { .. } => String::new(),
-			}
-		})
+		read.as_ref()
+			.filter(|read| {
+				read.generation == session.generation()
+					&& entity_id.as_deref() == Some(&read.entity_id)
+			})
+			.map(|read| {
+				match &read.material {
+					Material::Text(text) => text.clone(),
+					Material::File { .. } => String::new(),
+				}
+			})
 	});
 	let Some(text) = text else {
 		return;

@@ -615,34 +615,28 @@ async fn only_a_posted_row_proposal_with_a_matching_currency_reaches_import() {
 async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blanks() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			TEST_CONSENT.with(|consent| consent.set(true));
+			TEST_CONSENT.with(|consent| consent.set(false));
 			let reader = Reader::default();
 			let (session, requests) = household_with(reader.clone()).await;
-			let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
-			appeared(&mut tester, &Finder::test_id("jot-tab")).await;
-			let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
-			crate::components::intake::arrive(
-				&session,
-				&navigation,
-				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
-					name: "Receipt photo.jpg".into(),
-					mime: Some("image/jpeg".into()),
-					size: jpeg.len() as u64,
-					bytes: Some(Arc::new(jpeg)),
-				}),
-				0,
-				None,
+			let (_, mut tester) = mount(register(), session, 390.0);
+			let tab = Finder::test_id("jot-tab");
+			appeared(&mut tester, &tab).await;
+			tester.tap(&tab).unwrap();
+			let scan = button("Scan and save receipt");
+			appeared(&mut tester, &scan).await;
+			assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
+			let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic";
+			pick_receipt("Receipt photo.jpg", "image/jpeg", jpeg);
+			tester.tap(&scan).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-receipt-saved")).await;
+			assert_eq!(
+				requests_for(&requests, "/receipt/keepInInbox"),
+				[json!({"entityId":HOME,"receiptId":"inbox-1"})]
 			);
-			appeared(&mut tester, &button("Read it with AI")).await;
-			// Keeping the photo is still not something a personal budget does.
-			tester
-				.get(&Finder::text(
-					"OpenBudget can't keep receipts for personal budgets yet. Add the spending \
-					 and keep the photo yourself.",
-				))
-				.unwrap();
-			tester.get(&button("Add the spending by hand")).unwrap();
-			tester.tap(&button("Read it with AI")).unwrap();
+			assert!(submissions(&requests).is_empty());
+			let consent = button("Read it");
+			appeared(&mut tester, &consent).await;
+			tester.tap(&consent).unwrap();
 			appeared(&mut tester, &Finder::test_id("jot-working")).await;
 			assert!(text_of(&tester, "jot-working").contains("Reading the photo."));
 			assert_eq!(
@@ -667,6 +661,136 @@ async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blank
 				tester
 					.get(&button(blank))
 					.unwrap_or_else(|_| panic!("{blank}: {note}"));
+			}
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+			tester.tap(&button("Add")).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-toast")).await;
+			assert_eq!(requests_for(&requests, "/transaction/create").len(), 1);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_receipt_falls_back_to_a_file_and_retries_the_same_original_when_keep_is_uncertain() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			reader.refuse("503 Service Unavailable", "metering_unavailable");
+			let inbox = ReceiptMock::default();
+			inbox
+				.lose_keep_reply
+				.store(true, std::sync::atomic::Ordering::SeqCst);
+			let (session, requests) = serve_with_receipts(vec![], reader, vec![], inbox).await;
+			session.remember_entities([household()]);
+			let (_, mut tester) = mount(register(), session, 390.0);
+			let tab = Finder::test_id("jot-tab");
+			appeared(&mut tester, &tab).await;
+			tester.tap(&tab).unwrap();
+			let scan = button("Scan and save receipt");
+			appeared(&mut tester, &scan).await;
+			crate::components::intake::TEST_PICKED.set(Some(Err("Camera unavailable.")));
+			tester.tap(&scan).unwrap();
+			let fallback = button("Choose and save a receipt");
+			appeared(&mut tester, &fallback).await;
+			assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
+			pick_receipt("receipt.png", "image/png", b"\x89PNG\r\n\x1a\nfixture");
+			tester.tap(&fallback).unwrap();
+			let retry = button("Retry");
+			appeared(&mut tester, &retry).await;
+			assert!(submissions(&requests).is_empty());
+			assert!(
+				tester
+					.query(&Finder::test_id("jot-receipt-saved"))
+					.unwrap()
+					.is_none()
+			);
+			tester.tap(&retry).unwrap();
+			appeared(
+				&mut tester,
+				&Finder::text("Saved to Receipts · receipt.png"),
+			)
+			.await;
+			appeared(&mut tester, &button("Add it by hand")).await;
+			assert_eq!(
+				requests_for(&requests, "/receipt/beginInboxUpload").len(),
+				1
+			);
+			assert_eq!(
+				requests_for(
+					&requests,
+					"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"
+				)
+				.len(),
+				1
+			);
+			assert_eq!(
+				requests_for(&requests, "/receipt/keepInInbox"),
+				[
+					json!({"entityId":HOME,"receiptId":"inbox-1"}),
+					json!({"entityId":HOME,"receiptId":"inbox-1"}),
+				]
+			);
+			assert!(requests_for(&requests, "/receipt/discardInboxUpload").is_empty());
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_keep_in_flight_never_reports_success_in_another_budget_or_session() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			for change_budget in [true, false] {
+				let gate = Arc::new(tokio::sync::Semaphore::new(0));
+				let inbox = ReceiptMock {
+					keep_gate: Some(gate.clone()),
+					..ReceiptMock::default()
+				};
+				let (session, requests) =
+					serve_with_receipts(vec![], Reader::default(), vec![], inbox).await;
+				session.remember_entities([household()]);
+				let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
+				let tab = Finder::test_id("jot-tab");
+				appeared(&mut tester, &tab).await;
+				tester.tap(&tab).unwrap();
+				let scan = button("Scan and save receipt");
+				appeared(&mut tester, &scan).await;
+				pick_receipt("receipt.jpg", "image/jpeg", b"\xff\xd8\xff synthetic");
+				tester.tap(&scan).unwrap();
+				tokio::time::timeout(Duration::from_secs(3), async {
+					while requests_for(&requests, "/receipt/keepInInbox").is_empty() {
+						tokio::time::sleep(Duration::from_millis(8)).await;
+						tester.pump();
+					}
+				})
+				.await
+				.unwrap();
+				assert!(tester.query(&scan).unwrap().is_none());
+				if change_budget {
+					navigation.navigate(Accounts::new("elsewhere"));
+				} else {
+					session.sign_in(
+						serde_json::from_value(json!({
+							"authStrategy":"jwt","token":"other","authUserId":"other","scopeNames":[]
+						}))
+						.unwrap(),
+					);
+				}
+				tester.pump();
+				gate.add_permits(1);
+				tokio::time::sleep(Duration::from_millis(30)).await;
+				tester.pump();
+				assert!(
+					tester
+						.query(&Finder::test_id("jot-receipt-saved"))
+						.unwrap()
+						.is_none()
+				);
+				assert!(submissions(&requests).is_empty());
+				assert!(requests_for(&requests, "/receipt/discardInboxUpload").is_empty());
+				assert_eq!(requests_for(&requests, "/receipt/keepInInbox").len(), 1);
 			}
 		})
 		.await;

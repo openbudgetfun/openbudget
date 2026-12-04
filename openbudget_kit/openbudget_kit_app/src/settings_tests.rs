@@ -365,7 +365,13 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 390.0, household()).await;
-			for name in ["Recurring", "Money Guide", "Taxes", "Switch budget"] {
+			for name in [
+				"Receipts",
+				"Recurring",
+				"Money Guide",
+				"Taxes",
+				"Switch budget",
+			] {
 				tester.find(&link(name)).unwrap();
 			}
 			// A personal budget keeps no books.
@@ -379,11 +385,8 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 1440.0, household()).await;
-			// A wide window has them in its sidebar instead.
-			absent(
-				&tester,
-				&Finder::aria_role(Role::Navigation, "More screens"),
-			);
+			// Receipts stays in Settings on wide screens. The sidebar has Recurring.
+			tester.find(&link("Receipts")).unwrap();
 			tester.tap(&link("Recurring")).unwrap();
 			assert_eq!(navigation.current(), Recurring::new("home").into());
 		})

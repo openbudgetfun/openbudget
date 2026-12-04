@@ -290,7 +290,8 @@ pub(crate) fn pad(
 	};
 	// Opened from the phone's tab, the sheet offers the camera and a file
 	// until something is written.
-	let capturing = phone && pad.capture && pad.text.trim().is_empty();
+	let capturing = phone && pad.capture && pad.text.trim().is_empty() && pad.receipt.is_none();
+	let saving_receipt = pad.receipt.as_ref().is_some_and(|capture| !capture.saved());
 	let input_focus = FocusRequest::new();
 	if pad.focus_input {
 		jot.pad.update_untracked(|pad| {
@@ -301,15 +302,37 @@ pub(crate) fn pad(
 		input_focus.request();
 	}
 	let input = input_row(session, &pad, &note, input_focus, run.clone());
-	let body = if capturing {
+	let body = if let Some(capture) = &pad.receipt {
+		let status = capture.status(run.clone());
+		if capture.saved() {
+			View().class("gap-2").child(status).child(body(
+				session,
+				&pad,
+				&note,
+				&budget,
+				run.clone(),
+			))
+		} else {
+			View()
+				.id("jot-note")
+				.test_id("jot-note")
+				.class("py-2")
+				.child(status)
+		}
+	} else if capturing {
 		View()
 			.id("jot-note")
 			.test_id("jot-note")
-			.child(capture_actions(run.clone()))
+			.child(capture_actions(
+				run.clone(),
+				entity
+					.as_ref()
+					.is_some_and(crate::components::budget_navigation::receipt_inbox_available),
+			))
 	} else {
 		body(session, &pad, &note, &budget, run.clone())
 	};
-	let live = Text(if pad.settled == pad.typed {
+	let live = Text(if !saving_receipt && pad.settled == pad.typed {
 		note.spoken()
 	} else {
 		String::new()
@@ -330,7 +353,7 @@ pub(crate) fn pad(
 		// the first category it changes stays in sight above it.
 		let half = note.kind == Kind::Move;
 		// The tab's sheet is short, so the Plan stays in sight behind it.
-		let short = half || capturing;
+		let short = half || capturing || saving_receipt;
 		let mut parts = ledger_layout::Parts::new(
 			ledger_layout::pane(body.child(live))
 				.class(if half { "max-h-[28vh]" } else { "" })
@@ -391,7 +414,7 @@ pub(crate) fn pad(
 /// file, drawn side by side, then the form. The line above takes focus,
 /// because the keyboard is the fastest way to "coffee 4.50". Nothing here
 /// pretends to be a camera: Take a photo opens the device's own.
-fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element {
+fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static, inbox: bool) -> Element {
 	// Tests stand in for a phone with a camera, as the file door's picked
 	// file stands in for the picker.
 	let camera = cfg!(test) || crate::receipt_entry::can_take_photo();
@@ -460,12 +483,26 @@ fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element
 		.child(
 			View()
 				.class("flex-row gap-3")
-				.children(camera.then(|| {
+				.children((camera || inbox).then(|| {
+					let (label, act) = if inbox {
+						let label = if camera {
+							En.receipt_scan_save()
+						} else {
+							En.receipt_choose_save()
+						};
+						(label, Act::CaptureReceipt { camera })
+					} else {
+						(En.jot_take_photo(), Act::Photo)
+					};
 					tile(
 						"jot-capture-photo",
-						En.jot_take_photo().into(),
-						Icon::Camera,
-						Act::Photo,
+						label.into(),
+						if camera {
+							Icon::Camera
+						} else {
+							Icon::Paperclip
+						},
+						act,
 						95,
 					)
 				}))
@@ -512,6 +549,7 @@ fn keys(
 	let entry = note.entry().cloned();
 	let rows = note.rows.len();
 	let choosing = pad.choosing.is_some();
+	let saving_receipt = pad.receipt.as_ref().is_some_and(|capture| !capture.saved());
 	move |key: &KeyPress| {
 		let plain = !(key.ctrl || key.alt || key.meta || key.shift);
 		match key.key.as_str() {
@@ -525,7 +563,7 @@ fn keys(
 				}
 				EventOutcome::Handled
 			}
-			"Enter" if (key.meta || key.ctrl) && !key.alt => {
+			"Enter" if !saving_receipt && (key.meta || key.ctrl) && !key.alt => {
 				run(Act::Form(entry.clone()));
 				EventOutcome::Handled
 			}
@@ -554,7 +592,10 @@ fn input_row(
 ) -> Element {
 	let jot = session.jot.clone();
 	let typing = jot.clone();
-	let enter = note.enter(pad.highlight).cloned();
+	let saving_receipt = pad.receipt.as_ref().is_some_and(|capture| !capture.saved());
+	let enter = (!saving_receipt)
+		.then(|| note.enter(pad.highlight).cloned())
+		.flatten();
 	let focused = jot.focused("jot-input");
 	// The field's own underline is its outline: the same line redrawn
 	// heavier in the ballpoint while the field holds focus, pointer or
@@ -572,6 +613,7 @@ fn input_row(
 		underline.drawing()
 	};
 	let field = TextInput()
+		.enabled(!saving_receipt)
 		.draws_own_focus()
 		.id("jot-input")
 		.test_id("jot-input")
@@ -1329,7 +1371,16 @@ pub(crate) fn toast(
 	accounts: BudgetAccounts,
 ) -> Element {
 	let jot = session.jot.clone();
-	let shown = jot.toast.get();
+	let shown = jot.toast.get().filter(|toast| {
+		toast.check.is_none()
+			|| jot.read.with(|read| {
+				read.as_ref().is_some_and(|read| {
+					read.generation == session.generation()
+						&& crate::navigation::entity_id(&navigation.current()).as_deref()
+							== Some(&read.entity_id)
+				})
+			})
+	});
 	let message = shown
 		.as_ref()
 		.map(|toast| toast.message.clone())

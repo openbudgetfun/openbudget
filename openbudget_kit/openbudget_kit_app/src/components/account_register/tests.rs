@@ -1480,7 +1480,10 @@ async fn a_new_account_for_a_dropped_csv_is_cancelled_without_a_trace() {
 async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let (session, _) = fixture(false).await;
+			let (session, requests) = fixture(false).await;
+			session.remember_entities([
+				serde_json::from_value(entity("budget", "Household")).unwrap()
+			]);
 			let (nav, mut tester) = mount(path(), session.clone(), 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 			let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
@@ -1498,14 +1501,13 @@ async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 			);
 			appeared(
 				&mut tester,
-				&Finder::text(
-					"This looks like a receipt, but only business budgets with Books keep receipts so far.",
-				),
+				&Finder::text("Keep this original in your budget’s Receipts."),
 			)
 			.await;
-			tap(&mut tester, "Add the spending by hand");
+			tap(&mut tester, "Add it by hand");
 			assert_eq!(nav.current(), Route::Accounts(path().with_sheet("add")));
 			assert!(session.door.offer().is_none());
+			assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
 		})
 		.await;
 }

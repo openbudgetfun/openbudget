@@ -160,7 +160,12 @@ pub(super) fn reload_facts(session: &Session, entity_id: &str) {
 pub(super) fn type_text(jot: &Jot, text: &str) {
 	let mut typed = 0;
 	jot.change(|pad| {
-		if pad.text == text {
+		if pad.text == text
+			|| pad
+				.receipt
+				.as_ref()
+				.is_some_and(|receipt| receipt.in_progress())
+		{
 			return;
 		}
 		pad.text = text.to_owned();
@@ -267,6 +272,8 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			let opener = take_opener(&jot);
 			intake::pick(session, navigation, intake::Source::Camera, opener);
 		}
+		Act::CaptureReceipt { camera } => super::receipt::pick(session, navigation, camera),
+		Act::RetryReceipt => super::receipt::retry(session, navigation),
 		Act::Wallet(text) => {
 			let opener = take_opener(&jot);
 			intake::arrive(session, navigation, Incoming::Text(text), 0, opener);

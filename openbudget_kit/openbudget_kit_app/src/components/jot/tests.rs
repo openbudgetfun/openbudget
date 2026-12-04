@@ -983,6 +983,61 @@ mod screen {
 		}
 	}
 
+	#[derive(Clone, Default)]
+	struct ReceiptMock {
+		staged: Arc<Mutex<Value>>,
+		kept: Arc<Mutex<Option<Value>>>,
+		lose_keep_reply: Arc<std::sync::atomic::AtomicBool>,
+		keep_gate: Option<Arc<tokio::sync::Semaphore>>,
+	}
+
+	impl ReceiptMock {
+		async fn respond(&self, path: &str, body: &Value) -> (&'static str, Value) {
+			match path {
+				"/receipt/beginInboxUpload" => {
+					let mut file = body.clone();
+					file["id"] = json!("inbox-1");
+					file["keptAt"] = json!("2026-12-04T09:00:00.000Z");
+					*self.staged.lock().unwrap() = file;
+					let description = json!({"type":"binary","method":"POST",
+						"url":"https://upstream.invalid/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"});
+					(
+						"200 OK",
+						json!({"receiptId":"inbox-1", "uploadDescription":description.to_string()}),
+					)
+				}
+				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability" => {
+					("200 OK", Value::Null)
+				}
+				"/receipt/keepInInbox" => {
+					let file = self.staged.lock().unwrap().clone();
+					*self.kept.lock().unwrap() = Some(file.clone());
+					if let Some(gate) = &self.keep_gate {
+						gate.acquire().await.unwrap().forget();
+					}
+					if self
+						.lose_keep_reply
+						.swap(false, std::sync::atomic::Ordering::SeqCst)
+					{
+						return ("503 Service Unavailable", Value::Null);
+					}
+					("200 OK", file)
+				}
+				"/receipt/listInbox" => ("200 OK", json!(self.kept.lock().unwrap().as_slice())),
+				"/receipt/getInboxDownload" => {
+					(
+						"200 OK",
+						json!(
+							"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+						),
+					)
+				}
+				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
+				_ => ("404 Not Found", Value::Null),
+			}
+		}
+	}
+
 	async fn serve_reading(
 		envelopes: Vec<(&'static str, &'static str, i64)>,
 		reader_service: Reader,
@@ -994,6 +1049,21 @@ mod screen {
 		envelopes: Vec<(&'static str, &'static str, i64)>,
 		reader_service: Reader,
 		extra_accounts: Vec<Value>,
+	) -> (session::Session, Requests) {
+		serve_with_receipts(
+			envelopes,
+			reader_service,
+			extra_accounts,
+			ReceiptMock::default(),
+		)
+		.await
+	}
+
+	async fn serve_with_receipts(
+		envelopes: Vec<(&'static str, &'static str, i64)>,
+		reader_service: Reader,
+		extra_accounts: Vec<Value>,
+		receipts: ReceiptMock,
 	) -> (session::Session, Requests) {
 		let state = Arc::new(Mutex::new((0_i64, envelopes)));
 		let mut accounts = vec![json!({
@@ -1017,6 +1087,7 @@ mod screen {
 				let capture = capture.clone();
 				let reader_service = reader_service.clone();
 				let accounts = accounts.clone();
+				let receipts = receipts.clone();
 				tokio::spawn(async move {
 					let mut reader = BufReader::new(&mut socket);
 					let mut request = String::new();
@@ -1037,10 +1108,17 @@ mod screen {
 						{
 							length = value.trim().parse().unwrap();
 						}
+						if path.starts_with("/serverpod_cloud_storage?") {
+							assert!(!header.to_ascii_lowercase().starts_with("authorization:"));
+						}
 					}
 					let mut body = vec![0; length];
 					reader.read_exact(&mut body).await.unwrap();
-					let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+					let body: Value = if path.starts_with("/serverpod_cloud_storage?") {
+						json!(body)
+					} else {
+						serde_json::from_slice(&body).unwrap_or(Value::Null)
+					};
 					capture.lock().unwrap().push((path.clone(), body.clone()));
 					let reading = path.starts_with("/api/reader/v1/budgets/");
 					let (status, response) = match path.as_str() {
@@ -1094,6 +1172,7 @@ mod screen {
 								"month": this_month()}]),
 							)
 						}
+						"/entity/get" => ("200 OK", household_json()),
 						"/envelope/list" => {
 							(
 								"200 OK",
@@ -1117,7 +1196,7 @@ mod screen {
 							)
 						}
 						"/transaction/delete" => ("200 OK", Value::Null),
-						_ => ("404 Not Found", Value::Null),
+						_ => receipts.respond(&path, &body).await,
 					};
 					let response = response.to_string();
 					let header = format!(
@@ -1165,6 +1244,17 @@ mod screen {
 
 	fn button(name: &str) -> Finder {
 		Finder::aria_role(Role::Button, name)
+	}
+
+	fn pick_receipt(name: &str, mime: &str, bytes: &[u8]) {
+		crate::components::intake::TEST_PICKED.set(Some(Ok(Some(
+			crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
+				name: name.into(),
+				mime: Some(mime.into()),
+				size: bytes.len() as u64,
+				bytes: Some(Arc::new(bytes.to_vec())),
+			}),
+		))));
 	}
 
 	async fn appeared(tester: &mut WidgetTester, finder: &Finder) {
@@ -1546,6 +1636,7 @@ mod screen {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let (session, _) = server().await;
+				session.remember_entities([household()]);
 				let (_, mut tester) = mount(register(), session, 390.0);
 				let tab = Finder::test_id("jot-tab");
 				appeared(&mut tester, &tab).await;
@@ -1558,7 +1649,7 @@ mod screen {
 				tester.get(&Finder::test_id("jot-pad")).unwrap();
 				assert!(focus_serial(&tester, &Finder::label(INPUT)).is_some());
 				let line = tester.get(&Finder::label(INPUT)).unwrap().frame;
-				let photo = tester.get(&button("Take a photo")).unwrap().frame;
+				let photo = tester.get(&button("Scan and save receipt")).unwrap().frame;
 				assert!(line.y < photo.y, "{line:?} {photo:?}");
 				// Then the camera, a file and the form, and nothing that
 				// pretends to be a camera. Nothing to speak into: no device
@@ -1566,7 +1657,11 @@ mod screen {
 				let controls = controls_in(&tester, "jot-capture");
 				assert_eq!(
 					controls,
-					["Take a photo", "Choose a file", "Add a transaction by hand"],
+					[
+						"Scan and save receipt",
+						"Choose a file",
+						"Add a transaction by hand"
+					],
 				);
 				assert!(
 					tester
@@ -1601,6 +1696,7 @@ mod screen {
 		tokio::task::LocalSet::new()
 			.run_until(async {
 				let (session, _) = server().await;
+				session.remember_entities([household()]);
 				let (_, mut tester) = mount(register(), session, 390.0);
 				let tab = Finder::test_id("jot-tab");
 				appeared(&mut tester, &tab).await;
@@ -1608,7 +1704,7 @@ mod screen {
 				tester.tap(&tab).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
 				tester
-					.press_key(&button("Take a photo"), KeyPress::new("Escape"))
+					.press_key(&button("Scan and save receipt"), KeyPress::new("Escape"))
 					.unwrap();
 				gone(&mut tester, &Finder::test_id("jot-capture")).await;
 				let after = focus_serial(&tester, &tab);
@@ -1618,47 +1714,49 @@ mod screen {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
-	async fn a_photo_in_a_personal_budget_is_added_by_hand_and_the_photo_kept_by_you() {
+	async fn a_picked_pdf_is_kept_only_after_save_and_can_be_reopened_from_more() {
 		tokio::task::LocalSet::new()
 			.run_until(async {
-				let (session, _) = server().await;
+				crate::services::reader::TEST_CONSENT.with(|consent| consent.set(false));
+				let (session, requests) = server().await;
 				session.remember_entities([household()]);
 				let (navigation, mut tester) = mount(register(), session.clone(), 390.0);
 				let tab = Finder::test_id("jot-tab");
 				appeared(&mut tester, &tab).await;
 				tester.tap(&tab).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
-				let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF synthetic".to_vec();
-				crate::components::intake::TEST_PICKED.set(Some(Ok(Some(
-					crate::services::intake::Incoming::File(
-						crate::services::intake::IncomingFile {
-							name: "Receipt photo.jpg".into(),
-							mime: Some("image/jpeg".into()),
-							size: jpeg.len() as u64,
-							bytes: Some(Arc::new(jpeg)),
-						},
-					),
-				))));
-				tester.tap(&button("Take a photo")).unwrap();
-				appeared(
-					&mut tester,
-					&Finder::text(
-						"OpenBudget can't keep receipts for personal budgets yet. Add the spending \
-						 and keep the photo yourself.",
-					),
-				)
-				.await;
-				assert!(
-					tester
-						.query(&Finder::test_id("jot-capture"))
-						.unwrap()
-						.is_none()
-				);
-				tester.tap(&button("Add the spending by hand")).unwrap();
-				let Route::Accounts(route) = navigation.current() else {
-					panic!("{:?}", navigation.current());
-				};
-				assert_eq!(route.sheet.as_deref(), Some("add"));
+				let pdf = b"%PDF-1.7 synthetic receipt";
+				pick_receipt("receipt.pdf", "application/pdf", pdf);
+				tester.tap(&button("Choose a file")).unwrap();
+				appeared(&mut tester, &button("Save receipt")).await;
+				assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
+				tester.tap(&button("Save receipt")).unwrap();
+				appeared(&mut tester, &Finder::text("Saved to Receipts · receipt.pdf")).await;
+				assert_eq!(requests_for(&requests, "/receipt/beginInboxUpload"), [
+					json!({"entityId":HOME,"fileName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":pdf.len()})
+				]);
+				assert_eq!(requests_for(&requests, "/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"), [json!(pdf)]);
+				assert!(requests_for(&requests, "/transaction/create").is_empty());
+				tester.tap(&button("Close Jot")).unwrap();
+				navigation.navigate(crate::routes::More { entity_id: HOME.into() });
+				let receipts = Finder::aria_role(Role::Link, "Receipts");
+				appeared(&mut tester, &receipts).await;
+				tester.tap(&receipts).unwrap();
+				assert!(matches!(navigation.current(), Route::InboxReceipts(_)));
+				let original = button("Open original for receipt.pdf");
+				appeared(&mut tester, &original).await;
+				assert_eq!(requests_for(&requests, "/receipt/listInbox"), [json!({"entityId":HOME})]);
+				crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+				tester.tap(&original).unwrap();
+				appeared(&mut tester, &Finder::text("Opening original…")).await;
+				gone(&mut tester, &Finder::text("Opening original…")).await;
+				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
+				assert_eq!(urls.len(), 1);
+				assert!(urls[0].starts_with("http://127.0.0.1:"));
+				assert!(urls[0].ends_with("/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"));
+				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
+					json!({"entityId":HOME,"receiptId":"inbox-1"})
+				]);
 			})
 			.await;
 	}

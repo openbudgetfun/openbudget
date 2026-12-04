@@ -6,15 +6,19 @@ use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
 /// anything is uploaded.
 #[derive(Clone)]
 pub(crate) struct SelectedFile {
-	pub(super) name: String,
-	pub(super) mime: &'static str,
-	pub(super) bytes: Arc<Vec<u8>>,
+	pub(crate) name: String,
+	pub(crate) mime: &'static str,
+	pub(crate) bytes: Arc<Vec<u8>>,
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	preview: Option<Arc<browser::Preview>>,
 }
 
 impl SelectedFile {
 	pub(crate) fn new(name: String, bytes: Vec<u8>) -> Result<Self, &'static str> {
+		Self::from_bytes(name, Arc::new(bytes))
+	}
+
+	pub(crate) fn from_bytes(name: String, bytes: Arc<Vec<u8>>) -> Result<Self, &'static str> {
 		if bytes.len() > MAX_RECEIPT_BYTES {
 			return Err("Choose a receipt up to 4 MB.");
 		}
@@ -47,7 +51,7 @@ impl SelectedFile {
 				.then(|| browser::Preview::new(&bytes, mime))
 				.flatten()
 				.map(Arc::new),
-			bytes: Arc::new(bytes),
+			bytes,
 		})
 	}
 }
@@ -85,6 +89,7 @@ pub(super) enum Source {
 #[cfg(test)]
 thread_local! {
 	pub(super) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
+	pub(crate) static TEST_OPENED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(super) fn pick(
@@ -156,6 +161,16 @@ fn picked(
 }
 
 pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
+	#[cfg(test)]
+	if TEST_OPENED.with_borrow_mut(|opened| {
+		opened
+			.as_mut()
+			.map(|opened| opened.push(url.to_owned()))
+			.is_some()
+	}) {
+		return Ok(());
+	}
+
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	return web_sys::window()
 		.ok_or(())?

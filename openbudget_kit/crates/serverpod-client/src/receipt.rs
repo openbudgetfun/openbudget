@@ -11,6 +11,7 @@ use crate::ledger::Journal;
 use crate::ledger::JournalLineInput;
 
 pub const MAX_RECEIPT_BYTES: usize = 4 * 1024 * 1024;
+pub const INBOX_PAGE_SIZE: usize = 50;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +43,23 @@ pub struct ReceiptSummary {
 	pub review: Option<ReceiptReview>,
 }
 
+/// An original kept in a personal budget's receipt inbox.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxReceipt {
+	pub id: String,
+	pub file_name: String,
+	pub mime_type: String,
+	pub size_bytes: usize,
+	pub kept_at: String,
+}
+
+#[derive(Clone, Copy)]
+enum Destination {
+	Books,
+	Inbox,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReceiptUpload {
@@ -66,12 +84,56 @@ impl Client {
 		mime_type: &str,
 		bytes: &[u8],
 	) -> Result<String, Error> {
+		self.stage_receipt(
+			token,
+			entity_id,
+			file_name,
+			mime_type,
+			bytes,
+			Destination::Books,
+		)
+		.await
+	}
+
+	/// Transfers an inbox original into private storage and returns its stage ID.
+	pub async fn upload_inbox_receipt(
+		&self,
+		token: &str,
+		entity_id: &str,
+		file_name: &str,
+		mime_type: &str,
+		bytes: &[u8],
+	) -> Result<String, Error> {
+		self.stage_receipt(
+			token,
+			entity_id,
+			file_name,
+			mime_type,
+			bytes,
+			Destination::Inbox,
+		)
+		.await
+	}
+
+	async fn stage_receipt(
+		&self,
+		token: &str,
+		entity_id: &str,
+		file_name: &str,
+		mime_type: &str,
+		bytes: &[u8],
+		destination: Destination,
+	) -> Result<String, Error> {
 		if bytes.is_empty() || bytes.len() > MAX_RECEIPT_BYTES {
 			return Err(Error::InvalidPayload);
 		}
 
+		let method = match destination {
+			Destination::Books => "beginUpload",
+			Destination::Inbox => "beginInboxUpload",
+		};
 		let upload: ReceiptUpload = self.call(
-			"receipt", "beginUpload",
+			"receipt", method,
 			&json!({"entityId": entity_id, "fileName": file_name, "mimeType": mime_type, "sizeBytes": bytes.len()}),
 			Some(token),
 		).await?;
@@ -79,15 +141,75 @@ impl Client {
 			.transfer_receipt(&upload.upload_description, bytes)
 			.await
 		{
-			// A dropped upload response cannot create a journal. Discard this
-			// stage when possible; the server also expires abandoned stages.
+			// The keep or journal RPC has not run. The server also expires
+			// abandoned stages if cleanup cannot reach it.
 			let _ = self
-				.discard_receipt(token, entity_id, &upload.receipt_id)
+				.discard_stage(token, entity_id, &upload.receipt_id, destination)
 				.await;
 			return Err(upload_error);
 		}
 
 		Ok(upload.receipt_id)
+	}
+
+	/// Keeps a transferred original. Retrying with the same stage ID addresses the same receipt.
+	pub async fn keep_inbox_receipt(
+		&self,
+		token: &str,
+		entity_id: &str,
+		receipt_id: &str,
+	) -> Result<InboxReceipt, Error> {
+		let receipt: InboxReceipt = self
+			.call(
+				"receipt",
+				"keepInInbox",
+				&json!({"entityId": entity_id, "receiptId": receipt_id}),
+				Some(token),
+			)
+			.await?;
+
+		if receipt.id != receipt_id {
+			return Err(Error::InvalidPayload);
+		}
+
+		Ok(receipt)
+	}
+
+	/// Reads the most recent originals, or the next page before a receipt ID.
+	pub async fn list_inbox_receipts(
+		&self,
+		token: &str,
+		entity_id: &str,
+		before_receipt_id: Option<&str>,
+	) -> Result<Vec<InboxReceipt>, Error> {
+		let mut params = json!({"entityId": entity_id});
+		if let Some(id) = before_receipt_id {
+			params["beforeReceiptId"] = json!(id);
+		}
+		self.call("receipt", "listInbox", &params, Some(token))
+			.await
+	}
+
+	/// Gets a verified, short-lived private capability for a kept original.
+	pub async fn inbox_receipt_download_url(
+		&self,
+		token: &str,
+		entity_id: &str,
+		receipt_id: &str,
+	) -> Result<String, Error> {
+		self.download_url(token, entity_id, receipt_id, "getInboxDownload")
+			.await
+	}
+
+	/// Cleans up a verified stage before asking the server to keep it.
+	pub async fn discard_inbox_upload(
+		&self,
+		token: &str,
+		entity_id: &str,
+		receipt_id: &str,
+	) -> Result<(), Error> {
+		self.discard_stage(token, entity_id, receipt_id, Destination::Inbox)
+			.await
 	}
 
 	async fn transfer_receipt(&self, description: &str, bytes: &[u8]) -> Result<(), Error> {
@@ -205,9 +327,24 @@ impl Client {
 		entity_id: &str,
 		receipt_id: &str,
 	) -> Result<(), Error> {
+		self.discard_stage(token, entity_id, receipt_id, Destination::Books)
+			.await
+	}
+
+	async fn discard_stage(
+		&self,
+		token: &str,
+		entity_id: &str,
+		receipt_id: &str,
+		destination: Destination,
+	) -> Result<(), Error> {
+		let method = match destination {
+			Destination::Books => "discard",
+			Destination::Inbox => "discardInboxUpload",
+		};
 		self.request(
 			"receipt",
-			"discard",
+			method,
 			&json!({"entityId": entity_id, "receiptId": receipt_id}),
 			Some(token),
 		)
@@ -236,10 +373,21 @@ impl Client {
 		entity_id: &str,
 		receipt_id: &str,
 	) -> Result<String, Error> {
+		self.download_url(token, entity_id, receipt_id, "getDownload")
+			.await
+	}
+
+	async fn download_url(
+		&self,
+		token: &str,
+		entity_id: &str,
+		receipt_id: &str,
+		method: &str,
+	) -> Result<String, Error> {
 		let raw: String = self
 			.call(
 				"receipt",
-				"getDownload",
+				method,
 				&json!({"entityId": entity_id, "receiptId": receipt_id}),
 				Some(token),
 			)
