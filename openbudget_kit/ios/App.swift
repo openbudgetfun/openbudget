@@ -286,6 +286,7 @@ extension ReceiptCameraPlugin: UIAdaptivePresentationControllerDelegate {}
 
 @MainActor
 private final class LiveReceiptCameraController: UIViewController, DataScannerViewControllerDelegate {
+    private static let framingHint = "Fit the whole document inside the guide"
     private let scanner = DataScannerViewController(
         recognizedDataTypes: [.barcode(symbologies: [.qr]), .text()],
         qualityLevel: .balanced,
@@ -297,10 +298,17 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
     )
     private let complete: (LiveReceiptCameraController, Result<Data, Error>) -> Void
     private let status = UILabel()
+    private let close = UIButton(type: .system)
     private let shutter = UIButton(type: .system)
+    private let controls = UIStackView()
+    private let guideOutline = CAShapeLayer()
     private let qrOutline = CAShapeLayer()
+    private var guide = CGRect.zero
+    private var gate = ReceiptCaptureGate()
+    private var observations: Task<Void, Never>?
     private var capture: Task<Void, Never>?
-    private var stopped = false
+    private var appeared = false
+    private var needsRetry = false
     private var announcedQR = false
 
     init(complete: @escaping (LiveReceiptCameraController, Result<Data, Error>) -> Void) {
@@ -324,6 +332,15 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
         view.addSubview(scanner.view)
         scanner.didMove(toParent: self)
 
+        guideOutline.fillColor = UIColor.clear.cgColor
+        guideOutline.strokeColor = UIColor.white.cgColor
+        guideOutline.lineWidth = 2
+        guideOutline.shadowColor = UIColor.black.cgColor
+        guideOutline.shadowOpacity = 0.8
+        guideOutline.shadowRadius = 2
+        guideOutline.shadowOffset = .zero
+        scanner.overlayContainerView.layer.addSublayer(guideOutline)
+
         qrOutline.fillColor = UIColor.clear.cgColor
         qrOutline.strokeColor = UIColor.systemMint.cgColor
         qrOutline.lineWidth = 3
@@ -334,7 +351,6 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
         qrOutline.shadowOffset = .zero
         scanner.overlayContainerView.layer.addSublayer(qrOutline)
 
-        let close = UIButton(type: .system)
         var closeStyle = UIButton.Configuration.filled()
         closeStyle.image = UIImage(systemName: "xmark")
         closeStyle.baseBackgroundColor = .black
@@ -349,7 +365,7 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
             }, for: .touchUpInside
         )
 
-        status.text = "Hold the whole document in view"
+        status.text = Self.framingHint
         status.font = .preferredFont(forTextStyle: .subheadline)
         status.adjustsFontForContentSizeCategory = true
         status.textColor = .white
@@ -367,7 +383,8 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
         shutter.isEnabled = false
         shutter.addAction(UIAction { [weak self] _ in self?.takePhoto() }, for: .touchUpInside)
 
-        let controls = UIStackView(arrangedSubviews: [status, shutter])
+        controls.addArrangedSubview(status)
+        controls.addArrangedSubview(shutter)
         controls.axis = .vertical
         controls.alignment = .center
         controls.spacing = 12
@@ -392,39 +409,121 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
             controls.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -12),
             shutter.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
+
+        let notifications = NotificationCenter.default
+        notifications.addObserver(
+            self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil
+        )
+        notifications.addObserver(
+            self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil
+        )
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        qrOutline.frame = scanner.overlayContainerView.bounds
+        let overlay = scanner.overlayContainerView
+        guideOutline.frame = overlay.bounds
+        qrOutline.frame = overlay.bounds
+        let safeFrame = view.safeAreaLayoutGuide.layoutFrame
+        let frame = CGRect(
+            x: safeFrame.minX + 24, y: close.frame.maxY + 16,
+            width: max(0, safeFrame.width - 48), height: max(0, controls.frame.minY - close.frame.maxY - 32)
+        )
+        let nextGuide = scanner.view.convert(frame, from: view)
+        if guide != nextGuide {
+            guide = nextGuide
+            gate.resetStability()
+        }
+        guideOutline.path = guide.isEmpty
+            ? nil
+            : CGPath(roundedRect: overlay.convert(guide, from: scanner.view), cornerWidth: 16, cornerHeight: 16, transform: nil)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard !stopped, capture == nil, !scanner.isScanning else { return }
+        appeared = true
+        startScanningIfVisible()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        appeared = false
+        pauseScanning()
+    }
+
+    @objc private func sceneWillDeactivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIScene, scene === viewIfLoaded?.window?.windowScene else { return }
+        pauseScanning()
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIScene, scene === viewIfLoaded?.window?.windowScene else { return }
+        startScanningIfVisible()
+    }
+
+    private var isVisibleAndActive: Bool {
+        appeared && viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive
+    }
+
+    private func startScanningIfVisible() {
+        guard isVisibleAndActive, !gate.isClosed, capture == nil, observations == nil else { return }
         do {
-            try scanner.startScanning()
-            shutter.isEnabled = true
+            if !scanner.isScanning {
+                try scanner.startScanning()
+            }
         } catch {
             complete(self, .failure(cameraError(for: error)))
+            return
+        }
+        gate.resume()
+        if !needsRetry {
+            status.text = Self.framingHint
+        }
+        shutter.isEnabled = true
+        let items = scanner.recognizedItems
+        observations = Task { [weak self] in
+            for await frame in items {
+                guard !Task.isCancelled, let self, self.isVisibleAndActive else { return }
+                self.updateFeedback(frame)
+            }
         }
     }
 
     func stop() {
-        stopped = true
-        capture?.cancel()
-        capture = nil
+        gate.close()
         scanner.delegate = nil
-        scanner.stopScanning()
+        pauseScanning()
+    }
+
+    private func pauseScanning() {
+        gate.pause()
+        stopObserving()
+        capture?.cancel()
+        if scanner.isScanning {
+            scanner.stopScanning()
+        }
+        shutter.isEnabled = false
+    }
+
+    private func stopObserving() {
+        observations?.cancel()
+        observations = nil
+        qrOutline.path = nil
     }
 
     private func takePhoto() {
-        guard !stopped, capture == nil, scanner.isScanning else { return }
+        guard isVisibleAndActive, capture == nil, scanner.isScanning, gate.beginCapture() else { return }
+        stopObserving()
         shutter.isEnabled = false
         status.text = "Preparing photo…"
-        qrOutline.path = nil
+        needsRetry = false
         capture = Task { [weak self, scanner] in
+            defer {
+                self?.capture = nil
+                self?.startScanningIfVisible()
+            }
             do {
+                try Task.checkCancellation()
                 let photo = try await scanner.capturePhoto()
                 try Task.checkCancellation()
                 let image = try Self.orientedImage(photo)
@@ -439,12 +538,17 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
                     processing.cancel()
                 }
                 try Task.checkCancellation()
-                if let self {
-                    self.complete(self, .success(bytes))
-                }
+                guard let self, self.isVisibleAndActive else { return }
+                self.complete(self, .success(bytes))
             } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.complete(self, .failure(self.cameraError(for: error)))
+                guard !Task.isCancelled, let self, self.isVisibleAndActive else { return }
+                let failure = self.cameraError(for: error)
+                if failure == .permissionDenied || failure == .unavailable {
+                    self.complete(self, .failure(failure))
+                } else {
+                    self.needsRetry = true
+                    self.status.text = "Couldn’t capture. Tap Capture to try again."
+                }
             }
         }
     }
@@ -487,54 +591,142 @@ private final class LiveReceiptCameraController: UIViewController, DataScannerVi
         _: DataScannerViewController,
         becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable
     ) {
-        guard !stopped else { return }
+        guard !gate.isClosed, isVisibleAndActive else { return }
         complete(self, .failure(cameraError(for: error)))
     }
 
-    func dataScanner(_: DataScannerViewController, didAdd _: [RecognizedItem], allItems: [RecognizedItem]) {
-        updateFeedback(allItems)
-    }
-
-    func dataScanner(_: DataScannerViewController, didUpdate _: [RecognizedItem], allItems: [RecognizedItem]) {
-        updateFeedback(allItems)
-    }
-
-    func dataScanner(_: DataScannerViewController, didRemove _: [RecognizedItem], allItems: [RecognizedItem]) {
-        updateFeedback(allItems)
-    }
-
     private func updateFeedback(_ items: [RecognizedItem]) {
-        guard !stopped, capture == nil else { return }
         let path = CGMutablePath()
         var hasText = false
+        var textBounds: [CGRect] = []
         for item in items {
             switch item {
             case let .barcode(barcode):
                 let bounds = barcode.bounds
                 path.addLines(between: [bounds.topLeft, bounds.topRight, bounds.bottomRight, bounds.bottomLeft])
                 path.closeSubpath()
-            case .text:
+            case let .text(text):
                 hasText = true
+                let characters = text.transcript.unicodeScalars.lazy.filter(CharacterSet.alphanumerics.contains)
+                if characters.prefix(6).count == 6 {
+                    let bounds = text.bounds
+                    let points = [bounds.topLeft, bounds.topRight, bounds.bottomRight, bounds.bottomLeft]
+                    let textPath = CGMutablePath()
+                    textPath.addLines(between: points)
+                    textBounds.append(textPath.boundingBox)
+                }
             @unknown default:
                 break
             }
         }
         qrOutline.path = path
+        if gate.observe(textBounds: textBounds, within: guide, at: CACurrentMediaTime()) {
+            takePhoto()
+            return
+        }
         let hint =
             if !path.isEmpty {
                 "QR code detected"
+            } else if gate.isHoldingStill {
+                "Hold still to capture"
             } else if hasText {
                 "Document text in view"
             } else {
-                "Hold the whole document in view"
+                Self.framingHint
             }
-        if status.text != hint {
+        if !needsRetry, status.text != hint {
             status.text = hint
         }
         if !path.isEmpty, !announcedQR, UIAccessibility.isVoiceOverRunning {
             announcedQR = true
             UIAccessibility.post(notification: .announcement, argument: hint)
         }
+    }
+}
+
+private struct ReceiptCaptureGate {
+    private enum Phase {
+        case paused, scanning, closed
+    }
+
+    private struct Candidate {
+        let bounds: CGRect
+        let firstSeen: TimeInterval
+        var lastSeen: TimeInterval
+        var samples = 1
+    }
+
+    private var phase = Phase.paused
+    private var automaticCaptureAvailable = true
+    private var candidate: Candidate?
+
+    var isClosed: Bool {
+        phase == .closed
+    }
+
+    var isHoldingStill: Bool {
+        candidate != nil
+    }
+
+    mutating func resume() {
+        if phase == .paused {
+            phase = .scanning
+        }
+    }
+
+    mutating func pause() {
+        if phase == .scanning {
+            phase = .paused
+        }
+        resetStability()
+    }
+
+    mutating func close() {
+        phase = .closed
+        resetStability()
+    }
+
+    mutating func resetStability() {
+        candidate = nil
+    }
+
+    mutating func beginCapture() -> Bool {
+        guard phase == .scanning else { return false }
+        automaticCaptureAvailable = false
+        pause()
+        return true
+    }
+
+    mutating func observe(textBounds: [CGRect], within guide: CGRect, at time: TimeInterval) -> Bool {
+        guard phase == .scanning, automaticCaptureAvailable else { return false }
+        let text = textBounds.filter { !$0.isEmpty && $0.intersects(guide) }
+        let bounds = text.reduce(CGRect.null) { $0.union($1) }
+        let rows = text.map(\.midY)
+        let rowSpacing = guide.height * 0.05
+        guard text.count >= 3,
+              text.allSatisfy(guide.insetBy(dx: 8, dy: 8).contains),
+              bounds.width >= guide.width * 0.32, bounds.height >= guide.height * 0.18,
+              let firstRow = rows.min(), let lastRow = rows.max(),
+              rows.contains(where: { $0 >= firstRow + rowSpacing && $0 <= lastRow - rowSpacing })
+        else {
+            resetStability()
+            return false
+        }
+
+        // Compare to the first frame so a slow pan cannot accumulate a stable hold.
+        guard var current = candidate, time - current.lastSeen <= 0.4,
+              abs(bounds.minX - current.bounds.minX) <= guide.width * 0.035,
+              abs(bounds.maxX - current.bounds.maxX) <= guide.width * 0.035,
+              abs(bounds.minY - current.bounds.minY) <= guide.height * 0.035,
+              abs(bounds.maxY - current.bounds.maxY) <= guide.height * 0.035
+        else {
+            candidate = Candidate(bounds: bounds, firstSeen: time, lastSeen: time)
+            return false
+        }
+        current.lastSeen = time
+        current.samples += 1
+        candidate = current
+        return current.samples >= 4 && time - current.firstSeen >= 0.75
     }
 }
 
