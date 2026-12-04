@@ -231,6 +231,7 @@ fn submission(
 				Some(Destination {
 					id: Uuid::parse_str(id).ok()?,
 					name: (*name).to_owned(),
+					product: None,
 				})
 			})
 			.collect()

@@ -8,6 +8,7 @@ publish = false
 resolver = "2"
 members = [
   "android",
+  "crates/debt",
   "crates/gemma",
   "crates/intake",
   "crates/messages",

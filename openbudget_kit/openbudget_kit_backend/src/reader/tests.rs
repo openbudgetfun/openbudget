@@ -1377,6 +1377,7 @@ async fn submissions_cannot_override_budget_currency_or_pass_invalid_context() {
 	duplicate_ids.accounts.push(Destination {
 		id,
 		name: "Other".into(),
+		product: None,
 	});
 	assert_eq!(validate_context(&duplicate_ids), Err(InvalidRequest));
 	let mut unsafe_name = context();
@@ -1406,6 +1407,7 @@ fn provider_prompt_filters_ineligible_names() {
 		context.accounts.push(Destination {
 			id: Uuid::new_v4(),
 			name: name.into(),
+			product: None,
 		});
 	}
 	let payload = Prompt::new(&context, prepare::Evidence::Document(DOCUMENT.into())).payload(None);
@@ -1645,4 +1647,51 @@ async fn real_dart_meter_with_fake_provider() {
 	assert_eq!(run().await, Err(AllowanceExhausted));
 	assert_eq!(fake.requests.lock().unwrap().len(), 2);
 	println!("allowance exhausted; two fake provider calls completed");
+}
+
+#[test]
+fn provider_prompt_names_account_types_and_drops_unlisted_charge_accounts() {
+	let mut context = context();
+	context.accounts.push(Destination {
+		id: Uuid::new_v4(),
+		name: "Golf".into(),
+		product: Some(openbudget_reader_types::Product::PersonalContractPurchase),
+	});
+	let payload = Prompt::new(&context, prepare::Evidence::Sentence("£25 late fee".into()))
+		.payload(None);
+	let supplied: Value = serde_json::from_str(
+		payload["messages"][1]["content"][0]["text"]
+			.as_str()
+			.unwrap(),
+	)
+	.unwrap();
+	assert_eq!(
+		supplied["accounts"],
+		json!(["Current", {"name": "Golf", "type": "pcp"}])
+	);
+
+	let reply = |hint: &str| {
+		json!({
+			"kind": "account_details", "confidence": "high",
+			"actions": [{"summary": "Late fee", "change": {
+				"type": "add_charge", "account_hint": hint, "charge": "late_payment",
+				"amount": {"minor": 2500, "currency": "GBP"}, "date": null,
+			}}],
+		})
+		.to_string()
+	};
+	let hint_of = |intake: openbudget_intake::Intake| {
+		match &intake.actions[0].change {
+			openbudget_intake::Change::AddCharge { account_hint, .. } => account_hint.clone(),
+			_ => panic!("expected a charge"),
+		}
+	};
+	assert_eq!(
+		hint_of(validated(&reply("Golf"), &context).unwrap()),
+		Some("Golf".into())
+	);
+	assert_eq!(
+		hint_of(validated(&reply("My car"), &context).unwrap()),
+		None
+	);
 }

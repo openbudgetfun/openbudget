@@ -2,6 +2,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+pub use openbudget_debt::Product;
 pub use openbudget_intake::CurrencyCode;
 pub use openbudget_intake::Date;
 pub use openbudget_intake::Intake;
@@ -72,6 +73,10 @@ pub struct Context {
 pub struct Destination {
 	pub id: Uuid,
 	pub name: String,
+	/// What an account is, so a sentence can name it by type ("my car
+	/// finance"). Absent for categories.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub product: Option<Product>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

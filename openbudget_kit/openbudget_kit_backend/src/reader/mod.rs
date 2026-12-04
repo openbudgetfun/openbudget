@@ -8,6 +8,35 @@ mod provider;
 #[cfg(test)]
 mod tests;
 
+/// The production prompt and checks, for the live account eval. It sends
+/// exactly what the reader sends for a typed sentence.
+#[cfg(feature = "live-eval")]
+pub mod eval {
+	use openbudget_reader_types::Context;
+	use openbudget_reader_types::Intake;
+
+	/// The provider endpoint the reader calls.
+	pub const ENDPOINT: &str = super::provider::ZEN_ENDPOINT;
+	/// The model the reader uses.
+	pub const MODEL: &str = super::provider::ZEN_MODEL;
+
+	/// The request body for a typed sentence, with the previous attempt's
+	/// validation error when this is the one correction.
+	pub fn sentence_payload(
+		context: &Context,
+		text: &str,
+		correction: Option<&str>,
+	) -> serde_json::Value {
+		super::provider::Prompt::new(context, super::prepare::Evidence::Sentence(text.into()))
+			.payload(correction)
+	}
+
+	/// Parses and checks a reply as the reader does, hints included.
+	pub fn validated(content: &str, context: &Context) -> Result<Intake, String> {
+		super::provider::validated(content, context)
+	}
+}
+
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
@@ -458,7 +487,7 @@ fn validate_context(context: &Context) -> Result<(), ProblemCode> {
 	}
 	for destinations in [&context.accounts, &context.categories] {
 		let mut ids = HashSet::with_capacity(destinations.len());
-		for Destination { id, name } in destinations {
+		for Destination { id, name, .. } in destinations {
 			if id.is_nil()
 				|| !ids.insert(id)
 				|| name.is_empty()

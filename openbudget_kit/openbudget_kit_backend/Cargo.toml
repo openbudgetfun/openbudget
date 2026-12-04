@@ -6,6 +6,13 @@ publish = false
 
 [features]
 dart-metering-e2e = []
+# The live account eval against the production model. Never on by default.
+live-eval = ["tokio/rt-multi-thread"]
+
+[[bin]]
+name = "account-eval"
+path = "src/bin/account_eval.rs"
+required-features = ["live-eval"]
 
 [dependencies]
 async-trait = "0.1"

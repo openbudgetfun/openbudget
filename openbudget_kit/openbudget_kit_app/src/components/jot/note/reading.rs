@@ -156,7 +156,10 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 			} => total = Some(Flow::In),
 			Change::CreateRecurringBill { .. } => also.push(En.jot_read_bill()),
 			Change::AddTaxDeadlineReminder { .. } => also.push(En.jot_read_reminder()),
-			Change::AddAccountOrWallet { .. } => also.push(En.jot_read_account()),
+			Change::AddAccountOrWallet { .. }
+			| Change::SetUpAccount { .. }
+			| Change::UpdateAccount { .. }
+			| Change::AddCharge { .. } => also.push(En.jot_read_account()),
 			Change::Nothing {} => {}
 		}
 	}

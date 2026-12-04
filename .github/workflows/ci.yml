@@ -183,7 +183,7 @@ jobs:
 
       - name: test portable crates
         working-directory: openbudget_kit
-        run: cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-serverpod-client -p openbudget_kit_shared -p openbudget_kit_app
+        run: cargo test --locked -p openbudget-money -p openbudget-debt -p openbudget_messages -p openbudget-serverpod-client -p openbudget_kit_shared -p openbudget_kit_app
 
       - name: test SSR route registration
         working-directory: openbudget_kit
@@ -194,6 +194,8 @@ jobs:
         run: |
           OPENBUDGET_TEST_READER_WORKER="$PWD/target/debug/openbudget_kit" cargo test --locked -p openbudget_kit_backend -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake --features openbudget-intake/live-eval -- --include-ignored
           ./target/debug/intake-eval --validate
+          cargo build --locked -p openbudget_kit_backend --features live-eval --bin account-eval
+          ./target/debug/account-eval --preflight > /dev/null
 
       - name: test agent views
         run: cargo test --locked --manifest-path "${{ steps.agent-views.outputs.manifest }}"

@@ -4,6 +4,8 @@
 
 mod reader;
 
+#[cfg(feature = "live-eval")]
+pub use reader::eval;
 pub use reader::DOCUMENT_WORKER_ARGUMENT;
 pub use reader::Reader;
 pub use reader::StartupError;

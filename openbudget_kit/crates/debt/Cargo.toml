@@ -1,0 +1,12 @@
+[package]
+name = "openbudget-debt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Account products, debt terms and payoff arithmetic in exact minor units."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

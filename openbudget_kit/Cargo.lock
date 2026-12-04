@@ -4534,11 +4534,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-debt"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "openbudget-intake"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "openbudget-debt",
  "openbudget-money",
  "schemars",
  "serde",
@@ -4573,6 +4582,7 @@ name = "openbudget-reader-types"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "openbudget-debt",
  "openbudget-intake",
  "serde",
  "uuid",

@@ -10,6 +10,7 @@ live-eval = ["dep:anyhow", "dep:tempfile"]
 [dependencies]
 anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
+openbudget-debt = { path = "../debt" }
 openbudget-money = { path = "../money" }
 schemars = { version = "1", features = ["chrono04"] }
 serde = { version = "1", features = ["derive"] }

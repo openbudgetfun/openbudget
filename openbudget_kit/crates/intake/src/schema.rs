@@ -8,6 +8,10 @@ use serde::Deserializer;
 use serde::Serialize;
 use serde::de;
 
+use crate::account::AccountProduct;
+use crate::account::ChargeKind;
+use crate::account::Terms;
+
 /// The schema sent to the extractor is derived from the same types used to read its output.
 pub fn output_schema() -> schemars::Schema {
 	schemars::schema_for!(Intake)
@@ -55,6 +59,9 @@ pub enum Kind {
 	PaymentConfirmation,
 	WalletOrExchangeExport,
 	TaxNotice,
+	/// A description of an account, card, loan or finance agreement, a
+	/// change to its terms, or a fee or charge on it.
+	AccountDetails,
 	NotFinancial,
 	Unsure,
 }
@@ -268,6 +275,25 @@ pub enum Change {
 		label: String,
 		account_kind: AccountKind,
 	},
+	/// A new account, card, loan or agreement the budget does not have yet.
+	SetUpAccount {
+		label: String,
+		product: AccountProduct,
+		terms: Terms,
+	},
+	/// New or changed terms for an account the budget has.
+	UpdateAccount {
+		account_hint: Option<String>,
+		product: Option<AccountProduct>,
+		terms: Terms,
+	},
+	/// A fee or charge added to what an account owes.
+	AddCharge {
+		account_hint: Option<String>,
+		charge: ChargeKind,
+		amount: Money,
+		date: Option<Date>,
+	},
 	// An empty struct makes Serde enforce deny_unknown_fields on this variant.
 	Nothing {},
 }
@@ -445,6 +471,43 @@ impl Intake {
 			}
 			Change::AddAccountOrWallet { label, .. } if !review_text(label, MAX_LABEL_BYTES) => {
 				return Err("invalid account or wallet label");
+			}
+			Change::SetUpAccount { label, terms, .. } => {
+				if !review_text(label, MAX_LABEL_BYTES) {
+					return Err("invalid account label");
+				}
+				terms.validate(|text| review_text(text, MAX_LABEL_BYTES))?;
+			}
+			Change::UpdateAccount {
+				account_hint,
+				product,
+				terms,
+			} => {
+				if account_hint
+					.as_deref()
+					.is_some_and(|hint| !review_text(hint, MAX_HINT_BYTES))
+				{
+					return Err("invalid account hint");
+				}
+				if product.is_none() && terms.is_empty() {
+					return Err("an account update needs a product or a term");
+				}
+				terms.validate(|text| review_text(text, MAX_LABEL_BYTES))?;
+			}
+			Change::AddCharge {
+				account_hint,
+				amount,
+				..
+			} => {
+				if account_hint
+					.as_deref()
+					.is_some_and(|hint| !review_text(hint, MAX_HINT_BYTES))
+				{
+					return Err("invalid account hint");
+				}
+				if !(1..=MAX_SAFE_MINOR).contains(&amount.minor) {
+					return Err("a charge needs a positive amount");
+				}
 			}
 			_ => {}
 		}
