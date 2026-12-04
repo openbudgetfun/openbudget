@@ -72,6 +72,46 @@ impl SelectedFile {
 	}
 }
 
+impl SelectedFile {
+	pub(crate) fn name(&self) -> &str {
+		&self.name
+	}
+
+	pub(crate) fn mime(&self) -> &'static str {
+		self.mime
+	}
+
+	pub(crate) fn bytes(&self) -> &Arc<Vec<u8>> {
+		&self.bytes
+	}
+}
+
+/// Chooses a document to keep with an account, such as a signed credit
+/// agreement: the receipt picker and its limits, in a document's words.
+pub(crate) async fn pick_paper() -> Result<Option<SelectedFile>, &'static str> {
+	match pick(Source::File).await {
+		Ok(Some(mut file)) => {
+			if let Some(extension) = file.name.strip_prefix("Receipt.") {
+				file.name = format!("Agreement.{extension}");
+			}
+			Ok(Some(file))
+		}
+		Ok(None) => Ok(None),
+		Err(message) => Err(paper_error(message)),
+	}
+}
+
+fn paper_error(message: &'static str) -> &'static str {
+	match message {
+		"Choose a receipt up to 4 MB." => "Choose a document up to 4 MB.",
+		"Choose a JPEG, PNG or PDF receipt." => "Choose a JPEG, PNG or PDF.",
+		"Could not open the receipt. Try again or choose a different file." => {
+			"Could not open the file. Try again or choose a different one."
+		}
+		other => other,
+	}
+}
+
 pub(crate) fn can_take_photo() -> bool {
 	cfg!(any(feature = "web", feature = "ios", feature = "android"))
 }
@@ -84,7 +124,7 @@ pub(super) enum Source {
 
 #[cfg(test)]
 thread_local! {
-	pub(super) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
+	pub(crate) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(super) fn pick(

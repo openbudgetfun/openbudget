@@ -37,7 +37,7 @@ pub(crate) fn read_in_tests() {
 	READS_IN_TESTS.with(|reads| reads.set(true));
 }
 
-fn reads() -> bool {
+pub(crate) fn reads() -> bool {
 	#[cfg(test)]
 	{
 		READS_IN_TESTS.with(std::cell::Cell::get)

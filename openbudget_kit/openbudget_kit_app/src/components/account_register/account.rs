@@ -13,6 +13,7 @@ use reactive_graph::traits::UpdateUntracked;
 use openbudget_serverpod_client::CreateAccount;
 use openbudget_serverpod_client::UpdateAccount;
 
+use super::papers::Original;
 use super::Context;
 use super::debt;
 use super::debt::TermsDraft;
@@ -50,6 +51,8 @@ enum Save {
 		balance: i64,
 		date: String,
 		terms: Option<Box<AccountTermsInput>>,
+		/// The file the details were read from, kept once the account is.
+		original: Option<Box<Original>>,
 	},
 	Rename {
 		id: String,
@@ -147,6 +150,7 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 							balance,
 							date,
 							terms,
+							..
 						} => {
 							client
 								.create_account(
@@ -195,7 +199,9 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 		let name = account.name.clone();
 		let id = account.id.clone();
 		let message = match &action {
-			Save::Create { terms, .. } => {
+			Save::Create {
+				terms, original, ..
+			} => {
 				if let (Some(id), Some(terms)) = (&id, terms) {
 					ctx.terms.put(
 						id,
@@ -208,7 +214,19 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 					);
 				}
 				ctx.accounts.add(account);
-				format!("Added {name}.")
+				match (&id, original) {
+					(Some(id), Some(original)) => {
+						if super::papers::keep(&ctx, id, original).await.is_ok() {
+							format!("Added {name} and kept {} with it.", original.name)
+						} else {
+							format!(
+								"Added {name}. Could not keep {}: attach it from the account.",
+								original.name
+							)
+						}
+					}
+					_ => format!("Added {name}."),
+				}
 			}
 			Save::Rename { .. } => {
 				ctx.accounts.update(account);
@@ -303,6 +321,16 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			_ => TermsDraft::default(),
 		}
 	});
+	let original = remember_keyed(&(&scope, "original"), || {
+		match ctx
+			.memory
+			.with_untracked(|state| state.account_hand_over.clone())
+		{
+			Some(AccountHandOver::SetUp { original, .. }) if account.is_none() => original,
+			_ => None,
+		}
+	});
+	let keep_original = remember_keyed(&(&scope, "keep"), || true);
 	let draft = remember_keyed(&scope, || {
 		let handed = account
 			.is_none()
@@ -464,6 +492,10 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					balance,
 					date,
 					terms,
+					original: original
+						.get()
+						.filter(|_| keep_original.get())
+						.map(Box::new),
 				}
 			})
 		} else {
@@ -517,7 +549,12 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						terms_draft,
 						busy.get(),
 					))
-			}));
+			}))
+			.children(
+				original
+					.get()
+					.map(|original| super::papers::keep_tick(&original, keep_original)),
+			);
 	}
 	let ctx = ctx.clone();
 	let save = std::sync::Arc::new(move || {

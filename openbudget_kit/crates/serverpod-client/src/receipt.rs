@@ -90,7 +90,7 @@ impl Client {
 		Ok(upload.receipt_id)
 	}
 
-	async fn transfer_receipt(&self, description: &str, bytes: &[u8]) -> Result<(), Error> {
+	pub(crate) async fn transfer_receipt(&self, description: &str, bytes: &[u8]) -> Result<(), Error> {
 		let details: UploadDescription =
 			serde_json::from_str(description).map_err(|_| Error::InvalidPayload)?;
 		if details.kind != "binary"
@@ -249,7 +249,7 @@ impl Client {
 			.to_string())
 	}
 
-	fn receipt_capability_url(&self, raw: &str, method: &str) -> Result<url::Url, Error> {
+	pub(crate) fn receipt_capability_url(&self, raw: &str, method: &str) -> Result<url::Url, Error> {
 		let capability = url::Url::parse(raw).map_err(|_| Error::InvalidPayload)?;
 		if capability.path() != "/serverpod_cloud_storage"
 			|| !capability

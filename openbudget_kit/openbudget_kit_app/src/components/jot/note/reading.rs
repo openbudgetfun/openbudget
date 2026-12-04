@@ -171,7 +171,7 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 	{
 		return review(statement);
 	}
-	if let Some(mut note) = account(intake, budget) {
+	if let Some(mut note) = account(material, intake, budget) {
 		note.label = label(material).into();
 		return note;
 	}
@@ -209,7 +209,25 @@ fn label(material: &Material) -> &'static str {
 /// A new account, an account's details or a fee, as the sheet that saves
 /// it, filled in: the person checks it there. An account the budget does
 /// not have, or none named while no account is open, is not guessed.
-fn account(intake: &Intake, budget: &Budget<'_>) -> Option<Note> {
+fn account(material: &Material, intake: &Intake, budget: &Budget<'_>) -> Option<Note> {
+	// A read agreement or contract goes with the details, for the sheet to
+	// keep with the account once they are saved.
+	let original = match material {
+		Material::File { name, mime, bytes } => {
+			let mime = match mime {
+				MediaType::Pdf => Some("application/pdf"),
+				MediaType::Png => Some("image/png"),
+				MediaType::Jpeg => Some("image/jpeg"),
+				MediaType::Text => None,
+			};
+			mime.map(|mime| account_register::Original {
+				name: plain(name, MAX_NAME),
+				mime,
+				bytes: bytes.clone(),
+			})
+		}
+		Material::Text(_) => None,
+	};
 	let change = intake.actions.iter().find_map(|action| {
 		matches!(
 			action.change,
@@ -276,6 +294,7 @@ fn account(intake: &Intake, budget: &Budget<'_>) -> Option<Note> {
 							balance,
 							currency,
 							terms: account_register::terms_from_intake(terms, budget.today),
+							original: original.clone(),
 						}),
 						to: crate::routes::Accounts::new(budget.entity_id)
 							.with_sheet("new-account")
@@ -301,6 +320,7 @@ fn account(intake: &Intake, budget: &Budget<'_>) -> Option<Note> {
 						hand_over: Box::new(AccountHandOver::Terms {
 							product: product.map(openbudget_debt::Product::from),
 							terms: account_register::terms_from_intake(terms, budget.today),
+							original: original.clone(),
 						}),
 						to: crate::routes::Accounts::for_account(budget.entity_id, Some(id))
 							.with_sheet("terms")
@@ -540,6 +560,14 @@ mod tests {
 	}
 
 	fn read_note(json: serde_json::Value, accounts: &[openbudget_serverpod_client::Account]) -> Note {
+		read_note_from(&Material::Text("typed".into()), json, accounts)
+	}
+
+	fn read_note_from(
+		material: &Material,
+		json: serde_json::Value,
+		accounts: &[openbudget_serverpod_client::Account],
+	) -> Note {
 		let budget = Budget {
 			entity_id: "home",
 			today: chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(),
@@ -555,7 +583,7 @@ mod tests {
 			plan: false,
 		};
 		note(
-			&Material::Text("typed".into()),
+			material,
 			&ReadState::Read(Box::new(intake(json))),
 			&Edits::default(),
 			&budget,
@@ -594,7 +622,13 @@ mod tests {
 
 	#[test]
 	fn a_new_car_finance_agreement_opens_the_account_sheet_as_a_pcp() {
-		let note = read_note(
+		let pdf = std::sync::Arc::new(b"%PDF-1.4 agreement %%EOF".to_vec());
+		let note = read_note_from(
+			&Material::File {
+				name: "Golf agreement.pdf".into(),
+				mime: MediaType::Pdf,
+				bytes: pdf.clone(),
+			},
 			serde_json::json!({
 				"kind": "account_details", "confidence": "high", "rows": [],
 				"actions": [{"summary": "Car finance", "change": {"type": "set_up_account",
@@ -618,10 +652,19 @@ mod tests {
 			balance,
 			currency,
 			terms,
+			original,
 		} = *hand_over
 		else {
 			panic!("{hand_over:?}");
 		};
+		// The agreement it was read from goes along, to be kept with the
+		// account once it is saved.
+		let original = original.expect("the read file goes with the details");
+		assert_eq!(
+			(original.name.as_str(), original.mime),
+			("Golf agreement.pdf", "application/pdf")
+		);
+		assert!(std::sync::Arc::ptr_eq(&original.bytes, &pdf));
 		assert_eq!(name, "Golf finance");
 		assert_eq!(product, openbudget_debt::Product::PersonalContractPurchase);
 		assert_eq!((balance.as_str(), currency.as_deref()), ("14000.00", Some("GBP")));

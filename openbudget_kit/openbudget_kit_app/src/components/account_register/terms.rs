@@ -19,6 +19,8 @@ use super::Context;
 use super::debt;
 use super::debt::Fact;
 use super::debt::TermsDraft;
+use super::papers;
+use super::papers::Original;
 use super::entry::field;
 use super::entry::labeled;
 use super::table;
@@ -46,11 +48,14 @@ pub(crate) enum AccountHandOver {
 		balance: String,
 		currency: Option<String>,
 		terms: Terms,
+		/// The file the details were read from, to keep with the account.
+		original: Option<Original>,
 	},
 	/// New or changed terms for an account, laid over what is stored.
 	Terms {
 		product: Option<Product>,
 		terms: Terms,
+		original: Option<Original>,
 	},
 	/// A fee on an account.
 	Fee {
@@ -500,7 +505,8 @@ pub(super) fn panel(ctx: &Context, account: &Account, writable: bool) -> Option<
 					.aria_label(format!("{} details", debt::name(product)))
 					.class("flex-row flex-wrap gap-x-4 gap-y-2")
 					.children(facts.iter().map(figure))
-			})),
+			}))
+			.children(papers::section(ctx, &id, &account.name, writable)),
 	)
 }
 
@@ -539,10 +545,16 @@ pub(super) fn terms_sheet(ctx: &Context, account: &Account) -> Element {
 	let handed = ctx
 		.memory
 		.with_untracked(|state| state.account_hand_over.clone());
-	let (handed_product, handed_terms) = match handed {
-		Some(AccountHandOver::Terms { product, terms }) => (product, Some(terms)),
-		_ => (None, None),
+	let (handed_product, handed_terms, handed_original) = match handed {
+		Some(AccountHandOver::Terms {
+			product,
+			terms,
+			original,
+		}) => (product, Some(terms), original),
+		_ => (None, None, None),
 	};
+	let original = remember_keyed(&(&scope, "original"), || handed_original);
+	let keep_original = remember_keyed(&(&scope, "keep"), || true);
 	let currency = account.currency_code.clone();
 	let draft = remember_keyed(&(&scope, "draft"), || {
 		let base = stored
@@ -588,6 +600,9 @@ pub(super) fn terms_sheet(ctx: &Context, account: &Account) -> Element {
 		if busy.get_untracked() {
 			return;
 		}
+		let keeping = original
+			.get_untracked()
+			.filter(|_| keep_original.get_untracked());
 		busy.set(true);
 		error.set(String::new());
 		let ctx = save_ctx.clone();
@@ -610,16 +625,30 @@ pub(super) fn terms_sheet(ctx: &Context, account: &Account) -> Element {
 			if ctx.session.generation() != generation {
 				return;
 			}
-			let _ = busy.try_set(false);
 			let Ok(saved) = result else {
+				let _ = busy.try_set(false);
 				let _ = error.try_set(
 					"Could not save the details. Your changes are kept. Try again.".into(),
 				);
 				return;
 			};
 			ctx.terms.put(&id, Some(saved));
+			let notice = match &keeping {
+				Some(original) => {
+					if papers::keep(&ctx, &id, original).await.is_ok() {
+						format!("Saved the details of {name} and kept {}.", original.name)
+					} else {
+						format!(
+							"Saved the details of {name}. Could not keep {}: attach it from the account.",
+							original.name
+						)
+					}
+				}
+				None => format!("Saved the details of {name}."),
+			};
+			let _ = busy.try_set(false);
 			ctx.memory.update(|state| {
-				state.announce(format!("Saved the details of {name}."));
+				state.announce(notice);
 				state.record_account_undo(
 					super::account::Restore::Terms {
 						id: id.clone(),
@@ -665,6 +694,11 @@ pub(super) fn terms_sheet(ctx: &Context, account: &Account) -> Element {
 	}
 	form = form
 		.child(fields(current, &currency, draft, busy.get()))
+		.children(
+			original
+				.get()
+				.map(|original| papers::keep_tick(&original, keep_original)),
+		)
 		.child(calm::primary_with_reason(
 			SketchPrimary("Save details")
 				.test_id("account-details-save")

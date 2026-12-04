@@ -106,6 +106,11 @@ fn month() -> Value {
 	})
 }
 
+fn document(id: &str, name: &str, size: usize) -> Value {
+	json!({"id":id,"accountId":"golf","fileName":name,"mimeType":"application/pdf",
+		"sizeBytes":size,"createdAt":"2026-12-04T10:00:00.000Z"})
+}
+
 async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let url = format!("http://{}", listener.local_addr().unwrap());
@@ -140,7 +145,12 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			}
 			let mut body = vec![0; length];
 			reader.read_exact(&mut body).await.unwrap();
-			let body: Value = serde_json::from_slice(&body).unwrap();
+			// A storage upload carries the file itself, not JSON.
+			let body: Value = if path.starts_with("/serverpod_cloud_storage") {
+				json!({"bytes": body.len()})
+			} else {
+				serde_json::from_slice(&body).unwrap()
+			};
 			capture.lock().unwrap().push((path.clone(), body.clone()));
 			let mut status = "200 OK";
 			let response = match path.as_str() {
@@ -159,6 +169,18 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							"deferredInterest":false,"minimumPlusInterest":false}
 					])
 				}
+				"/account/listDocuments" if body["accountId"] == json!("golf") => {
+					json!([document("signed", "Golf agreement.pdf", 182_000)])
+				}
+				"/account/listDocuments" => json!([]),
+				"/account/beginDocumentUpload" => json!({
+					"documentId": "kept",
+					"uploadDescription": json!({"type":"binary",
+						"url":"http://localhost/serverpod_cloud_storage?method=upload&storage=private&path=account-documents%2Fcars%2Fkept&key=upload-only"}).to_string(),
+				}),
+				path if path.starts_with("/serverpod_cloud_storage") => json!(true),
+				"/account/keepDocument" => document("kept", "Settlement letter.pdf", 2_048),
+				"/account/deleteDocument" => Value::Null,
 				"/account/addCharge" => {
 					json!({"id":"fee","accountId":body["accountId"],"transactionId":"fee-tx",
 						"kind":body["kind"],"date":body["date"],"amountMinor":body["amountMinor"],
@@ -176,6 +198,11 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					created["kind"] = body["kind"].clone();
 					created["onBudget"] = body["onBudget"].clone();
 					created["balanceMinor"] = body["openingBalanceMinor"].clone();
+					// A create answers the generated Account model.
+					created["__className__"] = json!("Account");
+					created["sortOrder"] = json!(2);
+					created["createdAt"] = json!("2026-12-04T10:00:00.000Z");
+					created["updatedAt"] = json!("2026-12-04T10:00:00.000Z");
 					created
 				}
 				"/account/list" => {
@@ -1681,6 +1708,62 @@ async fn a_pcp_shows_what_was_agreed_and_takes_a_fee_with_undo() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn the_agreement_is_kept_with_the_account_and_removed_only_when_confirmed() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, requests) = fixture(false).await;
+			let route = Accounts::for_account("cars", Some("golf".into()));
+			let (_, mut tester) = mount(route, session, 1440.0, 1600.0);
+			appeared(&mut tester, &Finder::test_id("account-papers")).await;
+			tester.get(&Finder::text("Golf agreement.pdf")).unwrap();
+			tester.get(&Finder::text("178 KB")).unwrap();
+
+			let pdf = b"%PDF-1.4\n% Settlement letter\n%%EOF\n".to_vec();
+			crate::receipt_entry::TEST_PICKED.with(|picked| {
+				picked.replace(Some(
+					crate::receipt_entry::SelectedFile::new("Settlement letter.pdf".into(), pdf.clone())
+						.map(Some),
+				))
+			});
+			tap(&mut tester, "Attach the agreement");
+			notice(&mut tester, "Kept Settlement letter.pdf with Golf.").await;
+			assert_eq!(
+				requests_for(&requests, "/account/beginDocumentUpload"),
+				[json!({"accountId":"golf","fileName":"Settlement letter.pdf",
+					"mimeType":"application/pdf","sizeBytes":pdf.len()})]
+			);
+			assert_eq!(
+				requests_for(&requests, "/account/keepDocument"),
+				[json!({"documentId":"kept"})]
+			);
+			tester.get(&Finder::text("Settlement letter.pdf")).unwrap();
+
+			// Removing deletes the file, so it asks first, and Keep it backs out.
+			tap(&mut tester, "Remove Golf agreement.pdf");
+			tester
+				.get(&Finder::text("Remove Golf agreement.pdf? The file is deleted."))
+				.unwrap();
+			tap(&mut tester, "Keep it");
+			assert!(requests_for(&requests, "/account/deleteDocument").is_empty());
+			tap(&mut tester, "Remove Golf agreement.pdf");
+			tap(&mut tester, "Remove it");
+			notice(&mut tester, "Removed Golf agreement.pdf from Golf.").await;
+			assert_eq!(
+				requests_for(&requests, "/account/deleteDocument"),
+				[json!({"documentId":"signed"})]
+			);
+			assert!(
+				tester
+					.query_by_text("Golf agreement.pdf")
+					.unwrap()
+					.is_none()
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn details_follow_the_product_and_save_with_undo() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -1763,6 +1846,52 @@ async fn the_overview_lists_debts_and_compares_ways_to_pay_them_off() {
 					"The lenders ask for about £325.90 next month.",
 				))
 				.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_agreement_read_by_jot_is_kept_with_the_account_it_sets_up() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, requests) = fixture(false).await;
+			let pdf = std::sync::Arc::new(b"%PDF-1.4\n% Golf agreement\n%%EOF\n".to_vec());
+			session.register_memory.hand_over_account(
+				"cars",
+				super::AccountHandOver::SetUp {
+					name: "Golf finance".into(),
+					product: openbudget_debt::Product::PersonalContractPurchase,
+					balance: "14000.00".into(),
+					currency: Some("GBP".into()),
+					terms: openbudget_serverpod_client::Terms {
+						rate_bps: Some(990),
+						..Default::default()
+					},
+					original: Some(super::Original {
+						name: "Golf agreement.pdf".into(),
+						mime: "application/pdf",
+						bytes: pdf.clone(),
+					}),
+				},
+			);
+			let route = Accounts::new("cars").with_sheet("new-account");
+			let (_, mut tester) = mount(route, session, 1440.0, 3200.0);
+			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
+			tester
+				.get(&Finder::label("Keep Golf agreement.pdf with this account"))
+				.unwrap();
+			tap(&mut tester, "Save");
+			notice(&mut tester, "Added Golf finance and kept Golf agreement.pdf with it.").await;
+			assert_eq!(
+				requests_for(&requests, "/account/beginDocumentUpload"),
+				[json!({"accountId":"new","fileName":"Golf agreement.pdf",
+					"mimeType":"application/pdf","sizeBytes":pdf.len()})]
+			);
+			assert_eq!(
+				requests_for(&requests, "/account/keepDocument"),
+				[json!({"documentId":"kept"})]
+			);
 		})
 		.await;
 }

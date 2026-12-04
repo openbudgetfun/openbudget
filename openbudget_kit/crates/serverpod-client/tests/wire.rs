@@ -2600,3 +2600,35 @@ async fn account_terms_and_charges_use_generated_shapes() {
 	assert_eq!(added.kind, AccountChargeKind::MissedPayment);
 	assert_eq!(added.amount_minor, 1200);
 }
+
+#[tokio::test]
+async fn account_documents_list_link_and_delete_by_id() {
+	use openbudget_serverpod_client::AccountDocument;
+
+	let listed: Vec<AccountDocument> = wire_call(
+		"account/listDocuments",
+		Some("token"),
+		json!({"accountId": "loan"}),
+		json!([{
+			"id": "doc",
+			"accountId": "loan",
+			"fileName": "Agreement.pdf",
+			"mimeType": "application/pdf",
+			"sizeBytes": 2048,
+			"createdAt": "2026-12-04T10:00:00.000Z",
+		}]),
+		async |client| client.list_account_documents("token", "loan").await,
+	)
+	.await;
+	assert_eq!(listed[0].file_name, "Agreement.pdf");
+	assert_eq!(listed[0].size_bytes, 2048);
+
+	wire_call(
+		"account/deleteDocument",
+		Some("token"),
+		json!({"documentId": "doc"}),
+		Value::Null,
+		async |client| client.delete_account_document("token", "doc").await,
+	)
+	.await;
+}

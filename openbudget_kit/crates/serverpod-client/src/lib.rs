@@ -8,6 +8,7 @@ pub mod receipt;
 
 mod accounts;
 mod budget_structure;
+mod documents;
 mod payee;
 mod proposals;
 mod recurring;
@@ -19,6 +20,7 @@ use std::fmt;
 pub use accounts::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
+pub use documents::*;
 pub use payee::Payee;
 pub use proposals::*;
 pub use recurring::*;

@@ -9,6 +9,7 @@ mod import;
 mod reconcile;
 mod selection;
 mod table;
+mod papers;
 mod terms;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod touch;
@@ -20,6 +21,7 @@ pub(crate) use entry::HandOver;
 pub(crate) use entry::hand_over_input;
 pub(crate) use debt::charge_name;
 pub(crate) use debt::name as product_name;
+pub(crate) use papers::Original;
 pub(crate) use terms::AccountHandOver;
 pub(crate) use terms::from_intake as terms_from_intake;
 use leptoskit::native::Role;
@@ -55,6 +57,8 @@ struct Context {
 	session: session::Session,
 	accounts: BudgetAccounts,
 	terms: BudgetTerms,
+	/// The papers kept with each account, by account id, once read.
+	papers: RwSignal<std::collections::HashMap<String, papers::Papers>>,
 	memory: reactive_graph::signal::ArcRwSignal<changes::RegisterState>,
 }
 
@@ -132,12 +136,17 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let memory = session.register_memory.for_budget(&route.entity_id);
 	let terms = BudgetTerms::for_budget(&session, &route.entity_id);
 	terms.ensure(&session, &route.entity_id);
+	let papers = remember_keyed(
+		&(session.generation(), &route.entity_id, "papers"),
+		std::collections::HashMap::new,
+	);
 	let ctx = Context {
 		route: route.clone(),
 		navigation: navigation.clone(),
 		session,
 		accounts,
 		terms,
+		papers,
 		memory,
 	};
 
