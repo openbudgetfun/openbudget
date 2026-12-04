@@ -10,7 +10,7 @@ use crate::Error;
 use crate::ledger::Journal;
 use crate::ledger::JournalLineInput;
 
-pub const MAX_RECEIPT_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_RECEIPT_BYTES: usize = 12 * 1024 * 1024;
 pub const INBOX_PAGE_SIZE: usize = 50;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -40,6 +40,11 @@ pub struct ReceiptSummary {
 	pub file_name: String,
 	pub mime_type: String,
 	pub size_bytes: usize,
+	/// True when the server normalised a new photo to a compact JPEG.
+	#[serde(default)]
+	pub optimized: bool,
+	/// The uploaded size before normalisation, when `optimized` is true.
+	pub original_size_bytes: Option<usize>,
 	pub review: Option<ReceiptReview>,
 }
 

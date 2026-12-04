@@ -226,7 +226,7 @@ fn files_over_the_limit_name_the_limit() {
 	);
 	assert_eq!(
 		sentence(&receipt),
-		"This file is 6.2 MB. Receipts can be up to 4 MB."
+		"This file is 6.2 MB. Receipts can be up to 12 MB."
 	);
 	let csv = recognise(&unread("Year.csv", 2_400_000));
 	assert_eq!(

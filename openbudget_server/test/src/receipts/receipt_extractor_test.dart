@@ -284,8 +284,8 @@ void main() {
 
     test('checks byte, page and pixel limits', () async {
       await expectLater(
-        _extractPdf(Uint8List(10 * 1024 * 1024 + 1)),
-        throwsA(_error(contains('10 MiB'))),
+        _extractPdf(Uint8List(12 * 1024 * 1024 + 1)),
+        throwsA(_error(contains('12 MiB'))),
       );
 
       await expectLater(
@@ -293,19 +293,14 @@ void main() {
         throwsA(_error(contains('at most 5 pages'))),
       );
 
-      // A compressed upload must still fit after decoding.
-      final large = img.fill(
-        img.Image(width: 4100, height: 4000, numChannels: 1),
-        color: img.ColorRgb8(255, 255, 255),
-      );
-
+      // A header can claim more pixels than the decoder is allowed to unpack.
       await expectLater(
         extractReceipt(
-          img.encodePng(large),
+          _pngHeader(width: 7200, height: 7200),
           mimeType: 'image/png',
           baseCurrencyCode: 'GBP',
         ),
-        throwsA(_error(contains('16 megapixels'))),
+        throwsA(_error(contains('50 megapixels'))),
       );
     });
   });
@@ -319,6 +314,20 @@ Matcher _error(Matcher message) => isA<ReceiptExtractionException>().having(
 
 Future<ReceiptExtraction> _extractPdf(Uint8List bytes, {String base = 'GBP'}) =>
     extractReceipt(bytes, mimeType: 'application/pdf', baseCurrencyCode: base);
+
+/// A valid PNG signature and IHDR header, enough to reach the pixel cap
+/// without encoding a 50-megapixel bitmap in a test.
+Uint8List _pngHeader({required int width, required int height}) {
+  final bytes = Uint8List(33)..setAll(0, [137, 80, 78, 71, 13, 10, 26, 10]);
+  ByteData.sublistView(bytes)
+    ..setUint32(8, 13)
+    ..setUint32(12, 0x49484452)
+    ..setUint32(16, width)
+    ..setUint32(20, height)
+    ..setUint8(24, 8)
+    ..setUint8(25, 0);
+  return bytes;
+}
 
 img.Image _picture(List<String> lines) {
   final image = img.fill(

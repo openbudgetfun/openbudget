@@ -792,7 +792,7 @@ mod sources {
 					}
 					Err(Error::Cancelled) => Ok(None),
 					Err(Error::TooLarge) => {
-						Err("This file is over 4 MB, the most OpenBudget can read.")
+						Err("This file is over 12 MB, the most OpenBudget can read.")
 					}
 					Err(Error::PermissionDenied) => {
 						Err("Access was blocked. Check permissions or choose a file.")

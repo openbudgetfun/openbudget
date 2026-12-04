@@ -134,7 +134,8 @@ fn scan(
 	});
 }
 
-/// The receipt's type and size, as "PDF · 120 KB".
+/// The receipt's type and size, as "PDF · 120 KB", with the original size
+/// when a new photo was normalised on the server.
 fn kind(receipt: &ReceiptSummary) -> String {
 	let kind = match receipt.mime_type.as_str() {
 		"application/pdf" => "PDF",
@@ -142,13 +143,26 @@ fn kind(receipt: &ReceiptSummary) -> String {
 		"image/jpeg" => "JPEG",
 		_ => "File",
 	};
-	let size = receipt.size_bytes;
-	let size = if size >= 1024 * 1024 {
-		format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
+	format!(
+		"{kind} · {}{}",
+		size(receipt.size_bytes),
+		if receipt.optimized {
+			match receipt.original_size_bytes {
+				Some(original) => format!(" · optimized from {}", size(original)),
+				None => " · optimized scan".to_owned(),
+			}
+		} else {
+			String::new()
+		}
+	)
+}
+
+fn size(bytes: usize) -> String {
+	if bytes >= 1024 * 1024 {
+		format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
 	} else {
-		format!("{} KB", size.div_ceil(1024))
-	};
-	format!("{kind} · {size}")
+		format!("{} KB", bytes.div_ceil(1024))
+	}
 }
 
 /// The way to add a receipt: it opens the receipt flow, which chooses the
@@ -223,7 +237,7 @@ fn table(
 		.class("relative flex-row items-end gap-4 px-2 pb-2")
 		.child(calm::row_rule(Rule::Light))
 		.child(ledger_layout::column("File", "min-w-0 flex-[2]", false))
-		.child(ledger_layout::column("Type", "w-32 shrink-0", false))
+		.child(ledger_layout::column("Type", "w-48 shrink-0", false))
 		.child(ledger_layout::column("Entry date", "w-32 shrink-0", false))
 		.child(ledger_layout::column(
 			"Book entry",
@@ -254,7 +268,7 @@ fn table(
 						)),
 				)
 				.child(
-					View().role(Role::Cell).class("w-32 shrink-0").child(
+					View().role(Role::Cell).class("w-48 shrink-0").child(
 						Text(kind(&row.receipt))
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
@@ -555,5 +569,15 @@ mod tests {
 		assert_eq!(unchecked(&state), ["unread"]);
 		assert_eq!(kind(&rows[0].receipt), "PNG · 2.0 MB");
 		assert_eq!(kind(&rows[1].receipt), "PDF · 38 KB");
+	}
+
+	#[test]
+	fn an_optimized_scan_names_the_original_size() {
+		let receipt: ReceiptSummary = serde_json::from_value(json!({
+			"id":"a", "fileName":"Camera.jpg", "mimeType":"image/jpeg",
+			"sizeBytes":491_520, "optimized":true, "originalSizeBytes":6_291_456,
+		}))
+		.unwrap();
+		assert_eq!(kind(&receipt), "JPEG · 480 KB · optimized from 6.0 MB");
 	}
 }

@@ -37,7 +37,7 @@ impl SelectedFile {
 
 	pub(crate) fn from_bytes(name: String, bytes: Arc<Vec<u8>>) -> Result<Self, &'static str> {
 		if bytes.len() > MAX_RECEIPT_BYTES {
-			return Err("Choose a receipt up to 4 MB.");
+			return Err("Choose a receipt up to 12 MB.");
 		}
 		let (mime, extension) = if bytes.starts_with(b"%PDF-") {
 			("application/pdf", "pdf")
@@ -193,7 +193,7 @@ fn pick_error(error: leptoskit_bridge::Error) -> Result<Option<SelectedFile>, &'
 	match error {
 		Error::Cancelled => Ok(None),
 		Error::PermissionDenied => Err("Access was blocked. Check permissions or choose a file."),
-		Error::TooLarge => Err("Choose a receipt up to 4 MB."),
+		Error::TooLarge => Err("Choose a receipt up to 12 MB."),
 		Error::Unavailable => Err("This picker is unavailable here. Try another option."),
 		_ => Err("Could not open the receipt. Try again or choose a different file."),
 	}

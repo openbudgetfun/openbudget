@@ -10,6 +10,8 @@ import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/entities/entity_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/receipts/receipt_endpoint.dart';
+import 'package:openbudget_server/src/receipts/receipt_extractor.dart';
+import 'package:openbudget_server/src/receipts/receipt_image.dart';
 import 'package:serverpod/serverpod.dart' show UuidValue;
 import 'package:test/test.dart';
 
@@ -428,6 +430,8 @@ void main() {
           expect(kept.fileName, name);
           expect(kept.mimeType, mime);
           expect(kept.sizeBytes, bytes.length);
+          expect(kept.optimized, isFalse);
+          expect(kept.originalSizeBytes, isNull);
 
           final stored = (await ReceiptAttachment.db.findById(
             server.session,
@@ -653,7 +657,7 @@ void main() {
       for (final (name, size) in [
         ('../Scan.pdf', bytes.length),
         ('Scan.pdf', 0),
-        ('Scan.pdf', 4 * 1024 * 1024 + 1),
+        ('Scan.pdf', 12 * 1024 * 1024 + 1),
       ]) {
         await expectLater(
           beginInbox(name, 'application/pdf', size),
@@ -739,6 +743,133 @@ void main() {
         unorderedEquals(rows.take(51).map((row) => row.id)),
       );
     });
+
+    test(
+      'keeps a 5 to 8 MB phone photo as one compact readable JPEG',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _largePhonePhoto();
+        expect(
+          bytes.length,
+          inInclusiveRange(5 * 1024 * 1024, 8 * 1024 * 1024),
+        );
+        final upload = await uploadInbox(
+          bytes,
+          'image/jpeg',
+          'Camera photo.jpg',
+        );
+
+        final kept = await endpoint.keepInInbox(
+          book.session,
+          personalId,
+          upload.receiptId,
+        );
+        expect(kept.optimized, isTrue);
+        expect(kept.originalSizeBytes, bytes.length);
+        expect(kept.sizeBytes, lessThan(bytes.length ~/ 2));
+        expect(kept.fileName, 'Camera photo.jpg');
+        expect(kept.mimeType, 'image/jpeg');
+
+        final url = await endpoint.getInboxDownload(
+          book.newSession(),
+          personalId,
+          kept.id,
+        );
+        final download = await _binary(server, url);
+        expect(download.status, HttpStatus.ok);
+        expect(download.bytes.length, kept.sizeBytes);
+        final decoded = img.decodeJpg(download.bytes)!;
+        expect(decoded.width, lessThanOrEqualTo(durableReceiptImageSide));
+        expect(decoded.height, lessThanOrEqualTo(durableReceiptImageSide));
+        expect(
+          decoded.width * decoded.height,
+          lessThanOrEqualTo(durableReceiptImagePixels),
+        );
+
+        final read = await extractReceipt(
+          download.bytes,
+          mimeType: 'image/jpeg',
+          baseCurrencyCode: 'GBP',
+        );
+        expect(read.totalMinor, 2400, reason: read.rawText);
+
+        final stored = (await ReceiptAttachment.db.findById(
+          server.session,
+          kept.id,
+        ))!;
+        expect(stored.optimized, isTrue);
+        expect(stored.originalSizeBytes, bytes.length);
+        expect(stored.digest, sha256.convert(download.bytes).toString());
+        expect(
+          (await endpoint.listInbox(
+            book.newSession(),
+            personalId,
+          )).single.optimized,
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'turns a large PNG photo into the same compact JPEG',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _largePngPhoto();
+        expect(bytes.length, greaterThan(4 * 1024 * 1024));
+        final upload = await uploadInbox(bytes, 'image/png', 'Photo.png');
+
+        final kept = await endpoint.keepInInbox(
+          book.session,
+          personalId,
+          upload.receiptId,
+        );
+        expect(kept.optimized, isTrue);
+        expect(kept.originalSizeBytes, bytes.length);
+        expect(kept.mimeType, 'image/jpeg');
+        expect(kept.fileName, 'Photo.jpg');
+        expect(kept.sizeBytes, lessThan(bytes.length ~/ 2));
+
+        final download = await _binary(
+          server,
+          await endpoint.getInboxDownload(
+            book.newSession(),
+            personalId,
+            kept.id,
+          ),
+        );
+        expect(img.decodeJpg(download.bytes), isNotNull);
+      },
+    );
+
+    test(
+      'keeps a large PDF source byte for byte',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bytes = _largeScannedPdf();
+        expect(bytes.length, greaterThan(4 * 1024 * 1024));
+        final upload = await uploadInbox(bytes, 'application/pdf', 'Lease.pdf');
+
+        final kept = await endpoint.keepInInbox(
+          book.session,
+          personalId,
+          upload.receiptId,
+        );
+        expect(kept.optimized, isFalse);
+        expect(kept.originalSizeBytes, isNull);
+        expect(kept.sizeBytes, bytes.length);
+        expect(kept.mimeType, 'application/pdf');
+
+        final download = await _binary(
+          server,
+          await endpoint.getInboxDownload(
+            book.newSession(),
+            personalId,
+            kept.id,
+          ),
+        );
+        expect(download.bytes, bytes);
+      },
+    );
   });
 
   test(
@@ -894,13 +1025,45 @@ Uint8List _textPdf(List<String> lines) {
 
 Uint8List _phonePhoto() {
   // A 12-megapixel camera frame with a receipt on a high-detail background.
-  final image = img.Image(width: 3024, height: 4032);
+  final image = img.Image(width: 1800, height: 2400);
   img.fill(image, color: img.ColorRgb8(255, 255, 255));
   var state = 1;
-  final background = image.getRange(2360, 0, 664, image.height);
+  final background = image.getRange(0, 2000, image.width, 400);
   while (background.moveNext()) {
     state = (state * 1664525 + 1013904223) & 0xffffffff;
     background.current.setRgb(state >> 24, state >> 16 & 255, state >> 8 & 255);
+  }
+  // A white paper margin keeps the high-detail background from touching the
+  // printed total, as a real photo of paper would.
+  final paper = img.Image(width: 1480, height: 1180);
+  img.fill(paper, color: img.ColorRgb8(255, 255, 255));
+  img.compositeImage(
+    paper,
+    img.copyResize(_receiptImage(), width: 1400),
+    dstX: 40,
+    dstY: 40,
+  );
+  img.compositeImage(image, paper, dstX: 60, dstY: 120);
+  final jpeg = img.encodeJpg(image, quality: 75);
+  expect(jpeg.length, inInclusiveRange(524289, 2 * 1024 * 1024));
+  return jpeg;
+}
+
+/// A 12-megapixel photo with enough camera-like texture to land in the
+/// 5 to 8 MB range that ordinary phones produce.
+Uint8List _largePhonePhoto() {
+  final image = img.Image(width: 3024, height: 4032);
+  var state = 1;
+  for (final pixel in image) {
+    state = (state * 1664525 + 1013904223) & 0xffffffff;
+    final red = ((state >> 24) & 25) - 12;
+    final green = ((state >> 16) & 25) - 12;
+    final blue = ((state >> 8) & 25) - 12;
+    pixel.setRgb(
+      (160 + red).clamp(0, 255),
+      (150 + green).clamp(0, 255),
+      (140 + blue).clamp(0, 255),
+    );
   }
   img.compositeImage(
     image,
@@ -908,20 +1071,50 @@ Uint8List _phonePhoto() {
     dstX: 120,
     dstY: 240,
   );
-  final jpeg = img.encodeJpg(image, quality: 75);
-  expect(jpeg.length, inInclusiveRange(524289, 4 * 1024 * 1024));
-  return jpeg;
+  return img.encodeJpg(image, quality: 92);
 }
 
-Uint8List _scannedPdf() {
-  final image = _receiptImage();
-  final jpeg = img.encodeJpg(image);
+/// A wide, noisy PNG that is too large to keep as a PNG duplicate.
+Uint8List _largePngPhoto() {
+  final image = img.Image(width: 3000, height: 2000);
+  var state = 1;
+  for (final pixel in image) {
+    state = (state * 1664525 + 1013904223) & 0xffffffff;
+    final red = ((state >> 24) & 9) - 4;
+    final green = ((state >> 16) & 9) - 4;
+    final blue = ((state >> 8) & 9) - 4;
+    pixel.setRgb(
+      (160 + red).clamp(0, 255),
+      (150 + green).clamp(0, 255),
+      (140 + blue).clamp(0, 255),
+    );
+  }
+  return img.encodePng(image);
+}
+
+Uint8List _scannedPdf() => _scannedPdfOf(
+  img.encodeJpg(_receiptImage()),
+  width: 500,
+  height: 400,
+);
+
+/// A source PDF large enough to prove that PDFs are never re-encoded.
+Uint8List _largeScannedPdf() {
+  final jpeg = _largePhonePhoto();
+  return _scannedPdfOf(jpeg, width: 3024, height: 4032);
+}
+
+Uint8List _scannedPdfOf(
+  Uint8List jpeg, {
+  required int width,
+  required int height,
+}) {
   const draw = 'q 500 0 0 400 0 0 cm /Scan Do Q';
   return _pdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 400] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${latin1.decode(jpeg)}\nendstream',
+    '<< /Type /XObject /Subtype /Image /Width $width /Height $height /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${latin1.decode(jpeg)}\nendstream',
     '<< /Length ${draw.length} >>\nstream\n$draw\nendstream',
   ]);
 }

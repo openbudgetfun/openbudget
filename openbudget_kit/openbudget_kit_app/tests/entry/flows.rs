@@ -602,7 +602,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/books/journals/new/receipt",
-			"Choose a JPEG, PNG or PDF up to 4 MB.",
+			"Choose a JPEG, PNG or PDF up to 12 MB.",
 			Some("Back to Add entry"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),

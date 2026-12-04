@@ -22,6 +22,8 @@ abstract class ReceiptSummary
     required this.fileName,
     required this.mimeType,
     required this.sizeBytes,
+    required this.optimized,
+    this.originalSizeBytes,
     this.review,
   });
 
@@ -30,6 +32,8 @@ abstract class ReceiptSummary
     required String fileName,
     required String mimeType,
     required int sizeBytes,
+    required bool optimized,
+    int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
   }) = _ReceiptSummaryImpl;
 
@@ -39,6 +43,10 @@ abstract class ReceiptSummary
       fileName: jsonSerialization['fileName'] as String,
       mimeType: jsonSerialization['mimeType'] as String,
       sizeBytes: jsonSerialization['sizeBytes'] as int,
+      optimized: _isc.BoolJsonExtension.fromJson(
+        jsonSerialization['optimized'],
+      ),
+      originalSizeBytes: jsonSerialization['originalSizeBytes'] as int?,
       review: jsonSerialization['review'] == null
           ? null
           : _irkl4crj.Protocol().deserialize<_i0jtpr6i.ReceiptReview>(
@@ -55,6 +63,13 @@ abstract class ReceiptSummary
 
   int sizeBytes;
 
+  /// True when a new photo was normalised to a compact JPEG. Prior
+  /// originals are false and download byte for byte.
+  bool optimized;
+
+  /// The uploaded photo's size before normalisation, when optimized is true.
+  int? originalSizeBytes;
+
   _i0jtpr6i.ReceiptReview? review;
 
   /// Returns a shallow copy of this [ReceiptSummary]
@@ -65,6 +80,8 @@ abstract class ReceiptSummary
     String? fileName,
     String? mimeType,
     int? sizeBytes,
+    bool? optimized,
+    int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review = const _UndefinedReceiptSummary$review(),
   });
   @override
@@ -75,6 +92,8 @@ abstract class ReceiptSummary
       'fileName': fileName,
       'mimeType': mimeType,
       'sizeBytes': sizeBytes,
+      'optimized': optimized,
+      if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
       if (review != null) 'review': review?.toJson(),
     };
   }
@@ -87,6 +106,8 @@ abstract class ReceiptSummary
       'fileName': fileName,
       'mimeType': mimeType,
       'sizeBytes': sizeBytes,
+      'optimized': optimized,
+      if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
       if (review != null) 'review': review?.toJsonForProtocol(),
     };
   }
@@ -96,6 +117,8 @@ abstract class ReceiptSummary
     return _isc.SerializationManager.encode(this);
   }
 }
+
+class _Undefined {}
 
 class _UndefinedReceiptSummary$review extends _isc.UndefinedSentinel
     implements _i0jtpr6i.ReceiptReview {
@@ -108,12 +131,16 @@ class _ReceiptSummaryImpl extends ReceiptSummary {
     required String fileName,
     required String mimeType,
     required int sizeBytes,
+    required bool optimized,
+    int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
   }) : super._(
          id: id,
          fileName: fileName,
          mimeType: mimeType,
          sizeBytes: sizeBytes,
+         optimized: optimized,
+         originalSizeBytes: originalSizeBytes,
          review: review,
        );
 
@@ -126,6 +153,8 @@ class _ReceiptSummaryImpl extends ReceiptSummary {
     String? fileName,
     String? mimeType,
     int? sizeBytes,
+    bool? optimized,
+    Object? originalSizeBytes = _Undefined,
     _i0jtpr6i.ReceiptReview? review = const _UndefinedReceiptSummary$review(),
   }) {
     return ReceiptSummary(
@@ -133,6 +162,10 @@ class _ReceiptSummaryImpl extends ReceiptSummary {
       fileName: fileName ?? this.fileName,
       mimeType: mimeType ?? this.mimeType,
       sizeBytes: sizeBytes ?? this.sizeBytes,
+      optimized: optimized ?? this.optimized,
+      originalSizeBytes: originalSizeBytes is int?
+          ? originalSizeBytes
+          : this.originalSizeBytes,
       review: review is _isc.UndefinedSentinel
           ? this.review?.copyWith()
           : review,

@@ -28,7 +28,7 @@ RUN dart build cli --target bin/main.dart --output build/cli
 # Final stage
 FROM alpine:3.22
 
-RUN apk add --no-cache poppler-utils tesseract-ocr tesseract-ocr-data-eng
+RUN apk add --no-cache poppler-utils tesseract-ocr tesseract-ocr-data-eng vips vips-tools
 
 # Environment variables
 ENV runmode=production

@@ -270,7 +270,7 @@ fn what_cannot_be_read_says_so_and_offers_another_file() {
 					limit: crate::services::intake::RECEIPT_LIMIT,
 				}),
 			),
-			"This file is 6.2 MB. Receipts can be up to 4 MB.",
+			"This file is 6.2 MB. Receipts can be up to 12 MB.",
 		),
 		(
 			Offer::new(

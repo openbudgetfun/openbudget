@@ -21,6 +21,9 @@ void main() {
   final receiptInbox = migrations.singleWhere(
     (m) => m.path.endsWith('receipt-inbox'),
   );
+  final receiptImage = migrations.singleWhere(
+    (m) => m.path.endsWith('receipt-image'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -29,9 +32,10 @@ void main() {
 
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
-    'receipt attachment, reader usage and receipt inbox migrations, in order',
+    'receipt attachment, reader usage, receipt inbox and receipt image '
+    'migrations, in order',
     () {
-      expect(migrations, hasLength(8));
+      expect(migrations, hasLength(9));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -40,6 +44,7 @@ void main() {
       expect(migrations[5].path, endsWith('receipt-attachment'));
       expect(migrations[6], readerUsage);
       expect(migrations[7], receiptInbox);
+      expect(migrations[8], receiptImage);
     },
   );
 
@@ -65,6 +70,27 @@ void main() {
         '"allowancePeriodStart" timestamp without time zone;',
       ),
     );
+  });
+
+  test('the receipt image migration is additive and defaults prior rows', () {
+    final migrationSql = File(
+      '${receiptImage.path}/migration.sql',
+    ).readAsStringSync();
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "receipt_attachment" ADD COLUMN "optimized" boolean '
+        'NOT NULL DEFAULT false;',
+      ),
+    );
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "receipt_attachment" ADD COLUMN "originalSizeBytes" bigint;',
+      ),
+    );
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(migrationSql, isNot(contains('UPDATE "receipt_attachment"')));
   });
 
   test('the receipt inbox migration adds explicit state and an entity index', () {

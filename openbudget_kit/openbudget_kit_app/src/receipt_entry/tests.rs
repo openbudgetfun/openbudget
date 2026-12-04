@@ -205,7 +205,7 @@ async fn cancelling_the_picker_or_leaving_after_selection_does_not_upload() {
 			oversized[..3].copy_from_slice(b"\xff\xd8\xff");
 			selected(SelectedFile::new("Large photo.jpg".into(), oversized).map(Some));
 			press(&mut ui, "Choose a different file");
-			shown(&mut ui, "Choose a receipt up to 4 MB.").await;
+			shown(&mut ui, "Choose a receipt up to 12 MB.").await;
 			assert!(ui.query_by_text("Receipt.pdf").unwrap().is_some());
 			assert!(ui.query_by_text("Enter details").unwrap().is_some());
 			press(&mut ui, "Back to Add entry");

@@ -7,11 +7,12 @@ import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
 import 'package:openbudget_server/src/ledger/ledger_service.dart';
 import 'package:openbudget_server/src/receipts/receipt_extractor.dart';
+import 'package:openbudget_server/src/receipts/receipt_image.dart';
 import 'package:openbudget_server/src/receipts/receipt_media.dart';
 import 'package:serverpod/serverpod.dart';
 
 abstract final class ReceiptService {
-  static const int maxBytes = 4 * 1024 * 1024;
+  static const int maxBytes = maxReceiptBytes;
   static const _storage = 'private';
   static const _uploadLifetime = Duration(minutes: 5);
   static const _reviewLifetime = Duration(hours: 2);
@@ -70,7 +71,7 @@ abstract final class ReceiptService {
       throw ValidationException(message: 'Choose a JPEG, PNG or PDF.');
     }
     if (sizeBytes < 1 || sizeBytes > maxBytes) {
-      throw ValidationException(message: 'Choose a receipt up to 4 MB.');
+      throw ValidationException(message: 'Choose a receipt up to 12 MB.');
     }
 
     final now = DateTime.now().toUtc();
@@ -140,13 +141,11 @@ abstract final class ReceiptService {
 
     _requirePending(receipt);
     final bytes = await _validatedBytes(session, receipt);
-    final kept = await ReceiptAttachment.db.updateRow(
+    final kept = await _storeDurable(
       session,
-      receipt.copyWith(
-        expiresAt: null,
-        inboxKeptAt: DateTime.now().toUtc(),
-        digest: sha256.convert(bytes).toString(),
-      ),
+      receipt,
+      bytes,
+      inboxKeptAt: DateTime.now().toUtc(),
       transaction: transaction,
     );
 
@@ -602,6 +601,86 @@ abstract final class ReceiptService {
     return bytes;
   }
 
+  /// Stores the bytes that will live beside a book entry or in the inbox.
+  ///
+  /// New phone photos are replaced in place by a compact JPEG, so the
+  /// original 5 to 8 MB frame and its derivative never both live on the
+  /// server. A null optimisation keeps the uploaded bytes exactly as they
+  /// arrived, which is the path for prior originals, small scans and PDFs.
+  static Future<ReceiptAttachment> _storeDurable(
+    Session session,
+    ReceiptAttachment receipt,
+    Uint8List bytes, {
+    ReceiptReview? review,
+    UuidValue? journalId,
+    DateTime? inboxKeptAt,
+    Transaction? transaction,
+  }) async {
+    final OptimizedReceiptImage? optimized;
+    try {
+      optimized = await optimizeReceiptImage(bytes, receipt.mimeType);
+    } on ReceiptImageException catch (error) {
+      throw ValidationException(message: error.message);
+    }
+
+    if (optimized != null) {
+      await session.storage.storeFile(
+        storageId: _storage,
+        path: _path(receipt),
+        byteData: ByteData.sublistView(optimized.bytes),
+        options: const StoreFileOptions(
+          metadata: FileMetadata(
+            contentType: 'image/jpeg',
+            cacheControl: 'private, no-store',
+          ),
+        ),
+      );
+    }
+
+    final stored = optimized?.bytes ?? bytes;
+    final updated = receipt.copyWith(
+      journalId: journalId,
+      fileName: optimized == null
+          ? receipt.fileName
+          : _jpegName(receipt.fileName),
+      mimeType: optimized == null ? receipt.mimeType : 'image/jpeg',
+      sizeBytes: stored.length,
+      expiresAt: null,
+      digest: sha256.convert(stored).toString(),
+      optimized: optimized != null,
+      originalSizeBytes: optimized == null ? null : bytes.length,
+      review: review,
+      inboxKeptAt: inboxKeptAt,
+    );
+
+    try {
+      return await ReceiptAttachment.db.updateRow(
+        session,
+        updated,
+        transaction: transaction,
+      );
+    } on Object catch (_) {
+      // The storage write is not part of the transaction. Put the uploaded
+      // bytes back so a failed row update cannot leave a size that does not
+      // match what a later download returns.
+      if (optimized != null) {
+        try {
+          await session.storage.storeFile(
+            storageId: _storage,
+            path: _path(receipt),
+            byteData: ByteData.sublistView(bytes),
+            options: const StoreFileOptions(
+              metadata: FileMetadata(cacheControl: 'private, no-store'),
+            ),
+          );
+        } on Object {
+          // Keep the original error; the abandoned staging row expires.
+        }
+      }
+      rethrow;
+    }
+  }
+
   static Future<ReceiptAttachment> _link(
     Session session,
     ReceiptAttachment receipt,
@@ -609,16 +688,19 @@ abstract final class ReceiptService {
     Uint8List bytes,
     ReceiptReview? review,
     Transaction transaction,
-  ) => ReceiptAttachment.db.updateRow(
+  ) => _storeDurable(
     session,
-    receipt.copyWith(
-      journalId: journalId,
-      expiresAt: null,
-      digest: sha256.convert(bytes).toString(),
-      review: review,
-    ),
+    receipt,
+    bytes,
+    review: review,
+    journalId: journalId,
     transaction: transaction,
   );
+
+  static String _jpegName(String name) {
+    final dot = name.lastIndexOf('.');
+    return '${dot > 0 ? name.substring(0, dot) : name}.jpg';
+  }
 
   static Future<void> _deleteTemporary(
     Session session,
@@ -643,6 +725,8 @@ abstract final class ReceiptService {
     fileName: receipt.fileName,
     mimeType: receipt.mimeType,
     sizeBytes: receipt.sizeBytes,
+    optimized: receipt.optimized,
+    originalSizeBytes: receipt.originalSizeBytes,
     review: receipt.review,
   );
 
@@ -652,6 +736,8 @@ abstract final class ReceiptService {
     mimeType: receipt.mimeType,
     sizeBytes: receipt.sizeBytes,
     keptAt: receipt.inboxKeptAt!,
+    optimized: receipt.optimized,
+    originalSizeBytes: receipt.originalSizeBytes,
   );
 
   static String _path(ReceiptAttachment receipt) =>

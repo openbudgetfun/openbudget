@@ -12,7 +12,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod/serverpod.dart' as _is;
 
-/// A saved original in a personal budget's private receipt inbox.
+/// A saved receipt in a personal budget's private receipt inbox.
 abstract class InboxReceipt
     implements _is.SerializableModel, _is.ProtocolSerialization {
   InboxReceipt._({
@@ -21,6 +21,8 @@ abstract class InboxReceipt
     required this.mimeType,
     required this.sizeBytes,
     required this.keptAt,
+    required this.optimized,
+    this.originalSizeBytes,
   });
 
   factory InboxReceipt({
@@ -29,6 +31,8 @@ abstract class InboxReceipt
     required String mimeType,
     required int sizeBytes,
     required DateTime keptAt,
+    required bool optimized,
+    int? originalSizeBytes,
   }) = _InboxReceiptImpl;
 
   factory InboxReceipt.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -38,6 +42,8 @@ abstract class InboxReceipt
       mimeType: jsonSerialization['mimeType'] as String,
       sizeBytes: jsonSerialization['sizeBytes'] as int,
       keptAt: _is.DateTimeJsonExtension.fromJson(jsonSerialization['keptAt']),
+      optimized: _is.BoolJsonExtension.fromJson(jsonSerialization['optimized']),
+      originalSizeBytes: jsonSerialization['originalSizeBytes'] as int?,
     );
   }
 
@@ -51,6 +57,13 @@ abstract class InboxReceipt
 
   DateTime keptAt;
 
+  /// True when a new photo was normalised to a compact JPEG. Prior
+  /// originals are false and download byte for byte.
+  bool optimized;
+
+  /// The uploaded photo's size before normalisation, when optimized is true.
+  int? originalSizeBytes;
+
   /// Returns a shallow copy of this [InboxReceipt]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -60,6 +73,8 @@ abstract class InboxReceipt
     String? mimeType,
     int? sizeBytes,
     DateTime? keptAt,
+    bool? optimized,
+    int? originalSizeBytes,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -70,6 +85,8 @@ abstract class InboxReceipt
       'mimeType': mimeType,
       'sizeBytes': sizeBytes,
       'keptAt': keptAt.toJson(),
+      'optimized': optimized,
+      if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
     };
   }
 
@@ -82,6 +99,8 @@ abstract class InboxReceipt
       'mimeType': mimeType,
       'sizeBytes': sizeBytes,
       'keptAt': keptAt.toJson(),
+      'optimized': optimized,
+      if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
     };
   }
 
@@ -91,6 +110,8 @@ abstract class InboxReceipt
   }
 }
 
+class _Undefined {}
+
 class _InboxReceiptImpl extends InboxReceipt {
   _InboxReceiptImpl({
     required _is.UuidValue id,
@@ -98,12 +119,16 @@ class _InboxReceiptImpl extends InboxReceipt {
     required String mimeType,
     required int sizeBytes,
     required DateTime keptAt,
+    required bool optimized,
+    int? originalSizeBytes,
   }) : super._(
          id: id,
          fileName: fileName,
          mimeType: mimeType,
          sizeBytes: sizeBytes,
          keptAt: keptAt,
+         optimized: optimized,
+         originalSizeBytes: originalSizeBytes,
        );
 
   /// Returns a shallow copy of this [InboxReceipt]
@@ -116,6 +141,8 @@ class _InboxReceiptImpl extends InboxReceipt {
     String? mimeType,
     int? sizeBytes,
     DateTime? keptAt,
+    bool? optimized,
+    Object? originalSizeBytes = _Undefined,
   }) {
     return InboxReceipt(
       id: id ?? this.id,
@@ -123,6 +150,10 @@ class _InboxReceiptImpl extends InboxReceipt {
       mimeType: mimeType ?? this.mimeType,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       keptAt: keptAt ?? this.keptAt,
+      optimized: optimized ?? this.optimized,
+      originalSizeBytes: originalSizeBytes is int?
+          ? originalSizeBytes
+          : this.originalSizeBytes,
     );
   }
 }

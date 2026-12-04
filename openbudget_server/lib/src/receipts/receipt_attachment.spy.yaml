@@ -15,8 +15,13 @@ fields:
   inboxUpload: bool, default=false
   ### Set only after a verified original has been kept in the inbox.
   inboxKeptAt: DateTime?
-  ### SHA-256 of the immutable original.
+  ### SHA-256 of the immutable stored original (or optimised JPEG).
   digest: String?
+  ### True when the stored photo was normalised to a compact JPEG. Prior
+  ### originals keep false and their exact uploaded bytes.
+  optimized: bool, default=false
+  ### The uploaded photo's size before normalisation, when optimized is true.
+  originalSizeBytes: int?
   review: ReceiptReview?
   createdAt: DateTime, default=now
 indexes:

@@ -13,7 +13,7 @@ use serde::de;
 use uuid::Uuid;
 
 /// Maximum decoded file size.
-pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_FILE_BYTES: usize = 12 * 1024 * 1024;
 /// Maximum reader response body.
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 /// Maximum number of distinct QR codes in one captured receipt.
