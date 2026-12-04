@@ -1,0 +1,14 @@
+{
+  "name": "openbudget",
+  "owner": {
+    "name": "OpenBudget",
+    "url": "https://openbudget.app"
+  },
+  "plugins": [
+    {
+      "name": "openbudget",
+      "source": "./integrations/openbudget",
+      "description": "Use your OpenBudget envelope budget from Claude, with OpenBudget's Money guide rules."
+    }
+  ]
+}

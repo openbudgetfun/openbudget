@@ -61,6 +61,12 @@ jobs:
         run: cd openbudget_server && dart run tool/generate_knowledge.dart --check
         shell: devenv shell -- bash -e {0}
 
+      # The AI app plugin's skill, Gemini context and tool table are generated
+      # from the MCP server; fail when the committed files drift from it.
+      - name: check generated AI app plugin
+        run: cd openbudget_server && dart run tool/generate_integrations.dart --check
+        shell: devenv shell -- bash -e {0}
+
       # The tax question labels are generated from the profile questions the
       # rule packs declare; fail when a pack names text the ARB file lacks or
       # the committed Dart drifts from the packs.

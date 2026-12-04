@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "openbudget": {
+      "type": "http",
+      "url": "https://app.openbudget.app/mcp"
+    }
+  }
+}

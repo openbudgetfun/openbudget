@@ -1,0 +1,11 @@
+{
+  "name": "openbudget",
+  "version": "1.0.0",
+  "description": "Use your OpenBudget envelope budget from Gemini CLI, with OpenBudget's Money guide rules.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "openbudget": {
+      "httpUrl": "https://app.openbudget.app/mcp"
+    }
+  }
+}

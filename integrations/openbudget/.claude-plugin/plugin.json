@@ -1,0 +1,13 @@
+{
+  "name": "openbudget",
+  "version": "1.0.0",
+  "description": "Use your OpenBudget envelope budget from Claude: read your plan, accounts and taxes, suggest changes, or make them, with OpenBudget's Money guide rules.",
+  "author": {
+    "name": "OpenBudget",
+    "url": "https://openbudget.app"
+  },
+  "homepage": "https://openbudget.app",
+  "repository": "https://github.com/openbudgetfun/openbudget",
+  "license": "Apache-2.0",
+  "keywords": ["budget", "envelope budgeting", "personal finance", "tax", "mcp"]
+}
