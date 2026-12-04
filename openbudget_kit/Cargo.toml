@@ -35,6 +35,9 @@ leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561
 leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false }
 openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
+# LeptosKit's own copy, with the compression its server leaves out: the
+# server-rendered pages are the only responses not compressed at build time.
+tower-http = { version = "0.6", default-features = false, features = ["compression-br", "compression-gzip"] }
 
 [profile.release]
 lto = "thin"
