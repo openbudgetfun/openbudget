@@ -585,3 +585,27 @@ fn every_prefix_of_a_sentence_has_a_reading() {
 		let _ = budget.read(sentence);
 	}
 }
+
+#[test]
+fn a_spoken_note_reads_like_a_typed_one() {
+	use openbudget_intake::spoken::written;
+
+	let budget = Budget::household();
+	for (heard, minor) in [
+		("Coffee four pounds fifty.", 450),
+		("coffee £4.50", 450),
+		("groceries sixty three pounds", 6_300),
+		("rent two hundred and fifty", 25_000),
+		("coffee fifty pence", 50),
+	] {
+		let entry = budget.entry(&written(heard));
+		assert_eq!(entry.minor, minor, "{heard}");
+		assert_eq!(entry.currency, "GBP", "{heard}");
+	}
+	// "four fifty" could be £4.50 or £450: the reader asks rather than
+	// guessing.
+	assert!(!matches!(
+		budget.read(&written("coffee four fifty")),
+		Reading::Entry(Entry { minor: 450, .. }) | Reading::Entry(Entry { minor: 45_000, .. })
+	));
+}
