@@ -1,3 +1,4 @@
+use openbudget_reader_client::AudioType;
 use openbudget_reader_client::Client;
 use openbudget_reader_client::Error;
 use openbudget_reader_client::Input;
@@ -24,6 +25,18 @@ async fn exchange(
 	status: &str,
 	reply: Value,
 ) -> Vec<u8> {
+	let sent = (method == "POST").then_some("application/json");
+	exchange_as(listener, method, path, sent, status, reply).await
+}
+
+async fn exchange_as(
+	listener: &TcpListener,
+	method: &str,
+	path: &str,
+	sent: Option<&str>,
+	status: &str,
+	reply: Value,
+) -> Vec<u8> {
 	let (socket, _) = listener.accept().await.unwrap();
 	let mut socket = BufReader::new(socket);
 	let mut line = String::new();
@@ -47,10 +60,7 @@ async fn exchange(
 		}
 	}
 	assert!(signed);
-	assert_eq!(
-		content_type.as_deref(),
-		(method == "POST").then_some("application/json")
-	);
+	assert_eq!(content_type.as_deref(), sent);
 	let mut body = vec![0; length];
 	socket.read_exact(&mut body).await.unwrap();
 	let reply = reply.to_string();
@@ -170,4 +180,57 @@ async fn client_rejects_unsafe_origins_and_oversized_inputs() {
 		),
 		Err(ProblemCode::InputTooLarge),
 	));
+}
+
+#[tokio::test]
+async fn a_spoken_note_is_sent_as_its_recording_and_comes_back_written() {
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let origin = format!("http://{}", listener.local_addr().unwrap());
+	let recording = [&[0x1a, 0x45, 0xdf, 0xa3][..], b"opus"].concat();
+	let expected = recording.clone();
+	let server = tokio::spawn(async move {
+		let path = format!("/api/reader/v1/budgets/{ENTITY}/transcriptions");
+		let body = exchange_as(
+			&listener,
+			"POST",
+			&path,
+			Some("audio/webm"),
+			"200 OK",
+			json!({"text": "Coffee, four pounds fifty."}),
+		)
+		.await;
+		assert_eq!(body, expected);
+		exchange_as(
+			&listener,
+			"POST",
+			&path,
+			Some("audio/mp4"),
+			"429 Too Many Requests",
+			json!({"code": "allowance_exhausted", "message": "Your AI allowance limit has been reached."}),
+		)
+		.await;
+	});
+	let client = Client::new(&origin).unwrap();
+	let heard = client
+		.transcribe("test-access-token", ENTITY, AudioType::Webm, recording)
+		.await
+		.unwrap();
+	assert_eq!(heard.text, "Coffee, four pounds fifty.");
+	let refused = client
+		.transcribe("test-access-token", ENTITY, AudioType::Mp4, b"\0\0\0\x1cftyp".to_vec())
+		.await;
+	assert!(matches!(
+		refused,
+		Err(Error::Rejected { status: 429, problem }) if problem.code == ProblemCode::AllowanceExhausted
+	));
+	let too_long = client
+		.transcribe(
+			"test-access-token",
+			ENTITY,
+			AudioType::Webm,
+			vec![0; openbudget_reader_client::MAX_AUDIO_BYTES + 1],
+		)
+		.await;
+	assert!(matches!(too_long, Err(Error::InputTooLarge)));
+	server.await.unwrap();
 }

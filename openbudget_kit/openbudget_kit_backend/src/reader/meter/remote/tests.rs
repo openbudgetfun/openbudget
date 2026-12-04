@@ -12,12 +12,14 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::reader::meter::Purpose;
 use crate::reader::meter::Usage;
 
 const KEY: &str = "synthetic-test-service-credential-0123";
 const ATTEMPT: Attempt = Attempt {
 	owner: Uuid::from_u128(2),
 	id: Uuid::from_u128(3),
+	purpose: Purpose::Reader,
 };
 const USAGE: Usage = Usage {
 	prompt_tokens: 0,
@@ -163,6 +165,24 @@ async fn wire_commands_keep_counts_and_do_not_release_unreported_usage() {
 		.settle(second, Settlement::UnreportedUsage)
 		.await
 		.unwrap();
+	let spoken = Attempt {
+		id: Uuid::from_u128(5),
+		purpose: Purpose::Speech,
+		..ATTEMPT
+	};
+	meter.reserve(spoken).await.unwrap();
+	meter
+		.settle(spoken, Settlement::Heard { seconds: 12 })
+		.await
+		.unwrap();
+	// Dart refuses a longer recording, so it never leaves the reader.
+	assert_eq!(
+		meter
+			.settle(spoken, Settlement::Heard { seconds: 601 })
+			.await
+			.unwrap_err(),
+		MeteringAnomaly
+	);
 	let calls = calls.lock().unwrap();
 	assert_eq!(
 		calls.as_slice(),
@@ -172,6 +192,9 @@ async fn wire_commands_keep_counts_and_do_not_release_unreported_usage() {
 			"promptTokens":0, "cachedTokens":5, "completionTokens":131072}),
 			json!({"operation":"reserve","attemptId": second.id,"userId":second.owner,"purpose":"reader"}),
 			json!({"operation":"release","attemptId": second.id,"userId":second.owner,"purpose":"reader"}),
+			json!({"operation":"reserve","attemptId": spoken.id,"userId":spoken.owner,"purpose":"speech"}),
+			json!({"operation":"settle","attemptId": spoken.id,"userId":spoken.owner,"purpose":"speech",
+			"audioSeconds":12}),
 		]
 	);
 	task.abort();

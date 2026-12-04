@@ -11,7 +11,29 @@ use uuid::Uuid;
 pub(super) struct Attempt {
 	pub(super) owner: Uuid,
 	pub(super) id: Uuid,
+	pub(super) purpose: Purpose,
 }
+
+/// What an attempt spends the allowance on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Purpose {
+	/// Reading a sentence or a document.
+	Reader,
+	/// Writing a spoken note down.
+	Speech,
+}
+
+impl Purpose {
+	pub(super) fn wire(self) -> &'static str {
+		match self {
+			Self::Reader => "reader",
+			Self::Speech => "speech",
+		}
+	}
+}
+
+/// The longest recording Dart settles, mirroring Dart AgentPricing.
+pub(super) const MAX_REPORTED_SPEECH_SECONDS: u32 = 600;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Usage {
@@ -55,7 +77,18 @@ impl Reservation {
 pub(super) enum Settlement {
 	Released,
 	Charged(Usage),
+	/// A transcription, charged by the seconds of audio it heard.
+	Heard {
+		seconds: u32,
+	},
 	UnreportedUsage,
+}
+
+impl Settlement {
+	/// Whether the provider billed this attempt.
+	pub(super) fn charged(self) -> bool {
+		matches!(self, Self::Charged(_) | Self::Heard { .. })
+	}
 }
 
 #[async_trait]
@@ -162,6 +195,8 @@ pub(super) mod memory {
 				match settlement {
 					Settlement::Released => {}
 					Settlement::Charged(usage) => account.spend += usage.cost(),
+					// $0.0045 a minute is 75 micro-dollars a second.
+					Settlement::Heard { seconds } => account.spend += 75 * u64::from(seconds),
 					Settlement::UnreportedUsage => account.anomalies += 1,
 				}
 				account.active = None;

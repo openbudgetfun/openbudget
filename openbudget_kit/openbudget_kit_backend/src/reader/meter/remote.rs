@@ -88,7 +88,7 @@ impl HttpMeter {
 		let body = serde_json::to_vec(&Command {
 			attempt_id: attempt.id,
 			user_id: attempt.owner,
-			purpose: "reader",
+			purpose: attempt.purpose.wire(),
 			operation,
 		})
 		.map_err(|_| MeteringInvalidRequest)?;
@@ -107,7 +107,10 @@ impl HttpMeter {
 					}
 					return Err(
 						if ambiguous
-							&& matches!(operation, Operation::Settle { .. })
+							&& matches!(
+								operation,
+								Operation::Settle { .. } | Operation::SettleHeard { .. }
+							)
 							&& failure.retry
 						{
 							MeteringSettlementUnconfirmed
@@ -188,6 +191,17 @@ impl Meter for HttpMeter {
 					State::Settled,
 				)
 			}
+			Settlement::Heard { seconds } => {
+				if seconds > super::MAX_REPORTED_SPEECH_SECONDS {
+					return Err(MeteringAnomaly);
+				}
+				(
+					Operation::SettleHeard {
+						audio_seconds: seconds,
+					},
+					State::Settled,
+				)
+			}
 			// Keep the lease on Dart. Reconciliation uses the original attempt ID.
 			Settlement::UnreportedUsage => return Ok(()),
 		};
@@ -236,6 +250,11 @@ enum Operation {
 		prompt_tokens: u32,
 		cached_tokens: u32,
 		completion_tokens: u32,
+	},
+	/// A transcription settles the length of what it heard.
+	#[serde(rename = "settle")]
+	SettleHeard {
+		audio_seconds: u32,
 	},
 	Release,
 }

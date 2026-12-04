@@ -4,6 +4,7 @@ mod meter;
 mod pdf;
 mod prepare;
 mod provider;
+mod speech;
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ use meter::Attempt;
 use meter::HttpMeter;
 use meter::Meter;
 use meter::NoAllowanceSource;
+use meter::Purpose;
 use meter::Reservation;
 use meter::Settlement;
 use openbudget_reader_types::Accepted;
@@ -69,6 +71,10 @@ use provider::Prompt;
 use provider::Provider;
 use provider::Zen;
 use provider::validated;
+use speech::OpenAi;
+use speech::TRANSCRIPTION_TIMEOUT;
+use speech::TRANSCRIPTIONS_PATH;
+use speech::Transcriber;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio::time::sleep_until;
@@ -107,9 +113,12 @@ pub struct Reader(Arc<Service>);
 struct Service {
 	auth: Authority,
 	provider: Arc<dyn Provider>,
+	/// Writes spoken notes down; missing where no key was given.
+	transcriber: Option<Arc<dyn Transcriber>>,
 	meter: Arc<dyn Meter>,
 	document_executable: PathBuf,
 	uploads: Lane,
+	speech: Lane,
 	polls: Lane,
 	preparation: Semaphore,
 	inference: Semaphore,
@@ -175,6 +184,10 @@ impl Reader {
 		let auth = Authority::new(http(AUTH_TIMEOUT)?, &origin)
 			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
 		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.to_owned());
+		let transcriber: Option<Arc<dyn Transcriber>> = match speech::openai_key()? {
+			Some(key) => Some(Arc::new(OpenAi::new(http(TRANSCRIPTION_TIMEOUT)?, key))),
+			None => None,
+		};
 		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
 		let meter: Arc<dyn Meter> = match HttpMeter::from_env() {
 			Some(meter) => Arc::new(meter),
@@ -183,6 +196,7 @@ impl Reader {
 		Ok(Self::new(
 			auth,
 			Arc::new(zen),
+			transcriber,
 			meter,
 			executable,
 			JobLimits::default(),
@@ -192,6 +206,7 @@ impl Reader {
 	fn new(
 		auth: Authority,
 		provider: Arc<dyn Provider>,
+		transcriber: Option<Arc<dyn Transcriber>>,
 		meter: Arc<dyn Meter>,
 		document_executable: PathBuf,
 		limits: JobLimits,
@@ -199,9 +214,11 @@ impl Reader {
 		Self(Arc::new(Service {
 			auth,
 			provider,
+			transcriber,
 			meter,
 			document_executable,
 			uploads: Lane::upload(),
+			speech: Lane::speech(),
 			polls: Lane::poll(),
 			preparation: Semaphore::new(4),
 			inference: Semaphore::new(8),
@@ -215,6 +232,7 @@ impl Reader {
 		Router::new()
 			.route(JOBS_PATH, post(submit))
 			.route(JOB_PATH, get(poll))
+			.route(TRANSCRIPTIONS_PATH, post(speech::transcribe))
 			.layer(middleware::from_fn(no_store))
 			.with_state(self)
 	}
@@ -543,7 +561,7 @@ impl Service {
 				..
 			}
 		) {
-			Some(self.reserve(owner, deadline).await?)
+			Some(self.reserve(owner, Purpose::Reader, deadline).await?)
 		} else {
 			None
 		};
@@ -564,7 +582,7 @@ impl Service {
 		for _ in 0..2 {
 			let reservation = match first.take() {
 				Some(reservation) => reservation,
-				None => self.reserve(owner, deadline).await?,
+				None => self.reserve(owner, Purpose::Reader, deadline).await?,
 			};
 			let completion = self
 				.dispatch(
@@ -614,10 +632,16 @@ impl Service {
 		Ok((prompt, context, slot))
 	}
 
-	async fn reserve(&self, owner: Uuid, deadline: Instant) -> Result<Reservation, ProblemCode> {
+	async fn reserve(
+		&self,
+		owner: Uuid,
+		purpose: Purpose,
+		deadline: Instant,
+	) -> Result<Reservation, ProblemCode> {
 		let attempt = Attempt {
 			owner,
 			id: Uuid::new_v4(),
+			purpose,
 		};
 		before(
 			deadline.min(Instant::now() + METER_TIMEOUT),
@@ -680,7 +704,7 @@ impl Service {
 			self.meter.settle(attempt, settlement),
 		)
 		.await;
-		if matches!(settlement, Settlement::Charged(_))
+		if settlement.charged()
 			&& let Err(code) = result
 		{
 			let code = if matches!(code, TimedOut | MeteringUnavailable) {
@@ -755,7 +779,11 @@ impl IntoResponse for ApiError {
 			JobUnavailable => StatusCode::NOT_FOUND,
 			InputTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
 			Busy | AllowanceExhausted => StatusCode::TOO_MANY_REQUESTS,
-			ServiceUnavailable | MeteringUnavailable | MeteringAnomaly | ProviderUnavailable => {
+			ServiceUnavailable
+			| MeteringUnavailable
+			| MeteringAnomaly
+			| ProviderUnavailable
+			| SpeechUnavailable => {
 				StatusCode::SERVICE_UNAVAILABLE
 			}
 			TimedOut => StatusCode::REQUEST_TIMEOUT,
@@ -809,6 +837,7 @@ fn problem(code: ProblemCode) -> Problem {
 			"The provider did not report usable billing information for this attempt."
 		}
 		ProviderUnavailable => "The AI reader is temporarily unavailable.",
+		SpeechUnavailable => "Writing spoken notes down is not switched on for this server.",
 		InvalidModelOutput => "The reader could not produce a valid result for review.",
 		TimedOut => "The reader took too long. Try a shorter input.",
 		ServiceUnavailable => "The reader service is temporarily unavailable.",

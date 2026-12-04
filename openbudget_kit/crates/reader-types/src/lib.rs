@@ -16,6 +16,71 @@ pub const MAX_REQUEST_BYTES: usize = MAX_FILE_BYTES.div_ceil(3) * 4 + 64 * 1024;
 /// Maximum reader response body.
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
+/// Largest recording of a spoken note. The app records at 32 kbit/s, so a
+/// minute is about 240 KB; the rest is room for a browser that records
+/// at a higher rate.
+pub const MAX_AUDIO_BYTES: usize = 1024 * 1024;
+/// The longest the app records one spoken note for.
+pub const MAX_AUDIO_SECONDS: u32 = 60;
+
+/// How a spoken note was recorded: what browsers' `MediaRecorder` makes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AudioType {
+	/// Chrome, Edge and Firefox.
+	Webm,
+	/// Firefox, on request.
+	Ogg,
+	/// Safari.
+	Mp4,
+}
+
+impl AudioType {
+	pub const ALL: [Self; 3] = [Self::Webm, Self::Mp4, Self::Ogg];
+
+	/// The media type sent as `content-type`.
+	pub fn mime(self) -> &'static str {
+		match self {
+			Self::Webm => "audio/webm",
+			Self::Ogg => "audio/ogg",
+			Self::Mp4 => "audio/mp4",
+		}
+	}
+
+	/// The extension the transcription provider reads the format from.
+	pub fn extension(self) -> &'static str {
+		match self {
+			Self::Webm => "webm",
+			Self::Ogg => "ogg",
+			Self::Mp4 => "mp4",
+		}
+	}
+
+	/// The type of a `content-type` value, ignoring its parameters, such as
+	/// `audio/webm;codecs=opus`.
+	pub fn from_mime(value: &str) -> Option<Self> {
+		let mime = value.split(';').next()?.trim();
+		Self::ALL
+			.into_iter()
+			.find(|kind| kind.mime().eq_ignore_ascii_case(mime))
+	}
+
+	/// Whether `bytes` start the way this format starts.
+	pub fn matches(self, bytes: &[u8]) -> bool {
+		match self {
+			Self::Webm => bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]),
+			Self::Ogg => bytes.starts_with(b"OggS"),
+			Self::Mp4 => bytes.get(4..8) == Some(b"ftyp"),
+		}
+	}
+}
+
+/// What was heard in a spoken note, written as the provider wrote it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transcript {
+	pub text: String,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Submission {
@@ -132,7 +197,29 @@ pub enum ProblemCode {
 	AttemptConflict,
 	MeteringAnomaly,
 	ProviderUnavailable,
+	/// Writing spoken notes down is not switched on for this server.
+	SpeechUnavailable,
 	InvalidModelOutput,
 	TimedOut,
 	ServiceUnavailable,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::AudioType;
+
+	#[test]
+	fn a_recording_is_known_by_its_type_and_its_first_bytes() {
+		assert_eq!(
+			AudioType::from_mime("audio/webm;codecs=opus"),
+			Some(AudioType::Webm)
+		);
+		assert_eq!(AudioType::from_mime(" Audio/MP4 "), Some(AudioType::Mp4));
+		assert_eq!(AudioType::from_mime("audio/wav"), None);
+		assert!(AudioType::Webm.matches(&[0x1a, 0x45, 0xdf, 0xa3, 0x9f]));
+		assert!(AudioType::Ogg.matches(b"OggS\0\x02"));
+		assert!(AudioType::Mp4.matches(b"\0\0\0\x1cftypM4A "));
+		assert!(!AudioType::Mp4.matches(b"ftyp"));
+		assert!(!AudioType::Webm.matches(b"OggS"));
+	}
 }

@@ -86,44 +86,57 @@ impl Client {
 		if body.len() > MAX_REQUEST_BYTES {
 			return Err(Error::InputTooLarge);
 		}
-		self.request(Method::Post, entity, None, token, body, 202)
+		let path = format!("/api/reader/v1/budgets/{entity}/jobs");
+		self.request(Method::Post, &path, Some("application/json"), token, body, 202)
 			.await
 	}
 
 	pub async fn poll(&self, token: &str, entity: Uuid, job: Uuid) -> Result<Progress, Error> {
-		self.request(Method::Get, entity, Some(job), token, Vec::new(), 200)
+		let path = format!("/api/reader/v1/budgets/{entity}/jobs/{job}");
+		self.request(Method::Get, &path, None, token, Vec::new(), 200)
+			.await
+	}
+
+	/// Writes down a spoken note recorded as `kind`.
+	pub async fn transcribe(
+		&self,
+		token: &str,
+		entity: Uuid,
+		kind: AudioType,
+		audio: Vec<u8>,
+	) -> Result<Transcript, Error> {
+		if audio.len() > MAX_AUDIO_BYTES {
+			return Err(Error::InputTooLarge);
+		}
+		let path = format!("/api/reader/v1/budgets/{entity}/transcriptions");
+		self.request(Method::Post, &path, Some(kind.mime()), token, audio, 200)
 			.await
 	}
 
 	async fn request<T: DeserializeOwned>(
 		&self,
 		method: Method,
-		entity: Uuid,
-		job: Option<Uuid>,
+		path: &str,
+		content_type: Option<&str>,
 		token: &str,
 		body: Vec<u8>,
 		expected: u16,
 	) -> Result<T, Error> {
-		let mut path = format!("/api/reader/v1/budgets/{entity}/jobs");
-		if let Some(job) = job {
-			path.push('/');
-			path.push_str(&job.to_string());
-		}
 		let mut headers = vec![Header {
 			name: "authorization".into(),
 			value: format!("Bearer {token}").into_bytes(),
 		}];
-		if matches!(method, Method::Post) {
+		if let Some(content_type) = content_type {
 			headers.push(Header {
 				name: "content-type".into(),
-				value: b"application/json".to_vec(),
+				value: content_type.as_bytes().to_vec(),
 			});
 		}
 		let request = Request {
 			method,
 			url: self
 				.origin
-				.join(&path)
+				.join(path)
 				.map_err(|_| Error::InvalidOrigin)?
 				.to_string(),
 			headers,

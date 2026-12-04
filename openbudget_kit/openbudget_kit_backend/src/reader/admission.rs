@@ -33,6 +33,15 @@ impl Lane {
 		}
 	}
 
+	/// Spoken notes: one person speaks one note at a time, a few a minute.
+	pub(super) fn speech() -> Self {
+		Self {
+			capacity: Semaphore::new(16),
+			by_peer: Quota::new(2, 30),
+			by_owner: Quota::new(2, 20),
+		}
+	}
+
 	pub(super) fn poll() -> Self {
 		Self {
 			capacity: Semaphore::new(32),

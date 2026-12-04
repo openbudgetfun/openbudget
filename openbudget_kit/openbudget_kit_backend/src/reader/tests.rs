@@ -11,6 +11,7 @@ use hmac::Mac;
 use openbudget_reader_client::Client;
 use openbudget_reader_client::Error;
 use openbudget_reader_client::MediaType;
+use openbudget_reader_types::AudioType;
 use serde_json::Value;
 use serde_json::json;
 use sha2::Sha512;
@@ -19,9 +20,11 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
+use super::meter::Purpose;
 use super::meter::Usage;
 use super::meter::memory::MemoryMeter;
 use super::provider::Completion;
+use super::speech;
 use super::*;
 
 const USER: Uuid = Uuid::from_u128(1);
@@ -203,7 +206,7 @@ impl Harness {
 	) -> Self {
 		let (origin, dart) = bind(Router::new().route("/entity/get", post(serverpod_entity))).await;
 		let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
-		let reader = Reader::new(auth, fake, meter, executable, limits);
+		let reader = Reader::new(auth, fake, None, meter, executable, limits);
 		Self {
 			router: reader.clone().router(),
 			reader,
@@ -746,6 +749,7 @@ async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 	let router: Router = Reader::new(
 		auth,
 		Arc::new(Fake::default()),
+		None,
 		Arc::new(NoAllowanceSource),
 		PathBuf::new(),
 		JobLimits::default(),
@@ -1562,6 +1566,7 @@ async fn dispatch_checks_lease_again_after_preparation() {
 	let attempt = Attempt {
 		owner: USER,
 		id: Uuid::new_v4(),
+		purpose: Purpose::Reader,
 	};
 	let reservation = Reservation {
 		attempt,
@@ -1635,6 +1640,7 @@ async fn real_dart_meter_with_fake_provider() {
 	let second = Attempt {
 		owner,
 		id: Uuid::new_v4(),
+		purpose: Purpose::Reader,
 	};
 	let lease = meter.reserve(second).await.unwrap();
 	assert!(!lease.expired());
@@ -1645,4 +1651,270 @@ async fn real_dart_meter_with_fake_provider() {
 	assert_eq!(run().await, Err(AllowanceExhausted));
 	assert_eq!(fake.requests.lock().unwrap().len(), 2);
 	println!("allowance exhausted; two fake provider calls completed");
+}
+
+/// A stand-in transcription provider: answers in turn, then hears a coffee.
+#[derive(Default)]
+struct Ears {
+	answers: Mutex<VecDeque<Result<(&'static str, u32), ProblemCode>>>,
+	heard: Mutex<Vec<(AudioType, usize)>>,
+}
+
+#[async_trait]
+impl Transcriber for Ears {
+	async fn transcribe(&self, recording: speech::Recording) -> Result<speech::Heard, CallFailure> {
+		self.heard
+			.lock()
+			.unwrap()
+			.push((recording.kind, recording.audio.len()));
+		match self
+			.answers
+			.lock()
+			.unwrap()
+			.pop_front()
+			.unwrap_or(Ok((" Coffee, four pounds fifty. ", 4)))
+		{
+			Ok((text, seconds)) => {
+				Ok(speech::Heard {
+					text: text.into(),
+					seconds,
+				})
+			}
+			Err(code) => Err(code.into()),
+		}
+	}
+}
+
+const SPEAK: &str = "/api/reader/v1/budgets/00000000-0000-0000-0000-000000000003/transcriptions";
+
+/// A recording that starts the way WebM starts.
+fn webm(length: usize) -> Vec<u8> {
+	let mut audio = vec![0x1a, 0x45, 0xdf, 0xa3];
+	audio.resize(length, 0x42);
+	audio
+}
+
+async fn speaking(
+	ears: Option<Arc<dyn Transcriber>>,
+	meter: Arc<dyn Meter>,
+) -> (Router, JoinHandle<()>) {
+	let (origin, dart) = bind(Router::new().route("/entity/get", post(serverpod_entity))).await;
+	let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
+	let reader = Reader::new(
+		auth,
+		Arc::new(Fake::default()),
+		ears,
+		meter,
+		PathBuf::new(),
+		JobLimits::default(),
+	);
+	(reader.router(), dart)
+}
+
+async fn speak(router: &Router, user: Uuid, path: &str, mime: &str, audio: Vec<u8>) -> Response {
+	router
+		.clone()
+		.oneshot(
+			Request::builder()
+				.method("POST")
+				.uri(path)
+				.header(CONTENT_TYPE, mime)
+				.header(AUTHORIZATION, format!("Bearer {}", test_token(user)))
+				.extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
+				.body(Body::from(audio))
+				.unwrap(),
+		)
+		.await
+		.unwrap()
+}
+
+#[tokio::test]
+async fn a_spoken_note_is_written_down_and_charged_by_the_second() {
+	let ears = Arc::new(Ears::default());
+	let meter = Arc::new(MemoryMeter::new(1_000_000));
+	let (router, dart) = speaking(Some(ears.clone()), meter.clone()).await;
+	let heard: openbudget_reader_types::Transcript = decode(
+		speak(&router, USER, SPEAK, "audio/webm;codecs=opus", webm(4096)).await,
+		StatusCode::OK,
+	)
+	.await;
+	assert_eq!(heard.text, "Coffee, four pounds fifty.");
+	assert_eq!(*ears.heard.lock().unwrap(), [(AudioType::Webm, 4096)]);
+	// $0.0045 a minute: four seconds is 300 micro-dollars.
+	assert_eq!(meter.spent(USER), 300);
+	// The hold is settled, so the next note can be spoken.
+	assert_eq!(
+		speak(&router, USER, SPEAK, "audio/webm", webm(4096))
+			.await
+			.status(),
+		StatusCode::OK
+	);
+	dart.abort();
+}
+
+#[tokio::test]
+async fn speech_needs_an_owned_budget_and_a_real_recording_before_anything_is_sent() {
+	let ears = Arc::new(Ears::default());
+	let meter = Arc::new(MemoryMeter::new(1_000_000));
+	let (router, dart) = speaking(Some(ears.clone()), meter.clone()).await;
+	let other = SPEAK.replace(&BUDGET.to_string(), &OTHER_BUDGET.to_string());
+	for (user, path, mime, audio, status, code) in [
+		(USER, other.as_str(), "audio/webm", webm(4096), StatusCode::FORBIDDEN, BudgetUnavailable),
+		(USER, SPEAK, "application/json", webm(4096), StatusCode::BAD_REQUEST, InvalidRequest),
+		(USER, SPEAK, "audio/wav", webm(4096), StatusCode::BAD_REQUEST, InvalidRequest),
+		(USER, SPEAK, "audio/ogg", webm(4096), StatusCode::BAD_REQUEST, TypeMismatch),
+		(USER, SPEAK, "audio/webm", webm(64), StatusCode::BAD_REQUEST, BlankInput),
+		(
+			USER,
+			SPEAK,
+			"audio/webm",
+			webm(openbudget_reader_types::MAX_AUDIO_BYTES + 1),
+			StatusCode::PAYLOAD_TOO_LARGE,
+			InputTooLarge,
+		),
+	] {
+		assert_problem(speak(&router, user, path, mime, audio).await, status, code).await;
+	}
+	let unsigned = router
+		.clone()
+		.oneshot(
+			Request::builder()
+				.method("POST")
+				.uri(SPEAK)
+				.header(CONTENT_TYPE, "audio/webm")
+				.extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1234))))
+				.body(Body::from(webm(4096)))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_problem(unsigned, StatusCode::UNAUTHORIZED, AuthenticationRequired).await;
+	assert!(ears.heard.lock().unwrap().is_empty());
+	assert_eq!(meter.spent(USER), 0);
+	dart.abort();
+}
+
+#[tokio::test]
+async fn speech_is_off_without_a_transcription_key_and_without_allowance() {
+	let (router, dart) = speaking(None, Arc::new(MemoryMeter::new(1_000_000))).await;
+	assert_problem(
+		speak(&router, USER, SPEAK, "audio/webm", webm(4096)).await,
+		StatusCode::SERVICE_UNAVAILABLE,
+		SpeechUnavailable,
+	)
+	.await;
+	dart.abort();
+
+	let ears = Arc::new(Ears::default());
+	let (router, dart) = speaking(Some(ears.clone()), Arc::new(NoAllowanceSource)).await;
+	assert_problem(
+		speak(&router, USER, SPEAK, "audio/webm", webm(4096)).await,
+		StatusCode::SERVICE_UNAVAILABLE,
+		MeteringUnavailable,
+	)
+	.await;
+	assert!(ears.heard.lock().unwrap().is_empty());
+	dart.abort();
+}
+
+#[tokio::test]
+async fn a_refused_recording_is_free_and_a_silent_one_is_charged() {
+	let ears = Arc::new(Ears::default());
+	ears.answers
+		.lock()
+		.unwrap()
+		.extend([Err(UnreadableDocument), Ok(("  ", 2))]);
+	let meter = Arc::new(MemoryMeter::new(1_000_000));
+	let (router, dart) = speaking(Some(ears.clone()), meter.clone()).await;
+	assert_problem(
+		speak(&router, USER, SPEAK, "audio/mp4", [&[0, 0, 0, 0x1c][..], b"ftyp", &[0; 600]].concat())
+			.await,
+		StatusCode::BAD_REQUEST,
+		UnreadableDocument,
+	)
+	.await;
+	assert_eq!(meter.spent(USER), 0);
+	// The provider listened to two seconds of nothing: that is still billed.
+	assert_problem(
+		speak(&router, USER, SPEAK, "audio/ogg", [&b"OggS"[..], &[0; 600]].concat()).await,
+		StatusCode::BAD_REQUEST,
+		BlankInput,
+	)
+	.await;
+	assert_eq!(meter.spent(USER), 150);
+	assert_eq!(ears.heard.lock().unwrap().len(), 2);
+	dart.abort();
+}
+
+#[test]
+fn transcription_usage_is_the_seconds_heard_or_an_anomaly() {
+	let read = |reply: Value| speech::decode_transcript(reply.to_string().as_bytes());
+	let heard = read(json!({"text": "rent 900", "usage": {"type": "duration", "seconds": 3.2}}))
+		.unwrap();
+	assert_eq!((heard.text.as_str(), heard.seconds), ("rent 900", 4));
+	assert_eq!(
+		read(json!({"text": "hi", "usage": {"type": "duration", "seconds": 0.0}}))
+			.unwrap()
+			.seconds,
+		1
+	);
+	for reply in [
+		json!({"text": "hi"}),
+		json!({"text": "hi", "usage": {"type": "tokens", "input_tokens": 50, "output_tokens": 3}}),
+		json!({"text": "hi", "usage": {"type": "duration", "seconds": 601}}),
+		json!({"text": "hi", "usage": {"type": "duration", "seconds": -1}}),
+		json!({"usage": {"type": "duration", "seconds": 1}}),
+	] {
+		let failure = read(reply).unwrap_err();
+		assert!(matches!(failure.settlement, Settlement::UnreportedUsage));
+	}
+}
+
+#[tokio::test]
+async fn openai_is_sent_the_recording_as_a_file_with_the_model_and_the_key() {
+	let seen = Arc::new(Mutex::new(None));
+	let observed = Arc::clone(&seen);
+	let (url, stub) = bind(Router::new().route(
+		"/",
+		post(move |headers: HeaderMap, body: Bytes| {
+			*observed.lock().unwrap() = Some((headers, body));
+			async {
+				Json(json!({"text": "Coffee four pounds fifty", "usage": {"type": "duration", "seconds": 2.4}}))
+			}
+		}),
+	))
+	.await;
+	let ears = Arc::new(
+		OpenAi::new(http(AUTH_TIMEOUT).unwrap(), "synthetic-openai-key".into()).at_stub(url),
+	);
+	let meter = Arc::new(MemoryMeter::new(1_000_000));
+	let (router, dart) = speaking(Some(ears), meter.clone()).await;
+	let heard: openbudget_reader_types::Transcript = decode(
+		speak(&router, USER, SPEAK, "audio/webm", webm(1024)).await,
+		StatusCode::OK,
+	)
+	.await;
+	assert_eq!(heard.text, "Coffee four pounds fifty");
+	assert_eq!(meter.spent(USER), 225);
+	let (headers, body) = seen.lock().unwrap().take().unwrap();
+	assert_eq!(headers[AUTHORIZATION], "Bearer synthetic-openai-key");
+	assert!(
+		headers[CONTENT_TYPE]
+			.to_str()
+			.unwrap()
+			.starts_with("multipart/form-data; boundary=")
+	);
+	let body = String::from_utf8_lossy(&body);
+	assert!(body.contains("name=\"model\"\r\n\r\ngpt-transcribe\r\n"));
+	assert!(body.contains("name=\"response_format\"\r\n\r\njson\r\n"));
+	assert!(body.contains("name=\"file\"; filename=\"note.webm\"\r\nContent-Type: audio/webm"));
+	stub.abort();
+	dart.abort();
+}
+
+#[test]
+fn speech_settles_the_seconds_it_heard_with_dart() {
+	assert!(Settlement::Heard { seconds: 3 }.charged());
+	assert!(!Settlement::Released.charged());
+	assert_eq!(Purpose::Speech.wire(), "speech");
 }
