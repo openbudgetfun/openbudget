@@ -4649,6 +4649,7 @@ dependencies = [
  "leptoskit_testing",
  "markdown",
  "openbudget-agent-views",
+ "openbudget-debt",
  "openbudget-intake",
  "openbudget-money",
  "openbudget-reader-client",

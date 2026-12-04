@@ -5,11 +5,18 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::AccountBalanceSource;
-use openbudget_serverpod_client::AccountKind;
+use openbudget_debt::Product;
+use openbudget_serverpod_client::AccountTerms;
+use openbudget_serverpod_client::AccountTermsInput;
+use openbudget_serverpod_client::Terms;
+use reactive_graph::traits::UpdateUntracked;
 use openbudget_serverpod_client::CreateAccount;
 use openbudget_serverpod_client::UpdateAccount;
 
 use super::Context;
+use super::debt;
+use super::debt::TermsDraft;
+use super::terms::AccountHandOver;
 use super::entry::field;
 use super::entry::labeled;
 use super::table;
@@ -27,18 +34,11 @@ const SAVING: &str = "Saving the account…";
 /// Why an account with money in it cannot close.
 const CLOSE_AT_ZERO: &str = "Bring this account’s balance to zero before closing it.";
 
-const KINDS: [(AccountKind, &str); 4] = [
-	(AccountKind::Checking, "Checking"),
-	(AccountKind::Savings, "Savings"),
-	(AccountKind::Cash, "Cash"),
-	(AccountKind::CreditCard, "Credit card"),
-];
-
 #[derive(Clone)]
 struct Draft {
 	name: String,
 	currency: String,
-	kind: AccountKind,
+	product: Product,
 	balance: String,
 	day: String,
 }
@@ -49,6 +49,7 @@ enum Save {
 		draft: Draft,
 		balance: i64,
 		date: String,
+		terms: Option<Box<AccountTermsInput>>,
 	},
 	Rename {
 		id: String,
@@ -62,14 +63,28 @@ enum Save {
 
 #[derive(Clone)]
 pub(super) enum Restore {
-	Name { id: String, name: String },
-	Closed { id: String, was_closed: bool },
+	Name {
+		id: String,
+		name: String,
+	},
+	Closed {
+		id: String,
+		was_closed: bool,
+	},
+	/// The account's product and terms before a change, or none.
+	Terms {
+		id: String,
+		previous: Option<Box<(openbudget_debt::Product, openbudget_serverpod_client::Terms)>>,
+	},
 }
 
 pub(super) async fn restore(
 	ctx: &Context,
 	restore: Restore,
 ) -> Result<(), crate::services::session::SessionError> {
+	if let Restore::Terms { id, previous } = restore {
+		return super::terms::restore(ctx, id, previous.map(|previous| *previous)).await;
+	}
 	let details = ctx
 		.session
 		.request(|client, token| {
@@ -89,6 +104,7 @@ pub(super) async fn restore(
 						id,
 						was_closed: false,
 					} => client.reopen_account(&token, &id).await,
+					Restore::Terms { .. } => unreachable!("terms are restored above"),
 				}
 			}
 		})
@@ -130,6 +146,7 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 							draft,
 							balance,
 							date,
+							terms,
 						} => {
 							client
 								.create_account(
@@ -137,15 +154,15 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 									&CreateAccount {
 										entity_id: &entity,
 										name: draft.name.trim(),
-										kind: draft.kind,
+										kind: debt::account_kind(draft.product),
 										currency_code: &draft.currency,
 										balance_source: Some(AccountBalanceSource::Transactions),
-										on_budget: Some(true),
+										on_budget: Some(debt::on_budget(draft.product)),
 										opening_balance_minor: Some(balance),
 										opening_date: Some(&date),
 										institution_id: None,
 										note: None,
-										terms: None,
+										terms: terms.map(|terms| *terms),
 									},
 								)
 								.await
@@ -177,8 +194,19 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 		let account = details.account;
 		let name = account.name.clone();
 		let id = account.id.clone();
-		let message = match action {
-			Save::Create { .. } => {
+		let message = match &action {
+			Save::Create { terms, .. } => {
+				if let (Some(id), Some(terms)) = (&id, terms) {
+					ctx.terms.put(
+						id,
+						Some(AccountTerms {
+							id: None,
+							account_id: id.clone(),
+							product: terms.product,
+							terms: terms.terms.clone(),
+						}),
+					);
+				}
 				ctx.accounts.add(account);
 				format!("Added {name}.")
 			}
@@ -188,7 +216,7 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 			}
 			Save::Close { reopen, .. } => {
 				ctx.accounts.update(account);
-				format!("{} {name}.", if reopen { "Reopened" } else { "Closed" })
+				format!("{} {name}.", if *reopen { "Reopened" } else { "Closed" })
 			}
 		};
 		let undo = previous.and_then(|previous| {
@@ -260,13 +288,57 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		&ctx.route.entity_id,
 		account.and_then(|account| account.id.as_deref()),
 	);
+	// The terms have their own remembered draft, so their fields update in
+	// place as they are typed.
+	let terms_draft = remember_keyed(&(&scope, "terms"), || {
+		match ctx
+			.memory
+			.with_untracked(|state| state.account_hand_over.clone())
+		{
+			Some(AccountHandOver::SetUp {
+				terms, currency, ..
+			}) if account.is_none() => {
+				TermsDraft::from_terms(&terms, currency.as_deref().unwrap_or(&default_currency))
+			}
+			_ => TermsDraft::default(),
+		}
+	});
 	let draft = remember_keyed(&scope, || {
-		Draft {
-			name: account.map_or_else(String::new, |account| account.name.clone()),
-			currency: default_currency,
-			kind: AccountKind::Checking,
-			balance: String::new(),
-			day: crate::services::initial_date(),
+		let handed = account
+			.is_none()
+			.then(|| {
+				ctx.memory
+					.with_untracked(|state| state.account_hand_over.clone())
+			})
+			.flatten();
+		match handed {
+			Some(AccountHandOver::SetUp {
+				name,
+				product,
+				balance,
+				currency,
+				..
+			}) => {
+				ctx.memory
+					.update_untracked(|state| state.account_hand_over = None);
+				let currency = currency.unwrap_or(default_currency);
+				Draft {
+					name,
+					currency,
+					product,
+					balance,
+					day: crate::services::initial_date(),
+				}
+			}
+			_ => {
+				Draft {
+					name: account.map_or_else(String::new, |account| account.name.clone()),
+					currency: default_currency,
+					product: Product::Current,
+					balance: String::new(),
+					day: crate::services::initial_date(),
+				}
+			}
 		}
 	});
 	let busy = remember_keyed(&scope, || false);
@@ -347,27 +419,41 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		}
 	} else {
 		let code = openbudget_money::normalize_currency_code(&current.currency);
+		let owed = current.product.is_debt();
 		let balance = if current.balance.trim().is_empty() {
 			Some(0)
 		} else {
 			openbudget_money::parse_money_input(
 				&current.balance,
 				openbudget_money::currency_decimals_for_code(&code),
-				true,
+				!owed,
 			)
-		};
+		}
+		// What a debt owes is typed as a positive amount and kept negative.
+		.map(|balance| if owed { -balance } else { balance });
 		let date = table::date(&current.day).map(table::wire_day);
+		let terms = terms_draft.get().parse(current.product, &code);
 		reason = if current.name.trim().is_empty() {
 			Some("Enter an account name.".into())
 		} else if openbudget_money::currency_for_code(&code).is_none() {
 			Some("Enter a supported currency code.".into())
 		} else if balance.is_none() {
-			Some("Enter a valid opening balance.".into())
+			Some(if owed {
+				"Enter what is owed now as an amount.".into()
+			} else {
+				"Enter a valid opening balance.".into()
+			})
 		} else if date.is_none() {
 			Some("Enter an opening date in YYYY-MM-DD format.".into())
 		} else {
-			None
+			terms.as_ref().err().cloned()
 		};
+		let product = current.product;
+		let terms = terms.ok().and_then(|terms| {
+			let plain = Product::default_for(product.kind()) == product;
+			(!plain || terms != Terms::default())
+				.then(|| Box::new(AccountTermsInput::new(product, terms)))
+		});
 		action = if reason.is_none() {
 			balance.zip(date).map(|(balance, date)| {
 				Save::Create {
@@ -377,18 +463,17 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					},
 					balance,
 					date,
+					terms,
 				}
 			})
 		} else {
 			None
 		};
 		form = form
-			.child(calm_forms::choice_group(
-				"Account type",
-				KINDS.map(|(kind, name)| {
-					calm_forms::choice(name, current.kind == kind)
-						.on_press(move || draft.update(|draft| draft.kind = kind))
-				}),
+			.child(super::terms::product_picker(
+				current.product,
+				busy.get(),
+				move |product| draft.update(|draft| draft.product = product),
 			))
 			.child(labeled(
 				"Currency code",
@@ -399,18 +484,40 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					}),
 			))
 			.child(labeled(
-				"Opening balance",
-				field("Opening balance", &current.balance)
-					.keyboard(calm_forms::amount_keyboard(&code))
-					.unavailable(busy.get().then_some(SAVING))
-					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
+				if owed { "Owed now" } else { "Opening balance" },
+				field(
+					if owed { "Owed now" } else { "Opening balance" },
+					&current.balance,
+				)
+				.keyboard(calm_forms::amount_keyboard(&code))
+				.unavailable(busy.get().then_some(SAVING))
+				.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
 			))
 			.child(labeled(
 				"Opening date",
 				field("Opening date", &current.day)
 					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.day = value.to_owned())),
-			));
+			))
+			.children((!current.product.fields().is_empty()).then(|| {
+				View()
+					.class("gap-3")
+					.child(calm::section_heading(if owed {
+						"What was agreed"
+					} else {
+						"Rates and limits"
+					}))
+					.child(
+						Text("Optional. Each figure sharpens what the account shows.")
+							.class("text-sm"),
+					)
+					.child(super::terms::fields(
+						current.product,
+						&code,
+						terms_draft,
+						busy.get(),
+					))
+			}));
 	}
 	let ctx = ctx.clone();
 	let save = std::sync::Arc::new(move || {
@@ -458,3 +565,4 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		},
 	)
 }
+

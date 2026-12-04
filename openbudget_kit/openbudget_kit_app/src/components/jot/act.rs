@@ -316,6 +316,17 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 				pad.focus_input = true;
 			});
 		}
+		Act::Account { hand_over, to } => {
+			if let Route::Accounts(accounts) = &to {
+				session
+					.register_memory
+					.hand_over_account(&accounts.entity_id, *hand_over);
+			}
+			jot.read.set(None);
+			jot.pad.set(None);
+			jot.focus.set(None);
+			navigation.navigate(to);
+		}
 		Act::Review(csv) => {
 			let opener = take_opener(&jot);
 			jot.read.set(None);

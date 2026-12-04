@@ -3,11 +3,13 @@
 mod account;
 mod categorise;
 mod changes;
+mod debt;
 mod entry;
 mod import;
 mod reconcile;
 mod selection;
 mod table;
+mod terms;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod touch;
 mod transfer;
@@ -16,6 +18,10 @@ mod wallet;
 pub(crate) use changes::RegisterMemory;
 pub(crate) use entry::HandOver;
 pub(crate) use entry::hand_over_input;
+pub(crate) use debt::charge_name;
+pub(crate) use debt::name as product_name;
+pub(crate) use terms::AccountHandOver;
+pub(crate) use terms::from_intake as terms_from_intake;
 use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;
@@ -36,6 +42,7 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
+use crate::services::account_terms::BudgetTerms;
 use crate::services::register;
 use crate::services::session;
 use crate::services::tasks;
@@ -47,6 +54,7 @@ struct Context {
 	navigation: Navigation,
 	session: session::Session,
 	accounts: BudgetAccounts,
+	terms: BudgetTerms,
 	memory: reactive_graph::signal::ArcRwSignal<changes::RegisterState>,
 }
 
@@ -122,11 +130,14 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
 	let memory = session.register_memory.for_budget(&route.entity_id);
+	let terms = BudgetTerms::for_budget(&session, &route.entity_id);
+	terms.ensure(&session, &route.entity_id);
 	let ctx = Context {
 		route: route.clone(),
 		navigation: navigation.clone(),
 		session,
 		accounts,
+		terms,
 		memory,
 	};
 
@@ -219,6 +230,11 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 			}
 		}
 	};
+	if route.sheet.as_deref() == Some("payoff")
+		&& let AccountsState::Ready(items) = accounts.state()
+	{
+		body = body.child(terms::payoff_sheet(&ctx, &items));
+	}
 	if route.sheet.as_deref() == Some("accounts") {
 		let close = ctx.clone();
 		if let AccountsState::Ready(items) = accounts.state() {
@@ -321,6 +337,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
+	let debts = terms::debts_section(ctx, accounts);
 	let wallets = wallets_section(ctx, accounts);
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
 	let dismiss = ctx.memory.clone();
@@ -349,6 +366,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			)
 			.children(notice)
 			.child(list)
+			.children(debts)
 			.child(wallets),
 	)
 }
@@ -639,6 +657,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						})),
 				)
 				.child(balance_strip(ctx, account, balances))
+				.children(terms::panel(ctx, account, writable))
 				.children(writable.then(|| {
 					View()
 						.class("flex-row flex-wrap gap-x-2")
@@ -675,6 +694,8 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let close = ctx.clone();
 	let modal = match sheet {
 		Some("account") => Some(account::sheet(ctx, Some(account))),
+		Some("terms") if writable => Some(terms::terms_sheet(ctx, account)),
+		Some("fee") if writable => Some(terms::fee_sheet(&ledger)),
 		Some("import") if writable => Some(import::sheet(&ledger)),
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
 		Some("categorise") if writable => Some(categorise::sheet(&ledger)),

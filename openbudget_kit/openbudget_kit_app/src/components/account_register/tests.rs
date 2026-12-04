@@ -37,6 +37,19 @@ fn account(id: &str, name: &str, currency: &str) -> Value {
 	})
 }
 
+fn cars() -> Value {
+	let mut golf = account("golf", "Golf", "GBP");
+	golf["entityId"] = json!("cars");
+	golf["kind"] = json!("loan");
+	golf["onBudget"] = json!(false);
+	golf["balanceMinor"] = json!(-1_400_000);
+	let mut store = account("store", "Sofa store card", "GBP");
+	store["entityId"] = json!("cars");
+	store["kind"] = json!("creditCard");
+	store["balanceMinor"] = json!(-120_000);
+	json!([golf, store])
+}
+
 fn entity(id: &str, name: &str) -> Value {
 	json!({"id":id,"ownerId":"user","name":name,"kind":"individual","countryCode":"GB",
 		"baseCurrencyCode":"GBP","timeZone":"UTC","accountingMode":"cash",
@@ -133,6 +146,38 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			let response = match path.as_str() {
 				// A budget with no accounts yet.
 				"/account/list" if body["entityId"] == json!("empty") => json!([]),
+				// A budget with car finance and a store card.
+				"/account/list" if body["entityId"] == json!("cars") => cars(),
+				"/account/listTerms" => {
+					json!([
+						{"accountId":"golf","product":"personalContractPurchase","rateBps":990,
+							"scheduledPaymentMinor":28_900,"termMonths":48,"finalPaymentMinor":745_000,
+							"distanceUnit":"miles","annualDistance":8000,"excessDistanceMilliMinor":8000,
+							"deferredInterest":false,"minimumPlusInterest":false},
+						{"accountId":"store","product":"storeCard","rateBps":2999,"creditLimitMinor":150_000,
+							"minimumPercentBps":300,"minimumFloorMinor":2500,
+							"deferredInterest":false,"minimumPlusInterest":false}
+					])
+				}
+				"/account/addCharge" => {
+					json!({"id":"fee","accountId":body["accountId"],"transactionId":"fee-tx",
+						"kind":body["kind"],"date":body["date"],"amountMinor":body["amountMinor"],
+						"description":"Missed payment fee","memo":body["memo"]})
+				}
+				"/account/setTerms" => {
+					let mut saved = body["terms"].clone();
+					saved["accountId"] = body["accountId"].clone();
+					saved.as_object_mut().unwrap().remove("__className__");
+					saved
+				}
+				"/account/create" => {
+					let mut created = account("new", body["name"].as_str().unwrap(), "GBP");
+					created["entityId"] = body["entityId"].clone();
+					created["kind"] = body["kind"].clone();
+					created["onBudget"] = body["onBudget"].clone();
+					created["balanceMinor"] = body["openingBalanceMinor"].clone();
+					created
+				}
 				"/account/list" => {
 					json!([
 						account("bank", "Everyday", "GBP"),
@@ -1570,6 +1615,199 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 				assert!(requests_for(&requests, write).is_empty(), "{write}");
 			}
 			assert_eq!(nav.current(), Route::Accounts(path()));
+		})
+		.await;
+}
+
+fn today_on_the_wire() -> String {
+	format!(
+		"{}T00:00:00.000Z",
+		crate::services::entity_today("UTC").unwrap()
+	)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_pcp_shows_what_was_agreed_and_takes_a_fee_with_undo() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, requests) = fixture(false).await;
+			let route = Accounts::for_account("cars", Some("golf".into()));
+			let (_, mut tester) = mount(route, session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("account-panel")).await;
+			tester.get(&Finder::text("PCP")).unwrap();
+			tester.get(&Finder::text("9.9% APR")).unwrap();
+			tester.get(&Finder::text("8,000 miles a year")).unwrap();
+
+			tap(&mut tester, "Add a fee");
+			appeared(&mut tester, &Finder::test_id("account-fee-sheet")).await;
+			// A PCP offers its own charges, a missed payment first.
+			tester
+				.get(&Finder::aria_role(
+					Role::Radio,
+					"Missed payment fee, selected",
+				))
+				.unwrap();
+			tester
+				.get(&Finder::aria_role(Role::Radio, "Excess mileage charge"))
+				.unwrap();
+			enter(&mut tester, "Amount", "12");
+			enter(&mut tester, "Note", "October payment bounced");
+			tap(&mut tester, "Add fee");
+			notice(&mut tester, "Added missed payment fee of £12.00 to Golf.").await;
+			assert_eq!(
+				requests_for(&requests, "/account/addCharge"),
+				[
+					json!({"accountId":"golf","kind":"missedPayment","amountMinor":1200,
+					"date":today_on_the_wire(),"memo":"October payment bounced"})
+				]
+			);
+
+			tap(&mut tester, "Undo");
+			tokio::time::timeout(Duration::from_secs(3), async {
+				while requests_for(&requests, "/transaction/delete").is_empty() {
+					tokio::time::sleep(Duration::from_millis(8)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap();
+			assert_eq!(
+				requests_for(&requests, "/transaction/delete"),
+				[json!({"transactionId":"fee-tx"})]
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn details_follow_the_product_and_save_with_undo() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, requests) = fixture(false).await;
+			let route = Accounts::for_account("cars", Some("store".into()));
+			let (_, mut tester) = mount(route, session, 1440.0, 3200.0);
+			appeared(&mut tester, &Finder::test_id("account-panel")).await;
+			tester.get(&Finder::text("Store card")).unwrap();
+			tap(&mut tester, "Edit details");
+			appeared(&mut tester, &Finder::test_id("account-details-sheet")).await;
+			// A store card asks about deferred interest; a credit card does not.
+			tester
+				.get(&Finder::label(
+					"Interest is charged back if the promotion ends with a balance",
+				))
+				.unwrap();
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Credit card"))
+				.unwrap();
+			tester.pump();
+			assert!(
+				tester
+					.query(&Finder::label(
+						"Interest is charged back if the promotion ends with a balance"
+					))
+					.unwrap()
+					.is_none()
+			);
+			tester
+				.get(&Finder::label("Statement day of the month"))
+				.unwrap();
+			enter(&mut tester, "Credit limit", "2000");
+			enter(&mut tester, "Payment day of the month", "40");
+			tester
+				.get(&Finder::text(
+					"Enter the payment day as a whole number from 1 to 31.",
+				))
+				.unwrap();
+			enter(&mut tester, "Payment day of the month", "20");
+			tap(&mut tester, "Save details");
+			notice(&mut tester, "Saved the details of Sofa store card.").await;
+			assert_eq!(
+				requests_for(&requests, "/account/setTerms"),
+				[json!({"accountId":"store","terms":{
+					"__className__":"AccountTermsInput","product":"creditCard","rateBps":2999,
+					"creditLimitMinor":200_000,"minimumPercentBps":300,"minimumFloorMinor":2500,
+					"paymentDay":20,"deferredInterest":false,"minimumPlusInterest":false
+				}})]
+			);
+			appeared(&mut tester, &Finder::text("Credit card")).await;
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_overview_lists_debts_and_compares_ways_to_pay_them_off() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, _) = fixture(false).await;
+			let (_, mut tester) = mount(Accounts::new("cars"), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::test_id("accounts-debts")).await;
+			tester.get(&Finder::text("PCP · owed")).unwrap();
+			tap(&mut tester, "Plan paying them off");
+			appeared(&mut tester, &Finder::test_id("accounts-payoff-sheet")).await;
+			for plan in [
+				"Only the minimums",
+				"Highest rate first",
+				"Smallest balance first",
+			] {
+				tester
+					.get(&Finder::test_id(format!("payoff-plan-{plan}")))
+					.unwrap();
+			}
+			// What the lenders ask: the PCP’s £289 and 3% of the card’s
+			// £1,200 with a month’s interest on it.
+			tester
+				.get(&Finder::text(
+					"The lenders ask for about £325.90 next month.",
+				))
+				.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_account_asks_what_its_product_agreed() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, requests) = fixture(false).await;
+			let route = Accounts::new("cars").with_sheet("new-account");
+			// Tall enough that every field is on screen.
+			let (_, mut tester) = mount(route, session, 1440.0, 3200.0);
+			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
+			enter(&mut tester, "Account name", "Golf");
+			enter(&mut tester, "Currency code", "GBP");
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Car finance"))
+				.unwrap();
+			tester.pump();
+			tester.tap(&Finder::aria_role(Role::Radio, "PCP")).unwrap();
+			tester.pump();
+			enter(&mut tester, "Owed now", "14000");
+			enter(&mut tester, "Interest rate, APR (%)", "9.9");
+			enter(&mut tester, "Allowance a year", "8000");
+			tap(&mut tester, "Save");
+			tokio::time::timeout(Duration::from_secs(3), async {
+				while requests_for(&requests, "/account/create").is_empty() {
+					tokio::time::sleep(Duration::from_millis(8)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap();
+			assert_eq!(
+				requests_for(&requests, "/account/create"),
+				[json!({
+					"entityId":"cars","name":"Golf","kind":"loan","currencyCode":"GBP",
+					"balanceSource":"transactions","onBudget":false,"openingBalanceMinor":-1_400_000,
+					"openingDate":today_on_the_wire(),"institutionId":null,"note":null,
+					"terms":{"__className__":"AccountTermsInput","product":"personalContractPurchase",
+						"rateBps":990,"deferredInterest":false,"minimumPlusInterest":false,
+						"distanceUnit":"miles","annualDistance":8000}
+				})]
+			);
 		})
 		.await;
 }

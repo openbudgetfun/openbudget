@@ -284,6 +284,12 @@ pub(crate) enum Act {
 	ReadAgain,
 	/// Opens the import review with a statement's rows, as a CSV.
 	Review(String),
+	/// Opens an account's sheet filled with what was read: a new account,
+	/// its details, or a fee. Nothing is saved until the person saves it.
+	Account {
+		hand_over: Box<crate::components::account_register::AccountHandOver>,
+		to: Route,
+	},
 	/// Closes Jot without doing anything.
 	Close,
 }

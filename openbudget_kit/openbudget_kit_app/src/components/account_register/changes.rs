@@ -72,6 +72,13 @@ impl RegisterMemory {
 		});
 	}
 
+	/// Leaves what Jot read about an account for the sheet it opens: a new
+	/// account's setup, an account's terms, or a fee.
+	pub(crate) fn hand_over_account(&self, entity_id: &str, hand_over: super::terms::AccountHandOver) {
+		self.for_budget(entity_id)
+			.update(|state| state.account_hand_over = Some(hand_over));
+	}
+
 	/// The account the budget's last transaction was added to.
 	pub(crate) fn last_account(&self, entity_id: &str) -> Option<String> {
 		self.for_budget(entity_id)
@@ -101,6 +108,8 @@ pub(super) struct RegisterState {
 	pub(super) category_batch: Option<(usize, usize)>,
 	pub(super) category_undo: Option<super::categorise::Undo>,
 	pub(super) sheet_opener: Option<(String, leptoskit::native::FocusRequest)>,
+	/// What Jot read for an account, for the sheet it opened.
+	pub(super) account_hand_over: Option<super::terms::AccountHandOver>,
 	waiting_for_network: bool,
 	pending: Option<Pending>,
 	undo: Vec<Change>,
@@ -142,8 +151,14 @@ impl RegisterState {
 		restore: super::account::Restore,
 		message: String,
 	) {
+		self.record_undo(Mutation::Account(restore), message);
+	}
+
+	/// Offers Undo for a change made outside the register's own rows, such
+	/// as a fee added from its sheet.
+	pub(super) fn record_undo(&mut self, mutation: Mutation, message: String) {
 		self.undo.push(Change {
-			mutation: Mutation::Account(restore),
+			mutation,
 			inverse: None,
 			preview: None,
 			message,

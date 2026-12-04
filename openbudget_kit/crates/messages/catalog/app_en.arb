@@ -4568,6 +4568,46 @@
   "jotReadBill": "It looks like a bill that repeats. OpenBudget can't add bills from a read yet.",
   "jotReadReminder": "It mentions a tax deadline. OpenBudget can't set reminders yet. Your deadlines are on Taxes.",
   "jotReadAccount": "It mentions an account. Add accounts on Accounts.",
+  "jotAccountNew": "A new account: {name}, {product}.",
+  "@jotAccountNew": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "product": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAccountDetails": "New details for {name}.",
+  "@jotAccountDetails": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAccountFee": "{fee} of {amount} on {name}.",
+  "@jotAccountFee": {
+    "placeholders": {
+      "fee": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "jotAccountCheck": "Check what was read before it is saved.",
+  "jotAccountWhich": "It mentions an account, but not one this budget has.",
+  "jotAccountWhichThen": "Open the account on Accounts to add this.",
+  "jotSetItUp": "Set it up",
+  "jotCheckAndSave": "Check and save",
+  "jotCheckAndAdd": "Check and add",
+  "jotOpenAccounts": "Open Accounts",
   "jotLabelNotRead": "Not read",
   "jotRefusedNotOn": "Reading with AI isn't switched on here.",
   "jotRefusedNoPlan": "Reading with AI needs a subscription.",

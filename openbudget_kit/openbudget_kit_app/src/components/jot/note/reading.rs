@@ -27,6 +27,8 @@ use super::Button;
 use super::Edits;
 use super::Kind;
 use super::Note;
+use crate::components::account_register;
+use crate::components::account_register::AccountHandOver;
 use crate::components::jot::ReadState;
 use crate::services::reader::Intake;
 use crate::services::reader::Material;
@@ -169,18 +171,14 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 	{
 		return review(statement);
 	}
+	if let Some(mut note) = account(intake, budget) {
+		note.label = label(material).into();
+		return note;
+	}
 	if let Some(entry) = spending(intake, total, budget) {
 		let mut note = super::entry(&entry, edits, budget);
 		if matches!(note.kind, Kind::Add | Kind::Question) {
-			note.label = match material {
-				Material::Text(_) => En.jot_label_read_text(),
-				Material::File {
-					mime: MediaType::Pdf | MediaType::Text,
-					..
-				} => En.jot_label_read_file(),
-				Material::File { .. } => En.jot_label_read_photo(),
-			}
-			.into();
+			note.label = label(material).into();
 		}
 		return note;
 	}
@@ -195,6 +193,161 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 		note = note.line(line);
 	}
 	note.quiet(Button::new(En.jot_add_it_by_hand(), Act::Form(None)))
+}
+
+fn label(material: &Material) -> &'static str {
+	match material {
+		Material::Text(_) => En.jot_label_read_text(),
+		Material::File {
+			mime: MediaType::Pdf | MediaType::Text,
+			..
+		} => En.jot_label_read_file(),
+		Material::File { .. } => En.jot_label_read_photo(),
+	}
+}
+
+/// A new account, an account's details or a fee, as the sheet that saves
+/// it, filled in: the person checks it there. An account the budget does
+/// not have, or none named while no account is open, is not guessed.
+fn account(intake: &Intake, budget: &Budget<'_>) -> Option<Note> {
+	let change = intake.actions.iter().find_map(|action| {
+		matches!(
+			action.change,
+			Change::SetUpAccount { .. } | Change::UpdateAccount { .. } | Change::AddCharge { .. }
+		)
+		.then_some(&action.change)
+	})?;
+	let named = |hint: &Option<String>| {
+		match hint {
+			Some(hint) => budget.accounts.iter().find(|account| &account.name == hint),
+			None => {
+				budget.default_account.and_then(|id| {
+					budget
+						.accounts
+						.iter()
+						.find(|account| account.id.as_deref() == Some(id))
+				})
+			}
+		}
+		.and_then(|account| account.id.clone().map(|id| (id, account)))
+	};
+	let which = || {
+		Note::new(Kind::Cant, En.jot_label_read_nothing())
+			.words(En.jot_account_which())
+			.line(En.jot_account_which_then())
+			.primary(Button::new(
+				En.jot_open_accounts(),
+				Act::Go {
+					to: crate::routes::Accounts::new(budget.entity_id).into(),
+					said: En.jot_open_accounts().into(),
+					other: None,
+				},
+			))
+			.quiet(Button::new(En.jot_not_now(), Act::StopRead))
+	};
+	let note = match change {
+		Change::SetUpAccount {
+			label,
+			product,
+			terms,
+		} => {
+			let product = openbudget_debt::Product::from(*product);
+			let name = plain(label, MAX_NAME);
+			let currency = terms
+				.money()
+				.next()
+				.map(|money| money.currency.as_str().to_owned());
+			let code = currency.as_deref().unwrap_or(budget.currency);
+			let balance = terms.balance.map_or_else(String::new, |money| {
+				openbudget_money::format_minor_units(
+					money.minor.abs(),
+					openbudget_money::currency_decimals_for_code(code),
+				)
+			});
+			Note::new(Kind::Review, En.jot_label_read_text())
+				.words(En.jot_account_new(&name, &account_register::product_name(product).to_lowercase()))
+				.line(En.jot_account_check())
+				.primary(Button::new(
+					En.jot_set_it_up(),
+					Act::Account {
+						hand_over: Box::new(AccountHandOver::SetUp {
+							name,
+							product,
+							balance,
+							currency,
+							terms: account_register::terms_from_intake(terms, budget.today),
+						}),
+						to: crate::routes::Accounts::new(budget.entity_id)
+							.with_sheet("new-account")
+							.into(),
+					},
+				))
+				.quiet(Button::new(En.jot_not_now(), Act::StopRead))
+		}
+		Change::UpdateAccount {
+			account_hint,
+			product,
+			terms,
+		} => {
+			let Some((id, account)) = named(account_hint) else {
+				return Some(which());
+			};
+			Note::new(Kind::Review, En.jot_label_read_text())
+				.words(En.jot_account_details(&plain(&account.name, MAX_NAME)))
+				.line(En.jot_account_check())
+				.primary(Button::new(
+					En.jot_check_and_save(),
+					Act::Account {
+						hand_over: Box::new(AccountHandOver::Terms {
+							product: product.map(openbudget_debt::Product::from),
+							terms: account_register::terms_from_intake(terms, budget.today),
+						}),
+						to: crate::routes::Accounts::for_account(budget.entity_id, Some(id))
+							.with_sheet("terms")
+							.into(),
+					},
+				))
+				.quiet(Button::new(En.jot_not_now(), Act::StopRead))
+		}
+		Change::AddCharge {
+			account_hint,
+			charge,
+			amount,
+			date,
+		} => {
+			let Some((id, account)) = named(account_hint) else {
+				return Some(which());
+			};
+			let charge = openbudget_debt::Charge::from(*charge);
+			let code = amount.currency.as_str();
+			Note::new(Kind::Review, En.jot_label_read_text())
+				.words(En.jot_account_fee(
+					account_register::charge_name(charge),
+					&openbudget_money::format_minor_for_code(amount.minor, code),
+					&plain(&account.name, MAX_NAME),
+				))
+				.line(En.jot_account_check())
+				.primary(Button::new(
+					En.jot_check_and_add(),
+					Act::Account {
+						hand_over: Box::new(AccountHandOver::Fee {
+							charge,
+							amount: openbudget_money::format_minor_units(
+								amount.minor,
+								openbudget_money::currency_decimals_for_code(&account.currency_code),
+							),
+							day: date.map(|date| date.naive()),
+						}),
+						to: crate::routes::Accounts::for_account(budget.entity_id, Some(id))
+							.with_sheet("fee")
+							.into(),
+					},
+				))
+				.quiet(Button::new(En.jot_not_now(), Act::StopRead))
+		}
+		_ => return None,
+	};
+	Some(note)
 }
 
 /// Rows from a statement, written as a CSV for the import review.
@@ -375,6 +528,123 @@ mod tests {
 
 	fn intake(json: serde_json::Value) -> Intake {
 		serde_json::from_value(json).unwrap()
+	}
+
+	fn golf() -> openbudget_serverpod_client::Account {
+		serde_json::from_value(serde_json::json!({
+			"id": "golf", "entityId": "home", "name": "Golf", "kind": "loan",
+			"currencyCode": "GBP", "balanceSource": "transactions", "balanceMinor": -1_400_000,
+			"onBudget": false
+		}))
+		.unwrap()
+	}
+
+	fn read_note(json: serde_json::Value, accounts: &[openbudget_serverpod_client::Account]) -> Note {
+		let budget = Budget {
+			entity_id: "home",
+			today: chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(),
+			currency: "GBP",
+			month: None,
+			categories: &[],
+			accounts,
+			payees: &[],
+			default_account: None,
+			books: false,
+			ready: true,
+			phone: false,
+			plan: false,
+		};
+		note(
+			&Material::Text("typed".into()),
+			&ReadState::Read(Box::new(intake(json))),
+			&Edits::default(),
+			&budget,
+		)
+	}
+
+	#[test]
+	fn a_fee_on_a_named_account_opens_its_fee_sheet_filled_in() {
+		let note = read_note(
+			serde_json::json!({
+				"kind": "account_details", "confidence": "high", "rows": [],
+				"actions": [{"summary": "A fee", "change": {"type": "add_charge",
+					"account_hint": "Golf", "charge": "missed_payment",
+					"amount": {"minor": 1200, "currency": "GBP"}, "date": "2026-10-14"
+				}}]
+			}),
+			&[golf()],
+		);
+		assert_eq!(note.kind, Kind::Review);
+		let primary = note.primary.unwrap();
+		assert_eq!(primary.label, En.jot_check_and_add());
+		assert_eq!(
+			primary.act,
+			Act::Account {
+				hand_over: Box::new(AccountHandOver::Fee {
+					charge: openbudget_debt::Charge::MissedPayment,
+					amount: "12.00".into(),
+					day: chrono::NaiveDate::from_ymd_opt(2026, 10, 14),
+				}),
+				to: crate::routes::Accounts::for_account("home", Some("golf".into()))
+					.with_sheet("fee")
+					.into(),
+			}
+		);
+	}
+
+	#[test]
+	fn a_new_car_finance_agreement_opens_the_account_sheet_as_a_pcp() {
+		let note = read_note(
+			serde_json::json!({
+				"kind": "account_details", "confidence": "high", "rows": [],
+				"actions": [{"summary": "Car finance", "change": {"type": "set_up_account",
+					"label": "Golf finance", "product": "pcp",
+					"terms": {"balance": {"minor": 1_400_000, "currency": "GBP"}, "rate_bps": 990,
+						"monthly_payment": {"minor": 28_900, "currency": "GBP"}}
+				}}]
+			}),
+			&[],
+		);
+		let Some(Button {
+			act: Act::Account { hand_over, to },
+			..
+		}) = note.primary
+		else {
+			panic!("{note:?}");
+		};
+		let AccountHandOver::SetUp {
+			name,
+			product,
+			balance,
+			currency,
+			terms,
+		} = *hand_over
+		else {
+			panic!("{hand_over:?}");
+		};
+		assert_eq!(name, "Golf finance");
+		assert_eq!(product, openbudget_debt::Product::PersonalContractPurchase);
+		assert_eq!((balance.as_str(), currency.as_deref()), ("14000.00", Some("GBP")));
+		assert_eq!((terms.rate_bps, terms.scheduled_payment_minor), (Some(990), Some(28_900)));
+		assert_eq!(
+			to,
+			crate::routes::Accounts::new("home").with_sheet("new-account").into()
+		);
+	}
+
+	#[test]
+	fn an_account_the_budget_does_not_have_is_not_guessed() {
+		let note = read_note(
+			serde_json::json!({
+				"kind": "account_details", "confidence": "high", "rows": [],
+				"actions": [{"summary": "A rate", "change": {"type": "update_account",
+					"account_hint": null, "product": null, "terms": {"rate_bps": 2490}
+				}}]
+			}),
+			&[golf()],
+		);
+		assert_eq!(note.kind, Kind::Cant);
+		assert_eq!(note.lines, [En.jot_account_which_then()]);
 	}
 
 	#[test]

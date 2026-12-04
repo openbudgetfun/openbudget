@@ -255,7 +255,8 @@ pub struct Terms {
 }
 
 impl Terms {
-	pub(crate) fn money(&self) -> impl Iterator<Item = Money> {
+	/// Every amount the terms state, the balance first.
+	pub fn money(&self) -> impl Iterator<Item = Money> {
 		[
 			self.balance,
 			self.credit_limit,
