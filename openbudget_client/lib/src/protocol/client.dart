@@ -21,6 +21,10 @@ import 'package:openbudget_client/src/protocol/accounts/account_charge_kind.dart
     as _ivgtg6i8;
 import 'package:openbudget_client/src/protocol/accounts/account_charge_view.dart'
     as _isp6lwpf;
+import 'package:openbudget_client/src/protocol/accounts/account_document_upload.dart'
+    as _ips5utai;
+import 'package:openbudget_client/src/protocol/accounts/account_document_view.dart'
+    as _i40a9ose;
 import 'package:openbudget_client/src/protocol/accounts/account_terms.dart'
     as _iulsuhx5;
 import 'package:openbudget_client/src/protocol/accounts/account_terms_input.dart'
@@ -424,6 +428,58 @@ class EndpointAccount extends _isc.EndpointRef {
         'account',
         'deleteCharge',
         {'chargeId': chargeId},
+      );
+
+  /// Starts keeping a document with an account: answers where to upload
+  /// its bytes. Keep it with [keepDocument] once uploaded.
+  _ida.Future<_ips5utai.AccountDocumentUpload> beginDocumentUpload(
+    _isc.UuidValue accountId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => caller.callServerEndpoint<_ips5utai.AccountDocumentUpload>(
+    'account',
+    'beginDocumentUpload',
+    {
+      'accountId': accountId,
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+    },
+  );
+
+  /// Keeps an uploaded document with its account.
+  _ida.Future<_i40a9ose.AccountDocumentView> keepDocument(
+    _isc.UuidValue documentId,
+  ) => caller.callServerEndpoint<_i40a9ose.AccountDocumentView>(
+    'account',
+    'keepDocument',
+    {'documentId': documentId},
+  );
+
+  /// The documents kept with one account, oldest first.
+  _ida.Future<List<_i40a9ose.AccountDocumentView>> listDocuments(
+    _isc.UuidValue accountId,
+  ) => caller.callServerEndpoint<List<_i40a9ose.AccountDocumentView>>(
+    'account',
+    'listDocuments',
+    {'accountId': accountId},
+  );
+
+  /// A short-lived download address for one kept document.
+  _ida.Future<String> getDocumentDownload(_isc.UuidValue documentId) =>
+      caller.callServerEndpoint<String>(
+        'account',
+        'getDocumentDownload',
+        {'documentId': documentId},
+      );
+
+  /// Deletes one document and its file.
+  _ida.Future<void> deleteDocument(_isc.UuidValue documentId) =>
+      caller.callServerEndpoint<void>(
+        'account',
+        'deleteDocument',
+        {'documentId': documentId},
       );
 }
 

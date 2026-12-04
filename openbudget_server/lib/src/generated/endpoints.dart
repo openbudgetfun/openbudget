@@ -780,6 +780,119 @@ class Endpoints extends _is.EndpointDispatch {
                     params['chargeId'],
                   ),
         ),
+        'beginDocumentUpload': _is.MethodConnector(
+          name: 'beginDocumentUpload',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'fileName': _is.ParameterDescription(
+              name: 'fileName',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'mimeType': _is.ParameterDescription(
+              name: 'mimeType',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'sizeBytes': _is.ParameterDescription(
+              name: 'sizeBytes',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .beginDocumentUpload(
+                    session,
+                    params['accountId'],
+                    params['fileName'],
+                    params['mimeType'],
+                    params['sizeBytes'],
+                  ),
+        ),
+        'keepDocument': _is.MethodConnector(
+          name: 'keepDocument',
+          params: {
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .keepDocument(
+                    session,
+                    params['documentId'],
+                  ),
+        ),
+        'listDocuments': _is.MethodConnector(
+          name: 'listDocuments',
+          params: {
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .listDocuments(
+                    session,
+                    params['accountId'],
+                  ),
+        ),
+        'getDocumentDownload': _is.MethodConnector(
+          name: 'getDocumentDownload',
+          params: {
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .getDocumentDownload(
+                    session,
+                    params['documentId'],
+                  ),
+        ),
+        'deleteDocument': _is.MethodConnector(
+          name: 'deleteDocument',
+          params: {
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['account'] as _izzfgwyn.AccountEndpoint)
+                  .deleteDocument(
+                    session,
+                    params['documentId'],
+                  ),
+        ),
       },
     );
     connectors['agent'] = _is.EndpointConnector(

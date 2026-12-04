@@ -15,6 +15,8 @@ import 'package:openbudget_client/src/protocol/accounts/account.dart'
     as _iqudaadl;
 import 'package:openbudget_client/src/protocol/accounts/account_charge_view.dart'
     as _isp6lwpf;
+import 'package:openbudget_client/src/protocol/accounts/account_document_view.dart'
+    as _i40a9ose;
 import 'package:openbudget_client/src/protocol/accounts/account_terms.dart'
     as _iulsuhx5;
 import 'package:openbudget_client/src/protocol/accounts/account_valuation.dart'
@@ -98,6 +100,8 @@ import 'accounts/account_balances_view.dart' as _i53yl4yp;
 import 'accounts/account_charge.dart' as _iuhrhllo;
 import 'accounts/account_charge_kind.dart' as _ii6gm4yu;
 import 'accounts/account_charge_view.dart' as _i5g4rpux;
+import 'accounts/account_document_upload.dart' as _it1mn9bb;
+import 'accounts/account_document_view.dart' as _icbcr07a;
 import 'accounts/account_product.dart' as _iimut2pk;
 import 'accounts/account_terms.dart' as _ihvy7br5;
 import 'accounts/account_terms_input.dart' as _iyziatrc;
@@ -241,6 +245,8 @@ export 'accounts/account_balances_view.dart';
 export 'accounts/account_charge.dart';
 export 'accounts/account_charge_kind.dart';
 export 'accounts/account_charge_view.dart';
+export 'accounts/account_document_upload.dart';
+export 'accounts/account_document_view.dart';
 export 'accounts/account_product.dart';
 export 'accounts/account_terms.dart';
 export 'accounts/account_terms_input.dart';
@@ -399,6 +405,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuhrhllo.AccountCharge>,
           _isc.getType<_ii6gm4yu.AccountChargeKind>,
           _isc.getType<_i5g4rpux.AccountChargeView>,
+          _isc.getType<_it1mn9bb.AccountDocumentUpload>,
+          _isc.getType<_icbcr07a.AccountDocumentView>,
           _isc.getType<_iimut2pk.AccountProduct>,
           _isc.getType<_ihvy7br5.AccountTerms>,
           _isc.getType<_iyziatrc.AccountTermsInput>,
@@ -542,6 +550,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuhrhllo.AccountCharge?>,
           _isc.getType<_ii6gm4yu.AccountChargeKind?>,
           _isc.getType<_i5g4rpux.AccountChargeView?>,
+          _isc.getType<_it1mn9bb.AccountDocumentUpload?>,
+          _isc.getType<_icbcr07a.AccountDocumentView?>,
           _isc.getType<_iimut2pk.AccountProduct?>,
           _isc.getType<_ihvy7br5.AccountTerms?>,
           _isc.getType<_iyziatrc.AccountTermsInput?>,
@@ -717,6 +727,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_idms9t2z.AccountValuation>>,
           _isc.getType<List<_iulsuhx5.AccountTerms>>,
           _isc.getType<List<_isp6lwpf.AccountChargeView>>,
+          _isc.getType<List<_i40a9ose.AccountDocumentView>>,
           _isc.getType<List<_in44ixo7.AgentConversation>>,
           _isc.getType<List<_i8fbky0c.AgentMessage>>,
           _isc.getType<List<_icv7zzda.AgentProposal>>,
@@ -768,6 +779,8 @@ class Protocol extends _isc.SerializationManager
           'AccountCharge',
           'AccountChargeKind',
           'AccountChargeView',
+          'AccountDocumentUpload',
+          'AccountDocumentView',
           'AccountProduct',
           'AccountTerms',
           'AccountTermsInput',
@@ -947,6 +960,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i5g4rpux.AccountChargeView) {
       return _i5g4rpux.AccountChargeView.fromJson(data) as T;
+    }
+    if (t == _it1mn9bb.AccountDocumentUpload) {
+      return _it1mn9bb.AccountDocumentUpload.fromJson(data) as T;
+    }
+    if (t == _icbcr07a.AccountDocumentView) {
+      return _icbcr07a.AccountDocumentView.fromJson(data) as T;
     }
     if (t == _iimut2pk.AccountProduct) {
       return _iimut2pk.AccountProduct.fromJson(data) as T;
@@ -1381,6 +1400,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _isc.getType<_i5g4rpux.AccountChargeView?>()) {
       return (data != null ? _i5g4rpux.AccountChargeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_it1mn9bb.AccountDocumentUpload?>()) {
+      return (data != null
+              ? _it1mn9bb.AccountDocumentUpload.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_icbcr07a.AccountDocumentView?>()) {
+      return (data != null
+              ? _icbcr07a.AccountDocumentView.fromJson(data)
+              : null)
           as T;
     }
     if (t == _isc.getType<_iimut2pk.AccountProduct?>()) {
@@ -2190,6 +2221,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i40a9ose.AccountDocumentView>) {
+      return (data as List)
+              .map((e) => deserialize<_i40a9ose.AccountDocumentView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_in44ixo7.AgentConversation>) {
       return (data as List)
               .map((e) => deserialize<_in44ixo7.AgentConversation>(e))
@@ -2443,6 +2480,8 @@ class Protocol extends _isc.SerializationManager
       _iuhrhllo.AccountCharge => 'AccountCharge',
       _ii6gm4yu.AccountChargeKind => 'AccountChargeKind',
       _i5g4rpux.AccountChargeView => 'AccountChargeView',
+      _it1mn9bb.AccountDocumentUpload => 'AccountDocumentUpload',
+      _icbcr07a.AccountDocumentView => 'AccountDocumentView',
       _iimut2pk.AccountProduct => 'AccountProduct',
       _ihvy7br5.AccountTerms => 'AccountTerms',
       _iyziatrc.AccountTermsInput => 'AccountTermsInput',
@@ -2611,6 +2650,10 @@ class Protocol extends _isc.SerializationManager
         return 'AccountChargeKind';
       case _i5g4rpux.AccountChargeView():
         return 'AccountChargeView';
+      case _it1mn9bb.AccountDocumentUpload():
+        return 'AccountDocumentUpload';
+      case _icbcr07a.AccountDocumentView():
+        return 'AccountDocumentView';
       case _iimut2pk.AccountProduct():
         return 'AccountProduct';
       case _ihvy7br5.AccountTerms():
@@ -2927,6 +2970,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'AccountChargeView') {
       return deserialize<_i5g4rpux.AccountChargeView>(data['data']);
+    }
+    if (dataClassName == 'AccountDocumentUpload') {
+      return deserialize<_it1mn9bb.AccountDocumentUpload>(data['data']);
+    }
+    if (dataClassName == 'AccountDocumentView') {
+      return deserialize<_icbcr07a.AccountDocumentView>(data['data']);
     }
     if (dataClassName == 'AccountProduct') {
       return deserialize<_iimut2pk.AccountProduct>(data['data']);

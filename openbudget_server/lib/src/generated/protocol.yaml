@@ -19,6 +19,11 @@ account:
   - addCharge:
   - listCharges:
   - deleteCharge:
+  - beginDocumentUpload:
+  - keepDocument:
+  - listDocuments:
+  - getDocumentDownload:
+  - deleteDocument:
 agent:
   - chat:
   - chatComplete:

@@ -11,4 +11,4 @@
 20261128024858928-wallet-preview-rate-window
 20261201062715680-receipt-attachment
 20261203201208353-reader-usage
-20261204095618474-account-terms-and-charges
+20261204105019268-account-terms-charges-and-documents

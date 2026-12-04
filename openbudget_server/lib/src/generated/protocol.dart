@@ -16,6 +16,8 @@ import 'package:openbudget_server/src/generated/accounts/account.dart'
     as _i3fh9aci;
 import 'package:openbudget_server/src/generated/accounts/account_charge_view.dart'
     as _ibjx9i2j;
+import 'package:openbudget_server/src/generated/accounts/account_document_view.dart'
+    as _i2heguue;
 import 'package:openbudget_server/src/generated/accounts/account_terms.dart'
     as _iy35yk64;
 import 'package:openbudget_server/src/generated/accounts/account_valuation.dart'
@@ -99,6 +101,9 @@ import 'accounts/account_balances_view.dart' as _i53yl4yp;
 import 'accounts/account_charge.dart' as _iuhrhllo;
 import 'accounts/account_charge_kind.dart' as _ii6gm4yu;
 import 'accounts/account_charge_view.dart' as _i5g4rpux;
+import 'accounts/account_document.dart' as _imqpd6q0;
+import 'accounts/account_document_upload.dart' as _it1mn9bb;
+import 'accounts/account_document_view.dart' as _icbcr07a;
 import 'accounts/account_product.dart' as _iimut2pk;
 import 'accounts/account_terms.dart' as _ihvy7br5;
 import 'accounts/account_terms_input.dart' as _iyziatrc;
@@ -255,6 +260,9 @@ export 'accounts/account_balances_view.dart';
 export 'accounts/account_charge.dart';
 export 'accounts/account_charge_kind.dart';
 export 'accounts/account_charge_view.dart';
+export 'accounts/account_document.dart';
+export 'accounts/account_document_upload.dart';
+export 'accounts/account_document_view.dart';
 export 'accounts/account_product.dart';
 export 'accounts/account_terms.dart';
 export 'accounts/account_terms_input.dart';
@@ -423,6 +431,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iuhrhllo.AccountCharge>,
           _is.getType<_ii6gm4yu.AccountChargeKind>,
           _is.getType<_i5g4rpux.AccountChargeView>,
+          _is.getType<_imqpd6q0.AccountDocument>,
+          _is.getType<_it1mn9bb.AccountDocumentUpload>,
+          _is.getType<_icbcr07a.AccountDocumentView>,
           _is.getType<_iimut2pk.AccountProduct>,
           _is.getType<_ihvy7br5.AccountTerms>,
           _is.getType<_iyziatrc.AccountTermsInput>,
@@ -578,6 +589,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iuhrhllo.AccountCharge?>,
           _is.getType<_ii6gm4yu.AccountChargeKind?>,
           _is.getType<_i5g4rpux.AccountChargeView?>,
+          _is.getType<_imqpd6q0.AccountDocument?>,
+          _is.getType<_it1mn9bb.AccountDocumentUpload?>,
+          _is.getType<_icbcr07a.AccountDocumentView?>,
           _is.getType<_iimut2pk.AccountProduct?>,
           _is.getType<_ihvy7br5.AccountTerms?>,
           _is.getType<_iyziatrc.AccountTermsInput?>,
@@ -765,6 +779,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_itqzh2rv.AccountValuation>>,
           _is.getType<List<_iy35yk64.AccountTerms>>,
           _is.getType<List<_ibjx9i2j.AccountChargeView>>,
+          _is.getType<List<_i2heguue.AccountDocumentView>>,
           _is.getType<List<_ihq3j0fx.AgentConversation>>,
           _is.getType<List<_ixbh63dx.AgentMessage>>,
           _is.getType<List<_iqa5uoc4.AgentProposal>>,
@@ -817,6 +832,9 @@ class Protocol extends _is.DatabaseSerializationManager
           'AccountCharge',
           'AccountChargeKind',
           'AccountChargeView',
+          'AccountDocument',
+          'AccountDocumentUpload',
+          'AccountDocumentView',
           'AccountProduct',
           'AccountTerms',
           'AccountTermsInput',
@@ -1279,6 +1297,129 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'accountId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'account_document',
+      dartName: 'AccountDocument',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accountId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fileName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'mimeType',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'sizeBytes',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'digest',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'account_document_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'account_document_fk_1',
+          columns: ['accountId'],
+          referenceTable: 'account',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'account_document_account_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'accountId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'account_document_expiry_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
             ),
           ],
           type: 'btree',
@@ -6485,6 +6626,15 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i5g4rpux.AccountChargeView) {
       return _i5g4rpux.AccountChargeView.fromJson(data) as T;
     }
+    if (t == _imqpd6q0.AccountDocument) {
+      return _imqpd6q0.AccountDocument.fromJson(data) as T;
+    }
+    if (t == _it1mn9bb.AccountDocumentUpload) {
+      return _it1mn9bb.AccountDocumentUpload.fromJson(data) as T;
+    }
+    if (t == _icbcr07a.AccountDocumentView) {
+      return _icbcr07a.AccountDocumentView.fromJson(data) as T;
+    }
     if (t == _iimut2pk.AccountProduct) {
       return _iimut2pk.AccountProduct.fromJson(data) as T;
     }
@@ -6954,6 +7104,22 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_i5g4rpux.AccountChargeView?>()) {
       return (data != null ? _i5g4rpux.AccountChargeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_imqpd6q0.AccountDocument?>()) {
+      return (data != null ? _imqpd6q0.AccountDocument.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_it1mn9bb.AccountDocumentUpload?>()) {
+      return (data != null
+              ? _it1mn9bb.AccountDocumentUpload.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_icbcr07a.AccountDocumentView?>()) {
+      return (data != null
+              ? _icbcr07a.AccountDocumentView.fromJson(data)
+              : null)
           as T;
     }
     if (t == _is.getType<_iimut2pk.AccountProduct?>()) {
@@ -7821,6 +7987,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i2heguue.AccountDocumentView>) {
+      return (data as List)
+              .map((e) => deserialize<_i2heguue.AccountDocumentView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_ihq3j0fx.AgentConversation>) {
       return (data as List)
               .map((e) => deserialize<_ihq3j0fx.AgentConversation>(e))
@@ -8074,6 +8246,9 @@ class Protocol extends _is.DatabaseSerializationManager
       _iuhrhllo.AccountCharge => 'AccountCharge',
       _ii6gm4yu.AccountChargeKind => 'AccountChargeKind',
       _i5g4rpux.AccountChargeView => 'AccountChargeView',
+      _imqpd6q0.AccountDocument => 'AccountDocument',
+      _it1mn9bb.AccountDocumentUpload => 'AccountDocumentUpload',
+      _icbcr07a.AccountDocumentView => 'AccountDocumentView',
       _iimut2pk.AccountProduct => 'AccountProduct',
       _ihvy7br5.AccountTerms => 'AccountTerms',
       _iyziatrc.AccountTermsInput => 'AccountTermsInput',
@@ -8255,6 +8430,12 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AccountChargeKind';
       case _i5g4rpux.AccountChargeView():
         return 'AccountChargeView';
+      case _imqpd6q0.AccountDocument():
+        return 'AccountDocument';
+      case _it1mn9bb.AccountDocumentUpload():
+        return 'AccountDocumentUpload';
+      case _icbcr07a.AccountDocumentView():
+        return 'AccountDocumentView';
       case _iimut2pk.AccountProduct():
         return 'AccountProduct';
       case _ihvy7br5.AccountTerms():
@@ -8599,6 +8780,15 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'AccountChargeView') {
       return deserialize<_i5g4rpux.AccountChargeView>(data['data']);
+    }
+    if (dataClassName == 'AccountDocument') {
+      return deserialize<_imqpd6q0.AccountDocument>(data['data']);
+    }
+    if (dataClassName == 'AccountDocumentUpload') {
+      return deserialize<_it1mn9bb.AccountDocumentUpload>(data['data']);
+    }
+    if (dataClassName == 'AccountDocumentView') {
+      return deserialize<_icbcr07a.AccountDocumentView>(data['data']);
     }
     if (dataClassName == 'AccountProduct') {
       return deserialize<_iimut2pk.AccountProduct>(data['data']);
@@ -9129,6 +9319,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _iz2jf14v.Account.t;
       case _iuhrhllo.AccountCharge:
         return _iuhrhllo.AccountCharge.t;
+      case _imqpd6q0.AccountDocument:
+        return _imqpd6q0.AccountDocument.t;
       case _ihvy7br5.AccountTerms:
         return _ihvy7br5.AccountTerms.t;
       case _i87oqvv1.AccountValuation:
