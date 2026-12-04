@@ -163,13 +163,17 @@ void main() {
         expect(result['protocolVersion'], '2025-03-26');
         expect(result['capabilities'], {
           'tools': {'listChanged': false},
+          'prompts': {'listChanged': false},
+          'resources': {'listChanged': false, 'subscribe': false},
         });
         expect(result['serverInfo'], {
           'name': 'openbudget',
-          'version': '1.0.0',
+          'title': 'OpenBudget',
+          'version': AgentMcpHandler.serverVersion,
+          'websiteUrl': 'https://github.com/openbudgetfun/openbudget',
         });
         expect(result['instructions'], contains('guidance'));
-        expect(result['instructions'], contains('proposals'));
+        expect(result['instructions'], contains('suggest changes'));
         expect(result['instructions'], contains('search_knowledge'));
       });
 
@@ -178,11 +182,11 @@ void main() {
           _request('initialize', params: {'protocolVersion': '2024-01-01'}),
         );
 
-        expect(_result(response)['protocolVersion'], '2025-06-18');
+        expect(_result(response)['protocolVersion'], '2025-11-25');
       });
 
-      test('then every supported version is echoed', () async {
-        for (final version in AgentMcpHandler.supportedProtocolVersions) {
+      test('then every legacy version is echoed', () async {
+        for (final version in AgentMcpHandler.legacyProtocolVersions) {
           final response = await send(
             _request('initialize', params: {'protocolVersion': version}),
           );
@@ -221,7 +225,9 @@ void main() {
           for (final tool in tools)
             (tool! as Map<String, Object?>)['name']! as String,
         ];
-        expect(names, hasLength(10));
+        expect(names, hasLength(18));
+        expect(names, contains('list_accounts'));
+        expect(names, isNot(contains('create_transaction')));
         expect(names, isNot(contains('compose_budget_view')));
         expect(names, isNot(contains('ask_budget_question')));
         expect(names, isNot(contains('get_agent_ui_reference')));
@@ -253,7 +259,9 @@ void main() {
           for (final tool in tools)
             (tool! as Map<String, Object?>)['name']! as String,
         ];
-        expect(names, hasLength(13));
+        expect(names, hasLength(22));
+        expect(names, contains('dismiss_proposal'));
+        expect(names, isNot(contains('create_transaction')));
         expect(names, isNot(contains('compose_budget_view')));
         expect(names, isNot(contains('ask_budget_question')));
         expect(names, isNot(contains('get_agent_ui_reference')));
@@ -424,7 +432,7 @@ void main() {
         final content = result['content']! as List<Object?>;
         final text =
             (content.single! as Map<String, Object?>)['text']! as String;
-        expect(text, contains('read-only'));
+        expect(text, contains('permission to suggest changes'));
         expect(
           await endpoints.agent.listProposals(
             authedSession,
@@ -532,7 +540,7 @@ void main() {
         );
 
         expect(response.statusCode, 401);
-        expect(response.headers['www-authenticate'], 'Bearer');
+        expect(response.headers['www-authenticate'], startsWith('Bearer '));
         expect(_error(response)['code'], isA<int>());
       });
 
@@ -542,7 +550,7 @@ void main() {
           token: AgentAccessTokenService.generateToken(),
         );
         expect(unknown.statusCode, 401);
-        expect(unknown.headers['www-authenticate'], 'Bearer');
+        expect(unknown.headers['www-authenticate'], contains('invalid_token'));
         expect(unknown.body, isNot(contains(secret)));
 
         final created = await AgentAccessTokenService().create(
@@ -559,7 +567,7 @@ void main() {
 
         final revoked = await send(_request('ping'), token: created.token);
         expect(revoked.statusCode, 401);
-        expect(revoked.headers['www-authenticate'], 'Bearer');
+        expect(revoked.headers['www-authenticate'], contains('invalid_token'));
         expect(revoked.body, isNot(contains(created.token)));
       });
     });
@@ -674,6 +682,359 @@ void main() {
         );
         row = await AgentAccessToken.db.findById(rawSession, created.view.id);
         expect(row!.lastUsedAt!.toUtc(), now);
+      });
+    });
+
+    Future<String> createWriteToken() async {
+      final created = await AgentAccessTokenService().create(
+        rawSession,
+        userId: userId,
+        name: 'Full control',
+        canPropose: true,
+        canWrite: true,
+      );
+      return created.token;
+    }
+
+    Future<Map<String, Object?>> callTool(
+      String token,
+      String name,
+      Map<String, Object?> arguments,
+    ) async {
+      final response = await send(
+        _request(
+          'tools/call',
+          params: {'name': name, 'arguments': arguments},
+        ),
+        token: token,
+      );
+      final result = _result(response);
+      final content = result['content']! as List<Object?>;
+      final text = (content.single! as Map<String, Object?>)['text']! as String;
+      expect(result['isError'], isFalse, reason: text);
+      return jsonDecode(text) as Map<String, Object?>;
+    }
+
+    group('when a modern client calls statelessly', () {
+      Map<String, Object?> meta() => {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientInfo': {'name': 'test', 'version': '1'},
+        'io.modelcontextprotocol/clientCapabilities': <String, Object?>{},
+      };
+
+      Future<AgentMcpResponse> modern(
+        String method, {
+        Map<String, Object?> params = const {},
+        Map<String, String>? headers,
+      }) => AgentMcpHandler().handle(
+        rawSession,
+        httpMethod: 'POST',
+        rawBody: _request(method, params: {...params, '_meta': meta()}),
+        authorization: 'Bearer $secret',
+        headers:
+            headers ??
+            {
+              'mcp-protocol-version': '2026-07-28',
+              'mcp-method': method,
+              if (params['name'] case final String name) 'mcp-name': name,
+              if (params['uri'] case final String uri) 'mcp-name': uri,
+            },
+      );
+
+      test('then server/discover lists versions and instructions', () async {
+        final response = await modern('server/discover');
+        expect(response.statusCode, 200);
+        final result = _result(response);
+        expect(result['resultType'], 'complete');
+        expect(result['supportedVersions'], contains('2026-07-28'));
+        expect(result['supportedVersions'], contains('2025-11-25'));
+        expect(result['instructions'], contains('list_entities'));
+      });
+
+      test('then tools/list works without initialize', () async {
+        final response = await modern('tools/list');
+        final tools = _result(response)['tools']! as List<Object?>;
+        final first = tools.first! as Map<String, Object?>;
+        expect(first['annotations'], isA<Map<String, Object?>>());
+        expect(first['title'], isA<String>());
+      });
+
+      test('then a header that disagrees with the body is refused', () async {
+        final response = await modern(
+          'tools/list',
+          headers: {
+            'mcp-protocol-version': '2026-07-28',
+            'mcp-method': 'prompts/list',
+          },
+        );
+        expect(response.statusCode, 400);
+        expect(_error(response)['code'], -32020);
+      });
+
+      test('then a base64 Mcp-Name is decoded before comparing', () async {
+        final response = await modern(
+          'tools/call',
+          params: {'name': 'list_entities', 'arguments': <String, Object?>{}},
+          headers: {
+            'mcp-protocol-version': '2026-07-28',
+            'mcp-method': 'tools/call',
+            'mcp-name':
+                '=?base64?${base64.encode(utf8.encode('list_entities'))}?=',
+          },
+        );
+        expect(response.statusCode, 200);
+      });
+
+      test('then an unknown version lists the supported ones', () async {
+        final response = await AgentMcpHandler().handle(
+          rawSession,
+          httpMethod: 'POST',
+          rawBody: _request(
+            'tools/list',
+            params: {
+              '_meta': {
+                'io.modelcontextprotocol/protocolVersion': '1900-01-01',
+              },
+            },
+          ),
+          authorization: 'Bearer $secret',
+        );
+        expect(response.statusCode, 400);
+        final error = _error(response);
+        expect(error['code'], -32022);
+        expect(
+          (error['data']! as Map<String, Object?>)['supported'],
+          contains('2026-07-28'),
+        );
+      });
+
+      test('then an unknown method is 404', () async {
+        final response = await modern('tasks/get');
+        expect(response.statusCode, 404);
+        expect(_error(response)['code'], -32601);
+      });
+    });
+
+    group('when reading the Money guide', () {
+      test('then the prompts are listed', () async {
+        final response = await send(_request('prompts/list'));
+        final prompts = _result(response)['prompts']! as List<Object?>;
+        final names = [
+          for (final prompt in prompts)
+            (prompt! as Map<String, Object?>)['name'],
+        ];
+        expect(
+          names,
+          containsAll([
+            'money_guide',
+            'monthly_check_in',
+            'record_spending',
+            'debt_overview',
+          ]),
+        );
+      });
+
+      test('then money_guide carries the rules and the brief', () async {
+        final entity = await createEntity('Household');
+        final response = await send(
+          _request(
+            'prompts/get',
+            params: {
+              'name': 'money_guide',
+              'arguments': {'entityId': entity.id.toString()},
+            },
+          ),
+        );
+        final messages = _result(response)['messages']! as List<Object?>;
+        final content =
+            (messages.single! as Map<String, Object?>)['content']!
+                as Map<String, Object?>;
+        final text = content['text']! as String;
+        expect(text, contains('You are the Money guide'));
+        expect(text, contains('never-suggest list'));
+        expect(text, contains('propose_move_money'));
+        expect(text, contains('Entity: individual in GB'));
+        expect(text, isNot(contains('compose_budget_view')));
+      });
+
+      test("then another person's budget is not briefed", () async {
+        final other = _newUser(sessionBuilder);
+        await _ensureAuthUser(sessionBuilder, other.userId);
+        final theirs = await endpoints.entity.create(
+          other.session,
+          'Theirs',
+          EntityKind.individual,
+          'GB',
+          'GBP',
+          'Europe/London',
+        );
+        final response = await send(
+          _request(
+            'resources/read',
+            params: {'uri': 'openbudget://budgets/${theirs.id}/brief'},
+          ),
+        );
+        expect(_error(response)['code'], -32002);
+      });
+
+      test('then knowledge cards are resources with sources', () async {
+        final list = await send(_request('resources/list'));
+        final resources = _result(list)['resources']! as List<Object?>;
+        final card = resources.cast<Map<String, Object?>>().firstWhere(
+          (r) => (r['uri']! as String).startsWith('openbudget://knowledge/'),
+        );
+        final read = await send(
+          _request('resources/read', params: {'uri': card['uri']}),
+        );
+        final contents = _result(read)['contents']! as List<Object?>;
+        final text =
+            (contents.single! as Map<String, Object?>)['text']! as String;
+        expect(text, contains('Cite as [^'));
+        expect(text, contains('Sources:'));
+      });
+
+      test('then the rules match the connection level', () async {
+        final write = await createWriteToken();
+        final read = await send(
+          _request(
+            'resources/read',
+            params: {'uri': 'openbudget://guide/rules'},
+          ),
+          token: write,
+        );
+        final contents = _result(read)['contents']! as List<Object?>;
+        final text =
+            (contents.single! as Map<String, Object?>)['text']! as String;
+        expect(text, contains('full control'));
+        expect(text, contains('Debts'));
+      });
+    });
+
+    group('when a full-control connection changes data', () {
+      test('then it can build and use a budget end to end', () async {
+        final token = await createWriteToken();
+        final entity = await createEntity('Household');
+        final entityId = entity.id.toString();
+
+        final account = await callTool(token, 'create_account', {
+          'entityId': entityId,
+          'name': 'Current account',
+          'kind': 'checking',
+          'currencyCode': 'gbp',
+          'openingBalanceMinor': 100000,
+          'onBudget': true,
+        });
+        final accountId =
+            (account['created']! as Map<String, Object?>)['id']! as String;
+
+        final category = await callTool(token, 'create_category', {
+          'entityId': entityId,
+          'name': 'Everyday',
+        });
+        final categoryId =
+            (category['created']! as Map<String, Object?>)['id']! as String;
+        final envelope = await callTool(token, 'create_envelope', {
+          'categoryId': categoryId,
+          'name': 'Groceries',
+        });
+        final envelopeId =
+            (envelope['created']! as Map<String, Object?>)['id']! as String;
+
+        final month = _month(DateTime.now());
+        final assigned = await callTool(token, 'assign_money', {
+          'entityId': entityId,
+          'month': month,
+          'allocations': [
+            {'envelopeId': envelopeId, 'assignedMinor': 30000},
+          ],
+        });
+        final rows = assigned['envelopes']! as List<Object?>;
+        expect((rows.single! as Map<String, Object?>)['assignedMinor'], 30000);
+
+        final today = DateTime.now().toIso8601String().substring(0, 10);
+        final created = await callTool(token, 'create_transaction', {
+          'accountId': accountId,
+          'date': today,
+          'amountMinor': -4520,
+          'payeeName': 'Corner shop',
+          'envelopeId': envelopeId,
+        });
+        final transaction =
+            (created['created']! as Map<String, Object?>)['transaction']!
+                as Map<String, Object?>;
+        final transactionId = transaction['id']! as String;
+        expect(transaction['amountMinor'], -4520);
+
+        final updated = await callTool(token, 'update_transaction', {
+          'transactionId': transactionId,
+          'amountMinor': -4000,
+          'memo': 'Milk and bread',
+        });
+        final after =
+            (updated['updated']! as Map<String, Object?>)['transaction']!
+                as Map<String, Object?>;
+        expect(after['amountMinor'], -4000);
+        expect(after['memo'], 'Milk and bread');
+
+        final accounts = await callTool(token, 'list_accounts', {
+          'entityId': entityId,
+        });
+        final listed =
+            (accounts['accounts']! as List<Object?>).single!
+                as Map<String, Object?>;
+        expect(listed['balanceMinor'], 96000);
+
+        await callTool(token, 'delete_transaction', {
+          'transactionId': transactionId,
+        });
+        final read = await send(
+          _request(
+            'tools/call',
+            params: {
+              'name': 'get_transaction',
+              'arguments': {'transactionId': transactionId},
+            },
+          ),
+          token: token,
+        );
+        expect(_result(read)['isError'], isTrue);
+      });
+
+      test('then a bad argument comes back as a tool error', () async {
+        final token = await createWriteToken();
+        final response = await send(
+          _request(
+            'tools/call',
+            params: {
+              'name': 'create_transaction',
+              'arguments': {'accountId': 'nope', 'date': 'today'},
+            },
+          ),
+          token: token,
+        );
+        final result = _result(response);
+        expect(result['isError'], isTrue);
+      });
+
+      test('then write tools are annotated for confirmation', () async {
+        final token = await createWriteToken();
+        final response = await send(_request('tools/list'), token: token);
+        final tools = (_result(response)['tools']! as List<Object?>)
+            .cast<Map<String, Object?>>();
+        final delete = tools.firstWhere(
+          (t) => t['name'] == 'delete_transaction',
+        );
+        final annotations = delete['annotations']! as Map<String, Object?>;
+        expect(annotations['readOnlyHint'], isFalse);
+        expect(annotations['destructiveHint'], isTrue);
+        final list = tools.firstWhere((t) => t['name'] == 'list_accounts');
+        expect(
+          (list['annotations']! as Map<String, Object?>)['readOnlyHint'],
+          isTrue,
+        );
+        for (final tool in tools) {
+          expect(tool['title'], isA<String>(), reason: '${tool['name']}');
+        }
       });
     });
   });
