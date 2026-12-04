@@ -1,0 +1,8 @@
+### A saved original in a personal budget's private receipt inbox.
+class: InboxReceipt
+fields:
+  id: UuidValue
+  fileName: String
+  mimeType: String
+  sizeBytes: int
+  keptAt: DateTime

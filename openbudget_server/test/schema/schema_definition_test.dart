@@ -15,6 +15,12 @@ void main() {
   final journalOrder = migrations.singleWhere(
     (m) => m.path.endsWith('journal-line-order'),
   );
+  final readerUsage = migrations.singleWhere(
+    (m) => m.path.endsWith('reader-usage'),
+  );
+  final receiptInbox = migrations.singleWhere(
+    (m) => m.path.endsWith('receipt-inbox'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -23,16 +29,17 @@ void main() {
 
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
-    'receipt attachment and reader usage migrations, in order',
+    'receipt attachment, reader usage and receipt inbox migrations, in order',
     () {
-      expect(migrations, hasLength(7));
+      expect(migrations, hasLength(8));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
       expect(migrations[3].path, endsWith('money-guide-citations'));
       expect(migrations[4].path, endsWith('wallet-preview-rate-window'));
       expect(migrations[5].path, endsWith('receipt-attachment'));
-      expect(migrations[6].path, endsWith('reader-usage'));
+      expect(migrations[6], readerUsage);
+      expect(migrations[7], receiptInbox);
     },
   );
 
@@ -49,7 +56,7 @@ void main() {
       ),
     );
     final migrationSql = File(
-      '${migrations.last.path}/migration.sql',
+      '${readerUsage.path}/migration.sql',
     ).readAsStringSync();
     expect(
       migrationSql,
@@ -58,6 +65,25 @@ void main() {
         '"allowancePeriodStart" timestamp without time zone;',
       ),
     );
+  });
+
+  test('the receipt inbox migration adds explicit state and an entity index', () {
+    const stagedColumn = '"inboxUpload" boolean NOT NULL DEFAULT false';
+    const keptColumn = '"inboxKeptAt" timestamp without time zone';
+    const index =
+        'CREATE INDEX "receipt_attachment_inbox_idx" '
+        'ON "receipt_attachment" USING btree ("entityId", "inboxUpload", "inboxKeptAt", "id");';
+    expect(tableSql('receipt_attachment'), contains(stagedColumn));
+    expect(tableSql('receipt_attachment'), contains(keptColumn));
+    expect(sql, contains(index));
+
+    final migrationSql = File('${receiptInbox.path}/migration.sql')
+        .readAsStringSync();
+    expect(migrationSql, contains('ADD COLUMN $stagedColumn;'));
+    expect(migrationSql, contains('ADD COLUMN $keptColumn;'));
+    expect(migrationSql, contains(index));
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(migrationSql, isNot(contains('UPDATE "receipt_attachment"')));
   });
 
   test('no legacy root or wallet tables', () {

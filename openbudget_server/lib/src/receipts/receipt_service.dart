@@ -17,6 +17,7 @@ abstract final class ReceiptService {
   static const _reviewLifetime = Duration(hours: 2);
   static const _maxPending = 8;
   static const _maxPerJournal = 25;
+  static const _inboxPageSize = 50;
   static const _maxTextLength = 16000;
   static int _activeExtractions = 0;
 
@@ -26,8 +27,37 @@ abstract final class ReceiptService {
     String fileName,
     String mimeType,
     int sizeBytes,
-  ) => session.db.transaction((transaction) async {
-    await _entity(session, entityId, transaction);
+  ) => _beginUpload(session, entityId, fileName, mimeType, sizeBytes);
+
+  static Future<ReceiptUpload> beginInboxUpload(
+    Session session,
+    UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => _beginUpload(
+    session,
+    entityId,
+    fileName,
+    mimeType,
+    sizeBytes,
+    inboxUpload: true,
+  );
+
+  static Future<ReceiptUpload> _beginUpload(
+    Session session,
+    UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes, {
+    bool inboxUpload = false,
+  }) => session.db.transaction((transaction) async {
+    if (inboxUpload) {
+      await _inboxEntity(session, entityId, transaction);
+    } else {
+      await _entity(session, entityId, transaction);
+    }
+
     final name = fileName.trim();
     if (name.isEmpty ||
         name.length > 150 ||
@@ -71,6 +101,7 @@ abstract final class ReceiptService {
         mimeType: mimeType,
         sizeBytes: sizeBytes,
         expiresAt: now.add(_reviewLifetime),
+        inboxUpload: inboxUpload,
       ),
       transaction: transaction,
     );
@@ -89,6 +120,98 @@ abstract final class ReceiptService {
       receiptId: receipt.id!,
       uploadDescription: description,
     );
+  });
+
+  static Future<InboxReceipt> keepInInbox(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) => session.db.transaction((transaction) async {
+    await _inboxEntity(session, entityId, transaction);
+    final receipt = await _receipt(
+      session,
+      entityId,
+      receiptId,
+      transaction: transaction,
+      inboxUpload: true,
+    );
+
+    if (receipt.inboxKeptAt != null) return _inboxSummary(receipt);
+
+    _requirePending(receipt);
+    final bytes = await _validatedBytes(session, receipt);
+    final kept = await ReceiptAttachment.db.updateRow(
+      session,
+      receipt.copyWith(
+        expiresAt: null,
+        inboxKeptAt: DateTime.now().toUtc(),
+        digest: sha256.convert(bytes).toString(),
+      ),
+      transaction: transaction,
+    );
+
+    return _inboxSummary(kept);
+  });
+
+  static Future<List<InboxReceipt>> listInbox(
+    Session session,
+    UuidValue entityId,
+    UuidValue? beforeReceiptId,
+  ) async {
+    await _inboxEntity(session, entityId);
+    final before = beforeReceiptId == null
+        ? null
+        : await _keptInboxReceipt(session, entityId, beforeReceiptId);
+    final receipts = await ReceiptAttachment.db.find(
+      session,
+      where: (t) {
+        final kept =
+            t.entityId.equals(entityId) &
+            t.inboxUpload.equals(true) &
+            t.inboxKeptAt.notEquals(null);
+        if (before == null) return kept;
+
+        return kept &
+            ((t.inboxKeptAt < before.inboxKeptAt) |
+                (t.inboxKeptAt.equals(before.inboxKeptAt) &
+                    (t.id < before.id)));
+      },
+      orderByList: (t) => [t.inboxKeptAt.desc(), t.id.desc()],
+      limit: _inboxPageSize,
+    );
+
+    return receipts.map(_inboxSummary).toList();
+  }
+
+  static Future<String> getInboxDownload(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) async {
+    await _inboxEntity(session, entityId);
+    final receipt = await _keptInboxReceipt(session, entityId, receiptId);
+
+    try {
+      return await _temporaryDownload(session, receipt);
+    } on CloudStorageFileNotFoundException {
+      throw NotFoundException(message: 'Receipt not found.');
+    }
+  }
+
+  static Future<void> discardInboxUpload(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) => session.db.transaction((transaction) async {
+    await _inboxEntity(session, entityId, transaction);
+    final receipt = await _receipt(
+      session,
+      entityId,
+      receiptId,
+      transaction: transaction,
+      inboxUpload: true,
+    );
+    await _discardTemporary(session, receipt, transaction);
   });
 
   static Future<ReceiptSuggestions> extract(
@@ -150,7 +273,12 @@ abstract final class ReceiptService {
   ) async {
     final result = await session.db.transaction((transaction) async {
       await _entity(session, entityId, transaction);
-      final receipt = await _receipt(session, entityId, receiptId, transaction);
+      final receipt = await _receipt(
+        session,
+        entityId,
+        receiptId,
+        transaction: transaction,
+      );
       if (receipt.journalId case final existingId?) {
         final journal = await _journal(
           session,
@@ -196,7 +324,12 @@ abstract final class ReceiptService {
     UuidValue journalId,
   ) => session.db.transaction((transaction) async {
     await _entity(session, entityId, transaction);
-    final receipt = await _receipt(session, entityId, receiptId, transaction);
+    final receipt = await _receipt(
+      session,
+      entityId,
+      receiptId,
+      transaction: transaction,
+    );
     await _journal(session, entityId, journalId, transaction);
     if (receipt.journalId == journalId) return _summary(receipt);
     _requirePending(receipt);
@@ -222,7 +355,20 @@ abstract final class ReceiptService {
     UuidValue receiptId,
   ) => session.db.transaction((transaction) async {
     await _entity(session, entityId, transaction);
-    final receipt = await _receipt(session, entityId, receiptId, transaction);
+    final receipt = await _receipt(
+      session,
+      entityId,
+      receiptId,
+      transaction: transaction,
+    );
+    await _discardTemporary(session, receipt, transaction);
+  });
+
+  static Future<void> _discardTemporary(
+    Session session,
+    ReceiptAttachment receipt,
+    Transaction transaction,
+  ) async {
     if (receipt.expiresAt == null) return;
 
     // A capability used just before expiry can still be writing. Retain a
@@ -234,7 +380,7 @@ abstract final class ReceiptService {
       receipt.copyWith(expiresAt: DateTime.now().toUtc()),
       transaction: transaction,
     );
-  });
+  }
 
   static Future<List<ReceiptSummary>> listForJournal(
     Session session,
@@ -262,6 +408,14 @@ abstract final class ReceiptService {
     if (receipt.journalId == null) {
       throw NotFoundException(message: 'Receipt not found.');
     }
+
+    return _temporaryDownload(session, receipt);
+  }
+
+  static Future<String> _temporaryDownload(
+    Session session,
+    ReceiptAttachment receipt,
+  ) async {
     final url = await session.storage.temporaryDownloadUrl(
       storageId: _storage,
       path: _path(receipt),
@@ -294,18 +448,61 @@ abstract final class ReceiptService {
     return entity;
   }
 
+  static Future<void> _inboxEntity(
+    Session session,
+    UuidValue id, [
+    Transaction? transaction,
+  ]) async {
+    final entity = await EntityAccess.requireOwned(
+      session,
+      id,
+      transaction: transaction,
+      lock: transaction != null,
+    );
+
+    if (entity.kind != EntityKind.individual) {
+      throw ValidationException(message: 'Use a personal budget for receipts.');
+    }
+
+    if (entity.archivedAt != null) {
+      throw ValidationException(message: 'This entity is archived.');
+    }
+  }
+
+  static Future<ReceiptAttachment> _keptInboxReceipt(
+    Session session,
+    UuidValue entityId,
+    UuidValue receiptId,
+  ) async {
+    final receipt = await _receipt(
+      session,
+      entityId,
+      receiptId,
+      inboxUpload: true,
+    );
+
+    if (receipt.inboxKeptAt == null) {
+      throw NotFoundException(message: 'Receipt not found.');
+    }
+
+    return receipt;
+  }
+
   static Future<ReceiptAttachment> _receipt(
     Session session,
     UuidValue entityId,
-    UuidValue receiptId, [
+    UuidValue receiptId, {
     Transaction? transaction,
-  ]) async {
+    bool inboxUpload = false,
+  }) async {
     final receipt = await ReceiptAttachment.db.findById(
       session,
       receiptId,
       transaction: transaction,
     );
-    if (receipt == null || receipt.entityId != entityId) {
+    if (receipt == null ||
+        receipt.entityId != entityId ||
+        receipt.inboxUpload != inboxUpload) {
       throw NotFoundException(message: 'Receipt not found.');
     }
     return receipt;
@@ -442,6 +639,14 @@ abstract final class ReceiptService {
     mimeType: receipt.mimeType,
     sizeBytes: receipt.sizeBytes,
     review: receipt.review,
+  );
+
+  static InboxReceipt _inboxSummary(ReceiptAttachment receipt) => InboxReceipt(
+    id: receipt.id!,
+    fileName: receipt.fileName,
+    mimeType: receipt.mimeType,
+    sizeBytes: receipt.sizeBytes,
+    keptAt: receipt.inboxKeptAt!,
   );
 
   static String _path(ReceiptAttachment receipt) =>

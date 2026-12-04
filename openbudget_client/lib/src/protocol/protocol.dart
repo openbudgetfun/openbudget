@@ -56,6 +56,8 @@ import 'package:openbudget_client/src/protocol/ledger/ledger_account.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/receipts/inbox_receipt.dart'
+    as _izsnwho8;
 import 'package:openbudget_client/src/protocol/receipts/receipt_summary.dart'
     as _i0b8nw8x;
 import 'package:openbudget_client/src/protocol/recurring_transactions/recurring_transaction.dart'
@@ -162,6 +164,7 @@ import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
 import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
 import 'receipts/receipt_summary.dart' as _ifyspefa;
@@ -298,6 +301,7 @@ export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_review.dart';
 export 'receipts/receipt_suggestions.dart';
 export 'receipts/receipt_summary.dart';
@@ -449,6 +453,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
+          _isc.getType<_i040jp58.InboxReceipt>,
           _isc.getType<_iuhpjei8.ReceiptReview>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions>,
           _isc.getType<_ifyspefa.ReceiptSummary>,
@@ -585,6 +590,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
+          _isc.getType<_i040jp58.InboxReceipt?>,
           _isc.getType<_iuhpjei8.ReceiptReview?>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions?>,
           _isc.getType<_ifyspefa.ReceiptSummary?>,
@@ -703,6 +709,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ioe147d0.AuditEvent>>,
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
+          _isc.getType<List<_izsnwho8.InboxReceipt>>,
           _isc.getType<List<_i0b8nw8x.ReceiptSummary>>,
           _isc.getType<List<_i41tn6nr.RecurringTransaction>>,
           _isc.getType<List<_isc.UuidValue>?>,
@@ -802,6 +809,7 @@ class Protocol extends _isc.SerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'InboxReceipt',
           'ReceiptReview',
           'ReceiptSuggestions',
           'ReceiptSummary',
@@ -1110,6 +1118,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
+    }
+    if (t == _i040jp58.InboxReceipt) {
+      return _i040jp58.InboxReceipt.fromJson(data) as T;
     }
     if (t == _iuhpjei8.ReceiptReview) {
       return _iuhpjei8.ReceiptReview.fromJson(data) as T;
@@ -1610,6 +1621,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i1vmvtrm.PlaidConnection?>()) {
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_i040jp58.InboxReceipt?>()) {
+      return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_iuhpjei8.ReceiptReview?>()) {
       return (data != null ? _iuhpjei8.ReceiptReview.fromJson(data) : null)
@@ -2208,6 +2222,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_izsnwho8.InboxReceipt>) {
+      return (data as List)
+              .map((e) => deserialize<_izsnwho8.InboxReceipt>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i0b8nw8x.ReceiptSummary>) {
       return (data as List)
               .map((e) => deserialize<_i0b8nw8x.ReceiptSummary>(e))
@@ -2416,6 +2436,7 @@ class Protocol extends _isc.SerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _i040jp58.InboxReceipt => 'InboxReceipt',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
       _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
       _ifyspefa.ReceiptSummary => 'ReceiptSummary',
@@ -2640,6 +2661,8 @@ class Protocol extends _isc.SerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _i040jp58.InboxReceipt():
+        return 'InboxReceipt';
       case _iuhpjei8.ReceiptReview():
         return 'ReceiptReview';
       case _iumxv1y0.ReceiptSuggestions():
@@ -3020,6 +3043,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'InboxReceipt') {
+      return deserialize<_i040jp58.InboxReceipt>(data['data']);
     }
     if (dataClassName == 'ReceiptReview') {
       return deserialize<_iuhpjei8.ReceiptReview>(data['data']);
