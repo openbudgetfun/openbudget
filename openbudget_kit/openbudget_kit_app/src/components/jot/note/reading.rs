@@ -61,6 +61,16 @@ fn disclosure() -> Note {
 		.quiet(Button::new(En.jot_not_now(), Act::StopRead))
 }
 
+/// The disclosure before the first spoken note is sent to be written down.
+pub(crate) fn speech_disclosure() -> Note {
+	Note::new(Kind::Consent, En.speech_label_disclosure())
+		.words(En.speech_disclosure())
+		.line(En.speech_disclosure_model())
+		.line(En.speech_disclosure_uses())
+		.primary(Button::new(En.speech_record(), Act::Record))
+		.quiet(Button::new(En.speech_not_now(), Act::NotNow))
+}
+
 fn reading(material: &Material) -> Note {
 	let (words, wait) = match material {
 		Material::Text(_) => (En.jot_reading_text(), En.jot_reading_wait()),

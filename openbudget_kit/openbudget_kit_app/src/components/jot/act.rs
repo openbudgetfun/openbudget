@@ -171,6 +171,7 @@ pub(super) fn type_text(jot: &Jot, text: &str) {
 		// Writing again goes back to the line's own note; a read by the
 		// model goes on, and says when it is done.
 		pad.reading = false;
+		pad.asking_speech = false;
 		pad.choosing = None;
 		pad.highlight = 0;
 		pad.error = None;
@@ -269,6 +270,14 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 		Act::Photo => {
 			let opener = take_opener(&jot);
 			intake::pick(session, navigation, intake::Source::Camera, opener);
+		}
+		Act::Speak => super::speak(session),
+		Act::Record => super::agree_to_speech(session),
+		Act::NotNow => {
+			jot.change(|pad| {
+				pad.asking_speech = false;
+				pad.focus_input = true;
+			});
 		}
 		Act::Wallet(text) => {
 			let opener = take_opener(&jot);

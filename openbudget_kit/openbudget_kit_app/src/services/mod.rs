@@ -14,6 +14,7 @@ pub(crate) mod budget_accounts;
 pub mod session;
 pub(crate) mod setup;
 pub mod tasks;
+pub(crate) mod voice;
 pub(crate) mod wallet_address;
 
 /// Gets the current civil date in the entity's time zone.

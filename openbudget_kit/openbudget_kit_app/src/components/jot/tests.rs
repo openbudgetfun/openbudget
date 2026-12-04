@@ -952,6 +952,8 @@ mod screen {
 	#[derive(Clone)]
 	struct Reader {
 		submit: Arc<Mutex<(&'static str, Value)>>,
+		/// How the next spoken notes are written down.
+		transcript: Arc<Mutex<(&'static str, Value)>>,
 		polls: Arc<Mutex<std::collections::VecDeque<Value>>>,
 		gate: Arc<tokio::sync::Semaphore>,
 	}
@@ -963,6 +965,10 @@ mod screen {
 					"202 Accepted",
 					json!({"job_id":"01a237d8-0000-7000-8000-0000000000b1",
 						"expires_in_seconds":600,"progress":{"status":"preparing"}}),
+				))),
+				transcript: Arc::new(Mutex::new((
+					"200 OK",
+					json!({"text": "Coffee, four pounds fifty."}),
 				))),
 				polls: Arc::default(),
 				gate: Arc::new(tokio::sync::Semaphore::new(0)),
@@ -1028,6 +1034,9 @@ mod screen {
 					capture.lock().unwrap().push((path.clone(), body.clone()));
 					let reading = path.starts_with("/api/reader/v1/budgets/");
 					let (status, response) = match path.as_str() {
+						_ if reading && path.ends_with("/transcriptions") => {
+							reader_service.transcript.lock().unwrap().clone()
+						}
 						_ if reading && path.ends_with("/jobs") => {
 							reader_service.submit.lock().unwrap().clone()
 						}
@@ -1302,6 +1311,188 @@ mod screen {
 			.await;
 	}
 
+	const SPOKEN: &str =
+		"/api/reader/v1/budgets/01a237d8-0000-7000-8000-00000000a001/transcriptions";
+
+	/// The line's value.
+	fn line(tester: &WidgetTester) -> Option<String> {
+		tester.get(&Finder::label(INPUT)).unwrap().props.value.clone()
+	}
+
+	/// Jot on the register, with the device able to record and the
+	/// person's yes to sending recordings already given.
+	async fn speaking(reader: Reader) -> (WidgetTester, Requests) {
+		crate::services::voice::test::set_can_listen(true);
+		crate::services::reader::TEST_SPEECH_CONSENT.with(|consent| consent.set(true));
+		let (session, requests) = serve_reading(vec![("coffee", "Coffee", 1000)], reader).await;
+		session.remember_entities([household()]);
+		let (_, mut tester) = mount(register(), session, 1440.0);
+		write(&mut tester, "").await;
+		appeared(&mut tester, &button("Speak a note")).await;
+		(tester, requests)
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_spoken_note_is_written_down_on_the_line_and_read_like_a_typed_one() {
+		use crate::services::voice::test as recorder;
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (mut tester, requests) = speaking(Reader::default()).await;
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-listening")).await;
+				assert!(recorder::listening());
+				// The same control stops, and the recording is sent.
+				tester.tap(&button("Stop listening")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				gone(&mut tester, &Finder::test_id("jot-listening")).await;
+				// Amounts said in words are written as figures.
+				assert_eq!(line(&tester).as_deref(), Some("Coffee, £4.50"));
+				assert_eq!(
+					text_of(&tester, "jot-sentence"),
+					"Spent £4.50 on Coffee from Everyday, today."
+				);
+				assert_eq!(requests_for(&requests, SPOKEN).len(), 1);
+				// Nothing changes money until the note's action is pressed.
+				assert!(requests_for(&requests, "/transaction/create").is_empty());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn speaking_again_adds_to_what_is_written() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let reader = Reader::default();
+				*reader.transcript.lock().unwrap() = ("200 OK", json!({"text": "yesterday"}));
+				let (mut tester, _) = speaking(reader).await;
+				tester.enter_text(&Finder::label(INPUT), "coffee 4.50").unwrap();
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &button("Stop listening")).await;
+				tester.tap(&button("Stop listening")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-writing")).await;
+				gone(&mut tester, &Finder::test_id("jot-listening")).await;
+				assert_eq!(line(&tester).as_deref(), Some("coffee 4.50 yesterday"));
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn nothing_is_recorded_before_the_first_yes() {
+		use crate::services::voice::test as recorder;
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (mut tester, requests) = speaking(Reader::default()).await;
+				crate::services::reader::TEST_SPEECH_CONSENT.with(|consent| consent.set(false));
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-label")).await;
+				assert_eq!(text_of(&tester, "jot-label"), "Before the first recording");
+				let consent = text_of(&tester, "jot-note");
+				for words in [
+					"To write down what you say, OpenBudget sends the recording to an AI model.",
+					"The model is OpenAI's gpt-transcribe.",
+					"Nothing is added until you check it.",
+					"Each note counts toward this month's AI uses.",
+				] {
+					assert!(consent.contains(words), "{consent}");
+				}
+				assert!(!recorder::listening());
+				tester.tap(&button("Not now")).unwrap();
+				gone(&mut tester, &button("Record")).await;
+				assert!(!recorder::listening());
+				// Asked again, a yes records, and is remembered.
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &button("Record")).await;
+				tester.tap(&button("Record")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-listening")).await;
+				assert!(recorder::listening());
+				assert!(crate::services::reader::TEST_SPEECH_CONSENT.with(std::cell::Cell::get));
+				assert!(requests_for(&requests, SPOKEN).is_empty());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_note_closed_while_recording_sends_nothing() {
+		use crate::services::voice::test as recorder;
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (mut tester, requests) = speaking(Reader::default()).await;
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-listening")).await;
+				tester.tap(&button("Close Jot")).unwrap();
+				gone(&mut tester, &Finder::test_id("jot-pad")).await;
+				assert!(!recorder::listening());
+				for _ in 0..5 {
+					tokio::task::yield_now().await;
+					tester.pump();
+				}
+				assert!(requests_for(&requests, SPOKEN).is_empty());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_note_that_cannot_be_written_down_says_what_to_do() {
+		use crate::services::voice::Recorded;
+		use crate::services::voice::Trouble;
+		use crate::services::voice::test as recorder;
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let reader = Reader::default();
+				*reader.transcript.lock().unwrap() = (
+					"429 Too Many Requests",
+					json!({"code": "allowance_exhausted", "message": "Refused."}),
+				);
+				let (mut tester, _) = speaking(reader).await;
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &button("Stop listening")).await;
+				tester.tap(&button("Stop listening")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-error")).await;
+				assert_eq!(
+					text_of(&tester, "jot-error"),
+					"You've used this month's AI uses. Typing still works."
+				);
+				gone(&mut tester, &Finder::test_id("jot-writing")).await;
+				// A microphone the browser refused says how to allow it.
+				tester.tap(&button("Speak a note")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-listening")).await;
+				recorder::finish(Recorded::Trouble(Trouble::Denied));
+				gone(&mut tester, &Finder::test_id("jot-listening")).await;
+				assert_eq!(
+					text_of(&tester, "jot-error"),
+					"OpenBudget can't use the microphone. Allow it in your browser's site settings, then try again."
+				);
+				assert_eq!(line(&tester).as_deref(), Some(""));
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn nothing_offers_to_listen_where_the_device_cannot() {
+		use crate::services::voice::test as recorder;
+
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				recorder::set_can_listen(false);
+				let (session, _) = server().await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				write(&mut tester, "").await;
+				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				assert!(
+					tester
+						.query(&Finder::test_id("jot-speak"))
+						.unwrap()
+						.is_none()
+				);
+				recorder::set_can_listen(true);
+			})
+			.await;
+	}
+
 	#[tokio::test(flavor = "current_thread")]
 	async fn a_blank_opens_its_chooser_and_escape_backs_out_one_step_at_a_time() {
 		tokio::task::LocalSet::new()
@@ -1552,13 +1743,17 @@ mod screen {
 				let line = tester.get(&Finder::label(INPUT)).unwrap().frame;
 				let photo = tester.get(&button("Take a photo")).unwrap().frame;
 				assert!(line.y < photo.y, "{line:?} {photo:?}");
-				// Then the camera, a file and the form, and nothing that
-				// pretends to be a camera. Nothing to speak into: no device
-				// takes speech yet.
+				// Then the camera, a file, speaking and the form, and nothing
+				// that pretends to be a camera.
 				let controls = controls_in(&tester, "jot-capture");
 				assert_eq!(
 					controls,
-					["Take a photo", "Choose a file", "Add a transaction by hand"],
+					[
+						"Take a photo",
+						"Choose a file",
+						"Speak",
+						"Add a transaction by hand"
+					],
 				);
 				assert!(
 					tester
@@ -1584,6 +1779,39 @@ mod screen {
 				tester.tap(&button("Close Jot")).unwrap();
 				gone(&mut tester, &Finder::test_id("jot-pad")).await;
 				assert!(focus_serial(&tester, &tab).is_some());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_phone_speaks_a_note_from_the_tabs_sheet() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				crate::services::voice::test::set_can_listen(true);
+				crate::services::reader::TEST_SPEECH_CONSENT.with(|consent| consent.set(true));
+				let (session, _) =
+					serve_reading(vec![("coffee", "Coffee", 1000)], Reader::default()).await;
+				session.remember_entities([household()]);
+				let (_, mut tester) = mount(register(), session, 390.0);
+				let tab = Finder::test_id("jot-tab");
+				appeared(&mut tester, &tab).await;
+				tester.tap(&tab).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+				// Speak is offered once, under the line, not on it as well.
+				assert!(
+					tester
+						.query(&Finder::test_id("jot-speak"))
+						.unwrap()
+						.is_none()
+				);
+				tester.tap(&button("Speak")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-listening")).await;
+				gone(&mut tester, &Finder::test_id("jot-capture")).await;
+				// The line now offers to stop.
+				tester.tap(&button("Stop listening")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				gone(&mut tester, &Finder::test_id("jot-listening")).await;
+				assert_eq!(line(&tester).as_deref(), Some("Coffee, £4.50"));
 			})
 			.await;
 	}

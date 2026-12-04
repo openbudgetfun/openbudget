@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+pub(crate) use openbudget_reader_client::AudioType;
 pub(crate) use openbudget_reader_client::Intake;
 pub(crate) use openbudget_reader_client::MediaType;
 use openbudget_reader_client::ProblemCode;
@@ -61,7 +62,7 @@ pub(crate) enum Refusal {
 pub(crate) fn refusal(code: ProblemCode) -> Refusal {
 	use ProblemCode::*;
 	match code {
-		MeteringUnavailable => Refusal::NotOn,
+		MeteringUnavailable | SpeechUnavailable => Refusal::NotOn,
 		EntitlementRequired => Refusal::NoPlan,
 		ByoRequired => Refusal::OwnKey,
 		AllowanceExhausted => Refusal::UsedUp,
@@ -177,6 +178,49 @@ pub(crate) async fn poll(session: &Session, entity_id: &str, job: Uuid) -> Step 
 	}
 }
 
+/// Writes down a spoken note recorded as `kind` in `entity_id`: the words
+/// the provider heard, as it wrote them.
+pub(crate) async fn transcribe(
+	session: &Session,
+	entity_id: &str,
+	kind: AudioType,
+	audio: Vec<u8>,
+) -> Result<String, Refusal> {
+	#[cfg(test)]
+	if let Some(answer) = TEST_TRANSCRIPTS.with(|answers| answers.borrow_mut().pop_front()) {
+		return answer;
+	}
+	let Ok(entity) = Uuid::parse_str(entity_id) else {
+		return Err(Refusal::Failed);
+	};
+	if audio.len() > openbudget_reader_client::MAX_AUDIO_BYTES {
+		return Err(Refusal::TooLarge);
+	}
+	let Some(client) = client() else {
+		return Err(Refusal::NotOn);
+	};
+	let client = Arc::new(client);
+	let audio = Arc::new(audio);
+	let answer = session
+		.request(move |_, token| {
+			let client = client.clone();
+			let audio = audio.clone();
+			async move {
+				signed_in(
+					client
+						.transcribe(&token, entity, kind, audio.as_ref().clone())
+						.await,
+				)
+			}
+		})
+		.await;
+	match answer {
+		Ok(Ok(transcript)) => Ok(transcript.text),
+		Ok(Err(error)) => Err(failed(error)),
+		Err(error) => Err(session_failed(error)),
+	}
+}
+
 /// Hands an expired sign-in to the session, which renews it once and asks
 /// again, as it does for the budget's own calls.
 fn signed_in<T>(
@@ -254,6 +298,15 @@ thread_local! {
 		const { std::cell::RefCell::new(None) };
 	/// The person's yes, as this device would remember it.
 	pub(crate) static TEST_CONSENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+	/// The person's yes to sending recordings, as this device would
+	/// remember it.
+	pub(crate) static TEST_SPEECH_CONSENT: std::cell::Cell<bool> =
+		const { std::cell::Cell::new(false) };
+	/// What the next spoken notes are written down as, in place of the
+	/// reader, while any are left.
+	pub(crate) static TEST_TRANSCRIPTS: std::cell::RefCell<
+		std::collections::VecDeque<Result<String, Refusal>>,
+	> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 /// The reader's origin: the web app's own, or the one a native build was
@@ -318,20 +371,58 @@ pub(crate) async fn wait(milliseconds: u32) {
 	}
 }
 
-/// The key the person's yes is kept under on this device.
-#[cfg(any(
-	all(target_arch = "wasm32", feature = "web"),
-	all(target_arch = "wasm32", feature = "native")
-))]
-const CONSENT_KEY: &str = "openbudget.ai-reading";
+/// What the person said yes to on this device. Each has its own key, so a
+/// yes to reading is not a yes to sending recordings.
+#[derive(Clone, Copy)]
+pub(crate) enum Consent {
+	/// Sending words and files to be read by the model.
+	Reading,
+	/// Sending recordings of spoken notes to be written down.
+	Speech,
+}
+
+impl Consent {
+	/// The key the person's yes is kept under on this device.
+	#[cfg_attr(
+		not(any(
+			all(target_arch = "wasm32", feature = "web"),
+			all(target_arch = "wasm32", feature = "native")
+		)),
+		allow(dead_code, reason = "only devices that keep things use it")
+	)]
+	fn key(self) -> &'static str {
+		match self {
+			Self::Reading => "openbudget.ai-reading",
+			Self::Speech => "openbudget.ai-speech",
+		}
+	}
+
+	#[cfg(test)]
+	fn cell(self) -> &'static std::thread::LocalKey<std::cell::Cell<bool>> {
+		match self {
+			Self::Reading => &TEST_CONSENT,
+			Self::Speech => &TEST_SPEECH_CONSENT,
+		}
+	}
+}
 
 /// Whether the person said yes to reading with the model on this device.
 pub(crate) async fn consented() -> bool {
+	agreed(Consent::Reading).await
+}
+
+/// Remembers the person's yes to reading on this device.
+pub(crate) async fn remember_consent() {
+	agree(Consent::Reading).await;
+}
+
+/// Whether the person said yes to `consent` on this device.
+pub(crate) async fn agreed(consent: Consent) -> bool {
 	#[cfg(test)]
-	return TEST_CONSENT.with(std::cell::Cell::get);
+	return consent.cell().with(std::cell::Cell::get);
 	#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
 	return web_storage("getItem")
-		.and_then(|(storage, get)| get.call1(&storage, &CONSENT_KEY.into()).ok())
+		.and_then(|(storage, get)| get.call1(&storage, &consent.key().into()).ok())
 		.and_then(|value| value.as_string())
 		.is_some_and(|value| value == "yes");
 	#[cfg(all(
@@ -349,22 +440,27 @@ pub(crate) async fn consented() -> bool {
 			return false;
 		}
 		return matches!(
-			store.get(CONSENT_KEY).await,
+			store.get(consent.key()).await,
 			Ok(Some(serde_json::Value::Bool(true)))
 		);
 	}
 	#[cfg(all(not(test), not(target_arch = "wasm32")))]
-	false
+	{
+		let _ = consent;
+		false
+	}
 }
 
-/// Remembers the person's yes on this device. Where nothing can be kept,
-/// they are asked again next time.
-pub(crate) async fn remember_consent() {
+/// Remembers the person's yes to `consent` on this device. Where nothing
+/// can be kept, they are asked again next time.
+pub(crate) async fn agree(consent: Consent) {
 	#[cfg(test)]
-	TEST_CONSENT.with(|consent| consent.set(true));
+	consent.cell().with(|cell| cell.set(true));
+	#[cfg(all(not(test), not(target_arch = "wasm32")))]
+	let _ = consent;
 	#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
 	if let Some((storage, set)) = web_storage("setItem") {
-		let _ = set.call2(&storage, &CONSENT_KEY.into(), &"yes".into());
+		let _ = set.call2(&storage, &consent.key().into(), &"yes".into());
 	}
 	#[cfg(all(
 		not(test),
@@ -380,7 +476,7 @@ pub(crate) async fn remember_consent() {
 			let _ = store
 				.apply(
 					&[Change::Set(
-						CONSENT_KEY.into(),
+						consent.key().into(),
 						serde_json::Value::Bool(true),
 					)],
 					Save::Commit,
@@ -415,6 +511,7 @@ mod tests {
 		use ProblemCode::*;
 		for (code, expected) in [
 			(MeteringUnavailable, Refusal::NotOn),
+			(SpeechUnavailable, Refusal::NotOn),
 			(EntitlementRequired, Refusal::NoPlan),
 			(ByoRequired, Refusal::OwnKey),
 			(AllowanceExhausted, Refusal::UsedUp),

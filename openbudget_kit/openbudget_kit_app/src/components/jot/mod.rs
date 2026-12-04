@@ -39,6 +39,10 @@ use crate::services::reader::Intake;
 use crate::services::reader::Material;
 use crate::services::reader::Refusal;
 use crate::services::session::Session;
+use crate::services::tasks;
+use crate::services::voice;
+use crate::services::voice::Heard;
+use crate::services::voice::Trouble;
 
 /// Jot's state for the session: the open pad, what the budget's names are,
 /// and what Jot last did.
@@ -154,6 +158,13 @@ struct Pad {
 	/// Whether the note shows the read by the model rather than what the
 	/// line says. Typing on the line goes back to the line's note.
 	reading: bool,
+	/// While a note is recorded and written down, what the line said before
+	/// it began: what is heard is written after it.
+	listening: Option<String>,
+	/// Whether the recording has stopped and is being written down.
+	writing: bool,
+	/// Whether the note asks for a yes before the first recording is sent.
+	asking_speech: bool,
 }
 
 /// What the budget holds that Jot reads names and figures from.
@@ -260,6 +271,10 @@ impl Jot {
 		if from_tab {
 			crate::components::budget_shell::focus_add_tab();
 		}
+		// A note closed while recording sends nothing.
+		if self.listening() {
+			voice::cancel();
+		}
 		self.pad.set(None);
 		self.focus.set(None);
 		if let (Some(opener), false) = (opener, from_tab) {
@@ -275,6 +290,12 @@ impl Jot {
 		});
 	}
 
+	/// Whether the device is listening for a note.
+	fn listening(&self) -> bool {
+		self.pad
+			.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.listening.is_some()))
+	}
+
 	fn focused(&self, id: &'static str) -> bool {
 		self.focus.with(|focus| *focus == Some(id))
 	}
@@ -286,6 +307,103 @@ impl Jot {
 		} else if !focused && now == Some(id) {
 			self.focus.set(None);
 		}
+	}
+}
+
+/// Records a spoken note, or stops recording and has it written down.
+/// Before the first recording is sent, the note asks for a yes.
+fn speak(session: &Session) {
+	let jot = session.jot.clone();
+	let Some((listening, writing)) = jot.pad.with_untracked(|pad| {
+		pad.as_ref()
+			.map(|pad| (pad.listening.is_some(), pad.writing))
+	}) else {
+		return;
+	};
+	if writing {
+		return;
+	}
+	if listening {
+		voice::stop();
+		return;
+	}
+	let session = session.clone();
+	tasks::spawn(async move {
+		if voice::agreed().await {
+			record(&session);
+		} else {
+			session.jot.change(|pad| {
+				pad.asking_speech = true;
+				pad.error = None;
+			});
+		}
+	});
+}
+
+/// Says yes to sending recordings on this device, then records.
+fn agree_to_speech(session: &Session) {
+	session.jot.change(|pad| pad.asking_speech = false);
+	let session = session.clone();
+	tasks::spawn(async move {
+		voice::agree().await;
+		record(&session);
+	});
+}
+
+/// Records a note in the pad's budget. What is heard is written on the
+/// line, after what was there, as if typed, so the note reads it the same
+/// way and nothing changes money until its action is pressed.
+fn record(session: &Session) {
+	let jot = session.jot.clone();
+	let Some(key) = jot.pad.with_untracked(|pad| {
+		pad.as_ref()
+			.map(|pad| (pad.generation, pad.entity_id.clone()))
+	}) else {
+		return;
+	};
+	jot.change(|pad| {
+		pad.listening = Some(pad.text.clone());
+		pad.writing = false;
+		pad.error = None;
+	});
+	let hearing = jot.clone();
+	let same = key.clone();
+	let started = voice::listen(session, &key.1, move |heard| {
+		// A note closed, or opened again elsewhere, hears nothing more.
+		let here = hearing.pad.with_untracked(|pad| {
+			pad.as_ref()
+				.is_some_and(|pad| (pad.generation, &pad.entity_id) == (same.0, &same.1))
+		});
+		if !here {
+			return;
+		}
+		match heard {
+			Heard::Writing => hearing.change(|pad| pad.writing = true),
+			Heard::Words(words) => {
+				let before = hearing
+					.pad
+					.with_untracked(|pad| pad.as_ref().and_then(|pad| pad.listening.clone()));
+				if let Some(before) = before {
+					act::type_text(&hearing, &voice::after(&before, &words));
+				}
+			}
+			Heard::Ended => {
+				hearing.change(|pad| {
+					pad.listening = None;
+					pad.writing = false;
+					pad.focus_input = true;
+				});
+			}
+			Heard::Trouble(trouble) => {
+				hearing.change(|pad| pad.error = Some(trouble.message()));
+			}
+		}
+	});
+	if !started {
+		jot.change(|pad| {
+			pad.listening = None;
+			pad.error = Some(Trouble::Failed.message());
+		});
 	}
 }
 
@@ -347,6 +465,9 @@ fn start(
 		capture,
 		from_tab: false,
 		reading: false,
+		listening: None,
+		writing: false,
+		asking_speech: false,
 	}));
 }
 

@@ -376,3 +376,61 @@ async fn the_composer_and_its_guidance_stay_pinned_at_every_width() {
 		})
 		.await;
 }
+
+/// A question can be asked out loud: the recording is written down in the
+/// composer, with amounts as figures, and nothing is sent until Send.
+#[tokio::test]
+async fn a_question_asked_out_loud_waits_in_the_composer_for_send() {
+	use crate::services::voice::test as recorder;
+
+	LocalSet::new()
+		.run_until(async {
+			recorder::set_can_listen(true);
+			crate::services::reader::TEST_SPEECH_CONSENT.with(|consent| consent.set(false));
+			crate::services::reader::TEST_TRANSCRIPTS.with(|answers| {
+				answers
+					.borrow_mut()
+					.push_back(Ok("Can I afford a holiday for three hundred pounds?".into()));
+			});
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, false).await;
+			tester.tap(&button("Ask out loud")).unwrap();
+			// The first time, it asks before anything is recorded.
+			wait_for(
+				&mut tester,
+				"To write down what you say, OpenBudget sends the recording to an AI model.",
+			)
+			.await;
+			assert!(!recorder::listening());
+			tester.tap(&button("Record")).unwrap();
+			wait_for(
+				&mut tester,
+				"Listening… Ask the way you'd type it, then tap stop.",
+			)
+			.await;
+			tester.tap(&button("Stop listening")).unwrap();
+			tokio::time::timeout(std::time::Duration::from_secs(3), async {
+				loop {
+					tester.pump();
+					let value = tester
+						.find(&Finder::label("Message Money Guide"))
+						.ok()
+						.and_then(|field| field.props.value.clone());
+					if value.as_deref() == Some("Can I afford a holiday for £300?") {
+						break;
+					}
+					tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+				}
+			})
+			.await
+			.expect("the question is written in the composer");
+			absent(
+				&tester,
+				&Finder::text("Listening… Ask the way you'd type it, then tap stop."),
+			);
+			absent(&tester, &Finder::text("Writing it down…"));
+			// Nothing was sent.
+			api.quiet().await;
+		})
+		.await;
+}

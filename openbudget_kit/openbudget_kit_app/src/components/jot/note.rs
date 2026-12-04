@@ -33,6 +33,7 @@ use openbudget_serverpod_client::BudgetMonth;
 
 pub(crate) use self::moving::sources;
 pub(crate) use self::reading::note as read_note;
+pub(crate) use self::reading::speech_disclosure;
 use crate::components::account_register::HandOver;
 use crate::components::ledger_icons::Icon;
 use crate::components::plan_money::Transfer;
@@ -262,6 +263,12 @@ pub(crate) enum Act {
 	File,
 	/// Opens the camera.
 	Photo,
+	/// Records a spoken note, or stops recording and has it written down.
+	Speak,
+	/// Says yes to sending recordings on this device, and records.
+	Record,
+	/// Puts the question about sending recordings away.
+	NotNow,
 	/// Hands a wallet address to the file door.
 	Wallet(String),
 	/// Watches a wallet: the door's address line.

@@ -318,6 +318,21 @@ pub(crate) const MESSAGE_SQUARE_MORE: Glyph = Glyph {
 	}],
 };
 
+/// Lucide `mic`.
+pub(crate) const MIC: Glyph = Glyph {
+	name: "mic",
+	strokes: &[
+		Stroke {
+			path: "M12 19C11.625 20 12.375 21 12 22M19 10C18.75 10.667 19.25 11.333 19 12C18.717 15.583 16.149 19.283 12 19C8.417 18.717 4.717 16.149 5 12C5.25 11.333 4.75 10.667 5 10",
+			filled: false,
+		},
+		Stroke {
+			path: "M12 2C13.407 2.25 15.25 3.093 15 5C14.3 7.333 15.7 9.667 15 12C14.75 13.407 13.907 15.25 12 15C12 15 12 15 12 15C10.593 14.75 8.75 13.907 9 12C9.7 9.667 8.3 7.333 9 5C9.25 3.593 10.093 1.75 12 2C12 2 12 2 12 2Z",
+			filled: false,
+		},
+	],
+};
+
 /// Lucide `panel-left-close`.
 pub(crate) const PANEL_LEFT_CLOSE: Glyph = Glyph {
 	name: "panel-left-close",

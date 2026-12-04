@@ -39,6 +39,8 @@ use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::session::SessionError;
 use crate::services::tasks;
+use crate::services::voice;
+use crate::services::voice::Heard;
 use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
@@ -118,6 +120,21 @@ struct Guide {
 	entity: String,
 	state: RwSignal<State>,
 	draft: RwSignal<String>,
+	/// A question asked out loud, while it is recorded and written down.
+	voice: RwSignal<Voice>,
+}
+
+/// Where a question asked out loud stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Voice {
+	/// While recording and writing down, what the composer said before.
+	listening: Option<String>,
+	/// Whether the recording has stopped and is being written down.
+	writing: bool,
+	/// Whether the composer asks for a yes before the first recording.
+	asking: bool,
+	/// Why the question could not be heard, until it is asked again.
+	unheard: Option<String>,
 }
 
 impl Guide {
@@ -1152,7 +1169,145 @@ fn stream(
 	view
 }
 
+/// Records a question, or stops recording and has it written down.
+/// Before the first recording is sent, the composer asks for a yes.
+fn speak(page: Guide) {
+	let voice = page.voice.get_untracked();
+	if voice.writing {
+		return;
+	}
+	if voice.listening.is_some() {
+		voice::stop();
+		return;
+	}
+	tasks::spawn(async move {
+		if voice::agreed().await {
+			record(page);
+		} else {
+			page.voice.try_update(|voice| {
+				voice.asking = true;
+				voice.unheard = None;
+			});
+		}
+	});
+}
+
+/// Says yes to sending recordings on this device, then records.
+fn agree_to_speech(page: Guide) {
+	page.voice.update(|voice| voice.asking = false);
+	tasks::spawn(async move {
+		voice::agree().await;
+		record(page);
+	});
+}
+
+/// Records a question. What is heard is written in the composer after
+/// what was there, and nothing is sent until Send.
+fn record(page: Guide) {
+	page.voice.try_update(|voice| {
+		voice.listening = Some(page.draft.get_untracked());
+		voice.writing = false;
+		voice.unheard = None;
+	});
+	let hearing = page.clone();
+	let started = voice::listen(&page.session, &page.entity, move |heard| {
+		match heard {
+			Heard::Writing => {
+				hearing.voice.try_update(|voice| voice.writing = true);
+			}
+			Heard::Words(words) => {
+				let Some(Voice {
+					listening: Some(before),
+					..
+				}) = hearing.voice.try_get_untracked()
+				else {
+					return;
+				};
+				hearing.draft.try_set(voice::after(&before, &words));
+				hearing.state.try_update(|s| s.draft_version += 1);
+			}
+			Heard::Ended => {
+				hearing.voice.try_update(|voice| {
+					voice.listening = None;
+					voice.writing = false;
+				});
+			}
+			Heard::Trouble(trouble) => {
+				hearing
+					.voice
+					.try_update(|voice| voice.unheard = Some(trouble.message()));
+			}
+		}
+	});
+	if !started {
+		page.voice.try_update(|voice| {
+			voice.listening = None;
+			voice.unheard = Some(voice::Trouble::Failed.message());
+		});
+	}
+}
+
+/// The question before the first recording is sent.
+fn speech_disclosure(page: &Guide) -> Element {
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+	let record = page.clone();
+	let not_now = page.clone();
+	View()
+		.test_id("guide-speech-consent")
+		.class("w-full gap-1.5")
+		.child(
+			Text(En.speech_label_disclosure())
+				.class("text-[0.8125rem]")
+				.class(tone_class("text", crate::theme::BALLPOINT)),
+		)
+		.child(Text(En.speech_disclosure()).class("text-base"))
+		.child(
+			Text(format!(
+				"{} {}",
+				En.speech_disclosure_model(),
+				En.speech_disclosure_uses()
+			))
+			.class("text-base"),
+		)
+		.child(
+			View()
+				.class("flex-row flex-wrap items-center gap-2")
+				.child(
+					SketchPrimary(En.speech_record())
+						.class("max-w-[9rem]")
+						.on_press(move || agree_to_speech(record.clone())),
+				)
+				.child(
+					SketchButton(En.speech_not_now())
+						.class("max-w-[9rem]")
+						.on_press(move || not_now.voice.update(|voice| voice.asking = false)),
+				),
+		)
+}
+
 fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
+	let voice = page.voice.get();
+	let listening = voice.listening.is_some() && !voice.writing;
+	let speak = voice::can_listen().then(|| {
+		let page = page.clone();
+		ledger_layout::icon_button(
+			if listening {
+				"Stop listening"
+			} else {
+				"Ask out loud"
+			},
+			Icon::Mic,
+		)
+		.test_id("guide-speak")
+		.aria_pressed(listening)
+		.class(if listening {
+			tone_class("bg", crate::theme::BALLPOINT_MIST)
+		} else {
+			String::new()
+		})
+		.on_press(move || speak(page.clone()))
+	});
 	let type_page = page.clone();
 	let key_page = page.clone();
 	let send_page = page.clone();
@@ -1209,6 +1364,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 							)
 							.class("min-w-0 flex-1"),
 						)
+						.children(speak)
 						.child(
 							SketchPrimary("Send")
 								.class("max-w-[7rem] shrink-0")
@@ -1216,6 +1372,28 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 								.on_press(move || send(send_page.clone())),
 						),
 				)
+				.children(voice.asking.then(|| speech_disclosure(page)))
+				.children(voice.listening.is_some().then(|| {
+					Text(if voice.writing {
+						"Writing it down…"
+					} else {
+						"Listening… Ask the way you'd type it, then tap stop."
+					})
+					.test_id(if voice.writing {
+						"guide-writing"
+					} else {
+						"guide-listening"
+					})
+						.aria_live(leptoskit::native::Live::Polite)
+						.class("w-full text-base")
+						.class(tone_class("text", crate::theme::BALLPOINT))
+				}))
+				.children(voice.unheard.map(|message| {
+					Alert(message)
+						.test_id("guide-unheard")
+						.class("w-full text-base")
+						.class(tone_class("text", crate::theme::OVERSPENT_PEN))
+				}))
 				.child(
 					Text(GUIDANCE)
 						.test_id("guide-guidance")
@@ -1242,12 +1420,14 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let state_key = (session_generation, entity.clone());
 	let state = remember_keyed(&state_key, State::default);
 	let draft = remember_keyed(&state_key, String::new);
+	let voice = remember_keyed(&state_key, Voice::default);
 	let page = Guide {
 		session,
 		nav: navigation.clone(),
 		entity: entity.clone(),
 		state,
 		draft,
+		voice,
 	};
 	let init = page.clone();
 	let _started = remember_keyed(&state_key, move || {

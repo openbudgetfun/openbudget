@@ -297,14 +297,14 @@ fn point_at(words: &[&str], at: usize) -> Option<(u64, usize)> {
 		return Some((tens * 10, at + 1));
 	}
 	let value = number_word(&first).filter(|value| (10..100).contains(value))?;
-	if value >= 20 && value % 10 == 0 {
-		if let Some(ones) = words
+	if value >= 20
+		&& value % 10 == 0
+		&& let Some(ones) = words
 			.get(at + 1)
 			.and_then(|word| number_word(&bare(word)))
 			.filter(|value| (1..10).contains(value))
-		{
-			return Some((value + ones, at + 2));
-		}
+	{
+		return Some((value + ones, at + 2));
 	}
 	Some((value, at + 1))
 }

@@ -268,6 +268,7 @@ pub(crate) fn pad(
 		pad.reading && read.generation == pad.generation && read.entity_id == entity_id
 	});
 	let mut note = match &read {
+		_ if pad.asking_speech => note::speech_disclosure(),
 		Some(read) => note::read_note(&read.material, &read.state, &pad.edits, &budget),
 		None => note::note(&pad.text, &pad.edits, &budget),
 	};
@@ -290,7 +291,7 @@ pub(crate) fn pad(
 	};
 	// Opened from the phone's tab, the sheet offers the camera and a file
 	// until something is written.
-	let capturing = phone && pad.capture && pad.text.trim().is_empty();
+	let capturing = capturing(&pad);
 	let input_focus = FocusRequest::new();
 	if pad.focus_input {
 		jot.pad.update_untracked(|pad| {
@@ -305,9 +306,27 @@ pub(crate) fn pad(
 		View()
 			.id("jot-note")
 			.test_id("jot-note")
+			.children(pad.error.as_ref().map(|error| error_line(error)))
 			.child(capture_actions(run.clone()))
 	} else {
 		body(session, &pad, &note, &budget, run.clone())
+	};
+	let body = match (pad.listening.is_some(), pad.writing) {
+		(true, writing) => View()
+			.class("gap-1")
+			.child(
+				Text(if writing {
+					En.speech_writing()
+				} else {
+					En.jot_listening()
+				})
+				.test_id(if writing { "jot-writing" } else { "jot-listening" })
+				.aria_live(Live::Polite)
+				.class("px-0.5 pb-1 text-base")
+				.class(tone_class("text", BALLPOINT)),
+			)
+			.child(body),
+		(false, _) => body,
 	};
 	let live = Text(if pad.settled == pad.typed {
 		note.spoken()
@@ -475,9 +494,28 @@ fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static) -> Element
 					Icon::Paperclip,
 					Act::File,
 					98,
-				)),
+				))
+				.children(crate::services::voice::can_listen().then(|| {
+					tile(
+						"jot-capture-speak",
+						En.jot_speak().into(),
+						Icon::Mic,
+						Act::Speak,
+						101,
+					)
+				})),
 		)
 		.child(by_hand)
+}
+
+/// Whether the phone's tab sheet offers the camera, a file and speaking
+/// under the line: until something is written or heard.
+fn capturing(pad: &Pad) -> bool {
+	crate::navigation::phone_width()
+		&& pad.capture
+		&& pad.text.trim().is_empty()
+		&& pad.listening.is_none()
+		&& !pad.asking_speech
 }
 
 /// The test id of what the phone's tab offers before anything is written.
@@ -587,6 +625,7 @@ fn input_row(
 		.class(tone_class("bg", TRANSPARENT))
 		.class(tone_class("text", INK))
 		.on_change(move |text| act::type_text(&typing, text));
+	let run_speak = run.clone();
 	let field = crate::components::calm_forms::submits(field, move || {
 		if let Some(act) = enter.clone() {
 			run(act);
@@ -604,11 +643,40 @@ fn input_row(
 			EventOutcome::Unhandled
 		});
 	let closing = jot.clone();
+	// While the tab's sheet offers Speak under the line, the line does not
+	// offer it again.
+	let speak = (crate::services::voice::can_listen() && !capturing(pad)).then(|| {
+		let listening = pad.listening.is_some() && !pad.writing;
+		let run = run_speak.clone();
+		draws_focus(
+			"jot-speak",
+			ledger_layout::icon_button(
+				if listening {
+					En.jot_stop_listening()
+				} else {
+					En.jot_speak_label()
+				},
+				Icon::Mic,
+			)
+			.test_id("jot-speak")
+			.aria_pressed(listening)
+			.class("relative")
+			.class(if listening {
+				tone_class("bg", BALLPOINT_MIST)
+			} else {
+				String::new()
+			})
+			.on_press(move || run(Act::Speak)),
+			InkShape::Ellipse,
+			43,
+		)
+	});
 	View()
 		.test_id("jot-input-row")
 		.class("relative shrink-0 flex-row items-center gap-2.5 px-3.5 pt-2 pb-2.5")
 		.child(Icon::Pen.draw("size-5", BALLPOINT))
 		.child(field)
+		.children(speak)
 		.child(draws_focus(
 			"jot-close",
 			ledger_layout::icon_button(En.jot_close(), Icon::Close)
@@ -663,12 +731,7 @@ fn body(
 ) -> Element {
 	let mut body = View().id("jot-note").test_id("jot-note").class("gap-1");
 	if let Some(error) = &pad.error {
-		body = body.child(
-			Alert(error.clone())
-				.test_id("jot-error")
-				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN)),
-		);
+		body = body.child(error_line(error));
 	}
 	if !note.rows.is_empty() {
 		// A phone's keyboard has no Enter that picks a row.
@@ -679,6 +742,14 @@ fn body(
 		return body;
 	}
 	body.child(slip(session, pad, note, budget, run))
+}
+
+/// What went wrong, in the overspent pen, said at once.
+fn error_line(error: &str) -> Element {
+	Alert(error.to_owned())
+		.test_id("jot-error")
+		.class("text-base")
+		.class(tone_class("text", OVERSPENT_PEN))
 }
 
 fn rows(
