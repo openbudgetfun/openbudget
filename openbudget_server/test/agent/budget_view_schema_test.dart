@@ -33,6 +33,32 @@ void main() {
       contains('<DataTable rows={envelopes} />'),
     );
     expect(MoneyGuidePrompt.staticRules, contains('*Display'));
+    expect(MoneyGuidePrompt.staticRules, contains('<Chart'));
+    expect(MoneyGuidePrompt.staticRules, contains('ask_budget_question'));
+    expect(
+      MoneyGuidePrompt.staticRules,
+      contains('<Button action="ask" value="...">'),
+    );
+  });
+
+  test('the provider can ask a bounded question with buttons', () {
+    final definition = const AgentToolRegistry()
+        .definitions(canPropose: true, scopedViews: true)
+        .singleWhere(
+          (tool) => (tool['function']! as Map)['name'] == 'ask_budget_question',
+        );
+    final function = definition['function']! as Map;
+    final parameters = function['parameters'] as Map;
+    expect(parameters['additionalProperties'], false);
+    expect(parameters['required'], ['question', 'document', 'textFallback']);
+    expect(
+      (parameters['properties'] as Map).keys,
+      containsAll(['question', 'document', 'textFallback']),
+    );
+    final names = const AgentToolRegistry()
+        .definitions(canPropose: true)
+        .map((tool) => (tool['function']! as Map)['name']);
+    expect(names, isNot(contains('ask_budget_question')));
   });
   test('the on-demand reference matches the renderer fixture', () {
     final rootFile = File('docs/agent-views/reference.md');

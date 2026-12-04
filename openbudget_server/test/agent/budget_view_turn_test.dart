@@ -132,6 +132,154 @@ void main() {
     }
   });
 
+  test('scripted question turn is retained and scoped', () async {
+    final session = server.anonymousSession();
+    final book = await BudgetTestBook.create(session);
+    session.passwords['opencodeZenApiKey'] = 'test-key';
+    session.passwords['agentKeyEncryptionKey'] =
+        'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
+    final now = DateTime.now().toUtc();
+    await EntitlementService.record(
+      session,
+      userId: book.userId,
+      source: EntitlementSource.stripe,
+      externalId: 'test-subscription-question',
+      status: EntitlementStatus.active,
+      currentPeriodStart: now.subtract(const Duration(days: 1)),
+      currentPeriodEnd: now.add(const Duration(days: 30)),
+    );
+    AgentEgressGuard.lookup = (_) async => [InternetAddress('203.0.113.10')];
+    const spec = <String, Object?>{
+      'question': 'Which month should I chart?',
+      'document':
+          '<Row><Button action="ask" value="2026-11">November 2026</Button> '
+          '<Button action="ask" value="2026-10">October 2026</Button></Row>',
+      'textFallback': 'November 2026 or October 2026.',
+    };
+    AgentService.chatClientOverride = ChatCompletionsClient(
+      httpClient: MockClient((request) async {
+        final sent = jsonDecode(request.body) as Map<String, dynamic>;
+        final first = (sent['messages'] as List<dynamic>).every(
+          (message) => (message as Map)['role'] != 'tool',
+        );
+        final message = first
+            ? {
+                'role': 'assistant',
+                'content': null,
+                'tool_calls': [
+                  {
+                    'id': 'call_question',
+                    'type': 'function',
+                    'function': {
+                      'name': 'ask_budget_question',
+                      'arguments': jsonEncode(spec),
+                    },
+                  },
+                ],
+              }
+            : {
+                'role': 'assistant',
+                'content': 'Which month should I chart?',
+              };
+        return http.Response(
+          jsonEncode({
+            'id': 'test',
+            'object': 'chat.completion',
+            'model': 'test-model',
+            'choices': [
+              {
+                'index': 0,
+                'message': message,
+                'finish_reason': first ? 'tool_calls' : 'stop',
+              },
+            ],
+            'usage': {'prompt_tokens': 1000, 'completion_tokens': 200},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final events = await AgentService.chat(
+      session,
+      entityId: book.entity.id!,
+      message: 'Show me a chart of my budget',
+    ).toList();
+    final reply = events.singleWhere(
+      (event) => event.kind == AgentEventKind.textDelta,
+    );
+    final views = jsonDecode(reply.viewsJson!) as List;
+    final view = views.single as Map;
+    expect(view['version'], 1);
+    expect(view['dataset'], 'budget_question');
+    expect(view['source'], {
+      'type': 'budget_conversation',
+      'entityId': book.entity.id.toString(),
+    });
+    expect(view['question'], 'Which month should I chart?');
+    expect(view['document'], contains('action="ask"'));
+    expect(view['textFallback'], 'November 2026 or October 2026.');
+    expect(
+      (await AgentService.getMessages(
+        session,
+        conversationId: reply.conversationId,
+      )).last.viewsJson,
+      reply.viewsJson,
+    );
+
+    const registry = AgentToolRegistry();
+    final context = AgentToolContext(
+      session: session,
+      userId: book.userId,
+      canPropose: false,
+      entityId: book.entity.id,
+    );
+    final created = jsonDecode(
+      await registry.call(context, 'ask_budget_question', spec),
+    ) as Map;
+    expect((created['view'] as Map)['dataset'], 'budget_question');
+    for (final invalid in <Map<String, Object?>>[
+      {...spec, 'rows': []},
+      {...spec, 'document': 'Which month?'},
+      {
+        ...spec,
+        'document': '<Button action="delete" value="x">Delete</Button>',
+      },
+      {...spec, 'question': ''},
+      {...spec, 'textFallback': 'x' * 2001},
+      {...spec, 'entityId': book.entity.id.toString()},
+    ]) {
+      expect(
+        jsonDecode(
+          await registry.call(context, 'ask_budget_question', invalid),
+        ),
+        contains('error'),
+      );
+    }
+    final unscoped = AgentToolContext(
+      session: session,
+      userId: book.userId,
+      canPropose: true,
+    );
+    expect(
+      jsonDecode(
+        await registry.call(unscoped, 'ask_budget_question', const {}),
+      ),
+      containsPair('error', 'Unknown tool "ask_budget_question".'),
+    );
+    final otherId = await server.insertAuthUser();
+    final other = AgentToolContext(
+      session: session,
+      userId: otherId,
+      canPropose: false,
+      entityId: book.entity.id,
+    );
+    expect(
+      jsonDecode(await registry.call(other, 'ask_budget_question', spec)),
+      containsPair('error', 'Entity not found'),
+    );
+  });
+
   test('scripted view turn is retained and scoped', () async {
     final session = server.anonymousSession();
     final book = await BudgetTestBook.create(session);

@@ -38,6 +38,11 @@ impl std::error::Error for DataError {}
 pub struct Envelopes(Vec<Value>);
 
 impl Envelopes {
+	/// No rows, for a document that asks a question instead of showing data.
+	pub fn empty() -> Self {
+		Self(Vec::new())
+	}
+
 	/// Validate the `data.envelopes` array before sharing it with a document.
 	pub fn from_json(rows: &Json) -> Result<Self, DataError> {
 		let rows = rows
@@ -108,6 +113,33 @@ impl ReplyView {
 	/// Replace authoritative data without resetting this reply's local inputs.
 	pub fn set_envelopes(&self, envelopes: Envelopes) {
 		self.ui.set_data("envelopes", envelopes.0);
+	}
+
+	/// Handle the document's `ask` buttons.
+	///
+	/// A button's `value` is passed back as its text, or as a whole number
+	/// when it holds one. Every other action and value is ignored: a view
+	/// can ask the reader a question, never perform a change.
+	pub fn on_ask(self, handler: impl Fn(String) + Send + Sync + 'static) -> Self {
+		Self {
+			ui: self.ui.on_action(move |action| {
+				if action.name != "ask" {
+					return;
+				}
+				let answer = match &action.value {
+					Value::Text(text) => text.clone(),
+					Value::Number(number) if number.is_finite() => {
+						if number.fract() == 0.0 && number.abs() < 1e15 {
+							format!("{number:.0}")
+						} else {
+							number.to_string()
+						}
+					}
+					_ => return,
+				};
+				handler(answer);
+			}),
+		}
 	}
 
 	/// Render a complete or partially streamed document, retaining diagnostics.

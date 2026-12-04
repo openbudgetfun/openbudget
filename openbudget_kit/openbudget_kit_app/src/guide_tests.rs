@@ -27,6 +27,57 @@ fn studio() -> Value {
 	})
 }
 
+fn household() -> Value {
+	json!({
+		"id": "home", "name": "Household", "ownerId": "test-user", "kind": "individual",
+		"countryCode": "US", "baseCurrencyCode": "USD", "timeZone": "America/New_York",
+		"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+		"includeInNetWorth": true, "sortOrder": 1, "createdAt": "2026-01-01",
+		"updatedAt": "2026-01-01"
+	})
+}
+
+fn chart_view(entity: &str, currency: &str) -> Value {
+	json!({
+		"version": 1,
+		"dataset": "envelope_funding",
+		"source": {"type": "budget_month", "entityId": entity},
+		"period": {"month": 202611},
+		"currencyCode": currency,
+		"documentTrust": "model",
+		"fields": ["assignedMinor"],
+		"truncated": false,
+		"textFallback": format!("Groceries: assigned 50.00 {currency}."),
+		"document": format!(
+			"<Chart type=\"bar\" title=\"Assigned ({currency} minor units)\" labels={{pluck(envelopes, \"name\")}} values={{pluck(envelopes, \"assignedMinorChart\")}} />"
+		),
+		"data": {"envelopes": [{
+			"id": "groceries", "name": "Groceries",
+			"assignedMinor": "5000", "assignedDisplay": format!("50.00 {currency}")
+		}]}
+	})
+}
+
+fn question_view(entity: &str) -> Value {
+	json!({
+		"version": 1,
+		"dataset": "budget_question",
+		"source": {"type": "budget_conversation", "entityId": entity},
+		"question": "Which month should I chart?",
+		"textFallback": "November 2026 or October 2026.",
+		"documentTrust": "model",
+		"document": "<Row><Button action=\"ask\" value=\"2026-11\">November 2026</Button><Button action=\"ask\" value=\"2026-10\">October 2026</Button></Row>"
+	})
+}
+
+fn message(id: &str, conversation: &str, role: &str, content: &str, views: Option<Value>) -> Value {
+	json!({
+		"id": id, "conversationId": conversation, "role": role, "content": content,
+		"viewsJson": views.map(|views| views.to_string()),
+		"touchesTaxOrInvestment": false
+	})
+}
+
 fn proposal(status: &str) -> Value {
 	json!({
 		"__className__": "AgentProposal",
@@ -311,6 +362,206 @@ async fn phones_keep_the_conversations_behind_a_control() {
 			tester
 				.find(&Finder::text("Information only, not tax, legal or investment advice, and it doesn't recommend any investment, pension or ISA product. Rules change, so check with a qualified professional."))
 				.unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Answers the two reads a completed turn starts together: the refreshed
+/// conversation list and the pending suggestions, in either order.
+async fn settle(api: &mut Fixture, entity: &str, conversations: Value) {
+	for _ in 0..2 {
+		let request = api.next().await;
+		match request.path.as_str() {
+			"agent/listConversations" => {
+				assert_eq!(request.body, json!({"entityId": entity}));
+				request.reply(conversations.clone());
+			}
+			"agent/listProposals" => {
+				assert_eq!(
+					request.body,
+					json!({"entityId": entity, "pendingOnly": true})
+				);
+				request.reply(json!([]));
+			}
+			other => panic!("unexpected {other} after a reply"),
+		}
+	}
+}
+
+/// The whole chart journey: ask, get a question with buttons, answer by
+/// pressing one, see the chart, and see the next budget's chart in its own
+/// currency. A document with an action the app does not accept falls back
+/// to text.
+#[tokio::test]
+async fn a_chart_asks_one_question_and_keeps_each_budget_currency() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = ready(&mut api, false).await;
+
+			tester
+				.enter_text(
+					&Finder::label("Message Money Guide"),
+					"Show me a chart of my budget",
+				)
+				.unwrap();
+			tester.tap(&button("Send")).unwrap();
+			let chat = api
+				.guide(
+					"agent/chatComplete",
+					json!({
+						"entityId": "studio", "conversationId": null,
+						"message": "Show me a chart of my budget"
+					}),
+				)
+				.await;
+			wait_for(&mut tester, "Money Guide is responding…").await;
+			chat.reply(json!("c2"));
+			api.guide("agent/getMessages", json!({"conversationId": "c2"}))
+				.await
+				.reply(json!([
+					message("m1", "c2", "user", "Show me a chart of my budget", None),
+					message(
+						"m2",
+						"c2",
+						"assistant",
+						"Which month should I chart?",
+						Some(json!([question_view("studio")]))
+					)
+				]));
+			settle(
+				&mut api,
+				"studio",
+				json!([
+					{"id": "c1", "entityId": "studio", "title": "Holiday money"},
+					{"id": "c2", "entityId": "studio", "title": "A chart of my budget"}
+				]),
+			)
+			.await;
+			wait_for_widget(&mut tester, &button("November 2026")).await;
+
+			// One press answers; the composer is untouched and no other
+			// action is offered.
+			tester.tap(&button("November 2026")).unwrap();
+			let chart = api
+				.guide(
+					"agent/chatComplete",
+					json!({
+						"entityId": "studio", "conversationId": "c2",
+						"message": "2026-11"
+					}),
+				)
+				.await;
+			chart.reply(json!("c2"));
+			api.guide("agent/getMessages", json!({"conversationId": "c2"}))
+				.await
+				.reply(json!([
+					message("m1", "c2", "user", "Show me a chart of my budget", None),
+					message(
+						"m2",
+						"c2",
+						"assistant",
+						"Which month should I chart?",
+						Some(json!([question_view("studio")]))
+					),
+					message("m3", "c2", "user", "2026-11", None),
+					message(
+						"m4",
+						"c2",
+						"assistant",
+						"Here is November.",
+						Some(json!([chart_view("studio", "GBP")]))
+					),
+					message(
+						"m5",
+						"c2",
+						"assistant",
+						"One more thing?",
+						Some(json!([{
+							"version": 1,
+							"dataset": "budget_question",
+							"source": {"type": "budget_conversation", "entityId": "studio"},
+							"question": "Which one?",
+							"textFallback": "I can only ask, so type your answer.",
+							"documentTrust": "model",
+							"document": "<Button action=\"delete\" value=\"everything\">Delete everything</Button>"
+						}]))
+					)
+				]));
+			settle(
+				&mut api,
+				"studio",
+				json!([
+					{"id": "c1", "entityId": "studio", "title": "Holiday money"},
+					{"id": "c2", "entityId": "studio", "title": "A chart of my budget"}
+				]),
+			)
+			.await;
+			resize(&mut tester, 390.0, 2000.0);
+			wait_for(&mut tester, "Assigned (GBP minor units)").await;
+			tester.find(&Finder::text("50.00 GBP")).unwrap();
+			wait_for(&mut tester, "I can only ask, so type your answer.").await;
+			absent(&tester, &button("Delete everything"));
+
+			// Another budget uses its own currency, and none of the first
+			// conversation leaks into it.
+			navigation.navigate(Assistant {
+				entity_id: "home".into(),
+			});
+			// A route change only rebuilds the screen on the next frame.
+			tester.pump();
+			api.guide("entity/list", json!({"includeArchived": null}))
+				.await
+				.reply(json!([studio(), household()]));
+			api.guide("agent/listConversations", json!({"entityId": "home"}))
+				.await
+				.reply(json!([]));
+			api.guide(
+				"agent/listProposals",
+				json!({"entityId": "home", "pendingOnly": true}),
+			)
+			.await
+			.reply(json!([]));
+			wait_for(&mut tester, "What’s overspent?").await;
+			absent(&tester, &Finder::text("Assigned (GBP minor units)"));
+
+			tester
+				.enter_text(&Finder::label("Message Money Guide"), "Show me the chart")
+				.unwrap();
+			tester.tap(&button("Send")).unwrap();
+			let chart = api
+				.guide(
+					"agent/chatComplete",
+					json!({
+						"entityId": "home", "conversationId": null,
+						"message": "Show me the chart"
+					}),
+				)
+				.await;
+			chart.reply(json!("c3"));
+			api.guide("agent/getMessages", json!({"conversationId": "c3"}))
+				.await
+				.reply(json!([
+					message("h1", "c3", "user", "Show me the chart", None),
+					message(
+						"h2",
+						"c3",
+						"assistant",
+						"Here is the chart.",
+						Some(json!([chart_view("home", "USD")]))
+					)
+				]));
+			settle(
+				&mut api,
+				"home",
+				json!([
+					{"id": "c3", "entityId": "home", "title": "A household chart"}
+				]),
+			)
+			.await;
+			wait_for(&mut tester, "Assigned (USD minor units)").await;
+			tester.find(&Finder::text("50.00 USD")).unwrap();
 			api.quiet().await;
 		})
 		.await;
