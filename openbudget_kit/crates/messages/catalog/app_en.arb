@@ -4615,7 +4615,7 @@
   "jotRefusedUsedUpThen": "They come back next month. Typing things like “coffee 4.50”, going places and the forms still work.",
   "jotRefusedLocalStillWorks": "Typing things like “coffee 4.50”, going places and the forms still work.",
   "jotRefusedTooLarge": "This is too big to read.",
-  "jotRefusedTooLargeThen": "Files can be up to 4 MB and 20 pages.",
+  "jotRefusedTooLargeThen": "Files can be up to 12 MB and 20 pages.",
   "jotRefusedCantRead": "OpenBudget couldn't read anything in this.",
   "jotRefusedCantReadThen": "If it's a scanned PDF, a photo of the page reads better.",
   "jotRefusedBusy": "The reader is busy.",

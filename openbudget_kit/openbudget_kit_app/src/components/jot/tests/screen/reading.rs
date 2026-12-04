@@ -396,7 +396,7 @@ async fn each_refusal_says_one_honest_sentence() {
 			"413 Payload Too Large",
 			"input_too_large",
 			"This is too big to read.",
-			"Files can be up to 4 MB and 20 pages.",
+			"Files can be up to 12 MB and 20 pages.",
 		),
 		(
 			"202 Accepted",
@@ -471,6 +471,7 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 					mime: Some("application/pdf".into()),
 					size: pdf.len() as u64,
 					bytes: Some(Arc::new(pdf)),
+					staged: None,
 					receipt_qr_codes: Default::default(),
 				}),
 				0,
@@ -958,6 +959,57 @@ async fn what_the_model_writes_is_shown_as_plain_words_in_fixed_places() {
 			// the model proposed beyond them.
 			let actions = super::controls_in(&tester, "jot-actions");
 			assert_eq!(actions, ["Add", "Open the form"], "{actions:?}");
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_eight_megabyte_photo_is_streamed_and_the_kept_scan_is_read() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::reader::TEST_CONSENT.with(|consent| consent.set(true));
+			let eight = vec![0xa5; 8 * 1024 * 1024];
+			let compact = b"\xff\xd8\xff\xe0\0\x10JFIF kept scan".to_vec();
+			let receipts = ReceiptMock::default();
+			*receipts.kept_bytes.lock().unwrap() = Some(compact.clone());
+			let reader = Reader::default();
+			let (session, requests) = serve_with_receipts(
+				vec![("coffee", "Coffee", 1000)],
+				reader,
+				Vec::new(),
+				receipts,
+			)
+			.await;
+			session.remember_entities([household()]);
+			let (_, mut tester) = mount(register(), session, 390.0);
+			let tab = Finder::test_id("jot-tab");
+			appeared(&mut tester, &tab).await;
+			tester.tap(&tab).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+
+			crate::components::intake::TEST_PICKED.set(Some(Ok(Some(
+				crate::receipt_entry::test_staged("Camera.JPG", "image/jpeg", eight.clone())
+					.into_incoming(),
+			))));
+			tester.tap(&button("Choose a file")).unwrap();
+			appeared(&mut tester, &button("Save receipt")).await;
+			tester.tap(&button("Save receipt")).unwrap();
+			appeared(&mut tester, &Finder::text("Saved to Receipts · Camera.jpg")).await;
+
+			// The native stream carried the whole original, byte for byte.
+			let uploads = requests_for(
+				&requests,
+				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability",
+			);
+			assert_eq!(uploads.len(), 1);
+			let uploaded: Vec<u8> = serde_json::from_value(uploads[0].clone()).unwrap();
+			assert_eq!(uploaded.len(), eight.len());
+			assert_eq!(uploaded, eight);
+
+			// The reader received the compact kept scan, not the original.
+			let sent = sent(&mut tester, &requests).await;
+			let data = sent[0]["input"]["data"].as_str().expect("base64 data");
+			assert_eq!(STANDARD.decode(data).unwrap(), compact);
 		})
 		.await;
 }

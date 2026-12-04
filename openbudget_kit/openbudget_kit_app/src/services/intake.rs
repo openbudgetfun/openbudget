@@ -29,9 +29,10 @@ use super::wallet_address::Secret;
 pub(crate) const CSV_LIMIT: u64 = import_csv::MAX_CSV_BYTES as u64;
 /// The largest receipt the server accepts.
 pub(crate) const RECEIPT_LIMIT: u64 = MAX_RECEIPT_BYTES as u64;
-/// The most a source reads of one file; anything larger is judged by its
-/// name and type alone.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+/// The most a source reads of one file in the browser; anything larger is
+/// judged by its name and type alone. Native mobile uses its own bounded
+/// picker instead, because the bridge cannot carry 12 MB in one reply.
+#[cfg_attr(not(all(target_arch = "wasm32", feature = "web")), allow(dead_code))]
 pub(crate) const READ_LIMIT: u64 = RECEIPT_LIMIT;
 
 /// What arrived: a file, or text pasted from the clipboard.
@@ -49,10 +50,24 @@ pub(crate) struct IncomingFile {
 	/// The type the host claimed, if any.
 	pub(crate) mime: Option<String>,
 	pub(crate) size: u64,
-	/// The contents, absent when the file is larger than [`READ_LIMIT`].
+	/// The contents, absent when the file is larger than [`READ_LIMIT`] or
+	/// was copied to app storage by the native picker.
 	pub(crate) bytes: Option<Arc<Vec<u8>>>,
+	/// A native copy of a file too large for one bridge reply.
+	pub(crate) staged: Option<StagedFile>,
 	/// Values decoded by the native camera from these exact JPEG bytes.
 	pub(crate) receipt_qr_codes: ReceiptCodes,
+}
+
+/// One file the native picker copied into app storage because its bytes
+/// cannot cross the bridge in a single reply. The guest holds only a token,
+/// the name, the type and the exact size until the upload starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StagedFile {
+	pub(crate) name: String,
+	pub(crate) mime: String,
+	pub(crate) size: u64,
+	pub(crate) token: String,
 }
 
 /// What OpenBudget made of what arrived. A closed set: every source
@@ -94,8 +109,22 @@ pub(crate) struct Statement {
 pub(crate) struct Receipt {
 	pub(crate) name: String,
 	pub(crate) mime: &'static str,
-	pub(crate) bytes: Arc<Vec<u8>>,
+	pub(crate) size: u64,
+	/// The bytes, when they fit one bridge reply.
+	pub(crate) bytes: Option<Arc<Vec<u8>>>,
+	/// A native copy, when the bytes do not fit one bridge reply.
+	pub(crate) staged: Option<StagedFile>,
 	pub(crate) receipt_qr_codes: ReceiptCodes,
+}
+
+impl Receipt {
+	/// The original's size, whether its bytes crossed the bridge or not.
+	#[cfg_attr(not(test), allow(dead_code))]
+	pub(crate) fn size(&self) -> u64 {
+		self.bytes
+			.as_ref()
+			.map_or(self.size, |bytes| bytes.len() as u64)
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,7 +263,7 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 		return Recognition::Unusable(Unusable::Empty);
 	}
 	let extension = extension(&file.name);
-	let mime = file
+	let claimed = file
 		.mime
 		.as_deref()
 		.unwrap_or_default()
@@ -249,20 +278,34 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 	};
 
 	let receipt = |mime: &'static str| {
-		file.bytes.clone().map(|bytes| {
-			Reading::Receipt(Receipt {
-				name: receipt_name(&file.name, mime),
-				mime,
-				bytes,
-				receipt_qr_codes: if found == Some(Magic::Jpeg) {
-					file.receipt_qr_codes.clone()
-				} else {
-					ReceiptCodes::default()
-				},
-			})
-		})
+		let staged = file.staged.clone().map(|staged| {
+			// The native picker names the type; the copy itself is still
+			// bounded and only uploaded after the person chooses to keep it.
+			StagedFile {
+				name: staged.name,
+				mime: mime.to_owned(),
+				size: staged.size,
+				token: staged.token,
+			}
+		});
+		if file.bytes.is_none() && staged.is_none() {
+			return None;
+		}
+		Some(Reading::Receipt(Receipt {
+			name: receipt_name(&file.name, mime),
+			mime,
+			size: file.size,
+			bytes: file.bytes.clone(),
+			staged,
+			receipt_qr_codes: if found == Some(Magic::Jpeg) && file.bytes.is_some() {
+				file.receipt_qr_codes.clone()
+			} else {
+				ReceiptCodes::default()
+			},
+		}))
 	};
-	let pdf = found == Some(Magic::Pdf) || (found.is_none() && extension == "pdf");
+	let pdf = found == Some(Magic::Pdf)
+		|| (found.is_none() && (extension == "pdf" || claimed == "application/pdf"));
 	if pdf {
 		if let Some(large) = too_large(Kind::Receipt, RECEIPT_LIMIT) {
 			return large;
@@ -281,8 +324,10 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 	let image = match found {
 		Some(Magic::Png) => Some("image/png"),
 		Some(Magic::Jpeg) => Some("image/jpeg"),
-		None if matches!(extension.as_str(), "png") => Some("image/png"),
-		None if matches!(extension.as_str(), "jpg" | "jpeg") => Some("image/jpeg"),
+		None if matches!(extension.as_str(), "png") || claimed == "image/png" => Some("image/png"),
+		None if matches!(extension.as_str(), "jpg" | "jpeg") || claimed == "image/jpeg" => {
+			Some("image/jpeg")
+		}
 		_ => None,
 	};
 	if let Some(mime) = image {
@@ -304,8 +349,8 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 	if matches!(
 		extension.as_str(),
 		"xlsx" | "xls" | "xlsm" | "numbers" | "ods"
-	) || mime.contains("spreadsheet")
-		|| mime.contains("ms-excel")
+	) || claimed.contains("spreadsheet")
+		|| claimed.contains("ms-excel")
 	{
 		return Recognition::One(Reading::NotYet(NotYet::Spreadsheet));
 	}
@@ -320,18 +365,19 @@ fn recognise_file(file: &IncomingFile) -> Recognition {
 	if let Some(format) = bank_file {
 		return Recognition::One(Reading::NotYet(NotYet::BankFile(format)));
 	}
-	if matches!(extension.as_str(), "eml" | "msg") || mime == "message/rfc822" {
+	if matches!(extension.as_str(), "eml" | "msg") || claimed == "message/rfc822" {
 		return Recognition::One(Reading::NotYet(NotYet::Email));
 	}
 	if matches!(found, Some(Magic::Zip | Magic::Ole)) {
 		return Recognition::Unusable(Unusable::Unknown);
 	}
-	let text_kind =
-		matches!(extension.as_str(), "csv" | "txt") || mime.starts_with("text/") || found.is_none();
+	let text_kind = matches!(extension.as_str(), "csv" | "txt")
+		|| claimed.starts_with("text/")
+		|| found.is_none();
 	if !text_kind {
 		return Recognition::Unusable(Unusable::Unknown);
 	}
-	let declared_csv = extension == "csv" || mime == "text/csv";
+	let declared_csv = extension == "csv" || claimed == "text/csv";
 	if declared_csv && let Some(large) = too_large(Kind::Csv, CSV_LIMIT) {
 		return large;
 	}

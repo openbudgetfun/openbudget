@@ -14,6 +14,8 @@ use crate::components::calm;
 use crate::components::intake;
 use crate::components::ledger_icons::Icon;
 use crate::receipt_entry::SelectedFile;
+use crate::receipt_entry::Upload;
+use crate::receipt_entry::upload;
 use crate::routes::Navigation;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
@@ -180,28 +182,10 @@ impl Scope {
 		let receipt_id = match stage {
 			Some(id) => id,
 			None => {
-				let uploaded = self
-					.session
-					.request(|client, token| {
-						let (scope, selected) = (self.clone(), file.clone());
-						async move {
-							if !scope.in_budget() {
-								return Err(Error::InvalidPayload);
-							}
-							// Session only replays a login 401. The private binary
-							// transfer reports capability failures separately.
-							client
-								.upload_inbox_receipt(
-									&token,
-									&scope.entity_id,
-									&selected.name,
-									selected.mime,
-									&selected.bytes,
-								)
-								.await
-						}
-					})
-					.await;
+				if !self.in_budget() {
+					return;
+				}
+				let uploaded = upload(&self.session, &self.entity_id, &file, Upload::Inbox).await;
 				let Ok(id) = uploaded else {
 					self.show(Some(Step::Retry(file, None)));
 					return;
@@ -214,6 +198,7 @@ impl Scope {
 							async move { client.discard_inbox_upload(&token, &entity_id, &id).await }
 						})
 						.await;
+					file.forget_staged().await;
 					return;
 				}
 				id
@@ -240,6 +225,7 @@ impl Scope {
 			self.show(Some(Step::Retry(file, Some(receipt_id))));
 			return;
 		};
+		file.forget_staged().await;
 
 		if !self.in_budget() {
 			return;
@@ -248,22 +234,78 @@ impl Scope {
 			.jot
 			.receipts_revision
 			.update(|revision| *revision += 1);
-		if self.show(Some(Step::Saved(kept.file_name))) {
-			let mime = match file.mime {
-				"image/jpeg" => MediaType::Jpeg,
-				"image/png" => MediaType::Png,
-				"application/pdf" => MediaType::Pdf,
-				_ => return,
-			};
-			let material = Material::File {
-				name: file.name,
-				mime,
-				bytes: file.bytes,
-				receipt_qr_codes: file.receipt_qr_codes,
-			};
-			let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
-			act::begin_read(&self.session, accounts, material);
+		if self.show(Some(Step::Saved(kept.file_name.clone()))) {
+			if let Some(bytes) = file.bytes {
+				let mime = match file.mime {
+					"image/jpeg" => MediaType::Jpeg,
+					"image/png" => MediaType::Png,
+					"application/pdf" => MediaType::Pdf,
+					_ => return,
+				};
+				let material = Material::File {
+					name: file.name,
+					mime,
+					bytes,
+					receipt_qr_codes: file.receipt_qr_codes,
+				};
+				let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
+				act::begin_read(&self.session, accounts, material);
+			} else {
+				self.read_kept(kept);
+			}
 		}
+	}
+
+	/// Reads the compact scan the server kept, not the original that was just
+	/// streamed. This keeps a 5 to 8 MB photo from crossing the bridge a
+	/// second time just to be read.
+	fn read_kept(&self, kept: openbudget_serverpod_client::receipt::InboxReceipt) {
+		let mime = match kept.mime_type.as_str() {
+			"image/jpeg" => MediaType::Jpeg,
+			"image/png" => MediaType::Png,
+			_ => return,
+		};
+		let scope = self.clone();
+		let receipt_id = kept.id;
+		let name = kept.file_name;
+		tasks::spawn(async move {
+			let entity_id = scope.entity_id.clone();
+			let id = receipt_id.clone();
+			let bytes = scope
+				.session
+				.request(move |client, token| {
+					let entity_id = entity_id.clone();
+					let id = id.clone();
+					async move {
+						client
+							.inbox_receipt_bytes(
+								&token,
+								&entity_id,
+								&id,
+								openbudget_reader_client::MAX_FILE_BYTES,
+							)
+							.await
+					}
+				})
+				.await;
+			let Ok(bytes) = bytes else {
+				return;
+			};
+			if !scope.in_budget() || bytes.len() > openbudget_reader_client::MAX_FILE_BYTES {
+				return;
+			}
+			let accounts = BudgetAccounts::for_budget(&scope.session, &scope.entity_id);
+			act::begin_read(
+				&scope.session,
+				accounts,
+				Material::File {
+					name,
+					mime,
+					bytes: Arc::new(bytes),
+					receipt_qr_codes: Default::default(),
+				},
+			);
+		});
 	}
 }
 
@@ -282,8 +324,14 @@ pub(super) fn pick(session: &Session, navigation: &Navigation, camera: bool) {
 			match incoming {
 				None => Ok(None),
 				Some(Incoming::File(file)) => {
-					let bytes = file.bytes.ok_or(En.receipt_file_type())?;
-					SelectedFile::from_scanned(file.name, bytes, file.receipt_qr_codes).map(Some)
+					if let Some(bytes) = file.bytes {
+						SelectedFile::from_scanned(file.name, bytes, file.receipt_qr_codes)
+							.map(Some)
+					} else if let Some(staged) = file.staged {
+						SelectedFile::from_staged(staged).map(Some)
+					} else {
+						Err(En.receipt_file_type())
+					}
 				}
 				_ => Err(En.receipt_file_type()),
 			}

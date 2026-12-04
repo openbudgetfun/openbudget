@@ -987,6 +987,9 @@ mod screen {
 	struct ReceiptMock {
 		staged: Arc<Mutex<Value>>,
 		kept: Arc<Mutex<Option<Value>>>,
+		/// The compact scan the server kept, served through the private
+		/// download capability after keeping.
+		kept_bytes: Arc<Mutex<Option<Vec<u8>>>>,
 		lose_keep_reply: Arc<std::sync::atomic::AtomicBool>,
 		keep_gate: Option<Arc<tokio::sync::Semaphore>>,
 		/// Holds an original's capability until the test lets it through.
@@ -1014,7 +1017,28 @@ mod screen {
 					("200 OK", Value::Null)
 				}
 				"/receipt/keepInInbox" => {
-					let file = self.staged.lock().unwrap().clone();
+					let mut file = self.staged.lock().unwrap().clone();
+					if let Some(bytes) = self.kept_bytes.lock().unwrap().clone() {
+						file["mimeType"] = json!("image/jpeg");
+						file["optimized"] = json!(true);
+						file["originalSizeBytes"] = file["sizeBytes"].clone();
+						file["sizeBytes"] = json!(bytes.len());
+						file["fileName"] = json!(
+							file["fileName"]
+								.as_str()
+								.unwrap_or("Receipt")
+								.rsplit_once('.')
+								.map_or_else(
+									|| {
+										format!(
+											"{}.jpg",
+											file["fileName"].as_str().unwrap_or("Receipt")
+										)
+									},
+									|(stem, _)| format!("{stem}.jpg")
+								)
+						);
+					}
 					*self.kept.lock().unwrap() = Some(file.clone());
 					if let Some(gate) = &self.keep_gate {
 						gate.acquire().await.unwrap().forget();
@@ -1043,6 +1067,12 @@ mod screen {
 						json!(
 							"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
 						),
+					)
+				}
+				_ if path.contains("method=temporaryFile") => {
+					(
+						"200 OK",
+						json!(self.kept_bytes.lock().unwrap().clone().unwrap_or_default()),
 					)
 				}
 				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
@@ -1211,12 +1241,17 @@ mod screen {
 						"/transaction/delete" => ("200 OK", Value::Null),
 						_ => receipts.respond(&path, &body).await,
 					};
-					let response = response.to_string();
+					let response = if path.contains("method=temporaryFile") {
+						serde_json::from_value::<Vec<u8>>(response).unwrap()
+					} else {
+						response.to_string().into_bytes()
+					};
 					let header = format!(
-						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
 						response.len()
 					);
 					socket.write_all(header.as_bytes()).await.unwrap();
+					socket.write_all(&response).await.unwrap();
 				});
 			}
 		});
@@ -1266,6 +1301,7 @@ mod screen {
 				mime: Some(mime.into()),
 				size: bytes.len() as u64,
 				bytes: Some(Arc::new(bytes.to_vec())),
+				staged: None,
 				receipt_qr_codes: Default::default(),
 			}),
 		))));

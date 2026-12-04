@@ -9,13 +9,13 @@ use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use js_sys::Uint8Array;
 use leptos::leptos_dom::helpers::WindowListenerHandle;
 use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use leptoskit::prelude::*;
-use leptoskit_plugin_document_picker::Options;
-use leptoskit_plugin_document_picker::web::read_file;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
+use wasm_bindgen_futures::JsFuture;
 
 use super::Drag;
 use super::arrive;
@@ -230,11 +230,7 @@ async fn read(file: &web_sys::File) -> Incoming {
 	};
 	let mime = file.type_();
 	let bytes = if size <= READ_LIMIT {
-		let options = Options::new(READ_LIMIT as u32).expect("the read limit fits the picker");
-		read_file(file, options)
-			.await
-			.ok()
-			.map(|document| Arc::new(document.bytes.to_vec()))
+		read_file(file).await.ok().map(Arc::new)
 	} else {
 		None
 	};
@@ -243,8 +239,21 @@ async fn read(file: &web_sys::File) -> Incoming {
 		mime: (!mime.is_empty()).then_some(mime),
 		size,
 		bytes,
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})
+}
+
+/// Reads a chosen browser File into a bounded guest buffer. The browser
+/// path has no bridge, so a receipt up to the server's 12 MB limit can be
+/// sent directly; the old plugin's 4 MB option was the only ceiling here.
+async fn read_file(file: &web_sys::File) -> Result<Vec<u8>, ()> {
+	let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| ())?;
+	let bytes = Uint8Array::new(&buffer).to_vec();
+	if bytes.len() as u64 > READ_LIMIT {
+		return Err(());
+	}
+	Ok(bytes)
 }
 
 /// Opens the browser's file chooser for any kind of file: the door, not

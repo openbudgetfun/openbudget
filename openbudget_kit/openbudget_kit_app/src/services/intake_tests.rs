@@ -21,6 +21,7 @@ fn file(name: &str, bytes: &[u8]) -> Incoming {
 		mime: None,
 		size: bytes.len() as u64,
 		bytes: Some(Arc::new(bytes.to_vec())),
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})
 }
@@ -31,6 +32,7 @@ fn unread(name: &str, size: u64) -> Incoming {
 		mime: None,
 		size,
 		bytes: None,
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})
 }
@@ -70,6 +72,7 @@ fn a_csv_is_recognised_by_its_contents_whatever_its_name() {
 		mime: Some("text/csv".into()),
 		size: STATEMENT.len() as u64,
 		bytes: Some(Arc::new(STATEMENT.as_bytes().to_vec())),
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	};
 	assert!(matches!(
@@ -130,7 +133,7 @@ fn photos_are_receipts_and_keep_their_bytes() {
 			panic!("{name}: {found:?}");
 		};
 		assert_eq!(receipt.mime, mime);
-		assert_eq!(&receipt.bytes[..], bytes);
+		assert_eq!(receipt.bytes.as_deref().map(Vec::as_slice), Some(bytes));
 		assert_eq!(receipt.name, name);
 	}
 	assert_eq!(
@@ -215,18 +218,18 @@ fn financial_files_the_app_cannot_read_yet_say_so() {
 
 #[test]
 fn files_over_the_limit_name_the_limit() {
-	let receipt = recognise(&unread("Big scan.jpg", 13_000_000));
+	let receipt = recognise(&unread("Big scan.jpg", 12_582_913));
 	assert_eq!(
 		receipt,
 		Recognition::TooLarge {
 			kind: Kind::Receipt,
-			size: 13_000_000,
+			size: 12_582_913,
 			limit: RECEIPT_LIMIT
 		}
 	);
 	assert_eq!(
 		sentence(&receipt),
-		"This file is 12.4 MB. Receipts can be up to 12 MB."
+		"This file is 12.1 MB. Receipts can be up to 12 MB."
 	);
 	let csv = recognise(&unread("Year.csv", 2_400_000));
 	assert_eq!(
@@ -373,4 +376,60 @@ fn a_pasted_secret_is_named_and_not_kept() {
 	));
 	assert_eq!(key, Recognition::Secret(Secret::PrivateKey));
 	assert!(!format!("{key:?}").contains("5HueCGU8"));
+}
+
+fn staged(name: &str, mime: &str, size: u64) -> Incoming {
+	Incoming::File(IncomingFile {
+		name: name.into(),
+		mime: Some(mime.into()),
+		size,
+		bytes: None,
+		staged: Some(StagedFile {
+			name: name.into(),
+			mime: mime.into(),
+			size,
+			token: "staged-token".into(),
+		}),
+		receipt_qr_codes: Default::default(),
+	})
+}
+
+#[test]
+fn a_photo_too_large_for_one_bridge_reply_is_still_a_receipt() {
+	let eight = 8 * 1024 * 1024;
+	let found = recognise(&staged("Camera.JPG", "image/jpeg", eight));
+	let Recognition::One(Reading::Receipt(receipt)) = &found else {
+		panic!("{found:?}");
+	};
+	assert_eq!(receipt.mime, "image/jpeg");
+	assert_eq!(receipt.size(), eight);
+	assert_eq!(receipt.bytes, None);
+	assert_eq!(
+		receipt.staged.as_ref().map(|staged| staged.token.as_str()),
+		Some("staged-token")
+	);
+	assert_eq!(sentence(&found), "This looks like a photo of a receipt.");
+
+	let found = recognise(&staged("Scan.PNG", "image/png", 5 * 1024 * 1024));
+	let Recognition::One(Reading::Receipt(receipt)) = &found else {
+		panic!("{found:?}");
+	};
+	assert_eq!(receipt.mime, "image/png");
+}
+
+#[test]
+fn a_staged_file_over_the_limit_names_its_exact_size() {
+	let found = recognise(&staged("Huge.jpg", "image/jpeg", 12_582_913));
+	assert_eq!(
+		found,
+		Recognition::TooLarge {
+			kind: Kind::Receipt,
+			size: 12_582_913,
+			limit: RECEIPT_LIMIT,
+		}
+	);
+	assert_eq!(
+		sentence(&found),
+		"This file is 12.1 MB. Receipts can be up to 12 MB."
+	);
 }

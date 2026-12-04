@@ -101,7 +101,10 @@ mod tests {
 		photo.extend_from_slice(jpeg);
 		let envelope = |rest: &[u8]| [photo.as_slice(), rest].concat();
 		let valid = selected(&envelope(b"\x02\x02\0 a\x01\0a")).unwrap();
-		assert_eq!(valid.bytes.as_slice(), jpeg);
+		assert_eq!(
+			valid.bytes.as_ref().map(|bytes| bytes.as_slice()),
+			Some(&jpeg[..])
+		);
 		assert_eq!(
 			valid.receipt_qr_codes,
 			ReceiptCodes::new(vec![" a".into(), "a".into()]).unwrap(),

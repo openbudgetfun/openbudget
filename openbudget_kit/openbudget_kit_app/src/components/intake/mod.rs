@@ -772,12 +772,26 @@ mod sources {
 			if let Some(started) = started {
 				return started.await;
 			}
-			#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+			#[cfg(all(
+				target_arch = "wasm32",
+				feature = "native",
+				any(feature = "ios", feature = "android"),
+				not(feature = "web")
+			))]
+			{
+				return crate::receipt_entry::pick_file_for_intake().await;
+			}
+			#[cfg(all(
+				target_arch = "wasm32",
+				feature = "native",
+				not(any(feature = "ios", feature = "android")),
+				not(feature = "web")
+			))]
 			{
 				use leptoskit_bridge::Error;
 				use leptoskit_plugin_document_picker::Options;
-				let options = Options::new(crate::services::intake::READ_LIMIT as u32)
-					.expect("the read limit fits the document picker");
+				let options = Options::new(leptoskit_plugin_document_picker::MAX_BYTES)
+					.expect("the document picker's own limit is valid");
 				return match leptoskit_plugin_document_picker::pick(options).await {
 					Ok(document) => {
 						Ok(Some(Incoming::File(
@@ -786,13 +800,14 @@ mod sources {
 								mime: document.mime_type,
 								size: document.bytes.len() as u64,
 								bytes: Some(std::sync::Arc::new(document.bytes.to_vec())),
+								staged: None,
 								receipt_qr_codes: Default::default(),
 							},
 						)))
 					}
 					Err(Error::Cancelled) => Ok(None),
 					Err(Error::TooLarge) => {
-						Err("This file is over 12 MB, the most OpenBudget can read.")
+						Err("This file is over 4 MB, the most this picker can read.")
 					}
 					Err(Error::PermissionDenied) => {
 						Err("Access was blocked. Check permissions or choose a file.")
@@ -1209,13 +1224,7 @@ fn run(
 			receipt_entry::hand_over(navigation, entity_id, offer.generation, receipt.clone());
 		}
 		Act::SaveReceipt => {
-			let Some(Material::File {
-				name,
-				bytes,
-				receipt_qr_codes,
-				..
-			}) = &offer.material
-			else {
+			let Some(file) = offer.preview.clone() else {
 				return;
 			};
 			if !place.personal
@@ -1224,19 +1233,6 @@ fn run(
 			{
 				return;
 			}
-			let file = match &offer.preview {
-				Some(file) => file.clone(),
-				None => {
-					let Ok(file) = SelectedFile::from_scanned(
-						name.clone(),
-						bytes.clone(),
-						receipt_qr_codes.clone(),
-					) else {
-						return;
-					};
-					file
-				}
-			};
 			// Only the offer holding this pick can start the upload. A stale
 			// press after the door closes or another pick arrives has no effect.
 			let chosen = door
@@ -1244,8 +1240,10 @@ fn run(
 				.try_update(|current| {
 					current
 						.take_if(|current| {
-							matches!(&current.material, Some(Material::File { bytes: picked, .. })
-						if std::sync::Arc::ptr_eq(bytes, picked))
+							current
+								.preview
+								.as_ref()
+								.is_some_and(|picked| picked.same_choice(&file))
 						})
 						.is_some()
 				})

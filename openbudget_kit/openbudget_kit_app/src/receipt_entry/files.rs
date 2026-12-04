@@ -4,6 +4,8 @@ use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
 
 use crate::services::intake::Receipt;
+use crate::services::intake::StagedFile;
+use crate::services::session::Session;
 
 #[cfg(any(
 	test,
@@ -18,16 +20,65 @@ mod scanner;
 #[cfg(test)]
 pub(crate) use scanner::TEST_SCAN_REPLY;
 
-/// A receipt chosen, photographed or dropped, with its contents, before
-/// anything is uploaded.
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+mod native;
+
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+pub(crate) use native::PickedFile;
+
+/// A receipt chosen, photographed or dropped, before anything is uploaded.
+///
+/// Small files carry their bytes, as they always have. A file too large for
+/// one bridge reply is copied by the native picker into app storage and
+/// carried as a [`StagedFile`] token; nothing is read into the guest and the
+/// original is streamed to the server only after the person chooses to keep
+/// it.
 #[derive(Clone)]
 pub(crate) struct SelectedFile {
 	pub(crate) name: String,
 	pub(crate) mime: &'static str,
-	pub(crate) bytes: Arc<Vec<u8>>,
+	pub(crate) bytes: Option<Arc<Vec<u8>>>,
+	pub(crate) staged: Option<StagedFile>,
 	pub(crate) receipt_qr_codes: ReceiptCodes,
+	/// Shared by clones, so a stale screen cannot upload another pick's file.
+	id: Arc<()>,
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	preview: Option<Arc<browser::Preview>>,
+}
+
+/// The name a receipt shows: no path, no control characters, and a name
+/// even when the host gave none.
+fn clean_name(name: &str, mime: &str) -> String {
+	let clean: String = name
+		.trim()
+		.chars()
+		.filter(|ch| !ch.is_control() && !matches!(ch, '/' | '\\'))
+		.take(70)
+		.collect();
+	if clean.is_empty() {
+		let extension = match mime {
+			"application/pdf" => "pdf",
+			"image/png" => "png",
+			_ => "jpg",
+		};
+		format!("Receipt.{extension}")
+	} else {
+		clean
+	}
 }
 
 impl SelectedFile {
@@ -39,26 +90,16 @@ impl SelectedFile {
 		if bytes.len() > MAX_RECEIPT_BYTES {
 			return Err("Choose a receipt up to 12 MB.");
 		}
-		let (mime, extension) = if bytes.starts_with(b"%PDF-") {
-			("application/pdf", "pdf")
+		let mime = if bytes.starts_with(b"%PDF-") {
+			"application/pdf"
 		} else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-			("image/png", "png")
+			"image/png"
 		} else if bytes.starts_with(b"\xff\xd8\xff") {
-			("image/jpeg", "jpg")
+			"image/jpeg"
 		} else {
 			return Err("Choose a JPEG, PNG or PDF receipt.");
 		};
-		let name: String = name
-			.trim()
-			.chars()
-			.filter(|ch| !ch.is_control() && !matches!(ch, '/' | '\\'))
-			.take(70)
-			.collect();
-		let name = if name.is_empty() {
-			format!("Receipt.{extension}")
-		} else {
-			name
-		};
+		let name = clean_name(&name, mime);
 
 		Ok(Self {
 			name,
@@ -68,8 +109,43 @@ impl SelectedFile {
 				.then(|| browser::Preview::new(&bytes, mime))
 				.flatten()
 				.map(Arc::new),
-			bytes,
+			bytes: Some(bytes),
+			staged: None,
 			receipt_qr_codes: ReceiptCodes::default(),
+			id: Arc::new(()),
+		})
+	}
+
+	/// A file the native picker copied into app storage. Its type comes from
+	/// the picker, and its exact size is known without reading its bytes.
+	pub(crate) fn from_staged(staged: StagedFile) -> Result<Self, &'static str> {
+		if staged.size == 0 || staged.size > MAX_RECEIPT_BYTES as u64 {
+			return Err("Choose a receipt up to 12 MB.");
+		}
+		if staged.token.is_empty() {
+			return Err("Could not open the receipt. Try again or choose a different file.");
+		}
+		let mime = match staged.mime.as_str() {
+			"application/pdf" => "application/pdf",
+			"image/png" => "image/png",
+			"image/jpeg" => "image/jpeg",
+			_ => return Err("Choose a JPEG, PNG or PDF receipt."),
+		};
+		let name = clean_name(&staged.name, mime);
+		Ok(Self {
+			name,
+			mime,
+			bytes: None,
+			staged: Some(StagedFile {
+				name: staged.name,
+				mime: staged.mime,
+				size: staged.size,
+				token: staged.token,
+			}),
+			receipt_qr_codes: ReceiptCodes::default(),
+			id: Arc::new(()),
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			preview: None,
 		})
 	}
 }
@@ -88,20 +164,73 @@ impl SelectedFile {
 
 	/// Carries any scanner metadata along with the same receipt image.
 	pub(crate) fn from_receipt(receipt: &Receipt) -> Result<Self, &'static str> {
-		Self::from_scanned(
-			receipt.name.clone(),
-			Arc::clone(&receipt.bytes),
-			receipt.receipt_qr_codes.clone(),
-		)
+		if let Some(bytes) = &receipt.bytes {
+			return Self::from_scanned(
+				receipt.name.clone(),
+				Arc::clone(bytes),
+				receipt.receipt_qr_codes.clone(),
+			);
+		}
+		if let Some(staged) = &receipt.staged {
+			let mut selected = Self::from_staged(StagedFile {
+				name: receipt.name.clone(),
+				mime: receipt.mime.to_owned(),
+				size: staged.size,
+				token: staged.token.clone(),
+			})?;
+			selected.name = receipt.name.clone();
+			return Ok(selected);
+		}
+		Err("Could not open the receipt. Try again or choose a different file.")
 	}
+
+	/// The original's exact size, whether it crossed the bridge or not.
+	pub(crate) fn size(&self) -> u64 {
+		match &self.bytes {
+			Some(bytes) => bytes.len() as u64,
+			None => self.staged.as_ref().map_or(0, |staged| staged.size),
+		}
+	}
+
+	/// Whether these two handles name the same chosen original.
+	pub(crate) fn same_choice(&self, other: &Self) -> bool {
+		Arc::ptr_eq(&self.id, &other.id)
+	}
+
+	/// Drops the native copy once the server has kept it.
+	#[cfg(any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "web")
+		)
+	))]
+	pub(crate) async fn forget_staged(&self) {
+		if let Some(staged) = &self.staged {
+			native::forget(&staged.token).await;
+		}
+	}
+
+	#[cfg(not(any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "web")
+		)
+	)))]
+	pub(crate) async fn forget_staged(&self) {}
 
 	/// The file as it arrives at the file door.
 	pub(crate) fn into_incoming(self) -> crate::services::intake::Incoming {
+		let size = self.size();
 		crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
 			name: self.name,
 			mime: Some(self.mime.to_owned()),
-			size: self.bytes.len() as u64,
-			bytes: Some(self.bytes),
+			size,
+			bytes: self.bytes,
+			staged: self.staged,
 			receipt_qr_codes: self.receipt_qr_codes,
 		})
 	}
@@ -113,6 +242,289 @@ impl SelectedFile {
 		#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 		None
 	}
+}
+
+/// Where a chosen original goes: a book entry, or the personal receipt
+/// inbox that Jot keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Upload {
+	Books,
+	Inbox,
+}
+
+/// Uploads `file` and returns its stage ID. Small files travel through the
+/// regular authenticated client. A staged file asks the server for one
+/// private capability, then lets the native picker stream the copied file
+/// straight to storage, so no large bytes cross the bridge.
+pub(crate) async fn upload(
+	session: &Session,
+	entity_id: &str,
+	file: &SelectedFile,
+	destination: Upload,
+) -> Result<String, &'static str> {
+	const FAILED: &str = "Could not upload this receipt. Try again or choose a different file.";
+	let generation = session.generation();
+	if let Some(bytes) = &file.bytes {
+		let bytes = Arc::clone(bytes);
+		let name = file.name.clone();
+		let mime = file.mime;
+		let entity_id = entity_id.to_owned();
+		return session
+			.request(move |client, token| {
+				let bytes = Arc::clone(&bytes);
+				let entity_id = entity_id.clone();
+				let name = name.clone();
+				async move {
+					match destination {
+						Upload::Books => {
+							client
+								.upload_receipt(&token, &entity_id, &name, mime, &bytes)
+								.await
+						}
+						Upload::Inbox => {
+							client
+								.upload_inbox_receipt(&token, &entity_id, &name, mime, &bytes)
+								.await
+						}
+					}
+				}
+			})
+			.await
+			.map_err(|_| FAILED);
+	}
+
+	let staged = file.staged.as_ref().ok_or(FAILED)?;
+	let entity_id = entity_id.to_owned();
+	let begin_entity_id = entity_id.clone();
+	let name = file.name.clone();
+	let begin_name = name.clone();
+	let mime = file.mime;
+	let size = staged.size;
+	let origin = session.client().api_origin();
+	let staging = session
+		.request(move |client, token| {
+			let entity_id = begin_entity_id.clone();
+			let name = begin_name.clone();
+			async move {
+				match destination {
+					Upload::Books => {
+						client
+							.begin_upload(&token, &entity_id, &name, mime, size as usize)
+							.await
+					}
+					Upload::Inbox => {
+						client
+							.begin_inbox_upload(&token, &entity_id, &name, mime, size as usize)
+							.await
+					}
+				}
+			}
+		})
+		.await
+		.map_err(|_| FAILED)?;
+
+	let sent = native_upload(&origin, &staging.upload_url, &staged.token, size).await;
+	let same_session = session.generation() == generation;
+	if sent.is_err() || !same_session {
+		if same_session {
+			discard_stage(
+				session,
+				generation,
+				entity_id,
+				&staging.receipt_id,
+				destination,
+			)
+			.await;
+		}
+		return Err(FAILED);
+	}
+	Ok(staging.receipt_id)
+}
+
+async fn discard_stage(
+	session: &Session,
+	generation: u64,
+	entity_id: String,
+	receipt_id: &str,
+	destination: Upload,
+) {
+	let receipt_id = receipt_id.to_owned();
+	let _ = session
+		.request_once(generation, move |client, token| {
+			let entity_id = entity_id.clone();
+			let receipt_id = receipt_id.clone();
+			async move {
+				match destination {
+					Upload::Books => {
+						client
+							.discard_receipt(&token, &entity_id, &receipt_id)
+							.await
+					}
+					Upload::Inbox => {
+						client
+							.discard_inbox_upload(&token, &entity_id, &receipt_id)
+							.await
+					}
+				}
+			}
+		})
+		.await;
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+async fn native_upload(
+	origin: &str,
+	url: &str,
+	token: &str,
+	size: u64,
+) -> Result<(), &'static str> {
+	use leptoskit_bridge::Error;
+	use leptoskit_bridge::MethodId;
+	use leptoskit_bridge::guest::Client;
+
+	const UPLOAD: u32 = 1;
+	const INVALID: &str = "Could not upload this receipt. Try again or choose a different file.";
+
+	let client = Client::new("receipt-file").map_err(|_| INVALID)?;
+	let mut payload = Vec::with_capacity(origin.len() + url.len() + token.len() + 24);
+	for text in [origin, url, token] {
+		let length = u32::try_from(text.len()).map_err(|_| INVALID)?;
+		payload.extend_from_slice(&length.to_le_bytes());
+		payload.extend_from_slice(text.as_bytes());
+	}
+	payload.extend_from_slice(&(size as u32).to_le_bytes());
+	payload.extend_from_slice(&((size >> 32) as u32).to_le_bytes());
+	let reply = client
+		.call(MethodId(UPLOAD), &payload)
+		.map_err(|_| INVALID)?
+		.await
+		.map_err(|error| {
+			match error {
+				Error::TooLarge => "This receipt is larger than the server accepts.",
+				Error::PermissionDenied => "Uploading this receipt was blocked. Check permissions.",
+				Error::Cancelled => "The receipt upload was cancelled. Try again.",
+				_ => INVALID,
+			}
+		})?;
+	if reply.len() != 8 {
+		return Err(INVALID);
+	}
+	let sent = u64::from_le_bytes(reply[..8].try_into().map_err(|_| INVALID)?);
+	if sent != size {
+		return Err(INVALID);
+	}
+	Ok(())
+}
+
+#[cfg(test)]
+async fn native_upload(
+	_origin: &str,
+	url: &str,
+	_token: &str,
+	size: u64,
+) -> Result<(), &'static str> {
+	native::test_upload(url, size).await
+}
+
+#[cfg(not(any(
+	test,
+	all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+)))]
+async fn native_upload(
+	_origin: &str,
+	_url: &str,
+	_token: &str,
+	_size: u64,
+) -> Result<(), &'static str> {
+	Err("Uploading a large receipt is unavailable here.")
+}
+
+/// The native picker's reply as the file door receives it. A file too large
+/// for one reply keeps its exact size with no bytes, so the door can say how
+/// large it is rather than guess.
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)
+))]
+#[cfg_attr(
+	not(all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	)),
+	allow(dead_code)
+)]
+pub(crate) async fn pick_file_for_intake()
+-> Result<Option<crate::services::intake::Incoming>, &'static str> {
+	use crate::services::intake::Incoming;
+	use crate::services::intake::IncomingFile;
+
+	Ok(match native::pick(MAX_RECEIPT_BYTES as u32).await? {
+		None => None,
+		Some(PickedFile::Bytes { name, mime, bytes }) => {
+			Some(Incoming::File(IncomingFile {
+				name,
+				mime: Some(mime),
+				size: bytes.len() as u64,
+				bytes: Some(Arc::new(bytes)),
+				staged: None,
+				receipt_qr_codes: Default::default(),
+			}))
+		}
+		Some(PickedFile::Staged(staged)) => {
+			let size = staged.size;
+			Some(Incoming::File(IncomingFile {
+				name: staged.name.clone(),
+				mime: Some(staged.mime.clone()),
+				size,
+				bytes: None,
+				staged: Some(staged),
+				receipt_qr_codes: Default::default(),
+			}))
+		}
+		Some(PickedFile::TooLarge { name, mime, size }) => {
+			Some(Incoming::File(IncomingFile {
+				name,
+				mime: Some(mime),
+				size,
+				bytes: None,
+				staged: None,
+				receipt_qr_codes: Default::default(),
+			}))
+		}
+	})
+}
+
+#[cfg(test)]
+pub(crate) fn test_staged(name: &str, mime: &str, bytes: Vec<u8>) -> SelectedFile {
+	native::expect_upload(bytes.clone());
+	native::expect_pick(encode_pick_reply(name, mime, &bytes));
+	SelectedFile::from_staged(StagedFile {
+		name: name.into(),
+		mime: mime.into(),
+		size: bytes.len() as u64,
+		token: "test-staged-file".into(),
+	})
+	.expect("a valid staged receipt")
+}
+
+#[cfg(test)]
+fn encode_pick_reply(name: &str, mime: &str, bytes: &[u8]) -> Vec<u8> {
+	let mut reply = Vec::new();
+	reply.extend_from_slice(&0u32.to_le_bytes());
+	for text in [name, mime] {
+		reply.extend_from_slice(&(text.len() as u32).to_le_bytes());
+		reply.extend_from_slice(text.as_bytes());
+	}
+	reply.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+	reply.extend_from_slice(&0u32.to_le_bytes());
+	reply.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+	reply.extend_from_slice(bytes);
+	reply
 }
 
 pub(crate) fn can_take_photo() -> bool {
@@ -127,7 +539,7 @@ pub(super) enum Source {
 
 #[cfg(test)]
 thread_local! {
-	pub(super) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
+	pub(crate) static TEST_PICKED: std::cell::RefCell<Option<Result<Option<SelectedFile>, &'static str>>> = const { std::cell::RefCell::new(None) };
 	pub(crate) static TEST_OPENED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -154,12 +566,29 @@ pub(super) fn pick(
 			Err(error) => Err(error),
 		});
 
-		#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+		#[cfg(all(
+			target_arch = "wasm32",
+			feature = "native",
+			any(feature = "ios", feature = "android"),
+			not(feature = "web")
+		))]
+		return match source {
+			Source::File => {
+				native::pick(MAX_RECEIPT_BYTES as u32)
+					.await?
+					.map_or(Ok(None), PickedFile::into_selected)
+			}
+			Source::Camera => scanner::capture().await,
+		};
+
+		#[cfg(all(
+			target_arch = "wasm32",
+			feature = "native",
+			not(any(feature = "ios", feature = "android")),
+			not(feature = "web")
+		))]
 		return match source {
 			Source::File => picked(leptoskit_plugin_document_picker::pick(picker_options()).await),
-			#[cfg(any(feature = "ios", feature = "android"))]
-			Source::Camera => scanner::capture().await,
-			#[cfg(not(any(feature = "ios", feature = "android")))]
 			Source::Camera => Err("This picker is unavailable here. Try another option."),
 		};
 
@@ -171,13 +600,25 @@ pub(super) fn pick(
 	}
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+	target_arch = "wasm32",
+	any(
+		feature = "web",
+		all(feature = "native", not(any(feature = "ios", feature = "android")))
+	)
+))]
 fn picker_options() -> leptoskit_plugin_document_picker::Options {
-	leptoskit_plugin_document_picker::Options::new(MAX_RECEIPT_BYTES as u32)
-		.expect("receipt limit fits the document picker")
+	leptoskit_plugin_document_picker::Options::new(leptoskit_plugin_document_picker::MAX_BYTES)
+		.expect("the document picker's own limit is valid")
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+	target_arch = "wasm32",
+	any(
+		feature = "web",
+		all(feature = "native", not(any(feature = "ios", feature = "android")))
+	)
+))]
 fn picked(
 	result: Result<leptoskit_plugin_document_picker::Document, leptoskit_bridge::Error>,
 ) -> Result<Option<SelectedFile>, &'static str> {

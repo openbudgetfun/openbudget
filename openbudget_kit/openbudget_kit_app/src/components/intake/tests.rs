@@ -15,6 +15,7 @@ fn found(name: &str, bytes: &[u8]) -> Found {
 		mime: None,
 		size: bytes.len() as u64,
 		bytes: Some(Arc::new(bytes.to_vec())),
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})))
 }

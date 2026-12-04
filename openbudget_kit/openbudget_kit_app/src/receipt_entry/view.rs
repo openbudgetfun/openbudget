@@ -125,7 +125,7 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 		"image/png" => "PNG image",
 		_ => "JPEG image",
 	};
-	let size = file.bytes.len();
+	let size = file.size();
 	let size = if size >= 1024 * 1024 {
 		format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
 	} else {
@@ -191,7 +191,9 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 		} else {
 			let enter = screen.clone();
 			let existing = screen.clone();
-			body = body.child(local_reading(screen, state, file.mime));
+			if file.bytes.is_some() {
+				body = body.child(local_reading(screen, state, file.mime));
+			}
 			body = body
 				.child(
 					SketchPrimary("Enter details")

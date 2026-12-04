@@ -387,6 +387,10 @@ impl Client {
 				leptoskit_plugin_http::Config::new([base_url.origin().ascii_serialization()])
 					.map_err(|_| Error::InvalidUrl)?;
 			config.timeout = std::time::Duration::from_secs(180);
+			// A browser sends a receipt upload straight from memory. The
+			// server accepts up to 12 MB, so the old plugin default of 8 MB
+			// must not decide this before the server does.
+			config.max_body_bytes = receipt::MAX_RECEIPT_BYTES;
 			leptoskit_plugin_http::Client::new(config).map_err(|_| Error::Transport)?
 		};
 		Ok(Self {

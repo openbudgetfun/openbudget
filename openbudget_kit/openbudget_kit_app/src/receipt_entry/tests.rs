@@ -553,12 +553,13 @@ async fn a_receipt_from_the_file_door_opens_already_chosen_and_uploads_nothing()
 			let (mut ui, nav, api, session) = mount_signed_in(CHOOSER).await;
 			let generation = session.generation();
 			let receipt = |name: &str| {
+				let bytes = b"%PDF-1.4\n% Synthetic taxi receipt\n%%EOF\n".to_vec();
 				crate::services::intake::Receipt {
 					name: name.into(),
 					mime: "application/pdf",
-					bytes: std::sync::Arc::new(
-						b"%PDF-1.4\n% Synthetic taxi receipt\n%%EOF\n".to_vec(),
-					),
+					size: bytes.len() as u64,
+					bytes: Some(std::sync::Arc::new(bytes)),
+					staged: None,
 					receipt_qr_codes: Default::default(),
 				}
 			};
@@ -583,6 +584,52 @@ async fn a_receipt_from_the_file_door_opens_already_chosen_and_uploads_nothing()
 					.await
 					.is_err()
 			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_eight_megabyte_photo_is_streamed_into_the_editable_review() {
+	LocalSet::new()
+		.run_until(async {
+			let (mut ui, _, api) = mount().await;
+			load_books(&api).await;
+			shown(&mut ui, "Choose a file").await;
+
+			let photo = vec![0xff; 8 * 1024 * 1024];
+			files::TEST_PICKED.set(Some(Ok(Some(
+				crate::receipt_entry::test_staged("Camera.JPG", "image/jpeg", photo.clone()),
+			))));
+			press(&mut ui, "Choose a file");
+			shown(&mut ui, "JPEG image · 8.0 MB · not saved yet").await;
+
+			press(&mut ui, "Read with OpenBudget server");
+			rpc(
+				&api,
+				"/receipt/beginUpload",
+				json!({"entityId":"book", "fileName":"Camera.JPG", "mimeType":"image/jpeg", "sizeBytes":photo.len()}),
+				json!({"receiptId":"original", "uploadDescription":json!({"type":"binary", "url":format!("http://localhost{UPLOAD}")}).to_string()}),
+			)
+			.await;
+			respond(&api, UPLOAD, &photo, b"true", false).await;
+			rpc(
+				&api,
+				"/receipt/extract",
+				json!({"entityId":"book", "receiptId":"original"}),
+				json!({
+					"date":"2026-11-29",
+					"details":{"currencyCode":"GBP", "totalMinor":2400,
+						"lines":["Total: GBP 24.00"]}
+				}),
+			)
+			.await;
+			shown(&mut ui, "Review receipt details").await;
+			ui.enter_text(&Finder::label("Total paid"), "29.00").unwrap();
+			press(&mut ui, "Paid from");
+			press(&mut ui, "100 Cash");
+			press(&mut ui, "Spending category");
+			press(&mut ui, "200 Supplies");
+			assert!(ui.query_by_text("Receipt text").unwrap().is_none());
 		})
 		.await;
 }

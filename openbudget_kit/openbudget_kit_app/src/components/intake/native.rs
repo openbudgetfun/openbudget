@@ -16,7 +16,6 @@ use super::reading;
 use crate::routes::Navigation;
 use crate::services::intake::Incoming;
 use crate::services::intake::IncomingFile;
-use crate::services::intake::READ_LIMIT;
 use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
@@ -81,7 +80,8 @@ async fn listen(session: Session, navigation: Navigation) {
 }
 
 async fn read(file: DroppedFile) -> Incoming {
-	let options = Options::new(READ_LIMIT as u32).expect("the read limit fits the picker");
+	let options = Options::new(leptoskit_plugin_document_picker::MAX_BYTES)
+		.expect("the document picker's own limit is valid");
 	let bytes = file
 		.read(options)
 		.await
@@ -93,6 +93,7 @@ async fn read(file: DroppedFile) -> Incoming {
 		mime: file.info.mime_type,
 		size: bytes.as_ref().map_or(file.size, |bytes| bytes.len() as u64),
 		bytes,
+		staged: None,
 		receipt_qr_codes: Default::default(),
 	})
 }
