@@ -9,6 +9,7 @@ mod tests;
 pub(crate) use files::SelectedFile;
 pub(crate) use files::can_take_photo;
 pub(crate) use files::open_download;
+pub(crate) use files::open_page;
 pub(crate) use files::pick_paper;
 #[cfg(test)]
 pub(crate) use files::TEST_PICKED;

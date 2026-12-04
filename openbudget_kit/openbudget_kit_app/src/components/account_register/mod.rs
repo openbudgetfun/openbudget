@@ -9,6 +9,7 @@ mod import;
 mod reconcile;
 mod selection;
 mod table;
+mod month;
 mod papers;
 mod terms;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

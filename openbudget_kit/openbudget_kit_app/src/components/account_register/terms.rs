@@ -1015,6 +1015,12 @@ pub(super) fn payoff_sheet(ctx: &Context, accounts: &[Account]) -> Element {
 		.map(|today| debt::groups(accounts, &terms, today))
 		.unwrap_or_default();
 	let today = today(ctx);
+	let recent = super::month::recent(ctx, today).get();
+	let entity = ctx.session.budget_entity(&ctx.route.entity_id);
+	let base_currency = entity
+		.as_ref()
+		.map_or_else(String::new, |entity| entity.base_currency_code.clone());
+	let country = entity.map_or_else(String::new, |entity| entity.country_code);
 	let mut form = View()
 		.class("gap-4")
 		.child(
@@ -1035,9 +1041,22 @@ pub(super) fn payoff_sheet(ctx: &Context, accounts: &[Account]) -> Element {
 	if groups.is_empty() {
 		form = form.child(calm::empty("Nothing is owed on your debts.", None));
 	}
+	let mut signs = Vec::new();
+	let mut sections = Vec::new();
 	for group in groups {
-		form = form.child(payoff_group(ctx, &group, today));
+		let (section, situation) = payoff_group(ctx, &group, today, &recent, &base_currency);
+		if let Some(situation) = situation {
+			for sign in openbudget_debt::help::signs(situation) {
+				if !signs.contains(&sign) {
+					signs.push(sign);
+				}
+			}
+		}
+		sections.push(section);
 	}
+	form = form
+		.children(super::month::signposts(&country, &signs))
+		.children(sections);
 	ledger_layout::sheet(
 		"Pay off debts",
 		"accounts-payoff-sheet",
@@ -1047,7 +1066,13 @@ pub(super) fn payoff_sheet(ctx: &Context, accounts: &[Account]) -> Element {
 	)
 }
 
-fn payoff_group(ctx: &Context, group: &debt::Group, today: Option<NaiveDate>) -> Element {
+fn payoff_group(
+	ctx: &Context,
+	group: &debt::Group,
+	today: Option<NaiveDate>,
+	recent: &super::month::Recent,
+	base_currency: &str,
+) -> (Element, Option<openbudget_debt::help::Situation>) {
 	let code = group.currency.clone();
 	let decimals = openbudget_money::currency_decimals_for_code(&code);
 	let required = group.required();
@@ -1102,8 +1127,19 @@ fn payoff_group(ctx: &Context, group: &debt::Group, today: Option<NaiveDate>) ->
 			.on_change(move |value| typed.set(value.to_owned())),
 	));
 	let Some(monthly) = monthly else {
-		return section.child(Text("Enter an amount to see the plans.").class("text-sm"));
+		return (
+			section.child(Text("Enter an amount to see the plans.").class("text-sm")),
+			None,
+		);
 	};
+	let situation = super::month::situation(group, monthly, recent);
+	section = section.children(super::month::this_month(
+		group,
+		monthly,
+		recent,
+		base_currency,
+		&month,
+	));
 	let plans = openbudget_debt::plan::compare(&group.debts, monthly);
 	let baseline = plans[0].interest_minor;
 	let best = plans
@@ -1200,7 +1236,7 @@ fn payoff_group(ctx: &Context, group: &debt::Group, today: Option<NaiveDate>) ->
 				})),
 		);
 	}
-	section.child(list)
+	(section.child(list), Some(situation))
 }
 
 /// Terms Jot read, as the sheets' terms. A promotion read as a number of

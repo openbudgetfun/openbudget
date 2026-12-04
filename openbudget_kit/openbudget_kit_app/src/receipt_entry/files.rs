@@ -195,6 +195,20 @@ fn picked(
 	}
 }
 
+/// Opens a web page beside the app: a new tab on the web, the browser on
+/// a phone or computer.
+pub(crate) async fn open_page(url: &str) -> Result<(), ()> {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	return web_sys::window()
+		.ok_or(())?
+		.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer")
+		.map(|_| ())
+		.map_err(|_| ());
+
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	open_download(url).await
+}
+
 pub(crate) async fn open_download(url: &str) -> Result<(), ()> {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	return web_sys::window()

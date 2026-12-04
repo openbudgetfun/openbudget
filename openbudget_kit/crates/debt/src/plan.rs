@@ -134,6 +134,18 @@ impl Plan {
 /// goes to one debt at a time in the strategy's order, and rolls on to the
 /// next as each is cleared. [`Strategy::Minimums`] ignores the amount.
 pub fn plan(debts: &[Debt], monthly_minor: i64, strategy: Strategy) -> Plan {
+	plan_with_first(debts, monthly_minor, monthly_minor, strategy)
+}
+
+/// Like [`plan`], with `first_minor` to spend in the coming month and
+/// `monthly_minor` in every month after it: one month paid more or less
+/// than the plan.
+pub fn plan_with_first(
+	debts: &[Debt],
+	first_minor: i64,
+	monthly_minor: i64,
+	strategy: Strategy,
+) -> Plan {
 	let mut state: Vec<State> = debts
 		.iter()
 		.filter(|debt| debt.owed_minor > 0)
@@ -154,6 +166,7 @@ pub fn plan(debts: &[Debt], monthly_minor: i64, strategy: Strategy) -> Plan {
 		}
 		let budget = match strategy {
 			Strategy::Minimums => required,
+			_ if month == 1 => first_minor.max(0),
 			_ => monthly_minor.max(0),
 		};
 		short = short.max(required - budget);

@@ -169,6 +169,16 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							"deferredInterest":false,"minimumPlusInterest":false}
 					])
 				}
+				// Two months over what was assigned, then one £200 under.
+				"/report/monthSummaries" if body["entityId"] == json!("cars") => {
+					let month = |month: i32, activity: i64| {
+						json!({"month":month,"incomeMinor":0,"uncategorizedMinor":0,
+							"fxDifferenceMinor":0,"allocatedMinor":200_000,"activityMinor":activity,
+							"overspentLastMonthMinor":0,"assignedInFutureMinor":0,
+							"readyToAssignMinor":0,"availableMinor":0})
+					};
+					json!([month(202_611, -180_000), month(202_609, -210_000), month(202_610, -205_000)])
+				}
 				"/account/listDocuments" if body["accountId"] == json!("golf") => {
 					json!([document("signed", "Golf agreement.pdf", 182_000)])
 				}
@@ -1846,6 +1856,45 @@ async fn the_overview_lists_debts_and_compares_ways_to_pay_them_off() {
 					"The lenders ask for about £325.90 next month.",
 				))
 				.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn last_month_moves_this_months_amount_and_shortfalls_point_to_free_advice() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::services::account_terms::read_in_tests();
+			let (session, _) = fixture(false).await;
+			// A budget in the UK, in pounds.
+			session.remember_entities([serde_json::from_value(entity("cars", "Car budget")).unwrap()]);
+			let route = Accounts::new("cars").with_sheet("payoff");
+			let (_, mut tester) = mount(route, session, 1440.0, 3200.0);
+			appeared(&mut tester, &Finder::test_id("payoff-month-GBP")).await;
+			// £200 under: half of it on top of the £325.90 the lenders ask.
+			tester
+				.get(&Finder::text(
+					"Last month you spent £200.00 less than you assigned. Half of what was left, £100.00, could go to debts this month: £425.90 in all.",
+				))
+				.unwrap();
+			// What paying it does, for each way of paying, side by side.
+			let tree = tester.tree();
+			assert!(tree.contains("Highest rate first: debt-free by"), "{tree}");
+			assert!(tree.contains("Smallest balance first: debt-free by"), "{tree}");
+			// Nothing in the figures calls for advice yet.
+			assert!(tester.find_all(&Finder::test_id("payoff-help")).is_empty());
+
+			// Less than the lenders ask is a sign; free advice is offered and
+			// no debt solution is named.
+			enter(&mut tester, "Each month for debts (GBP)", "200");
+			appeared(&mut tester, &Finder::test_id("payoff-help")).await;
+			tester
+				.get(&Finder::text(
+					"The lenders ask for more this month than you have for debts.",
+				))
+				.unwrap();
+			tester.get(&button("Open MoneyHelper")).unwrap();
+			tester.get(&button("Open StepChange")).unwrap();
 		})
 		.await;
 }
