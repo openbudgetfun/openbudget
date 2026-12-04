@@ -4,9 +4,29 @@ The numbers OpenBudget is held to, how to measure them again, and what each chan
 
 ## Current numbers
 
-Measured on 2026-11-25 in a cloud session (4 vCPU, headless Chromium, PostgreSQL 16).
+The Rust app's numbers were measured on 2026-12-04, the rest on 2026-11-25, in a cloud session (4 vCPU, headless Chromium, PostgreSQL 16).
 
-### Web app (`openbudget_app`, release build)
+### Rust web app (`openbudget_kit`, `lk build --release --platform web`)
+
+First load of `/login` from the app's own SSR server, with an empty cache, on slow 4G (Lighthouse's mobile preset: 150 ms round trip, 1.6 Mbps down). Medians of 5 runs.
+
+| Metric                                | Value                                 |
+| ------------------------------------- | ------------------------------------- |
+| Bytes on the wire                     | 1.95 MB                               |
+| Bytes after decoding                  | 7.63 MB                               |
+| Requests                              | 7                                     |
+| WebAssembly client                    | 7.13 MiB, 1.76 MiB brotli             |
+| Fonts downloaded                      | 2 WOFF2 slices, 85 KB                 |
+| First contentful paint                | 356 ms                                |
+| Client downloaded (`wasmMs`)          | 9.19 s                                |
+| Fonts downloaded (`fontsMs`)          | 9.91 s                                |
+| Largest contentful paint              | 9.36 s                                |
+| TrueType faces for the native hosts   | 3 files, 1.10 MiB                     |
+| WOFF2 slices in web builds            | 14 files, 557 KiB, 121 KiB Latin-only |
+
+The SSR document has an empty body, so nothing but the background draws until the client has downloaded and rendered (see the first item under "Where the time goes next"). Fonts are only requested once it has.
+
+### Archived Flutter web app (`openbudget_app`, release build)
 
 First load of `/` with an empty cache, until Flutter's `flutter-first-frame` event. "Slow 4G" is Lighthouse's mobile preset: 150 ms round trip, 1.6 Mbps down.
 
@@ -54,7 +74,23 @@ Bodies under 1 KB are sent as they are, since the gzip framing would eat most of
 
 ## How to measure
 
-### Web app and website
+### Rust web app
+
+Build the release client and run the SSR server it built, then point `tools/perf/web_load.mjs` at a page with `--url`. The server sends its own precompressed files, so the script does not compress anything itself. The reader backend refuses to start without an OpenCode key; any placeholder works for measuring.
+
+```sh
+cd openbudget_kit
+lk build --release --platform web
+opencodeZenApiKey=placeholder LEPTOS_SITE_ROOT=dist LEPTOS_SITE_PKG_DIR=pkg \
+  LEPTOS_SITE_ADDR=127.0.0.1:3100 LEPTOS_OUTPUT_NAME=openbudget_kit_app LEPTOS_ENV=PROD \
+  target/release/openbudget_kit &
+cd ..
+node tools/perf/web_load.mjs --url http://127.0.0.1:3100/login --network 4g --runs 5
+```
+
+`fonts` in the output lists every font file the page downloaded. `python3 tools/fonts.py --check` (from `openbudget_kit/`) verifies the faces are compact and the WOFF2 slices and their `@font-face` rules match the TrueType files.
+
+### Archived Flutter web app and website
 
 `tools/perf/web_load.mjs` serves a build directory the way a CDN does (brotli or gzip when the browser accepts it), loads it in headless Chromium with an emulated network and prints one JSON object: timings, requests, wire and decoded bytes, split by kind. Requests to other hosts (Apple and Google sign-in scripts) are blocked and listed, because a sandbox cannot reach them and they are outside what the build controls.
 
@@ -90,6 +126,27 @@ dart test --run-skipped -t benchmark test/benchmark/
 The benchmark starts its own PostgreSQL cluster with `pg_stat_statements` loaded (set `OPENBUDGET_TEST_POSTGRES_BIN` when `initdb` is not on the `PATH`), seeds the household book and prints the table above as JSON. Set `OPENBUDGET_BENCH_OUT=results.json` to also write it to a file. It is tagged `benchmark` and skipped in normal runs.
 
 ## History
+
+### 2026-12-04: compact Skribble faces, and WOFF2 slices by script for the Rust web app
+
+Before is `main` at `be95cb4`, after is the same with this change, both built with the LeptosKit CLI at `0a322165` and measured on `/login`, slow 4G, medians of 5 runs.
+
+| Metric                                  | Before   | After    | Change |
+| --------------------------------------- | -------- | -------- | ------ |
+| Fonts on the wire, first load           | 1.14 MB  | 85 KB    | −93%   |
+| Bytes on the wire, first load           | 3.01 MB  | 1.95 MB  | −35%   |
+| Bytes after decoding, first load        | 8.68 MB  | 7.63 MB  | −12%   |
+| Requests                                | 8        | 7        | −1     |
+| Fonts downloaded (`fontsMs`)            | 14.94 s  | 9.91 s   | −5.0 s |
+| Largest contentful paint                | 9.34 s   | 9.36 s   | same   |
+| TrueType faces shipped in native builds | 1.29 MiB | 1.10 MiB | −15%   |
+
+The font re-encoding measured on the Flutter app on 2026-11-25 never reached `main`, and the Rust app took the same upstream files. LeptosKit's precompression skips fonts, on the grounds that they are already compressed, which holds for WOFF2 but not for TrueType, so browsers downloaded the TrueType files whole.
+
+- `openbudget_kit/tools/fonts.py` rewrites every glyph in TrueType's compact encoding and drops the glyph names. Outlines, instructions, metrics, the character map, the layout tables and the headers stay the same, checked glyph by glyph with fontTools. Each Linear Playful face goes from 208 KiB to 138 KiB and Noto from 907 KiB to 855 KiB.
+- It also cuts each face into WOFF2 slices by script (Latin with every currency sign, extended Latin, Greek, Cyrillic, Devanagari, the rest) in `openbudget_kit/public/fonts`, which only web builds copy, and writes their `@font-face` rules with exact `unicode-range`s into `assets/app.css`. English pages download only the two Latin slices they draw with. Every rule falls back to the TrueType file.
+- The web shell no longer links LeptosKit's generated `leptoskit-fonts.css`, which named the same families with the whole TrueType files and, linked after `app.css`, won over it.
+- Screenshots of `/` and `/login` with reduced motion are pixel-identical before and after. Largest contentful paint does not move because it waits for the client (next steps).
 
 ### 2026-11-25: load screens after sign-in on demand, English-only built-in localizations
 
@@ -132,6 +189,14 @@ What changed:
 ## Where the time goes next
 
 The biggest remaining costs, largest first, are the candidates for the next pull requests:
+
+Rust app:
+
+1. **The SSR document's body is empty.** Every page draws only after the 1.76 MiB brotli client downloads and renders (9.2 s on slow 4G). Rendering the first screen on the server would put it on screen at about first contentful paint, with fonts requested straight away.
+2. **The client is one 7.13 MiB module.** LeptosKit splits code marked `#[lazy]` (and lazy routes) into chunks (`bundle.split` is on), but the app marks none. The screens after sign-in are the obvious first chunks, as the Flutter app's deferred libraries were. `bundle.optimize = "smallest"` is another cheap try.
+3. **LeptosKit does not precompress TrueType fonts** (`is_compressible` in `leptoskit_cli/src/compress.rs`), which costs any app that declares `[theme.fonts]` its fonts' full size on the web. Worth fixing upstream; this app no longer serves TrueType to browsers.
+
+Archived Flutter app:
 
 1. **CanvasKit is 1.85 MB on the wire.** A WebAssembly build (`--wasm`, skwasm) renders faster in browsers that support it. `FlutterRoute` already sends the cross-origin isolation headers it needs, but they also block the Apple and Google sign-in scripts, so that needs care.
 2. **17 font faces still load before the first frame (1.51 MB).** Dropping weights the screens barely use, or a Latin-only subset, would save up to another megabyte.
