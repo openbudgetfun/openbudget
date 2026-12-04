@@ -30,6 +30,22 @@ class AgentTokenEndpoint extends Endpoint {
     canPropose: canPropose,
   );
 
+  /// Creates a token at one access level and returns its secret once.
+  ///
+  /// `write` lets the agent change data directly; `propose` lets it suggest
+  /// changes; `read` only reads.
+  Future<AgentAccessTokenCreated> createAccessTokenWithLevel(
+    Session session,
+    String name,
+    AgentAccessLevel accessLevel,
+  ) => _tokens.create(
+    session,
+    userId: requireAgentUserId(session),
+    name: name,
+    canPropose: accessLevel != AgentAccessLevel.read,
+    canWrite: accessLevel == AgentAccessLevel.write,
+  );
+
   /// Lists the user's tokens without their secret.
   Future<List<AgentAccessTokenView>> listAccessTokens(Session session) =>
       _tokens.list(session, requireAgentUserId(session));

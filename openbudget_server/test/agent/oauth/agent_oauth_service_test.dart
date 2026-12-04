@@ -1,0 +1,544 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_handler.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
+import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
+import 'package:openbudget_server/src/agent/oauth/agent_oauth_service.dart';
+import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import '../../integration/test_tools/serverpod_test_tools.dart';
+
+var _userCounter = 0;
+
+const _verifier = 'a-long-random-pkce-verifier-with-enough-entropy-0123456789';
+const _claudeCallback = 'https://claude.ai/api/mcp/auth_callback';
+
+Map<String, Object?> _json(AgentMcpResponse response) =>
+    jsonDecode(response.body) as Map<String, Object?>;
+
+Uri _location(AgentMcpResponse response) =>
+    Uri.parse(response.headers['location']!);
+
+void main() {
+  withServerpod('Given AgentOAuthService', (sessionBuilder, endpoints) {
+    late Session session;
+    late UuidValue userId;
+    late AgentOAuthConfig config;
+    late DateTime now;
+    late AgentOAuthService service;
+
+    setUp(() async {
+      final counter = ++_userCounter;
+      userId = UuidValue.fromString(
+        '60000000-0000-4000-a000-${counter.toRadixString(16).padLeft(12, '0')}',
+      );
+      session = sessionBuilder.build();
+      await session.db.unsafeExecute(
+        'INSERT INTO serverpod_auth_core_user '
+        '(id, "createdAt", "scopeNames", blocked) '
+        "VALUES (@id::uuid, now(), '[]'::json, false) "
+        'ON CONFLICT (id) DO NOTHING',
+        parameters: QueryParameters.named({'id': userId.toString()}),
+      );
+      config = AgentOAuthConfig.of(session)!;
+      now = DateTime.utc(2026, 12, 4, 12);
+      service = AgentOAuthService(clock: () => now);
+    });
+
+    Future<String> registerClient({
+      List<String> redirects = const [_claudeCallback],
+    }) async {
+      final response = await service.register(
+        session,
+        jsonEncode({'client_name': 'Claude', 'redirect_uris': redirects}),
+      );
+      expect(response.statusCode, 201);
+      return _json(response)['client_id']! as String;
+    }
+
+    Map<String, String> authorizeQuery(
+      String clientId, {
+      String redirect = _claudeCallback,
+      String scope = 'openbudget.read openbudget.propose',
+    }) => {
+      'response_type': 'code',
+      'client_id': clientId,
+      'redirect_uri': redirect,
+      'state': 'xyz',
+      'scope': scope,
+      'code_challenge': AgentOAuthService.pkceChallenge(_verifier),
+      'code_challenge_method': 'S256',
+      'resource': config.resource.toString(),
+    };
+
+    Future<String> handleFor(Map<String, String> query) async {
+      final response = await service.authorize(session, config, query);
+      expect(response.statusCode, 302);
+      final location = _location(response);
+      expect(location.path, '/connect');
+      return location.queryParameters['request']!;
+    }
+
+    Future<Map<String, Object?>> connect({
+      AgentAccessLevel level = AgentAccessLevel.propose,
+      String? clientId,
+    }) async {
+      final id = clientId ?? await registerClient();
+      final handle = await handleFor(authorizeQuery(id));
+      final decision = await service.approve(
+        session,
+        userId: userId,
+        handle: handle,
+        level: level,
+      );
+      final code = Uri.parse(
+        decision.redirectUrl,
+      ).queryParameters['code']!;
+      final response = await service.token(session, config, {
+        'grant_type': 'authorization_code',
+        'code': code,
+        'code_verifier': _verifier,
+        'client_id': id,
+        'redirect_uri': _claudeCallback,
+        'resource': config.resource.toString(),
+      });
+      expect(response.statusCode, 200, reason: response.body);
+      return _json(response);
+    }
+
+    group('when publishing metadata', () {
+      test('then the resource names this server and the issuer', () {
+        final resource = AgentOAuthService.protectedResourceMetadata(config);
+        expect(resource['resource'], config.resource.toString());
+        expect(resource['authorization_servers'], [config.issuer]);
+        expect(resource['scopes_supported'], [
+          'openbudget.read',
+          'openbudget.propose',
+        ]);
+      });
+
+      test('then the authorization server advertises PKCE, CIMD and iss', () {
+        final server = AgentOAuthService.authorizationServerMetadata(config);
+        expect(server['issuer'], config.issuer);
+        expect(server['code_challenge_methods_supported'], ['S256']);
+        expect(server['client_id_metadata_document_supported'], isTrue);
+        expect(
+          server['authorization_response_iss_parameter_supported'],
+          isTrue,
+        );
+        expect(server['token_endpoint_auth_methods_supported'], ['none']);
+        expect(server['registration_endpoint'], isNotNull);
+        expect(server['response_types_supported'], ['code']);
+        expect(server['scopes_supported'], contains('offline_access'));
+      });
+
+      test('then the challenge points at the resource metadata', () {
+        final challenge = AgentOAuthService.challenge(config);
+        expect(challenge, startsWith('Bearer '));
+        expect(challenge, contains(config.resourceMetadataUrl));
+        expect(
+          challenge,
+          contains('scope="openbudget.read openbudget.propose"'),
+        );
+      });
+    });
+
+    group('when registering a client', () {
+      test('then https, loopback and app schemes are accepted', () async {
+        final response = await service.register(
+          session,
+          jsonEncode({
+            'client_name': 'Many',
+            'redirect_uris': [
+              _claudeCallback,
+              'http://127.0.0.1/callback',
+              'com.example.app:/oauth',
+            ],
+            'token_endpoint_auth_method': 'client_secret_basic',
+          }),
+        );
+        expect(response.statusCode, 201);
+        expect(_json(response)['token_endpoint_auth_method'], 'none');
+      });
+
+      test('then plain http and javascript redirects are refused', () async {
+        for (final uri in ['http://evil.example/cb', 'javascript:alert(1)']) {
+          final response = await service.register(
+            session,
+            jsonEncode({
+              'redirect_uris': [uri],
+            }),
+          );
+          expect(response.statusCode, 400);
+          expect(_json(response)['error'], 'invalid_redirect_uri');
+        }
+      });
+    });
+
+    group('when authorizing', () {
+      test('then an unknown client gets a page, never a redirect', () async {
+        final response = await service.authorize(
+          session,
+          config,
+          authorizeQuery('obc-unknown'),
+        );
+        expect(response.statusCode, 400);
+        expect(response.headers['location'], isNull);
+        expect(response.body, contains('Could not connect'));
+      });
+
+      test('then an unregistered redirect gets a page', () async {
+        final clientId = await registerClient();
+        final response = await service.authorize(
+          session,
+          config,
+          authorizeQuery(clientId, redirect: 'https://evil.example/cb'),
+        );
+        expect(response.statusCode, 400);
+        expect(response.headers['location'], isNull);
+      });
+
+      test('then missing PKCE goes back to the client with iss', () async {
+        final clientId = await registerClient();
+        final query = authorizeQuery(clientId)..remove('code_challenge');
+        final response = await service.authorize(session, config, query);
+        final location = _location(response);
+        expect(location.toString(), startsWith(_claudeCallback));
+        expect(location.queryParameters['error'], 'invalid_request');
+        expect(location.queryParameters['state'], 'xyz');
+        expect(location.queryParameters['iss'], config.issuer);
+      });
+
+      test('then a token for another resource is refused', () async {
+        final clientId = await registerClient();
+        final query = authorizeQuery(clientId)
+          ..['resource'] = 'https://other.example/mcp';
+        final location = _location(
+          await service.authorize(session, config, query),
+        );
+        expect(location.queryParameters['error'], 'invalid_target');
+      });
+
+      test('then loopback redirects match on any port', () async {
+        final clientId = await registerClient(
+          redirects: ['http://localhost/callback'],
+        );
+        final handle = await handleFor(
+          authorizeQuery(clientId, redirect: 'http://localhost:43117/callback'),
+        );
+        final view = await service.describe(session, handle: handle);
+        expect(view.loopbackOnly, isTrue);
+        expect(view.redirectHost, 'localhost');
+      });
+
+      test('then the connect screen starts on the level asked for, '
+          'up to suggestions', () async {
+        final clientId = await registerClient();
+        final handle = await handleFor(authorizeQuery(clientId));
+        final view = await service.describe(session, handle: handle);
+        expect(view.clientName, 'Claude');
+        expect(view.redirectHost, 'claude.ai');
+        expect(view.loopbackOnly, isFalse);
+        expect(view.suggestedLevel, AgentAccessLevel.propose);
+
+        final stepUp = await handleFor(
+          authorizeQuery(clientId, scope: 'openbudget.write'),
+        );
+        final asked = await service.describe(session, handle: stepUp);
+        expect(asked.requestedLevel, AgentAccessLevel.write);
+        // Full control is always a deliberate choice on the screen.
+        expect(asked.suggestedLevel, AgentAccessLevel.propose);
+      });
+
+      test('then denying sends access_denied back', () async {
+        final clientId = await registerClient();
+        final handle = await handleFor(authorizeQuery(clientId));
+        final decision = await service.deny(session, handle: handle);
+        final location = Uri.parse(decision.redirectUrl);
+        expect(location.queryParameters['error'], 'access_denied');
+        expect(location.queryParameters['iss'], config.issuer);
+        await expectLater(
+          service.describe(session, handle: handle),
+          throwsA(isA<NotFoundException>()),
+        );
+      });
+    });
+
+    group('when exchanging tokens', () {
+      test('then the code gives an access and refresh token', () async {
+        final tokens = await connect();
+        expect(tokens['token_type'], 'Bearer');
+        expect(tokens['expires_in'], 3600);
+        expect(tokens['scope'], 'openbudget.read openbudget.propose');
+        expect(tokens['access_token'], startsWith('oba_'));
+        expect(tokens['refresh_token'], startsWith('obr_'));
+
+        final caller = await service.authenticate(
+          session,
+          config,
+          tokens['access_token']! as String,
+        );
+        expect(caller!.userId, userId);
+        expect(caller.accessLevel, AgentAccessLevel.propose);
+      });
+
+      test('then a wrong verifier is refused', () async {
+        final clientId = await registerClient();
+        final handle = await handleFor(authorizeQuery(clientId));
+        final decision = await service.approve(
+          session,
+          userId: userId,
+          handle: handle,
+          level: AgentAccessLevel.read,
+        );
+        final response = await service.token(session, config, {
+          'grant_type': 'authorization_code',
+          'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
+          'code_verifier': 'not-the-verifier-not-the-verifier-not-the-verifier',
+        });
+        expect(response.statusCode, 400);
+        expect(_json(response)['error'], 'invalid_grant');
+      });
+
+      test('then a replayed code revokes what it produced', () async {
+        final clientId = await registerClient();
+        final handle = await handleFor(authorizeQuery(clientId));
+        final decision = await service.approve(
+          session,
+          userId: userId,
+          handle: handle,
+          level: AgentAccessLevel.read,
+        );
+        final form = {
+          'grant_type': 'authorization_code',
+          'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
+          'code_verifier': _verifier,
+        };
+        final first = _json(await service.token(session, config, form));
+        final replay = await service.token(session, config, form);
+        expect(_json(replay)['error'], 'invalid_grant');
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            first['access_token']! as String,
+          ),
+          isNull,
+        );
+      });
+
+      test('then refreshing rotates the refresh token', () async {
+        final tokens = await connect();
+        final refresh = tokens['refresh_token']! as String;
+        final next = _json(
+          await service.token(session, config, {
+            'grant_type': 'refresh_token',
+            'refresh_token': refresh,
+          }),
+        );
+        expect(next['refresh_token'], isNot(refresh));
+        final reuse = await service.token(session, config, {
+          'grant_type': 'refresh_token',
+          'refresh_token': refresh,
+        });
+        expect(_json(reuse)['error'], 'invalid_grant');
+      });
+
+      test("then Google's connected apps keep one refresh token", () async {
+        const google =
+            'https://oauth-redirect.googleusercontent.com/r/openbudget';
+        final clientId = await registerClient(redirects: [google]);
+        final handle = await handleFor(
+          authorizeQuery(clientId, redirect: google),
+        );
+        final decision = await service.approve(
+          session,
+          userId: userId,
+          handle: handle,
+          level: AgentAccessLevel.read,
+        );
+        final tokens = _json(
+          await service.token(session, config, {
+            'grant_type': 'authorization_code',
+            'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
+            'code_verifier': _verifier,
+          }),
+        );
+        final refresh = tokens['refresh_token']! as String;
+        final next = _json(
+          await service.token(session, config, {
+            'grant_type': 'refresh_token',
+            'refresh_token': refresh,
+          }),
+        );
+        expect(next['refresh_token'], refresh);
+      });
+
+      test('then an expired access token is refused', () async {
+        final tokens = await connect();
+        now = now.add(const Duration(hours: 2));
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            tokens['access_token']! as String,
+          ),
+          isNull,
+        );
+      });
+
+      test('then a tampered access token is refused', () async {
+        final tokens = await connect();
+        final token = tokens['access_token']! as String;
+        final tampered = '${token.substring(0, token.length - 2)}xx';
+        expect(await service.authenticate(session, config, tampered), isNull);
+      });
+
+      test('then revoking ends access at once', () async {
+        final tokens = await connect();
+        final revoked = await service.revoke(session, config, {
+          'token': tokens['refresh_token']! as String,
+        });
+        expect(revoked.statusCode, 200);
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            tokens['access_token']! as String,
+          ),
+          isNull,
+        );
+      });
+    });
+
+    group('when a client uses a metadata document', () {
+      const documentUrl = 'https://chatgpt.example/oauth/client.json';
+
+      setUp(() {
+        AgentEgressGuard.lookup = (_) async => [
+          InternetAddress('93.184.216.34'),
+        ];
+        AgentOAuthService.fetchMetadataDocument = (url) async => http.Response(
+          jsonEncode({
+            'client_id': documentUrl,
+            'client_name': 'ChatGPT',
+            'redirect_uris': ['https://chatgpt.example/connector/oauth/cb'],
+            'token_endpoint_auth_method': 'none',
+          }),
+          200,
+        );
+      });
+
+      tearDown(() {
+        AgentEgressGuard.lookup = InternetAddress.lookup;
+      });
+
+      test('then the document names the client and its redirects', () async {
+        final handle = await handleFor(
+          authorizeQuery(
+            documentUrl,
+            redirect: 'https://chatgpt.example/connector/oauth/cb',
+          ),
+        );
+        final view = await service.describe(session, handle: handle);
+        expect(view.clientName, 'ChatGPT');
+        expect(view.redirectHost, 'chatgpt.example');
+      });
+
+      test('then a document for another id is refused', () async {
+        AgentOAuthService.fetchMetadataDocument = (url) async => http.Response(
+          jsonEncode({
+            'client_id': 'https://someone-else.example/client.json',
+            'redirect_uris': [_claudeCallback],
+          }),
+          200,
+        );
+        final response = await service.authorize(
+          session,
+          config,
+          authorizeQuery(
+            'https://other.example/oauth/client.json',
+          ),
+        );
+        expect(response.statusCode, 400);
+      });
+    });
+
+    group('when the person manages connections', () {
+      test('then connections are listed and can be disconnected', () async {
+        final tokens = await connect(level: AgentAccessLevel.write);
+        final connections = await service.listConnections(session, userId);
+        final oauth = connections.firstWhere((c) => c.kind == 'oauth');
+        expect(oauth.name, 'Claude');
+        expect(oauth.accessLevel, AgentAccessLevel.write);
+
+        await service.revokeConnection(
+          session,
+          userId: userId,
+          grantId: oauth.id,
+        );
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            tokens['access_token']! as String,
+          ),
+          isNull,
+        );
+      });
+
+      test('then a full-control token sees the write tools over MCP', () async {
+        final tokens = await connect(level: AgentAccessLevel.write);
+        final response = await AgentMcpHandler(oauth: service).handle(
+          session,
+          httpMethod: 'POST',
+          rawBody: jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': 'tools/list',
+          }),
+          authorization: 'Bearer ${tokens['access_token']}',
+        );
+        expect(response.statusCode, 200);
+        final tools =
+            (_json(response)['result']! as Map<String, Object?>)['tools']!
+                as List<Object?>;
+        final names = [
+          for (final tool in tools) (tool! as Map<String, Object?>)['name'],
+        ];
+        expect(names, contains('create_transaction'));
+        expect(names, contains('apply_proposal'));
+      });
+
+      test('then a suggest connection gets a step-up challenge', () async {
+        final tokens = await connect();
+        final response = await AgentMcpHandler(oauth: service).handle(
+          session,
+          httpMethod: 'POST',
+          rawBody: jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': 'tools/call',
+            'params': {
+              'name': 'create_transaction',
+              'arguments': <String, Object?>{},
+            },
+          }),
+          authorization: 'Bearer ${tokens['access_token']}',
+        );
+        final result = _json(response)['result']! as Map<String, Object?>;
+        expect(result['isError'], isTrue);
+        final meta = result['_meta']! as Map<String, Object?>;
+        final challenge =
+            (meta['mcp/www_authenticate']! as List<Object?>).single! as String;
+        expect(challenge, contains('insufficient_scope'));
+        expect(challenge, contains('openbudget.write'));
+      });
+    });
+  });
+}
