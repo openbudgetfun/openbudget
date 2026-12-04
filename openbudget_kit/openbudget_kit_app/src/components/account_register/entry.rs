@@ -595,7 +595,7 @@ impl Entry {
 			})
 			.collect();
 		let new = (!draft.payee.trim().is_empty() && choices.is_empty())
-			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-xs"));
+			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-[0.8125rem]"));
 		View()
 			.test_id("register-phone-recents")
 			.class("min-w-0 flex-row items-center gap-x-2")
@@ -1094,7 +1094,7 @@ impl Entry {
 			calm::money_marker(
 				MoneyState::of(available),
 				&budget_amount(available, code),
-				"text-xs",
+				"text-[0.8125rem]",
 				"size-4",
 				33,
 			)
@@ -1599,7 +1599,7 @@ pub(super) fn field(label: &str, value: &str) -> Element {
 pub(super) fn labeled(label: &str, field: Element) -> Element {
 	View()
 		.class("min-w-0 gap-1")
-		.child(Text(label.to_owned()).class("text-xs font-semibold"))
+		.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold"))
 		.child(field)
 }
 

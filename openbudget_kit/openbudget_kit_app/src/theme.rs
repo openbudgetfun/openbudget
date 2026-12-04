@@ -664,6 +664,30 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
+	/// The hand-drawn faces have a small x-height, and at 12 points their
+	/// strokes run together, so no text is drawn smaller than 13 points
+	/// (0.8125rem): labels, hints and table headings included.
+	#[test]
+	fn no_text_is_smaller_than_thirteen_points() {
+		let mut offenders = Vec::new();
+		for (location, line) in app_source() {
+			if line.contains(concat!("text-", "xs")) {
+				offenders.push(format!("{location}: 0.75rem"));
+			}
+			let mut rest = line.as_str();
+			while let Some(start) = rest.find("text-[") {
+				rest = &rest[start + "text-[".len()..];
+				let value = rest.split(']').next().unwrap_or_default();
+				if let Some(rem) = value.strip_suffix("rem")
+					&& rem.parse::<f32>().is_ok_and(|size| size < 0.8125)
+				{
+					offenders.push(format!("{location}: {value}"));
+				}
+			}
+		}
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// The Android, iOS and macOS hosts drop one-sided borders, so rules are
 	/// drawn with `calm::rule` instead.
 	#[test]

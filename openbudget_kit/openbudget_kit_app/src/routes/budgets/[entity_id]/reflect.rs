@@ -262,6 +262,8 @@ struct Budget {
 	current: NaiveDate,
 	/// The budget's time zone, which says what day it is for its rates.
 	time_zone: String,
+	/// The budget itself, which the header names.
+	entity: openbudget_serverpod_client::Entity,
 }
 
 #[derive(Clone, Debug)]
@@ -338,9 +340,10 @@ async fn read_budget(client: Client, token: String, entity_id: String) -> Result
 		.find(|summary| summary.entity.id.as_deref() == Some(entity_id.as_str()))
 		.ok_or(Error::InvalidPayload)?;
 	Ok(Budget {
-		currency: summary.entity.base_currency_code,
+		currency: summary.entity.base_currency_code.clone(),
 		current: month_of(summary.month).ok_or(Error::InvalidPayload)?,
-		time_zone: summary.entity.time_zone,
+		time_zone: summary.entity.time_zone.clone(),
+		entity: summary.entity,
 	})
 }
 
@@ -519,6 +522,7 @@ impl Screen {
 					// Kept even if the reports fail, so a retry reads only them.
 					if current() && session.generation() == self.generation {
 						self.budget.set(Some(budget.clone()));
+						session.remember_entities([budget.entity.clone()]);
 					}
 					session
 						.request(move |client, token| {
@@ -872,7 +876,7 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 			.aria_hidden(true)
 			.children((0..=4).rev().map(|tick| {
 				Text(axis_label(step * tick, currency))
-					.class("text-xs leading-4")
+					.class("text-[0.8125rem] leading-4")
 					.class(tone_class("text", INK_3))
 			}));
 		let every = report.months.len().div_ceil(12);
@@ -888,7 +892,7 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 				month.date.format("%b").to_string()
 			};
 			Text(label)
-				.class("min-w-0 flex-1 text-center text-xs")
+				.class("min-w-0 flex-1 text-center text-[0.8125rem]")
 				.class(if now { "font-bold" } else { "" })
 				.class(tone_class("text", if now { INK } else { INK_2 }))
 		});
@@ -938,7 +942,7 @@ fn figure(label: &str, value: Element, note: Option<String>, spoken: String) -> 
 		.child(
 			Text(label.to_uppercase())
 				.aria_hidden(true)
-				.class("text-xs font-bold tracking-wider")
+				.class("text-[0.8125rem] font-bold tracking-wider")
 				.class(tone_class("text", INK_2)),
 		)
 		.child(value.aria_hidden(true))
@@ -1194,7 +1198,7 @@ fn categories(
 			right(
 				"w-9",
 				Text(share)
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			),
 		];
@@ -1264,7 +1268,7 @@ fn categories(
 				.child(right(
 					"w-9",
 					Text(percent(others, total))
-						.class("text-xs")
+						.class("text-[0.8125rem]")
 						.class(tone_class("text", INK_3)),
 				)),
 			),
@@ -1351,7 +1355,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 					)
 					.children(now.then(|| {
 						Text("so far")
-							.class("text-xs")
+							.class("text-[0.8125rem]")
 							.class(tone_class("text", INK_3))
 					})),
 			)
@@ -1839,7 +1843,7 @@ fn transactions(
 								.children(original.map(|original| {
 									Text(original)
 										.class(FIGURES)
-										.class("text-xs")
+										.class("text-[0.8125rem]")
 										.class(tone_class("text", INK_2))
 								}));
 							View().role(Role::ListItem).child(

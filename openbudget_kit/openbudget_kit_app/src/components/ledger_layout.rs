@@ -363,7 +363,7 @@ pub(crate) fn column(label: &str, class: &str, right: bool) -> Element {
 		.role(Role::ColumnHeader)
 		.class(class)
 		.class(if right { "items-end pr-1" } else { "" })
-		.child(Text(label.to_owned()).class("text-xs font-bold"))
+		.child(Text(label.to_owned()).class("text-[0.8125rem] font-bold"))
 }
 
 pub(crate) fn chip(
@@ -384,7 +384,7 @@ pub(crate) fn chip(
 					if selected { BALLPOINT } else { CONTROL },
 				))
 				.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-				.child(Text(label.to_owned()).class("text-xs font-semibold"))
+				.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold"))
 				.children(badge),
 		)
 }

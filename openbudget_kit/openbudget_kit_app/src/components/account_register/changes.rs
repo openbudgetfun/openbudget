@@ -330,7 +330,11 @@ impl Ledger {
 			return None;
 		}
 		if !pending.failed {
-			return Some(Text("Saving…").test_id("plan-saving").class("px-4 text-xs"));
+			return Some(
+				Text("Saving…")
+					.test_id("plan-saving")
+					.class("px-4 text-[0.8125rem]"),
+			);
 		}
 
 		Some(

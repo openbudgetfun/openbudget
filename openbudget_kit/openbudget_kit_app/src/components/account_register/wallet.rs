@@ -185,7 +185,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 						.class("shrink-0 flex-row items-center gap-1 rounded-md px-2 py-1")
 						.class(tone_class("bg", MIST_2))
 						.child(Icon::Wallet.draw("size-4", INK_2))
-						.child(Text("Watched wallet").class("text-xs font-bold")),
+						.child(Text("Watched wallet").class("text-[0.8125rem] font-bold")),
 				)
 				.child(focus_drawn(
 					ledger_layout::icon_button("Choose account", Icon::Down)
@@ -575,7 +575,7 @@ fn holding_row(holding: &WalletHolding, now: i64) -> Element {
 						.child(Icon::Alert.draw("size-3.5", NEEDS_MONEY_PEN))
 						.child(
 							Text(marker)
-								.class("text-xs")
+								.class("text-[0.8125rem]")
 								.class(tone_class("text", INK_3)),
 						)
 				})),

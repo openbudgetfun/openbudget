@@ -650,7 +650,7 @@ fn detail_field(label: &str, value: Element) -> Element {
 		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
 		.child(
 			Text(label.to_owned())
-				.class("w-16 text-xs")
+				.class("w-16 text-[0.8125rem]")
 				.class(tone_class("text", INK_3)),
 		)
 		.child(View().class("min-w-0 flex-1").child(value))
@@ -913,7 +913,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 					.child(
 						Text(calm_forms::display_date(&txn.date))
 							.class(table::DATE)
-							.class("text-xs"),
+							.class("text-[0.8125rem]"),
 					)
 					.child(payee.class(table::PAYEE))
 					.child(category.class(table::CATEGORY))

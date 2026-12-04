@@ -989,40 +989,41 @@ fn preview_table(
 					.contains(&line)
 					.then(|| "Could not check for duplicates. Your CSV is kept.".into())
 			});
-			let cells =
-				View()
-					.role(Role::Row)
-					.class("min-h-11 flex-row items-center gap-2")
-					.child(
-						Checkbox(review.includes(line))
-							.aria_label(format!("Include {name}, {date}, {money}"))
-							.on_toggle(move |included| {
-								phase.update(|state| {
-									if let Phase::Review(review) = state {
-										if included {
-											review.excluded.remove(&line);
-										} else {
-											review.excluded.insert(line);
-										}
+			let cells = View()
+				.role(Role::Row)
+				.class("min-h-11 flex-row items-center gap-2")
+				.child(
+					Checkbox(review.includes(line))
+						.aria_label(format!("Include {name}, {date}, {money}"))
+						.on_toggle(move |included| {
+							phase.update(|state| {
+								if let Phase::Review(review) = state {
+									if included {
+										review.excluded.remove(&line);
+									} else {
+										review.excluded.insert(line);
 									}
-								})
-							}),
-					)
-					.child(Text(date.clone()).class("text-xs"))
-					.child(
-						View()
-							.class("min-w-0 flex-1 gap-1")
-							.child(Text(name.clone()).class("text-sm"))
-							.children(raw.map(|raw| {
-								Text(raw).class("text-xs").class(tone_class("text", INK_3))
-							}))
-							.children(warning.map(|warning| {
-								Text(warning)
-									.class("text-xs")
-									.class(tone_class("text", INK_3))
-							})),
-					)
-					.child(Text(money).class(FIGURES).class("text-sm"));
+								}
+							})
+						}),
+				)
+				.child(Text(date.clone()).class("text-[0.8125rem]"))
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-1")
+						.child(Text(name.clone()).class("text-sm"))
+						.children(raw.map(|raw| {
+							Text(raw)
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_3))
+						}))
+						.children(warning.map(|warning| {
+							Text(warning)
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_3))
+						})),
+				)
+				.child(Text(money).class(FIGURES).class("text-sm"));
 			View()
 				.class("relative gap-1 pb-2")
 				.child(calm::row_rule(calm::Rule::Light))

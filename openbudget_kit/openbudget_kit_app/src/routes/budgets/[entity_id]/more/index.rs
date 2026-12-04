@@ -707,7 +707,14 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		calm::column("max-w-[60rem]")
 			.class("gap-6")
 			.class(GUTTER)
-			.child(calm::title("Settings"))
+			// The phone's tab bar reaches this page through More, and the
+			// pages it leads to go back to "More", so the title says More
+			// there; the sidebar and rail name it Settings.
+			.child(calm::title(if crate::navigation::phone_width() {
+				"More"
+			} else {
+				"Settings"
+			}))
 			.children(toast)
 			.child(content),
 	);

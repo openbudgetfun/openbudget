@@ -1378,7 +1378,7 @@ fn row(
 			)
 			.children((!when_text.is_empty()).then(|| {
 				Text(when_text.clone())
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_2))
 			}));
 		link.child(title)
@@ -1603,7 +1603,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(|name| {
 			View().class("min-w-0 flex-1 items-center py-1").child(
 				Text(name)
-					.class("text-xs font-bold")
+					.class("text-[0.8125rem] font-bold")
 					.class(tone_class("text", INK_2)),
 			)
 		}),
@@ -1652,13 +1652,13 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							.envelope(schedule.row.envelope_id.as_deref())
 							.and_then(|envelope| emoji(&envelope.envelope.name));
 						match category {
-							Some(icon) => Text(icon.to_owned()).class("text-xs leading-4"),
+							Some(icon) => Text(icon.to_owned()).class("text-[0.8125rem] leading-4"),
 							None => Icon::Recurring.draw("size-3", INK_2),
 						}
 					});
 					let more = (landing.len() > 3).then(|| {
 						Text(format!("+{}", landing.len() - 3))
-							.class("text-xs leading-4")
+							.class("text-[0.8125rem] leading-4")
 							.class(tone_class("text", INK_2))
 					});
 					let mut cell = Pressable(label)

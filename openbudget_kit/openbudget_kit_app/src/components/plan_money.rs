@@ -463,7 +463,7 @@ impl Money {
 			return Some(
 				Text("Saving…")
 					.test_id("plan-saving")
-					.class("px-3 text-xs")
+					.class("px-3 text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			);
 		}
@@ -755,7 +755,7 @@ impl Money {
 		};
 		let shortcuts = if navigation::table_width() {
 			Text(hint)
-				.class("text-xs")
+				.class("text-[0.8125rem]")
 				.class(tone_class("text", BALLPOINT))
 		} else {
 			// The keypad has no letters: the shortcuts are buttons that type

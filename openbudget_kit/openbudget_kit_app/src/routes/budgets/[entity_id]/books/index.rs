@@ -557,7 +557,7 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(Text(account.name.clone()).class("text-sm"))
 				.children(foreign(account, report).map(|code| {
 					Text(code.to_owned())
-						.class("text-xs font-semibold")
+						.class("text-[0.8125rem] font-semibold")
 						.class(tone_class("text", INK_3))
 				}));
 			let line = View()

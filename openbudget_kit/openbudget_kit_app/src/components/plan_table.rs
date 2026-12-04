@@ -288,7 +288,7 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 					.class(tone_class("bg", badge))
 					.child(
 						Text(count.to_string())
-							.class("text-xs font-bold")
+							.class("text-[0.8125rem] font-bold")
 							.class(tone_class("text", OPENBUDGET.on(badge))),
 					),
 			),
@@ -445,7 +445,7 @@ fn row_name(name: &str) -> Element {
 	} else {
 		slot.class(tone_class("bg", MIST_2)).child(
 			Text(mark)
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_3)),
 		)
 	};

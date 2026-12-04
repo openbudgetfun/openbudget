@@ -694,7 +694,7 @@ fn message_view(
 			.class("max-w-[85%] gap-1 self-end items-end")
 			.child(
 				Text("You")
-					.class("text-xs font-semibold")
+					.class("text-[0.8125rem] font-semibold")
 					.class(tone_class("text", INK_2)),
 			)
 			.child(
@@ -709,7 +709,7 @@ fn message_view(
 		.class("w-full gap-2")
 		.child(
 			Text("Money Guide")
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
 		.child(Text(message.content).class("w-full text-base"));
@@ -903,13 +903,13 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 		.class(tone_class("bg", MIST))
 		.child(
 			Text("Suggested change · needs your yes")
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
 		.child(Text(proposal.summary.clone()).class("w-full text-base font-semibold"))
 		.children(caption.map(|caption| {
 			Text(caption)
-				.class("text-xs")
+				.class("text-[0.8125rem]")
 				.class(tone_class("text", INK_2))
 		}))
 		.child(rows)
@@ -1134,7 +1134,7 @@ fn stream(
 					.class("max-w-[85%] gap-1 self-end items-end")
 					.child(
 						Text("You")
-							.class("text-xs font-semibold")
+							.class("text-[0.8125rem] font-semibold")
 							.class(tone_class("text", INK_2)),
 					)
 					.child(
@@ -1219,7 +1219,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 				.child(
 					Text(GUIDANCE)
 						.test_id("guide-guidance")
-						.class("w-full text-xs")
+						.class("w-full text-[0.8125rem]")
 						.class(tone_class("text", INK_2)),
 				),
 		)
@@ -1368,7 +1368,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				)
 				.child(
 					Text("Earlier")
-						.class("px-3 text-xs font-semibold")
+						.class("px-3 text-[0.8125rem] font-semibold")
 						.class(tone_class("text", INK_2)),
 				)
 				.child(

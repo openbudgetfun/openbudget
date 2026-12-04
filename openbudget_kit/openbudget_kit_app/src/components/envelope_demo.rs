@@ -135,10 +135,10 @@ impl Money {
 	}
 }
 
-/// "Every pound has a job." in the currency `code`, when it has a common
-/// everyday name, and "All of it has a job." otherwise.
-pub(crate) fn every_unit_has_a_job(code: &str) -> String {
-	let unit = match code {
+/// The everyday name of one unit of the currency `code`, when it has one:
+/// "pound", "dollar", "naira".
+pub(crate) fn unit_name(code: &str) -> Option<&'static str> {
+	Some(match code {
 		"GBP" => "pound",
 		"EUR" => "euro",
 		"USD" | "CAD" | "AUD" | "NZD" | "SGD" | "HKD" => "dollar",
@@ -146,9 +146,26 @@ pub(crate) fn every_unit_has_a_job(code: &str) -> String {
 		"NGN" => "naira",
 		"INR" => "rupee",
 		"ZAR" => "rand",
-		_ => return "All of it has a job.".to_owned(),
-	};
-	format!("Every {unit} has a job.")
+		_ => return None,
+	})
+}
+
+/// "Every pound has a job." in the currency `code`, when it has a common
+/// everyday name, and "All of it has a job." otherwise.
+pub(crate) fn every_unit_has_a_job(code: &str) -> String {
+	match unit_name(code) {
+		Some(unit) => format!("Every {unit} has a job."),
+		None => "All of it has a job.".to_owned(),
+	}
+}
+
+/// "Give every pound a job" in the currency `code`, and "Give all of it a
+/// job" when it has no everyday name.
+pub(crate) fn give_every_unit_a_job(code: &str) -> String {
+	match unit_name(code) {
+		Some(unit) => format!("Give every {unit} a job"),
+		None => "Give all of it a job".to_owned(),
+	}
 }
 
 /// The currency a visitor most likely thinks in, from a region subtag such
