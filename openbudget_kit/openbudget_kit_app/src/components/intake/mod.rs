@@ -170,6 +170,8 @@ pub(crate) struct Offer {
 	pub(crate) other: bool,
 	/// The account a CSV goes into, once the person chose one.
 	pub(crate) target: Option<Target>,
+	/// Ledger currency for a statement read by Jot.
+	statement_currency: Option<&'static str>,
 	pub(crate) choosing_account: bool,
 	opener: Option<FocusRequest>,
 	preview: Option<SelectedFile>,
@@ -189,6 +191,7 @@ impl Offer {
 			left_out: 0,
 			other: false,
 			target: None,
+			statement_currency: None,
 			choosing_account: false,
 			opener: None,
 			preview: None,
@@ -451,6 +454,12 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 	};
 	match reading {
 		Reading::Statement(statement) => {
+			if let Some(currency) = offer.statement_currency
+				&& place.accounts.as_ref().is_some_and(Vec::is_empty)
+			{
+				return says(En.jot_no_account(currency), None);
+			}
+
 			let target = offer.target.clone().or_else(|| default_target(place));
 			let primary = match &target {
 				Some(target) => {
@@ -465,10 +474,9 @@ pub(crate) fn plan(offer: &Offer, place: &Place) -> Plan {
 				None => Step::new("Review and add", Act::NeedsAccount),
 			};
 			let choosing = offer.choosing_account || target.is_none();
-			let others = place
-				.accounts
-				.as_ref()
-				.is_some_and(|accounts| !accounts.is_empty());
+			let others = place.accounts.as_ref().is_some_and(|accounts| {
+				accounts.len() > usize::from(offer.statement_currency.is_some())
+			});
 			Plan {
 				sentence: said,
 				primary: Some(primary),
@@ -619,6 +627,31 @@ pub(crate) fn arrive(
 		..Offer::new(title, Found::Ready(recognition))
 	}));
 	wallet::look_up(door, session, navigation);
+}
+
+/// A statement read by Jot needs an account in its ledger currency, even
+/// when another import sheet is already open.
+pub(crate) fn review_statement(
+	session: &Session,
+	navigation: &Navigation,
+	csv: String,
+	currency: &'static str,
+	opener: Option<FocusRequest>,
+) {
+	let Some(entity_id) = budget_here(session, navigation) else {
+		return;
+	};
+	let recognition @ Recognition::One(Reading::Statement(_)) = recognise(&Incoming::Text(csv))
+	else {
+		return;
+	};
+	session.door.offer.set(Some(Offer {
+		generation: session.generation(),
+		entity_id,
+		statement_currency: Some(currency),
+		opener,
+		..Offer::new(En.jot_read_statement_name(), Found::Ready(recognition))
+	}));
 }
 
 /// Shows that a dropped file is being read, which ends when it arrives.
@@ -904,7 +937,7 @@ pub(crate) fn panel(
 	session: &Session,
 	navigation: &Navigation,
 	entity_id: &str,
-	place: Place,
+	mut place: Place,
 ) -> Option<Element> {
 	let door = session.door.clone();
 	let offer = door.offer.get()?;
@@ -914,6 +947,12 @@ pub(crate) fn panel(
 		return None;
 	}
 	let accounts = BudgetAccounts::for_budget(session, entity_id);
+	if let Some(currency) = offer.statement_currency
+		&& let Some(accounts) = &mut place.accounts
+	{
+		accounts.retain(|account| account.currency == currency);
+	}
+
 	let is_wallet =
 		matches!(offer.reading(), Some(Reading::Wallet(_))) || offer.wallet.typed.is_some();
 	if (matches!(offer.reading(), Some(Reading::Statement(_))) && place.accounts.is_none())
@@ -1098,9 +1137,11 @@ fn account_choice(door: &Door, offer: &Offer, place: &Place) -> Element {
 		)
 		.on_press(choose(target))
 	});
-	let new = calm_forms::choice("A new account", chosen == Some(Target::New))
-		.on_press(choose(Target::New));
-	calm_forms::choice_group("Add to", accounts.chain([new]))
+	let new = (offer.statement_currency.is_none()).then(|| {
+		calm_forms::choice("A new account", chosen == Some(Target::New))
+			.on_press(choose(Target::New))
+	});
+	calm_forms::choice_group("Add to", accounts.chain(new))
 }
 
 /// Does what the person chose.

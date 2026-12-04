@@ -283,7 +283,7 @@ pub(crate) enum Act {
 	/// Reads the same thing again after the reader could not.
 	ReadAgain,
 	/// Opens the import review with a statement's rows, as a CSV.
-	Review(String),
+	Review { csv: String, currency: &'static str },
 	/// Closes Jot without doing anything.
 	Close,
 }

@@ -57,6 +57,123 @@ async fn offer(tester: &mut WidgetTester, text: &str) {
 	tester.tap(&button("Read it with AI")).unwrap();
 }
 
+/// Use the intake evaluation's expected result as a scripted reply.
+fn example(fixtures: &str, id: &str) -> Value {
+	fixtures
+		.lines()
+		.map(|line| serde_json::from_str::<Value>(line).unwrap())
+		.find(|example| example["id"] == id)
+		.unwrap()
+}
+
+async fn read_example(tester: &mut WidgetTester, reader: &Reader, example: &Value) {
+	offer(tester, example["text"].as_str().unwrap()).await;
+	appeared(tester, &Finder::test_id("jot-working")).await;
+	let intake: crate::services::reader::Intake =
+		serde_json::from_value(example["expected"].clone()).unwrap();
+	intake.validate().unwrap();
+	reader.then(json!({"status":"complete","result":intake}));
+	gone(tester, &Finder::test_id("jot-working")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unpaid_invoice_and_pending_payment_have_no_add_action() {
+	let invoice = include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../crates/intake/fixtures/invoices-bills.jsonl"
+	));
+	let payroll = include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../crates/intake/fixtures/payroll-payments.jsonl"
+	));
+	for example in [
+		example(invoice, "gb-invoice"),
+		example(payroll, "us-payment-pending"),
+	] {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				TEST_CONSENT.with(|consent| consent.set(true));
+				let reader = Reader::default();
+				let (session, requests) = household_with(reader.clone()).await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				read_example(&mut tester, &reader, &example).await;
+				assert!(
+					text_of(&tester, "jot-sentence").contains("found no transaction to add"),
+					"{}: {}",
+					example["id"],
+					text_of(&tester, "jot-sentence")
+				);
+				assert!(tester.query(&button("Add")).unwrap().is_none());
+				tester.get(&button("Add it by hand")).unwrap();
+				assert!(requests_for(&requests, "/transaction/create").is_empty());
+			})
+			.await;
+	}
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_payslip_and_refund_review_as_money_in() {
+	let payroll = include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../crates/intake/fixtures/payroll-payments.jsonl"
+	));
+	let receipts = include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../crates/intake/fixtures/receipts.jsonl"
+	));
+	for (example, minor) in [
+		(example(payroll, "gb-payslip"), 168000),
+		(example(receipts, "gb-refund"), 820),
+	] {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				TEST_CONSENT.with(|consent| consent.set(true));
+				let reader = Reader::default();
+				let (session, requests) = household_with(reader.clone()).await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				read_example(&mut tester, &reader, &example).await;
+				assert!(
+					text_of(&tester, "jot-sentence").starts_with("Received"),
+					"{} was not money in: {}",
+					example["id"],
+					text_of(&tester, "jot-sentence")
+				);
+				assert!(requests_for(&requests, "/transaction/create").is_empty());
+				tester.tap(&button("Add")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-toast")).await;
+				let created = requests_for(&requests, "/transaction/create");
+				assert_eq!(created.len(), 1);
+				assert_eq!(created[0]["input"]["amountMinor"], minor);
+			})
+			.await;
+	}
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unclear_read_asks_its_question_and_offers_manual_entry() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(true));
+			let reader = Reader::default();
+			let (session, requests) = household_with(reader.clone()).await;
+			let (_, mut tester) = mount(register(), session, 1440.0);
+			let examples = include_str!(concat!(
+				env!("CARGO_MANIFEST_DIR"),
+				"/../crates/intake/fixtures/abstention.jsonl"
+			));
+			let example = example(examples, "cropped-financial");
+			read_example(&mut tester, &reader, &example).await;
+			assert_eq!(
+				text_of(&tester, "jot-sentence"),
+				"Can you share the full document?"
+			);
+			tester.get(&button("Add it by hand")).unwrap();
+			assert!(tester.query(&button("Add")).unwrap().is_none());
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
+		})
+		.await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn nothing_is_sent_before_the_first_yes_and_not_now_sends_nothing() {
 	tokio::task::LocalSet::new()
@@ -304,7 +421,17 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 		.run_until(async {
 			TEST_CONSENT.with(|consent| consent.set(true));
 			let reader = Reader::default();
-			let (session, requests) = household_with(reader.clone()).await;
+			let (session, requests) = serve_reading_with_accounts(
+				vec![("coffee", "Coffee", 1000)],
+				reader.clone(),
+				vec![json!({
+					"id":"dollars","name":"Dollars","currencyCode":"USD","entityId":HOME,
+					"kind":"checking","balanceSource":"transactions","balanceMinor":12_000,
+					"onBudget":true
+				})],
+			)
+			.await;
+			session.remember_entities([household()]);
 			let (navigation, mut tester) = mount(register(), session.clone(), 1440.0);
 			appeared(&mut tester, &button("Jot anything")).await;
 			let pdf = b"%PDF-1.7\nsynthetic statement".to_vec();
@@ -359,12 +486,129 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 			);
 			assert!(review.contains("Nothing is added until you press Add."));
 			tester.tap(&button("Check 2 rows")).unwrap();
-			// The door's own CSV review, with its account choice.
+			// GBP is the only matching account in the file door.
 			appeared(&mut tester, &button("Review and add to Everyday")).await;
-			tester.get(&button("Choose another account")).unwrap();
+			assert!(
+				tester
+					.query(&button("Choose another account"))
+					.unwrap()
+					.is_none()
+			);
+			tester.tap(&button("Review and add to Everyday")).unwrap();
+			appeared(&mut tester, &button("Import 2")).await;
+			let checked = requests_for(&requests, "/transaction/findDuplicates");
+			assert_eq!(checked.len(), 2);
+			assert_eq!(checked[0]["accountId"], "everyday");
+			assert_eq!(checked[0]["amountMinor"], -2380);
+			assert_eq!(checked[1]["amountMinor"], 284000);
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+
+			// The generic import sheet lets the user change the target.
+			// The generated CSV still carries the currency at that point.
+			tester.tap(&button("Change file or columns")).unwrap();
+			tester
+				.tap(&button("Target account: Everyday · GBP"))
+				.unwrap();
+			tester
+				.tap(&Finder::aria_role(
+					leptoskit::native::Role::Radio,
+					"Dollars",
+				))
+				.unwrap();
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			tester.tap(&button("Review import")).unwrap();
+			appeared(&mut tester, &button("Import 0")).await;
+			assert_eq!(
+				requests_for(&requests, "/transaction/findDuplicates"),
+				checked
+			);
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+
+			// The old handoff used bare numbers. The same importer assigns those
+			// the target account's currency and precision.
+			tester.tap(&button("Change file or columns")).unwrap();
+			tester
+				.enter_text(
+					&Finder::label("Paste CSV"),
+					"Date,Description,Amount\n2026-11-03,Train,-7.00\n2026-11-04,Taxi,-900\n",
+				)
+				.unwrap();
+			tester.tap(&button("Review import")).unwrap();
+			appeared(&mut tester, &button("Import 2")).await;
+			let checked = requests_for(&requests, "/transaction/findDuplicates");
+			assert_eq!(checked.len(), 4);
+			assert_eq!(checked[3]["accountId"], "dollars");
+			assert_eq!(checked[3]["amountMinor"], -90000);
 			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
 		})
 		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_a_posted_row_proposal_with_a_matching_currency_reaches_import() {
+	for (source, second_currency, message) in [
+		(
+			None,
+			"GBP",
+			"OpenBudget read it but found no transaction to add.",
+		),
+		(
+			Some("posted_rows"),
+			"USD",
+			"Check the statement by hand. Its posted rows use different currencies.",
+		),
+		(
+			Some("posted_rows"),
+			"JPY",
+			"You have no account in JPY to add this to.",
+		),
+	] {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				TEST_CONSENT.with(|consent| consent.set(true));
+				let reader = Reader::default();
+				let (session, requests) = household_with(reader.clone()).await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				let first_currency = if second_currency == "JPY" {
+					"JPY"
+				} else {
+					"GBP"
+				};
+				let change = source.map_or_else(
+					|| json!({"type":"nothing"}),
+					|source| json!({"type":"add_transactions","source":source}),
+				);
+				let example = json!({
+					"text":"Here are the movements from Harbour Bank for the past month.",
+					"expected":{
+						"kind":"bank_statement","confidence":"high",
+						"rows":[
+							{"date":"2026-11-03","description":"Train","direction":"outflow",
+							 "status":"posted","amount":{"minor":700,"currency":first_currency}},
+							{"date":"2026-11-04","description":"Taxi","direction":"outflow",
+							 "status":"posted","amount":{"minor":900,"currency":second_currency}}
+						],
+						"actions":[{"summary":"Review the statement","change":change}]
+					}
+				});
+				read_example(&mut tester, &reader, &example).await;
+				if first_currency == "JPY" {
+					tester.tap(&button("Check 2 rows")).unwrap();
+					appeared(&mut tester, &Finder::text(message)).await;
+				} else {
+					assert_eq!(text_of(&tester, "jot-sentence"), message);
+				}
+				assert!(
+					tester
+						.query(&button("Review and add to Everyday"))
+						.unwrap()
+						.is_none()
+				);
+				assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+				assert!(requests_for(&requests, "/account/create").is_empty());
+			})
+			.await;
+	}
 }
 
 #[tokio::test(flavor = "current_thread")]

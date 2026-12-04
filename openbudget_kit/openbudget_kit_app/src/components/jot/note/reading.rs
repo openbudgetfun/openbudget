@@ -3,7 +3,8 @@
 //!
 //! What the model sends back is data. It reaches the screen only through
 //! these fixed shapes: its amounts and dates as the add note's blanks, its
-//! names as plain words in them, its rows as a CSV for the import review.
+//! names and clarifying questions as plain words, its rows as a CSV for the
+//! import review.
 //! Its proposed actions are a closed set, each matched here; nothing it
 //! writes becomes markup, a link or an action of its own.
 
@@ -35,6 +36,8 @@ use crate::services::reader::Refusal;
 
 /// The longest name from a read that is shown, in characters.
 const MAX_NAME: usize = 60;
+
+const MAX_QUESTION: usize = 512;
 
 /// The note for a read of `material` that stands at `state`.
 pub(crate) fn note(
@@ -134,39 +137,63 @@ fn refused(refusal: Refusal) -> Note {
 	}
 }
 
-/// What the read means here, by the one action it proposes that the app
-/// can take. The match over [`Change`] is the closed set.
+/// Only an explicit transaction proposal opens a transaction review.
 fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>) -> Note {
-	let mut also = Vec::new();
+	if let Some(question) = &intake.question {
+		return Note::new(Kind::Question, En.jot_label_question())
+			.words(plain(question, MAX_QUESTION))
+			.quiet(Button::new(En.jot_add_it_by_hand(), Act::Form(None)));
+	}
+
+	let mut also = None;
 	let mut rows = false;
 	let mut total = None;
+
 	for action in &intake.actions {
-		match &action.change {
+		let line = match &action.change {
 			Change::AddTransactions {
 				source: TransactionSource::PostedRows,
 				..
-			} => rows = true,
+			} => {
+				rows = true;
+				None
+			}
 			Change::AddTransactions {
 				source: TransactionSource::DocumentTotal,
 				..
-			} => total = total.or(Some(Flow::Out)),
+			} => {
+				total = total.or(Some(if intake.kind == Found::Payslip {
+					Flow::In
+				} else {
+					Flow::Out
+				}));
+				None
+			}
 			Change::AddTransactions {
 				source: TransactionSource::RefundTotal,
 				..
-			} => total = Some(Flow::In),
-			Change::CreateRecurringBill { .. } => also.push(En.jot_read_bill()),
-			Change::AddTaxDeadlineReminder { .. } => also.push(En.jot_read_reminder()),
-			Change::AddAccountOrWallet { .. } => also.push(En.jot_read_account()),
-			Change::Nothing {} => {}
-		}
+			} => {
+				total = Some(Flow::In);
+				None
+			}
+			Change::CreateRecurringBill { .. } => Some(En.jot_read_bill()),
+			Change::AddTaxDeadlineReminder { .. } => Some(En.jot_read_reminder()),
+			Change::AddAccountOrWallet { .. } => Some(En.jot_read_account()),
+			Change::Nothing {} => None,
+		};
+		also = also.or(line);
 	}
-	also.dedup();
-	if (rows || intake.kind.has_statement_rows())
-		&& let Some(statement) = statement(intake)
+
+	if rows {
+		return match statement(intake) {
+			Ok(statement) => review(statement),
+			Err(problem) => manual_review(problem.message()),
+		};
+	}
+
+	if let Some(flow) = total
+		&& let Some(entry) = spending(intake, flow, budget)
 	{
-		return review(statement);
-	}
-	if let Some(entry) = spending(intake, total, budget) {
 		let mut note = super::entry(&entry, edits, budget);
 		if matches!(note.kind, Kind::Add | Kind::Question) {
 			note.label = match material {
@@ -181,119 +208,144 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 		}
 		return note;
 	}
-	let mut note = Note::new(Kind::Cant, En.jot_label_read_nothing()).words(
-		if intake.kind == Found::NotFinancial {
-			En.jot_read_not_financial()
-		} else {
-			En.jot_read_no_amount()
-		},
-	);
-	for line in also.into_iter().take(1) {
+
+	let mut note = manual_review(if intake.kind == Found::NotFinancial {
+		En.jot_read_not_financial()
+	} else {
+		En.jot_read_no_transaction()
+	});
+
+	if let Some(line) = also {
 		note = note.line(line);
 	}
-	note.quiet(Button::new(En.jot_add_it_by_hand(), Act::Form(None)))
+
+	note
+}
+
+fn manual_review(words: &str) -> Note {
+	Note::new(Kind::Cant, En.jot_label_read_nothing())
+		.words(words)
+		.quiet(Button::new(En.jot_add_it_by_hand(), Act::Form(None)))
 }
 
 /// Rows from a statement, written as a CSV for the import review.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Statement {
-	pub(crate) csv: String,
-	pub(crate) count: usize,
-	/// Pending rows, and rows whose direction or amount was unclear.
-	pub(crate) skipped: usize,
-	pub(crate) first: Option<chrono::NaiveDate>,
-	pub(crate) last: Option<chrono::NaiveDate>,
+struct Statement {
+	csv: String,
+	currency: &'static str,
+	count: usize,
+	/// Pending rows and rows whose status was unknown.
+	skipped: usize,
+	first: chrono::NaiveDate,
+	last: chrono::NaiveDate,
 }
 
-/// The statement's posted rows with an amount and a direction, as a CSV the
-/// import review reads like any bank's: a date, words, a signed amount.
-pub(crate) fn statement(intake: &Intake) -> Option<Statement> {
+#[derive(Debug, PartialEq, Eq)]
+enum StatementProblem {
+	NoPostedRows,
+	UnclearPostedRow,
+	MixedCurrencies,
+}
+
+impl StatementProblem {
+	fn message(self) -> &'static str {
+		match self {
+			Self::NoPostedRows => En.jot_statement_no_posted_rows(),
+			Self::UnclearPostedRow => En.jot_statement_unclear_posted_row(),
+			Self::MixedCurrencies => En.jot_statement_mixed_currencies(),
+		}
+	}
+}
+
+/// Keep every posted movement together in its ledger currency. The code in
+/// each amount also lets the CSV importer reject a mismatched destination.
+fn statement(intake: &Intake) -> Result<Statement, StatementProblem> {
 	let mut csv = String::from("Date,Description,Amount\n");
-	let mut count = 0;
 	let mut skipped = 0;
+	let mut ledger_currency = None;
 	let mut dates = Vec::new();
+
 	for row in &intake.rows {
-		let (Some(date), Some(amount)) = (row.date, row.amount) else {
+		if row.status != RowStatus::Posted {
 			skipped += 1;
 			continue;
+		}
+
+		let (Some(date), Some(amount)) = (row.date, row.amount.filter(|amount| amount.minor > 0))
+		else {
+			return Err(StatementProblem::UnclearPostedRow);
 		};
+
 		let sign = match row.direction {
 			Direction::Inflow => "",
 			Direction::Outflow => "-",
-			Direction::Unknown => {
-				skipped += 1;
-				continue;
-			}
+			Direction::Unknown => return Err(StatementProblem::UnclearPostedRow),
 		};
-		if row.status == RowStatus::Pending {
-			skipped += 1;
-			continue;
-		}
+
 		let Some(currency) = currency_for_code(amount.currency.as_str()) else {
-			skipped += 1;
-			continue;
+			return Err(StatementProblem::UnclearPostedRow);
 		};
+		if *ledger_currency.get_or_insert(currency.code) != currency.code {
+			return Err(StatementProblem::MixedCurrencies);
+		}
+
 		let figure = decimal(amount.minor.unsigned_abs(), currency.decimals);
 		csv.push_str(&format!(
-			"{},{},{sign}{figure}\n",
+			"{},{},{} {sign}{figure}\n",
 			date.naive(),
 			quoted(&plain(&row.description, 120)),
+			currency.code,
 		));
 		dates.push(date.naive());
-		count += 1;
 	}
-	(count > 0).then(|| {
-		Statement {
-			csv,
-			count,
-			skipped,
-			first: dates.iter().min().copied(),
-			last: dates.iter().max().copied(),
-		}
+
+	let (Some(currency), Some(first), Some(last)) =
+		(ledger_currency, dates.iter().min(), dates.iter().max())
+	else {
+		return Err(StatementProblem::NoPostedRows);
+	};
+
+	Ok(Statement {
+		csv,
+		currency,
+		count: dates.len(),
+		skipped,
+		first: *first,
+		last: *last,
 	})
 }
 
 fn review(statement: Statement) -> Note {
 	let count = statement.count as i64;
-	let words = match (statement.first, statement.last) {
-		(Some(first), Some(last)) => {
-			En.jot_statement_rows(
-				count,
-				&first.format("%-d %B %Y").to_string(),
-				&last.format("%-d %B %Y").to_string(),
-			)
-		}
-		_ => En.jot_statement_rows_undated(count),
-	};
+	let words = En.jot_statement_rows(
+		count,
+		&statement.first.format("%-d %B %Y").to_string(),
+		&statement.last.format("%-d %B %Y").to_string(),
+	);
 	let mut note = Note::new(Kind::Review, En.jot_label_read_file()).words(words);
+
 	if statement.skipped > 0 {
 		note = note.line(En.jot_statement_skipped(statement.skipped as i64));
 	}
+
 	note.line(En.jot_statement_check())
 		.primary(Button::new(
 			En.jot_check_rows(count),
-			Act::Review(statement.csv),
+			Act::Review {
+				csv: statement.csv,
+				currency: statement.currency,
+			},
 		))
 		.quiet(Button::new(En.jot_not_now(), Act::StopRead))
 }
 
-/// One spending or money in from a receipt, a bill or a payment, as the
-/// sentence reader would have read it, so its facts are the add note's
-/// blanks. `None` when there is no single amount in the budget's terms.
-fn spending(intake: &Intake, total: Option<Flow>, budget: &Budget<'_>) -> Option<Entry> {
+/// A proposed document total uses the same editable blanks as a typed entry.
+fn spending(intake: &Intake, flow: Flow, budget: &Budget<'_>) -> Option<Entry> {
 	let single = match intake.rows.as_slice() {
 		[row] => Some(row),
 		_ => None,
 	};
-	let money = intake.total.or_else(|| single.and_then(|row| row.amount))?;
-	if money.minor == 0 {
-		return None;
-	}
-	let flow = match (total, single.map(|row| row.direction), intake.kind) {
-		(Some(flow), ..) => flow,
-		(None, Some(Direction::Inflow), _) | (None, _, Found::Payslip) => Flow::In,
-		_ => Flow::Out,
-	};
+	let money = intake.total.filter(|money| money.minor > 0)?;
 	let payee = intake
 		.receipt
 		.as_ref()
@@ -323,7 +375,7 @@ fn spending(intake: &Intake, total: Option<Flow>, budget: &Budget<'_>) -> Option
 	});
 	let date = intake.date.map(|date| date.naive());
 	Some(Entry {
-		minor: money.minor.abs(),
+		minor: money.minor,
 		currency: money.currency.as_str().to_owned(),
 		flow,
 		category,
@@ -375,26 +427,83 @@ mod tests {
 	}
 
 	#[test]
-	fn statement_rows_become_a_csv_with_signed_amounts_and_quoted_words() {
+	fn statement_rows_keep_their_sign_and_ledger_currency_through_csv_review() {
 		let read = intake(serde_json::json!({
 			"kind": "bank_statement", "confidence": "high", "actions": [],
 			"rows": [
 				{"date": "2026-11-03", "description": "Hollow Oak \"Grocers\"", "direction": "outflow",
 				 "status": "posted", "amount": {"minor": 2380, "currency": "GBP"},
-				 "running_balance": null, "original_amount": null},
+				 "running_balance": null, "original_amount": {"minor": 2900, "currency": "USD"}},
 				{"date": "2026-11-04", "description": "Salary\n=cmd", "direction": "inflow",
 				 "status": "posted", "amount": {"minor": 284000, "currency": "GBP"},
 				 "running_balance": null, "original_amount": null},
 				{"date": "2026-11-05", "description": "Card hold", "direction": "outflow",
 				 "status": "pending", "amount": {"minor": 500, "currency": "GBP"},
+				 "running_balance": null, "original_amount": null},
+				{"date": "2026-11-06", "description": "Card payment", "direction": "outflow",
+				 "status": "unknown", "amount": {"minor": 700, "currency": "GBP"},
 				 "running_balance": null, "original_amount": null}
 			]
 		}));
 		let statement = statement(&read).unwrap();
 		assert_eq!(
 			statement.csv,
-			"Date,Description,Amount\n2026-11-03,\"Hollow Oak \"\"Grocers\"\"\",-23.80\n2026-11-04,\"Salary =cmd\",2840.00\n"
+			"Date,Description,Amount\n2026-11-03,\"Hollow Oak \"\"Grocers\"\"\",GBP -23.80\n2026-11-04,\"Salary =cmd\",GBP 2840.00\n"
 		);
-		assert_eq!((statement.count, statement.skipped), (2, 1));
+		assert_eq!((statement.count, statement.skipped), (2, 2));
+		assert_eq!(statement.currency, "GBP");
+
+		let preview =
+			crate::services::import_csv::parse(&statement.csv, currency_for_code("GBP").unwrap());
+		assert!(preview.errors.is_empty(), "{:?}", preview.errors);
+		assert_eq!(
+			preview
+				.rows
+				.iter()
+				.map(|row| row.input.amount_minor)
+				.collect::<Vec<_>>(),
+			[-2380, 284000],
+		);
+
+		for currency in openbudget_money::CURRENCIES
+			.iter()
+			.filter(|currency| currency.code != "GBP")
+		{
+			let preview = crate::services::import_csv::parse(&statement.csv, currency);
+			assert!(
+				preview.rows.is_empty(),
+				"accepted GBP into {}",
+				currency.code
+			);
+			assert_eq!(preview.errors.len(), 2);
+		}
+	}
+
+	#[test]
+	fn a_statement_with_mixed_posted_currencies_cannot_be_reviewed_as_one_account() {
+		let read = intake(serde_json::json!({
+			"kind": "bank_statement", "confidence": "high", "actions": [],
+			"rows": [
+				{"date":"2026-11-03","description":"Train","direction":"outflow",
+				 "status":"posted","amount":{"minor":700,"currency":"GBP"}},
+				{"date":"2026-11-04","description":"Taxi","direction":"outflow",
+				 "status":"posted","amount":{"minor":900,"currency":"JPY"}}
+			]
+		}));
+		assert_eq!(statement(&read), Err(StatementProblem::MixedCurrencies));
+	}
+
+	#[test]
+	fn one_unclear_posted_row_keeps_the_whole_statement_out_of_import() {
+		let read = intake(serde_json::json!({
+			"kind": "bank_statement", "confidence": "high", "actions": [],
+			"rows": [
+				{"date":"2026-11-03","description":"Train","direction":"outflow",
+				 "status":"posted","amount":{"minor":700,"currency":"GBP"}},
+				{"date":null,"description":"Taxi","direction":"outflow",
+				 "status":"posted","amount":{"minor":900,"currency":"GBP"}}
+			]
+		}));
+		assert_eq!(statement(&read), Err(StatementProblem::UnclearPostedRow));
 	}
 }
