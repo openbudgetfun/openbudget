@@ -35,6 +35,14 @@ import 'package:openbudget_client/src/protocol/agent/mcp/agent_access_token_crea
     as _ie7c2xv8;
 import 'package:openbudget_client/src/protocol/agent/mcp/agent_access_token_view.dart'
     as _itxn3wek;
+import 'package:openbudget_client/src/protocol/agent/oauth/agent_access_level.dart'
+    as _i6ea6bku;
+import 'package:openbudget_client/src/protocol/agent/oauth/agent_connection_view.dart'
+    as _iwvu6gu1;
+import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_consent_view.dart'
+    as _ijo7stor;
+import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_decision.dart'
+    as _ior6lyev;
 import 'package:openbudget_client/src/protocol/audit/audit_event.dart'
     as _ioe147d0;
 import 'package:openbudget_client/src/protocol/billing/entitlement.dart'
@@ -520,6 +528,22 @@ class EndpointAgentToken extends _isc.EndpointRef {
     },
   );
 
+  /// Creates a token at one access level and returns its secret once.
+  ///
+  /// `write` lets the agent change data directly; `propose` lets it suggest
+  /// changes; `read` only reads.
+  _ida.Future<_ie7c2xv8.AgentAccessTokenCreated> createAccessTokenWithLevel(
+    String name,
+    _i6ea6bku.AgentAccessLevel accessLevel,
+  ) => caller.callServerEndpoint<_ie7c2xv8.AgentAccessTokenCreated>(
+    'agentToken',
+    'createAccessTokenWithLevel',
+    {
+      'name': name,
+      'accessLevel': accessLevel,
+    },
+  );
+
   /// Lists the user's tokens without their secret.
   _ida.Future<List<_itxn3wek.AgentAccessTokenView>> listAccessTokens() =>
       caller.callServerEndpoint<List<_itxn3wek.AgentAccessTokenView>>(
@@ -535,6 +559,70 @@ class EndpointAgentToken extends _isc.EndpointRef {
     'agentToken',
     'revokeAccessToken',
     {'id': id},
+  );
+}
+
+/// The signed-in half of connecting an outside AI app.
+///
+/// The authorize route sends the browser to the app's connect screen with a
+/// request handle. The screen reads the request here, then approves or
+/// denies it and follows the returned redirect back to the AI app. The same
+/// endpoint lists and disconnects connected apps.
+/// {@category Endpoint}
+class EndpointAgentOAuth extends _isc.EndpointRef {
+  EndpointAgentOAuth(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'agentOAuth';
+
+  /// What the connect screen shows for one pending request.
+  _ida.Future<_ijo7stor.AgentOAuthConsentView> describeRequest(String handle) =>
+      caller.callServerEndpoint<_ijo7stor.AgentOAuthConsentView>(
+        'agentOAuth',
+        'describeRequest',
+        {'handle': handle},
+      );
+
+  /// Connects the app at [accessLevel] and returns where to send the browser.
+  _ida.Future<_ior6lyev.AgentOAuthDecision> approveRequest(
+    String handle,
+    _i6ea6bku.AgentAccessLevel accessLevel,
+  ) => caller.callServerEndpoint<_ior6lyev.AgentOAuthDecision>(
+    'agentOAuth',
+    'approveRequest',
+    {
+      'handle': handle,
+      'accessLevel': accessLevel,
+    },
+  );
+
+  /// Refuses the app and returns where to send the browser.
+  _ida.Future<_ior6lyev.AgentOAuthDecision> denyRequest(String handle) =>
+      caller.callServerEndpoint<_ior6lyev.AgentOAuthDecision>(
+        'agentOAuth',
+        'denyRequest',
+        {'handle': handle},
+      );
+
+  /// Every connected AI app, by sign-in or access token, newest first.
+  _ida.Future<List<_iwvu6gu1.AgentConnectionView>> listConnections() =>
+      caller.callServerEndpoint<List<_iwvu6gu1.AgentConnectionView>>(
+        'agentOAuth',
+        'listConnections',
+        {},
+      );
+
+  /// Disconnects one app. [kind] is `oauth` or `token`, as listed.
+  _ida.Future<void> disconnect(
+    String kind,
+    _isc.UuidValue id,
+  ) => caller.callServerEndpoint<void>(
+    'agentOAuth',
+    'disconnect',
+    {
+      'kind': kind,
+      'id': id,
+    },
   );
 }
 
@@ -2934,6 +3022,7 @@ class Client extends _isc.ServerpodClientShared {
     account = EndpointAccount(this);
     agent = EndpointAgent(this);
     agentToken = EndpointAgentToken(this);
+    agentOAuth = EndpointAgentOAuth(this);
     appleIdp = EndpointAppleIdp(this);
     emailIdp = EndpointEmailIdp(this);
     googleIdp = EndpointGoogleIdp(this);
@@ -2966,6 +3055,8 @@ class Client extends _isc.ServerpodClientShared {
   late final EndpointAgent agent;
 
   late final EndpointAgentToken agentToken;
+
+  late final EndpointAgentOAuth agentOAuth;
 
   late final EndpointAppleIdp appleIdp;
 
@@ -3022,6 +3113,7 @@ class Client extends _isc.ServerpodClientShared {
     'account': account,
     'agent': agent,
     'agentToken': agentToken,
+    'agentOAuth': agentOAuth,
     'appleIdp': appleIdp,
     'emailIdp': emailIdp,
     'googleIdp': googleIdp,

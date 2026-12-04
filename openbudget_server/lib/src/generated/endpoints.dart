@@ -11,6 +11,8 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:openbudget_core/openbudget_core.dart' as _ifz8weqz;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_access_level.dart'
+    as _i95hp32y;
 import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
     as _inwbkajl;
 import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kind.dart'
@@ -51,6 +53,7 @@ import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
 import '../accounts/account_endpoint.dart' as _izzfgwyn;
 import '../agent/agent_endpoint.dart' as _i6aufbii;
 import '../agent/agent_token_endpoint.dart' as _i3vp9qdi;
+import '../agent/oauth/agent_oauth_endpoint.dart' as _iwriaim1;
 import '../auth/apple_idp_endpoint.dart' as _ilq63su8;
 import '../auth/email_idp_endpoint.dart' as _iuc1hd5t;
 import '../auth/google_idp_endpoint.dart' as _i71axiz0;
@@ -98,6 +101,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'agentToken',
+          null,
+        ),
+      'agentOAuth': _iwriaim1.AgentOAuthEndpoint()
+        ..initialize(
+          server,
+          'agentOAuth',
           null,
         ),
       'appleIdp': _ilq63su8.AppleIdpEndpoint()
@@ -890,6 +899,32 @@ class Endpoints extends _is.EndpointDispatch {
                         params['canPropose'],
                       ),
         ),
+        'createAccessTokenWithLevel': _is.MethodConnector(
+          name: 'createAccessTokenWithLevel',
+          params: {
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'accessLevel': _is.ParameterDescription(
+              name: 'accessLevel',
+              type: _is.getType<_i95hp32y.AgentAccessLevel>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentToken'] as _i3vp9qdi.AgentTokenEndpoint)
+                      .createAccessTokenWithLevel(
+                        session,
+                        params['name'],
+                        params['accessLevel'],
+                      ),
+        ),
         'listAccessTokens': _is.MethodConnector(
           name: 'listAccessTokens',
           params: {},
@@ -918,6 +953,115 @@ class Endpoints extends _is.EndpointDispatch {
                   (endpoints['agentToken'] as _i3vp9qdi.AgentTokenEndpoint)
                       .revokeAccessToken(
                         session,
+                        params['id'],
+                      ),
+        ),
+      },
+    );
+    connectors['agentOAuth'] = _is.EndpointConnector(
+      name: 'agentOAuth',
+      endpoint: endpoints['agentOAuth']!,
+      methodConnectors: {
+        'describeRequest': _is.MethodConnector(
+          name: 'describeRequest',
+          params: {
+            'handle': _is.ParameterDescription(
+              name: 'handle',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentOAuth'] as _iwriaim1.AgentOAuthEndpoint)
+                      .describeRequest(
+                        session,
+                        params['handle'],
+                      ),
+        ),
+        'approveRequest': _is.MethodConnector(
+          name: 'approveRequest',
+          params: {
+            'handle': _is.ParameterDescription(
+              name: 'handle',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'accessLevel': _is.ParameterDescription(
+              name: 'accessLevel',
+              type: _is.getType<_i95hp32y.AgentAccessLevel>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentOAuth'] as _iwriaim1.AgentOAuthEndpoint)
+                      .approveRequest(
+                        session,
+                        params['handle'],
+                        params['accessLevel'],
+                      ),
+        ),
+        'denyRequest': _is.MethodConnector(
+          name: 'denyRequest',
+          params: {
+            'handle': _is.ParameterDescription(
+              name: 'handle',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentOAuth'] as _iwriaim1.AgentOAuthEndpoint)
+                      .denyRequest(
+                        session,
+                        params['handle'],
+                      ),
+        ),
+        'listConnections': _is.MethodConnector(
+          name: 'listConnections',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentOAuth'] as _iwriaim1.AgentOAuthEndpoint)
+                      .listConnections(session),
+        ),
+        'disconnect': _is.MethodConnector(
+          name: 'disconnect',
+          params: {
+            'kind': _is.ParameterDescription(
+              name: 'kind',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentOAuth'] as _iwriaim1.AgentOAuthEndpoint)
+                      .disconnect(
+                        session,
+                        params['kind'],
                         params['id'],
                       ),
         ),

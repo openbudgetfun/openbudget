@@ -27,10 +27,12 @@ abstract class AgentAccessToken
     required this.tokenHash,
     required this.tokenPrefix,
     required this.canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     this.lastUsedAt,
     this.revokedAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  }) : canWrite = canWrite ?? false,
+       createdAt = createdAt ?? DateTime.now();
 
   factory AgentAccessToken({
     _is.UuidValue? id,
@@ -39,6 +41,7 @@ abstract class AgentAccessToken
     required String tokenHash,
     required String tokenPrefix,
     required bool canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
@@ -56,6 +59,9 @@ abstract class AgentAccessToken
       canPropose: _is.BoolJsonExtension.fromJson(
         jsonSerialization['canPropose'],
       ),
+      canWrite: jsonSerialization['canWrite'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['canWrite']),
       createdAt: jsonSerialization['createdAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
@@ -89,6 +95,9 @@ abstract class AgentAccessToken
   /// Whether the token may call the assistant's propose tools.
   bool canPropose;
 
+  /// Whether the token may change data directly. Implies canPropose.
+  bool canWrite;
+
   DateTime createdAt;
 
   /// Last time the token authenticated an MCP request.
@@ -110,6 +119,7 @@ abstract class AgentAccessToken
     String? tokenHash,
     String? tokenPrefix,
     bool? canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt = const _is.$UndefinedDateTime(),
     DateTime? revokedAt = const _is.$UndefinedDateTime(),
@@ -124,6 +134,7 @@ abstract class AgentAccessToken
       'tokenHash': tokenHash,
       'tokenPrefix': tokenPrefix,
       'canPropose': canPropose,
+      'canWrite': canWrite,
       'createdAt': createdAt.toJson(),
       if (lastUsedAt != null) 'lastUsedAt': lastUsedAt?.toJson(),
       if (revokedAt != null) 'revokedAt': revokedAt?.toJson(),
@@ -171,6 +182,7 @@ class _AgentAccessTokenImpl extends AgentAccessToken {
     required String tokenHash,
     required String tokenPrefix,
     required bool canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
@@ -181,6 +193,7 @@ class _AgentAccessTokenImpl extends AgentAccessToken {
          tokenHash: tokenHash,
          tokenPrefix: tokenPrefix,
          canPropose: canPropose,
+         canWrite: canWrite,
          createdAt: createdAt,
          lastUsedAt: lastUsedAt,
          revokedAt: revokedAt,
@@ -197,6 +210,7 @@ class _AgentAccessTokenImpl extends AgentAccessToken {
     String? tokenHash,
     String? tokenPrefix,
     bool? canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt = const _is.$UndefinedDateTime(),
     DateTime? revokedAt = const _is.$UndefinedDateTime(),
@@ -208,6 +222,7 @@ class _AgentAccessTokenImpl extends AgentAccessToken {
       tokenHash: tokenHash ?? this.tokenHash,
       tokenPrefix: tokenPrefix ?? this.tokenPrefix,
       canPropose: canPropose ?? this.canPropose,
+      canWrite: canWrite ?? this.canWrite,
       createdAt: createdAt ?? this.createdAt,
       lastUsedAt: lastUsedAt is _is.UndefinedSentinel
           ? this.lastUsedAt
@@ -246,6 +261,11 @@ class AgentAccessTokenUpdateTable
 
   _is.ColumnValue<bool, bool> canPropose(bool value) => _is.ColumnValue(
     table.canPropose,
+    value,
+  );
+
+  _is.ColumnValue<bool, bool> canWrite(bool value) => _is.ColumnValue(
+    table.canWrite,
     value,
   );
 
@@ -292,6 +312,11 @@ class AgentAccessTokenTable extends _is.Table<_is.UuidValue?> {
       'canPropose',
       this,
     );
+    canWrite = _is.ColumnBool(
+      'canWrite',
+      this,
+      hasDefault: true,
+    );
     createdAt = _is.ColumnDateTime(
       'createdAt',
       this,
@@ -323,6 +348,9 @@ class AgentAccessTokenTable extends _is.Table<_is.UuidValue?> {
   /// Whether the token may call the assistant's propose tools.
   late final _is.ColumnBool canPropose;
 
+  /// Whether the token may change data directly. Implies canPropose.
+  late final _is.ColumnBool canWrite;
+
   late final _is.ColumnDateTime createdAt;
 
   /// Last time the token authenticated an MCP request.
@@ -339,6 +367,7 @@ class AgentAccessTokenTable extends _is.Table<_is.UuidValue?> {
     tokenHash,
     tokenPrefix,
     canPropose,
+    canWrite,
     createdAt,
     lastUsedAt,
     revokedAt,

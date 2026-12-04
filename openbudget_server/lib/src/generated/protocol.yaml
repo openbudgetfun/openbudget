@@ -27,8 +27,15 @@ agent:
   - dismissProposal:
 agentToken:
   - createAccessToken:
+  - createAccessTokenWithLevel:
   - listAccessTokens:
   - revokeAccessToken:
+agentOAuth:
+  - describeRequest:
+  - approveRequest:
+  - denyRequest:
+  - listConnections:
+  - disconnect:
 appleIdp:
   - login:
   - hasAccount:
