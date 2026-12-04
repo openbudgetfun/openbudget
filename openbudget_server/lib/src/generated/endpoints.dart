@@ -3224,6 +3224,143 @@ class Endpoints extends _is.EndpointDispatch {
       name: 'receipt',
       endpoint: endpoints['receipt']!,
       methodConnectors: {
+        'beginInboxUpload': _is.MethodConnector(
+          name: 'beginInboxUpload',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'fileName': _is.ParameterDescription(
+              name: 'fileName',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'mimeType': _is.ParameterDescription(
+              name: 'mimeType',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'sizeBytes': _is.ParameterDescription(
+              name: 'sizeBytes',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .beginInboxUpload(
+                    session,
+                    params['entityId'],
+                    params['fileName'],
+                    params['mimeType'],
+                    params['sizeBytes'],
+                  ),
+        ),
+        'keepInInbox': _is.MethodConnector(
+          name: 'keepInInbox',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .keepInInbox(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                  ),
+        ),
+        'listInbox': _is.MethodConnector(
+          name: 'listInbox',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'beforeReceiptId': _is.ParameterDescription(
+              name: 'beforeReceiptId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint).listInbox(
+                    session,
+                    params['entityId'],
+                    beforeReceiptId: params['beforeReceiptId'],
+                  ),
+        ),
+        'getInboxDownload': _is.MethodConnector(
+          name: 'getInboxDownload',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .getInboxDownload(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                  ),
+        ),
+        'discardInboxUpload': _is.MethodConnector(
+          name: 'discardInboxUpload',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'receiptId': _is.ParameterDescription(
+              name: 'receiptId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['receipt'] as _itek3rfq.ReceiptEndpoint)
+                  .discardInboxUpload(
+                    session,
+                    params['entityId'],
+                    params['receiptId'],
+                  ),
+        ),
         'beginUpload': _is.MethodConnector(
           name: 'beginUpload',
           params: {

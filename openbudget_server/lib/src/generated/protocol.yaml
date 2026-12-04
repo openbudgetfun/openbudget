@@ -134,6 +134,11 @@ plaid:
   - removeConnection:
   - importSandboxAccounts:
 receipt:
+  - beginInboxUpload:
+  - keepInInbox:
+  - listInbox:
+  - getInboxDownload:
+  - discardInboxUpload:
   - beginUpload:
   - extract:
   - saveDraft:

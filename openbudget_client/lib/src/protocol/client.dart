@@ -88,6 +88,8 @@ import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/receipts/inbox_receipt.dart'
+    as _izsnwho8;
 import 'package:openbudget_client/src/protocol/receipts/receipt_review.dart'
     as _ifxg4itx;
 import 'package:openbudget_client/src/protocol/receipts/receipt_suggestions.dart'
@@ -1858,13 +1860,82 @@ class EndpointPlaid extends _isc.EndpointRef {
   );
 }
 
-/// Handles private originals and their links to an entity's journals.
+/// Handles private originals for personal inboxes and journal attachments.
 /// {@category Endpoint}
 class EndpointReceipt extends _isc.EndpointRef {
   EndpointReceipt(_isc.EndpointCaller caller) : super(caller);
 
   @override
   String get name => 'receipt';
+
+  /// Issues a staged direct-upload capability for a personal receipt.
+  _ida.Future<_ipprdrqq.ReceiptUpload> beginInboxUpload(
+    _isc.UuidValue entityId,
+    String fileName,
+    String mimeType,
+    int sizeBytes,
+  ) => caller.callServerEndpoint<_ipprdrqq.ReceiptUpload>(
+    'receipt',
+    'beginInboxUpload',
+    {
+      'entityId': entityId,
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+    },
+  );
+
+  /// Keeps the verified original and returns the same receipt on a retry.
+  _ida.Future<_izsnwho8.InboxReceipt> keepInInbox(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<_izsnwho8.InboxReceipt>(
+    'receipt',
+    'keepInInbox',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
+
+  /// Lists up to 50 saved originals, newest kept first.
+  _ida.Future<List<_izsnwho8.InboxReceipt>> listInbox(
+    _isc.UuidValue entityId, {
+    _isc.UuidValue? beforeReceiptId,
+  }) => caller.callServerEndpoint<List<_izsnwho8.InboxReceipt>>(
+    'receipt',
+    'listInbox',
+    {
+      'entityId': entityId,
+      'beforeReceiptId': beforeReceiptId,
+    },
+  );
+
+  /// Issues a short-lived private download URL for a kept original.
+  _ida.Future<String> getInboxDownload(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<String>(
+    'receipt',
+    'getInboxDownload',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
+
+  /// Cancels a staged inbox upload. Kept originals are unaffected.
+  _ida.Future<void> discardInboxUpload(
+    _isc.UuidValue entityId,
+    _isc.UuidValue receiptId,
+  ) => caller.callServerEndpoint<void>(
+    'receipt',
+    'discardInboxUpload',
+    {
+      'entityId': entityId,
+      'receiptId': receiptId,
+    },
+  );
 
   _ida.Future<_ipprdrqq.ReceiptUpload> beginUpload(
     _isc.UuidValue entityId,

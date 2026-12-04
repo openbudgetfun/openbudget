@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/accounts/account_service.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
-import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
+import 'package:openbudget_server/src/entities/entity_service.dart';
+import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/receipts/receipt_endpoint.dart';
 import 'package:serverpod/serverpod.dart' show UuidValue;
 import 'package:test/test.dart';
@@ -59,14 +61,7 @@ void main() {
       mime,
       bytes.length,
     );
-    final descriptor =
-        jsonDecode(receipt.uploadDescription) as Map<String, dynamic>;
-    expect(descriptor['type'], 'binary');
-    final response = await _binary(
-      server,
-      descriptor['url'] as String,
-      bytes: bytes,
-    );
+    final response = await _binary(server, _uploadUrl(receipt), bytes: bytes);
     expect(response.status, 200, reason: utf8.decode(response.bytes));
     return receipt;
   }
@@ -368,6 +363,462 @@ void main() {
       expect((await _binary(server, url)).bytes, bytes);
     });
   }
+
+  group('personal receipt inbox', () {
+    late UuidValue personalId;
+
+    Future<UuidValue> createPersonal(String name) async =>
+        (await EntityService.create(
+          book.session,
+          name,
+          EntityKind.individual,
+          'GB',
+          'GBP',
+          'Europe/London',
+        )).id!;
+
+    setUp(() async => personalId = await createPersonal('Personal budget'));
+
+    Future<ReceiptUpload> beginInbox(
+      String name,
+      String mime,
+      int size,
+    ) => endpoint.beginInboxUpload(book.session, personalId, name, mime, size);
+
+    Future<ReceiptUpload> uploadInbox(
+      Uint8List bytes,
+      String mime,
+      String name,
+    ) async {
+      final pending = await beginInbox(name, mime, bytes.length);
+      final response = await _binary(server, _uploadUrl(pending), bytes: bytes);
+      expect(
+        response.status,
+        HttpStatus.ok,
+        reason: utf8.decode(response.bytes),
+      );
+      return pending;
+    }
+
+    for (final (name, mime, original) in [
+      ('Camera photo.jpg', 'image/jpeg', () => img.encodeJpg(_receiptImage())),
+      ('Receipt scan.pdf', 'application/pdf', _scannedPdf),
+    ]) {
+      test(
+        'keeps $mime once and reopens the original in a later session',
+        () async {
+          final bytes = original();
+          final upload = await uploadInbox(bytes, mime, ' $name ');
+          final id = upload.receiptId;
+          expect(await endpoint.listInbox(book.session, personalId), isEmpty);
+          await expectLater(
+            endpoint.getInboxDownload(book.session, personalId, id),
+            throwsA(isA<NotFoundException>()),
+          );
+
+          final results = await Future.wait([
+            endpoint.keepInInbox(book.session, personalId, id),
+            endpoint.keepInInbox(book.newSession(), personalId, id),
+          ]);
+          final kept = results.first;
+          expect(results.last.toJson(), kept.toJson());
+          expect(kept.id, id);
+          expect(kept.fileName, name);
+          expect(kept.mimeType, mime);
+          expect(kept.sizeBytes, bytes.length);
+
+          final stored = (await ReceiptAttachment.db.findById(
+            server.session,
+            id,
+          ))!;
+          expect(stored.journalId, isNull);
+          expect(stored.expiresAt, isNull);
+          expect(stored.digest, sha256.convert(bytes).toString());
+          expect(
+            await Journal.db.count(
+              server.session,
+              where: (t) => t.entityId.equals(personalId),
+            ),
+            0,
+          );
+          expect(
+            await Transaction.db.count(
+              server.session,
+              where: (t) => t.entityId.equals(personalId),
+            ),
+            0,
+          );
+
+          final replay = await _binary(
+            server,
+            _uploadUrl(upload),
+            bytes: Uint8List(bytes.length),
+          );
+          expect(replay.status, isNot(HttpStatus.ok));
+          await endpoint.discardInboxUpload(book.session, personalId, id);
+
+          final reopened = book.newSession();
+          final list = await endpoint.listInbox(reopened, personalId);
+          expect(list.single.toJson(), kept.toJson());
+          final url = await endpoint.getInboxDownload(reopened, personalId, id);
+          final download = await _binary(server, url);
+          expect(download.status, HttpStatus.ok);
+          expect(
+            Uri.decodeComponent(download.contentDisposition!),
+            contains(name),
+          );
+          expect(download.bytes, bytes);
+        },
+      );
+    }
+
+    test(
+      'rejects foreign owners, other entities and business budgets',
+      () async {
+        final otherId = await createPersonal('Other owned budget');
+        final stranger = await server.insertAuthUser();
+        final otherUser = server.authenticatedSession(stranger);
+        addTearDown(otherUser.close);
+        final anonymous = server.anonymousSession();
+        addTearDown(anonymous.close);
+        final bytes = _scannedPdf();
+        final length = bytes.length;
+        final id = (await uploadInbox(
+          bytes,
+          'application/pdf',
+          'Scan.pdf',
+        )).receiptId;
+
+        await expectLater(
+          endpoint.beginInboxUpload(
+            anonymous,
+            personalId,
+            'Scan.pdf',
+            'application/pdf',
+            length,
+          ),
+          throwsA(isA<AuthenticationRequiredException>()),
+        );
+        await expectLater(
+          endpoint.beginInboxUpload(
+            otherUser,
+            personalId,
+            'Scan.pdf',
+            'application/pdf',
+            length,
+          ),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(
+          endpoint.keepInInbox(otherUser, personalId, id),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(
+          endpoint.keepInInbox(book.session, otherId, id),
+          throwsA(isA<NotFoundException>()),
+        );
+        await expectLater(
+          endpoint.beginInboxUpload(
+            book.session,
+            entityId,
+            'Scan.pdf',
+            'application/pdf',
+            length,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+        await expectLater(
+          endpoint.listInbox(
+            book.session,
+            UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
+          ),
+          throwsA(isA<NotFoundException>()),
+        );
+
+        await endpoint.keepInInbox(book.session, personalId, id);
+        await expectLater(
+          endpoint.getInboxDownload(otherUser, personalId, id),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(
+          endpoint.getInboxDownload(book.session, otherId, id),
+          throwsA(isA<NotFoundException>()),
+        );
+        expect(await endpoint.listInbox(book.session, otherId), isEmpty);
+        await expectLater(
+          endpoint.listInbox(book.session, otherId, beforeReceiptId: id),
+          throwsA(isA<NotFoundException>()),
+        );
+      },
+    );
+
+    test('archived budgets let their owner reopen kept receipts', () async {
+      final bytes = _scannedPdf();
+      final savedId = (await uploadInbox(
+        bytes,
+        'application/pdf',
+        'Saved.pdf',
+      )).receiptId;
+      final pendingId = (await uploadInbox(
+        bytes,
+        'application/pdf',
+        'Staged.pdf',
+      )).receiptId;
+      await endpoint.keepInInbox(book.session, personalId, savedId);
+      await EntityService.setArchived(book.session, personalId, archived: true);
+
+      final reopened = book.newSession();
+      final receipts = await endpoint.listInbox(reopened, personalId);
+      expect(receipts.single.id, savedId);
+      final url = await endpoint.getInboxDownload(
+        reopened,
+        personalId,
+        savedId,
+      );
+      final original = await _binary(server, url);
+      expect(original.status, HttpStatus.ok);
+      expect(original.bytes, bytes);
+
+      await expectLater(
+        beginInbox('New.pdf', 'application/pdf', bytes.length),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.keepInInbox(reopened, personalId, pendingId),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.discardInboxUpload(reopened, personalId, pendingId),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.getInboxDownload(reopened, personalId, pendingId),
+        throwsA(isA<NotFoundException>()),
+      );
+    });
+
+    test('cancels a temporary upload and rejects invalid media and byte counts', () async {
+      final bytes = _scannedPdf();
+      final kept = await uploadInbox(bytes, 'application/pdf', 'Kept.pdf');
+      await endpoint.keepInInbox(book.session, personalId, kept.receiptId);
+      final cancelled = await uploadInbox(
+        bytes,
+        'application/pdf',
+        'Cancelled.pdf',
+      );
+      final invalid = await uploadInbox(bytes, 'image/jpeg', 'Mismatch.jpg');
+      final wrongSize = await beginInbox(
+        'Wrong size.pdf',
+        'application/pdf',
+        bytes.length + 1,
+      );
+      final sizeRejected = await _binary(
+        server,
+        _uploadUrl(wrongSize),
+        bytes: bytes,
+      );
+      expect(sizeRejected.status, HttpStatus.badRequest);
+      await expectLater(
+        endpoint.keepInInbox(book.session, personalId, wrongSize.receiptId),
+        throwsA(isA<ValidationException>()),
+      );
+      // The keep boundary also checks the stored length independently of HTTP.
+      await server.session.storage.storeFile(
+        storageId: 'private',
+        path: Uri.parse(_uploadUrl(wrongSize)).queryParameters['path']!,
+        byteData: ByteData.sublistView(bytes),
+      );
+
+      await endpoint.discardInboxUpload(
+        book.session,
+        personalId,
+        cancelled.receiptId,
+      );
+      for (final upload in [cancelled, invalid, wrongSize]) {
+        await expectLater(
+          endpoint.keepInInbox(book.session, personalId, upload.receiptId),
+          throwsA(isA<ValidationException>()),
+        );
+      }
+
+      for (final (name, size) in [
+        ('../Scan.pdf', bytes.length),
+        ('Scan.pdf', 0),
+        ('Scan.pdf', 4 * 1024 * 1024 + 1),
+      ]) {
+        await expectLater(
+          beginInbox(name, 'application/pdf', size),
+          throwsA(isA<ValidationException>()),
+        );
+      }
+
+      final early = DateTime.now().toUtc().subtract(const Duration(hours: 3));
+      for (final upload in [cancelled, invalid]) {
+        final row = (await ReceiptAttachment.db.findById(
+          server.session,
+          upload.receiptId,
+        ))!;
+        await ReceiptAttachment.db.updateRow(
+          server.session,
+          row.copyWith(createdAt: early, expiresAt: early),
+        );
+      }
+      await beginInbox('Next.pdf', 'application/pdf', bytes.length);
+      for (final upload in [cancelled, invalid]) {
+        expect(
+          await ReceiptAttachment.db.findById(server.session, upload.receiptId),
+          isNull,
+        );
+        expect(
+          await server.session.storage.fileExists(
+            storageId: 'private',
+            path: Uri.parse(_uploadUrl(upload)).queryParameters['path']!,
+          ),
+          isFalse,
+        );
+      }
+      final inbox = await endpoint.listInbox(book.session, personalId);
+      expect(inbox.map((receipt) => receipt.id), [kept.receiptId]);
+      final url = await endpoint.getInboxDownload(
+        book.session,
+        personalId,
+        kept.receiptId,
+      );
+      expect((await _binary(server, url)).bytes, bytes);
+    });
+
+    test('pages saved originals and excludes journal orphans', () async {
+      final keptAt = DateTime.utc(2026, 12, 4);
+      final rows = await ReceiptAttachment.db.insert(server.session, [
+        for (var i = 0; i < 51; i++)
+          ReceiptAttachment(
+            entityId: personalId,
+            fileName: 'Kept.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 100,
+            inboxUpload: true,
+            inboxKeptAt: keptAt,
+            digest: 'synthetic',
+          ),
+        ReceiptAttachment(
+          entityId: personalId,
+          fileName: 'Orphan.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 100,
+          digest: 'synthetic',
+        ),
+      ]);
+      final orphanId = rows.last.id!;
+      await expectLater(
+        endpoint.keepInInbox(book.session, personalId, orphanId),
+        throwsA(isA<NotFoundException>()),
+      );
+      await expectLater(
+        endpoint.getInboxDownload(book.session, personalId, orphanId),
+        throwsA(isA<NotFoundException>()),
+      );
+      final page = await endpoint.listInbox(book.session, personalId);
+      expect(page, hasLength(50));
+      final next = await endpoint.listInbox(
+        book.newSession(),
+        personalId,
+        beforeReceiptId: page.last.id,
+      );
+      expect(next, hasLength(1));
+      expect(
+        [...page, ...next].map((receipt) => receipt.id),
+        unorderedEquals(rows.take(51).map((row) => row.id)),
+      );
+    });
+  });
+
+  test(
+    'upgrades existing receipt rows without adding them to the inbox',
+    () async {
+      final migrations = Directory('migrations')
+          .listSync()
+          .whereType<Directory>();
+      final previous = migrations.singleWhere(
+        (dir) => dir.path.endsWith('-reader-usage'),
+      );
+      final inbox = migrations.singleWhere(
+        (dir) => dir.path.endsWith('-receipt-inbox'),
+      );
+      final psql = server.postgresBin.isEmpty
+          ? 'psql'
+          : '${server.postgresBin}/psql';
+      const database = 'receipt_inbox_upgrade';
+
+      Future<String> runSql(String db, List<String> command) async {
+        final result = await Process.run(psql, [
+          '-X',
+          '-qAt',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-h',
+          '127.0.0.1',
+          '-p',
+          '${server.port}',
+          '-U',
+          'postgres',
+          '-d',
+          db,
+          ...command,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        return (result.stdout as String).trim();
+      }
+
+      await runSql('postgres', ['-c', 'CREATE DATABASE $database']);
+      await runSql(database, ['-f', '${previous.path}/definition.sql']);
+      await runSql(database, [
+        '-c',
+        '''
+      WITH owner AS (
+        INSERT INTO serverpod_auth_core_user ("createdAt", "scopeNames", blocked)
+          VALUES (now(), '[]', false) RETURNING id
+      ), budget AS (
+        INSERT INTO entity ("ownerId", name, kind, "countryCode",
+          "baseCurrencyCode", "timeZone", "fiscalYearEndMonth", "fiscalYearEndDay")
+          SELECT id, 'Fixture', 'company', 'GB', 'GBP', 'Europe/London', 12, 31
+          FROM owner RETURNING id
+      ), book_entry AS (
+        INSERT INTO journal ("entityId", date)
+          SELECT id, now() FROM budget RETURNING id, "entityId"
+      )
+      INSERT INTO receipt_attachment
+        ("entityId", "journalId", "fileName", "mimeType", "sizeBytes", "expiresAt", digest)
+      SELECT id, NULL::uuid, 'Staged.pdf', 'application/pdf', 100, now(), NULL FROM budget
+      UNION ALL
+      SELECT id, NULL::uuid, 'Orphan.pdf', 'application/pdf', 100, NULL, 'existing' FROM budget
+      UNION ALL
+      SELECT "entityId", id, 'Linked.pdf', 'application/pdf', 100, NULL, 'linked' FROM book_entry;
+    ''',
+      ]);
+      await runSql(database, ['-f', '${inbox.path}/migration.sql']);
+
+      final rows = await runSql(database, [
+        '-c',
+        '''
+      SELECT "fileName", "journalId" IS NULL, "expiresAt" IS NULL, digest,
+        "inboxUpload", "inboxKeptAt" IS NULL
+      FROM receipt_attachment ORDER BY "fileName";
+    ''',
+      ]);
+      expect(rows.split('\n'), [
+        'Linked.pdf|f|t|linked|f|t',
+        'Orphan.pdf|t|t|existing|f|t',
+        'Staged.pdf|t|f||f|t',
+      ]);
+    },
+  );
+}
+
+String _uploadUrl(ReceiptUpload receipt) {
+  final descriptor =
+      jsonDecode(receipt.uploadDescription) as Map<String, Object?>;
+  expect(descriptor['type'], 'binary');
+  return descriptor['url']! as String;
 }
 
 Future<({int status, Uint8List bytes, String? contentDisposition})> _binary(

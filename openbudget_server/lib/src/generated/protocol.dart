@@ -57,6 +57,8 @@ import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/receipts/inbox_receipt.dart'
+    as _ipwwe7l2;
 import 'package:openbudget_server/src/generated/receipts/receipt_summary.dart'
     as _izp0nooj;
 import 'package:openbudget_server/src/generated/recurring_transactions/recurring_transaction.dart'
@@ -173,6 +175,7 @@ import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_attachment.dart' as _it5m4ofp;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
 import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
@@ -320,6 +323,7 @@ export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_attachment.dart';
 export 'receipts/receipt_review.dart';
 export 'receipts/receipt_suggestions.dart';
@@ -482,6 +486,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
+          _is.getType<_i040jp58.InboxReceipt>,
           _is.getType<_it5m4ofp.ReceiptAttachment>,
           _is.getType<_iuhpjei8.ReceiptReview>,
           _is.getType<_iumxv1y0.ReceiptSuggestions>,
@@ -630,6 +635,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
+          _is.getType<_i040jp58.InboxReceipt?>,
           _is.getType<_it5m4ofp.ReceiptAttachment?>,
           _is.getType<_iuhpjei8.ReceiptReview?>,
           _is.getType<_iumxv1y0.ReceiptSuggestions?>,
@@ -751,6 +757,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ictk02ka.AuditEvent>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
+          _is.getType<List<_ipwwe7l2.InboxReceipt>>,
           _is.getType<List<_izp0nooj.ReceiptSummary>>,
           _is.getType<List<_i6lbncsb.RecurringTransaction>>,
           _is.getType<List<_is.UuidValue>?>,
@@ -860,6 +867,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'InboxReceipt',
           'ReceiptAttachment',
           'ReceiptReview',
           'ReceiptSuggestions',
@@ -4211,6 +4219,19 @@ class Protocol extends _is.DatabaseSerializationManager
           dartType: 'DateTime?',
         ),
         _isp.ColumnDefinition(
+          name: 'inboxUpload',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'inboxKeptAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
           name: 'digest',
           columnType: _isp.ColumnType.text,
           isNullable: true,
@@ -4281,6 +4302,31 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'receipt_attachment_inbox_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'inboxUpload',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'inboxKeptAt',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'id',
             ),
           ],
           type: 'btree',
@@ -6375,6 +6421,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
     }
+    if (t == _i040jp58.InboxReceipt) {
+      return _i040jp58.InboxReceipt.fromJson(data) as T;
+    }
     if (t == _it5m4ofp.ReceiptAttachment) {
       return _it5m4ofp.ReceiptAttachment.fromJson(data) as T;
     }
@@ -6928,6 +6977,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_i1vmvtrm.PlaidConnection?>()) {
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_i040jp58.InboxReceipt?>()) {
+      return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_it5m4ofp.ReceiptAttachment?>()) {
       return (data != null ? _it5m4ofp.ReceiptAttachment.fromJson(data) : null)
@@ -7539,6 +7591,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ipwwe7l2.InboxReceipt>) {
+      return (data as List)
+              .map((e) => deserialize<_ipwwe7l2.InboxReceipt>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_izp0nooj.ReceiptSummary>) {
       return (data as List)
               .map((e) => deserialize<_izp0nooj.ReceiptSummary>(e))
@@ -7757,6 +7815,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _i040jp58.InboxReceipt => 'InboxReceipt',
       _it5m4ofp.ReceiptAttachment => 'ReceiptAttachment',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
       _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
@@ -8002,6 +8061,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _i040jp58.InboxReceipt():
+        return 'InboxReceipt';
       case _it5m4ofp.ReceiptAttachment():
         return 'ReceiptAttachment';
       case _iuhpjei8.ReceiptReview():
@@ -8421,6 +8482,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'InboxReceipt') {
+      return deserialize<_i040jp58.InboxReceipt>(data['data']);
     }
     if (dataClassName == 'ReceiptAttachment') {
       return deserialize<_it5m4ofp.ReceiptAttachment>(data['data']);
