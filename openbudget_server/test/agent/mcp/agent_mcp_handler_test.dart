@@ -223,6 +223,7 @@ void main() {
         ];
         expect(names, hasLength(10));
         expect(names, isNot(contains('compose_budget_view')));
+        expect(names, isNot(contains('ask_budget_question')));
         expect(names, isNot(contains('get_agent_ui_reference')));
         expect(names, contains('list_entities'));
         expect(names, contains('list_envelopes'));
@@ -254,6 +255,7 @@ void main() {
         ];
         expect(names, hasLength(13));
         expect(names, isNot(contains('compose_budget_view')));
+        expect(names, isNot(contains('ask_budget_question')));
         expect(names, isNot(contains('get_agent_ui_reference')));
         expect(names, contains('propose_move_money'));
         expect(names, contains('propose_transaction_tax_category'));
@@ -490,7 +492,11 @@ void main() {
       });
 
       test('then unscoped view tools cannot be dispatched', () async {
-        for (final name in ['compose_budget_view', 'get_agent_ui_reference']) {
+        for (final name in [
+          'compose_budget_view',
+          'ask_budget_question',
+          'get_agent_ui_reference',
+        ]) {
           for (final canPropose in [false, true]) {
             final token = await createToken(canPropose: canPropose);
             final response = await send(

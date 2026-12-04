@@ -207,11 +207,11 @@ abstract final class AgentService {
           conversationId: id,
           toolName: toolCall.name,
         );
-        final output =
-            toolCall.name == 'compose_budget_view' && views.length >= 3
+        final isView = AgentToolRegistry.viewToolNames.contains(toolCall.name);
+        final output = isView && views.length >= 3
             ? jsonEncode({'error': 'At most three views are allowed per turn.'})
             : await _runTool(registry, context, toolCall);
-        if (toolCall.name == 'compose_budget_view') {
+        if (isView) {
           final view = _viewFrom(output);
           if (view != null) views.add(view);
         }
@@ -424,7 +424,9 @@ abstract final class AgentService {
           for (final call in calls) {
             if (call is Map &&
                 call['function'] is Map &&
-                (call['function'] as Map)['name'] == 'compose_budget_view' &&
+                AgentToolRegistry.viewToolNames.contains(
+                  (call['function'] as Map)['name'],
+                ) &&
                 call['id'] is String) {
               viewCalls.add(call['id'] as String);
             }

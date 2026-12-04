@@ -1,4 +1,6 @@
-//! Validates and presents one server-resolved budget view.
+//! Validates and presents one server-resolved budget view or question.
+
+use std::sync::Arc;
 
 use leptoskit::prelude::*;
 use openbudget_agent_views::Envelopes;
@@ -16,8 +18,36 @@ pub struct ViewContext {
 	pub currency: String,
 }
 
-/// A view with server data and model-authored document kept separate.
+/// What pressing one of a view's `ask` buttons does.
+///
+/// Only the text of the answer leaves the view. Sending it as the next
+/// message is the caller's decision, so a document can ask a question but
+/// never change a budget by itself.
+#[derive(Clone)]
+pub struct Ask(Arc<dyn Fn(String) + Send + Sync>);
+
+impl Ask {
+	pub fn new(handler: impl Fn(String) + Send + Sync + 'static) -> Self {
+		Self(Arc::new(handler))
+	}
+
+	fn answer(&self, text: String) {
+		(self.0)(text);
+	}
+}
+
+/// A validated view: either server-resolved budget rows or a question.
 pub struct ValidatedView {
+	kind: ViewKind,
+}
+
+enum ViewKind {
+	Budget(BudgetView),
+	Question(QuestionView),
+}
+
+/// A view with server data and model-authored document kept separate.
+struct BudgetView {
 	rows: Vec<(String, Vec<(String, String)>)>,
 	document: Option<String>,
 	envelopes: Envelopes,
@@ -28,16 +58,40 @@ pub struct ValidatedView {
 	currency: String,
 }
 
-/// Validate the complete envelope before either its rows or document are shown.
+/// A question with the model document that offers its choices.
+struct QuestionView {
+	question: String,
+	fallback: String,
+	document: Option<String>,
+}
+
+/// Validate the whole view before any of it is shown.
 pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
+	let dataset = value.get("dataset")?.as_str()?;
 	let source = value.get("source")?;
+	let source_type = source.get("type")?.as_str()?;
+	let expected_source = match dataset {
+		"envelope_funding" => "budget_month",
+		"budget_question" => "budget_conversation",
+		_ => return None,
+	};
 	if value.get("version")?.as_u64()? != 1
-		|| value.get("dataset")?.as_str()? != "envelope_funding"
-		|| source.get("type")?.as_str()? != "budget_month"
+		|| source_type != expected_source
 		|| source.get("entityId")?.as_str()? != context.entity_id
-		|| value.get("currencyCode")?.as_str()? != context.currency
 		|| value.get("documentTrust")?.as_str()? != "model"
 	{
+		return None;
+	}
+	let kind = match dataset {
+		"envelope_funding" => ViewKind::Budget(budget(value, context)?),
+		"budget_question" => ViewKind::Question(question(value)?),
+		_ => return None,
+	};
+	Some(ValidatedView { kind })
+}
+
+fn budget(value: &Value, context: &ViewContext) -> Option<BudgetView> {
+	if value.get("currencyCode")?.as_str()? != context.currency {
 		return None;
 	}
 	let month = i32::try_from(value.get("period")?.get("month")?.as_i64()?).ok()?;
@@ -87,12 +141,8 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 		}
 		rows.push((name.to_owned(), cells));
 	}
-	let document = match value.get("document")? {
-		Value::Null => None,
-		Value::String(text) if text.len() <= 4096 => Some(text.clone()),
-		_ => return None,
-	};
-	Some(ValidatedView {
+	let document = document(value)?;
+	Some(BudgetView {
 		rows,
 		document,
 		envelopes,
@@ -104,8 +154,39 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	})
 }
 
+fn question(value: &Value) -> Option<QuestionView> {
+	let question = value.get("question")?.as_str()?;
+	if question.is_empty() || question.len() > 500 {
+		return None;
+	}
+	let fallback = value.get("textFallback")?.as_str()?;
+	if fallback.is_empty() || fallback.len() > 2_000 {
+		return None;
+	}
+	Some(QuestionView {
+		question: question.to_owned(),
+		fallback: fallback.to_owned(),
+		document: document(value)?,
+	})
+}
+
+fn document(value: &Value) -> Option<Option<String>> {
+	match value.get("document")? {
+		Value::Null => Some(None),
+		Value::String(text) if text.len() <= 4096 => Some(Some(text.clone())),
+		_ => None,
+	}
+}
+
 /// Render trusted rows independently of a model document and its local inputs.
-pub fn render(view: ValidatedView, key: &str) -> Element {
+pub fn render(view: ValidatedView, key: &str, ask: &Ask) -> Element {
+	match view.kind {
+		ViewKind::Budget(view) => render_budget(view, key, ask),
+		ViewKind::Question(view) => render_question(view, key, ask),
+	}
+}
+
+fn render_budget(view: BudgetView, key: &str, ask: &Ask) -> Element {
 	let mut card = View()
 		.class("gap-2")
 		.child(calm::section_heading("Budget data"))
@@ -137,8 +218,13 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 	{
 		let initial = view.envelopes.clone();
 		let initial_key = view.data_key.clone();
+		let handler = ask.clone();
 		let remembered = remember_keyed(&key, || {
-			(ReplyView::new(initial, Widgets::All), initial_key)
+			(
+				ReplyView::new(initial, Widgets::All)
+					.on_ask(move |text| handler.answer(text)),
+				initial_key,
+			)
 		});
 		let (reply, previous_key) = remembered.get_untracked();
 		if previous_key != view.data_key {
@@ -160,4 +246,32 @@ pub fn render(view: ValidatedView, key: &str) -> Element {
 			.child(Text(view.fallback));
 	}
 	card
+}
+
+fn render_question(view: QuestionView, key: &str, ask: &Ask) -> Element {
+	let QuestionView {
+		question,
+		fallback,
+		document,
+	} = view;
+	if let Some(document) = document.filter(|document| assistant_document::asks(document)) {
+		let handler = ask.clone();
+		let remembered = remember_keyed(&key, || {
+			ReplyView::new(Envelopes::empty(), Widgets::All)
+				.on_ask(move |text| handler.answer(text))
+		});
+		let reply = remembered.get_untracked();
+		let rendered = reply.render(&document);
+		if !rendered.partial && rendered.diagnostics.is_empty() {
+			return View()
+				.class("gap-2")
+				.child(calm::section_heading("Choose an answer"))
+				.child(reply.view(move || document.clone()));
+		}
+	}
+	View()
+		.class("gap-2")
+		.child(calm::section_heading("One question"))
+		.child(Text(question))
+		.child(Text(fallback))
 }

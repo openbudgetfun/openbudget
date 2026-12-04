@@ -33,8 +33,20 @@ fn number(attributes: &[AttributeContent], name: &str) -> Option<f64> {
 	(value.is_finite() && value.abs() <= 1_000_000_000_000.0).then_some(value)
 }
 
-/// Reject unsupported widgets, dynamic bounds, action handlers and links.
+/// Whether a document asks the reader a question with a button.
+///
+/// A question needs at least one `ask` button; without one it is only text.
+pub fn asks(source: &str) -> bool {
+	inspect_document(source).is_some_and(|asks| asks > 0)
+}
+
+/// Reject unsupported widgets, dynamic bounds, disallowed actions and links.
 pub fn supported(source: &str) -> bool {
+	inspect_document(source).is_some()
+}
+
+/// The number of `ask` buttons in a supported document, when it is valid.
+fn inspect_document(source: &str) -> Option<usize> {
 	let options = ParseOptions {
 		constructs: Constructs {
 			code_indented: false,
@@ -48,27 +60,30 @@ pub fn supported(source: &str) -> bool {
 		},
 		..ParseOptions::gfm()
 	};
-	let Ok(root) = markdown::to_mdast(source, &options) else {
-		return false;
-	};
+	let root = markdown::to_mdast(source, &options).ok()?;
 	let mut variables = HashMap::new();
 	let mut controls = Vec::new();
-	if !inspect(&root, &mut variables, &mut controls) {
-		return false;
+	let mut asks = 0;
+	if !inspect(&root, &mut variables, &mut controls, &mut asks) {
+		return None;
 	}
 	let mut used = HashSet::new();
-	controls.into_iter().all(|(name, min, max)| {
+	if !controls.into_iter().all(|(name, min, max)| {
 		used.insert(name.clone())
 			&& variables
 				.get(&name)
-				.is_some_and(|value| *value >= min && *value <= max)
-	})
+				.is_some_and(|value| value.is_some_and(|value| value >= min && value <= max))
+	}) {
+		return None;
+	}
+	Some(asks)
 }
 
 fn inspect(
 	node: &Node,
-	variables: &mut HashMap<String, f64>,
+	variables: &mut HashMap<String, Option<f64>>,
 	controls: &mut Vec<(String, f64, f64)>,
+	asks: &mut usize,
 ) -> bool {
 	let tag = match node {
 		Node::MdxJsxFlowElement(element) => {
@@ -92,13 +107,37 @@ fn inspect(
 		}) {
 			return false;
 		}
+		if attributes
+			.iter()
+			.any(|attribute| matches!(attribute, AttributeContent::Property(property) if property.name == "action"))
+		{
+			// The only action a budget view may send is a question answer.
+			if !matches!(name, Some("Button" | "Pressable"))
+				|| literal(attributes, "action") != Some("ask")
+				|| !attributes
+					.iter()
+					.any(|attribute| matches!(attribute, AttributeContent::Property(property) if property.name == "value"))
+			{
+				return false;
+			}
+			*asks += 1;
+		}
 		match name {
 			Some("Var") => {
-				let (Some(name), Some(value)) =
-					(literal(attributes, "name"), number(attributes, "value"))
-				else {
+				let Some(name) = literal(attributes, "name") else {
 					return false;
 				};
+				if !attributes.iter().any(
+					|attribute| matches!(attribute, AttributeContent::Property(property) if property.name == "value"),
+				) {
+					return false;
+				}
+				if let Some(AttributeValue::Literal(text)) = attribute(attributes, "value")
+					&& (text.is_empty() || text.len() > 256)
+				{
+					return false;
+				}
+				let value = number(attributes, "value");
 				if variables.insert(name.to_owned(), value).is_some() {
 					return false;
 				}
@@ -123,8 +162,9 @@ fn inspect(
 				controls.push((name.to_owned(), min, max));
 			}
 			Some(
-				"Callout" | "Card" | "Chart" | "DataTable" | "Divider" | "Let" | "Progress" | "Row"
-				| "Series" | "Show" | "Spinner" | "Stack" | "Stat" | "Text" | "View",
+				"Button" | "Callout" | "Card" | "Chart" | "Choice" | "DataTable" | "Divider" | "Let"
+				| "NumberField" | "Pressable" | "Progress" | "Row" | "Series" | "Show" | "Spinner"
+				| "Stack" | "Stat" | "Text" | "TextField" | "Toggle" | "View",
 			) => {}
 			_ => return false,
 		}
@@ -132,6 +172,6 @@ fn inspect(
 	node.children().is_none_or(|children| {
 		children
 			.iter()
-			.all(|child| inspect(child, variables, controls))
+			.all(|child| inspect(child, variables, controls, asks))
 	})
 }
