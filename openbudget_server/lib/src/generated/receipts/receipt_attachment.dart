@@ -17,7 +17,7 @@ import 'package:serverpod/serverpod.dart' as _is;
 
 import '../receipts/receipt_review.dart' as _i0jtpr6i;
 
-/// A private original staged for review or linked to one journal.
+/// A private original staged for review, linked to one journal, or kept in the inbox.
 abstract class ReceiptAttachment
     implements _is.TableRow<_is.UuidValue?>, _is.ProtocolSerialization {
   ReceiptAttachment._({
@@ -28,10 +28,13 @@ abstract class ReceiptAttachment
     required this.mimeType,
     required this.sizeBytes,
     this.expiresAt,
+    bool? inboxUpload,
+    this.inboxKeptAt,
     this.digest,
     this.review,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  }) : inboxUpload = inboxUpload ?? false,
+       createdAt = createdAt ?? DateTime.now();
 
   factory ReceiptAttachment({
     _is.UuidValue? id,
@@ -41,6 +44,8 @@ abstract class ReceiptAttachment
     required String mimeType,
     required int sizeBytes,
     DateTime? expiresAt,
+    bool? inboxUpload,
+    DateTime? inboxKeptAt,
     String? digest,
     _i0jtpr6i.ReceiptReview? review,
     DateTime? createdAt,
@@ -63,6 +68,14 @@ abstract class ReceiptAttachment
       expiresAt: jsonSerialization['expiresAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['expiresAt']),
+      inboxUpload: jsonSerialization['inboxUpload'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['inboxUpload']),
+      inboxKeptAt: jsonSerialization['inboxKeptAt'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(
+              jsonSerialization['inboxKeptAt'],
+            ),
       digest: jsonSerialization['digest'] as String?,
       review: jsonSerialization['review'] == null
           ? null
@@ -92,8 +105,14 @@ abstract class ReceiptAttachment
 
   int sizeBytes;
 
-  /// Null once this original has become part of the books.
+  /// Null once this original has been linked or kept.
   DateTime? expiresAt;
+
+  /// The upload was requested by the personal inbox flow.
+  bool inboxUpload;
+
+  /// Set only after a verified original has been kept in the inbox.
+  DateTime? inboxKeptAt;
 
   /// SHA-256 of the immutable original.
   String? digest;
@@ -116,6 +135,8 @@ abstract class ReceiptAttachment
     String? mimeType,
     int? sizeBytes,
     DateTime? expiresAt = const _is.$UndefinedDateTime(),
+    bool? inboxUpload,
+    DateTime? inboxKeptAt = const _is.$UndefinedDateTime(),
     String? digest,
     _i0jtpr6i.ReceiptReview? review =
         const _UndefinedReceiptAttachment$review(),
@@ -132,6 +153,8 @@ abstract class ReceiptAttachment
       'mimeType': mimeType,
       'sizeBytes': sizeBytes,
       if (expiresAt != null) 'expiresAt': expiresAt?.toJson(),
+      'inboxUpload': inboxUpload,
+      if (inboxKeptAt != null) 'inboxKeptAt': inboxKeptAt?.toJson(),
       if (digest != null) 'digest': digest,
       if (review != null) 'review': review?.toJson(),
       'createdAt': createdAt.toJson(),
@@ -187,6 +210,8 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     required String mimeType,
     required int sizeBytes,
     DateTime? expiresAt,
+    bool? inboxUpload,
+    DateTime? inboxKeptAt,
     String? digest,
     _i0jtpr6i.ReceiptReview? review,
     DateTime? createdAt,
@@ -198,6 +223,8 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
          mimeType: mimeType,
          sizeBytes: sizeBytes,
          expiresAt: expiresAt,
+         inboxUpload: inboxUpload,
+         inboxKeptAt: inboxKeptAt,
          digest: digest,
          review: review,
          createdAt: createdAt,
@@ -215,6 +242,8 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     String? mimeType,
     int? sizeBytes,
     DateTime? expiresAt = const _is.$UndefinedDateTime(),
+    bool? inboxUpload,
+    DateTime? inboxKeptAt = const _is.$UndefinedDateTime(),
     Object? digest = _Undefined,
     _i0jtpr6i.ReceiptReview? review =
         const _UndefinedReceiptAttachment$review(),
@@ -232,6 +261,10 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
       expiresAt: expiresAt is _is.UndefinedSentinel
           ? this.expiresAt
           : expiresAt,
+      inboxUpload: inboxUpload ?? this.inboxUpload,
+      inboxKeptAt: inboxKeptAt is _is.UndefinedSentinel
+          ? this.inboxKeptAt
+          : inboxKeptAt,
       digest: digest is String? ? digest : this.digest,
       review: review is _is.UndefinedSentinel
           ? this.review?.copyWith()
@@ -276,6 +309,17 @@ class ReceiptAttachmentUpdateTable
   _is.ColumnValue<DateTime, DateTime> expiresAt(DateTime? value) =>
       _is.ColumnValue(
         table.expiresAt,
+        value,
+      );
+
+  _is.ColumnValue<bool, bool> inboxUpload(bool value) => _is.ColumnValue(
+    table.inboxUpload,
+    value,
+  );
+
+  _is.ColumnValue<DateTime, DateTime> inboxKeptAt(DateTime? value) =>
+      _is.ColumnValue(
+        table.inboxKeptAt,
         value,
       );
 
@@ -326,6 +370,15 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
       'expiresAt',
       this,
     );
+    inboxUpload = _is.ColumnBool(
+      'inboxUpload',
+      this,
+      hasDefault: true,
+    );
+    inboxKeptAt = _is.ColumnDateTime(
+      'inboxKeptAt',
+      this,
+    );
     digest = _is.ColumnString(
       'digest',
       this,
@@ -353,8 +406,14 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
 
   late final _is.ColumnInt sizeBytes;
 
-  /// Null once this original has become part of the books.
+  /// Null once this original has been linked or kept.
   late final _is.ColumnDateTime expiresAt;
+
+  /// The upload was requested by the personal inbox flow.
+  late final _is.ColumnBool inboxUpload;
+
+  /// Set only after a verified original has been kept in the inbox.
+  late final _is.ColumnDateTime inboxKeptAt;
 
   /// SHA-256 of the immutable original.
   late final _is.ColumnString digest;
@@ -372,6 +431,8 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
     mimeType,
     sizeBytes,
     expiresAt,
+    inboxUpload,
+    inboxKeptAt,
     digest,
     review,
     createdAt,

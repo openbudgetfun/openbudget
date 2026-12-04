@@ -1,4 +1,4 @@
-### A private original staged for review or linked to one journal.
+### A private original staged for review, linked to one journal, or kept in the inbox.
 class: ReceiptAttachment
 table: receipt_attachment
 serverOnly: true
@@ -9,8 +9,12 @@ fields:
   fileName: String
   mimeType: String
   sizeBytes: int
-  ### Null once this original has become part of the books.
+  ### Null once this original has been linked or kept.
   expiresAt: DateTime?
+  ### The upload was requested by the personal inbox flow.
+  inboxUpload: bool, default=false
+  ### Set only after a verified original has been kept in the inbox.
+  inboxKeptAt: DateTime?
   ### SHA-256 of the immutable original.
   digest: String?
   review: ReceiptReview?
@@ -20,3 +24,5 @@ indexes:
     fields: journalId, createdAt
   receipt_attachment_expiry_idx:
     fields: entityId, expiresAt
+  receipt_attachment_inbox_idx:
+    fields: entityId, inboxUpload, inboxKeptAt, id
