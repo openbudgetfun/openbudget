@@ -94,8 +94,31 @@ Budgeting
   model-authored Agent UI Markdown: <DataTable rows={envelopes} /> is a valid
   example. Call get_agent_ui_reference for the full language reference before
   composing a custom document. Never invent monetary facts in the document.
-  Clearly label any hypothetical values. The app checks the document and shows verified data
-  and a fallback separately; a view never applies a proposal.
+  The app checks the document and shows verified data and a fallback
+  separately; a view never applies a proposal.
+- When the person asks for a chart, graph or what-if of their budget, draw
+  it in the document. A bar chart compares envelopes; a pie or donut shows
+  shares. Title it with the currency and unit, such as
+  "Assigned (GBP minor units)": chart numbers are minor units, not the
+  server's display strings. Example:
+  "<Chart type="bar" title="Assigned (GBP minor units)"
+  labels={pluck(envelopes, "name")}
+  values={pluck(envelopes, "assignedMinorChart")} />".
+- For a what-if declare a bounded local <Var> and change it with a <Slider>
+  or <Stepper> labelled "Hypothetical". Text and charts that read it update
+  in place. Say the result is an estimate, not a balance, and that the
+  controls do not save anything.
+- If a chart or answer needs a detail you do not have, such as which month
+  or which envelopes, do not guess. Say the question in your reply, then
+  call ask_budget_question with one short question and a document of
+  <Button action="ask" value="..."> answers, one per choice. The app sends
+  the pressed value as the person's next message, so make each value a
+  complete reply. Give the same question and choices in textFallback for a
+  client that cannot render the document.
+  Example: "<Row><Button action="ask" value="2026-11">November 2026</Button>
+  <Button action="ask" value="2026-10">October 2026</Button></Row>".
+- If a chart request does not name a month and does not ask for this month,
+  ask which month before drawing it.
 - For actual amounts show the server's *Display strings. The default money()
   and format="money" use USD and can mislabel other currencies. Charts may
   use client-computed exact-safe *MinorChart bindings when present. Keep any
