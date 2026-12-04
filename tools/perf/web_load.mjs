@@ -10,11 +10,14 @@
 //   node tools/perf/web_load.mjs <build dir> [--path /] [--network 4g|none]
 //     [--encoding br|gzip|identity] [--flutter] [--runs 3]
 //   node tools/perf/web_load.mjs --url http://127.0.0.1:3000/login [options]
+//     [--cookie name=value]
 //
 // `--url` measures a page a running server sends instead, such as the Rust
 // app's SSR server, which sends its own precompressed files; `--encoding`
 // does not apply then. `wasmMs` and `fontsMs` are when the last WebAssembly
-// module and the last font finished downloading.
+// module and the last font finished downloading. `--cookie` sends a cookie
+// with every request, such as the Rust app's `openbudget_signed_in=1`, which
+// makes its server answer as it does for a browser holding a saved sign-in.
 //
 // Build the Flutter app with `--no-web-resources-cdn` so CanvasKit is served
 // from the build too; requests to other hosts are blocked and listed.
@@ -48,6 +51,7 @@ const network = option("network", "4g");
 const encoding = option("encoding", "br");
 const runs = Number(option("runs", "3"));
 const timeoutMs = Number(option("timeout", "180000"));
+const cookie = option("cookie", null);
 
 // Lighthouse's mobile preset ("slow 4G"): 150 ms RTT, 1.6 Mbps down.
 const networks = {
@@ -125,6 +129,10 @@ const origin = target ? target.origin : `http://127.0.0.1:${server.address().por
 async function measure() {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 });
+  if (cookie) {
+    const [name, ...value] = cookie.split("=");
+    await context.addCookies([{ name, value: value.join("="), url: origin }]);
+  }
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
@@ -246,7 +254,7 @@ const keys = [
   "wireBytes",
   "bytes",
 ];
-const summary = { path: pagePath, network, encoding: target ? "server" : encoding, runs };
+const summary = { path: pagePath, network, encoding: target ? "server" : encoding, cookie, runs };
 for (const key of keys) summary[key] = median(results.map((r) => r[key]));
 summary.byKind = results[0].byKind;
 summary.fonts = results[0].fonts;
