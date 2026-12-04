@@ -6,7 +6,9 @@ use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_reader_client::ReceiptCodes;
 use openbudget_serverpod_client::Error;
+use uuid::Uuid;
 
 use super::act;
 use crate::components::budget_navigation::receipt_inbox_available;
@@ -20,7 +22,6 @@ use crate::routes::Navigation;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::intake::Incoming;
 use crate::services::reader::Material;
-use crate::services::reader::MediaType;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::BALLPOINT;
@@ -235,77 +236,42 @@ impl Scope {
 			.receipts_revision
 			.update(|revision| *revision += 1);
 		if self.show(Some(Step::Saved(kept.file_name.clone()))) {
-			if let Some(bytes) = file.bytes {
-				let mime = match file.mime {
-					"image/jpeg" => MediaType::Jpeg,
-					"image/png" => MediaType::Png,
-					"application/pdf" => MediaType::Pdf,
-					_ => return,
-				};
-				let material = Material::File {
-					name: file.name,
-					mime,
-					bytes,
-					receipt_qr_codes: file.receipt_qr_codes,
-				};
-				let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
-				act::begin_read(&self.session, accounts, material);
-			} else {
-				self.read_kept(kept);
-			}
+			self.read_kept(kept, file.receipt_qr_codes);
 		}
 	}
 
-	/// Reads the compact scan the server kept, not the original that was just
-	/// streamed. This keeps a 5 to 8 MB photo from crossing the bridge a
-	/// second time just to be read.
-	fn read_kept(&self, kept: openbudget_serverpod_client::receipt::InboxReceipt) {
-		let mime = match kept.mime_type.as_str() {
-			"image/jpeg" => MediaType::Jpeg,
-			"image/png" => MediaType::Png,
-			_ => return,
+	/// Reads the compact scan the server kept by reference. The reader fetches
+	/// it from private storage, so neither the original nor the durable scan
+	/// crosses the native bridge a second time.
+	fn read_kept(
+		&self,
+		kept: openbudget_serverpod_client::receipt::InboxReceipt,
+		receipt_qr_codes: ReceiptCodes,
+	) {
+		// The media types the receipt inbox keeps: an optimized scan is WebP,
+		// a small original keeps its JPEG or PNG, and a PDF keeps its type.
+		let readable = matches!(
+			kept.mime_type.as_str(),
+			"image/jpeg" | "image/png" | "image/webp" | "application/pdf"
+		);
+		if !self.in_budget() || !readable {
+			return;
+		}
+		let Ok(receipt_id) = Uuid::parse_str(&kept.id) else {
+			return;
 		};
-		let scope = self.clone();
-		let receipt_id = kept.id;
-		let name = kept.file_name;
-		tasks::spawn(async move {
-			let entity_id = scope.entity_id.clone();
-			let id = receipt_id.clone();
-			let bytes = scope
-				.session
-				.request(move |client, token| {
-					let entity_id = entity_id.clone();
-					let id = id.clone();
-					async move {
-						client
-							.inbox_receipt_bytes(
-								&token,
-								&entity_id,
-								&id,
-								openbudget_reader_client::MAX_FILE_BYTES,
-							)
-							.await
-					}
-				})
-				.await;
-			let Ok(bytes) = bytes else {
-				return;
-			};
-			if !scope.in_budget() || bytes.len() > openbudget_reader_client::MAX_FILE_BYTES {
-				return;
-			}
-			let accounts = BudgetAccounts::for_budget(&scope.session, &scope.entity_id);
-			act::begin_read(
-				&scope.session,
-				accounts,
-				Material::File {
-					name,
-					mime,
-					bytes: Arc::new(bytes),
-					receipt_qr_codes: Default::default(),
-				},
-			);
-		});
+		if receipt_id.is_nil() {
+			return;
+		}
+		let accounts = BudgetAccounts::for_budget(&self.session, &self.entity_id);
+		act::begin_read(
+			&self.session,
+			accounts,
+			Material::Receipt {
+				receipt_id,
+				receipt_qr_codes,
+			},
+		);
 	}
 }
 

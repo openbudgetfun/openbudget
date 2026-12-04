@@ -4,8 +4,11 @@ use std::io::{self};
 
 use async_trait::async_trait;
 use axum::http::header::LOCATION;
+use axum::routing::get;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use image::GenericImageView;
 use hmac::Hmac;
 use hmac::Mac;
 use openbudget_reader_client::Client;
@@ -166,6 +169,112 @@ async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Respon
 	Json(json!({ "id": entity, "ownerId": owner, "baseCurrencyCode": "GBP" })).into_response()
 }
 
+struct KeptScan {
+	receipt: Mutex<Uuid>,
+	entity: Mutex<Uuid>,
+	bytes: Mutex<Vec<u8>>,
+	capability: Mutex<String>,
+	gets: Mutex<Vec<Value>>,
+	downloads: Mutex<Vec<(String, bool)>>,
+}
+
+impl Default for KeptScan {
+	fn default() -> Self {
+		Self {
+			receipt: Mutex::new(Uuid::from_u128(0x20)),
+			entity: Mutex::new(BUDGET),
+			bytes: Mutex::new(Vec::new()),
+			capability: Mutex::new(
+				"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=synthetic"
+					.into(),
+			),
+			gets: Mutex::new(Vec::new()),
+			downloads: Mutex::new(Vec::new()),
+		}
+	}
+}
+
+async fn serverpod_receipt(
+	State(kept): State<Arc<KeptScan>>,
+	headers: HeaderMap,
+	Json(args): Json<Value>,
+) -> Response {
+	let Some(owner) = jwt_subject(&headers) else {
+		return StatusCode::UNAUTHORIZED.into_response();
+	};
+	let Some(entity) = args["entityId"]
+		.as_str()
+		.and_then(|entity| Uuid::parse_str(entity).ok())
+	else {
+		return (
+			StatusCode::BAD_REQUEST,
+			Json(json!({"__className__":"NotFoundException"})),
+		)
+			.into_response();
+	};
+	let Some(receipt) = args["receiptId"]
+		.as_str()
+		.and_then(|receipt| Uuid::parse_str(receipt).ok())
+	else {
+		return (
+			StatusCode::BAD_REQUEST,
+			Json(json!({"__className__":"NotFoundException"})),
+		)
+			.into_response();
+	};
+	kept.gets.lock().unwrap().push(args);
+	let entity_owner = match entity {
+		BUDGET | THIRD_BUDGET => USER,
+		OTHER_BUDGET => OTHER,
+		_ => {
+			return (
+				StatusCode::BAD_REQUEST,
+				Json(json!({"__className__":"NotFoundException"})),
+			)
+				.into_response();
+		}
+	};
+	if owner != entity_owner {
+		return (
+			StatusCode::BAD_REQUEST,
+			Json(json!({"__className__":"ForbiddenException"})),
+		)
+			.into_response();
+	}
+	if entity != *kept.entity.lock().unwrap() || receipt != *kept.receipt.lock().unwrap() {
+		return (
+			StatusCode::BAD_REQUEST,
+			Json(json!({"__className__":"NotFoundException"})),
+		)
+			.into_response();
+	}
+	Json(kept.capability.lock().unwrap().clone()).into_response()
+}
+
+async fn storage_download(
+	State(kept): State<Arc<KeptScan>>,
+	headers: HeaderMap,
+	uri: axum::http::Uri,
+) -> Response {
+	kept
+		.downloads
+		.lock()
+		.unwrap()
+		.push((uri.to_string(), headers.contains_key(AUTHORIZATION)));
+	if !uri
+		.query()
+		.is_some_and(|query| query.contains("method=temporaryFile"))
+	{
+		return StatusCode::NOT_FOUND.into_response();
+	}
+	let bytes = kept.bytes.lock().unwrap().clone();
+	let mut response = Response::new(Body::from(bytes));
+	response
+		.headers_mut()
+		.insert(CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+	response
+}
+
 async fn bind(router: Router) -> (String, JoinHandle<()>) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let address = listener.local_addr().unwrap();
@@ -184,6 +293,7 @@ struct Harness {
 	reader: Reader,
 	router: Router,
 	dart: JoinHandle<()>,
+	kept: Arc<KeptScan>,
 }
 
 impl Harness {
@@ -201,13 +311,22 @@ impl Harness {
 		limits: JobLimits,
 		executable: PathBuf,
 	) -> Self {
-		let (origin, dart) = bind(Router::new().route("/entity/get", post(serverpod_entity))).await;
+		let kept = Arc::new(KeptScan::default());
+		let (origin, dart) = bind(
+			Router::new()
+				.route("/entity/get", post(serverpod_entity))
+				.route("/receipt/getInboxDownload", post(serverpod_receipt))
+				.route("/serverpod_cloud_storage", get(storage_download))
+				.with_state(Arc::clone(&kept)),
+		)
+		.await;
 		let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
 		let reader = Reader::new(auth, fake, meter, executable, limits);
 		Self {
 			router: reader.clone().router(),
 			reader,
 			dart,
+			kept,
 		}
 	}
 
@@ -262,7 +381,8 @@ impl Harness {
 				) {
 					return progress;
 				}
-				tokio::time::sleep(Duration::from_millis(5)).await;
+				// Stay under the poll lane's 120 requests per minute.
+				tokio::time::sleep(Duration::from_millis(100)).await;
 			}
 		})
 		.await
@@ -293,6 +413,49 @@ fn failed_code(progress: Progress) -> ProblemCode {
 		Progress::Failed { problem } => problem.code,
 		other => panic!("expected failure, got {other:?}"),
 	}
+}
+
+fn webp_fixture() -> Vec<u8> {
+	let mut pixels = vec![255_u8; 2 * 2 * 3];
+	pixels[..3].copy_from_slice(&[0, 0, 0]);
+	let mut webp = Vec::new();
+	image_webp::WebPEncoder::new(&mut webp)
+		.encode(&pixels, 2, 2, image_webp::ColorType::Rgb8)
+		.unwrap();
+	webp
+}
+
+fn png_fixture() -> Vec<u8> {
+	let mut image = image::RgbImage::new(2, 1);
+	image.put_pixel(1, 0, image::Rgb([255, 255, 255]));
+	let mut png = std::io::Cursor::new(Vec::new());
+	image
+		.write_to(&mut png, image::ImageFormat::Png)
+		.unwrap();
+	png.into_inner()
+}
+
+#[cfg(unix)]
+fn fake_worker(directory: &tempfile::TempDir, png: &[u8]) -> PathBuf {
+	use std::os::unix::fs::PermissionsExt;
+
+	let input = directory.path().join("worker-input.bin");
+	let output = directory.path().join("worker-output.png");
+	std::fs::write(&output, png).unwrap();
+	let script = directory.path().join("worker.sh");
+	std::fs::write(
+		&script,
+		format!(
+			"#!/bin/sh\ncat > '{}'\nprintf '\\000'\ncat '{}'\n",
+			input.display(),
+			output.display()
+		),
+	)
+	.unwrap();
+	let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+	permissions.set_mode(0o755);
+	std::fs::set_permissions(&script, permissions).unwrap();
+	script
 }
 
 #[tokio::test]
@@ -937,10 +1100,200 @@ async fn abandoned_job_task_releases_its_store_entry() {
 		},
 		USER,
 		document(DOCUMENT),
+		None,
 		expires,
 	);
 	drop(abandoned);
 	assert!(service.jobs.lock().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_png() {
+	let fake = Arc::new(Fake::default());
+	let meter = Arc::new(MemoryMeter::new(1000));
+	let webp = webp_fixture();
+	let png = png_fixture();
+	let directory = tempfile::tempdir().unwrap();
+	let worker = fake_worker(&directory, &png);
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		meter.clone(),
+		JobLimits::default(),
+		worker,
+	)
+	.await;
+	*harness.kept.bytes.lock().unwrap() = webp.clone();
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	let qr = ReceiptCodes::new(vec!["Receipt £23.80".into()]).unwrap();
+	let submission = Submission {
+		input: Input::receipt(receipt, qr.clone()).unwrap(),
+		context: context(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+
+	let gets = harness.kept.gets.lock().unwrap();
+	assert_eq!(gets.len(), 1);
+	assert_eq!(gets[0]["entityId"], json!(BUDGET));
+	assert_eq!(gets[0]["receiptId"], json!(receipt));
+	drop(gets);
+
+	// The capability is fetched from the configured origin, not the URL's
+	// host, and never with the caller's bearer.
+	let downloads = harness.kept.downloads.lock().unwrap();
+	assert_eq!(downloads.len(), 1);
+	assert!(!downloads[0].1, "the storage capability received the bearer");
+	assert!(
+		downloads[0]
+			.0
+			.starts_with("/serverpod_cloud_storage?method=temporaryFile&storage=private")
+	);
+	drop(downloads);
+	assert_eq!(
+		std::fs::read(directory.path().join("worker-input.bin")).unwrap(),
+		webp
+	);
+
+	let requests = fake.requests.lock().unwrap();
+	let url = requests[0]["messages"][1]["content"][1]["image_url"]["url"]
+		.as_str()
+		.unwrap();
+	let data = url
+		.strip_prefix("data:image/png;base64,")
+		.expect("the provider still receives a PNG");
+	assert_eq!(STANDARD.decode(data).unwrap(), png);
+	let user_content = requests[0]["messages"][1]["content"].to_string();
+	assert!(user_content.contains("Receipt £23.80"));
+	assert_eq!(meter.spent(USER), COST);
+}
+
+#[tokio::test]
+async fn a_reference_cannot_read_a_scan_kept_in_another_budget() {
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::new(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+	)
+	.await;
+	*harness.kept.entity.lock().unwrap() = THIRD_BUDGET;
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	let submission = Submission {
+		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+		context: context(),
+	};
+	assert_problem(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::BAD_REQUEST,
+		UnreadableDocument,
+	)
+	.await;
+	assert!(fake.requests.lock().unwrap().is_empty());
+	assert!(harness.reader.0.jobs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_capability_url_cannot_choose_its_own_origin_or_method() {
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::new(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+	)
+	.await;
+	*harness.kept.bytes.lock().unwrap() = webp_fixture();
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	*harness.kept.capability.lock().unwrap() = "https://evil.invalid/serverpod_cloud_storage?method=upload&storage=private&key=synthetic".into();
+	let submission = Submission {
+		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+		context: context(),
+	};
+	assert_problem(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::SERVICE_UNAVAILABLE,
+		ServiceUnavailable,
+	)
+	.await;
+	assert!(harness.kept.downloads.lock().unwrap().is_empty());
+	assert!(fake.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_oversized_or_malformed_kept_scan_never_reaches_the_provider() {
+	for (bytes, code) in [
+		(
+			vec![0_u8; openbudget_reader_types::MAX_FILE_BYTES + 1],
+			InputTooLarge,
+		),
+		(b"RIFF\xff\xff\xff\xffWEBPbroken".to_vec(), UnreadableDocument),
+	] {
+		let fake = Arc::new(Fake::default());
+		let meter = Arc::new(MemoryMeter::new(1000));
+		let harness = Harness::new(
+			Arc::clone(&fake),
+			meter.clone(),
+			JobLimits::default(),
+		)
+		.await;
+		*harness.kept.bytes.lock().unwrap() = bytes;
+		let receipt = *harness.kept.receipt.lock().unwrap();
+		let submission = Submission {
+			input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+			context: context(),
+		};
+		let accepted: Accepted = decode(
+			harness.submit(USER, BUDGET, submission).await,
+			StatusCode::ACCEPTED,
+		)
+		.await;
+		assert_eq!(
+			failed_code(harness.terminal(accepted.job_id.unwrap()).await),
+			code
+		);
+		assert!(fake.requests.lock().unwrap().is_empty());
+		assert_eq!(meter.spent(USER), 0);
+	}
+}
+
+#[tokio::test]
+async fn a_webp_declared_as_a_file_is_not_a_public_mime() {
+	let harness = Harness::new(
+		Arc::new(Fake::default()),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+	)
+	.await;
+	let response = harness
+		.send(
+			"POST",
+			SUBMIT,
+			Some(&format!("Bearer {}", test_token(USER))),
+			Body::from(
+				serde_json::to_vec(&json!({
+					"input": {
+						"type": "file",
+						"mime": "image/webp",
+						"data": STANDARD.encode(webp_fixture()),
+					},
+					"context": context(),
+				}))
+				.unwrap(),
+			),
+		)
+		.await;
+	assert_problem(response, StatusCode::BAD_REQUEST, InvalidRequest).await;
+	assert!(matches!(
+		Input::receipt(Uuid::nil(), ReceiptCodes::default()),
+		Err(InvalidRequest)
+	));
 }
 
 #[tokio::test]
@@ -1034,6 +1387,7 @@ async fn metering_has_a_deadline_for_reservation_and_settlement() {
 				Uuid::new_v4(),
 				USER,
 				document(DOCUMENT),
+				None,
 				began + JOB_DEADLINE,
 			)
 			.await;
@@ -1090,7 +1444,7 @@ async fn completed_jobs_get_their_full_retention_window() {
 		Instant::now() + ttl
 	);
 	assert_eq!(
-		service.process(id, USER, document(DOCUMENT), started).await,
+		service.process(id, USER, document(DOCUMENT), None, started).await,
 		Err(TimedOut),
 	);
 }
@@ -1544,6 +1898,48 @@ async fn binary_upload_traverses_the_real_kit_worker_before_provider_dispatch() 
 }
 
 #[tokio::test]
+#[ignore = "requires the Kit binary built by the preceding SSR test job"]
+async fn kept_webp_reference_traverses_the_real_kit_worker() {
+	let executable = std::env::var_os("OPENBUDGET_TEST_READER_WORKER")
+		.map(PathBuf::from)
+		.expect("point OPENBUDGET_TEST_READER_WORKER at the compiled Kit web binary");
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+		executable,
+	)
+	.await;
+	*harness.kept.bytes.lock().unwrap() = webp_fixture();
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	let submission = Submission {
+		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+		context: context(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+	let calls = fake.requests.lock().unwrap();
+	let url = calls[0]["messages"][1]["content"][1]["image_url"]["url"]
+		.as_str()
+		.unwrap();
+	let data = url
+		.strip_prefix("data:image/png;base64,")
+		.expect("the real worker emits PNG for the provider");
+	let png = STANDARD.decode(data).unwrap();
+	assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+	let decoded = image::load_from_memory(&png).unwrap();
+	assert_eq!(decoded.dimensions(), (2, 2));
+}
+
+#[tokio::test]
 async fn provider_panic_cannot_leave_a_job_active() {
 	struct PanickingProvider;
 	#[async_trait]
@@ -1582,7 +1978,7 @@ async fn provider_panic_cannot_leave_a_job_active() {
 		id,
 	};
 	assert!(
-		tokio::spawn(run_job(lease, USER, document(DOCUMENT), deadline))
+		tokio::spawn(run_job(lease, USER, document(DOCUMENT), None, deadline))
 			.await
 			.unwrap_err()
 			.is_panic()
@@ -1625,6 +2021,7 @@ async fn unreadable_binary_releases_the_same_reservation_before_dispatch() {
 			Uuid::new_v4(),
 			USER,
 			submission,
+			None,
 			Instant::now() + JOB_DEADLINE,
 		)
 		.await;
@@ -1684,6 +2081,7 @@ async fn model_correction_reserves_and_settles_a_distinct_attempt() {
 				Uuid::new_v4(),
 				USER,
 				document(DOCUMENT),
+				None,
 				Instant::now() + JOB_DEADLINE
 			)
 			.await
@@ -1708,6 +2106,7 @@ async fn real_dart_meter_with_fake_provider() {
 			Uuid::new_v4(),
 			owner,
 			document(DOCUMENT),
+			None,
 			Instant::now() + JOB_DEADLINE,
 		)
 	};

@@ -4,8 +4,6 @@
 
 use std::sync::Arc;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use futures::channel::oneshot;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
@@ -661,7 +659,7 @@ async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blank
 			appeared(&mut tester, &Finder::test_id("jot-receipt-saved")).await;
 			assert_eq!(
 				requests_for(&requests, "/receipt/keepInInbox"),
-				[json!({"entityId":HOME,"receiptId":"inbox-1"})]
+				[json!({"entityId":HOME,"receiptId":INBOX_ID})]
 			);
 			assert!(submissions(&requests).is_empty());
 			let consent = button("Read it");
@@ -669,14 +667,13 @@ async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blank
 			tester.tap(&consent).unwrap();
 			appeared(&mut tester, &Finder::test_id("jot-working")).await;
 			assert!(text_of(&tester, "jot-working").contains("Reading the photo."));
+			let sent = sent(&mut tester, &requests).await;
 			assert_eq!(
-				sent(&mut tester, &requests).await[0]["input"],
-				json!({
-					"type": "file",
-					"mime": "image/jpeg",
-					"data": STANDARD.encode(b"\xff\xd8\xff\xe0\0\x10JFIF synthetic"),
-				})
+				sent[0]["input"],
+				json!({"type":"receipt","receipt_id":INBOX_ID})
 			);
+			assert!(sent[0]["input"].get("data").is_none());
+			assert!(requests_for(&requests, "/receipt/getInboxDownload").is_empty());
 			// No category from the reader: the note asks rather than guesses.
 			reader.then(receipt("Hollow Oak Grocers", 2380, None));
 			appeared(&mut tester, &Finder::test_id("jot-question")).await;
@@ -700,6 +697,53 @@ async fn a_receipt_photo_in_a_personal_budget_becomes_a_spending_note_with_blank
 			tester.tap(&button("Add")).unwrap();
 			appeared(&mut tester, &Finder::test_id("jot-toast")).await;
 			assert_eq!(requests_for(&requests, "/transaction/create").len(), 1);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_saved_pdf_is_read_by_private_reference_not_as_file_data() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			TEST_CONSENT.with(|consent| consent.set(false));
+			let reader = Reader::default();
+			let (session, requests) = serve_with_receipts(
+				vec![("coffee", "Coffee", 1000)],
+				reader.clone(),
+				Vec::new(),
+				ReceiptMock::default(),
+			)
+			.await;
+			session.remember_entities([household()]);
+			let (_, mut tester) = mount(register(), session, 390.0);
+			let tab = Finder::test_id("jot-tab");
+			appeared(&mut tester, &tab).await;
+			tester.tap(&tab).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-capture")).await;
+			pick_receipt(
+				"receipt.pdf",
+				"application/pdf",
+				b"%PDF-1.7 synthetic receipt",
+			);
+			tester.tap(&button("Choose a file")).unwrap();
+			appeared(&mut tester, &button("Save receipt")).await;
+			tester.tap(&button("Save receipt")).unwrap();
+			appeared(&mut tester, &Finder::text("Saved to Receipts · receipt.pdf")).await;
+			assert!(submissions(&requests).is_empty());
+			let consent = button("Read it");
+			appeared(&mut tester, &consent).await;
+			tester.tap(&consent).unwrap();
+			appeared(&mut tester, &Finder::test_id("jot-working")).await;
+			let sent = sent(&mut tester, &requests).await;
+			assert_eq!(
+				sent[0]["input"],
+				json!({"type":"receipt","receipt_id":INBOX_ID})
+			);
+			assert!(sent[0]["input"].get("data").is_none());
+			assert!(requests_for(&requests, "/receipt/getInboxDownload").is_empty());
+			reader.then(receipt("Harbour Books", 1299, Some("Coffee")));
+			appeared(&mut tester, &Finder::test_id("jot-sentence")).await;
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
 		})
 		.await;
 }
@@ -761,8 +805,8 @@ async fn a_receipt_falls_back_to_a_file_and_retries_the_same_original_when_keep_
 			assert_eq!(
 				requests_for(&requests, "/receipt/keepInInbox"),
 				[
-					json!({"entityId":HOME,"receiptId":"inbox-1"}),
-					json!({"entityId":HOME,"receiptId":"inbox-1"}),
+					json!({"entityId":HOME,"receiptId":INBOX_ID}),
+					json!({"entityId":HOME,"receiptId":INBOX_ID}),
 				]
 			);
 			assert!(requests_for(&requests, "/receipt/discardInboxUpload").is_empty());
@@ -831,7 +875,7 @@ async fn a_keep_in_flight_never_reports_success_in_another_budget_or_session() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn scanner_photo_review_sends_exact_codes_as_file_data_after_consent() {
+async fn scanner_photo_review_sends_exact_codes_with_the_kept_reference_after_consent() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			TEST_CONSENT.with(|consent| consent.set(false));
@@ -862,9 +906,8 @@ async fn scanner_photo_review_sends_exact_codes_as_file_data_after_consent() {
 			assert_eq!(
 				sent(&mut tester, &requests).await[0]["input"],
 				json!({
-					"type": "file",
-					"mime": "image/jpeg",
-					"data": STANDARD.encode(SCANNED_JPEG),
+					"type": "receipt",
+					"receipt_id": INBOX_ID,
 					"receipt_qr_codes": codes,
 				}),
 			);
@@ -969,9 +1012,9 @@ async fn an_eight_megabyte_photo_is_streamed_and_the_kept_scan_is_read() {
 		.run_until(async {
 			crate::services::reader::TEST_CONSENT.with(|consent| consent.set(true));
 			let eight = vec![0xa5; 8 * 1024 * 1024];
-			let compact = b"\xff\xd8\xff\xe0\0\x10JFIF kept scan".to_vec();
 			let receipts = ReceiptMock::default();
-			*receipts.kept_bytes.lock().unwrap() = Some(compact.clone());
+			// The kept scan is at the server's 6 MiB durable ceiling.
+			*receipts.kept_bytes.lock().unwrap() = Some(vec![0xa5; 6 * 1024 * 1024]);
 			let reader = Reader::default();
 			let (session, requests) = serve_with_receipts(
 				vec![("coffee", "Coffee", 1000)],
@@ -1006,10 +1049,16 @@ async fn an_eight_megabyte_photo_is_streamed_and_the_kept_scan_is_read() {
 			assert_eq!(uploaded.len(), eight.len());
 			assert_eq!(uploaded, eight);
 
-			// The reader received the compact kept scan, not the original.
+			// The reader received a reference, not the original or the kept
+			// scan, so a scan near the bridge ceiling cannot overflow it.
 			let sent = sent(&mut tester, &requests).await;
-			let data = sent[0]["input"]["data"].as_str().expect("base64 data");
-			assert_eq!(STANDARD.decode(data).unwrap(), compact);
+			assert_eq!(
+				sent[0]["input"],
+				json!({"type":"receipt","receipt_id":INBOX_ID})
+			);
+			assert!(sent[0]["input"].get("data").is_none());
+			assert!(serde_json::to_vec(&sent[0]).unwrap().len() < 8 * 1024);
+			assert!(requests_for(&requests, "/receipt/getInboxDownload").is_empty());
 		})
 		.await;
 }

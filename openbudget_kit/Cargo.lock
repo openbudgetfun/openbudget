@@ -4679,6 +4679,7 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "image",
+ "image-webp",
  "lopdf",
  "openbudget-intake",
  "openbudget-money",

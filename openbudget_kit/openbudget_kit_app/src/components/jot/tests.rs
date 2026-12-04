@@ -915,6 +915,9 @@ mod screen {
 	/// The household's id: a UUID, as the reader service requires.
 	const HOME: &str = "01a237d8-0000-7000-8000-00000000a001";
 
+	/// One kept inbox receipt: a UUID, as the reader reference requires.
+	const INBOX_ID: &str = "01a237d8-0000-7000-8000-0000000000c1";
+
 	/// A household with one pound account and a Coffee category holding
 	/// £10.00, served as the API would.
 	async fn server() -> (session::Session, Requests) {
@@ -1003,14 +1006,14 @@ mod screen {
 			match path {
 				"/receipt/beginInboxUpload" => {
 					let mut file = body.clone();
-					file["id"] = json!("inbox-1");
+					file["id"] = json!(INBOX_ID);
 					file["keptAt"] = json!("2026-12-04T09:00:00.000Z");
 					*self.staged.lock().unwrap() = file;
 					let description = json!({"type":"binary","method":"POST",
 						"url":"https://upstream.invalid/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"});
 					(
 						"200 OK",
-						json!({"receiptId":"inbox-1", "uploadDescription":description.to_string()}),
+						json!({"receiptId":INBOX_ID, "uploadDescription":description.to_string()}),
 					)
 				}
 				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability" => {
@@ -1019,7 +1022,8 @@ mod screen {
 				"/receipt/keepInInbox" => {
 					let mut file = self.staged.lock().unwrap().clone();
 					if let Some(bytes) = self.kept_bytes.lock().unwrap().clone() {
-						file["mimeType"] = json!("image/jpeg");
+						// The durable scan the real inbox keeps is WebP.
+						file["mimeType"] = json!("image/webp");
 						file["optimized"] = json!(true);
 						file["originalSizeBytes"] = file["sizeBytes"].clone();
 						file["sizeBytes"] = json!(bytes.len());
@@ -1805,7 +1809,7 @@ mod screen {
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
 				assert!(urls[0].ends_with("/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
-					json!({"entityId":HOME,"receiptId":"inbox-1"})
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
 			})
 			.await;
@@ -1901,7 +1905,7 @@ mod screen {
 					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
 				));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
-					json!({"entityId":HOME,"receiptId":"inbox-1"})
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
 				assert!(
 					tester
@@ -1919,7 +1923,7 @@ mod screen {
 			.run_until(async {
 				let receipts = ReceiptMock::default();
 				*receipts.kept.lock().unwrap() = Some(json!({
-					"id":"inbox-1",
+					"id":INBOX_ID,
 					"fileName":"Camera photo.webp",
 					"mimeType":"image/webp",
 					"sizeBytes":491_520,
@@ -1960,7 +1964,7 @@ mod screen {
 					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
 				));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
-					json!({"entityId":HOME,"receiptId":"inbox-1"})
+					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
 				assert!(
 					tester

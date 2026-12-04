@@ -20,7 +20,8 @@ use uuid::Uuid;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 
-/// What is sent to be read: words, or a file.
+/// What is sent to be read: words, a file the device cannot hand over, or a
+/// kept inbox receipt the reader fetches itself.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Material {
 	Text(String),
@@ -30,12 +31,28 @@ pub(crate) enum Material {
 		bytes: Arc<Vec<u8>>,
 		receipt_qr_codes: ReceiptCodes,
 	},
+	/// Only the receipt id and the QR values decoded from its original
+	/// capture cross the bridge; the durable scan stays in private storage.
+	Receipt {
+		receipt_id: Uuid,
+		receipt_qr_codes: ReceiptCodes,
+	},
 }
 
 impl Material {
 	/// Whether this photo carries separately decoded QR values.
 	pub(crate) fn has_receipt_codes(&self) -> bool {
-		matches!(self, Self::File { receipt_qr_codes, .. } if !receipt_qr_codes.is_empty())
+		matches!(
+			self,
+			Self::File {
+				receipt_qr_codes,
+				..
+			}
+			| Self::Receipt {
+				receipt_qr_codes,
+				..
+			} if !receipt_qr_codes.is_empty()
+		)
 	}
 }
 
@@ -237,6 +254,10 @@ fn submission(
 			receipt_qr_codes,
 			..
 		} => Input::file_with_receipt_codes(*mime, bytes, receipt_qr_codes.clone()).ok()?,
+		Material::Receipt {
+			receipt_id,
+			receipt_qr_codes,
+		} => Input::receipt(*receipt_id, receipt_qr_codes.clone()).ok()?,
 	};
 	let destinations = |names: &[(&str, &str)]| {
 		names
@@ -449,6 +470,28 @@ mod tests {
 		] {
 			assert_eq!(refusal(code), expected, "{code:?}");
 		}
+	}
+
+	#[test]
+	fn a_kept_receipt_is_a_reference_and_keeps_its_qr_codes() {
+		let facts = Facts {
+			currency: "GBP",
+			today: NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+			accounts: Vec::new(),
+			categories: Vec::new(),
+		};
+		let id = Uuid::from_u128(0x42);
+		let codes = ReceiptCodes::new(vec!["Receipt £23.80".into()]).unwrap();
+		let material = Material::Receipt {
+			receipt_id: id,
+			receipt_qr_codes: codes.clone(),
+		};
+		assert!(material.has_receipt_codes());
+		let submission = submission(&material, &facts).unwrap();
+		assert_eq!(
+			serde_json::to_value(&submission.input).unwrap(),
+			serde_json::json!({"type": "receipt", "receipt_id": id, "receipt_qr_codes": codes})
+		);
 	}
 
 	#[test]
