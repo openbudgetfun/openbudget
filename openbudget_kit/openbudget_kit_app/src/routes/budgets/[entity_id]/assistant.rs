@@ -305,12 +305,48 @@ fn send(page: Guide) {
 			.update(|s| s.status = "Type a question first.".into());
 		return;
 	}
-	let selected = s.selected;
 	page.draft.set(String::new());
+	page.state.update(|s| s.draft_version += 1);
+	transmit(page, message);
+}
+
+/// Sends the answer a view offered, as the reader's next message.
+///
+/// A question view can only ask; its answer is ordinary chat and never a
+/// change to the budget. Answers are bounded like anything typed.
+fn answer(page: Guide, text: String) {
+	let text = text.trim();
+	if text.is_empty() {
+		return;
+	}
+	if text.chars().count() > 500 {
+		page.state.try_update(|s| {
+			s.status = "That answer is too long. Type a shorter one.".into();
+		});
+		return;
+	}
+	let Some(s) = page.snapshot() else {
+		return;
+	};
+	if s.busy || s.uncertain || s.currency.is_none() {
+		page.state.try_update(|s| {
+			s.status = "Wait for the current reply before sending another message.".into();
+		});
+		return;
+	}
+	transmit(page, text.to_owned());
+}
+
+/// Sends one message through the existing turn, retaining it when the reply
+/// cannot be confirmed. The caller has already checked that it may send.
+fn transmit(page: Guide, message: String) {
+	let Some(s) = page.snapshot() else {
+		return;
+	};
+	let selected = s.selected;
 	page.state.update(|s| {
 		s.generation += 1;
 		s.busy = true;
-		s.draft_version += 1;
 		s.pending = Some(message.clone());
 		s.status.clear();
 	});
@@ -680,6 +716,7 @@ fn message_view(
 	context: &ViewContext,
 	country: &str,
 	session_generation: u64,
+	ask: &assistant_view::Ask,
 ) -> Element {
 	let assistant = message.role == "assistant";
 	let reply_key = message.id.clone().map(|id| {
@@ -721,7 +758,11 @@ fn message_view(
 		for (index, view) in views.into_iter().enumerate() {
 			if let (Some(view), Some(key)) = (assistant_view::validate(&view, context), &reply_key)
 			{
-				card = card.child(assistant_view::render(view, &format!("{key}:{index}")));
+				card = card.child(assistant_view::render(
+					view,
+					&format!("{key}:{index}"),
+					ask,
+				));
 			}
 		}
 	}
@@ -1118,12 +1159,15 @@ fn stream(
 			entity_id: page.entity.clone(),
 			currency,
 		};
+		let answer_page = page.clone();
+		let ask = assistant_view::Ask::new(move |text| answer(answer_page.clone(), text));
 		for message in snapshot.messages.clone() {
 			view = view.child(message_view(
 				message,
 				&context,
 				snapshot.country.as_deref().unwrap_or(""),
 				session_generation,
+				&ask,
 			));
 		}
 	}
@@ -1423,6 +1467,7 @@ mod tests {
 	-> Result<(), Box<dyn std::error::Error>> {
 		let second = Arc::new(AtomicBool::new(false));
 		let visible = second.clone();
+		let ask = assistant_view::Ask::new(|_| {});
 		let mut tester = WidgetTester::new(
 			move || {
 				let (conversation, text) = if visible.load(Ordering::SeqCst) {
@@ -1446,6 +1491,7 @@ mod tests {
 					},
 					"GB",
 					1,
+					&ask,
 				)
 			},
 			390.0,
@@ -1466,9 +1512,10 @@ mod tests {
 		owner.with(|| -> Result<(), Box<dyn std::error::Error>> {
 			let screen = ScreenState::new();
 			screen.provide();
+			let ask = assistant_view::Ask::new(|_| {});
 			let mut tester = WidgetTester::new(move || screen.build(|| {
 				let view = serde_json::json!({"version":1,"dataset":"envelope_funding","source":{"type":"budget_month","entityId":"entity"},"period":{"month":202611},"currencyCode":"GBP","documentTrust":"model","fields":["assignedMinor"],"truncated":false,"textFallback":"Groceries: assigned £50.00.","document":"<Var name=\"extra\" value={0} />\n\n<Stepper bind=\"extra\" min={0} max={2} step={1} label=\"Extra\" />\n\nHypothetical extra: {extra}\n","data":{"envelopes":[{"id":"1","name":"Groceries","assignedMinor":"5000","assignedDisplay":"£50.00"}]}});
-				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1)
+				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1, &ask)
 			}), 390.0, 844.0)?;
 			tester.get_by_text("Assigned")?;
 			tester.get_by_text("£50.00")?;

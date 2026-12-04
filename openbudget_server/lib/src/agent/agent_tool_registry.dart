@@ -50,6 +50,15 @@ class AgentToolRegistry {
 
   static final _log = ObLogger('AgentToolRegistry');
 
+  /// Tools whose result carries a `view` the app can show.
+  ///
+  /// They are offered only to an entity-scoped conversation, never to an
+  /// external MCP client.
+  static const Set<String> viewToolNames = {
+    'compose_budget_view',
+    'ask_budget_question',
+  };
+
   static const int _defaultSearchLimit = 25;
   static const int _maxSearchLimit = 50;
 
@@ -102,6 +111,32 @@ class AgentToolRegistry {
           ),
         },
         required: ['dataset', 'fields', 'filter', 'order'],
+      ),
+      _tool(
+        name: 'ask_budget_question',
+        description:
+            'Ask one short question with buttons when a chart or budget '
+            'answer needs a detail you do not have, such as which month to '
+            'show. Put one answer per <Button action="ask" value="..."> or '
+            '<Pressable action="ask" ...> in document; the app sends the '
+            'pressed value back as the next message. Use textFallback when '
+            'the document cannot render.',
+        properties: {
+          'question': _stringSchema(
+            "The one question, in the person's language. Keep it short.",
+          ),
+          'document': _stringSchema(
+            'Agent UI Markdown with one or more <Button action="ask" '
+            'value="..."> answers. Example: <Row><Button action="ask" '
+            'value="2026-11">November 2026</Button><Button action="ask" '
+            'value="2026-10">October 2026</Button></Row>',
+          ),
+          'textFallback': _stringSchema(
+            'Plain text with the same question and choices, shown when the '
+            'document cannot render.',
+          ),
+        },
+        required: ['question', 'document', 'textFallback'],
       ),
       _tool(
         name: 'get_agent_ui_reference',
@@ -385,7 +420,7 @@ class AgentToolRegistry {
         message: 'The propose tools are not available.',
       );
     }
-    if ((name == 'compose_budget_view' || name == 'get_agent_ui_reference') &&
+    if ((viewToolNames.contains(name) || name == 'get_agent_ui_reference') &&
         context.entityId == null) {
       return Future.value(_error('Unknown tool "$name".'));
     }
@@ -393,6 +428,7 @@ class AgentToolRegistry {
     return switch (name) {
       'list_entities' => _listEntities(context),
       'compose_budget_view' => _composeBudgetView(context, args),
+      'ask_budget_question' => _askBudgetQuestion(context, args),
       'get_agent_ui_reference' => _getAgentUiReference(context, args),
       'list_envelopes' => _listEnvelopes(context, args),
       'search_transactions' => _searchTransactions(context, args),
@@ -557,6 +593,54 @@ class AgentToolRegistry {
         'document': document,
         'documentTrust': 'model',
         'data': {'envelopes': resultRows},
+      },
+    });
+  }
+
+  /// Ask one question with buttons, without guessing the missing detail.
+  ///
+  /// The document is model-authored and untrusted; the app checks it before
+  /// showing it. Only its `ask` buttons reach the app, and pressing one sends
+  /// the answer as the next message, never a change to the budget.
+  Future<String> _askBudgetQuestion(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    const allowed = {'question', 'document', 'textFallback'};
+    final question = args['question'];
+    final document = args['document'];
+    final fallback = args['textFallback'];
+    if (args.keys.any((key) => !allowed.contains(key)) ||
+        question is! String ||
+        question.trim().isEmpty ||
+        question.length > 500 ||
+        document is! String ||
+        document.length > 4096 ||
+        !document.contains('action="ask"') ||
+        fallback is! String ||
+        fallback.trim().isEmpty ||
+        fallback.length > 2000 ||
+        context.entityId == null) {
+      throw ValidationException(message: 'Invalid clarifying question.');
+    }
+    final entityId = context.entityId!;
+    await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: entityId,
+    );
+    return _json({
+      'view': {
+        'version': 1,
+        'dataset': 'budget_question',
+        'source': {
+          'type': 'budget_conversation',
+          'entityId': entityId.toString(),
+        },
+        'question': question.trim(),
+        'textFallback': fallback.trim(),
+        'document': document,
+        'documentTrust': 'model',
       },
     });
   }
