@@ -473,7 +473,7 @@ void main() {
     }
 
     test(
-      'rejects foreign owners, other entities, business budgets and archives',
+      'rejects foreign owners, other entities and business budgets',
       () async {
         final otherId = await createPersonal('Other owned budget');
         final stranger = await server.insertAuthUser();
@@ -549,30 +549,53 @@ void main() {
           endpoint.listInbox(book.session, otherId, beforeReceiptId: id),
           throwsA(isA<NotFoundException>()),
         );
-
-        await EntityService.setArchived(
-          book.session,
-          personalId,
-          archived: true,
-        );
-        await expectLater(
-          beginInbox('Scan.pdf', 'application/pdf', length),
-          throwsA(isA<ValidationException>()),
-        );
-        await expectLater(
-          endpoint.keepInInbox(book.session, personalId, id),
-          throwsA(isA<ValidationException>()),
-        );
-        await expectLater(
-          endpoint.listInbox(book.session, personalId),
-          throwsA(isA<ValidationException>()),
-        );
-        await expectLater(
-          endpoint.getInboxDownload(book.session, personalId, id),
-          throwsA(isA<ValidationException>()),
-        );
       },
     );
+
+    test('archived budgets let their owner reopen kept receipts', () async {
+      final bytes = _scannedPdf();
+      final savedId = (await uploadInbox(
+        bytes,
+        'application/pdf',
+        'Saved.pdf',
+      )).receiptId;
+      final pendingId = (await uploadInbox(
+        bytes,
+        'application/pdf',
+        'Staged.pdf',
+      )).receiptId;
+      await endpoint.keepInInbox(book.session, personalId, savedId);
+      await EntityService.setArchived(book.session, personalId, archived: true);
+
+      final reopened = book.newSession();
+      final receipts = await endpoint.listInbox(reopened, personalId);
+      expect(receipts.single.id, savedId);
+      final url = await endpoint.getInboxDownload(
+        reopened,
+        personalId,
+        savedId,
+      );
+      final original = await _binary(server, url);
+      expect(original.status, HttpStatus.ok);
+      expect(original.bytes, bytes);
+
+      await expectLater(
+        beginInbox('New.pdf', 'application/pdf', bytes.length),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.keepInInbox(reopened, personalId, pendingId),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.discardInboxUpload(reopened, personalId, pendingId),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        endpoint.getInboxDownload(reopened, personalId, pendingId),
+        throwsA(isA<NotFoundException>()),
+      );
+    });
 
     test('cancels a temporary upload and rejects invalid media and byte counts', () async {
       final bytes = _scannedPdf();

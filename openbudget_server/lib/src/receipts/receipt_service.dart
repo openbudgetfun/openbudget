@@ -464,7 +464,7 @@ abstract final class ReceiptService {
       throw ValidationException(message: 'Use a personal budget for receipts.');
     }
 
-    if (entity.archivedAt != null) {
+    if (transaction != null && entity.archivedAt != null) {
       throw ValidationException(message: 'This entity is archived.');
     }
   }
