@@ -1,0 +1,8 @@
+### How an OAuth client identified itself to OpenBudget.
+enum: AgentOAuthRegistration
+serialized: byName
+values:
+  ### Registered with Dynamic Client Registration (RFC 7591).
+  - registered
+  ### Identified by an HTTPS Client ID Metadata Document URL.
+  - metadataDocument

@@ -1,0 +1,29 @@
+### One connection between a person and an outside AI app.
+###
+### Access tokens are signed and short-lived; they name this grant, so
+### revoking it ends every token at once. The refresh token's hash lives here
+### and rotates on use unless the client keeps one refresh token.
+class: AgentOAuthGrant
+serverOnly: true
+table: agent_oauth_grant
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  clientId: String
+  ### The app's name when the person connected it.
+  clientName: String
+  accessLevel: AgentAccessLevel
+  ### The MCP server URL the tokens are for.
+  resource: String
+  ### SHA-256 of the current refresh token.
+  refreshTokenHash: String
+  refreshExpiresAt: DateTime
+  createdAt: DateTime
+  lastUsedAt: DateTime?
+  revokedAt: DateTime?
+indexes:
+  agent_oauth_grant_refresh_unique_idx:
+    fields: refreshTokenHash
+    unique: true
+  agent_oauth_grant_user_idx:
+    fields: userId, createdAt

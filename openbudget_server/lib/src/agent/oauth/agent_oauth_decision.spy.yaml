@@ -1,0 +1,5 @@
+### Where the connect screen sends the browser after the person decides.
+class: AgentOAuthDecision
+fields:
+  ### The app's redirect URI with the code or error, state and issuer.
+  redirectUrl: String

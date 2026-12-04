@@ -6,6 +6,7 @@ fields:
   ### The token's first 12 characters, so the user can recognise it.
   tokenPrefix: String
   canPropose: bool
+  canWrite: bool
   createdAt: DateTime
   lastUsedAt: DateTime?
   revokedAt: DateTime?
