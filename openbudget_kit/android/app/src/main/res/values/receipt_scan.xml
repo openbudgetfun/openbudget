@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receipt_scan_title">Scan a receipt</string>
+    <string name="receipt_scan_close">Close</string>
+    <string name="receipt_scan_shutter">Take photo</string>
+    <string name="receipt_scan_starting">Opening camera…</string>
+    <string name="receipt_scan_aim">Fit the whole document in view</string>
+    <string name="receipt_scan_move_closer">Move closer to make the print clear</string>
+    <string name="receipt_scan_hold">Document found. Hold steady.</string>
+    <string name="receipt_scan_qr_found">QR code found</string>
+    <string name="receipt_scan_document_qr">Document and QR code found. Hold steady.</string>
+    <string name="receipt_scan_capturing">Preparing your scan…</string>
+    <string name="receipt_scan_retry">Try again or tap Take photo</string>
+    <style name="ReceiptScanTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101821</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">#101821</item>
+        <item name="android:navigationBarColor">#101821</item>
+    </style>
+</resources>

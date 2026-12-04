@@ -220,7 +220,7 @@ private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
 
     return LeptosKitApplicationView(activity, embedded, configuration) { bridge, dispatcher ->
         GeneratedPlugins.register(activity, bridge, dispatcher)
-        dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity))
+        dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity, activity))
     }
 }
 
