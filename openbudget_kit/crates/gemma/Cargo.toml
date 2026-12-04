@@ -18,6 +18,6 @@ guest = ["dep:leptoskit_bridge", "dep:serde", "dep:serde_json"]
 thiserror = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "447e9b5f4d4e8ad0894d8529ad53c49a58e77e5b", default-features = false, features = ["guest"], optional = true }
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["guest"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
