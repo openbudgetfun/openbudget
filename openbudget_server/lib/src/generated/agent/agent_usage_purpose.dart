@@ -15,7 +15,8 @@ import 'package:serverpod/serverpod.dart' as _is;
 /// The managed feature that owns an attempt UUID.
 enum AgentUsagePurpose implements _is.SerializableModel {
   reader,
-  chat;
+  chat,
+  speech;
 
   static AgentUsagePurpose fromJson(String name) {
     switch (name) {
@@ -23,6 +24,8 @@ enum AgentUsagePurpose implements _is.SerializableModel {
         return AgentUsagePurpose.reader;
       case 'chat':
         return AgentUsagePurpose.chat;
+      case 'speech':
+        return AgentUsagePurpose.speech;
       default:
         throw ArgumentError(
           'Value "$name" cannot be converted to "AgentUsagePurpose"',
