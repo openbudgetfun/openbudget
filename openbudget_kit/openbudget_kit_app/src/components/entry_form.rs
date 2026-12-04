@@ -235,6 +235,9 @@ pub(crate) enum After {
 	Route { route: Route, entity_id: String },
 	/// Back to the screen the session expired on, read again.
 	Resume,
+	/// The same screen, read again signed in, whoever signs in: a link that
+	/// needs an account, such as connecting an AI app.
+	Stay,
 }
 
 /// What the sign-in form holds between renders.
@@ -423,6 +426,7 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 			// The same person carries on exactly where they were; someone
 			// else starts from their own budgets.
 			(After::Resume, _) if same_account => navigation.replace(navigation.current()),
+			(After::Stay, _) => navigation.replace(navigation.current()),
 			_ => navigation.replace(Home),
 		}
 	});

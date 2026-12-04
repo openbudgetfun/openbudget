@@ -1,0 +1,15 @@
+### How much an outside AI app may do in a person's budgets.
+###
+### Each level includes the ones before it: propose can also read, and write
+### can also propose.
+enum: AgentAccessLevel
+serialized: byName
+values:
+  ### Read budgets, accounts, transactions, reports and guidance.
+  - read
+  ### Also suggest changes that wait in OpenBudget until the person applies
+  ### them.
+  - propose
+  ### Also make changes directly. Every change is logged against the
+  ### connection.
+  - write

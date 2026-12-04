@@ -1,0 +1,17 @@
+{
+  "name": "openbudget",
+  "plugins": [
+    {
+      "name": "openbudget",
+      "source": {
+        "source": "local",
+        "path": "./integrations/openbudget"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -24,6 +24,8 @@ import 'package:openbudget_server/src/generated/agent/agent_proposal.dart'
     as _iqa5uoc4;
 import 'package:openbudget_server/src/generated/agent/mcp/agent_access_token_view.dart'
     as _i8fy0qox;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_connection_view.dart'
+    as _i4bsd5ox;
 import 'package:openbudget_server/src/generated/audit/audit_event.dart'
     as _ictk02ka;
 import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
@@ -116,6 +118,14 @@ import 'agent/agent_usage_view.dart' as _ipqjijih;
 import 'agent/mcp/agent_access_token.dart' as _i8betnj7;
 import 'agent/mcp/agent_access_token_created.dart' as _iis6jewo;
 import 'agent/mcp/agent_access_token_view.dart' as _i4mcrc97;
+import 'agent/oauth/agent_access_level.dart' as _ijwp5oh1;
+import 'agent/oauth/agent_connection_view.dart' as _iv8rgh56;
+import 'agent/oauth/agent_oauth_client.dart' as _iqz7b7iz;
+import 'agent/oauth/agent_oauth_consent_view.dart' as _iuu4nkml;
+import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
+import 'agent/oauth/agent_oauth_grant.dart' as _ics6i9qq;
+import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
+import 'agent/oauth/agent_oauth_request.dart' as _ijin0210;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -266,6 +276,14 @@ export 'agent/agent_usage_view.dart';
 export 'agent/mcp/agent_access_token.dart';
 export 'agent/mcp/agent_access_token_created.dart';
 export 'agent/mcp/agent_access_token_view.dart';
+export 'agent/oauth/agent_access_level.dart';
+export 'agent/oauth/agent_connection_view.dart';
+export 'agent/oauth/agent_oauth_client.dart';
+export 'agent/oauth/agent_oauth_consent_view.dart';
+export 'agent/oauth/agent_oauth_decision.dart';
+export 'agent/oauth/agent_oauth_grant.dart';
+export 'agent/oauth/agent_oauth_registration.dart';
+export 'agent/oauth/agent_oauth_request.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -428,6 +446,14 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i8betnj7.AgentAccessToken>,
           _is.getType<_iis6jewo.AgentAccessTokenCreated>,
           _is.getType<_i4mcrc97.AgentAccessTokenView>,
+          _is.getType<_ijwp5oh1.AgentAccessLevel>,
+          _is.getType<_iv8rgh56.AgentConnectionView>,
+          _is.getType<_iqz7b7iz.AgentOAuthClient>,
+          _is.getType<_iuu4nkml.AgentOAuthConsentView>,
+          _is.getType<_ij3qsi27.AgentOAuthDecision>,
+          _is.getType<_ics6i9qq.AgentOAuthGrant>,
+          _is.getType<_i0r4x05k.AgentOAuthRegistration>,
+          _is.getType<_ijin0210.AgentOAuthRequest>,
           _is.getType<_iqje9mi5.AuditAction>,
           _is.getType<_ijhj7cd7.AuditEvent>,
           _is.getType<_i2sn5a56.AuditSubject>,
@@ -577,6 +603,14 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i8betnj7.AgentAccessToken?>,
           _is.getType<_iis6jewo.AgentAccessTokenCreated?>,
           _is.getType<_i4mcrc97.AgentAccessTokenView?>,
+          _is.getType<_ijwp5oh1.AgentAccessLevel?>,
+          _is.getType<_iv8rgh56.AgentConnectionView?>,
+          _is.getType<_iqz7b7iz.AgentOAuthClient?>,
+          _is.getType<_iuu4nkml.AgentOAuthConsentView?>,
+          _is.getType<_ij3qsi27.AgentOAuthDecision?>,
+          _is.getType<_ics6i9qq.AgentOAuthGrant?>,
+          _is.getType<_i0r4x05k.AgentOAuthRegistration?>,
+          _is.getType<_ijin0210.AgentOAuthRequest?>,
           _is.getType<_iqje9mi5.AuditAction?>,
           _is.getType<_ijhj7cd7.AuditEvent?>,
           _is.getType<_i2sn5a56.AuditSubject?>,
@@ -704,12 +738,12 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6m1jx15.WalletTransaction?>,
           _is.getType<List<_i8g2gx4m.AgentCitation>>,
           _is.getType<List<_i8g2gx4m.AgentCitation>?>,
+          _is.getType<List<String>>,
           _is.getType<List<_iwxpkdmg.Category>>,
           _is.getType<List<_ii8h2sft.EnvelopeMonthView>>,
           _is.getType<List<_i15udi7x.FxRateQuote>>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
-          _is.getType<List<String>>,
           _is.getType<List<String>?>,
           _is.getType<List<_ifz8weqz.WalletNetwork>>,
           _is.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
@@ -741,6 +775,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ixbh63dx.AgentMessage>>,
           _is.getType<List<_iqa5uoc4.AgentProposal>>,
           _is.getType<List<_i8fy0qox.AgentAccessTokenView>>,
+          _is.getType<List<_i4bsd5ox.AgentConnectionView>>,
           _is.getType<List<_inwbkajl.AllocationInput>>,
           _is.getType<List<_ihbdj8p6.BudgetTemplate>>,
           _is.getType<List<_iz4ekkcc.BudgetTemplateLine>>,
@@ -809,6 +844,14 @@ class Protocol extends _is.DatabaseSerializationManager
           'AgentAccessToken',
           'AgentAccessTokenCreated',
           'AgentAccessTokenView',
+          'AgentAccessLevel',
+          'AgentConnectionView',
+          'AgentOAuthClient',
+          'AgentOAuthConsentView',
+          'AgentOAuthDecision',
+          'AgentOAuthGrant',
+          'AgentOAuthRegistration',
+          'AgentOAuthRequest',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -1299,6 +1342,13 @@ class Protocol extends _is.DatabaseSerializationManager
           dartType: 'bool',
         ),
         _isp.ColumnDefinition(
+          name: 'canWrite',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
           name: 'createdAt',
           columnType: _isp.ColumnType.timestampWithoutTimeZone,
           isNullable: false,
@@ -1554,6 +1604,362 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'agent_oauth_client',
+      dartName: 'AgentOAuthClient',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientId',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'redirectUris',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<String>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'registration',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AgentOAuthRegistration',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientUri',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'rotateRefreshTokens',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fetchedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_client_id_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'clientId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'agent_oauth_grant',
+      dartName: 'AgentOAuthGrant',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientId',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accessLevel',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:AgentAccessLevel',
+        ),
+        _isp.ColumnDefinition(
+          name: 'resource',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'refreshTokenHash',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'refreshExpiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastUsedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'revokedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_oauth_grant_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_grant_refresh_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'refreshTokenHash',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_grant_user_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'agent_oauth_request',
+      dartName: 'AgentOAuthRequest',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'handle',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'clientId',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'redirectUri',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'state',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeChallenge',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'scope',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'resource',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accessLevel',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'protocol:AgentAccessLevel?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeHash',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeExpiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'usedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'deniedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'grantId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_request_handle_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'handle',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_request_code_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'codeHash',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_oauth_request_expiry_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
             ),
           ],
           type: 'btree',
@@ -6266,6 +6672,30 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i4mcrc97.AgentAccessTokenView) {
       return _i4mcrc97.AgentAccessTokenView.fromJson(data) as T;
     }
+    if (t == _ijwp5oh1.AgentAccessLevel) {
+      return _ijwp5oh1.AgentAccessLevel.fromJson(data) as T;
+    }
+    if (t == _iv8rgh56.AgentConnectionView) {
+      return _iv8rgh56.AgentConnectionView.fromJson(data) as T;
+    }
+    if (t == _iqz7b7iz.AgentOAuthClient) {
+      return _iqz7b7iz.AgentOAuthClient.fromJson(data) as T;
+    }
+    if (t == _iuu4nkml.AgentOAuthConsentView) {
+      return _iuu4nkml.AgentOAuthConsentView.fromJson(data) as T;
+    }
+    if (t == _ij3qsi27.AgentOAuthDecision) {
+      return _ij3qsi27.AgentOAuthDecision.fromJson(data) as T;
+    }
+    if (t == _ics6i9qq.AgentOAuthGrant) {
+      return _ics6i9qq.AgentOAuthGrant.fromJson(data) as T;
+    }
+    if (t == _i0r4x05k.AgentOAuthRegistration) {
+      return _i0r4x05k.AgentOAuthRegistration.fromJson(data) as T;
+    }
+    if (t == _ijin0210.AgentOAuthRequest) {
+      return _ijin0210.AgentOAuthRequest.fromJson(data) as T;
+    }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
     }
@@ -6748,6 +7178,44 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null
               ? _i4mcrc97.AgentAccessTokenView.fromJson(data)
               : null)
+          as T;
+    }
+    if (t == _is.getType<_ijwp5oh1.AgentAccessLevel?>()) {
+      return (data != null ? _ijwp5oh1.AgentAccessLevel.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iv8rgh56.AgentConnectionView?>()) {
+      return (data != null
+              ? _iv8rgh56.AgentConnectionView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iqz7b7iz.AgentOAuthClient?>()) {
+      return (data != null ? _iqz7b7iz.AgentOAuthClient.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iuu4nkml.AgentOAuthConsentView?>()) {
+      return (data != null
+              ? _iuu4nkml.AgentOAuthConsentView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ij3qsi27.AgentOAuthDecision?>()) {
+      return (data != null ? _ij3qsi27.AgentOAuthDecision.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ics6i9qq.AgentOAuthGrant?>()) {
+      return (data != null ? _ics6i9qq.AgentOAuthGrant.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i0r4x05k.AgentOAuthRegistration?>()) {
+      return (data != null
+              ? _i0r4x05k.AgentOAuthRegistration.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ijin0210.AgentOAuthRequest?>()) {
+      return (data != null ? _ijin0210.AgentOAuthRequest.fromJson(data) : null)
           as T;
     }
     if (t == _is.getType<_iqje9mi5.AuditAction?>()) {
@@ -7296,6 +7764,9 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
     if (t == List<_iwxpkdmg.Category>) {
       return (data as List)
               .map((e) => deserialize<_iwxpkdmg.Category>(e))
@@ -7325,9 +7796,6 @@ class Protocol extends _is.DatabaseSerializationManager
               .map((e) => deserialize<_i5gsx3ds.TrialBalanceRowView>(e))
               .toList()
           as T;
-    }
-    if (t == List<String>) {
-      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == _is.getType<List<String>?>()) {
       return (data != null
@@ -7513,6 +7981,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == List<_i8fy0qox.AgentAccessTokenView>) {
       return (data as List)
               .map((e) => deserialize<_i8fy0qox.AgentAccessTokenView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i4bsd5ox.AgentConnectionView>) {
+      return (data as List)
+              .map((e) => deserialize<_i4bsd5ox.AgentConnectionView>(e))
               .toList()
           as T;
     }
@@ -7770,6 +8244,14 @@ class Protocol extends _is.DatabaseSerializationManager
       _i8betnj7.AgentAccessToken => 'AgentAccessToken',
       _iis6jewo.AgentAccessTokenCreated => 'AgentAccessTokenCreated',
       _i4mcrc97.AgentAccessTokenView => 'AgentAccessTokenView',
+      _ijwp5oh1.AgentAccessLevel => 'AgentAccessLevel',
+      _iv8rgh56.AgentConnectionView => 'AgentConnectionView',
+      _iqz7b7iz.AgentOAuthClient => 'AgentOAuthClient',
+      _iuu4nkml.AgentOAuthConsentView => 'AgentOAuthConsentView',
+      _ij3qsi27.AgentOAuthDecision => 'AgentOAuthDecision',
+      _ics6i9qq.AgentOAuthGrant => 'AgentOAuthGrant',
+      _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
+      _ijin0210.AgentOAuthRequest => 'AgentOAuthRequest',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -7964,6 +8446,22 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AgentAccessTokenCreated';
       case _i4mcrc97.AgentAccessTokenView():
         return 'AgentAccessTokenView';
+      case _ijwp5oh1.AgentAccessLevel():
+        return 'AgentAccessLevel';
+      case _iv8rgh56.AgentConnectionView():
+        return 'AgentConnectionView';
+      case _iqz7b7iz.AgentOAuthClient():
+        return 'AgentOAuthClient';
+      case _iuu4nkml.AgentOAuthConsentView():
+        return 'AgentOAuthConsentView';
+      case _ij3qsi27.AgentOAuthDecision():
+        return 'AgentOAuthDecision';
+      case _ics6i9qq.AgentOAuthGrant():
+        return 'AgentOAuthGrant';
+      case _i0r4x05k.AgentOAuthRegistration():
+        return 'AgentOAuthRegistration';
+      case _ijin0210.AgentOAuthRequest():
+        return 'AgentOAuthRequest';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -8315,6 +8813,30 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'AgentAccessTokenView') {
       return deserialize<_i4mcrc97.AgentAccessTokenView>(data['data']);
+    }
+    if (dataClassName == 'AgentAccessLevel') {
+      return deserialize<_ijwp5oh1.AgentAccessLevel>(data['data']);
+    }
+    if (dataClassName == 'AgentConnectionView') {
+      return deserialize<_iv8rgh56.AgentConnectionView>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthClient') {
+      return deserialize<_iqz7b7iz.AgentOAuthClient>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthConsentView') {
+      return deserialize<_iuu4nkml.AgentOAuthConsentView>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthDecision') {
+      return deserialize<_ij3qsi27.AgentOAuthDecision>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthGrant') {
+      return deserialize<_ics6i9qq.AgentOAuthGrant>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthRegistration') {
+      return deserialize<_i0r4x05k.AgentOAuthRegistration>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthRequest') {
+      return deserialize<_ijin0210.AgentOAuthRequest>(data['data']);
     }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);
@@ -8784,6 +9306,12 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ivok33cy.AgentUsageReservation.t;
       case _i8betnj7.AgentAccessToken:
         return _i8betnj7.AgentAccessToken.t;
+      case _iqz7b7iz.AgentOAuthClient:
+        return _iqz7b7iz.AgentOAuthClient.t;
+      case _ics6i9qq.AgentOAuthGrant:
+        return _ics6i9qq.AgentOAuthGrant.t;
+      case _ijin0210.AgentOAuthRequest:
+        return _ijin0210.AgentOAuthRequest.t;
       case _ijhj7cd7.AuditEvent:
         return _ijhj7cd7.AuditEvent.t;
       case _iq2w1sa5.Entitlement:

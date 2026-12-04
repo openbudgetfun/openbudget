@@ -32,6 +32,7 @@ class AgentAccessTokenService {
     required UuidValue userId,
     required String name,
     required bool canPropose,
+    bool canWrite = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || trimmed.length > _maxNameLength) {
@@ -59,7 +60,8 @@ class AgentAccessTokenService {
         name: trimmed,
         tokenHash: hashToken(secret),
         tokenPrefix: secret.substring(0, _displayPrefixLength),
-        canPropose: canPropose,
+        canPropose: canPropose || canWrite,
+        canWrite: canWrite,
         createdAt: _clock().toUtc(),
       ),
     );
@@ -160,6 +162,7 @@ class AgentAccessTokenService {
         name: token.name,
         tokenPrefix: token.tokenPrefix,
         canPropose: token.canPropose,
+        canWrite: token.canWrite,
         createdAt: token.createdAt,
         lastUsedAt: token.lastUsedAt,
         revokedAt: token.revokedAt,

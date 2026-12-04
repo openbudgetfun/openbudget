@@ -37,6 +37,14 @@ import 'package:openbudget_server/src/generated/agent/mcp/agent_access_token_cre
     as _ir54shi0;
 import 'package:openbudget_server/src/generated/agent/mcp/agent_access_token_view.dart'
     as _i8fy0qox;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_access_level.dart'
+    as _i95hp32y;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_connection_view.dart'
+    as _i4bsd5ox;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_oauth_consent_view.dart'
+    as _i9clo2kt;
+import 'package:openbudget_server/src/generated/agent/oauth/agent_oauth_decision.dart'
+    as _ikm8nilj;
 import 'package:openbudget_server/src/generated/audit/audit_event.dart'
     as _ictk02ka;
 import 'package:openbudget_server/src/generated/billing/entitlement.dart'
@@ -314,6 +322,8 @@ class TestEndpoints {
 
   late final _AgentTokenEndpoint agentToken;
 
+  late final _AgentOAuthEndpoint agentOAuth;
+
   late final _AppleIdpEndpoint appleIdp;
 
   late final _EmailIdpEndpoint emailIdp;
@@ -379,6 +389,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     agentToken = _AgentTokenEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    agentOAuth = _AgentOAuthEndpoint(
       endpoints,
       serializationManager,
     );
@@ -1357,6 +1371,39 @@ class _AgentTokenEndpoint {
     });
   }
 
+  _ida.Future<_ir54shi0.AgentAccessTokenCreated> createAccessTokenWithLevel(
+    _ist.TestSessionBuilder sessionBuilder,
+    String name,
+    _i95hp32y.AgentAccessLevel accessLevel,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentToken',
+            method: 'createAccessTokenWithLevel',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentToken',
+          methodName: 'createAccessTokenWithLevel',
+          parameters: _ist.testObjectToJson({
+            'name': name,
+            'accessLevel': accessLevel,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ir54shi0.AgentAccessTokenCreated>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<List<_i8fy0qox.AgentAccessTokenView>> listAccessTokens(
     _ist.TestSessionBuilder sessionBuilder,
   ) async {
@@ -1407,6 +1454,169 @@ class _AgentTokenEndpoint {
           _localUniqueSession,
           _localCallContext.arguments,
         ) as _ida.Future<_i8fy0qox.AgentAccessTokenView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _AgentOAuthEndpoint {
+  _AgentOAuthEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_i9clo2kt.AgentOAuthConsentView> describeRequest(
+    _ist.TestSessionBuilder sessionBuilder,
+    String handle,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentOAuth',
+            method: 'describeRequest',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentOAuth',
+          methodName: 'describeRequest',
+          parameters: _ist.testObjectToJson({'handle': handle}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_i9clo2kt.AgentOAuthConsentView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ikm8nilj.AgentOAuthDecision> approveRequest(
+    _ist.TestSessionBuilder sessionBuilder,
+    String handle,
+    _i95hp32y.AgentAccessLevel accessLevel,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentOAuth',
+            method: 'approveRequest',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentOAuth',
+          methodName: 'approveRequest',
+          parameters: _ist.testObjectToJson({
+            'handle': handle,
+            'accessLevel': accessLevel,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ikm8nilj.AgentOAuthDecision>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ikm8nilj.AgentOAuthDecision> denyRequest(
+    _ist.TestSessionBuilder sessionBuilder,
+    String handle,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentOAuth',
+            method: 'denyRequest',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentOAuth',
+          methodName: 'denyRequest',
+          parameters: _ist.testObjectToJson({'handle': handle}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ikm8nilj.AgentOAuthDecision>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_i4bsd5ox.AgentConnectionView>> listConnections(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentOAuth',
+            method: 'listConnections',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentOAuth',
+          methodName: 'listConnections',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_i4bsd5ox.AgentConnectionView>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> disconnect(
+    _ist.TestSessionBuilder sessionBuilder,
+    String kind,
+    _is.UuidValue id,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentOAuth',
+            method: 'disconnect',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentOAuth',
+          methodName: 'disconnect',
+          parameters: _ist.testObjectToJson({
+            'kind': kind,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

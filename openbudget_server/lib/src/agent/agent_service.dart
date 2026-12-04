@@ -361,7 +361,11 @@ abstract final class AgentService {
   }
 
   /// The Money guide's entity brief, with the guardrail answers recorded on
-  /// the entity's tax profile.
+  /// the entity's tax profile. The MCP server hands the same brief to
+  /// outside models.
+  static Future<String> entityBrief(Session session, Entity entity) =>
+      _entityBrief(session, entity);
+
   static Future<String> _entityBrief(Session session, Entity entity) async {
     final record = TaxJurisdiction.fromCountryCode(entity.countryCode) == null
         ? null

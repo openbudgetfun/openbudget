@@ -1,0 +1,15 @@
+### What the connect screen shows before the person approves an app.
+class: AgentOAuthConsentView
+fields:
+  ### The app's own name for itself. Untrusted: show it with the host.
+  clientName: String
+  ### The host the person is sent back to, such as claude.ai.
+  redirectHost: String
+  ### True when the app only redirects to this computer, so any local
+  ### program could be claiming its name.
+  loopbackOnly: bool
+  ### The highest level the app asked for.
+  requestedLevel: AgentAccessLevel
+  ### The level the screen starts on.
+  suggestedLevel: AgentAccessLevel
+  expiresAt: DateTime
