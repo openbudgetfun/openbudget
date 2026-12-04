@@ -48,4 +48,22 @@ abstract final class AgentPricing {
     }
     return cost.toInt();
   }
+
+  /// The transcription model that writes spoken notes down, billed by the
+  /// length of the recording rather than by tokens.
+  static const String speechModel = 'gpt-transcribe';
+
+  /// OpenAI's published price for `gpt-transcribe`: $0.0045 a minute.
+  static const int speechMicroUsdPerMinute = 4500;
+
+  /// The longest recording settlement accepts. The app stops at a minute;
+  /// this leaves room for a low-bitrate upload within the size limit.
+  static const int maxReportedSpeechSeconds = 600;
+
+  /// Returns the cost of transcribing [seconds] of audio in micro-dollars,
+  /// rounded up.
+  static int speechCostMicroUsd(int seconds) {
+    final length = seconds < 0 ? 0 : seconds;
+    return (length * speechMicroUsdPerMinute + 59) ~/ 60;
+  }
 }

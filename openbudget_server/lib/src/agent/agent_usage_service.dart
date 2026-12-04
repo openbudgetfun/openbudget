@@ -32,6 +32,10 @@ abstract final class AgentUsageService {
           1) ~/
       readerReservationMicroUsd;
 
+  /// Spoken notes held at once. A person records one note at a time; the
+  /// second covers a retry while the first settles.
+  static const int _maxSpeechHolds = 2;
+
   /// Longer than the reader's 210-second provider deadline.
   static const Duration reservationLifetime = Duration(minutes: 5);
   static const Duration reservationRetention = Duration(days: 30);
@@ -41,6 +45,11 @@ abstract final class AgentUsageService {
     promptTokens: maxZenPromptTokens,
     cachedTokens: 0,
     completionTokens: maxZenCompletionTokens,
+  );
+
+  /// The longest recording settlement accepts, at the transcription price.
+  static final int speechReservationMicroUsd = AgentPricing.speechCostMicroUsd(
+    AgentPricing.maxReportedSpeechSeconds,
   );
 
   /// The context estimator works in characters per token. Four times its
@@ -124,6 +133,7 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     required String model,
     required ChatCompletionUsage usage,
     UuidValue? conversationId,
+    int? costMicroUsd,
     DateTime? allowancePeriodStart,
     DateTime? allowancePeriodEnd,
     DateTime? createdAt,
@@ -138,7 +148,9 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
       promptTokens: usage.promptTokens,
       cachedTokens: usage.cachedTokens,
       completionTokens: usage.completionTokens,
-      costMicroUsd: provider == AgentProvider.zen ? usage.costMicroUsd : 0,
+      costMicroUsd: provider == AgentProvider.zen
+          ? costMicroUsd ?? usage.costMicroUsd
+          : 0,
       allowancePeriodStart: allowancePeriodStart,
       allowancePeriodEnd: allowancePeriodEnd,
       createdAt: createdAt,
@@ -208,7 +220,9 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     );
     if (existing != null) return existing;
 
-    if (purpose == AgentUsagePurpose.reader) {
+    // Chat uses the person's own provider at no plan cost, so the managed
+    // reader and transcription stop for them, as for chat.
+    if (purpose != AgentUsagePurpose.chat) {
       final byo = await AgentProviderSettings.db.count(
         session,
         where: (t) => t.userId.equals(userId),
@@ -244,13 +258,19 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
       }
       reserved = math.min(balance, chatReservationMicroUsd);
     } else {
+      final speech = purpose == AgentUsagePurpose.speech;
+      final hold = speech
+          ? speechReservationMicroUsd
+          : readerReservationMicroUsd;
       final remaining = balance - holds.periodMicroUsd;
-      if (holds.readerCount >= _maxReaderHolds ||
+      if ((speech
+              ? holds.speechCount >= _maxSpeechHolds
+              : holds.readerCount >= _maxReaderHolds) ||
           remaining <= 0 ||
-          (remaining < readerReservationMicroUsd && holds.periodMicroUsd > 0)) {
+          (remaining < hold && holds.periodMicroUsd > 0)) {
         throw AgentAllowanceExhaustedException();
       }
-      reserved = math.min(remaining, readerReservationMicroUsd);
+      reserved = math.min(remaining, hold);
     }
 
     return AgentUsageReservation.db.insertRow(
@@ -271,7 +291,9 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     );
   });
 
-  static Future<({int periodMicroUsd, int chatCount, int readerCount})>
+  static Future<
+    ({int periodMicroUsd, int chatCount, int readerCount, int speechCount})
+  >
   _liveHolds(
     Session session,
     UuidValue userId,
@@ -285,7 +307,8 @@ SELECT COALESCE(SUM("reservedMicroUsd") FILTER (
   WHERE "periodStart" < @end::timestamp AND "periodEnd" > @start::timestamp
 ), 0)::bigint,
 COUNT(*) FILTER (WHERE purpose = 'chat'),
-COUNT(*) FILTER (WHERE purpose = 'reader')
+COUNT(*) FILTER (WHERE purpose = 'reader'),
+COUNT(*) FILTER (WHERE purpose = 'speech')
 FROM agent_usage_reservation
 WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::timestamp
 ''',
@@ -302,16 +325,56 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
       periodMicroUsd: row[0] as int,
       chatCount: row[1] as int,
       readerCount: row[2] as int,
+      speechCount: row[3] as int,
     );
   }
 
   /// Charges a completion once, in the period that funded its reservation.
+  ///
+  /// A transcription passes [audioSeconds], the length of the recording,
+  /// and no [usage]; every other purpose passes [usage].
   static Future<AgentUsageReservation> settle(
     Session session, {
     required UuidValue attemptId,
     required UuidValue userId,
     required AgentUsagePurpose purpose,
+    ChatCompletionUsage? usage,
+    int? audioSeconds,
+    UuidValue? conversationId,
+    DateTime? now,
+  }) {
+    final speech = purpose == AgentUsagePurpose.speech;
+    if (speech != (audioSeconds != null) || speech == (usage != null)) {
+      throw ArgumentError(
+        'Speech settles audioSeconds; every other purpose settles usage.',
+      );
+    }
+    final charged = usage ?? ChatCompletionUsage.empty;
+    final cost = speech
+        ? AgentPricing.speechCostMicroUsd(audioSeconds!)
+        : charged.costMicroUsd;
+    final model = speech ? AgentPricing.speechModel : AgentPricing.zenModel;
+    return _settle(
+      session,
+      attemptId: attemptId,
+      userId: userId,
+      purpose: purpose,
+      usage: charged,
+      costMicroUsd: cost,
+      model: model,
+      conversationId: conversationId,
+      now: now,
+    );
+  }
+
+  static Future<AgentUsageReservation> _settle(
+    Session session, {
+    required UuidValue attemptId,
+    required UuidValue userId,
+    required AgentUsagePurpose purpose,
     required ChatCompletionUsage usage,
+    required int costMicroUsd,
+    required String model,
     UuidValue? conversationId,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
@@ -341,6 +404,8 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
               transaction: transaction,
             );
       if (record == null ||
+          record.model != model ||
+          record.costMicroUsd != costMicroUsd ||
           record.promptTokens != usage.promptTokens ||
           record.cachedTokens != usage.cachedTokens ||
           record.completionTokens != usage.completionTokens) {
@@ -368,8 +433,9 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
       userId: userId,
       conversationId: conversation?.id,
       provider: AgentProvider.zen,
-      model: AgentPricing.zenModel,
+      model: model,
       usage: usage,
+      costMicroUsd: costMicroUsd,
       allowancePeriodStart: reservation.periodStart,
       allowancePeriodEnd: reservation.periodEnd,
       createdAt: at,

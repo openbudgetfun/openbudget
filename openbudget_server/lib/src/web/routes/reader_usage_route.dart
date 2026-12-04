@@ -162,20 +162,26 @@ final class ReaderUsageRoute {
 enum _ReaderUsageOperation { reserve, settle, release }
 
 /// The only accepted body shapes. Identity is the owner returned by entity.get
-/// and asserted by the authenticated reader service.
+/// and asserted by the authenticated reader service, which reads documents
+/// (`reader`) and writes spoken notes down (`speech`).
 class _ReaderUsageCommand {
   const _ReaderUsageCommand(
     this.operation,
+    this.purpose,
     this.attemptId,
-    this.userId,
+    this.userId, {
     this.usage,
-  );
+    this.audioSeconds,
+  });
 
   factory _ReaderUsageCommand.parse(String body) {
     final json = jsonDecode(body);
-    if (json is! Map<String, Object?> || json['purpose'] != 'reader') {
-      throw const FormatException();
-    }
+    if (json is! Map<String, Object?>) throw const FormatException();
+    final purpose = switch (json['purpose']) {
+      'reader' => AgentUsagePurpose.reader,
+      'speech' => AgentUsagePurpose.speech,
+      _ => throw const FormatException(),
+    };
 
     // jsonDecode keeps the last value of repeated keys. Count the separators
     // outside string literals so an ambiguous request cannot reach the meter.
@@ -195,10 +201,30 @@ class _ReaderUsageCommand {
     final userId = _parseUuid(json['userId']);
 
     if (operation != _ReaderUsageOperation.settle && json.length == 4) {
-      return _ReaderUsageCommand(operation, attemptId, userId, null);
+      return _ReaderUsageCommand(operation, purpose, attemptId, userId);
     }
 
-    if (operation != _ReaderUsageOperation.settle || json.length != 7) {
+    if (operation == _ReaderUsageOperation.settle &&
+        purpose == AgentUsagePurpose.speech &&
+        json.length == 5) {
+      final seconds = json['audioSeconds'];
+      if (seconds is! int ||
+          seconds < 0 ||
+          seconds > AgentPricing.maxReportedSpeechSeconds) {
+        throw const FormatException();
+      }
+      return _ReaderUsageCommand(
+        operation,
+        purpose,
+        attemptId,
+        userId,
+        audioSeconds: seconds,
+      );
+    }
+
+    if (operation != _ReaderUsageOperation.settle ||
+        purpose != AgentUsagePurpose.reader ||
+        json.length != 7) {
       throw const FormatException();
     }
 
@@ -219,9 +245,10 @@ class _ReaderUsageCommand {
 
     return _ReaderUsageCommand(
       operation,
+      purpose,
       attemptId,
       userId,
-      ChatCompletionUsage(
+      usage: ChatCompletionUsage(
         promptTokens: prompt,
         cachedTokens: cached,
         completionTokens: completion,
@@ -235,9 +262,11 @@ class _ReaderUsageCommand {
   static final RegExp _jsonStringOrColon = RegExp(r'"(?:[^"\\]|\\.)*"|:');
 
   final _ReaderUsageOperation operation;
+  final AgentUsagePurpose purpose;
   final UuidValue attemptId;
   final UuidValue userId;
   final ChatCompletionUsage? usage;
+  final int? audioSeconds;
 
   static UuidValue _parseUuid(Object? value) {
     if (value is! String || value.length != 36 || !_uuid.hasMatch(value)) {
@@ -251,20 +280,21 @@ class _ReaderUsageCommand {
       session,
       attemptId: attemptId,
       userId: userId,
-      purpose: AgentUsagePurpose.reader,
+      purpose: purpose,
     ),
     _ReaderUsageOperation.settle => AgentUsageService.settle(
       session,
       attemptId: attemptId,
       userId: userId,
-      purpose: AgentUsagePurpose.reader,
-      usage: usage!,
+      purpose: purpose,
+      usage: usage,
+      audioSeconds: audioSeconds,
     ),
     _ReaderUsageOperation.release => AgentUsageService.release(
       session,
       attemptId: attemptId,
       userId: userId,
-      purpose: AgentUsagePurpose.reader,
+      purpose: purpose,
     ),
   };
 }

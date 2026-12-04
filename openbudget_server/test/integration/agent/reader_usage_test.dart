@@ -1024,6 +1024,92 @@ SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event
       },
     );
 
+    test(
+      'a spoken note holds a minute-priced ceiling and charges its length',
+      () async {
+        await subscribe();
+        const speech = AgentUsagePurpose.speech;
+        final hold = await reserve(purpose: speech);
+        expect(
+          hold.reservedMicroUsd,
+          AgentUsageService.speechReservationMicroUsd,
+        );
+        expect(AgentUsageService.speechReservationMicroUsd, 45000);
+
+        Future<AgentUsageReservation> heard(int seconds) =>
+            AgentUsageService.settle(
+              session,
+              attemptId: attemptId,
+              userId: userId,
+              purpose: speech,
+              audioSeconds: seconds,
+              now: now,
+            );
+
+        final settled = await heard(8);
+        expect(settled.state, AgentUsageReservationState.settled);
+        final record = await AgentUsageRecord.db.findById(
+          session,
+          settled.usageRecordId!,
+        );
+        expect(record?.model, AgentPricing.speechModel);
+        expect(record?.costMicroUsd, 600);
+        expect(record?.promptTokens, 0);
+        expect(record?.completionTokens, 0);
+
+        // A replay of the same length is the same charge; another is not.
+        expect((await heard(8)).usageRecordId, settled.usageRecordId);
+        await expectLater(
+          heard(9),
+          throwsA(AgentUsageReservationFailure.attemptConflict),
+        );
+        // A spoken note's attempt is not a document read's.
+        await expectLater(
+          settle(),
+          throwsA(AgentUsageReservationFailure.attemptConflict),
+        );
+      },
+    );
+
+    test('holds at most two spoken notes at once', () async {
+      await subscribe();
+      const speech = AgentUsagePurpose.speech;
+      await reserve(id: const Uuid().v4obj(), purpose: speech);
+      await reserve(id: const Uuid().v4obj(), purpose: speech);
+      await expectLater(
+        reserve(id: const Uuid().v4obj(), purpose: speech),
+        throwsA(isA<AgentAllowanceExhaustedException>()),
+      );
+      // Reading a document is held apart from speaking.
+      expect(
+        (await reserve(id: const Uuid().v4obj())).state,
+        AgentUsageReservationState.reserved,
+      );
+    });
+
+    test('speech settles a length and every other purpose its tokens', () {
+      expect(
+        () => AgentUsageService.settle(
+          session,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.speech,
+          usage: _usage,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => AgentUsageService.settle(
+          session,
+          attemptId: attemptId,
+          userId: userId,
+          purpose: AgentUsagePurpose.reader,
+          audioSeconds: 4,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('requires entitlement for both managed features', () async {
       await expectLater(
         reserve(),
@@ -1315,6 +1401,53 @@ SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event
         expectError(await post(), 403, 'byo_required');
       },
     );
+
+    test('settles a spoken note by the length of its recording', () async {
+      await subscribe();
+      input['purpose'] = 'speech';
+      expect((await post()).statusCode, 200);
+      String settle(Map<String, Object?> extra) =>
+          jsonEncode({...input, 'operation': 'settle', ...extra});
+
+      for (final wrong in [
+        {'promptTokens': 10, 'cachedTokens': 0, 'completionTokens': 4},
+        {'audioSeconds': -1},
+        {'audioSeconds': AgentPricing.maxReportedSpeechSeconds + 1},
+        {'audioSeconds': 1.5},
+        {'audioSeconds': 4, 'promptTokens': 0},
+      ]) {
+        expectError(await post(body: settle(wrong)), 400, 'invalid_request');
+      }
+      // A document read cannot settle a length.
+      expectError(
+        await post(
+          body: settle({'purpose': 'reader', 'audioSeconds': 4}),
+        ),
+        400,
+        'invalid_request',
+      );
+
+      final response = await post(body: settle({'audioSeconds': 12}));
+      expect(response.statusCode, 200);
+      expect(jsonDecode(response.body), {
+        'state': 'settled',
+        'expiresAt': isA<String>(),
+      });
+      final record = await AgentUsageRecord.db.findFirstRow(
+        session,
+        where: (t) => t.userId.equals(userId),
+      );
+      expect(record?.model, AgentPricing.speechModel);
+      expect(record?.costMicroUsd, 900);
+    });
+
+    test('refuses an unknown purpose', () async {
+      await subscribe();
+      input['purpose'] = 'chat';
+      expectError(await post(), 400, 'invalid_request');
+      input['purpose'] = 'Speech';
+      expectError(await post(), 400, 'invalid_request');
+    });
 
     test(
       'settle accepts a provider cache count above the prompt count',
