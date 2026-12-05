@@ -50,9 +50,14 @@ clients such as Claude Code sign in with OAuth 2.1:
    starts at what the app asked for, capped at `propose`.
 5. The redirect back carries `code`, `state` and `iss` (RFC 9207). The client
    exchanges the code at `POST /oauth/token` for a one-hour access token and
-   a 90-day refresh token. Refresh tokens rotate on use, except for clients
-   whose every redirect is Google's `oauth-redirect*.googleusercontent.com`,
-   which Google requires. A reused authorization code revokes the grant.
+   a 90-day refresh token. A public client's refresh token rotates on every
+   use, as the MCP spec requires, and a rotated-out token that comes back
+   ends the connection. A client that registered with `client_secret_post` or
+   `client_secret_basic` must present its secret at the token endpoint; if
+   every redirect it registered is Google's
+   `oauth-redirect*.googleusercontent.com`, it keeps one refresh token, which
+   Google's connected apps require. A reused authorization code revokes the
+   grant.
 6. `POST /oauth/revoke` (RFC 7009) revokes a refresh token.
 
 Access tokens are `oba_` strings signed with HMAC-SHA256 and bound to the MCP

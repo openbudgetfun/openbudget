@@ -48,9 +48,11 @@ Research behind each step, with sources, is in
 
 - **Gemini app**: Settings → Connected apps → Custom apps, or Gemini's
   [developer mode](https://developers.google.com/connected-apps/mcp/dev-mode).
-  Google registers with dynamic client registration and redirects to
-  `oauth-redirect.googleusercontent.com`; OpenBudget gives those clients a
-  refresh token that does not rotate, as Google asks.
+  Google registers with dynamic client registration as a confidential client
+  (`client_secret_post`) and redirects to
+  `oauth-redirect.googleusercontent.com`; OpenBudget gives it a client secret
+  and a refresh token that does not rotate, as Google asks. Public clients
+  always rotate.
 - **Gemini CLI**: `gemini extensions link ./integrations/openbudget` from a
   checkout installs `gemini-extension.json` with `GEMINI.md`.
 

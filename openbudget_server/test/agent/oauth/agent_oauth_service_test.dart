@@ -55,6 +55,7 @@ void main() {
     }) async {
       final response = await service.register(
         session,
+        config,
         jsonEncode({'client_name': 'Claude', 'redirect_uris': redirects}),
       );
       expect(response.statusCode, 201);
@@ -131,7 +132,11 @@ void main() {
           server['authorization_response_iss_parameter_supported'],
           isTrue,
         );
-        expect(server['token_endpoint_auth_methods_supported'], ['none']);
+        expect(server['token_endpoint_auth_methods_supported'], [
+          'none',
+          'client_secret_post',
+          'client_secret_basic',
+        ]);
         expect(server['registration_endpoint'], isNotNull);
         expect(server['response_types_supported'], ['code']);
         expect(server['scopes_supported'], contains('offline_access'));
@@ -152,6 +157,7 @@ void main() {
       test('then https, loopback and app schemes are accepted', () async {
         final response = await service.register(
           session,
+          config,
           jsonEncode({
             'client_name': 'Many',
             'redirect_uris': [
@@ -163,13 +169,18 @@ void main() {
           }),
         );
         expect(response.statusCode, 201);
-        expect(_json(response)['token_endpoint_auth_method'], 'none');
+        expect(
+          _json(response)['token_endpoint_auth_method'],
+          'client_secret_basic',
+        );
+        expect(_json(response)['client_secret'], startsWith('obs_'));
       });
 
       test('then plain http and javascript redirects are refused', () async {
         for (final uri in ['http://evil.example/cb', 'javascript:alert(1)']) {
           final response = await service.register(
             session,
+            config,
             jsonEncode({
               'redirect_uris': [uri],
             }),
@@ -433,7 +444,80 @@ void main() {
         expect(_json(other)['error'], 'invalid_grant');
       });
 
-      test("then Google's connected apps keep one refresh token", () async {
+      test(
+        "then Google's confidential client keeps one refresh token",
+        () async {
+          const google =
+              'https://oauth-redirect.googleusercontent.com/r/openbudget';
+          final registered = _json(
+            await service.register(
+              session,
+              config,
+              jsonEncode({
+                'client_name': 'Gemini',
+                'redirect_uris': [google],
+                'token_endpoint_auth_method': 'client_secret_post',
+              }),
+            ),
+          );
+          final clientId = registered['client_id']! as String;
+          final secret = registered['client_secret']! as String;
+          expect(
+            registered['token_endpoint_auth_method'],
+            'client_secret_post',
+          );
+          expect(AgentOAuthService.isConfidential(clientId), isTrue);
+
+          final handle = await handleFor(
+            authorizeQuery(clientId, redirect: google),
+          );
+          final decision = await service.approve(
+            session,
+            userId: userId,
+            handle: handle,
+            level: AgentAccessLevel.read,
+          );
+          final code = Uri.parse(decision.redirectUrl).queryParameters['code']!;
+          final form = {
+            'grant_type': 'authorization_code',
+            'code': code,
+            'code_verifier': _verifier,
+            'client_id': clientId,
+          };
+          final noSecret = await service.token(session, config, form);
+          expect(noSecret.statusCode, 401);
+          expect(_json(noSecret)['error'], 'invalid_client');
+
+          final tokens = _json(
+            await service.token(session, config, {
+              ...form,
+              'client_secret': secret,
+            }),
+          );
+          final refresh = tokens['refresh_token']! as String;
+          final basic = base64.encode(utf8.encode('$clientId:$secret'));
+          final next = _json(
+            await service.token(
+              session,
+              config,
+              {'grant_type': 'refresh_token', 'refresh_token': refresh},
+              authorization: 'Basic $basic',
+            ),
+          );
+          expect(next['refresh_token'], refresh);
+
+          final wrong = await service.token(
+            session,
+            config,
+            {'grant_type': 'refresh_token', 'refresh_token': refresh},
+            authorization:
+                'Basic ${base64.encode(utf8.encode('$clientId:nope'))}',
+          );
+          expect(wrong.statusCode, 401);
+        },
+      );
+
+      test('then a public client on Google redirects still rotates', () async {
         const google =
             'https://oauth-redirect.googleusercontent.com/r/openbudget';
         final clientId = await registerClient(redirects: [google]);
@@ -461,7 +545,19 @@ void main() {
             'refresh_token': refresh,
           }),
         );
-        expect(next['refresh_token'], refresh);
+        expect(next['refresh_token'], isNot(refresh));
+      });
+
+      test('then an unknown auth method is refused', () async {
+        final response = await service.register(
+          session,
+          config,
+          jsonEncode({
+            'redirect_uris': [_claudeCallback],
+            'token_endpoint_auth_method': 'private_key_jwt',
+          }),
+        );
+        expect(response.statusCode, 400);
       });
 
       test('then an expired access token is refused', () async {

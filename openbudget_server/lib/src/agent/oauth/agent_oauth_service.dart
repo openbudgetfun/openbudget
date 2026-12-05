@@ -58,6 +58,13 @@ class AgentOAuthService {
   static const String _accessPrefix = 'oba_';
   static const String _refreshPrefix = 'obr_';
   static const String _codePrefix = 'obc_';
+  static const String _confidentialPrefix = 'obs-';
+  static const String _secretPrefix = 'obs_';
+  static const List<String> _authMethods = [
+    'none',
+    'client_secret_post',
+    'client_secret_basic',
+  ];
 
   // Metadata ------------------------------------------------------------
 
@@ -94,7 +101,7 @@ class AgentOAuthService {
     'response_types_supported': const ['code'],
     'response_modes_supported': const ['query'],
     'grant_types_supported': const ['authorization_code', 'refresh_token'],
-    'token_endpoint_auth_methods_supported': const ['none'],
+    'token_endpoint_auth_methods_supported': _authMethods,
     'revocation_endpoint_auth_methods_supported': const ['none'],
     'code_challenge_methods_supported': const ['S256'],
     'client_id_metadata_document_supported': true,
@@ -144,9 +151,15 @@ class AgentOAuthService {
 
   /// Dynamic Client Registration (RFC 7591).
   ///
-  /// Every client is public: the response says `token_endpoint_auth_method`
-  /// `none` whatever was asked, and no secret is issued.
-  Future<AgentMcpResponse> register(Session session, String rawBody) async {
+  /// A client is public (`none`) unless it asks for `client_secret_post` or
+  /// `client_secret_basic`, as Google's connected apps do. A confidential
+  /// client gets an `obs-` id and a secret derived from the signing key, so
+  /// no secret is stored, and must present it at the token endpoint.
+  Future<AgentMcpResponse> register(
+    Session session,
+    AgentOAuthConfig config,
+    String rawBody,
+  ) async {
     final Object? decoded;
     try {
       decoded = jsonDecode(rawBody);
@@ -179,7 +192,20 @@ class AgentOAuthService {
     final uris = [for (final uri in redirects) uri as String];
     final name = _cleanName(decoded['client_name']) ?? _hostOf(uris.first);
     final clientUri = decoded['client_uri'];
-    final clientId = 'obc-${_randomToken(18)}';
+    final requestedMethod = decoded['token_endpoint_auth_method'];
+    final method = requestedMethod ?? 'none';
+    if (method is! String || !_authMethods.contains(method)) {
+      return _json(
+        400,
+        _oauthError(
+          'invalid_client_metadata',
+          'token_endpoint_auth_method must be one of ${_authMethods.join(', ')}.',
+        ),
+      );
+    }
+    final confidential = method != 'none';
+    final clientId =
+        '${confidential ? _confidentialPrefix : 'obc-'}${_randomToken(18)}';
     final now = _clock().toUtc();
     await _pruneUnusedRegistrations(session, now);
 
@@ -193,19 +219,23 @@ class AgentOAuthService {
         clientUri: clientUri is String && clientUri.startsWith('https://')
             ? clientUri
             : null,
-        rotateRefreshTokens: !_keepsRefreshToken(uris),
+        // Only a confidential client may keep one refresh token: the MCP
+        // spec requires rotation for public clients.
+        rotateRefreshTokens: !(confidential && _keepsRefreshToken(uris)),
         createdAt: now,
       ),
     );
 
     return _json(201, {
       'client_id': clientId,
+      if (confidential) 'client_secret': clientSecret(config, clientId),
+      if (confidential) 'client_secret_expires_at': 0,
       'client_id_issued_at': now.millisecondsSinceEpoch ~/ 1000,
       'client_name': name,
       'redirect_uris': uris,
       'grant_types': const ['authorization_code', 'refresh_token'],
       'response_types': const ['code'],
-      'token_endpoint_auth_method': 'none',
+      'token_endpoint_auth_method': method,
     });
   }
 
@@ -276,7 +306,8 @@ class AgentOAuthService {
       redirectUris: document.redirectUris,
       registration: AgentOAuthRegistration.metadataDocument,
       clientUri: document.clientUri,
-      rotateRefreshTokens: !_keepsRefreshToken(document.redirectUris),
+      // Metadata documents name public clients, which always rotate.
+      rotateRefreshTokens: true,
       createdAt: existing?.createdAt ?? now,
       fetchedAt: now,
     );
@@ -564,21 +595,102 @@ class AgentOAuthService {
   // Tokens ----------------------------------------------------------------
 
   /// Handles `POST /oauth/token` for the code and refresh grants.
+  ///
+  /// [authorization] is the request's `Authorization` header, which a
+  /// `client_secret_basic` client uses instead of form fields.
   Future<AgentMcpResponse> token(
     Session session,
     AgentOAuthConfig config,
-    Map<String, String> form,
-  ) async => switch (form['grant_type']) {
-    'authorization_code' => _exchangeCode(session, config, form),
-    'refresh_token' => _refresh(session, config, form),
-    _ => _json(
-      400,
-      _oauthError(
-        'unsupported_grant_type',
-        'Use authorization_code or refresh_token.',
+    Map<String, String> form, {
+    String? authorization,
+  }) async {
+    final basic = authorization == null
+        ? null
+        : _basicCredentials(authorization);
+    if (authorization != null &&
+        authorization.trimLeft().toLowerCase().startsWith('basic') &&
+        basic == null) {
+      return _clientError('The Authorization header is not valid Basic.');
+    }
+    final formId = form['client_id'];
+    if (basic != null && formId != null && formId != basic.id) {
+      return _tokenError(
+        'invalid_request',
+        'client_id in the form and the header differ.',
+      );
+    }
+    final values = {...form, if (basic != null) 'client_id': basic.id};
+    final secret = basic?.secret ?? form['client_secret'];
+    return switch (values['grant_type']) {
+      'authorization_code' => _exchangeCode(session, config, values, secret),
+      'refresh_token' => _refresh(session, config, values, secret),
+      _ => _json(
+        400,
+        _oauthError(
+          'unsupported_grant_type',
+          'Use authorization_code or refresh_token.',
+        ),
       ),
-    ),
-  };
+    };
+  }
+
+  /// A confidential client's secret: an HMAC of its id, so none is stored
+  /// and a new signing key replaces every secret.
+  static String clientSecret(AgentOAuthConfig config, String clientId) =>
+      '$_secretPrefix${base64Url.encode(Hmac(sha256, config.signingKey).convert(utf8.encode('client-secret:$clientId')).bytes).replaceAll('=', '')}';
+
+  /// Whether [clientId] was registered as a confidential client.
+  static bool isConfidential(String clientId) =>
+      clientId.startsWith(_confidentialPrefix);
+
+  /// Null when [clientId] may use the token endpoint with [secret], or the
+  /// error to answer: a confidential client must present its secret.
+  static AgentMcpResponse? _checkSecret(
+    AgentOAuthConfig config,
+    String clientId,
+    String? secret,
+  ) {
+    if (!isConfidential(clientId)) return null;
+    if (secret != null &&
+        AgentAccessTokenService.constantTimeEquals(
+          clientSecret(config, clientId),
+          secret,
+        )) {
+      return null;
+    }
+    return _clientError('The client secret is missing or wrong.');
+  }
+
+  /// Reads `Basic base64(urlencode(id):urlencode(secret))` (RFC 6749
+  /// section 2.3.1), or null when it is not that.
+  static ({String id, String secret})? _basicCredentials(String header) {
+    final match = RegExp(
+      r'^\s*Basic\s+(\S+)\s*$',
+      caseSensitive: false,
+    ).firstMatch(header);
+    if (match == null) return null;
+    try {
+      final decoded = utf8.decode(base64.decode(match.group(1)!));
+      final colon = decoded.indexOf(':');
+      if (colon <= 0) return null;
+      return (
+        id: Uri.decodeQueryComponent(decoded.substring(0, colon)),
+        secret: Uri.decodeQueryComponent(decoded.substring(colon + 1)),
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static AgentMcpResponse _clientError(String description) => AgentMcpResponse(
+    statusCode: 401,
+    body: jsonEncode(_oauthError('invalid_client', description)),
+    headers: const {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'www-authenticate': 'Basic realm="OpenBudget"',
+    },
+  );
 
   /// Exchanges a code for tokens.
   ///
@@ -589,6 +701,7 @@ class AgentOAuthService {
     Session session,
     AgentOAuthConfig config,
     Map<String, String> form,
+    String? secret,
   ) async {
     final code = form['code'];
     final verifier = form['code_verifier'];
@@ -629,6 +742,8 @@ class AgentOAuthService {
           'The code was issued to another app.',
         );
       }
+      final unauthenticated = _checkSecret(config, clientId, secret);
+      if (unauthenticated != null) return unauthenticated;
       final redirect = form['redirect_uri'];
       if (redirect != null && redirect != request.redirectUri) {
         return _tokenError('invalid_grant', 'redirect_uri does not match.');
@@ -689,6 +804,7 @@ class AgentOAuthService {
     Session session,
     AgentOAuthConfig config,
     Map<String, String> form,
+    String? secret,
   ) async {
     final presented = form['refresh_token'];
     if (presented == null) {
@@ -719,12 +835,18 @@ class AgentOAuthService {
           'The refresh token belongs to another app.',
         );
       }
+      final unauthenticated = _checkSecret(config, grant.clientId, secret);
+      if (unauthenticated != null) return unauthenticated;
       final client = await AgentOAuthClient.db.findFirstRow(
         session,
         where: (c) => c.clientId.equals(grant.clientId),
         transaction: transaction,
       );
-      final rotate = client?.rotateRefreshTokens ?? true;
+      // Public clients always rotate, including ones registered before
+      // only confidential clients could keep one refresh token.
+      final rotate =
+          !isConfidential(grant.clientId) ||
+          (client?.rotateRefreshTokens ?? true);
       final refresh = rotate ? _newRefreshToken(config, grant.id!) : presented;
       final updated = await AgentOAuthGrant.db.updateRow(
         session,
@@ -1059,7 +1181,9 @@ class AgentOAuthService {
     );
   }
 
-  /// Google's connected apps keep one refresh token for the link's life.
+  /// Google's connected apps keep one refresh token for the link's life
+  /// ("Persistent Linking"), which OpenBudget allows only for confidential
+  /// clients.
   static bool _keepsRefreshToken(List<String> uris) => uris.every((uri) {
     final host = Uri.tryParse(uri)?.host ?? '';
     return RegExp(
