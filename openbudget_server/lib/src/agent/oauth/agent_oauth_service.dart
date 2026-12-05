@@ -179,13 +179,17 @@ class AgentOAuthService {
     if (redirects is! List ||
         redirects.isEmpty ||
         redirects.length > _maxRedirectUris ||
-        redirects.any((uri) => uri is! String || !isAllowedRedirect(uri))) {
+        redirects.any(
+          (uri) =>
+              uri is! String ||
+              !isAllowedRedirect(uri, extraSchemes: config.appSchemes),
+        )) {
       return _json(
         400,
         _oauthError(
           'invalid_redirect_uri',
-          'redirect_uris must list 1 to $_maxRedirectUris https, loopback or '
-              'app-scheme URIs.',
+          'redirect_uris must list 1 to $_maxRedirectUris https or loopback '
+              "URIs, or a known desktop app's scheme.",
         ),
       );
     }
@@ -296,7 +300,10 @@ class AgentOAuthService {
       return existing;
     }
 
-    final document = await _loadMetadataDocument(clientId);
+    final document = await _loadMetadataDocument(
+      clientId,
+      AgentOAuthConfig.of(session)?.appSchemes ?? const {},
+    );
     if (document == null) return existing;
 
     final row = AgentOAuthClient(
@@ -316,7 +323,10 @@ class AgentOAuthService {
         : AgentOAuthClient.db.updateRow(session, row);
   }
 
-  Future<_MetadataDocument?> _loadMetadataDocument(String clientId) async {
+  Future<_MetadataDocument?> _loadMetadataDocument(
+    String clientId,
+    Set<String> extraSchemes,
+  ) async {
     final url = Uri.parse(clientId);
     try {
       await AgentEgressGuard.checkResolved(url);
@@ -334,7 +344,11 @@ class AgentOAuthService {
       if (redirects is! List ||
           redirects.isEmpty ||
           redirects.length > _maxRedirectUris ||
-          redirects.any((uri) => uri is! String || !isAllowedRedirect(uri))) {
+          redirects.any(
+            (uri) =>
+                uri is! String ||
+                !isAllowedRedirect(uri, extraSchemes: extraSchemes),
+          )) {
         return null;
       }
       final uris = [for (final uri in redirects) uri as String];
@@ -427,6 +441,14 @@ class AgentOAuthService {
       return _page(
         400,
         'This link would send you somewhere the app never registered.',
+      );
+    }
+    // A client registered before the scheme allow-list may hold a redirect
+    // it could no longer register.
+    if (!isAllowedRedirect(redirectUri, extraSchemes: config.appSchemes)) {
+      return _page(
+        400,
+        'This app returns to an address OpenBudget no longer allows.',
       );
     }
 
@@ -1137,9 +1159,25 @@ class AgentOAuthService {
         uri.userInfo.isEmpty;
   }
 
+  /// Desktop AI apps whose sign-in returns to their own URL scheme.
+  ///
+  /// The MCP spec allows only HTTPS and loopback redirects. These editors
+  /// use their own scheme instead, so they are allowed by name; any other
+  /// scheme is refused. The `agentOAuthAppSchemes` password adds more.
+  static const Set<String> knownAppSchemes = {
+    'cursor',
+    'vscode',
+    'vscode-insiders',
+    'windsurf',
+  };
+
   /// Whether a client may register [uri] as a redirect: HTTPS, an HTTP
-  /// loopback address (RFC 8252), or a native app's private scheme.
-  static bool isAllowedRedirect(String uri) {
+  /// loopback address (RFC 8252), or the scheme of a known desktop app in
+  /// [knownAppSchemes] or [extraSchemes].
+  static bool isAllowedRedirect(
+    String uri, {
+    Set<String> extraSchemes = const {},
+  }) {
     final parsed = Uri.tryParse(uri);
     if (parsed == null || !parsed.hasScheme || parsed.hasFragment) {
       return false;
@@ -1147,17 +1185,7 @@ class AgentOAuthService {
     final scheme = parsed.scheme.toLowerCase();
     if (scheme == 'https') return parsed.host.isNotEmpty;
     if (scheme == 'http') return _isLoopback(uri);
-    return !const {
-      'javascript',
-      'data',
-      'file',
-      'vbscript',
-      'about',
-      'blob',
-      'ftp',
-      'ws',
-      'wss',
-    }.contains(scheme);
+    return knownAppSchemes.contains(scheme) || extraSchemes.contains(scheme);
   }
 
   /// Whether [requested] matches [registered]: exactly, or for loopback
