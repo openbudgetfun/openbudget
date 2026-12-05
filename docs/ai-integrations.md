@@ -19,7 +19,7 @@ satisfies all of them at once:
 | Claude (web, apps) | Custom connector, then the directory                   | Client ID metadata document, else DCR; starts on a 401; callback `claude.ai/api/mcp/auth_callback` |
 | Claude Code        | `claude mcp add`, or a plugin with skills              | Loopback redirect on any port                                                                      |
 | ChatGPT and Codex  | Apps SDK app over MCP; plugins bundle apps and skills  | CIMD `chatgpt.com/oauth/client.json`, `iss` in every response, per-tool `securitySchemes`          |
-| Gemini app         | Connected apps → Custom apps, or developer mode        | DCR only, Google redirects, a refresh token that does not rotate                                   |
+| Gemini app         | Connected apps → Custom apps, or developer mode        | DCR with a client secret, Google redirects, a refresh token that does not rotate                   |
 | Gemini CLI         | Extension with `gemini-extension.json` and `GEMINI.md` | Automatic OAuth discovery                                                                          |
 | Grok               | grok.com custom connector; xAI API remote MCP tool     | OAuth, or a bearer token in the API                                                                |
 | Meta Muse          | Connector on the Muse developer platform, MCP or API   | OAuth client details or an API key, a read-only option, a test account without codes               |

@@ -106,6 +106,7 @@ class AgentOAuthRoute extends Route {
       ),
       AgentOAuthRouteKind.register => await _service.register(
         session,
+        config,
         await _bodyText(request),
       ),
       AgentOAuthRouteKind.authorize => await _service.authorize(
@@ -117,6 +118,7 @@ class AgentOAuthRoute extends Route {
         session,
         config,
         await _form(request),
+        authorization: _header(request, 'authorization'),
       ),
       AgentOAuthRouteKind.revoke => await _service.revoke(
         session,
@@ -175,6 +177,15 @@ class AgentOAuthRoute extends Route {
       maxLength: maxBodyBytes,
     );
     return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static String? _header(Request request, String name) {
+    for (final entry in request.headers.toMap().entries) {
+      if (entry.key.toLowerCase() == name && entry.value.isNotEmpty) {
+        return entry.value.first;
+      }
+    }
+    return null;
   }
 
   static String _clientAddress(Session session, Request request) {
