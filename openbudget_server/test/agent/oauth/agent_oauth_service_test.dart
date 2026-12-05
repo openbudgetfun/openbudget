@@ -300,6 +300,7 @@ void main() {
           'grant_type': 'authorization_code',
           'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
           'code_verifier': 'not-the-verifier-not-the-verifier-not-the-verifier',
+          'client_id': clientId,
         });
         expect(response.statusCode, 400);
         expect(_json(response)['error'], 'invalid_grant');
@@ -318,6 +319,7 @@ void main() {
           'grant_type': 'authorization_code',
           'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
           'code_verifier': _verifier,
+          'client_id': clientId,
         };
         final first = _json(await service.token(session, config, form));
         final replay = await service.token(session, config, form);
@@ -349,6 +351,88 @@ void main() {
         expect(_json(reuse)['error'], 'invalid_grant');
       });
 
+      test('then a rotated-out refresh token ends the connection', () async {
+        final tokens = await connect();
+        final stolen = tokens['refresh_token']! as String;
+        final next = _json(
+          await service.token(session, config, {
+            'grant_type': 'refresh_token',
+            'refresh_token': stolen,
+          }),
+        );
+
+        final replay = await service.token(session, config, {
+          'grant_type': 'refresh_token',
+          'refresh_token': stolen,
+        });
+        expect(_json(replay)['error'], 'invalid_grant');
+
+        final current = await service.token(session, config, {
+          'grant_type': 'refresh_token',
+          'refresh_token': next['refresh_token']! as String,
+        });
+        expect(_json(current)['error'], 'invalid_grant');
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            next['access_token']! as String,
+          ),
+          isNull,
+        );
+      });
+
+      test('then a made-up refresh token naming a grant changes nothing', () async {
+        final tokens = await connect();
+        final refresh = tokens['refresh_token']! as String;
+        final grantId = AgentOAuthService.refreshTokenGrant(config, refresh);
+        expect(grantId, isNotNull);
+
+        final forged =
+            'obr_${grantId!.uuid}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.'
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+        expect(AgentOAuthService.refreshTokenGrant(config, forged), isNull);
+        final response = await service.token(session, config, {
+          'grant_type': 'refresh_token',
+          'refresh_token': forged,
+        });
+        expect(_json(response)['error'], 'invalid_grant');
+        expect(
+          await service.authenticate(
+            session,
+            config,
+            tokens['access_token']! as String,
+          ),
+          isNotNull,
+        );
+      });
+
+      test('then a code exchange must name the client', () async {
+        final clientId = await registerClient();
+        final handle = await handleFor(authorizeQuery(clientId));
+        final decision = await service.approve(
+          session,
+          userId: userId,
+          handle: handle,
+          level: AgentAccessLevel.read,
+        );
+        final code = Uri.parse(decision.redirectUrl).queryParameters['code']!;
+        final missing = await service.token(session, config, {
+          'grant_type': 'authorization_code',
+          'code': code,
+          'code_verifier': _verifier,
+        });
+        expect(_json(missing)['error'], 'invalid_request');
+
+        final other = await service.token(session, config, {
+          'grant_type': 'authorization_code',
+          'code': code,
+          'code_verifier': _verifier,
+          'client_id': 'obc-someone-else',
+        });
+        expect(_json(other)['error'], 'invalid_grant');
+      });
+
       test("then Google's connected apps keep one refresh token", () async {
         const google =
             'https://oauth-redirect.googleusercontent.com/r/openbudget';
@@ -367,6 +451,7 @@ void main() {
             'grant_type': 'authorization_code',
             'code': Uri.parse(decision.redirectUrl).queryParameters['code']!,
             'code_verifier': _verifier,
+            'client_id': clientId,
           }),
         );
         final refresh = tokens['refresh_token']! as String;
@@ -413,6 +498,77 @@ void main() {
           ),
           isNull,
         );
+      });
+    });
+
+    group('when registrations go unused', () {
+      test(
+        'then they are deleted after a day, unless they connected',
+        () async {
+          final unused = await registerClient();
+          final connected = await registerClient();
+          await connect(clientId: connected);
+
+          now = now.add(const Duration(days: 2));
+          await registerClient();
+
+          Future<bool> exists(String id) async =>
+              await AgentOAuthClient.db.findFirstRow(
+                session,
+                where: (c) => c.clientId.equals(id),
+              ) !=
+              null;
+          expect(await exists(unused), isFalse);
+          expect(await exists(connected), isTrue);
+        },
+      );
+    });
+
+    group('when fetching a metadata document', () {
+      late HttpServer server;
+      late Uri base;
+
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        base = Uri.parse('http://127.0.0.1:${server.port}');
+        server.listen((request) async {
+          switch (request.uri.path) {
+            case '/redirect':
+              request.response
+                ..statusCode = 302
+                ..headers.set('location', 'http://169.254.169.254/latest');
+            case '/huge':
+              request.response.write('x' * (64 * 1024));
+            default:
+              request.response.write('{"client_id":"ok"}');
+          }
+          await request.response.close();
+        });
+      });
+
+      tearDown(() => server.close(force: true));
+
+      test('then a redirect is not followed', () async {
+        final response = await AgentOAuthService.fetchDocument(
+          base.resolve('/redirect'),
+        );
+        expect(response.statusCode, 302);
+        expect(response.body, isEmpty);
+      });
+
+      test('then a body over 16 KiB is not read', () async {
+        final response = await AgentOAuthService.fetchDocument(
+          base.resolve('/huge'),
+        );
+        expect(response.statusCode, 413);
+      });
+
+      test('then a small document is read', () async {
+        final response = await AgentOAuthService.fetchDocument(
+          base.resolve('/client.json'),
+        );
+        expect(response.statusCode, 200);
+        expect(response.body, '{"client_id":"ok"}');
       });
     });
 
