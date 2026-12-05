@@ -263,10 +263,11 @@ impl SignIn {
 /// The email and password fields, their errors, and the Sign in button.
 /// The browser choice is shared by sign-in and account creation.
 pub(crate) fn browser_persistence(session: &Session) -> Option<Element> {
-	if !cfg!(all(
-		target_arch = "wasm32",
-		feature = "web",
-		not(feature = "extension")
+	// The server draws the choice too, so the page it sends is the one the
+	// browser hydrates.
+	if !cfg!(any(
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
+		all(not(target_arch = "wasm32"), feature = "ssr")
 	)) {
 		return None;
 	}
@@ -323,9 +324,11 @@ pub(crate) fn sign_in_form(
 		))
 		.children(form_error.map(error_text))
 		.children(browser_persistence(session))
+		// Whether this browser can keep a sign-in is known once the restore
+		// has read its storage. Until then the form draws as the server does,
+		// which cannot tell.
 		.children(
-			session
-				.memory_only()
+			(session.memory_only() && !session.restoring())
 				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
 		)
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))

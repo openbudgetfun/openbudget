@@ -56,6 +56,19 @@ impl Credentials {
 	}
 }
 
+impl SavedLogin {
+	/// Keeps the [`hint`](super::hint) cookie in step with whether this
+	/// browser holds a saved sign-in. Only web pages have a server render
+	/// that reads it.
+	pub(super) fn note(_login: Option<&Self>) {
+		#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+		super::hint::record(
+			_login.is_some_and(|login| login.store.web()),
+			_login.is_some_and(|login| login.store.shared_browser()),
+		);
+	}
+}
+
 pub(super) fn now_ms() -> i64 {
 	crate::services::current_unix_ms().unwrap_or_default()
 }
@@ -103,6 +116,9 @@ impl Session {
 			.ok()
 			.and_then(Result::ok)
 			.unwrap_or(Restoration::Rejected);
+		if !matches!(restored, Restoration::Restored) {
+			SavedLogin::note(None);
+		}
 		before_render(restored).await;
 		self.restoring.set(false);
 	}
@@ -345,6 +361,7 @@ impl Session {
 			);
 			(previous.credentials, previous.binding)
 		};
+		SavedLogin::note(None);
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.plan_history.clear();
