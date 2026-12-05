@@ -145,6 +145,7 @@ pub fn hydrate() {
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
 	leptos::mount::hydrate_body(App);
+	navigation::load_screens();
 }
 
 /// Mounts the CSR application when the browser loads its Wasm module.

@@ -4,7 +4,7 @@ The numbers OpenBudget is held to, how to measure them again, and what each chan
 
 ## Current numbers
 
-The Rust app's numbers were measured on 2026-12-04, the rest on 2026-11-25, in a cloud session (4 vCPU, headless Chromium, PostgreSQL 16).
+The Rust app's numbers were measured on 2026-12-05, the rest on 2026-11-25, in a cloud session (4 vCPU, headless Chromium, PostgreSQL 16).
 
 ### Rust web app (`openbudget_kit`, `lk build --release --platform web`)
 
@@ -12,20 +12,22 @@ First load of `/login` from the app's own SSR server by a browser holding no sav
 
 | Metric                                               | Value                                 |
 | ---------------------------------------------------- | ------------------------------------- |
-| Bytes on the wire                                    | 1.96 MB                               |
-| Bytes after decoding                                 | 7.77 MB                               |
-| Requests                                             | 7                                     |
+| Bytes on the wire                                    | 2.01 MB                               |
+| Bytes after decoding                                 | 7.91 MB                               |
+| Requests                                             | 9                                     |
 | Page HTML                                            | 42.0 KB, 9.0 KB brotli                |
-| WebAssembly client                                   | 7.23 MiB, 1.77 MiB brotli             |
+| WebAssembly client, first download                   | 1.83 MiB, 547 KiB brotli              |
+| Screens behind sign-in, loaded after                 | 5.54 MiB, 1.28 MiB brotli             |
 | Fonts downloaded                                     | 2 WOFF2 slices, 85 KB                 |
 | First contentful paint                               | 380 ms                                |
 | Largest contentful paint                             | 380 ms                                |
-| Fonts downloaded (`fontsMs`)                         | 1.16 s                                |
-| Client downloaded (`wasmMs`), page interactive after | 9.67 s                                |
+| Fonts downloaded (`fontsMs`)                         | 1.17 s                                |
+| Client downloaded (`wasmMs`), page interactive after | 3.49 s                                |
+| Screens behind sign-in downloaded (`laterMs`)        | 10.1 s                                |
 | TrueType faces for the native hosts                  | 3 files, 1.10 MiB                     |
 | WOFF2 slices in web builds                           | 14 files, 557 KiB, 121 KiB Latin-only |
 
-`/` is the same but for its HTML (115 KB, 25.9 KB brotli): largest contentful paint 376 ms. A browser holding a saved sign-in gets the "Opening OpenBudget…" status until the client has restored it (largest contentful paint 9.39 s), because the sign-in lives in browser storage the server cannot read.
+`/` is the same but for its HTML (115 KB, 25.9 KB brotli): largest contentful paint 392 ms. A browser holding a saved sign-in gets the "Opening OpenBudget…" status until the client has restored it and the screens behind sign-in have downloaded, because the sign-in lives in browser storage the server cannot read. Against a backend that cannot be reached, where the restore fails at once and the sign-in page follows, its largest contentful paint is 3.18 s.
 
 ### Archived Flutter web app (`openbudget_app`, release build)
 
@@ -89,7 +91,7 @@ cd ..
 node tools/perf/web_load.mjs --url http://127.0.0.1:3100/login --network 4g --runs 5
 ```
 
-`fonts` in the output lists every font file the page downloaded. Add `--cookie openbudget_signed_in=1` to load a page as a browser holding a saved sign-in does. `python3 tools/fonts.py --check` (from `openbudget_kit/`) verifies the faces are compact and the WOFF2 slices and their `@font-face` rules match the TrueType files.
+`wasmMs` is when the first WebAssembly module finished downloading, and `laterMs` when the modules the client loads on demand (`split_*.wasm`) did. `fonts` in the output lists every font file the page downloaded. Add `--cookie openbudget_signed_in=1` to load a page as a browser holding a saved sign-in does. `python3 tools/fonts.py --check` (from `openbudget_kit/`) verifies the faces are compact and the WOFF2 slices and their `@font-face` rules match the TrueType files.
 
 ### Archived Flutter web app and website
 
@@ -127,6 +129,25 @@ dart test --run-skipped -t benchmark test/benchmark/
 The benchmark starts its own PostgreSQL cluster with `pg_stat_statements` loaded (set `OPENBUDGET_TEST_POSTGRES_BIN` when `initdb` is not on the `PATH`), seeds the household book and prints the table above as JSON. Set `OPENBUDGET_BENCH_OUT=results.json` to also write it to a file. It is tagged `benchmark` and skipped in normal runs.
 
 ## History
+
+### 2026-12-05: the screens behind sign-in download after the page works
+
+"Before" is the build of the previous entry, measured the same way on 2026-12-04. `/login` by a browser holding no saved sign-in, slow 4G, medians of 5 runs.
+
+| Metric                                         | Before                    | After                    |
+| ---------------------------------------------- | ------------------------- | ------------------------ |
+| First WebAssembly download                     | 7.23 MiB, 1.77 MiB brotli | 1.83 MiB, 547 KiB brotli |
+| Client downloaded (`wasmMs`), page interactive | 9.67 s                    | 3.49 s                   |
+| Screens behind sign-in downloaded (`laterMs`)  | 9.67 s                    | 10.1 s                   |
+| Bytes on the wire                              | 1.96 MB                   | 2.01 MB                  |
+| Largest contentful paint                       | 380 ms                    | 380 ms                   |
+
+The client was one module, so the sign-in page answered nothing typed or tapped until every screen of the app had downloaded.
+
+- The web client calls the generated router's `render` only from a function marked `#[leptos::lazy(fallible)]` (`navigation::later`), which wasm-split moves, with every screen only it reaches, into `split_screen_*.wasm`. The home, sign-in, sign-up, reset-password and not-found pages are drawn by their own code, which stays in the first download.
+- The client starts that download as soon as it has hydrated, so it is usually there by the time someone has signed in. A screen behind sign-in shows the "Opening OpenBudget…" status until it arrives, and "OpenBudget could not finish loading" with a Try again button if it fails. Server rendering, the native hosts, the extension and tests draw every route as before.
+- Checked in Chromium at 412 and 1280 px wide, on every entry page and on `/budgets`, `/budgets/x/plan` and `/settings`: no console errors, and the sign-in fields take input while the later download is still running. A failed download shows the error and Try again recovers.
+- Splitting adds about 43 KiB brotli of glue, and the later module starts only after the first, so a returning visitor with an empty cache waits about 0.4 s longer for a screen behind sign-in. A visitor's cache usually holds both modules.
 
 ### 2026-12-04: the server draws the entry pages, compressed
 
@@ -211,7 +232,7 @@ The biggest remaining costs, largest first, are the candidates for the next pull
 
 Rust app:
 
-1. **The page is not interactive until the 1.77 MiB brotli client has downloaded** (9.7 s on slow 4G), and the screens after sign-in still draw only then. The client is one 7.23 MiB module. LeptosKit splits code marked `#[lazy]` (and lazy routes) into chunks (`bundle.split` is on), but the app marks none. The screens after sign-in are the obvious first chunks, as the Flutter app's deferred libraries were. `bundle.optimize = "smallest"` is another cheap try.
+1. **The page is interactive only once the 547 KiB brotli first module has downloaded** (3.5 s on slow 4G). It still holds the session, the reader client and the file door's overlay, which the entry pages barely use. `bundle.optimize = "smallest"` is a cheap try, and the server could preload the later module for a browser holding a saved sign-in, which waits for it.
 2. **LeptosKit does not precompress TrueType fonts** (`is_compressible` in `leptoskit_cli/src/compress.rs`), which costs any app that declares `[theme.fonts]` its fonts' full size on the web. Worth fixing upstream; this app no longer serves TrueType to browsers.
 
 Archived Flutter app:
