@@ -17,9 +17,21 @@ class AgentMcpRoute extends Route {
 
   final AgentMcpHandler _handler;
 
+  /// The largest request body `/mcp` reads: far above any tool call, and
+  /// checked before the token, since anyone can send one.
+  static const int maxBodyBytes = 1024 * 1024;
+
   @override
   Future<Result> handleCall(Session session, Request request) async {
-    final body = utf8.decode(await _readBody(request), allowMalformed: true);
+    final Uint8List bytes;
+    try {
+      bytes = await request.body.readAll(maxLength: maxBodyBytes);
+    } on MaxBodySizeExceeded {
+      return _response(
+        const AgentMcpResponse(statusCode: 413, body: 'Request too large'),
+      );
+    }
+    final body = utf8.decode(bytes, allowMalformed: true);
     final headers = _headers(request);
     final result = await _handler.handle(
       session,
@@ -29,15 +41,6 @@ class AgentMcpRoute extends Route {
     );
     return _response(result);
   }
-}
-
-Future<Uint8List> _readBody(Request request) async {
-  final buffered = request.body.bytes;
-  if (buffered != null) return buffered;
-  final chunks = await request.read().toList();
-  return Uint8List.fromList([
-    for (final chunk in chunks) ...chunk,
-  ]);
 }
 
 Map<String, String> _headers(Request request) => {

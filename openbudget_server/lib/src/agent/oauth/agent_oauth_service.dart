@@ -7,7 +7,7 @@ import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_access_token_service.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
-import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
 import 'package:serverpod/serverpod.dart';
 
 /// The person and access an OAuth access token carries.
@@ -37,7 +37,8 @@ class AgentOAuthService {
   final DateTime Function() _clock;
 
   /// Fetches a Client ID Metadata Document. Tests replace it.
-  static Future<http.Response> Function(Uri url) fetchMetadataDocument = _fetch;
+  static Future<http.Response> Function(Uri url) fetchMetadataDocument =
+      fetchDocument;
 
   static const String readScope = 'openbudget.read';
   static const String proposeScope = 'openbudget.propose';
@@ -49,6 +50,7 @@ class AgentOAuthService {
   static const Duration requestLifetime = Duration(minutes: 15);
   static const Duration codeLifetime = Duration(minutes: 5);
   static const Duration metadataRefresh = Duration(hours: 24);
+  static const Duration unusedRegistrationLifetime = Duration(days: 1);
 
   static const int _maxMetadataBytes = 16 * 1024;
   static const int _maxRedirectUris = 10;
@@ -179,6 +181,7 @@ class AgentOAuthService {
     final clientUri = decoded['client_uri'];
     final clientId = 'obc-${_randomToken(18)}';
     final now = _clock().toUtc();
+    await _pruneUnusedRegistrations(session, now);
 
     await AgentOAuthClient.db.insertRow(
       session,
@@ -204,6 +207,42 @@ class AgentOAuthService {
       'response_types': const ['code'],
       'token_endpoint_auth_method': 'none',
     });
+  }
+
+  /// Deletes dynamically registered clients that never connected anyone
+  /// within [unusedRegistrationLifetime].
+  ///
+  /// Registration is open to anyone, so without this the table only grows.
+  /// A client with a grant, even a revoked one, is kept so its name still
+  /// shows in the person's connections.
+  Future<void> _pruneUnusedRegistrations(Session session, DateTime now) async {
+    final stale = await AgentOAuthClient.db.find(
+      session,
+      where: (c) =>
+          c.registration.equals(AgentOAuthRegistration.registered) &
+          (c.createdAt < now.subtract(unusedRegistrationLifetime)),
+      limit: 200,
+    );
+    if (stale.isEmpty) return;
+    final ids = {for (final client in stale) client.clientId};
+    final connected = await AgentOAuthGrant.db.find(
+      session,
+      where: (g) => g.clientId.inSet(ids),
+    );
+    final pending = await AgentOAuthRequest.db.find(
+      session,
+      where: (r) => r.clientId.inSet(ids) & (r.expiresAt > now),
+    );
+    final keep = {
+      for (final grant in connected) grant.clientId,
+      for (final request in pending) request.clientId,
+    };
+    final unused = [
+      for (final client in stale)
+        if (!keep.contains(client.clientId)) client,
+    ];
+    if (unused.isEmpty) return;
+    await AgentOAuthClient.db.delete(session, unused);
   }
 
   /// Finds a client by id, fetching its metadata document when the id is an
@@ -281,9 +320,41 @@ class AgentOAuthService {
     }
   }
 
-  static Future<http.Response> _fetch(Uri url) => http
-      .get(url, headers: const {'accept': 'application/json'})
-      .timeout(const Duration(seconds: 5));
+  /// Fetches [url] without following redirects and stops reading past
+  /// [_maxMetadataBytes].
+  ///
+  /// The egress guard checks only the URL it is given, so a redirect could
+  /// otherwise send this unauthenticated fetch to a private address. A
+  /// redirect or an oversized body comes back as a non-200 response, which
+  /// the caller treats as an unusable document.
+  static Future<http.Response> fetchDocument(Uri url) async {
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', url)
+        ..followRedirects = false
+        ..headers['accept'] = 'application/json';
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) {
+        return http.Response('', response.statusCode);
+      }
+      final declared = response.contentLength;
+      if (declared != null && declared > _maxMetadataBytes) {
+        return http.Response('', 413);
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 5),
+      )) {
+        bytes.addAll(chunk);
+        if (bytes.length > _maxMetadataBytes) return http.Response('', 413);
+      }
+      return http.Response.bytes(bytes, 200);
+    } finally {
+      client.close();
+    }
+  }
 
   // Authorization ---------------------------------------------------------
 
@@ -509,6 +580,11 @@ class AgentOAuthService {
     ),
   };
 
+  /// Exchanges a code for tokens.
+  ///
+  /// The request row is locked for the exchange, so two requests racing
+  /// with one code cannot both get tokens: the second sees it used, and
+  /// ends what the first produced.
   Future<AgentMcpResponse> _exchangeCode(
     Session session,
     AgentOAuthConfig config,
@@ -516,77 +592,99 @@ class AgentOAuthService {
   ) async {
     final code = form['code'];
     final verifier = form['code_verifier'];
-    if (code == null || verifier == null) {
+    final clientId = form['client_id'];
+    if (code == null || verifier == null || clientId == null) {
+      // RFC 6749 section 3.2.1: a public client must name itself here.
       return _tokenError(
         'invalid_request',
-        'code and code_verifier are required.',
+        'client_id, code and code_verifier are required.',
       );
     }
-    final request = await AgentOAuthRequest.db.findFirstRow(
-      session,
-      where: (r) => r.codeHash.equals(hash(code)),
-    );
-    final now = _clock().toUtc();
-    if (request == null || request.userId == null) {
-      return _tokenError('invalid_grant', 'The code is not valid.');
-    }
-    if (request.usedAt != null) {
-      // A replayed code may have been stolen: end what it produced.
-      final grantId = request.grantId;
-      if (grantId != null) await _revokeGrant(session, grantId);
-      return _tokenError('invalid_grant', 'The code was already used.');
-    }
-    if (request.codeExpiresAt == null || request.codeExpiresAt!.isBefore(now)) {
-      return _tokenError('invalid_grant', 'The code has expired.');
-    }
-    final clientId = form['client_id'];
-    if (clientId != null && clientId != request.clientId) {
-      return _tokenError(
-        'invalid_grant',
-        'The code was issued to another app.',
+    return session.db.transaction((transaction) async {
+      final request = await AgentOAuthRequest.db.findFirstRow(
+        session,
+        where: (r) => r.codeHash.equals(hash(code)),
+        transaction: transaction,
+        lockMode: LockMode.forUpdate,
       );
-    }
-    final redirect = form['redirect_uri'];
-    if (redirect != null && redirect != request.redirectUri) {
-      return _tokenError('invalid_grant', 'redirect_uri does not match.');
-    }
-    final resource = form['resource'];
-    if (resource != null &&
-        AgentOAuthConfig.canonicalResource(resource) != request.resource) {
-      return _tokenError(
-        'invalid_target',
-        'The code is for ${request.resource}.',
-      );
-    }
-    if (pkceChallenge(verifier) != request.codeChallenge) {
-      return _tokenError('invalid_grant', 'code_verifier does not match.');
-    }
+      final now = _clock().toUtc();
+      if (request == null || request.userId == null) {
+        return _tokenError('invalid_grant', 'The code is not valid.');
+      }
+      if (request.usedAt != null) {
+        // A replayed code may have been stolen: end what it produced.
+        final grantId = request.grantId;
+        if (grantId != null) {
+          await _revokeGrant(session, grantId, transaction: transaction);
+        }
+        return _tokenError('invalid_grant', 'The code was already used.');
+      }
+      if (request.codeExpiresAt == null ||
+          request.codeExpiresAt!.isBefore(now)) {
+        return _tokenError('invalid_grant', 'The code has expired.');
+      }
+      if (clientId != request.clientId) {
+        return _tokenError(
+          'invalid_grant',
+          'The code was issued to another app.',
+        );
+      }
+      final redirect = form['redirect_uri'];
+      if (redirect != null && redirect != request.redirectUri) {
+        return _tokenError('invalid_grant', 'redirect_uri does not match.');
+      }
+      final resource = form['resource'];
+      if (resource != null &&
+          AgentOAuthConfig.canonicalResource(resource) != request.resource) {
+        return _tokenError(
+          'invalid_target',
+          'The code is for ${request.resource}.',
+        );
+      }
+      if (!AgentAccessTokenService.constantTimeEquals(
+        pkceChallenge(verifier),
+        request.codeChallenge,
+      )) {
+        return _tokenError('invalid_grant', 'code_verifier does not match.');
+      }
 
-    final client = await AgentOAuthClient.db.findFirstRow(
-      session,
-      where: (c) => c.clientId.equals(request.clientId),
-    );
-    final refresh = '$_refreshPrefix${_randomToken(32)}';
-    final grant = await AgentOAuthGrant.db.insertRow(
-      session,
-      AgentOAuthGrant(
-        userId: request.userId!,
-        clientId: request.clientId,
-        clientName: client?.clientName ?? _hostOf(request.redirectUri),
-        accessLevel: request.accessLevel ?? AgentAccessLevel.read,
-        resource: request.resource,
-        refreshTokenHash: hash(refresh),
-        refreshExpiresAt: now.add(refreshTokenLifetime),
-        createdAt: now,
-      ),
-    );
-    await AgentOAuthRequest.db.updateRow(
-      session,
-      request.copyWith(usedAt: now, grantId: grant.id),
-    );
-    return _tokenResponse(config, grant, refresh);
+      final client = await AgentOAuthClient.db.findFirstRow(
+        session,
+        where: (c) => c.clientId.equals(request.clientId),
+        transaction: transaction,
+      );
+      final grantId = const Uuid().v7obj();
+      final refresh = _newRefreshToken(config, grantId);
+      final grant = await AgentOAuthGrant.db.insertRow(
+        session,
+        AgentOAuthGrant(
+          id: grantId,
+          userId: request.userId!,
+          clientId: request.clientId,
+          clientName: client?.clientName ?? _hostOf(request.redirectUri),
+          accessLevel: request.accessLevel ?? AgentAccessLevel.read,
+          resource: request.resource,
+          refreshTokenHash: hash(refresh),
+          refreshExpiresAt: now.add(refreshTokenLifetime),
+          createdAt: now,
+        ),
+        transaction: transaction,
+      );
+      await AgentOAuthRequest.db.updateRow(
+        session,
+        request.copyWith(usedAt: now, grantId: grant.id),
+        transaction: transaction,
+      );
+      return _tokenResponse(config, grant, refresh);
+    });
   }
 
+  /// Exchanges a refresh token for new tokens.
+  ///
+  /// The grant row is locked, so a refresh token works once. A rotated-out
+  /// refresh token that comes back means two parties hold this connection's
+  /// tokens, so the connection is ended (RFC 9700 section 4.14.2) and the
+  /// app has to be connected again.
   Future<AgentMcpResponse> _refresh(
     Session session,
     AgentOAuthConfig config,
@@ -596,38 +694,83 @@ class AgentOAuthService {
     if (presented == null) {
       return _tokenError('invalid_request', 'refresh_token is required.');
     }
-    final grant = await AgentOAuthGrant.db.findFirstRow(
-      session,
-      where: (g) => g.refreshTokenHash.equals(hash(presented)),
-    );
-    final now = _clock().toUtc();
-    if (grant == null ||
-        grant.revokedAt != null ||
-        grant.refreshExpiresAt.isBefore(now)) {
-      return _tokenError('invalid_grant', 'The refresh token is not valid.');
-    }
-    final clientId = form['client_id'];
-    if (clientId != null && clientId != grant.clientId) {
-      return _tokenError(
-        'invalid_grant',
-        'The refresh token belongs to another app.',
+    return session.db.transaction((transaction) async {
+      final grant = await AgentOAuthGrant.db.findFirstRow(
+        session,
+        where: (g) => g.refreshTokenHash.equals(hash(presented)),
+        transaction: transaction,
+        lockMode: LockMode.forUpdate,
       );
+      final now = _clock().toUtc();
+      if (grant == null) {
+        final reused = refreshTokenGrant(config, presented);
+        if (reused != null) {
+          await _revokeGrant(session, reused, transaction: transaction);
+        }
+        return _tokenError('invalid_grant', 'The refresh token is not valid.');
+      }
+      if (grant.revokedAt != null || grant.refreshExpiresAt.isBefore(now)) {
+        return _tokenError('invalid_grant', 'The refresh token is not valid.');
+      }
+      final clientId = form['client_id'];
+      if (clientId != null && clientId != grant.clientId) {
+        return _tokenError(
+          'invalid_grant',
+          'The refresh token belongs to another app.',
+        );
+      }
+      final client = await AgentOAuthClient.db.findFirstRow(
+        session,
+        where: (c) => c.clientId.equals(grant.clientId),
+        transaction: transaction,
+      );
+      final rotate = client?.rotateRefreshTokens ?? true;
+      final refresh = rotate ? _newRefreshToken(config, grant.id!) : presented;
+      final updated = await AgentOAuthGrant.db.updateRow(
+        session,
+        grant.copyWith(
+          refreshTokenHash: hash(refresh),
+          refreshExpiresAt: now.add(refreshTokenLifetime),
+          lastUsedAt: now,
+        ),
+        transaction: transaction,
+      );
+      return _tokenResponse(config, updated, refresh);
+    });
+  }
+
+  /// A new refresh token for [grantId]: `obr_<grant>.<random>.<mac>`.
+  ///
+  /// Only its hash is stored. The grant id and MAC let the server tell a
+  /// rotated-out token of a live grant from a made-up one, without keeping
+  /// every old hash.
+  String _newRefreshToken(AgentOAuthConfig config, UuidValue grantId) {
+    final body = '${grantId.uuid}.${_randomToken(32)}';
+    return '$_refreshPrefix$body.${_sign(config, 'refresh:$body')}';
+  }
+
+  /// The grant a refresh token this server signed names, or null.
+  static UuidValue? refreshTokenGrant(AgentOAuthConfig config, String token) {
+    if (!token.startsWith(_refreshPrefix)) return null;
+    final parts = token.substring(_refreshPrefix.length).split('.');
+    if (parts.length != 3) return null;
+    final body = '${parts[0]}.${parts[1]}';
+    final expected = base64Url
+        .encode(
+          Hmac(
+            sha256,
+            config.signingKey,
+          ).convert(utf8.encode('refresh:$body')).bytes,
+        )
+        .replaceAll('=', '');
+    if (!AgentAccessTokenService.constantTimeEquals(expected, parts[2])) {
+      return null;
     }
-    final client = await AgentOAuthClient.db.findFirstRow(
-      session,
-      where: (c) => c.clientId.equals(grant.clientId),
-    );
-    final rotate = client?.rotateRefreshTokens ?? true;
-    final refresh = rotate ? '$_refreshPrefix${_randomToken(32)}' : presented;
-    final updated = await AgentOAuthGrant.db.updateRow(
-      session,
-      grant.copyWith(
-        refreshTokenHash: hash(refresh),
-        refreshExpiresAt: now.add(refreshTokenLifetime),
-        lastUsedAt: now,
-      ),
-    );
-    return _tokenResponse(config, updated, refresh);
+    try {
+      return UuidValue.fromString(parts[0]);
+    } on FormatException {
+      return null;
+    }
   }
 
   AgentMcpResponse _tokenResponse(
@@ -832,12 +975,21 @@ class AgentOAuthService {
     await _revokeGrant(session, grantId);
   }
 
-  Future<void> _revokeGrant(Session session, UuidValue grantId) async {
-    final grant = await AgentOAuthGrant.db.findById(session, grantId);
+  Future<void> _revokeGrant(
+    Session session,
+    UuidValue grantId, {
+    Transaction? transaction,
+  }) async {
+    final grant = await AgentOAuthGrant.db.findById(
+      session,
+      grantId,
+      transaction: transaction,
+    );
     if (grant == null || grant.revokedAt != null) return;
     await AgentOAuthGrant.db.updateRow(
       session,
       grant.copyWith(revokedAt: _clock().toUtc()),
+      transaction: transaction,
     );
   }
 

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
@@ -67,6 +66,17 @@ class AgentOAuthRoute extends Route {
     if (request.method == Method.options) {
       return _toResponse(const AgentMcpResponse(statusCode: 204), cors: true);
     }
+    try {
+      return await _handle(session, request);
+    } on MaxBodySizeExceeded {
+      return _toResponse(
+        const AgentMcpResponse(statusCode: 413, body: 'Request too large'),
+        cors: kind != AgentOAuthRouteKind.authorize,
+      );
+    }
+  }
+
+  Future<Result> _handle(Session session, Request request) async {
     final config = AgentOAuthConfig.of(session);
     if (config == null) {
       return _toResponse(
@@ -143,15 +153,15 @@ class AgentOAuthRoute extends Route {
     }
   }
 
+  /// The largest body an OAuth route reads. Registrations and token
+  /// requests are a few hundred bytes; these routes answer anyone, so the
+  /// body is capped before it is buffered.
+  static const int maxBodyBytes = 64 * 1024;
+
   static Future<String> _bodyText(Request request) async {
-    final buffered = request.body.bytes;
-    final Uint8List bytes;
-    if (buffered != null) {
-      bytes = buffered;
-    } else {
-      final chunks = await request.read().toList();
-      bytes = Uint8List.fromList([for (final chunk in chunks) ...chunk]);
-    }
+    final bytes = await request.body.readAll(
+      maxLength: maxBodyBytes,
+    );
     return utf8.decode(bytes, allowMalformed: true);
   }
 
