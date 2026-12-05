@@ -14,8 +14,10 @@
 //
 // `--url` measures a page a running server sends instead, such as the Rust
 // app's SSR server, which sends its own precompressed files; `--encoding`
-// does not apply then. `wasmMs` and `fontsMs` are when the last WebAssembly
-// module and the last font finished downloading. `--cookie` sends a cookie
+// does not apply then. `wasmMs` and `fontsMs` are when the first WebAssembly
+// module and the last font finished downloading, and `laterMs` when the last
+// module the client loads on demand (wasm-split's `split_*.wasm`) did.
+// `--cookie` sends a cookie
 // with every request, such as the Rust app's `openbudget_signed_in=1`, which
 // makes its server answer as it does for a browser holding a saved sign-in.
 //
@@ -199,7 +201,8 @@ async function measure() {
       fcpMs: fcp?.startTime ?? null,
       lcpMs: window.__perf.lcp || null,
       firstFrameMs: window.__perf.firstFrame ?? null,
-      wasmMs: lastEnd(/\.wasm$/),
+      wasmMs: lastEnd(/(^|\/)(?!split_)[^/]*\.wasm$/),
+      laterMs: lastEnd(/(^|\/)split_[^/]*\.wasm$/),
       fontsMs: lastEnd(/\.(ttf|otf|woff2?)$/),
     };
   });
@@ -247,6 +250,7 @@ const keys = [
   "lcpMs",
   "firstFrameMs",
   "wasmMs",
+  "laterMs",
   "fontsMs",
   "domContentLoadedMs",
   "loadMs",

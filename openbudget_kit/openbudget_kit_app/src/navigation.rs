@@ -174,6 +174,109 @@ fn entry(route: &Route) -> bool {
 	)
 }
 
+/// What a screen shows while the app gets ready to draw it.
+fn opening() -> Element {
+	View()
+		.class("h-screen w-screen items-center justify-center")
+		.child(Text("Opening OpenBudget…").role(leptoskit::native::Role::Status))
+}
+
+/// The route's screen, or the status to show until it can be drawn.
+fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
+	#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
+	{
+		later::page(route, navigation)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "hydrate")))]
+	{
+		Ok(route.render(navigation))
+	}
+}
+
+/// Downloads the code of the screens behind sign-in, which the browser
+/// keeps apart from the entry screens.
+#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
+pub(crate) fn load_screens() {
+	later::load();
+}
+
+/// The browser downloads the screens behind sign-in in a chunk of their
+/// own, after the entry screens are up and working, so a visitor can sign
+/// in without waiting for code they cannot see yet. The entry screens must
+/// never call the generated router's `render`, which names every screen
+/// and would keep them all in the first download.
+#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
+mod later {
+	use futures::FutureExt as _;
+	use leptos::wasm_split::SplitLoaderError;
+	use reactive_graph::signal::ArcRwSignal;
+
+	use super::*;
+	use crate::components::sketch::SketchButton;
+	use crate::routes::index;
+	use crate::routes::not_found;
+	use crate::routes::register;
+	use crate::routes::reset_password;
+
+	#[derive(Clone, Copy, PartialEq)]
+	enum Load {
+		Pending,
+		Done,
+		Failed,
+	}
+
+	thread_local! {
+		static LOAD: ArcRwSignal<Load> = ArcRwSignal::new(Load::Pending);
+	}
+
+	fn state() -> ArcRwSignal<Load> {
+		LOAD.with(Clone::clone)
+	}
+
+	#[leptos::lazy(fallible)]
+	fn screen(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		Ok(route.render(&navigation))
+	}
+
+	/// Starts the download, or starts it again after it failed. A load in
+	/// flight is never dropped: the task holds it until it ends.
+	pub(super) fn load() {
+		let state = state();
+		state.set(Load::Pending);
+		crate::services::tasks::spawn(async move {
+			let loaded = __preload_screen().await.is_ok();
+			state.set(if loaded { Load::Done } else { Load::Failed });
+		});
+	}
+
+	pub(super) fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
+		let entry = |page: Element| Ok(layout::Layout(Fragment::new().with(page)));
+		match route {
+			Route::Home => return entry(index::Page(navigation)),
+			Route::Login => return entry(login::Page(navigation)),
+			Route::Register => return entry(register::Page(navigation)),
+			Route::ResetPassword => return entry(reset_password::Page(navigation)),
+			Route::NotFound(_) => return entry(not_found::Page(navigation)),
+			_ => {}
+		}
+		match state().get() {
+			Load::Pending => Err(opening()),
+			Load::Failed => Err(View()
+				.class("h-screen w-screen items-center justify-center gap-4")
+				.child(
+					Text("OpenBudget could not finish loading. Check your connection.")
+						.role(leptoskit::native::Role::Status),
+				)
+				.child(SketchButton("Try again").on_press(load))),
+			// A loaded chunk answers at once, so the screen is drawn now.
+			Load::Done => screen(route.clone(), navigation.clone())
+				.now_or_never()
+				.and_then(Result::ok)
+				.ok_or_else(opening),
+		}
+	}
+}
+
 fn render_route(navigation: &Navigation) -> Element {
 	// While a saved sign-in is restored, a screen that needs one waits. A
 	// browser that holds none draws the entry screens straight away, and so
@@ -182,9 +285,7 @@ fn render_route(navigation: &Navigation) -> Element {
 	if session::current().is_some_and(|session| session.restoring())
 		&& (session::hint::present() || !entry(&navigation.current()))
 	{
-		return View()
-			.class("h-screen w-screen items-center justify-center")
-			.child(Text("Opening OpenBudget…").role(leptoskit::native::Role::Status));
+		return opening();
 	}
 
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -211,13 +312,13 @@ fn render_route(navigation: &Navigation) -> Element {
 	// one that cannot take it says why.
 	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "macos")))]
 	crate::components::intake::install(navigation);
+	let screen = match page(&route, navigation) {
+		Ok(screen) => screen,
+		Err(status) => return status,
+	};
 	let screen = match session::current() {
-		Some(session) => {
-			route
-				.render(navigation)
-				.children(crate::components::intake::overlay(&session, navigation))
-		}
-		None => route.render(navigation),
+		Some(session) => screen.children(crate::components::intake::overlay(&session, navigation)),
+		None => screen,
 	};
 	let Some(session) = session::current().filter(|_| !entry(&route)) else {
 		return screen;
