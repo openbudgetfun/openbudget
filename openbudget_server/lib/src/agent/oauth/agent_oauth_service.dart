@@ -1106,6 +1106,35 @@ class AgentOAuthService {
     return config;
   }
 
+  /// The answer when an address has made too many OAuth calls.
+  static AgentMcpResponse tooManyRequests() => AgentMcpResponse(
+    statusCode: 429,
+    body: jsonEncode(
+      _oauthError(
+        'temporarily_unavailable',
+        'Too many requests. Try again in a minute.',
+      ),
+    ),
+    headers: const {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'retry-after': '60',
+    },
+  );
+
+  /// The page a browser sees when an address has started too many sign-ins.
+  static AgentMcpResponse tooManyRequestsPage() {
+    final page = _page(
+      429,
+      'Too many connection attempts came from your network. Wait a minute.',
+    );
+    return AgentMcpResponse(
+      statusCode: 429,
+      body: page.body,
+      headers: {...page.headers, 'retry-after': '60'},
+    );
+  }
+
   static Map<String, Object?> _oauthError(String error, String description) => {
     'error': error,
     'error_description': description,

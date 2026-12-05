@@ -62,12 +62,13 @@ and disconnect their apps under **Settings → AI apps**, which calls
 
 ### Server passwords
 
-| Password               | Default                            | Purpose                                     |
-| ---------------------- | ---------------------------------- | ------------------------------------------- |
-| `mcpPublicUrl`         | `<web server public URL>/mcp`      | The exact MCP URL people paste into an app. |
-| `agentOAuthConsentUrl` | `<origin of mcpPublicUrl>/connect` | The app's connect screen.                   |
-| `agentOAuthSigningKey` | derived from `serviceSecret`       | HMAC key for access tokens.                 |
-| `mcpAllowedOrigins`    | none                               | Browser origins allowed to call `/mcp`.     |
+| Password                | Default                            | Purpose                                     |
+| ----------------------- | ---------------------------------- | ------------------------------------------- |
+| `mcpPublicUrl`          | `<web server public URL>/mcp`      | The exact MCP URL people paste into an app. |
+| `agentOAuthConsentUrl`  | `<origin of mcpPublicUrl>/connect` | The app's connect screen.                   |
+| `agentOAuthSigningKey`  | derived from `serviceSecret`       | HMAC key for access tokens.                 |
+| `mcpAllowedOrigins`     | none                               | Browser origins allowed to call `/mcp`.     |
+| `oauthTrustedProxyHops` | `0`                                | Proxies appending to `X-Forwarded-For`.     |
 
 OAuth turns off (its routes answer `404`) when no signing key can be found.
 
@@ -203,3 +204,32 @@ dismissing through `AgentEndpoint.dismissProposal`.
 Each token may make 120 requests per minute; the server answers `429 Too Many
 Requests` beyond that. The limit is per server process and resets when the
 server restarts.
+
+The OAuth routes need no credential, so they are limited per client address
+instead, per server process and per minute: 60 registrations, 30 sign-ins
+started, 600 token requests and 120 revocations. AI apps register and refresh
+from their own servers, so one address can stand for many people, and the
+limits only stop a single source flooding the server.
+
+Behind a load balancer every request comes from the balancer, so set
+`oauthTrustedProxyHops` to the number of `X-Forwarded-For` entries your proxies
+append. Google Cloud's external HTTPS load balancer appends the client's
+address and its own, so it is `2` there. Entries further left are written by
+the client and never trusted. Leave it unset when the server is reached
+directly, or every caller could choose its own address.
+
+The limits above count per instance. For a limit across every instance, add a
+rule at the load balancer as well. With Google Cloud Armor attached to the web
+backend:
+
+```sh
+gcloud compute security-policies rules create 1000 \
+  --security-policy=openbudget-web \
+  --expression="request.path.startsWith('/oauth/')" \
+  --action=throttle \
+  --rate-limit-threshold-count=600 \
+  --rate-limit-threshold-interval-sec=60 \
+  --conform-action=allow \
+  --exceed-action=deny-429 \
+  --enforce-on-key=IP
+```
