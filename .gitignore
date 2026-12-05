@@ -97,3 +97,6 @@ research_notes/
 
 # Money guide live eval reports (cost and pass rate; written by `live_eval`)
 /openbudget_server/test/money_guide/eval_reports/
+
+# Local Redis snapshots
+dump.rdb
