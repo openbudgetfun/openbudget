@@ -41,8 +41,12 @@ clients such as Claude Code sign in with OAuth 2.1:
    `/.well-known/oauth-authorization-server` (RFC 8414).
 3. It identifies itself with a client ID metadata document (an HTTPS URL, as
    Claude and ChatGPT do) or registers at `POST /oauth/register` (RFC 7591,
-   as Gemini does). Only public clients are accepted; redirect URIs must be
-   HTTPS, loopback HTTP or a non-web app scheme.
+   as Gemini does). Clients are public unless they register with a client
+   secret method. Redirect URIs must be HTTPS or loopback HTTP, as the MCP
+   spec requires, or use the scheme of a known desktop app: `cursor`,
+   `vscode`, `vscode-insiders` or `windsurf`. The `agentOAuthAppSchemes`
+   password adds more, such as `zed`. Every other scheme is refused, and a
+   stored redirect that no longer qualifies gets an error page at sign-in.
 4. `GET /oauth/authorize` needs PKCE `S256` and `resource` equal to the MCP
    URL (RFC 8707). It sends the browser to the app's connect screen
    (`/connect?request=<handle>`), where the person signs in if needed, sees
@@ -73,6 +77,7 @@ and disconnect their apps under **Settings → AI apps**, which calls
 | `agentOAuthConsentUrl`  | `<origin of mcpPublicUrl>/connect` | The app's connect screen.                   |
 | `agentOAuthSigningKey`  | derived from `serviceSecret`       | HMAC key for access tokens.                 |
 | `mcpAllowedOrigins`     | none                               | Browser origins allowed to call `/mcp`.     |
+| `agentOAuthAppSchemes`  | none                               | Extra desktop app redirect schemes.         |
 | `oauthTrustedProxyHops` | `0`                                | Proxies appending to `X-Forwarded-For`.     |
 
 OAuth turns off (its routes answer `404`) when no signing key can be found.

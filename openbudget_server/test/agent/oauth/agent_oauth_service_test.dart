@@ -154,7 +154,7 @@ void main() {
     });
 
     group('when registering a client', () {
-      test('then https, loopback and app schemes are accepted', () async {
+      test('then https, loopback and known app schemes are accepted', () async {
         final response = await service.register(
           session,
           config,
@@ -163,7 +163,7 @@ void main() {
             'redirect_uris': [
               _claudeCallback,
               'http://127.0.0.1/callback',
-              'com.example.app:/oauth',
+              'cursor://anysphere.cursor-mcp/oauth/callback',
             ],
             'token_endpoint_auth_method': 'client_secret_basic',
           }),
@@ -176,8 +176,14 @@ void main() {
         expect(_json(response)['client_secret'], startsWith('obs_'));
       });
 
-      test('then plain http and javascript redirects are refused', () async {
-        for (final uri in ['http://evil.example/cb', 'javascript:alert(1)']) {
+      test('then other redirects are refused', () async {
+        for (final uri in [
+          'http://evil.example/cb',
+          'javascript:alert(1)',
+          'com.example.app:/oauth',
+          'intent://scan/#Intent;scheme=zxing;end',
+          'ms-settings:privacy',
+        ]) {
           final response = await service.register(
             session,
             config,
@@ -191,7 +197,54 @@ void main() {
       });
     });
 
+    group('when a deployment allows more app schemes', () {
+      test('then only valid custom schemes are added', () {
+        final configured = AgentOAuthConfig(
+          resource: config.resource,
+          consentUrl: config.consentUrl,
+          signingKey: config.signingKey,
+          appSchemes: const {'zed'},
+        );
+        expect(
+          AgentOAuthService.isAllowedRedirect(
+            'zed://oauth/callback',
+            extraSchemes: configured.appSchemes,
+          ),
+          isTrue,
+        );
+        expect(
+          AgentOAuthService.isAllowedRedirect('zed://oauth/callback'),
+          isFalse,
+        );
+      });
+    });
+
     group('when authorizing', () {
+      test(
+        'then a stored redirect that is no longer allowed gets a page',
+        () async {
+          final clientId = 'obc-legacy-$_userCounter';
+          await AgentOAuthClient.db.insertRow(
+            session,
+            AgentOAuthClient(
+              clientId: clientId,
+              clientName: 'Legacy',
+              redirectUris: const ['com.example.app:/oauth'],
+              registration: AgentOAuthRegistration.registered,
+              rotateRefreshTokens: true,
+              createdAt: now,
+            ),
+          );
+          final response = await service.authorize(
+            session,
+            config,
+            authorizeQuery(clientId, redirect: 'com.example.app:/oauth'),
+          );
+          expect(response.statusCode, 400);
+          expect(response.headers['location'], isNull);
+        },
+      );
+
       test('then an unknown client gets a page, never a redirect', () async {
         final response = await service.authorize(
           session,

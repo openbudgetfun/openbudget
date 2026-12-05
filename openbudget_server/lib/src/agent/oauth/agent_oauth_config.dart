@@ -14,6 +14,7 @@ class AgentOAuthConfig {
     required this.resource,
     required this.consentUrl,
     required this.signingKey,
+    this.appSchemes = const {},
   });
 
   /// Password naming the public MCP URL, such as `https://app.openbudget.app/mcp`.
@@ -26,6 +27,10 @@ class AgentOAuthConfig {
   /// key is derived from `serviceSecret`.
   static const String signingKeyPassword = 'agentOAuthSigningKey';
 
+  /// Optional password: comma-separated redirect schemes allowed beside
+  /// the built-in desktop apps, such as `zed,jetbrains`.
+  static const String appSchemesPassword = 'agentOAuthAppSchemes';
+
   /// The canonical MCP server URL (RFC 8707), without a trailing slash.
   final Uri resource;
 
@@ -34,6 +39,9 @@ class AgentOAuthConfig {
 
   /// HMAC-SHA256 key that signs access tokens.
   final List<int> signingKey;
+
+  /// Extra redirect URI schemes this deployment allows, lower-cased.
+  final Set<String> appSchemes;
 
   /// The issuer: the resource's origin.
   String get issuer => resource.origin;
@@ -67,6 +75,11 @@ class AgentOAuthConfig {
           ? Uri.parse('${resource.origin}/connect')
           : Uri.parse(consent),
       signingKey: key,
+      appSchemes: {
+        for (final scheme in (passwords[appSchemesPassword] ?? '').split(','))
+          if (_isCustomScheme(scheme.trim().toLowerCase()))
+            scheme.trim().toLowerCase(),
+      },
     );
   }
 
@@ -85,6 +98,24 @@ class AgentOAuthConfig {
         : '$scheme://$host:$port';
     return Uri.parse('$origin/mcp');
   }
+
+  /// A URI scheme (RFC 3986) that is not a web, file or script scheme.
+  static bool _isCustomScheme(String scheme) =>
+      RegExp(r'^[a-z][a-z0-9+.-]*$').hasMatch(scheme) &&
+      !const {
+        'http',
+        'https',
+        'javascript',
+        'data',
+        'file',
+        'vbscript',
+        'about',
+        'blob',
+        'ftp',
+        'ws',
+        'wss',
+        'intent',
+      }.contains(scheme);
 
   static List<int>? _signingKey(Map<String, String> passwords) {
     final explicit = passwords[signingKeyPassword]?.trim();
