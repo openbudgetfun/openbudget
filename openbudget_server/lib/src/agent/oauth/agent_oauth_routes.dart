@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
+import 'package:openbudget_server/src/agent/oauth/agent_oauth_rate_limiter.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_service.dart';
 import 'package:serverpod/serverpod.dart';
 
@@ -28,6 +29,9 @@ class AgentOAuthRoute extends Route {
 
   final AgentOAuthRouteKind kind;
   final AgentOAuthService _service;
+
+  /// One limiter for every OAuth route on this server instance.
+  static AgentOAuthRateLimiter rateLimiter = AgentOAuthRateLimiter();
 
   /// Adds every OAuth and discovery route to [webServer].
   static void addAll(WebServer webServer) {
@@ -65,6 +69,14 @@ class AgentOAuthRoute extends Route {
   Future<Result> handleCall(Session session, Request request) async {
     if (request.method == Method.options) {
       return _toResponse(const AgentMcpResponse(statusCode: 204), cors: true);
+    }
+    if (!rateLimiter.allow(kind.name, _clientAddress(session, request))) {
+      return _toResponse(
+        kind == AgentOAuthRouteKind.authorize
+            ? AgentOAuthService.tooManyRequestsPage()
+            : AgentOAuthService.tooManyRequests(),
+        cors: kind != AgentOAuthRouteKind.authorize,
+      );
     }
     try {
       return await _handle(session, request);
@@ -163,6 +175,22 @@ class AgentOAuthRoute extends Route {
       maxLength: maxBodyBytes,
     );
     return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static String _clientAddress(Session session, Request request) {
+    final hops = int.tryParse(
+      session.passwords[AgentOAuthRateLimiter.trustedProxyHopsPassword]
+              ?.trim() ??
+          '',
+    );
+    return AgentOAuthRateLimiter.clientAddress(
+      remote: request.connectionInfo.remote.address.toString(),
+      forwardedFor: [
+        for (final entry in request.headers.toMap().entries)
+          if (entry.key.toLowerCase() == 'x-forwarded-for') ...entry.value,
+      ].join(','),
+      trustedHops: hops ?? 0,
+    );
   }
 
   static Result _toResponse(AgentMcpResponse result, {required bool cors}) =>
