@@ -84,6 +84,26 @@ async fn restore_defers_the_sign_in_gate_and_renders_the_original_deep_link() {
 }
 
 #[tokio::test]
+async fn without_the_hint_entry_screens_draw_while_a_sign_in_is_restored() {
+	LocalSet::new()
+		.run_until(async {
+			let api = Fixture::signed_out().await;
+			let session = guest(&api, &Store::test());
+			hint::assume_present(false);
+
+			let (tester, _) = mount(session.clone(), crate::routes::Login);
+			assert!(tester.get_by_text("Opening OpenBudget…").is_err());
+			assert_eq!(tester.find_all(&Finder::label("Password")).len(), 1);
+
+			// A screen that needs a sign-in still waits for it.
+			let (tester, _) = mount(session, Plan::new("studio"));
+			assert!(tester.get_by_text("Opening OpenBudget…").is_ok());
+			hint::assume_present(true);
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn a_refused_restore_clears_storage_and_shows_one_sign_in() {
 	LocalSet::new()
 		.run_until(async {

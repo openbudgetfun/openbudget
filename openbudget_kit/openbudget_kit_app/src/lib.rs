@@ -119,8 +119,11 @@ pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::In
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 				<link rel="icon" href="/assets/mark-small.svg" type="image/svg+xml" />
+				// app.css declares the typefaces as WOFF2 slices. LeptosKit's
+				// generated `leptoskit-fonts.css` names the same families with
+				// the whole TrueType files, and linking it after app.css would
+				// make browsers download those instead.
 				<link rel="stylesheet" href="/assets/app.css" />
-				<link rel="stylesheet" href="/leptoskit-fonts.css" />
 				<style>{chrome}</style>
 				<title>"OpenBudget"</title>
 				<HydrationScripts options />
@@ -140,6 +143,7 @@ pub fn hydrate() {
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
 	leptos::mount::hydrate_body(App);
+	navigation::load_screens();
 }
 
 /// Mounts the CSR application when the browser loads its Wasm module.

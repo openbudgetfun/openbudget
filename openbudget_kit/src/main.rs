@@ -3,9 +3,7 @@
 //!
 //! Everything the server is built from comes through `leptoskit::server`:
 //! `axum`, `tokio`, and `leptos_axum` are re-exported there, so this package
-//! depends on `leptoskit` alone.
-
-use std::path::Path;
+//! depends on `leptoskit` alone, apart from `tower-http`'s compression.
 
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
@@ -59,6 +57,8 @@ fn app_router(
 ) -> leptoskit::server::axum::Router {
 	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
 	let assets_dir = format!("{}/assets", options.site_root);
+	// The web typefaces' WOFF2 slices, which `public/` puts in the site root.
+	let fonts_dir = format!("{}/fonts", options.site_root);
 	let routes = leptoskit_router::ssr::route_listings(
 		routes::axum_route_list()
 			.into_iter()
@@ -68,9 +68,9 @@ fn app_router(
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
 	backend
-		.route_service(
-			"/leptoskit-fonts.css",
-			leptoskit::server::static_files(Path::new(options.site_root.as_ref())),
+		.nest_service(
+			"/fonts",
+			leptoskit::server::static_files(fonts_dir.as_ref()),
 		)
 		.nest_service(
 			"/pkg",
@@ -83,6 +83,29 @@ fn app_router(
 		.leptos_routes(&options, routes, move || shell(app_options.clone()))
 		.with_state(options)
 		.merge(readiness.routes())
+		.layer(compress_pages())
+}
+
+/// Compresses the server-rendered pages. Built files already carry their
+/// brotli and gzip copies, and the reader's replies are left as they are.
+fn compress_pages() -> tower_http::compression::CompressionLayer<
+	impl tower_http::compression::Predicate,
+> {
+	use leptoskit::server::axum::http::header::CONTENT_TYPE;
+	use tower_http::compression::predicate::DefaultPredicate;
+	use tower_http::compression::predicate::Predicate as _;
+
+	let page = |_: leptoskit::server::axum::http::StatusCode,
+	            _: leptoskit::server::axum::http::Version,
+	            headers: &leptoskit::server::axum::http::HeaderMap,
+	            _: &leptoskit::server::axum::http::Extensions| {
+		headers
+			.get(CONTENT_TYPE)
+			.and_then(|value| value.to_str().ok())
+			.is_some_and(|value| value.starts_with("text/html"))
+	};
+	tower_http::compression::CompressionLayer::new()
+		.compress_when(DefaultPredicate::new().and(page))
 }
 
 // The pinned router emits `:name` segments, while Axum 0.8 accepts `{name}`.
@@ -127,6 +150,43 @@ mod tests {
 		let id = "00000000-0000-0000-0000-000000000001";
 		let route = routes::Route::parse(&format!("/budgets/{id}/plan")).unwrap();
 		assert_eq!(route, routes::Route::Plan(routes::Plan::new(id)));
+	}
+
+	#[tokio::test]
+	async fn pages_are_compressed_for_browsers_that_accept_it() {
+		use std::future::IntoFuture;
+
+		use tokio::io::AsyncReadExt;
+		use tokio::io::AsyncWriteExt;
+
+		let options = leptoskit::leptos::config::get_configuration(None)
+			.unwrap()
+			.leptos_options;
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(
+			leptoskit::server::axum::serve(
+				listener,
+				app_router(options, &Readiness::new(), Router::new()),
+			)
+			.into_future(),
+		);
+		let mut browser = tokio::net::TcpStream::connect(address).await.unwrap();
+		browser
+			.write_all(
+				b"GET /login HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: \
+				  close\r\n\r\n",
+			)
+			.await
+			.unwrap();
+		let mut response = Vec::new();
+		browser.read_to_end(&mut response).await.unwrap();
+		server.abort();
+
+		let response = String::from_utf8_lossy(&response);
+		let (headers, _) = response.split_once("\r\n\r\n").unwrap();
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		assert!(headers.lines().any(|line| line == "content-encoding: gzip"));
 	}
 
 	#[tokio::test]
