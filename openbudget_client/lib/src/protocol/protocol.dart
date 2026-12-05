@@ -23,6 +23,8 @@ import 'package:openbudget_client/src/protocol/agent/agent_proposal.dart'
     as _icv7zzda;
 import 'package:openbudget_client/src/protocol/agent/mcp/agent_access_token_view.dart'
     as _itxn3wek;
+import 'package:openbudget_client/src/protocol/agent/oauth/agent_connection_view.dart'
+    as _iwvu6gu1;
 import 'package:openbudget_client/src/protocol/audit/audit_event.dart'
     as _ioe147d0;
 import 'package:openbudget_client/src/protocol/budget/allocation_input.dart'
@@ -110,6 +112,11 @@ import 'agent/agent_usage_record.dart' as _igo4k2bu;
 import 'agent/agent_usage_view.dart' as _ipqjijih;
 import 'agent/mcp/agent_access_token_created.dart' as _iis6jewo;
 import 'agent/mcp/agent_access_token_view.dart' as _i4mcrc97;
+import 'agent/oauth/agent_access_level.dart' as _ijwp5oh1;
+import 'agent/oauth/agent_connection_view.dart' as _iv8rgh56;
+import 'agent/oauth/agent_oauth_consent_view.dart' as _iuu4nkml;
+import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
+import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -247,6 +254,11 @@ export 'agent/agent_usage_record.dart';
 export 'agent/agent_usage_view.dart';
 export 'agent/mcp/agent_access_token_created.dart';
 export 'agent/mcp/agent_access_token_view.dart';
+export 'agent/oauth/agent_access_level.dart';
+export 'agent/oauth/agent_connection_view.dart';
+export 'agent/oauth/agent_oauth_consent_view.dart';
+export 'agent/oauth/agent_oauth_decision.dart';
+export 'agent/oauth/agent_oauth_registration.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -399,6 +411,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ipqjijih.AgentUsageView>,
           _isc.getType<_iis6jewo.AgentAccessTokenCreated>,
           _isc.getType<_i4mcrc97.AgentAccessTokenView>,
+          _isc.getType<_ijwp5oh1.AgentAccessLevel>,
+          _isc.getType<_iv8rgh56.AgentConnectionView>,
+          _isc.getType<_iuu4nkml.AgentOAuthConsentView>,
+          _isc.getType<_ij3qsi27.AgentOAuthDecision>,
+          _isc.getType<_i0r4x05k.AgentOAuthRegistration>,
           _isc.getType<_iqje9mi5.AuditAction>,
           _isc.getType<_ijhj7cd7.AuditEvent>,
           _isc.getType<_i2sn5a56.AuditSubject>,
@@ -536,6 +553,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ipqjijih.AgentUsageView?>,
           _isc.getType<_iis6jewo.AgentAccessTokenCreated?>,
           _isc.getType<_i4mcrc97.AgentAccessTokenView?>,
+          _isc.getType<_ijwp5oh1.AgentAccessLevel?>,
+          _isc.getType<_iv8rgh56.AgentConnectionView?>,
+          _isc.getType<_iuu4nkml.AgentOAuthConsentView?>,
+          _isc.getType<_ij3qsi27.AgentOAuthDecision?>,
+          _isc.getType<_i0r4x05k.AgentOAuthRegistration?>,
           _isc.getType<_iqje9mi5.AuditAction?>,
           _isc.getType<_ijhj7cd7.AuditEvent?>,
           _isc.getType<_i2sn5a56.AuditSubject?>,
@@ -693,6 +715,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i8fbky0c.AgentMessage>>,
           _isc.getType<List<_icv7zzda.AgentProposal>>,
           _isc.getType<List<_itxn3wek.AgentAccessTokenView>>,
+          _isc.getType<List<_iwvu6gu1.AgentConnectionView>>,
           _isc.getType<List<_inutgv28.AllocationInput>>,
           _isc.getType<List<_itiojbb0.BudgetTemplate>>,
           _isc.getType<List<_ik2p0evm.BudgetTemplateLine>>,
@@ -755,6 +778,11 @@ class Protocol extends _isc.SerializationManager
           'AgentUsageView',
           'AgentAccessTokenCreated',
           'AgentAccessTokenView',
+          'AgentAccessLevel',
+          'AgentConnectionView',
+          'AgentOAuthConsentView',
+          'AgentOAuthDecision',
+          'AgentOAuthRegistration',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -956,6 +984,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i4mcrc97.AgentAccessTokenView) {
       return _i4mcrc97.AgentAccessTokenView.fromJson(data) as T;
+    }
+    if (t == _ijwp5oh1.AgentAccessLevel) {
+      return _ijwp5oh1.AgentAccessLevel.fromJson(data) as T;
+    }
+    if (t == _iv8rgh56.AgentConnectionView) {
+      return _iv8rgh56.AgentConnectionView.fromJson(data) as T;
+    }
+    if (t == _iuu4nkml.AgentOAuthConsentView) {
+      return _iuu4nkml.AgentOAuthConsentView.fromJson(data) as T;
+    }
+    if (t == _ij3qsi27.AgentOAuthDecision) {
+      return _ij3qsi27.AgentOAuthDecision.fromJson(data) as T;
+    }
+    if (t == _i0r4x05k.AgentOAuthRegistration) {
+      return _i0r4x05k.AgentOAuthRegistration.fromJson(data) as T;
     }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
@@ -1391,6 +1434,32 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i4mcrc97.AgentAccessTokenView?>()) {
       return (data != null
               ? _i4mcrc97.AgentAccessTokenView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ijwp5oh1.AgentAccessLevel?>()) {
+      return (data != null ? _ijwp5oh1.AgentAccessLevel.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iv8rgh56.AgentConnectionView?>()) {
+      return (data != null
+              ? _iv8rgh56.AgentConnectionView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_iuu4nkml.AgentOAuthConsentView?>()) {
+      return (data != null
+              ? _iuu4nkml.AgentOAuthConsentView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ij3qsi27.AgentOAuthDecision?>()) {
+      return (data != null ? _ij3qsi27.AgentOAuthDecision.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i0r4x05k.AgentOAuthRegistration?>()) {
+      return (data != null
+              ? _i0r4x05k.AgentOAuthRegistration.fromJson(data)
               : null)
           as T;
     }
@@ -2128,6 +2197,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iwvu6gu1.AgentConnectionView>) {
+      return (data as List)
+              .map((e) => deserialize<_iwvu6gu1.AgentConnectionView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_inutgv28.AllocationInput>) {
       return (data as List)
               .map((e) => deserialize<_inutgv28.AllocationInput>(e))
@@ -2377,6 +2452,11 @@ class Protocol extends _isc.SerializationManager
       _ipqjijih.AgentUsageView => 'AgentUsageView',
       _iis6jewo.AgentAccessTokenCreated => 'AgentAccessTokenCreated',
       _i4mcrc97.AgentAccessTokenView => 'AgentAccessTokenView',
+      _ijwp5oh1.AgentAccessLevel => 'AgentAccessLevel',
+      _iv8rgh56.AgentConnectionView => 'AgentConnectionView',
+      _iuu4nkml.AgentOAuthConsentView => 'AgentOAuthConsentView',
+      _ij3qsi27.AgentOAuthDecision => 'AgentOAuthDecision',
+      _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -2553,6 +2633,16 @@ class Protocol extends _isc.SerializationManager
         return 'AgentAccessTokenCreated';
       case _i4mcrc97.AgentAccessTokenView():
         return 'AgentAccessTokenView';
+      case _ijwp5oh1.AgentAccessLevel():
+        return 'AgentAccessLevel';
+      case _iv8rgh56.AgentConnectionView():
+        return 'AgentConnectionView';
+      case _iuu4nkml.AgentOAuthConsentView():
+        return 'AgentOAuthConsentView';
+      case _ij3qsi27.AgentOAuthDecision():
+        return 'AgentOAuthDecision';
+      case _i0r4x05k.AgentOAuthRegistration():
+        return 'AgentOAuthRegistration';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -2871,6 +2961,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'AgentAccessTokenView') {
       return deserialize<_i4mcrc97.AgentAccessTokenView>(data['data']);
+    }
+    if (dataClassName == 'AgentAccessLevel') {
+      return deserialize<_ijwp5oh1.AgentAccessLevel>(data['data']);
+    }
+    if (dataClassName == 'AgentConnectionView') {
+      return deserialize<_iv8rgh56.AgentConnectionView>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthConsentView') {
+      return deserialize<_iuu4nkml.AgentOAuthConsentView>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthDecision') {
+      return deserialize<_ij3qsi27.AgentOAuthDecision>(data['data']);
+    }
+    if (dataClassName == 'AgentOAuthRegistration') {
+      return deserialize<_i0r4x05k.AgentOAuthRegistration>(data['data']);
     }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);

@@ -7,6 +7,7 @@ pub mod ledger;
 pub mod receipt;
 
 mod accounts;
+mod agent_connections;
 mod budget_structure;
 mod payee;
 mod proposals;
@@ -16,6 +17,7 @@ mod wallet;
 use std::fmt;
 
 pub use accounts::*;
+pub use agent_connections::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
 pub use payee::Payee;

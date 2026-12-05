@@ -1,0 +1,12 @@
+### One outside AI app connected to the person's OpenBudget, by sign-in or
+### by personal access token.
+class: AgentConnectionView
+fields:
+  id: UuidValue
+  ### oauth or token.
+  kind: String
+  name: String
+  accessLevel: AgentAccessLevel
+  createdAt: DateTime
+  lastUsedAt: DateTime?
+  revokedAt: DateTime?

@@ -16,6 +16,8 @@ fields:
   tokenPrefix: String
   ### Whether the token may call the assistant's propose tools.
   canPropose: bool
+  ### Whether the token may change data directly. Implies canPropose.
+  canWrite: bool, default=false
   createdAt: DateTime, default=now
   ### Last time the token authenticated an MCP request.
   lastUsedAt: DateTime?

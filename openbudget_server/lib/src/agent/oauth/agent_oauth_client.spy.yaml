@@ -1,0 +1,30 @@
+### An OAuth client that an outside AI app uses to connect to the MCP server.
+###
+### Registered clients come from Dynamic Client Registration. Metadata
+### document clients are cached copies of the document at their client_id
+### URL and are refetched when stale.
+class: AgentOAuthClient
+serverOnly: true
+table: agent_oauth_client
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  ### The client_id: a generated id, or the HTTPS URL of the metadata
+  ### document.
+  clientId: String
+  ### The name shown on the connect screen, from the client's metadata.
+  clientName: String
+  ### Exact redirect URIs. Loopback URIs match on any port.
+  redirectUris: List<String>
+  registration: AgentOAuthRegistration
+  ### The client's home page, when it gave one.
+  clientUri: String?
+  ### Whether refresh tokens rotate on use. Google's connected apps keep one
+  ### refresh token for the life of the link.
+  rotateRefreshTokens: bool, default=true
+  createdAt: DateTime, default=now
+  ### When a metadata document was last fetched.
+  fetchedAt: DateTime?
+indexes:
+  agent_oauth_client_id_unique_idx:
+    fields: clientId
+    unique: true

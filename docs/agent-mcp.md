@@ -1,19 +1,99 @@
 # Connect an external agent over MCP
 
 OpenBudget exposes a [Model Context Protocol](https://modelcontextprotocol.io)
-server at `POST /mcp`. Claude Code, Codex and any other MCP client can read your
-budgets and tax reports through the same tools the in-app assistant uses.
-
-Agents never change financial data directly. A tool that suggests a change
-creates a pending proposal, and you apply or dismiss it in OpenBudget.
+server at `POST /mcp` on the Serverpod web server
+(`https://app.openbudget.app/mcp` in production). Claude, ChatGPT, Gemini,
+Grok, Meta's Muse, Claude Code, Codex and any other MCP client can read and,
+if the person allows it, change their budgets through it. Per-app setup is in
+[integrations/README.md](../integrations/README.md); the research behind it is
+in [ai-integrations.md](ai-integrations.md).
 
 > The agent's answers are guidance, not regulated financial or tax advice.
+
+## Access levels
+
+Every connection has one of three levels, and each includes the ones before:
+
+| Level     | Scope                | What it allows                                                       |
+| --------- | -------------------- | -------------------------------------------------------------------- |
+| `read`    | `openbudget.read`    | Read budgets, accounts, transactions, goals, schedules and reports.  |
+| `propose` | `openbudget.propose` | Also create proposals the person applies or dismisses in OpenBudget. |
+| `write`   | `openbudget.write`   | Also change data directly: transactions, accounts, envelopes, money. |
+
+A connection only lists the tools its level allows, so a model never plans a
+change it cannot make. Calling a known tool above the level returns a tool
+error; for an OAuth connection the error carries
+`_meta["mcp/www_authenticate"]` with `insufficient_scope`, so ChatGPT can ask
+the person to connect again at a higher level. Every tool is listed with its
+level in [integrations/openbudget/TOOLS.md](../integrations/openbudget/TOOLS.md),
+which `openbudget_server/tool/generate_integrations.dart` writes from the
+server.
+
+## Sign in with OAuth
+
+AI apps that host connectors (claude.ai, ChatGPT, Gemini, Grok, Muse) and
+clients such as Claude Code sign in with OAuth 2.1:
+
+1. The first unauthenticated request gets `401` with
+   `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`.
+2. The client reads the protected resource metadata (RFC 9728) and the
+   authorization server metadata at
+   `/.well-known/oauth-authorization-server` (RFC 8414).
+3. It identifies itself with a client ID metadata document (an HTTPS URL, as
+   Claude and ChatGPT do) or registers at `POST /oauth/register` (RFC 7591,
+   as Gemini does). Only public clients are accepted; redirect URIs must be
+   HTTPS, loopback HTTP or a non-web app scheme.
+4. `GET /oauth/authorize` needs PKCE `S256` and `resource` equal to the MCP
+   URL (RFC 8707). It sends the browser to the app's connect screen
+   (`/connect?request=<handle>`), where the person signs in if needed, sees
+   the app's name and where it returns to, and picks a level. The level
+   starts at what the app asked for, capped at `propose`.
+5. The redirect back carries `code`, `state` and `iss` (RFC 9207). The client
+   exchanges the code at `POST /oauth/token` for a one-hour access token and
+   a 90-day refresh token. Refresh tokens rotate on use, except for clients
+   whose every redirect is Google's `oauth-redirect*.googleusercontent.com`,
+   which Google requires. A reused authorization code revokes the grant.
+6. `POST /oauth/revoke` (RFC 7009) revokes a refresh token.
+
+Access tokens are `oba_` strings signed with HMAC-SHA256 and bound to the MCP
+URL; the server stores only hashes of refresh tokens and codes. People see
+and disconnect their apps under **Settings → AI apps**, which calls
+`AgentOAuthEndpoint.listConnections` and `disconnect`.
+
+### Server passwords
+
+| Password               | Default                            | Purpose                                     |
+| ---------------------- | ---------------------------------- | ------------------------------------------- |
+| `mcpPublicUrl`         | `<web server public URL>/mcp`      | The exact MCP URL people paste into an app. |
+| `agentOAuthConsentUrl` | `<origin of mcpPublicUrl>/connect` | The app's connect screen.                   |
+| `agentOAuthSigningKey` | derived from `serviceSecret`       | HMAC key for access tokens.                 |
+| `mcpAllowedOrigins`    | none                               | Browser origins allowed to call `/mcp`.     |
+
+OAuth turns off (its routes answer `404`) when no signing key can be found.
+
+## Protocol versions
+
+The server is stateless and speaks two eras of MCP on the same URL:
+
+- `2026-07-28`: no `initialize`; each request carries its version in
+  `params._meta["io.modelcontextprotocol/protocolVersion"]` and the
+  `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
+  `server/discover` returns the capabilities and instructions.
+- `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
+  negotiates the version as before.
+
+It offers tools, prompts (`money_guide`, `monthly_check_in`,
+`record_spending`, `tidy_transactions`, `debt_overview`, `tax_year_check`)
+and resources: the Money guide rules (`openbudget://guide/rules`), the
+never-suggest list, every knowledge card (`openbudget://knowledge/{id}`) and
+a per-budget brief (`openbudget://budgets/{entityId}/brief`). The server
+instructions and the rules are the in-app Money guide's, with a Changes
+section for the connection's level, so every model answers the same way.
 
 ## Create a personal access token
 
 1. Open OpenBudget and go to the assistant's **External agents** settings.
-2. Create a token, give it a name such as `Claude Code`, and choose whether it
-   may propose changes.
+2. Create a token, give it a name such as `Claude Code`, and choose its level.
 3. Copy the token immediately. It is shown once and cannot be recovered; the
    server stores only its SHA-256 hash.
 
@@ -28,6 +108,12 @@ final created = await client.agentToken.createAccessToken(
 );
 print(created.token);
 
+// Or with a level: read, propose or write.
+final full = await client.agentToken.createAccessTokenWithLevel(
+  'Home server',
+  AgentAccessLevel.write,
+);
+
 final tokens = await client.agentToken.listAccessTokens();
 await client.agentToken.revokeAccessToken(created.view.id);
 ```
@@ -40,7 +126,14 @@ hash.
 
 ## Connect a client
 
-Claude Code:
+Clients that support OAuth need only the URL; they open OpenBudget's connect
+screen to sign in. For Claude Code:
+
+```sh
+claude mcp add --transport http openbudget https://app.openbudget.app/mcp
+```
+
+With a personal access token instead, Claude Code:
 
 ```sh
 claude mcp add --transport http openbudget https://your-openbudget-server.example/mcp \
@@ -82,22 +175,15 @@ rejected with `403 Forbidden`.
 
 ## Tools
 
-A token created with proposal access sees all eight tools. A read-only token
-sees only the five read tools; calling a propose tool returns a tool error.
+[integrations/openbudget/TOOLS.md](../integrations/openbudget/TOOLS.md) lists
+every tool, its title and the level it needs. Every tool carries MCP
+annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+`openWorldHint: false`) and OAuth `securitySchemes`, and its result includes
+`structuredContent`.
 
-| Tool                               | Access  | What it does                                                                     |
-| ---------------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `list_entities`                    | read    | Lists the budgets you own, with their currencies.                                |
-| `list_envelopes`                   | read    | Lists one budget's envelopes with this month's assigned, activity and available. |
-| `search_transactions`              | read    | Searches one budget's transactions by text, date range or both.                  |
-| `get_tax_report`                   | read    | Computes a budget's tax report for a tax year, with sources and assumptions.     |
-| `list_tax_categories`              | read    | Lists the tax category codes available to one budget.                            |
-| `propose_move_money`               | propose | Proposes moving money between two envelopes in one month.                        |
-| `propose_transaction_tax_category` | propose | Proposes changing one transaction's tax category.                                |
-| `propose_envelope_tax_category`    | propose | Proposes setting one envelope's default tax category.                            |
-
-Every tool checks ownership from the token owner's user id, so a token can only
-reach its owner's data. Tool results and credentials are never logged.
+Every tool checks ownership from the connection owner's user id, so a
+connection can only reach its owner's data. Tool results and credentials are
+never logged.
 
 ## Apply proposals in the app
 

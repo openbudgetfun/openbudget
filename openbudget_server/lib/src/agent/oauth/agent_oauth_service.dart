@@ -1,0 +1,1018 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_access_token_service.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
+import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
+import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:serverpod/serverpod.dart';
+
+/// The person and access an OAuth access token carries.
+class AgentOAuthCaller {
+  const AgentOAuthCaller({required this.grant});
+
+  final AgentOAuthGrant grant;
+
+  UuidValue get userId => grant.userId;
+  AgentAccessLevel get accessLevel => grant.accessLevel;
+}
+
+/// OpenBudget's OAuth 2.1 authorization server for outside AI apps.
+///
+/// It follows the MCP authorization spec (2025-11-25 and 2026-07-28): PKCE
+/// with S256 on every request, Client ID Metadata Documents preferred with
+/// Dynamic Client Registration kept for Gemini and older clients, resource
+/// indicators (RFC 8707), and the `iss` response parameter (RFC 9207).
+///
+/// The service never talks HTTP itself. Routes hand it parsed query or form
+/// values and turn its [AgentMcpResponse] answers into responses, so every
+/// branch is testable with a plain session.
+class AgentOAuthService {
+  AgentOAuthService({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+
+  /// Fetches a Client ID Metadata Document. Tests replace it.
+  static Future<http.Response> Function(Uri url) fetchMetadataDocument = _fetch;
+
+  static const String readScope = 'openbudget.read';
+  static const String proposeScope = 'openbudget.propose';
+  static const String writeScope = 'openbudget.write';
+  static const String offlineScope = 'offline_access';
+
+  static const Duration accessTokenLifetime = Duration(hours: 1);
+  static const Duration refreshTokenLifetime = Duration(days: 90);
+  static const Duration requestLifetime = Duration(minutes: 15);
+  static const Duration codeLifetime = Duration(minutes: 5);
+  static const Duration metadataRefresh = Duration(hours: 24);
+
+  static const int _maxMetadataBytes = 16 * 1024;
+  static const int _maxRedirectUris = 10;
+  static const int _maxNameLength = 80;
+  static const String _accessPrefix = 'oba_';
+  static const String _refreshPrefix = 'obr_';
+  static const String _codePrefix = 'obc_';
+
+  // Metadata ------------------------------------------------------------
+
+  /// Protected resource metadata (RFC 9728) for the MCP server.
+  ///
+  /// `scopes_supported` holds the minimal scopes for everyday use, as the
+  /// MCP spec asks; full control is requested by step-up.
+  static Map<String, Object?> protectedResourceMetadata(
+    AgentOAuthConfig config,
+  ) => {
+    'resource': config.resource.toString(),
+    'authorization_servers': [config.issuer],
+    'scopes_supported': const [readScope, proposeScope],
+    'bearer_methods_supported': const ['header'],
+    'resource_name': 'OpenBudget',
+    'resource_documentation': 'https://github.com/openbudgetfun/openbudget/blob/main/docs/agent-mcp.md',
+  };
+
+  /// Authorization server metadata (RFC 8414).
+  static Map<String, Object?> authorizationServerMetadata(
+    AgentOAuthConfig config,
+  ) => {
+    'issuer': config.issuer,
+    'authorization_endpoint': config.authorizationEndpoint,
+    'token_endpoint': config.tokenEndpoint,
+    'registration_endpoint': config.registrationEndpoint,
+    'revocation_endpoint': config.revocationEndpoint,
+    'scopes_supported': const [
+      readScope,
+      proposeScope,
+      writeScope,
+      offlineScope,
+    ],
+    'response_types_supported': const ['code'],
+    'response_modes_supported': const ['query'],
+    'grant_types_supported': const ['authorization_code', 'refresh_token'],
+    'token_endpoint_auth_methods_supported': const ['none'],
+    'revocation_endpoint_auth_methods_supported': const ['none'],
+    'code_challenge_methods_supported': const ['S256'],
+    'client_id_metadata_document_supported': true,
+    'authorization_response_iss_parameter_supported': true,
+    'service_documentation': 'https://github.com/openbudgetfun/openbudget/blob/main/docs/agent-mcp.md',
+  };
+
+  /// The `WWW-Authenticate` value that starts sign-in.
+  static String challenge(
+    AgentOAuthConfig? config, {
+    String? error,
+    String? scope,
+    String? description,
+  }) {
+    final parts = <String>[
+      if (error != null) 'error="$error"',
+      if (config != null) 'resource_metadata="${config.resourceMetadataUrl}"',
+      'scope="${scope ?? '$readScope $proposeScope'}"',
+      if (description != null) 'error_description="$description"',
+    ];
+    return 'Bearer ${parts.join(', ')}';
+  }
+
+  // Scopes ----------------------------------------------------------------
+
+  /// The scope string a level grants.
+  static String scopeFor(AgentAccessLevel level) => switch (level) {
+    AgentAccessLevel.read => readScope,
+    AgentAccessLevel.propose => '$readScope $proposeScope',
+    AgentAccessLevel.write => '$readScope $proposeScope $writeScope',
+  };
+
+  /// The highest level named in [scope], or propose when it names none.
+  static AgentAccessLevel levelFromScope(String? scope) {
+    final names = (scope ?? '').split(' ').map((s) => s.trim()).toSet();
+    if (names.contains(writeScope)) return AgentAccessLevel.write;
+    if (names.contains(proposeScope)) return AgentAccessLevel.propose;
+    if (names.contains(readScope)) return AgentAccessLevel.read;
+    return AgentAccessLevel.propose;
+  }
+
+  /// Whether [granted] covers [needed].
+  static bool covers(AgentAccessLevel granted, AgentAccessLevel needed) =>
+      granted.index >= needed.index;
+
+  // Registration ----------------------------------------------------------
+
+  /// Dynamic Client Registration (RFC 7591).
+  ///
+  /// Every client is public: the response says `token_endpoint_auth_method`
+  /// `none` whatever was asked, and no secret is issued.
+  Future<AgentMcpResponse> register(Session session, String rawBody) async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(rawBody);
+    } on FormatException {
+      return _json(
+        400,
+        _oauthError('invalid_client_metadata', 'Body must be JSON.'),
+      );
+    }
+    if (decoded is! Map<String, Object?>) {
+      return _json(
+        400,
+        _oauthError('invalid_client_metadata', 'Body must be a JSON object.'),
+      );
+    }
+    final redirects = decoded['redirect_uris'];
+    if (redirects is! List ||
+        redirects.isEmpty ||
+        redirects.length > _maxRedirectUris ||
+        redirects.any((uri) => uri is! String || !isAllowedRedirect(uri))) {
+      return _json(
+        400,
+        _oauthError(
+          'invalid_redirect_uri',
+          'redirect_uris must list 1 to $_maxRedirectUris https, loopback or '
+              'app-scheme URIs.',
+        ),
+      );
+    }
+    final uris = [for (final uri in redirects) uri as String];
+    final name = _cleanName(decoded['client_name']) ?? _hostOf(uris.first);
+    final clientUri = decoded['client_uri'];
+    final clientId = 'obc-${_randomToken(18)}';
+    final now = _clock().toUtc();
+
+    await AgentOAuthClient.db.insertRow(
+      session,
+      AgentOAuthClient(
+        clientId: clientId,
+        clientName: name,
+        redirectUris: uris,
+        registration: AgentOAuthRegistration.registered,
+        clientUri: clientUri is String && clientUri.startsWith('https://')
+            ? clientUri
+            : null,
+        rotateRefreshTokens: !_keepsRefreshToken(uris),
+        createdAt: now,
+      ),
+    );
+
+    return _json(201, {
+      'client_id': clientId,
+      'client_id_issued_at': now.millisecondsSinceEpoch ~/ 1000,
+      'client_name': name,
+      'redirect_uris': uris,
+      'grant_types': const ['authorization_code', 'refresh_token'],
+      'response_types': const ['code'],
+      'token_endpoint_auth_method': 'none',
+    });
+  }
+
+  /// Finds a client by id, fetching its metadata document when the id is an
+  /// HTTPS URL. Returns null when the client is unknown or its document is
+  /// unusable.
+  Future<AgentOAuthClient?> resolveClient(
+    Session session,
+    String clientId,
+  ) async {
+    final existing = await AgentOAuthClient.db.findFirstRow(
+      session,
+      where: (c) => c.clientId.equals(clientId),
+    );
+    if (!isMetadataDocumentId(clientId)) return existing;
+
+    final now = _clock().toUtc();
+    final fetchedAt = existing?.fetchedAt;
+    if (existing != null &&
+        fetchedAt != null &&
+        now.difference(fetchedAt) < metadataRefresh) {
+      return existing;
+    }
+
+    final document = await _loadMetadataDocument(clientId);
+    if (document == null) return existing;
+
+    final row = AgentOAuthClient(
+      id: existing?.id,
+      clientId: clientId,
+      clientName: document.name,
+      redirectUris: document.redirectUris,
+      registration: AgentOAuthRegistration.metadataDocument,
+      clientUri: document.clientUri,
+      rotateRefreshTokens: !_keepsRefreshToken(document.redirectUris),
+      createdAt: existing?.createdAt ?? now,
+      fetchedAt: now,
+    );
+    return existing == null
+        ? AgentOAuthClient.db.insertRow(session, row)
+        : AgentOAuthClient.db.updateRow(session, row);
+  }
+
+  Future<_MetadataDocument?> _loadMetadataDocument(String clientId) async {
+    final url = Uri.parse(clientId);
+    try {
+      await AgentEgressGuard.checkResolved(url);
+      final response = await fetchMetadataDocument(url);
+      if (response.statusCode != 200 ||
+          response.bodyBytes.length > _maxMetadataBytes) {
+        return null;
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, Object?>) return null;
+      if (decoded['client_id'] != clientId) return null;
+      final method = decoded['token_endpoint_auth_method'];
+      if (method != null && method != 'none') return null;
+      final redirects = decoded['redirect_uris'];
+      if (redirects is! List ||
+          redirects.isEmpty ||
+          redirects.length > _maxRedirectUris ||
+          redirects.any((uri) => uri is! String || !isAllowedRedirect(uri))) {
+        return null;
+      }
+      final uris = [for (final uri in redirects) uri as String];
+      final clientUri = decoded['client_uri'];
+      return _MetadataDocument(
+        name: _cleanName(decoded['client_name']) ?? url.host,
+        redirectUris: uris,
+        clientUri: clientUri is String && clientUri.startsWith('https://')
+            ? clientUri
+            : null,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  static Future<http.Response> _fetch(Uri url) => http
+      .get(url, headers: const {'accept': 'application/json'})
+      .timeout(const Duration(seconds: 5));
+
+  // Authorization ---------------------------------------------------------
+
+  /// Handles `GET /oauth/authorize`.
+  ///
+  /// An unknown client or a redirect URI it did not register gets a plain
+  /// error page, never a redirect. Other mistakes go back to the client with
+  /// an OAuth error. A valid request is stored and the browser is sent to
+  /// the connect screen.
+  Future<AgentMcpResponse> authorize(
+    Session session,
+    AgentOAuthConfig config,
+    Map<String, String> query,
+  ) async {
+    final clientId = query['client_id'];
+    if (clientId == null || clientId.isEmpty) {
+      return _page(400, 'This link is missing the app that asked to connect.');
+    }
+    final client = await resolveClient(session, clientId);
+    if (client == null) {
+      return _page(
+        400,
+        'OpenBudget does not recognise the app that sent you here.',
+      );
+    }
+
+    final requestedRedirect = query['redirect_uri'];
+    final String redirectUri;
+    if (requestedRedirect == null || requestedRedirect.isEmpty) {
+      if (client.redirectUris.length != 1) {
+        return _page(400, 'This link does not say where to send you back.');
+      }
+      redirectUri = client.redirectUris.single;
+    } else if (client.redirectUris.any(
+      (registered) => redirectMatches(registered, requestedRedirect),
+    )) {
+      redirectUri = requestedRedirect;
+    } else {
+      return _page(
+        400,
+        'This link would send you somewhere the app never registered.',
+      );
+    }
+
+    final state = query['state'];
+    AgentMcpResponse fail(String error, String description) => _redirect(
+      _withParams(redirectUri, {
+        'error': error,
+        'error_description': description,
+        'state': ?state,
+        'iss': config.issuer,
+      }),
+    );
+
+    if (query['response_type'] != 'code') {
+      return fail(
+        'unsupported_response_type',
+        'Only the code flow is supported.',
+      );
+    }
+    final challenge = query['code_challenge'];
+    if (challenge == null ||
+        !RegExp(r'^[A-Za-z0-9_-]{43,128}$').hasMatch(challenge) ||
+        query['code_challenge_method'] != 'S256') {
+      return fail('invalid_request', 'PKCE with S256 is required.');
+    }
+    final resource = query['resource'];
+    if (resource != null &&
+        AgentOAuthConfig.canonicalResource(resource) !=
+            config.resource.toString()) {
+      return fail(
+        'invalid_target',
+        'This server only issues tokens for ${config.resource}.',
+      );
+    }
+
+    final now = _clock().toUtc();
+    await AgentOAuthRequest.db.deleteWhere(
+      session,
+      where: (r) => r.expiresAt < now.subtract(const Duration(days: 1)),
+    );
+    final handle = _randomToken(24);
+    await AgentOAuthRequest.db.insertRow(
+      session,
+      AgentOAuthRequest(
+        handle: handle,
+        clientId: client.clientId,
+        redirectUri: redirectUri,
+        state: state,
+        codeChallenge: challenge,
+        scope: query['scope'] ?? '',
+        resource: config.resource.toString(),
+        createdAt: now,
+        expiresAt: now.add(requestLifetime),
+      ),
+    );
+    return _redirect(
+      config.consentUrl
+          .replace(
+            queryParameters: {
+              ...config.consentUrl.queryParameters,
+              'request': handle,
+            },
+          )
+          .toString(),
+    );
+  }
+
+  /// What the connect screen shows for [handle].
+  Future<AgentOAuthConsentView> describe(
+    Session session, {
+    required String handle,
+  }) async {
+    final request = await _openRequest(session, handle);
+    final client = await AgentOAuthClient.db.findFirstRow(
+      session,
+      where: (c) => c.clientId.equals(request.clientId),
+    );
+    final requested = levelFromScope(request.scope);
+    final redirect = Uri.parse(request.redirectUri);
+    return AgentOAuthConsentView(
+      clientName: client?.clientName ?? _hostOf(request.redirectUri),
+      redirectHost: redirect.host.isEmpty ? redirect.scheme : redirect.host,
+      loopbackOnly: (client?.redirectUris ?? [request.redirectUri]).every(
+        _isLoopback,
+      ),
+      requestedLevel: requested,
+      // Full control is always a deliberate choice on the connect screen.
+      suggestedLevel: requested == AgentAccessLevel.write
+          ? AgentAccessLevel.propose
+          : requested,
+      expiresAt: request.expiresAt,
+    );
+  }
+
+  /// Approves [handle] at [level] for [userId] and returns where to send
+  /// the browser.
+  Future<AgentOAuthDecision> approve(
+    Session session, {
+    required UuidValue userId,
+    required String handle,
+    required AgentAccessLevel level,
+  }) async {
+    final config = _requireConfig(session);
+    final request = await _openRequest(session, handle);
+    final code = '$_codePrefix${_randomToken(32)}';
+    final now = _clock().toUtc();
+    await AgentOAuthRequest.db.updateRow(
+      session,
+      request.copyWith(
+        userId: userId,
+        accessLevel: level,
+        codeHash: hash(code),
+        codeExpiresAt: now.add(codeLifetime),
+      ),
+    );
+    return AgentOAuthDecision(
+      redirectUrl: _withParams(request.redirectUri, {
+        'code': code,
+        'state': ?request.state,
+        'iss': config.issuer,
+      }),
+    );
+  }
+
+  /// Denies [handle] and returns where to send the browser.
+  Future<AgentOAuthDecision> deny(
+    Session session, {
+    required String handle,
+  }) async {
+    final config = _requireConfig(session);
+    final request = await _openRequest(session, handle);
+    await AgentOAuthRequest.db.updateRow(
+      session,
+      request.copyWith(deniedAt: _clock().toUtc()),
+    );
+    return AgentOAuthDecision(
+      redirectUrl: _withParams(request.redirectUri, {
+        'error': 'access_denied',
+        'error_description': 'The person did not connect OpenBudget.',
+        'state': ?request.state,
+        'iss': config.issuer,
+      }),
+    );
+  }
+
+  Future<AgentOAuthRequest> _openRequest(
+    Session session,
+    String handle,
+  ) async {
+    final request = await AgentOAuthRequest.db.findFirstRow(
+      session,
+      where: (r) => r.handle.equals(handle),
+    );
+    final now = _clock().toUtc();
+    if (request == null ||
+        request.expiresAt.isBefore(now) ||
+        request.codeHash != null ||
+        request.deniedAt != null) {
+      throw NotFoundException(
+        message: 'This connection request has expired. Start again from your AI app.',
+      );
+    }
+    return request;
+  }
+
+  // Tokens ----------------------------------------------------------------
+
+  /// Handles `POST /oauth/token` for the code and refresh grants.
+  Future<AgentMcpResponse> token(
+    Session session,
+    AgentOAuthConfig config,
+    Map<String, String> form,
+  ) async => switch (form['grant_type']) {
+    'authorization_code' => _exchangeCode(session, config, form),
+    'refresh_token' => _refresh(session, config, form),
+    _ => _json(
+      400,
+      _oauthError(
+        'unsupported_grant_type',
+        'Use authorization_code or refresh_token.',
+      ),
+    ),
+  };
+
+  Future<AgentMcpResponse> _exchangeCode(
+    Session session,
+    AgentOAuthConfig config,
+    Map<String, String> form,
+  ) async {
+    final code = form['code'];
+    final verifier = form['code_verifier'];
+    if (code == null || verifier == null) {
+      return _tokenError(
+        'invalid_request',
+        'code and code_verifier are required.',
+      );
+    }
+    final request = await AgentOAuthRequest.db.findFirstRow(
+      session,
+      where: (r) => r.codeHash.equals(hash(code)),
+    );
+    final now = _clock().toUtc();
+    if (request == null || request.userId == null) {
+      return _tokenError('invalid_grant', 'The code is not valid.');
+    }
+    if (request.usedAt != null) {
+      // A replayed code may have been stolen: end what it produced.
+      final grantId = request.grantId;
+      if (grantId != null) await _revokeGrant(session, grantId);
+      return _tokenError('invalid_grant', 'The code was already used.');
+    }
+    if (request.codeExpiresAt == null || request.codeExpiresAt!.isBefore(now)) {
+      return _tokenError('invalid_grant', 'The code has expired.');
+    }
+    final clientId = form['client_id'];
+    if (clientId != null && clientId != request.clientId) {
+      return _tokenError(
+        'invalid_grant',
+        'The code was issued to another app.',
+      );
+    }
+    final redirect = form['redirect_uri'];
+    if (redirect != null && redirect != request.redirectUri) {
+      return _tokenError('invalid_grant', 'redirect_uri does not match.');
+    }
+    final resource = form['resource'];
+    if (resource != null &&
+        AgentOAuthConfig.canonicalResource(resource) != request.resource) {
+      return _tokenError(
+        'invalid_target',
+        'The code is for ${request.resource}.',
+      );
+    }
+    if (pkceChallenge(verifier) != request.codeChallenge) {
+      return _tokenError('invalid_grant', 'code_verifier does not match.');
+    }
+
+    final client = await AgentOAuthClient.db.findFirstRow(
+      session,
+      where: (c) => c.clientId.equals(request.clientId),
+    );
+    final refresh = '$_refreshPrefix${_randomToken(32)}';
+    final grant = await AgentOAuthGrant.db.insertRow(
+      session,
+      AgentOAuthGrant(
+        userId: request.userId!,
+        clientId: request.clientId,
+        clientName: client?.clientName ?? _hostOf(request.redirectUri),
+        accessLevel: request.accessLevel ?? AgentAccessLevel.read,
+        resource: request.resource,
+        refreshTokenHash: hash(refresh),
+        refreshExpiresAt: now.add(refreshTokenLifetime),
+        createdAt: now,
+      ),
+    );
+    await AgentOAuthRequest.db.updateRow(
+      session,
+      request.copyWith(usedAt: now, grantId: grant.id),
+    );
+    return _tokenResponse(config, grant, refresh);
+  }
+
+  Future<AgentMcpResponse> _refresh(
+    Session session,
+    AgentOAuthConfig config,
+    Map<String, String> form,
+  ) async {
+    final presented = form['refresh_token'];
+    if (presented == null) {
+      return _tokenError('invalid_request', 'refresh_token is required.');
+    }
+    final grant = await AgentOAuthGrant.db.findFirstRow(
+      session,
+      where: (g) => g.refreshTokenHash.equals(hash(presented)),
+    );
+    final now = _clock().toUtc();
+    if (grant == null ||
+        grant.revokedAt != null ||
+        grant.refreshExpiresAt.isBefore(now)) {
+      return _tokenError('invalid_grant', 'The refresh token is not valid.');
+    }
+    final clientId = form['client_id'];
+    if (clientId != null && clientId != grant.clientId) {
+      return _tokenError(
+        'invalid_grant',
+        'The refresh token belongs to another app.',
+      );
+    }
+    final client = await AgentOAuthClient.db.findFirstRow(
+      session,
+      where: (c) => c.clientId.equals(grant.clientId),
+    );
+    final rotate = client?.rotateRefreshTokens ?? true;
+    final refresh = rotate ? '$_refreshPrefix${_randomToken(32)}' : presented;
+    final updated = await AgentOAuthGrant.db.updateRow(
+      session,
+      grant.copyWith(
+        refreshTokenHash: hash(refresh),
+        refreshExpiresAt: now.add(refreshTokenLifetime),
+        lastUsedAt: now,
+      ),
+    );
+    return _tokenResponse(config, updated, refresh);
+  }
+
+  AgentMcpResponse _tokenResponse(
+    AgentOAuthConfig config,
+    AgentOAuthGrant grant,
+    String refresh,
+  ) => _json(200, {
+    'access_token': issueAccessToken(config, grant),
+    'token_type': 'Bearer',
+    'expires_in': accessTokenLifetime.inSeconds,
+    'refresh_token': refresh,
+    'scope': scopeFor(grant.accessLevel),
+  });
+
+  /// Handles `POST /oauth/revoke` (RFC 7009). Always answers 200.
+  Future<AgentMcpResponse> revoke(
+    Session session,
+    AgentOAuthConfig config,
+    Map<String, String> form,
+  ) async {
+    final token = form['token'];
+    if (token != null) {
+      if (token.startsWith(_accessPrefix)) {
+        final payload = _verify(config, token, ignoreExpiry: true);
+        final grantId = payload?['g'];
+        if (grantId is String) {
+          await _revokeGrant(session, UuidValue.fromString(grantId));
+        }
+      } else {
+        final grant = await AgentOAuthGrant.db.findFirstRow(
+          session,
+          where: (g) => g.refreshTokenHash.equals(hash(token)),
+        );
+        if (grant != null) await _revokeGrant(session, grant.id!);
+      }
+    }
+    return const AgentMcpResponse(
+      statusCode: 200,
+      headers: {'cache-control': 'no-store'},
+    );
+  }
+
+  // Access tokens ---------------------------------------------------------
+
+  /// Signs a short-lived access token for [grant].
+  ///
+  /// The token is `oba_<payload>.<signature>`: base64url JSON naming the
+  /// grant, its level, audience and expiry, and an HMAC-SHA256 over it. The
+  /// MCP server checks the grant on every request, so revoking it ends the
+  /// token at once.
+  String issueAccessToken(AgentOAuthConfig config, AgentOAuthGrant grant) {
+    final now = _clock().toUtc();
+    final payload = base64Url
+        .encode(
+          utf8.encode(
+            jsonEncode({
+              'v': 1,
+              'g': grant.id.toString(),
+              'l': grant.accessLevel.name,
+              'aud': grant.resource,
+              'iat': now.millisecondsSinceEpoch ~/ 1000,
+              'exp':
+                  now.add(accessTokenLifetime).millisecondsSinceEpoch ~/ 1000,
+            }),
+          ),
+        )
+        .replaceAll('=', '');
+    return '$_accessPrefix$payload.${_sign(config, payload)}';
+  }
+
+  /// Whether [token] looks like an OAuth access token.
+  static bool isAccessToken(String token) => token.startsWith(_accessPrefix);
+
+  /// Returns the caller for a valid, unexpired, unrevoked access token
+  /// issued for this server, or null.
+  Future<AgentOAuthCaller?> authenticate(
+    Session session,
+    AgentOAuthConfig config,
+    String token,
+  ) async {
+    final payload = _verify(config, token);
+    if (payload == null) return null;
+    if (payload['aud'] != config.resource.toString()) return null;
+    final grantId = payload['g'];
+    if (grantId is! String) return null;
+    final grant = await AgentOAuthGrant.db.findById(
+      session,
+      UuidValue.fromString(grantId),
+    );
+    if (grant == null || grant.revokedAt != null) return null;
+
+    final now = _clock().toUtc();
+    final last = grant.lastUsedAt;
+    if (last == null || now.difference(last) >= const Duration(minutes: 1)) {
+      return AgentOAuthCaller(
+        grant: await AgentOAuthGrant.db.updateRow(
+          session,
+          grant.copyWith(lastUsedAt: now),
+        ),
+      );
+    }
+    return AgentOAuthCaller(grant: grant);
+  }
+
+  Map<String, Object?>? _verify(
+    AgentOAuthConfig config,
+    String token, {
+    bool ignoreExpiry = false,
+  }) {
+    if (!token.startsWith(_accessPrefix)) return null;
+    final body = token.substring(_accessPrefix.length);
+    final dot = body.indexOf('.');
+    if (dot <= 0) return null;
+    final payload = body.substring(0, dot);
+    final signature = body.substring(dot + 1);
+    if (!AgentAccessTokenService.constantTimeEquals(
+      _sign(config, payload),
+      signature,
+    )) {
+      return null;
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(payload))),
+      );
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map<String, Object?>) return null;
+    final exp = decoded['exp'];
+    if (exp is! int) return null;
+    if (!ignoreExpiry &&
+        exp <= _clock().toUtc().millisecondsSinceEpoch ~/ 1000) {
+      return null;
+    }
+    return decoded;
+  }
+
+  String _sign(AgentOAuthConfig config, String payload) => base64Url
+      .encode(
+        Hmac(sha256, config.signingKey).convert(utf8.encode(payload)).bytes,
+      )
+      .replaceAll('=', '');
+
+  // Connections -----------------------------------------------------------
+
+  /// Every app connected by sign-in or token, newest first.
+  Future<List<AgentConnectionView>> listConnections(
+    Session session,
+    UuidValue userId,
+  ) async {
+    final grants = await AgentOAuthGrant.db.find(
+      session,
+      where: (g) => g.userId.equals(userId),
+      orderBy: (g) => g.createdAt.desc(),
+    );
+    final tokens = await AgentAccessToken.db.find(
+      session,
+      where: (t) => t.userId.equals(userId),
+      orderBy: (t) => t.createdAt.desc(),
+    );
+    final views = [
+      for (final grant in grants)
+        AgentConnectionView(
+          id: grant.id!,
+          kind: 'oauth',
+          name: grant.clientName,
+          accessLevel: grant.accessLevel,
+          createdAt: grant.createdAt,
+          lastUsedAt: grant.lastUsedAt,
+          revokedAt: grant.revokedAt,
+        ),
+      for (final token in tokens)
+        AgentConnectionView(
+          id: token.id!,
+          kind: 'token',
+          name: token.name,
+          accessLevel: token.canWrite
+              ? AgentAccessLevel.write
+              : token.canPropose
+              ? AgentAccessLevel.propose
+              : AgentAccessLevel.read,
+          createdAt: token.createdAt,
+          lastUsedAt: token.lastUsedAt,
+          revokedAt: token.revokedAt,
+        ),
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return views;
+  }
+
+  /// Disconnects one app the user connected by sign-in.
+  Future<void> revokeConnection(
+    Session session, {
+    required UuidValue userId,
+    required UuidValue grantId,
+  }) async {
+    final grant = await AgentOAuthGrant.db.findById(session, grantId);
+    if (grant == null || grant.userId != userId) {
+      throw NotFoundException(message: 'Connection not found');
+    }
+    await _revokeGrant(session, grantId);
+  }
+
+  Future<void> _revokeGrant(Session session, UuidValue grantId) async {
+    final grant = await AgentOAuthGrant.db.findById(session, grantId);
+    if (grant == null || grant.revokedAt != null) return;
+    await AgentOAuthGrant.db.updateRow(
+      session,
+      grant.copyWith(revokedAt: _clock().toUtc()),
+    );
+  }
+
+  // Helpers ---------------------------------------------------------------
+
+  /// The S256 PKCE challenge for [verifier].
+  static String pkceChallenge(String verifier) => base64Url
+      .encode(sha256.convert(ascii.encode(verifier)).bytes)
+      .replaceAll('=', '');
+
+  /// Lowercase hex SHA-256.
+  static String hash(String secret) =>
+      AgentAccessTokenService.hashToken(secret);
+
+  /// Whether [clientId] is a Client ID Metadata Document URL.
+  static bool isMetadataDocumentId(String clientId) {
+    final uri = Uri.tryParse(clientId);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.path.length > 1 &&
+        !uri.hasFragment &&
+        uri.userInfo.isEmpty;
+  }
+
+  /// Whether a client may register [uri] as a redirect: HTTPS, an HTTP
+  /// loopback address (RFC 8252), or a native app's private scheme.
+  static bool isAllowedRedirect(String uri) {
+    final parsed = Uri.tryParse(uri);
+    if (parsed == null || !parsed.hasScheme || parsed.hasFragment) {
+      return false;
+    }
+    final scheme = parsed.scheme.toLowerCase();
+    if (scheme == 'https') return parsed.host.isNotEmpty;
+    if (scheme == 'http') return _isLoopback(uri);
+    return !const {
+      'javascript',
+      'data',
+      'file',
+      'vbscript',
+      'about',
+      'blob',
+      'ftp',
+      'ws',
+      'wss',
+    }.contains(scheme);
+  }
+
+  /// Whether [requested] matches [registered]: exactly, or for loopback
+  /// URIs on any port (RFC 8252 section 7.3).
+  static bool redirectMatches(String registered, String requested) {
+    if (registered == requested) return true;
+    if (!_isLoopback(registered) || !_isLoopback(requested)) return false;
+    final a = Uri.parse(registered);
+    final b = Uri.parse(requested);
+    return a.scheme == b.scheme &&
+        a.host == b.host &&
+        a.path == b.path &&
+        a.query == b.query;
+  }
+
+  static bool _isLoopback(String uri) {
+    final parsed = Uri.tryParse(uri);
+    if (parsed == null || parsed.scheme != 'http') return false;
+    return const {'localhost', '127.0.0.1', '::1', '[::1]'}.contains(
+      parsed.host,
+    );
+  }
+
+  /// Google's connected apps keep one refresh token for the link's life.
+  static bool _keepsRefreshToken(List<String> uris) => uris.every((uri) {
+    final host = Uri.tryParse(uri)?.host ?? '';
+    return RegExp(
+      r'^oauth-redirect(-sandbox|-test)?\.googleusercontent\.com$',
+    ).hasMatch(host);
+  });
+
+  static String? _cleanName(Object? value) {
+    if (value is! String) return null;
+    final cleaned = value.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '').trim();
+    if (cleaned.isEmpty) return null;
+    return cleaned.length > _maxNameLength
+        ? cleaned.substring(0, _maxNameLength)
+        : cleaned;
+  }
+
+  static String _hostOf(String uri) {
+    final parsed = Uri.tryParse(uri);
+    if (parsed == null) return 'An AI app';
+    return parsed.host.isEmpty ? parsed.scheme : parsed.host;
+  }
+
+  static String _randomToken(int bytes) {
+    final random = Random.secure();
+    return base64Url
+        .encode(List<int>.generate(bytes, (_) => random.nextInt(256)))
+        .replaceAll('=', '');
+  }
+
+  static String _withParams(String uri, Map<String, String> params) {
+    final parsed = Uri.parse(uri);
+    return parsed
+        .replace(queryParameters: {...parsed.queryParameters, ...params})
+        .toString();
+  }
+
+  AgentOAuthConfig _requireConfig(Session session) {
+    final config = AgentOAuthConfig.of(session);
+    if (config == null) {
+      throw NotFoundException(
+        message: 'Connecting AI apps is not set up on this server.',
+      );
+    }
+    return config;
+  }
+
+  static Map<String, Object?> _oauthError(String error, String description) => {
+    'error': error,
+    'error_description': description,
+  };
+
+  static AgentMcpResponse _tokenError(String error, String description) =>
+      _json(400, _oauthError(error, description));
+
+  static AgentMcpResponse _json(int status, Map<String, Object?> body) =>
+      AgentMcpResponse(
+        statusCode: status,
+        body: jsonEncode(body),
+        headers: const {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+        },
+      );
+
+  static AgentMcpResponse _redirect(String location) => AgentMcpResponse(
+    statusCode: 302,
+    headers: {'location': location, 'cache-control': 'no-store'},
+  );
+
+  static AgentMcpResponse _page(int status, String message) {
+    final text = const HtmlEscape().convert(message);
+    return AgentMcpResponse(
+      statusCode: status,
+      body:
+          '''
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenBudget</title>
+</head>
+<body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5">
+<h1>Could not connect</h1>
+<p>$text</p>
+<p>Go back to your AI app and try connecting again.</p>
+</body>
+</html>
+''',
+      headers: const {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    );
+  }
+}
+
+class _MetadataDocument {
+  const _MetadataDocument({
+    required this.name,
+    required this.redirectUris,
+    required this.clientUri,
+  });
+
+  final String name;
+  final List<String> redirectUris;
+  final String? clientUri;
+}

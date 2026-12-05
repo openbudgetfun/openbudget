@@ -20,16 +20,18 @@ abstract class AgentAccessTokenView
     required this.name,
     required this.tokenPrefix,
     required this.canPropose,
+    bool? canWrite,
     required this.createdAt,
     this.lastUsedAt,
     this.revokedAt,
-  });
+  }) : canWrite = canWrite ?? false;
 
   factory AgentAccessTokenView({
     required _isc.UuidValue id,
     required String name,
     required String tokenPrefix,
     required bool canPropose,
+    bool? canWrite,
     required DateTime createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
@@ -45,6 +47,9 @@ abstract class AgentAccessTokenView
       canPropose: _isc.BoolJsonExtension.fromJson(
         jsonSerialization['canPropose'],
       ),
+      canWrite: jsonSerialization['canWrite'] == null
+          ? null
+          : _isc.BoolJsonExtension.fromJson(jsonSerialization['canWrite']),
       createdAt: _isc.DateTimeJsonExtension.fromJson(
         jsonSerialization['createdAt'],
       ),
@@ -68,6 +73,9 @@ abstract class AgentAccessTokenView
 
   bool canPropose;
 
+  /// Whether the token may change data directly. Older clients omit it.
+  bool canWrite;
+
   DateTime createdAt;
 
   DateTime? lastUsedAt;
@@ -82,6 +90,7 @@ abstract class AgentAccessTokenView
     String? name,
     String? tokenPrefix,
     bool? canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt = const _isc.$UndefinedDateTime(),
     DateTime? revokedAt = const _isc.$UndefinedDateTime(),
@@ -94,6 +103,7 @@ abstract class AgentAccessTokenView
       'name': name,
       'tokenPrefix': tokenPrefix,
       'canPropose': canPropose,
+      'canWrite': canWrite,
       'createdAt': createdAt.toJson(),
       if (lastUsedAt != null) 'lastUsedAt': lastUsedAt?.toJson(),
       if (revokedAt != null) 'revokedAt': revokedAt?.toJson(),
@@ -108,6 +118,7 @@ abstract class AgentAccessTokenView
       'name': name,
       'tokenPrefix': tokenPrefix,
       'canPropose': canPropose,
+      'canWrite': canWrite,
       'createdAt': createdAt.toJson(),
       if (lastUsedAt != null) 'lastUsedAt': lastUsedAt?.toJson(),
       if (revokedAt != null) 'revokedAt': revokedAt?.toJson(),
@@ -126,6 +137,7 @@ class _AgentAccessTokenViewImpl extends AgentAccessTokenView {
     required String name,
     required String tokenPrefix,
     required bool canPropose,
+    bool? canWrite,
     required DateTime createdAt,
     DateTime? lastUsedAt,
     DateTime? revokedAt,
@@ -134,6 +146,7 @@ class _AgentAccessTokenViewImpl extends AgentAccessTokenView {
          name: name,
          tokenPrefix: tokenPrefix,
          canPropose: canPropose,
+         canWrite: canWrite,
          createdAt: createdAt,
          lastUsedAt: lastUsedAt,
          revokedAt: revokedAt,
@@ -148,6 +161,7 @@ class _AgentAccessTokenViewImpl extends AgentAccessTokenView {
     String? name,
     String? tokenPrefix,
     bool? canPropose,
+    bool? canWrite,
     DateTime? createdAt,
     DateTime? lastUsedAt = const _isc.$UndefinedDateTime(),
     DateTime? revokedAt = const _isc.$UndefinedDateTime(),
@@ -157,6 +171,7 @@ class _AgentAccessTokenViewImpl extends AgentAccessTokenView {
       name: name ?? this.name,
       tokenPrefix: tokenPrefix ?? this.tokenPrefix,
       canPropose: canPropose ?? this.canPropose,
+      canWrite: canWrite ?? this.canWrite,
       createdAt: createdAt ?? this.createdAt,
       lastUsedAt: lastUsedAt is _isc.UndefinedSentinel
           ? this.lastUsedAt

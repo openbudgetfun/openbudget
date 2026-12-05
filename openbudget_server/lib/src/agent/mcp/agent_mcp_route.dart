@@ -25,8 +25,7 @@ class AgentMcpRoute extends Route {
       session,
       httpMethod: request.method.value,
       rawBody: body,
-      authorization: headers['authorization'],
-      origin: headers['origin'],
+      headers: headers,
     );
     return _response(result);
   }
@@ -46,10 +45,4 @@ Map<String, String> _headers(Request request) => {
     entry.key.toLowerCase(): entry.value.first,
 };
 
-Result _response(AgentMcpResponse result) => Response(
-  result.statusCode,
-  body: result.body.isEmpty ? null : Body.fromString(result.body),
-  headers: Headers.fromMap({
-    for (final entry in result.headers.entries) entry.key: [entry.value],
-  }),
-);
+Result _response(AgentMcpResponse result) => result.toRelic();

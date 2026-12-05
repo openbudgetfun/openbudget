@@ -1,0 +1,45 @@
+### One authorization request, from the client's redirect to the code
+### exchange.
+###
+### The connect screen finds it by [handle]. Approving it stores a one-time
+### code's hash; the token endpoint consumes it once.
+class: AgentOAuthRequest
+serverOnly: true
+table: agent_oauth_request
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  ### Random handle the connect screen carries in its URL.
+  handle: String
+  clientId: String
+  redirectUri: String
+  ### The client's opaque state, echoed back on the redirect.
+  state: String?
+  ### S256 PKCE challenge.
+  codeChallenge: String
+  ### The scopes the client asked for, space separated.
+  scope: String
+  ### The MCP server URL the token is for (RFC 8707).
+  resource: String
+  createdAt: DateTime
+  ### The person must approve before this time.
+  expiresAt: DateTime
+  ### The person who approved it.
+  userId: UuidValue?
+  ### What the person granted.
+  accessLevel: AgentAccessLevel?
+  ### SHA-256 of the authorization code, once approved.
+  codeHash: String?
+  codeExpiresAt: DateTime?
+  ### When the code was exchanged. A second exchange revokes the grant.
+  usedAt: DateTime?
+  deniedAt: DateTime?
+  ### The grant the code produced.
+  grantId: UuidValue?
+indexes:
+  agent_oauth_request_handle_unique_idx:
+    fields: handle
+    unique: true
+  agent_oauth_request_code_idx:
+    fields: codeHash
+  agent_oauth_request_expiry_idx:
+    fields: expiresAt

@@ -47,6 +47,12 @@ pub(crate) fn for_entity_route(
 	sign_in(navigation, route.clone(), After::Route { route, entity_id })
 }
 
+/// Prompts for sign-in in place on a screen that needs an account but no
+/// budget, then shows that screen again.
+pub(crate) fn in_place(navigation: &Navigation) -> Element {
+	sign_in(navigation, navigation.current(), After::Stay)
+}
+
 fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
