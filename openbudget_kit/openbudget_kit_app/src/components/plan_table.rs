@@ -410,9 +410,15 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 			}
 			drawing.push_stroke(hatch, state(row).pen(), 1.3);
 		} else if end > 1.0 {
+			// A funded or paid category fills in its own hue; one that
+			// needs money keeps the status pen, with its words beside it.
+			let pen = match state(row) {
+				MoneyState::Funded | MoneyState::NothingLeft => hue_for(&row.envelope.name).fill,
+				other => other.pen(),
+			};
 			drawing.push_stroke(
 				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
-				state(row).pen(),
+				pen,
 				5.2,
 			);
 		}
@@ -443,7 +449,7 @@ fn row_name(name: &str) -> Element {
 	let icon = if emoji {
 		slot.child(Text(mark).class("text-base"))
 	} else {
-		let hue = hue_for(label);
+		let hue = hue_for(name);
 		slot.class(tone_class("bg", hue.wash)).child(
 			Text(mark)
 				.class("text-[0.8125rem] font-bold")

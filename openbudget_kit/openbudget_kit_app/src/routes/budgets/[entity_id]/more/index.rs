@@ -733,11 +733,14 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			// The phone's tab bar reaches this page through More, and the
 			// pages it leads to go back to "More", so the title says More
 			// there; the sidebar and rail name it Settings.
-			.child(calm::title(if crate::navigation::phone_width() {
-				"More"
-			} else {
-				"Settings"
-			}))
+			.child(calm::title_in(
+				if crate::navigation::phone_width() {
+					"More"
+				} else {
+					"Settings"
+				},
+				crate::theme::GRAPE,
+			))
 			.children(toast)
 			.child(content),
 	);

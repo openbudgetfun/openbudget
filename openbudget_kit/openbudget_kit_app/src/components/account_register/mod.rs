@@ -267,7 +267,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					.on_press(move || close.close_sheet()),
 			)
 	} else {
-		calm::title("Accounts")
+		calm::title_in("Accounts", crate::theme::MINT)
 	};
 	let mut list = View().role(Role::List);
 	for account in accounts

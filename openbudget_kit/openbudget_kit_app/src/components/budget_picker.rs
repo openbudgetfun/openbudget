@@ -351,6 +351,7 @@ fn list(
 			.class("relative min-h-14 flex-row items-center gap-4 rounded-lg px-2 py-2")
 			.class(tone_class("hover:bg", MIST))
 			.child(calm::row_rule(calm::Rule::Light))
+			.child(monogram_tile(&budget.name))
 			.child(name);
 		if here {
 			row = row.class(tone_class("bg", MIST));
@@ -378,6 +379,27 @@ fn list(
 				.aria_label(format!("{title} budgets"))
 				.class("w-full")
 				.children(rows.map(|row| View().role(Role::ListItem).child(row))),
+		)
+}
+
+/// A budget's initials on a tile in its own hue, the same in every list.
+fn monogram_tile(name: &str) -> Element {
+	let hue = crate::theme::hue_for(name);
+	let initials: String = name
+		.split_whitespace()
+		.filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+		.take(2)
+		.flat_map(char::to_uppercase)
+		.collect();
+	View()
+		.aria_hidden(true)
+		.class("size-11 shrink-0 items-center justify-center rounded-xl border-2")
+		.class(tone_class("bg", hue.wash))
+		.class(tone_class("border", hue.pen))
+		.child(
+			Text(initials)
+				.class("text-base font-bold")
+				.class(tone_class("text", hue.pen)),
 		)
 }
 

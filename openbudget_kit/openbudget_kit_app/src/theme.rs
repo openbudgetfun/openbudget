@@ -93,38 +93,45 @@ pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
 
 /// One of the app's named colours: a pen that reads as text, icon or chart
 /// stroke on the paper, the mist and the sidebar, and a wash that tints a
-/// surface while the ink on it stays readable.
+/// surface while the ink on it stays readable. In dark the wash is the night
+/// mist with a fifth of the pen mixed in, so a card reads as a coloured
+/// outline on a tinted night rather than a muddy slab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hue {
 	/// Strokes, icons, chart lines and coloured words.
 	pub pen: Tone,
 	/// The tint behind a selected item, a chip or a card that wears the hue.
 	pub wash: Tone,
+	/// A bright solid fill for bars, slices and swatches: the hue at full
+	/// strength on the light paper (where the pen is darkened to read as
+	/// text), and the pen itself on the night.
+	pub fill: Tone,
 }
 
-const fn hue(pen: (u32, u32), wash: (u32, u32)) -> Hue {
+const fn hue(pen: (u32, u32), wash: (u32, u32), fill: u32) -> Hue {
 	Hue {
 		pen: tone(pen.0, pen.1),
 		wash: tone(wash.0, wash.1),
+		fill: tone(fill, pen.1),
 	}
 }
 
 /// Pink, from the envelope in the mark: the Plan.
-pub const PINK: Hue = hue((0xc8_1f_66, 0xff_7a_b6), (0xff_dc_ea, 0x4a_21_48));
+pub const PINK: Hue = hue((0xc8_1f_66, 0xff_7a_b6), (0xff_dc_ea, 0x50_30_58), 0xff_5c_9e);
 /// Mint: money that came in and money with a job; the accounts.
-pub const MINT: Hue = hue((0x0b_7f_52, 0x5e_e6_b0), (0xcf_f5_e3, 0x17_3f_3a));
+pub const MINT: Hue = hue((0x0b_7f_52, 0x5e_e6_b0), (0xcf_f5_e3, 0x30_45_56), 0x2d_d4_a0);
 /// Grape, the brand's own violet: looking back in Reflect.
-pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x33_28_5e));
+pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x42_38_66), 0x8b_6c_f6);
 /// Sun, from the coin in the mark: what repeats, and what money kept.
-pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x43_38_1e));
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x50_42_46), 0xff_c8_3d);
 /// Sky: the Money Guide and anything it suggests.
-pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x19_36_5a));
+pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x32_3f_66), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
-pub const CORAL: Hue = hue((0xc2_3a_26, 0xff_8a_6b), (0xff_dc_d2, 0x4a_26_32));
+pub const CORAL: Hue = hue((0xc2_3a_26, 0xff_8a_6b), (0xff_dc_d2, 0x50_33_49), 0xff_7a_59);
 /// Teal, from the mark's shadow: the books.
-pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_3f_48));
+pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x2f_44_62), 0x2c_c7_d1);
 /// Lime: a spare hue for a seventh group or chart series.
-pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x2e_3d_16));
+pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x42_46_45), 0x9b_d9_3c);
 
 /// The hues in the order categories, groups and chart series take them, so
 /// neighbours never share a colour.

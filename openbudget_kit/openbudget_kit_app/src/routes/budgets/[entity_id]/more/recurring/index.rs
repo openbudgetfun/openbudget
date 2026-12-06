@@ -2546,11 +2546,14 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		)
 	});
 
-	let heading = Heading(1, "Recurring")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Recurring", FocusRequest::new()));
+	let heading = calm::with_squiggle(
+		Heading(1, "Recurring")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Recurring", FocusRequest::new())),
+		crate::theme::SUN,
+	);
 	let summary = snapshot
 		.as_ref()
 		.filter(|snapshot| !snapshot.schedules.is_empty())
@@ -2640,8 +2643,9 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			let screen = screen.clone();
 			View()
 				.class("w-full gap-3 py-6")
-				.child(Icon::Recurring.draw("size-12", BALLPOINT))
-				.child(calm::empty(
+				.child(calm::empty_card(
+					Icon::Recurring,
+					SUN,
 					"Nothing repeats yet. Add rent, pay or a subscription once and OpenBudget adds it on each date.",
 					(!form_open).then(|| calm::primary_with_reason(
 						SketchPrimary("Add schedule")

@@ -8,11 +8,8 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::WiredBox;
-use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::components;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::BudgetMonth;
@@ -459,10 +456,10 @@ fn banner_panel(
 	actions: impl IntoIterator<Item = Element>,
 	stats: [(&str, i64); 3],
 ) -> Element {
-	let frame = components::boxed(51, FillStyle::None, None, OPENBUDGET);
-	View()
-		.class("relative shrink-0 px-2 py-2 min-[600px]:px-3 min-[900px]:px-5 min-[900px]:py-3")
-		.child(layer(&frame.drawing()))
+	// The month's money on a sticker card in the brand's violet: the one
+	// card on the page that lifts off it.
+	let content = View()
+		.class("relative px-3 py-3 min-[900px]:px-5 min-[900px]:py-4")
 		.child(
 			View()
 				.class(
@@ -512,7 +509,8 @@ fn banner_panel(
 								)
 						})),
 				),
-		)
+		);
+	sketch::sticker(crate::theme::GRAPE, 51, content).class("shrink-0")
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -951,11 +949,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let add = selection.clone();
 			let add_opener = FocusRequest::new();
 			content = content
-				.child(
-					crate::components::ledger_icons::Icon::Plan
-						.draw("size-12", crate::theme::BALLPOINT),
-				)
-				.child(calm::empty(
+				.child(calm::empty_card(
+					crate::components::ledger_icons::Icon::Plan,
+					crate::theme::PINK,
 					"Add your first group to give your categories a place.",
 					Some(
 						sketch::SketchPrimary("Add a group")

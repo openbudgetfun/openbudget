@@ -506,11 +506,14 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 
-	let title = Heading(1, "Taxes")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Taxes", FocusRequest::new()));
+	let title = calm::with_squiggle(
+		Heading(1, "Taxes")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Taxes", FocusRequest::new())),
+		crate::theme::CORAL,
+	);
 	let header = if wide {
 		View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
@@ -571,10 +574,17 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				}
 				State::Unsupported(entity) => {
 					View()
-						.class("w-full max-w-[36rem] gap-3")
-						.child(Text(format!("{} · {}", entity.name, entity.country_code)))
-						.child(Text(
+						.class("w-full max-w-[40rem] gap-3")
+						.child(
+							Text(format!("{} · {}", entity.name, entity.country_code))
+								.class("text-sm")
+								.class(tone_class("text", INK_2)),
+						)
+						.child(calm::empty_card(
+							Icon::Taxes,
+							crate::theme::CORAL,
 							"Tax preparation is available here for UK individual and company entities.",
+							None,
 						))
 				}
 				State::Missing(entity) => {

@@ -768,11 +768,23 @@ impl Ledger {
 					"w-full",
 				))
 				.on_press(move || ledger.toggle_split(&row_id))
-		} else {
+		} else if category.is_empty() {
 			cell_text(&category, Line::Small, &tone_class("text", INK_3), "w-full")
+		} else {
+			// A category is written in the hue it wears on Plan and Reflect.
+			cell_text(
+				&category,
+				Line::Small,
+				&tone_class("text", hue_for(&category).pen),
+				"w-full",
+			)
 		};
-		let outflow = figure(&amount, txn.amount_minor < 0);
-		let inflow = figure(&amount, txn.amount_minor >= 0);
+		let outflow = figure(&amount, txn.amount_minor < 0, "");
+		let inflow = figure(
+			&amount,
+			txn.amount_minor >= 0,
+			&tone_class("text", FUNDED_PEN),
+		);
 		let ledger = self.clone();
 		let row_id = id.to_owned();
 		let keys = self.clone();
@@ -1011,7 +1023,7 @@ fn cell_text(value: &str, size: Line, style: &str, place: &str) -> Element {
 	text
 }
 
-fn figure(value: &str, present: bool) -> Element {
+fn figure(value: &str, present: bool, pen: &str) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(MONEY)
@@ -1020,7 +1032,7 @@ fn figure(value: &str, present: bool) -> Element {
 			cell_text(
 				value,
 				Line::Body,
-				&format!("text-end {FIGURES}"),
+				&format!("text-end {FIGURES} {pen}"),
 				"w-full items-end",
 			)
 		}))

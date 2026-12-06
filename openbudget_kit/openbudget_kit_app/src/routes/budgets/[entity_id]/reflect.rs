@@ -742,15 +742,35 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 }
 
 /// One of the four figures at the top.
-fn figure(label: &str, value: Element, note: Option<String>, spoken: String) -> Element {
-	View()
-		.class("min-w-0 gap-1 py-3 pr-3")
+fn figure(
+	label: &str,
+	hue: Hue,
+	value: Element,
+	note: Option<String>,
+	spoken: String,
+	trend: Option<Vec<i64>>,
+) -> Element {
+	let content = View()
+		.class("min-w-0 gap-1 px-3 py-3")
 		.aria_label(spoken)
 		.child(
-			Text(label.to_uppercase())
-				.aria_hidden(true)
-				.class("text-[0.8125rem] font-bold tracking-wider")
-				.class(tone_class("text", INK_2)),
+			View()
+				.class("flex-row items-center justify-between gap-2")
+				.child(
+					Text(label.to_uppercase())
+						.aria_hidden(true)
+						.class("text-[0.8125rem] font-bold tracking-wider")
+						.class(tone_class("text", INK)),
+				)
+				.children(
+					trend
+						.filter(|values| values.len() >= 2)
+						.map(|values| {
+							charts::sparkline(&values, hue, &format!("{label} month by month"))
+								.aria_hidden(true)
+								.class("max-[599px]:hidden")
+						}),
+				),
 		)
 		.child(value.aria_hidden(true))
 		.children(note.map(|note| {
@@ -758,7 +778,8 @@ fn figure(label: &str, value: Element, note: Option<String>, spoken: String) -> 
 				.aria_hidden(true)
 				.class("text-sm")
 				.class(tone_class("text", INK_2))
-		}))
+		}));
+	crate::components::sketch::sticker(hue, 61 + label.len() as i64, content)
 }
 
 fn plain_figure(text: String) -> Element {
@@ -832,21 +853,35 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let worth_text = amount(worth.total, currency);
 	let income_note = average(income).or_else(|| so_far.clone());
 	let spent_note = average(spent).or(so_far);
+	let trend = |value: fn(&MonthFigures) -> i128| {
+		Some(
+			report
+				.months
+				.iter()
+				.map(|month| i64::try_from(value(month)).unwrap_or(0))
+				.collect::<Vec<_>>(),
+		)
+	};
 	let cells = [
 		figure(
 			"Income",
+			MINT,
 			plain_figure(income_text.clone()),
 			income_note.clone(),
 			spoken("Income", &income_text, &income_note),
+			trend(|month| month.income),
 		),
 		figure(
 			"Spending",
+			CORAL,
 			plain_figure(spent_text.clone()),
 			spent_note.clone(),
 			spoken("Spending", &spent_text, &spent_note),
+			trend(|month| month.spent),
 		),
 		figure(
 			"Kept",
+			SUN,
 			View().class("self-start").child(calm::money_marker(
 				kept_state,
 				&kept_text,
@@ -856,9 +891,11 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			)),
 			kept_note.clone(),
 			spoken("Kept", &kept_text, &kept_note),
+			trend(MonthFigures::kept),
 		),
 		figure(
 			"Net worth",
+			GRAPE,
 			plain_figure(worth_text.clone()).class(if worth.total < 0 {
 				tone_class("text", OVERSPENT_PEN)
 			} else {
@@ -866,6 +903,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			}),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
+			None,
 		),
 	];
 	let wide = navigation::table_width();
@@ -874,28 +912,14 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 		.aria_label(format!("{} at a glance", report.period.label()))
 		.test_id("reflect-figures")
 		.class("w-full")
-		.child(calm::rule(Rule::Strong))
 		.child(View().class("w-full flex-row flex-wrap").children(
-			cells.into_iter().enumerate().map(|(index, cell)| {
-				let mut cell = View()
-					.class("relative min-w-0")
-					.class(if wide { "flex-1 pl-4" } else { "w-1/2 pl-1" })
-					.child(cell);
-				if index > 0 && (wide || index % 2 == 1) {
-					cell = cell.child(
-						View()
-							.aria_hidden(true)
-							.class("absolute top-3 bottom-3 left-0 w-px")
-							.class(tone_class("bg", RULE)),
-					);
-				}
-				if !wide && index < 2 {
-					cell = cell.child(calm::row_rule(Rule::Light));
-				}
-				cell
+			cells.into_iter().map(|cell| {
+				View()
+					.class("relative min-w-0 p-1.5")
+					.class(if wide { "flex-1" } else { "w-1/2" })
+					.child(cell)
 			}),
 		))
-		.child(calm::rule(Rule::Light))
 }
 
 /// `text` set against the right edge of a column `width` wide.
@@ -914,7 +938,7 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 		(width, height),
 		vec![Shape::rectangle(1.0, 2.0, filled, height - 4.0)],
 		hue.pen,
-		Some((FillStyle::Solid, hue.pen)),
+		Some((FillStyle::Solid, hue.fill)),
 		1.0,
 		seed,
 	));
@@ -1774,14 +1798,17 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		}
 	};
 
-	let heading = Heading(1, "Reflect")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival(
-			"Reflect",
-			leptoskit::native::FocusRequest::new(),
-		));
+	let heading = calm::with_squiggle(
+		Heading(1, "Reflect")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival(
+				"Reflect",
+				leptoskit::native::FocusRequest::new(),
+			)),
+		crate::theme::GRAPE,
+	);
 	let report = screen.report.get();
 	let period_label = match &report {
 		Load::Ready(report) => Some(report.period.label()),
@@ -1821,8 +1848,9 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		(Load::Ready(report), Some(budget)) if report.is_empty() => {
 			View()
 				.class("w-full gap-3 py-6")
-				.child(Icon::Reflect.draw("size-12", BALLPOINT))
-				.child(calm::empty(
+				.child(calm::empty_card(
+					Icon::Reflect,
+					GRAPE,
 					if report.period.last == budget.current && report.months.len() == 1 {
 						format!("Nothing spent yet in {}.", report.period.first.format("%B"))
 					} else {

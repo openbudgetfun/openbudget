@@ -76,6 +76,60 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 			None,
 			&budget_amount(need, currency),
 		));
+	// Where this month's plan sends the money, largest first, each category
+	// in the hue it wears on every screen.
+	let mut assigned: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.allocated_minor > 0)
+		.map(|row| (row.envelope.name.clone(), row.allocated_minor))
+		.collect();
+	assigned.sort_by(|a, b| b.1.cmp(&a.1));
+	if !assigned.is_empty() {
+		let total: i64 = assigned.iter().map(|(_, minor)| *minor).sum();
+		let mut shares: Vec<_> = assigned
+			.iter()
+			.take(5)
+			.map(|(name, minor)| {
+				crate::components::charts::Share::new(
+					name.clone(),
+					*minor,
+					crate::theme::hue_for(name),
+				)
+			})
+			.collect();
+		let rest: i64 = assigned.iter().skip(5).map(|(_, minor)| *minor).sum();
+		if rest > 0 {
+			shares.push(crate::components::charts::Share::new(
+				format!("{} more", assigned.len() - 5),
+				rest,
+				crate::theme::Hue {
+					pen: crate::theme::CONTROL,
+					wash: crate::theme::MIST_2,
+					fill: crate::theme::CONTROL,
+				},
+			));
+		}
+		details = details
+			.child(calm::rule(Rule::Light))
+			.child(Heading(3, "Where the plan sends it").class(DISPLAY).class("text-lg"))
+			.child(
+				crate::components::charts::ShareBar::new(
+					"plan-glance-shares",
+					format!(
+						"{} assigned this month, largest first: {}.",
+						budget_amount(total, currency),
+						assigned
+							.iter()
+							.take(5)
+							.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, currency)))
+							.collect::<Vec<_>>()
+							.join(", ")
+					),
+					currency.clone(),
+					shares,
+				)
+				.render(),
+			);
+	}
 	let overspent: Vec<_> = plan_table::rows(month)
 		.filter(|row| row.available_minor < 0)
 		.collect();

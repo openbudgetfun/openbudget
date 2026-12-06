@@ -1120,13 +1120,18 @@ fn stream(
 			.role(Role::Group)
 			.aria_label("Suggested questions")
 			.class("w-full flex-row flex-wrap gap-2");
-		for question in SUGGESTED {
+		// Each starting question on a chip of its own colour, so the empty
+		// conversation feels like an invitation rather than a form.
+		for (index, question) in SUGGESTED.into_iter().enumerate() {
 			let page = page.clone();
+			let hue = [crate::theme::SKY, crate::theme::PINK, crate::theme::MINT, crate::theme::SUN]
+				[index % 4];
 			questions = questions.child(
 				Pressable(question)
 					.aria_description("Puts this question in the message box")
-					.class("min-h-11 justify-center rounded-[1.375rem] px-4 py-2")
-					.class(tone_class("bg", MIST))
+					.class("min-h-11 justify-center rounded-[1.375rem] border-2 px-4 py-2")
+					.class(tone_class("bg", hue.wash))
+					.class(tone_class("border", hue.pen))
 					.class(tone_class("hover:bg", SELECT))
 					.on_press(move || {
 						page.draft.set(question.to_owned());
@@ -1142,8 +1147,8 @@ fn stream(
 					})
 					.child(
 						Text(question)
-							.class("text-sm")
-							.class(tone_class("text", crate::theme::BALLPOINT)),
+							.class("text-sm font-semibold")
+							.class(tone_class("text", crate::theme::INK)),
 					),
 			);
 		}
@@ -1303,11 +1308,14 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let focus = FocusRequest::new();
 	let snapshot = state.get();
 
-	let title = Heading(1, "Money Guide")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Money Guide", FocusRequest::new()));
+	let title = calm::with_squiggle(
+		Heading(1, "Money Guide")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Money Guide", FocusRequest::new())),
+		crate::theme::SKY,
+	);
 	let new_page = page.clone();
 	let start = move || new_conversation(&new_page);
 	let open_title = snapshot

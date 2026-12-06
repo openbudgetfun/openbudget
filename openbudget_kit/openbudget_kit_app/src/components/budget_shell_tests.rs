@@ -326,9 +326,9 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 			.unwrap();
 		assert_eq!(
 			sidebar.props.background,
-			Some(color(if dark { MIST.dark } else { MIST.light }))
+			Some(color(if dark { SIDEBAR.dark } else { SIDEBAR.light }))
 		);
-		// The prominent Add tab is filled with the brand blue in both
+		// The prominent Add tab is filled with the brand violet in both
 		// appearances, never an ink or paper-white slab.
 		let primary =
 			layer(&frame_ink(OPENBUDGET.ink(), Some(BRAND), 3).drawing()).resolved(&StyleContext {

@@ -242,10 +242,44 @@ pub(crate) fn arrives(element: Element) -> Element {
 /// Tab order.
 #[track_caller]
 pub(crate) fn title(text: &str) -> Element {
-	Heading(1, text)
-		.class(DISPLAY)
-		.class(crate::theme::TITLE)
-		.focus_on(on_arrival(text, FocusRequest::new()))
+	title_in(text, crate::theme::PINK)
+}
+
+/// A page title with its section's squiggle in `hue` under it.
+#[track_caller]
+pub(crate) fn title_in(text: &str, hue: crate::theme::Hue) -> Element {
+	with_squiggle(
+		Heading(1, text)
+			.class(DISPLAY)
+			.class(crate::theme::TITLE)
+			.focus_on(on_arrival(text, FocusRequest::new())),
+		hue,
+	)
+}
+
+/// A page heading with its section's squiggle under it.
+pub(crate) fn with_squiggle(heading: Element, hue: crate::theme::Hue) -> Element {
+	View()
+		.class("min-w-0 gap-0.5")
+		.child(heading)
+		.child(squiggle(hue.pen))
+}
+
+/// A short wavy line drawn by hand under a page title, in `pen`.
+pub(crate) fn squiggle(pen: leptoskit_skribble::Tone) -> Element {
+	use leptoskit_skribble::InkDrawing;
+	use leptoskit_skribble::skribble_core::InkScaling;
+	let mut drawing = InkDrawing::new(64.0, 10.0, InkScaling::Stretch);
+	drawing.push_stroke(
+		"M2 6 Q7 1.5 12 5.5 Q17 9.5 22 5.2 Q27 1 32 5.4 Q37 9.6 42 5.3 Q47 1.2 52 5.6 Q57 9.2 62 4.6"
+			.into(),
+		pen,
+		2.4,
+	);
+	View()
+		.class("relative h-2.5 w-16")
+		.aria_hidden(true)
+		.child(leptoskit_skribble::ink::layer(&drawing))
 }
 
 /// A sheet's title. It takes focus once each time the sheet opens, so
@@ -526,6 +560,48 @@ pub(crate) fn primary_with_reason(button: Element, reason: Option<String>) -> El
 		}
 		None => button,
 	}
+}
+
+/// A screen's empty state on a sticker card in `hue`: the screen's icon on a
+/// drawn disc, one sentence, and the one action that fixes it. Use it where
+/// a whole screen or section has nothing yet; [`empty`] stays for a quiet
+/// line inside a list.
+pub(crate) fn empty_card(
+	icon: Icon,
+	hue: crate::theme::Hue,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+) -> Element {
+	use leptoskit_skribble::FillStyle;
+	use leptoskit_skribble::skribble_core::Canvas;
+	use leptoskit_skribble::skribble_core::Ink;
+	use leptoskit_skribble::skribble_core::InkShape;
+	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(64.0, 64.0), 71, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Hachure, hue.pen);
+	let content = View()
+		.class("gap-3 px-5 py-5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-5")
+		.child(
+			View()
+				.class("relative size-16 shrink-0 items-center justify-center")
+				.aria_hidden(true)
+				.child(layer(&disc.drawing()))
+				.child(
+					View()
+						.class("relative size-11 items-center justify-center rounded-[22px]")
+						.class(tone_class("bg", crate::theme::PAPER))
+						.child(icon.draw("size-7", hue.pen)),
+				),
+		)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-3")
+				.child(Text(sentence.into()).class("text-lg").class(crate::theme::LARGE_LEADING))
+				.children(fix),
+		);
+	View()
+		.class("w-full max-w-2xl py-2")
+		.child(crate::components::sketch::sticker(hue, 73, content))
 }
 
 /// An empty state: one sentence, and the one action that fixes it.

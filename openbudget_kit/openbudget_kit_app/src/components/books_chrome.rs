@@ -180,10 +180,13 @@ pub(crate) fn header_under_sheet(
 	current: Option<Segment>,
 	tools: Option<Element>,
 ) -> Element {
-	let heading = Heading(1, "Books")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING);
+	let heading = calm::with_squiggle(
+		Heading(1, "Books")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING),
+		crate::theme::TEAL,
+	);
 	layout(navigation, entity_id, current, tools, false, heading)
 }
 
@@ -194,11 +197,14 @@ fn header_with(
 	tools: Option<Element>,
 	filled: bool,
 ) -> Element {
-	let heading = Heading(1, "Books")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Books", FocusRequest::new()));
+	let heading = calm::with_squiggle(
+		Heading(1, "Books")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Books", FocusRequest::new())),
+		crate::theme::TEAL,
+	);
 	layout(navigation, entity_id, current, tools, filled, heading)
 }
 

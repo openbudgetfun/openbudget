@@ -848,11 +848,18 @@ impl BarChart {
 					shapes.push(Shape::rectangle(x, top, bar, bottom - top));
 				}
 			}
+			// A solid bar takes the bright fill under a pen outline; a
+			// hatched one draws its lines in the pen, which reads on paper.
+			let fill = if bars.fill == FillStyle::Solid {
+				bars.hue.fill
+			} else {
+				bars.hue.pen
+			};
 			drawing.paths.extend(scribble(
 				size,
 				shapes,
 				bars.hue.pen,
-				Some((bars.fill, bars.hue.pen)),
+				Some((bars.fill, fill)),
 				1.5,
 				211 + set as i64 * 2,
 			));
@@ -1007,14 +1014,7 @@ impl ShareBar {
 				size,
 				vec![Shape::rectangle(x, 1.0, part, height - 2.0)],
 				INK,
-				Some((
-					if index % 2 == 0 {
-						FillStyle::Solid
-					} else {
-						FillStyle::Hachure
-					},
-					share.hue.pen,
-				)),
+				Some((FillStyle::Solid, share.hue.fill)),
 				1.2,
 				311 + index as i64,
 			));
@@ -1032,7 +1032,7 @@ impl ShareBar {
 		let bar = View()
 			.class("relative h-6 w-full")
 			.aria_hidden(true)
-			.child(layer(&self.drawing((canvas(24.0).0, 24.0))));
+			.child(layer(&self.drawing((360.0, 24.0))));
 		let rows = self.shares.iter().map(|share| {
 			let percent = if total > 0 && share.minor > 0 {
 				format!("{}%", (i128::from(share.minor) * 100 + total / 2) / total)
@@ -1045,7 +1045,7 @@ impl ShareBar {
 				.child(
 					View()
 						.class("size-3 shrink-0 rounded-[3px]")
-						.class(tone_class("bg", share.hue.pen)),
+						.class(tone_class("bg", share.hue.fill)),
 				)
 				.child(Text(share.label.clone()).class("min-w-0 flex-1 truncate text-sm"))
 				.child(
@@ -1158,6 +1158,7 @@ impl StageStrip {
 				Hue {
 					pen: CONTROL,
 					wash: NOTHING_LEFT_MARKER,
+					fill: CONTROL,
 				}
 			} else {
 				CORAL
@@ -1170,14 +1171,11 @@ impl StageStrip {
 				size,
 				vec![Shape::rectangle(4.0, top, size.0 - 8.0, size.1 - 2.0 - top)],
 				hue.pen,
-				Some((
-					if now {
-						FillStyle::Solid
-					} else {
-						FillStyle::Hachure
-					},
-					hue.pen,
-				)),
+				Some(if now {
+					(FillStyle::Solid, hue.fill)
+				} else {
+					(FillStyle::Hachure, hue.pen)
+				}),
 				1.4,
 				501 + index as i64,
 			));

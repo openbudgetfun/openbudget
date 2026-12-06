@@ -256,3 +256,34 @@ mod tests {
 		assert!(!framed.props.draws_own_focus());
 	}
 }
+
+/// A sticker card: `content` on a hand-drawn rectangle washed in `hue`,
+/// outlined in the hue's pen, with a solid copy of it set a few points down
+/// and right behind, like a cut-paper card lifted off the page. It gives a
+/// surface depth without a shadow, which no host draws the same way.
+///
+/// `content` brings its own padding.
+pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	use leptoskit_skribble::FillStyle;
+	let canvas = Canvas::new(320.0, 120.0);
+	let shadow = Ink::outline(InkShape::Rectangle, canvas, seed + 1, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Solid, hue.fill);
+	let face = Ink::outline(InkShape::Rectangle, canvas, seed, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Solid, hue.wash);
+	View()
+		.class("relative min-w-0 pb-[5px] pr-[5px]")
+		.child(
+			View()
+				.class("absolute top-[5px] left-[5px] right-0 bottom-0")
+				.aria_hidden(true)
+				.child(layer(&shadow.drawing())),
+		)
+		.child(
+			View()
+				.class("relative min-w-0")
+				.child(layer(&face.drawing()))
+				.child(content),
+		)
+}
