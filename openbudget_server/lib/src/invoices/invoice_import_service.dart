@@ -194,12 +194,32 @@ class InvoiceImportResult {
 /// twice changes nothing.
 abstract final class InvoiceImportService {
   /// Imports [contacts], then [invoices], in one database transaction.
+  ///
+  /// Pass [transaction] to make the import part of a larger one, such as a
+  /// whole-budget import that should commit or roll back together.
   static Future<InvoiceImportResult> importInvoices(
     Session session, {
     required UuidValue entityId,
     List<ImportedContact> contacts = const [],
     List<ImportedInvoice> invoices = const [],
-  }) => session.db.transaction((transaction) async {
+    Transaction? transaction,
+  }) {
+    if (transaction != null) {
+      return _import(session, entityId, contacts, invoices, transaction);
+    }
+    return session.db.transaction(
+      (transaction) =>
+          _import(session, entityId, contacts, invoices, transaction),
+    );
+  }
+
+  static Future<InvoiceImportResult> _import(
+    Session session,
+    UuidValue entityId,
+    List<ImportedContact> contacts,
+    List<ImportedInvoice> invoices,
+    Transaction transaction,
+  ) async {
     final entity = await EntityAccess.requireOwned(
       session,
       entityId,
@@ -422,7 +442,7 @@ abstract final class InvoiceImportService {
       invoicesSkipped: skipped,
       nextNumber: profile.nextNumber,
     );
-  });
+  }
 
   static InvoiceLine _line(
     UuidValue invoiceId,
