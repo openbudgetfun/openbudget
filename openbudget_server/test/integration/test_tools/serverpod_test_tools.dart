@@ -111,6 +111,10 @@ import 'package:openbudget_server/src/generated/members/entity_role.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/private_ai/private_ai_status.dart'
+    as _isk187su;
+import 'package:openbudget_server/src/generated/private_ai/private_guide.dart'
+    as _il8xtohj;
 import 'package:openbudget_server/src/generated/receipts/inbox_receipt.dart'
     as _ipwwe7l2;
 import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
@@ -368,6 +372,8 @@ class TestEndpoints {
 
   late final _PlaidEndpoint plaid;
 
+  late final _PrivateAiEndpoint privateAi;
+
   late final _ReceiptEndpoint receipt;
 
   late final _RecurringTransactionEndpoint recurringTransaction;
@@ -473,6 +479,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     plaid = _PlaidEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    privateAi = _PrivateAiEndpoint(
       endpoints,
       serializationManager,
     );
@@ -2177,6 +2187,41 @@ class _BillingEndpoint {
           endpointPath: 'billing',
           methodName: 'createStripeCheckout',
           parameters: _ist.testObjectToJson({
+            'successUrl': successUrl,
+            'cancelUrl': cancelUrl,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<String>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<String> createStripeCheckoutForPlan(
+    _ist.TestSessionBuilder sessionBuilder,
+    String planId,
+    String successUrl,
+    String cancelUrl,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'billing',
+            method: 'createStripeCheckoutForPlan',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'billing',
+          methodName: 'createStripeCheckoutForPlan',
+          parameters: _ist.testObjectToJson({
+            'planId': planId,
             'successUrl': successUrl,
             'cancelUrl': cancelUrl,
           }),
@@ -4903,6 +4948,138 @@ class _PlaidEndpoint {
           _localUniqueSession,
           _localCallContext.arguments,
         ) as _ida.Future<_iyqk0wcc.PlaidConnection>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _PrivateAiEndpoint {
+  _PrivateAiEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_isk187su.PrivateAiStatus> status(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'privateAi',
+            method: 'status',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'privateAi',
+          methodName: 'status',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_isk187su.PrivateAiStatus>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_isk187su.PrivateAiStatus> setEnabled(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required bool enabled,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'privateAi',
+            method: 'setEnabled',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'privateAi',
+          methodName: 'setEnabled',
+          parameters: _ist.testObjectToJson({'enabled': enabled}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_isk187su.PrivateAiStatus>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_il8xtohj.PrivateGuide> guide(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'privateAi',
+            method: 'guide',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'privateAi',
+          methodName: 'guide',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_il8xtohj.PrivateGuide>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<String> runTool(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    String name,
+    String argumentsJson,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'privateAi',
+            method: 'runTool',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'privateAi',
+          methodName: 'runTool',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'name': name,
+            'argumentsJson': argumentsJson,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<String>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

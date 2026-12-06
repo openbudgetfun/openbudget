@@ -57,6 +57,7 @@ jwtRefresh:
 billing:
   - getEntitlement:
   - createStripeCheckout:
+  - createStripeCheckoutForPlan:
   - createStripePortal:
   - getSolanaPlan:
   - solanaSubscriptionChallenge:
@@ -149,6 +150,11 @@ plaid:
   - listConnections:
   - removeConnection:
   - importSandboxAccounts:
+privateAi:
+  - status:
+  - setEnabled:
+  - guide:
+  - runTool:
 receipt:
   - beginInboxUpload:
   - keepInInbox:

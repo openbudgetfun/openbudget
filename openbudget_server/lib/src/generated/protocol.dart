@@ -196,6 +196,8 @@ import 'members/entity_role.dart' as _iu532oub;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'private_ai/private_ai_status.dart' as _ikix5u8n;
+import 'private_ai/private_guide.dart' as _i1bis6rt;
 import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_attachment.dart' as _it5m4ofp;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
@@ -359,6 +361,8 @@ export 'members/entity_role.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'private_ai/private_ai_status.dart';
+export 'private_ai/private_guide.dart';
 export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_attachment.dart';
 export 'receipts/receipt_review.dart';
@@ -537,6 +541,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
+          _is.getType<_ikix5u8n.PrivateAiStatus>,
+          _is.getType<_i1bis6rt.PrivateGuide>,
           _is.getType<_i040jp58.InboxReceipt>,
           _is.getType<_it5m4ofp.ReceiptAttachment>,
           _is.getType<_iuhpjei8.ReceiptReview>,
@@ -701,6 +707,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
+          _is.getType<_ikix5u8n.PrivateAiStatus?>,
+          _is.getType<_i1bis6rt.PrivateGuide?>,
           _is.getType<_i040jp58.InboxReceipt?>,
           _is.getType<_it5m4ofp.ReceiptAttachment?>,
           _is.getType<_iuhpjei8.ReceiptReview?>,
@@ -951,6 +959,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'PrivateAiStatus',
+          'PrivateGuide',
           'InboxReceipt',
           'ReceiptAttachment',
           'ReceiptReview',
@@ -3017,6 +3027,12 @@ class Protocol extends _is.DatabaseSerializationManager
           columnType: _isp.ColumnType.text,
           isNullable: false,
           dartType: 'protocol:EntitlementStatus',
+        ),
+        _isp.ColumnDefinition(
+          name: 'planId',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
         ),
         _isp.ColumnDefinition(
           name: 'currentPeriodStart',
@@ -6095,6 +6111,13 @@ class Protocol extends _is.DatabaseSerializationManager
           dartType: 'String',
         ),
         _isp.ColumnDefinition(
+          name: 'privateGuide',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
           name: 'updatedAt',
           columnType: _isp.ColumnType.timestampWithoutTimeZone,
           isNullable: false,
@@ -7191,6 +7214,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
     }
+    if (t == _ikix5u8n.PrivateAiStatus) {
+      return _ikix5u8n.PrivateAiStatus.fromJson(data) as T;
+    }
+    if (t == _i1bis6rt.PrivateGuide) {
+      return _i1bis6rt.PrivateGuide.fromJson(data) as T;
+    }
     if (t == _i040jp58.InboxReceipt) {
       return _i040jp58.InboxReceipt.fromJson(data) as T;
     }
@@ -7814,6 +7843,13 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_i1vmvtrm.PlaidConnection?>()) {
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_ikix5u8n.PrivateAiStatus?>()) {
+      return (data != null ? _ikix5u8n.PrivateAiStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i1bis6rt.PrivateGuide?>()) {
+      return (data != null ? _i1bis6rt.PrivateGuide.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_i040jp58.InboxReceipt?>()) {
       return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
@@ -8685,6 +8721,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _ikix5u8n.PrivateAiStatus => 'PrivateAiStatus',
+      _i1bis6rt.PrivateGuide => 'PrivateGuide',
       _i040jp58.InboxReceipt => 'InboxReceipt',
       _it5m4ofp.ReceiptAttachment => 'ReceiptAttachment',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
@@ -8961,6 +8999,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _ikix5u8n.PrivateAiStatus():
+        return 'PrivateAiStatus';
+      case _i1bis6rt.PrivateGuide():
+        return 'PrivateGuide';
       case _i040jp58.InboxReceipt():
         return 'InboxReceipt';
       case _it5m4ofp.ReceiptAttachment():
@@ -9427,6 +9469,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'PrivateAiStatus') {
+      return deserialize<_ikix5u8n.PrivateAiStatus>(data['data']);
+    }
+    if (dataClassName == 'PrivateGuide') {
+      return deserialize<_i1bis6rt.PrivateGuide>(data['data']);
     }
     if (dataClassName == 'InboxReceipt') {
       return deserialize<_i040jp58.InboxReceipt>(data['data']);

@@ -181,6 +181,8 @@ import 'members/entity_role.dart' as _iu532oub;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'private_ai/private_ai_status.dart' as _ikix5u8n;
+import 'private_ai/private_guide.dart' as _i1bis6rt;
 import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
 import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
@@ -329,6 +331,8 @@ export 'members/entity_role.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'private_ai/private_ai_status.dart';
+export 'private_ai/private_guide.dart';
 export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_review.dart';
 export 'receipts/receipt_suggestions.dart';
@@ -492,6 +496,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
+          _isc.getType<_ikix5u8n.PrivateAiStatus>,
+          _isc.getType<_i1bis6rt.PrivateGuide>,
           _isc.getType<_i040jp58.InboxReceipt>,
           _isc.getType<_iuhpjei8.ReceiptReview>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions>,
@@ -640,6 +646,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
+          _isc.getType<_ikix5u8n.PrivateAiStatus?>,
+          _isc.getType<_i1bis6rt.PrivateGuide?>,
           _isc.getType<_i040jp58.InboxReceipt?>,
           _isc.getType<_iuhpjei8.ReceiptReview?>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions?>,
@@ -873,6 +881,8 @@ class Protocol extends _isc.SerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'PrivateAiStatus',
+          'PrivateGuide',
           'InboxReceipt',
           'ReceiptReview',
           'ReceiptSuggestions',
@@ -1215,6 +1225,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
+    }
+    if (t == _ikix5u8n.PrivateAiStatus) {
+      return _ikix5u8n.PrivateAiStatus.fromJson(data) as T;
+    }
+    if (t == _i1bis6rt.PrivateGuide) {
+      return _i1bis6rt.PrivateGuide.fromJson(data) as T;
     }
     if (t == _i040jp58.InboxReceipt) {
       return _i040jp58.InboxReceipt.fromJson(data) as T;
@@ -1770,6 +1786,13 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i1vmvtrm.PlaidConnection?>()) {
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_ikix5u8n.PrivateAiStatus?>()) {
+      return (data != null ? _ikix5u8n.PrivateAiStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i1bis6rt.PrivateGuide?>()) {
+      return (data != null ? _i1bis6rt.PrivateGuide.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_i040jp58.InboxReceipt?>()) {
       return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
@@ -2614,6 +2637,8 @@ class Protocol extends _isc.SerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _ikix5u8n.PrivateAiStatus => 'PrivateAiStatus',
+      _i1bis6rt.PrivateGuide => 'PrivateGuide',
       _i040jp58.InboxReceipt => 'InboxReceipt',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
       _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
@@ -2861,6 +2886,10 @@ class Protocol extends _isc.SerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _ikix5u8n.PrivateAiStatus():
+        return 'PrivateAiStatus';
+      case _i1bis6rt.PrivateGuide():
+        return 'PrivateGuide';
       case _i040jp58.InboxReceipt():
         return 'InboxReceipt';
       case _iuhpjei8.ReceiptReview():
@@ -3276,6 +3305,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'PrivateAiStatus') {
+      return deserialize<_ikix5u8n.PrivateAiStatus>(data['data']);
+    }
+    if (dataClassName == 'PrivateGuide') {
+      return deserialize<_i1bis6rt.PrivateGuide>(data['data']);
     }
     if (dataClassName == 'InboxReceipt') {
       return deserialize<_i040jp58.InboxReceipt>(data['data']);

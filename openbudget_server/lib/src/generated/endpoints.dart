@@ -73,6 +73,7 @@ import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../members/member_endpoint.dart' as _ilbw8umk;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
+import '../private_ai/private_ai_endpoint.dart' as _i0bvkw7q;
 import '../receipts/receipt_endpoint.dart' as _itek3rfq;
 import '../recurring_transactions/recurring_transaction_endpoint.dart'
     as _ipwgw1dv;
@@ -212,6 +213,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'plaid',
+          null,
+        ),
+      'privateAi': _i0bvkw7q.PrivateAiEndpoint()
+        ..initialize(
+          server,
+          'privateAi',
           null,
         ),
       'receipt': _itek3rfq.ReceiptEndpoint()
@@ -1449,6 +1456,37 @@ class Endpoints extends _is.EndpointDispatch {
               ) async => (endpoints['billing'] as _irc9lmoc.BillingEndpoint)
                   .createStripeCheckout(
                     session,
+                    params['successUrl'],
+                    params['cancelUrl'],
+                  ),
+        ),
+        'createStripeCheckoutForPlan': _is.MethodConnector(
+          name: 'createStripeCheckoutForPlan',
+          params: {
+            'planId': _is.ParameterDescription(
+              name: 'planId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'successUrl': _is.ParameterDescription(
+              name: 'successUrl',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'cancelUrl': _is.ParameterDescription(
+              name: 'cancelUrl',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['billing'] as _irc9lmoc.BillingEndpoint)
+                  .createStripeCheckoutForPlan(
+                    session,
+                    params['planId'],
                     params['successUrl'],
                     params['cancelUrl'],
                   ),
@@ -3556,6 +3594,91 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['entityId'],
                     plaidInstitutionId: params['plaidInstitutionId'],
+                  ),
+        ),
+      },
+    );
+    connectors['privateAi'] = _is.EndpointConnector(
+      name: 'privateAi',
+      endpoint: endpoints['privateAi']!,
+      methodConnectors: {
+        'status': _is.MethodConnector(
+          name: 'status',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['privateAi'] as _i0bvkw7q.PrivateAiEndpoint)
+                  .status(session),
+        ),
+        'setEnabled': _is.MethodConnector(
+          name: 'setEnabled',
+          params: {
+            'enabled': _is.ParameterDescription(
+              name: 'enabled',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['privateAi'] as _i0bvkw7q.PrivateAiEndpoint)
+                  .setEnabled(
+                    session,
+                    enabled: params['enabled'],
+                  ),
+        ),
+        'guide': _is.MethodConnector(
+          name: 'guide',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['privateAi'] as _i0bvkw7q.PrivateAiEndpoint).guide(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'runTool': _is.MethodConnector(
+          name: 'runTool',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'argumentsJson': _is.ParameterDescription(
+              name: 'argumentsJson',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['privateAi'] as _i0bvkw7q.PrivateAiEndpoint)
+                  .runTool(
+                    session,
+                    params['entityId'],
+                    params['name'],
+                    params['argumentsJson'],
                   ),
         ),
       },

@@ -29,6 +29,7 @@ abstract class Entitlement
     required this.source,
     required this.externalId,
     required this.status,
+    this.planId,
     required this.currentPeriodStart,
     required this.currentPeriodEnd,
     DateTime? createdAt,
@@ -42,6 +43,7 @@ abstract class Entitlement
     required _i34ejbb7.EntitlementSource source,
     required String externalId,
     required _iudzg4q8.EntitlementStatus status,
+    String? planId,
     required DateTime currentPeriodStart,
     required DateTime currentPeriodEnd,
     DateTime? createdAt,
@@ -61,6 +63,7 @@ abstract class Entitlement
       status: _iudzg4q8.EntitlementStatus.fromJson(
         (jsonSerialization['status'] as String),
       ),
+      planId: jsonSerialization['planId'] as String?,
       currentPeriodStart: _is.DateTimeJsonExtension.fromJson(
         jsonSerialization['currentPeriodStart'],
       ),
@@ -93,6 +96,10 @@ abstract class Entitlement
 
   _iudzg4q8.EntitlementStatus status;
 
+  /// The plan paid for, such as `openbudget_private_monthly`. Null for rows
+  /// written before plans had ids, which are OpenBudget Plus.
+  String? planId;
+
   DateTime currentPeriodStart;
 
   DateTime currentPeriodEnd;
@@ -113,6 +120,7 @@ abstract class Entitlement
     _i34ejbb7.EntitlementSource? source,
     String? externalId,
     _iudzg4q8.EntitlementStatus? status,
+    String? planId,
     DateTime? currentPeriodStart,
     DateTime? currentPeriodEnd,
     DateTime? createdAt,
@@ -127,6 +135,7 @@ abstract class Entitlement
       'source': source.toJson(),
       'externalId': externalId,
       'status': status.toJson(),
+      if (planId != null) 'planId': planId,
       'currentPeriodStart': currentPeriodStart.toJson(),
       'currentPeriodEnd': currentPeriodEnd.toJson(),
       'createdAt': createdAt.toJson(),
@@ -143,6 +152,7 @@ abstract class Entitlement
       'source': source.toJson(),
       'externalId': externalId,
       'status': status.toJson(),
+      if (planId != null) 'planId': planId,
       'currentPeriodStart': currentPeriodStart.toJson(),
       'currentPeriodEnd': currentPeriodEnd.toJson(),
       'createdAt': createdAt.toJson(),
@@ -178,6 +188,8 @@ abstract class Entitlement
   }
 }
 
+class _Undefined {}
+
 class _EntitlementImpl extends Entitlement {
   _EntitlementImpl({
     _is.UuidValue? id,
@@ -185,6 +197,7 @@ class _EntitlementImpl extends Entitlement {
     required _i34ejbb7.EntitlementSource source,
     required String externalId,
     required _iudzg4q8.EntitlementStatus status,
+    String? planId,
     required DateTime currentPeriodStart,
     required DateTime currentPeriodEnd,
     DateTime? createdAt,
@@ -195,6 +208,7 @@ class _EntitlementImpl extends Entitlement {
          source: source,
          externalId: externalId,
          status: status,
+         planId: planId,
          currentPeriodStart: currentPeriodStart,
          currentPeriodEnd: currentPeriodEnd,
          createdAt: createdAt,
@@ -211,6 +225,7 @@ class _EntitlementImpl extends Entitlement {
     _i34ejbb7.EntitlementSource? source,
     String? externalId,
     _iudzg4q8.EntitlementStatus? status,
+    Object? planId = _Undefined,
     DateTime? currentPeriodStart,
     DateTime? currentPeriodEnd,
     DateTime? createdAt,
@@ -222,6 +237,7 @@ class _EntitlementImpl extends Entitlement {
       source: source ?? this.source,
       externalId: externalId ?? this.externalId,
       status: status ?? this.status,
+      planId: planId is String? ? planId : this.planId,
       currentPeriodStart: currentPeriodStart ?? this.currentPeriodStart,
       currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
       createdAt: createdAt ?? this.createdAt,
@@ -253,6 +269,11 @@ class EntitlementUpdateTable extends _is.UpdateTable<EntitlementTable> {
   _is.ColumnValue<_iudzg4q8.EntitlementStatus, _iudzg4q8.EntitlementStatus>
   status(_iudzg4q8.EntitlementStatus value) => _is.ColumnValue(
     table.status,
+    value,
+  );
+
+  _is.ColumnValue<String, String> planId(String? value) => _is.ColumnValue(
+    table.planId,
     value,
   );
 
@@ -302,6 +323,10 @@ class EntitlementTable extends _is.Table<_is.UuidValue?> {
       this,
       _is.EnumSerialization.byName,
     );
+    planId = _is.ColumnString(
+      'planId',
+      this,
+    );
     currentPeriodStart = _is.ColumnDateTime(
       'currentPeriodStart',
       this,
@@ -334,6 +359,10 @@ class EntitlementTable extends _is.Table<_is.UuidValue?> {
 
   late final _is.ColumnEnum<_iudzg4q8.EntitlementStatus> status;
 
+  /// The plan paid for, such as `openbudget_private_monthly`. Null for rows
+  /// written before plans had ids, which are OpenBudget Plus.
+  late final _is.ColumnString planId;
+
   late final _is.ColumnDateTime currentPeriodStart;
 
   late final _is.ColumnDateTime currentPeriodEnd;
@@ -349,6 +378,7 @@ class EntitlementTable extends _is.Table<_is.UuidValue?> {
     source,
     externalId,
     status,
+    planId,
     currentPeriodStart,
     currentPeriodEnd,
     createdAt,
