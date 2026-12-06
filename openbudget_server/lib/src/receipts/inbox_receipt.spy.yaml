@@ -1,4 +1,5 @@
-### A saved receipt in a personal budget's private receipt inbox.
+### A kept document (a receipt, a letter, a multi-page scan) in a budget's
+### private Documents.
 class: InboxReceipt
 fields:
   id: UuidValue
@@ -11,3 +12,9 @@ fields:
   optimized: bool
   ### The uploaded photo's size before normalisation, when optimized is true.
   originalSizeBytes: int?
+  ### The name to show. Null shows fileName.
+  title: String?
+  ### Pages in a scanned PDF, when the scanner counted them.
+  pageCount: int?
+  ### How many things this document is attached to.
+  linkCount: int?
