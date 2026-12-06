@@ -1,0 +1,25 @@
+### One import of another app's data into an entity, from its first file to
+### the last record written.
+class: DataImport
+table: data_import
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The signed-in user who started it.
+  userId: UuidValue
+  source: DataImportSource
+  status: DataImportStatus
+  ### File names as added, for the history list. Empty for the YNAB API.
+  fileNames: List<String>
+  ### What the preview found; null until previewed.
+  summary: DataImportSummary?
+  ### What applying has done; null until applying starts.
+  progress: DataImportProgress?
+  ### Why the last step failed.
+  error: String?
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+  appliedAt: DateTime?
+indexes:
+  data_import_entity_idx:
+    fields: entityId, createdAt

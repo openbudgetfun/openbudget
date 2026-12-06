@@ -1,0 +1,8 @@
+### The YNAB plans a personal access token can read, or why none could be
+### read. The app shows [error] as it is: the client does not copy server
+### exception text.
+class: YnabPlanList
+fields:
+  plans: List<YnabPlanChoice>
+  ### Why YNAB could not be read, in one sentence for the person.
+  error: String?
