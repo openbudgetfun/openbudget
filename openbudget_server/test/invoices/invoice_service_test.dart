@@ -747,5 +747,34 @@ void main() {
         expect(view.deliveries, isEmpty);
       }
     });
+
+    test(
+      'then an import inside a larger transaction rolls back with it',
+      () async {
+        final book = await newBook();
+
+        await expectLater(
+          book.session.db.transaction((transaction) async {
+            final result = await InvoiceImportService.importInvoices(
+              book.session,
+              entityId: book.entity.id!,
+              contacts: const [
+                ImportedContact(sourceId: 'c-9', name: 'Rolled Back'),
+              ],
+              transaction: transaction,
+            );
+            expect(result.contactsCreated, 1);
+            throw StateError('the larger import failed');
+          }),
+          throwsStateError,
+        );
+        final contacts = await endpoint.contacts(book.session, book.entity.id!);
+
+        expect(
+          contacts.where((contact) => contact.name == 'Rolled Back'),
+          isEmpty,
+        );
+      },
+    );
   });
 }
