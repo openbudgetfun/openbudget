@@ -1,0 +1,24 @@
+### What a preview found, before anything is written.
+class: DataImportSummary
+fields:
+  ### The YNAB plan's name, or the first file's name.
+  title: String
+  ### The currency of plan amounts (assigned money and goals). Null when the
+  ### source has no plan.
+  planCurrencyCode: String?
+  accounts: List<DataImportAccountView>
+  categoryCount: int
+  envelopeCount: int
+  transactionCount: int
+  transferCount: int
+  allocationCount: int
+  goalCount: int
+  contactCount: int
+  invoiceCount: int
+  ### First and last transaction dates.
+  firstDate: DateTime?
+  lastDate: DateTime?
+  ### How many of the transactions and transfers an earlier run of the same
+  ### import already brought over.
+  alreadyImportedCount: int
+  notes: List<DataImportNote>

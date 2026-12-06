@@ -1,0 +1,6 @@
+### A YNAB plan the person can import.
+class: YnabPlanChoice
+fields:
+  id: String
+  name: String
+  lastModifiedOn: DateTime?

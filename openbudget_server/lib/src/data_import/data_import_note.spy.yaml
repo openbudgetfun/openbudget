@@ -1,0 +1,8 @@
+### Something an import left out or changed, said once with a count.
+class: DataImportNote
+fields:
+  ### Stable code, such as `cardPayments` or `unpairedTransfer`.
+  code: String
+  ### One plain sentence for the person.
+  message: String
+  count: int

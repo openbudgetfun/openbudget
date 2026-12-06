@@ -1,0 +1,22 @@
+### A record another app had, and the row an import made for it. Running the
+### same import again skips every linked record, so it adds only what is new.
+class: DataImportLink
+table: data_import_link
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The source family and its scope, such as `ynab:<plan id>` or `monarch`.
+  scope: String
+  ### account, category, envelope, goal, transaction, transfer, allocation,
+  ### contact or invoice.
+  kind: String
+  sourceId: String
+  ### The row made. Null when the record could not be written and was
+  ### skipped, so later steps do not retry it forever.
+  targetId: UuidValue?
+  dataImportId: UuidValue
+  createdAt: DateTime, default=now
+indexes:
+  data_import_link_source_unique_idx:
+    fields: entityId, scope, kind, sourceId
+    unique: true
