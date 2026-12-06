@@ -10,6 +10,8 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'dart:typed_data' as _idt;
+
 import 'package:openbudget_core/openbudget_core.dart' as _ifz8weqz;
 import 'package:openbudget_server/src/generated/agent/oauth/agent_access_level.dart'
     as _i95hp32y;
@@ -20,6 +22,12 @@ import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kin
 import 'package:openbudget_server/src/generated/future_calls.dart' as _iwv90kfd;
 import 'package:openbudget_server/src/generated/goals/goal_plan_request.dart'
     as _ikadpd7j;
+import 'package:openbudget_server/src/generated/invoices/contact_input.dart'
+    as _ilqiy8ts;
+import 'package:openbudget_server/src/generated/invoices/invoice_draft_input.dart'
+    as _igxg8fdg;
+import 'package:openbudget_server/src/generated/invoices/invoice_profile_input.dart'
+    as _idr68tf3;
 import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmation.dart'
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
@@ -76,6 +84,7 @@ import '../envelopes/envelope_endpoint.dart' as _in6dn9dl;
 import '../fx_rates/fx_rate_endpoint.dart' as _i7xoygut;
 import '../goals/goal_endpoint.dart' as _i5n5ce2l;
 import '../institutions/institution_endpoint.dart' as _i9rhv37i;
+import '../invoices/invoice_endpoint.dart' as _iqyu1his;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
@@ -201,6 +210,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'institution',
+          null,
+        ),
+      'invoice': _iqyu1his.InvoiceEndpoint()
+        ..initialize(
+          server,
+          'invoice',
           null,
         ),
       'ledger': _ia4une1r.LedgerEndpoint()
@@ -2785,6 +2800,451 @@ class Endpoints extends _is.EndpointDispatch {
                         session,
                         locationCode: params['locationCode'],
                       ),
+        ),
+      },
+    );
+    connectors['invoice'] = _is.EndpointConnector(
+      name: 'invoice',
+      endpoint: endpoints['invoice']!,
+      methodConnectors: {
+        'profile': _is.MethodConnector(
+          name: 'profile',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).profile(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'saveProfile': _is.MethodConnector(
+          name: 'saveProfile',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'input': _is.ParameterDescription(
+              name: 'input',
+              type: _is.getType<_idr68tf3.InvoiceProfileInput>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .saveProfile(
+                    session,
+                    params['entityId'],
+                    params['input'],
+                  ),
+        ),
+        'setLogo': _is.MethodConnector(
+          name: 'setLogo',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'bytes': _is.ParameterDescription(
+              name: 'bytes',
+              type: _is.getType<_idt.ByteData>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).setLogo(
+                    session,
+                    params['entityId'],
+                    params['bytes'],
+                  ),
+        ),
+        'clearLogo': _is.MethodConnector(
+          name: 'clearLogo',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).clearLogo(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'contacts': _is.MethodConnector(
+          name: 'contacts',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).contacts(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'saveContact': _is.MethodConnector(
+          name: 'saveContact',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'input': _is.ParameterDescription(
+              name: 'input',
+              type: _is.getType<_ilqiy8ts.ContactInput>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .saveContact(
+                    session,
+                    params['entityId'],
+                    params['input'],
+                  ),
+        ),
+        'archiveContact': _is.MethodConnector(
+          name: 'archiveContact',
+          params: {
+            'contactId': _is.ParameterDescription(
+              name: 'contactId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .archiveContact(
+                    session,
+                    params['contactId'],
+                  ),
+        ),
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).list(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'get': _is.MethodConnector(
+          name: 'get',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).get(
+                    session,
+                    params['invoiceId'],
+                  ),
+        ),
+        'saveDraft': _is.MethodConnector(
+          name: 'saveDraft',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'input': _is.ParameterDescription(
+              name: 'input',
+              type: _is.getType<_igxg8fdg.InvoiceDraftInput>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).saveDraft(
+                    session,
+                    params['entityId'],
+                    params['input'],
+                  ),
+        ),
+        'deleteDraft': _is.MethodConnector(
+          name: 'deleteDraft',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .deleteDraft(
+                    session,
+                    params['invoiceId'],
+                  ),
+        ),
+        'issue': _is.MethodConnector(
+          name: 'issue',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).issue(
+                    session,
+                    params['invoiceId'],
+                  ),
+        ),
+        'send': _is.MethodConnector(
+          name: 'send',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'toEmail': _is.ParameterDescription(
+              name: 'toEmail',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'message': _is.ParameterDescription(
+              name: 'message',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).send(
+                    session,
+                    params['invoiceId'],
+                    toEmail: params['toEmail'],
+                    message: params['message'],
+                  ),
+        ),
+        'markSent': _is.MethodConnector(
+          name: 'markSent',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint).markSent(
+                    session,
+                    params['invoiceId'],
+                  ),
+        ),
+        'setReminders': _is.MethodConnector(
+          name: 'setReminders',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'enabled': _is.ParameterDescription(
+              name: 'enabled',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .setReminders(
+                    session,
+                    params['invoiceId'],
+                    enabled: params['enabled'],
+                  ),
+        ),
+        'recordPayment': _is.MethodConnector(
+          name: 'recordPayment',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'amountMinor': _is.ParameterDescription(
+              name: 'amountMinor',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'paidOn': _is.ParameterDescription(
+              name: 'paidOn',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+            'transactionId': _is.ParameterDescription(
+              name: 'transactionId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+            'note': _is.ParameterDescription(
+              name: 'note',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .recordPayment(
+                    session,
+                    params['invoiceId'],
+                    params['amountMinor'],
+                    params['paidOn'],
+                    transactionId: params['transactionId'],
+                    note: params['note'],
+                  ),
+        ),
+        'removePayment': _is.MethodConnector(
+          name: 'removePayment',
+          params: {
+            'paymentId': _is.ParameterDescription(
+              name: 'paymentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .removePayment(
+                    session,
+                    params['paymentId'],
+                  ),
+        ),
+        'voidInvoice': _is.MethodConnector(
+          name: 'voidInvoice',
+          params: {
+            'invoiceId': _is.ParameterDescription(
+              name: 'invoiceId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'reason': _is.ParameterDescription(
+              name: 'reason',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .voidInvoice(
+                    session,
+                    params['invoiceId'],
+                    reason: params['reason'],
+                  ),
+        ),
+        'expectedIncome': _is.MethodConnector(
+          name: 'expectedIncome',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'until': _is.ParameterDescription(
+              name: 'until',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['invoice'] as _iqyu1his.InvoiceEndpoint)
+                  .expectedIncome(
+                    session,
+                    params['entityId'],
+                    until: params['until'],
+                  ),
         ),
       },
     );

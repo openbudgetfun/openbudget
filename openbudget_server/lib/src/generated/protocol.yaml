@@ -116,6 +116,26 @@ goal:
   - setSector:
 institution:
   - list:
+invoice:
+  - profile:
+  - saveProfile:
+  - setLogo:
+  - clearLogo:
+  - contacts:
+  - saveContact:
+  - archiveContact:
+  - list:
+  - get:
+  - saveDraft:
+  - deleteDraft:
+  - issue:
+  - send:
+  - markSent:
+  - setReminders:
+  - recordPayment:
+  - removePayment:
+  - voidInvoice:
+  - expectedIncome:
 ledger:
   - enableLedger:
   - listAccounts:
