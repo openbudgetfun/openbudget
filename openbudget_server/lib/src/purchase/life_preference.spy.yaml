@@ -10,8 +10,14 @@ fields:
   statement: String
   ### 0 (not at all) to 5 (a lot).
   importance: int
+  ### Set when the preference answers one of OpenBudget's questions, such
+  ### as income.tutoring or spending.<envelope id>, so a new answer replaces
+  ### the old one. An importance of 3 or more reads as yes.
+  questionKey: String?
   createdAt: DateTime, default=now
   updatedAt: DateTime, default=now
 indexes:
   life_preference_entity_idx:
     fields: entityId, topic
+  life_preference_question_idx:
+    fields: entityId, questionKey

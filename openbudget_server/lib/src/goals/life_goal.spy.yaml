@@ -1,0 +1,29 @@
+### Something the person is saving towards, backed by an envelope whose
+### target-by-date goal holds the money. The envelope's available balance
+### is how much is saved; deleting the goal keeps the envelope and its money.
+class: LifeGoal
+table: life_goal
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The envelope the money is kept in. Null once that envelope is deleted.
+  envelopeId: UuidValue?, relation(parent=envelope, onDelete=SetNull)
+  kind: LifeGoalKind
+  ### The person's own name for it, at most 80 characters.
+  title: String
+  ### Base-currency minor units.
+  targetMinor: int
+  ### ISO 4217 base currency of the entity when the goal was set.
+  currencyCode: String
+  ### UTC calendar date the goal is for.
+  targetDate: DateTime
+  ### The template answers that made the target, as a JSON object of
+  ### integers keyed by input id.
+  answersJson: String
+  ### Yearly growth assumed on the savings, in basis points. 0 for cash.
+  growthBps: int, default=0
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  life_goal_entity_idx:
+    fields: entityId

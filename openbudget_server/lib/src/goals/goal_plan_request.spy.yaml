@@ -1,0 +1,20 @@
+### A goal to plan, from a template's answers or a target given outright.
+class: GoalPlanRequest
+fields:
+  kind: LifeGoalKind
+  ### The person's own name for it. Omit for the template's title.
+  title: String?
+  ### Template answers keyed by input id: money in base-currency minor
+  ### units, counts as whole numbers, percents in basis points.
+  answers: Map<String, int>
+  ### Set the target outright instead of from the answers.
+  targetMinor: int?
+  ### Months from now. Omit with targetDate for the template's default.
+  months: int?
+  ### UTC calendar date the goal is for. Wins over months.
+  targetDate: DateTime?
+  ### Already set aside for it. Omit for nothing, or the goal's envelope
+  ### balance when planning a saved goal.
+  savedMinor: int?
+  ### Yearly growth to assume on the savings, in basis points.
+  growthBps: int?

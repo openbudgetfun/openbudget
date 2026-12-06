@@ -1,0 +1,9 @@
+### A built-in goal "Set a new goal" offers.
+class: GoalTemplateView
+fields:
+  kind: LifeGoalKind
+  title: String
+  ### One concrete version, such as "Visit 10 countries this year".
+  example: String
+  defaultMonths: int
+  inputs: List<GoalInputView>

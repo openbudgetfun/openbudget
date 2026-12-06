@@ -1,0 +1,15 @@
+### The median pay for one kind of work or industry in one country.
+class: PayBenchmarkView
+fields:
+  id: String
+  countryCode: String
+  ### occupation or industry.
+  group: String
+  label: String
+  ### Gross a year, in currencyCode minor units.
+  medianAnnualMinor: int
+  hourlyMinor: int?
+  currencyCode: String
+  period: String
+  basis: String
+  sourceId: String

@@ -1,0 +1,9 @@
+### One spending line and how much of it could go to the goal.
+class: GoalAdjustmentView
+fields:
+  envelopeId: UuidValue?
+  name: String
+  monthlyMinor: int
+  trimMinor: int
+  ### True when the person said they enjoy it, so it was asked last.
+  enjoyed: bool
