@@ -1,0 +1,11 @@
+### A saved goal and how far along it is.
+class: LifeGoalView
+fields:
+  goal: LifeGoal
+  envelopeName: String?
+  ### The envelope's available balance this month.
+  savedMinor: int
+  monthlyNeededMinor: int
+  monthsLeft: int
+  ### reached, onTrack, needsTrims or needsIncome, against today's money.
+  pace: String

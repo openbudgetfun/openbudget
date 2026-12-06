@@ -1,0 +1,9 @@
+### What "Set a new goal" opens with: every template and the goals the
+### person's spending points to.
+class: GoalStartView
+fields:
+  currencyCode: String
+  templates: List<GoalTemplateView>
+  suggestions: List<GoalSuggestionView>
+  ### Bills and needs a month, for the safety-net template.
+  essentialsMonthlyMinor: int

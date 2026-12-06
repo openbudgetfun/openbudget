@@ -1,0 +1,9 @@
+### A page a goal plan cites or signposts.
+class: GoalSourceView
+fields:
+  id: String
+  title: String
+  url: String
+  ### primary or secondary.
+  grade: String
+  checkedOn: DateTime

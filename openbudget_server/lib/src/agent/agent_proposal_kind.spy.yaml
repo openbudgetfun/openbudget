@@ -6,3 +6,4 @@ values:
   - setTransactionTaxCategory
   - setEnvelopeTaxCategory
   - rememberPreference
+  - setGoal

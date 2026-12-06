@@ -1,0 +1,11 @@
+### "Do you enjoy this?" about one flexible spending line.
+class: SpendingQuestionView
+fields:
+  ### The key the answer is remembered under: spending.<envelope id>.
+  questionKey: String
+  envelopeId: UuidValue?
+  name: String
+  monthlyMinor: int
+  question: String
+  ### The person's answer, or null when not asked yet.
+  enjoys: bool?

@@ -1,0 +1,11 @@
+### One figure a goal template asks for.
+class: GoalInputView
+fields:
+  ### Key in the answers map, such as trips or price.
+  id: String
+  label: String
+  ### money (minor units), count, or percent (basis points).
+  kind: String
+  defaultValue: int?
+  optional: bool
+  help: String?
