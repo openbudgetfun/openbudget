@@ -1,0 +1,7 @@
+### One VAT summary row: the net and tax at one rate.
+class: InvoiceTaxSummaryView
+fields:
+  taxKind: InvoiceLineTaxKind
+  rateBasisPoints: int
+  netMinor: int
+  taxMinor: int

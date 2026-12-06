@@ -1,0 +1,20 @@
+### Each time an invoice or a reminder was emailed, or marked as sent by
+### hand. Sent is a delivery log, not a state.
+class: InvoiceDelivery
+table: invoice_delivery
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  invoiceId: UuidValue, relation(parent=invoice, onDelete=Cascade)
+  kind: InvoiceDeliveryKind
+  ### Empty when the owner marked it sent themselves.
+  toEmail: String?
+  subject: String?
+  succeeded: bool
+  ### A short reason when the mail service refused, never a provider body.
+  failure: String?
+  ### SHA-256 of the PDF the link pointed at.
+  pdfSha256: String?
+  createdAt: DateTime, default=now
+indexes:
+  invoice_delivery_invoice_idx:
+    fields: invoiceId, createdAt

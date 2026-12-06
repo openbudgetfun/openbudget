@@ -1,0 +1,83 @@
+### A sales invoice: what an entity asks a customer to pay.
+###
+### Only draft, issued and voided are stored. Sent, part paid, paid and
+### overdue are worked out from deliveries, payments and the due date. An
+### issued invoice's number, lines, amounts and customer details never
+### change; voiding keeps its number.
+class: Invoice
+table: invoice
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  contactId: UuidValue?, relation(parent=contact, onDelete=SetNull)
+  status: InvoiceStatus, default=draft
+  ### Given at issue from the entity's series, or kept from an import.
+  number: String?
+  ### The customer's purchase order or another reference.
+  reference: String?
+  ### ISO 4217 currency the invoice is in.
+  currencyCode: String
+  ### Calendar dates in the entity's time zone, at UTC midnight.
+  issueDate: DateTime
+  ### The tax point, when it differs from the issue date.
+  supplyDate: DateTime?
+  dueDate: DateTime
+  ### Whether unit prices include tax.
+  taxInclusive: bool, default=false
+  taxRounding: InvoiceTaxRoundingMethod, default=perLine
+  ### Copied from the profile at issue, so a later change to the business's
+  ### registration never rewrites an old invoice.
+  taxRegistered: bool, default=false
+  subtotalMinor: int, default=0
+  taxMinor: int, default=0
+  totalMinor: int, default=0
+  ### Sum of payments, kept in step with invoice_payment.
+  paidMinor: int, default=0
+  ### For a UK VAT invoice in another currency: the VAT in sterling, with the
+  ### exact rate (sterling per one invoice unit), its date and source.
+  taxInTaxCurrencyMinor: int?
+  taxCurrencyRate: String?
+  taxCurrencyRateDate: DateTime?
+  ### Customer details as printed, copied from the contact.
+  customerName: String?
+  customerEmail: String?
+  customerAddress: String?
+  customerTaxNumber: String?
+  ### Printed above the payment details.
+  notes: String?
+  ### Business details as printed, copied from the profile at issue.
+  supplierName: String?
+  supplierAddress: String?
+  supplierTaxNumber: String?
+  remindersEnabled: bool, default=true
+  ### How many reminder steps have gone or been skipped.
+  remindersSent: int, default=0
+  lastReminderAt: DateTime?
+  ### Random name for the customer's private link to the PDF.
+  publicToken: String?
+  ### Private storage path and SHA-256 of the issued PDF.
+  pdfPath: String?, scope=serverOnly
+  pdfSha256: String?
+  source: InvoiceSource, default=created
+  ### The invoice's id in the tool it was imported from.
+  sourceId: String?
+  issuedAt: DateTime?
+  firstSentAt: DateTime?
+  voidedAt: DateTime?
+  voidReason: String?
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  invoice_entity_status_due_idx:
+    fields: entityId, status, dueDate
+  invoice_entity_number_unique_idx:
+    fields: entityId, number
+    unique: true
+  invoice_public_token_unique_idx:
+    fields: publicToken
+    unique: true
+  invoice_entity_source_unique_idx:
+    fields: entityId, sourceId
+    unique: true
+  invoice_contact_idx:
+    fields: contactId

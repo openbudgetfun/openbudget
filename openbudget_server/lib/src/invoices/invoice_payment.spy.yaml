@@ -1,0 +1,20 @@
+### Money received against an invoice. The bank movement itself is an
+### ordinary income transaction; this row only says which invoice it paid.
+class: InvoicePayment
+table: invoice_payment
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  invoiceId: UuidValue, relation(parent=invoice, onDelete=Cascade)
+  ### In the invoice currency.
+  amountMinor: int
+  ### Calendar date at UTC midnight.
+  paidOn: DateTime
+  ### The income transaction that brought the money in, when known.
+  transactionId: UuidValue?, relation(parent=transaction, onDelete=SetNull)
+  note: String?
+  createdAt: DateTime, default=now
+indexes:
+  invoice_payment_invoice_idx:
+    fields: invoiceId
+  invoice_payment_transaction_idx:
+    fields: transactionId
