@@ -15,6 +15,8 @@ import 'package:openbudget_server/src/generated/agent/oauth/agent_access_level.d
     as _i95hp32y;
 import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
     as _inwbkajl;
+import 'package:openbudget_server/src/generated/data_import/data_import_source.dart'
+    as _i47hohl0;
 import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kind.dart'
     as _i16hg0wx;
 import 'package:openbudget_server/src/generated/future_calls.dart' as _iwv90kfd;
@@ -61,6 +63,7 @@ import '../auth/jwt_refresh_endpoint.dart' as _inwq3ztq;
 import '../billing/billing_endpoint.dart' as _irc9lmoc;
 import '../budget/budget_endpoint.dart' as _iorb9x3p;
 import '../categories/category_endpoint.dart' as _irthghnb;
+import '../data_import/data_import_endpoint.dart' as _ibyilwpl;
 import '../entities/entity_endpoint.dart' as _ib6f7fzy;
 import '../entities/entity_stream.dart' as _il264xkw;
 import '../envelope_goals/envelope_goal_endpoint.dart' as _i76paldx;
@@ -149,6 +152,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'category',
+          null,
+        ),
+      'dataImport': _ibyilwpl.DataImportEndpoint()
+        ..initialize(
+          server,
+          'dataImport',
           null,
         ),
       'entity': _ib6f7fzy.EntityEndpoint()
@@ -1906,6 +1915,233 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['categoryId'],
                   ),
+        ),
+      },
+    );
+    connectors['dataImport'] = _is.EndpointConnector(
+      name: 'dataImport',
+      endpoint: endpoints['dataImport']!,
+      methodConnectors: {
+        'start': _is.MethodConnector(
+          name: 'start',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'source': _is.ParameterDescription(
+              name: 'source',
+              type: _is.getType<_i47hohl0.DataImportSource>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .start(
+                        session,
+                        params['entityId'],
+                        params['source'],
+                      ),
+        ),
+        'addFilePart': _is.MethodConnector(
+          name: 'addFilePart',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'fileName': _is.ParameterDescription(
+              name: 'fileName',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'partIndex': _is.ParameterDescription(
+              name: 'partIndex',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'base64Part': _is.ParameterDescription(
+              name: 'base64Part',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .addFilePart(
+                        session,
+                        params['importId'],
+                        params['fileName'],
+                        params['partIndex'],
+                        params['base64Part'],
+                      ),
+        ),
+        'preview': _is.MethodConnector(
+          name: 'preview',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'dayFirst': _is.ParameterDescription(
+              name: 'dayFirst',
+              type: _is.getType<bool?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .preview(
+                        session,
+                        params['importId'],
+                        dayFirst: params['dayFirst'],
+                      ),
+        ),
+        'ynabPlans': _is.MethodConnector(
+          name: 'ynabPlans',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .ynabPlans(
+                        session,
+                        params['token'],
+                      ),
+        ),
+        'previewYnab': _is.MethodConnector(
+          name: 'previewYnab',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'planId': _is.ParameterDescription(
+              name: 'planId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .previewYnab(
+                        session,
+                        params['importId'],
+                        params['token'],
+                        params['planId'],
+                      ),
+        ),
+        'applyStep': _is.MethodConnector(
+          name: 'applyStep',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .applyStep(
+                        session,
+                        params['importId'],
+                      ),
+        ),
+        'discard': _is.MethodConnector(
+          name: 'discard',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .discard(
+                        session,
+                        params['importId'],
+                      ),
+        ),
+        'get': _is.MethodConnector(
+          name: 'get',
+          params: {
+            'importId': _is.ParameterDescription(
+              name: 'importId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint).get(
+                    session,
+                    params['importId'],
+                  ),
+        ),
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['dataImport'] as _ibyilwpl.DataImportEndpoint)
+                      .list(
+                        session,
+                        params['entityId'],
+                      ),
         ),
       },
     );

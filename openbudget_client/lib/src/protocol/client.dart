@@ -61,6 +61,12 @@ import 'package:openbudget_client/src/protocol/budget_templates/budget_template_
     as _ik2p0evm;
 import 'package:openbudget_client/src/protocol/categories/category.dart'
     as _iels1fku;
+import 'package:openbudget_client/src/protocol/data_import/data_import.dart'
+    as _i2wsbjkv;
+import 'package:openbudget_client/src/protocol/data_import/data_import_source.dart'
+    as _insleqo9;
+import 'package:openbudget_client/src/protocol/data_import/ynab_plan_list.dart'
+    as _i9n4tv9y;
 import 'package:openbudget_client/src/protocol/entities/entity.dart'
     as _i2ulk6h5;
 import 'package:openbudget_client/src/protocol/entities/entity_changed_event.dart'
@@ -1183,6 +1189,127 @@ class EndpointCategory extends _isc.EndpointRef {
         'category',
         'delete',
         {'categoryId': categoryId},
+      );
+}
+
+/// Brings a person's data over from YNAB, Monarch, Copilot, Mint, Rocket
+/// Money, Lunch Money, Goodbudget, Xero or another app's CSV.
+///
+/// The flow is: [start] an import, [addFilePart] for each exported file (or
+/// [ynabPlans] and [previewYnab] with a YNAB personal access token),
+/// [preview] to see what will come over, then call [applyStep] until the
+/// import's status is `applied`. Nothing is written to the budget before the
+/// first [applyStep]. Running the same import again later adds only what is
+/// new.
+/// {@category Endpoint}
+class EndpointDataImport extends _isc.EndpointRef {
+  EndpointDataImport(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'dataImport';
+
+  /// Starts an import of [source] into an owned budget.
+  _ida.Future<_i2wsbjkv.DataImport> start(
+    _isc.UuidValue entityId,
+    _insleqo9.DataImportSource source,
+  ) => caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+    'dataImport',
+    'start',
+    {
+      'entityId': entityId,
+      'source': source,
+    },
+  );
+
+  /// Adds one base64 part of one exported file. Parts of a file are
+  /// numbered from 0 and hold at most 300 KB each before encoding. A `.zip`
+  /// is opened and its CSV files read.
+  _ida.Future<_i2wsbjkv.DataImport> addFilePart(
+    _isc.UuidValue importId,
+    String fileName,
+    int partIndex,
+    String base64Part,
+  ) => caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+    'dataImport',
+    'addFilePart',
+    {
+      'importId': importId,
+      'fileName': fileName,
+      'partIndex': partIndex,
+      'base64Part': base64Part,
+    },
+  );
+
+  /// Reads the files and returns what would come over. [dayFirst] settles
+  /// dates like 01/02/2026 when the files cannot. When the files cannot be
+  /// read, the import comes back unchanged with `error` saying why.
+  _ida.Future<_i2wsbjkv.DataImport> preview(
+    _isc.UuidValue importId, {
+    bool? dayFirst,
+  }) => caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+    'dataImport',
+    'preview',
+    {
+      'importId': importId,
+      'dayFirst': dayFirst,
+    },
+  );
+
+  /// Lists the YNAB plans a personal access token can read, or says why
+  /// YNAB could not be read. The token is not stored.
+  _ida.Future<_i9n4tv9y.YnabPlanList> ynabPlans(String token) =>
+      caller.callServerEndpoint<_i9n4tv9y.YnabPlanList>(
+        'dataImport',
+        'ynabPlans',
+        {'token': token},
+      );
+
+  /// Reads one YNAB plan and returns what would come over. The token is not
+  /// stored.
+  _ida.Future<_i2wsbjkv.DataImport> previewYnab(
+    _isc.UuidValue importId,
+    String token,
+    String planId,
+  ) => caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+    'dataImport',
+    'previewYnab',
+    {
+      'importId': importId,
+      'token': token,
+      'planId': planId,
+    },
+  );
+
+  /// Writes the next batch. Call again while the status is `applying`.
+  _ida.Future<_i2wsbjkv.DataImport> applyStep(_isc.UuidValue importId) =>
+      caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+        'dataImport',
+        'applyStep',
+        {'importId': importId},
+      );
+
+  /// Throws away an import that has not started writing.
+  _ida.Future<_i2wsbjkv.DataImport> discard(_isc.UuidValue importId) =>
+      caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+        'dataImport',
+        'discard',
+        {'importId': importId},
+      );
+
+  /// One import.
+  _ida.Future<_i2wsbjkv.DataImport> get(_isc.UuidValue importId) =>
+      caller.callServerEndpoint<_i2wsbjkv.DataImport>(
+        'dataImport',
+        'get',
+        {'importId': importId},
+      );
+
+  /// A budget's imports, newest first.
+  _ida.Future<List<_i2wsbjkv.DataImport>> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_i2wsbjkv.DataImport>>(
+        'dataImport',
+        'list',
+        {'entityId': entityId},
       );
 }
 
@@ -3030,6 +3157,7 @@ class Client extends _isc.ServerpodClientShared {
     billing = EndpointBilling(this);
     budget = EndpointBudget(this);
     category = EndpointCategory(this);
+    dataImport = EndpointDataImport(this);
     entity = EndpointEntity(this);
     entityStream = EndpointEntityStream(this);
     envelopeGoal = EndpointEnvelopeGoal(this);
@@ -3071,6 +3199,8 @@ class Client extends _isc.ServerpodClientShared {
   late final EndpointBudget budget;
 
   late final EndpointCategory category;
+
+  late final EndpointDataImport dataImport;
 
   late final EndpointEntity entity;
 
@@ -3121,6 +3251,7 @@ class Client extends _isc.ServerpodClientShared {
     'billing': billing,
     'budget': budget,
     'category': category,
+    'dataImport': dataImport,
     'entity': entity,
     'entityStream': entityStream,
     'envelopeGoal': envelopeGoal,
