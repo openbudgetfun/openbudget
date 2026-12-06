@@ -37,10 +37,12 @@ void main() {
     DateTime? issuedOn,
     List<NoticeDeadline> deadlines = const [],
     String currencyCode = 'GBP',
+    String? reference = 'HK12345678',
+    String issuer = 'London Borough of Hackney',
   }) => NoticeDraft(
     kind: NoticeKind.councilPcn,
-    issuer: 'London Borough of Hackney',
-    reference: 'HK12345678',
+    issuer: issuer,
+    reference: reference,
     currencyCode: currencyCode,
     fullAmountMinor: 8000,
     reducedAmountMinor: 4000,
@@ -85,6 +87,45 @@ void main() {
       expect(listed.single.id, notice.id);
       // Stages and deadlines survive the JSON column.
       expect(listed.single.deadlines.length, notice.deadlines.length);
+    });
+
+    test('when the same letter is read again then the tracked notice is '
+        'updated, not repeated', () async {
+      final book = await newBook();
+      final first = await endpoint.create(book.session, book.entity.id!, pcn());
+      await endpoint.update(book.session, first.id!, remindByEmail: false);
+      final again = await endpoint.create(
+        book.session,
+        book.entity.id!,
+        pcn().copyWith(
+          reference: ' hk12345678 ',
+          steps: ['Pay online with the PCN number.'],
+        ),
+      );
+      expect(again.id, first.id);
+      expect(again.steps, ['Pay online with the PCN number.']);
+      expect(again.remindByEmail, isFalse);
+
+      // Without a reference, the issuer and date of notice match.
+      final unreferenced = pcn(reference: null, issuer: 'Camden Council');
+      final a = await endpoint.create(
+        book.session,
+        book.entity.id!,
+        unreferenced,
+      );
+      final b = await endpoint.create(
+        book.session,
+        book.entity.id!,
+        unreferenced,
+      );
+      expect(b.id, a.id);
+      final c = await endpoint.create(
+        book.session,
+        book.entity.id!,
+        unreferenced.copyWith(issuedOn: DateTime.utc(2026, 12, 2)),
+      );
+      expect(c.id, isNot(a.id));
+      expect(await endpoint.list(book.session, book.entity.id!), hasLength(3));
     });
 
     test('when the letter gives steps then they are kept trimmed and too '

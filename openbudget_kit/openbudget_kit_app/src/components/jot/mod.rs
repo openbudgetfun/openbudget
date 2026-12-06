@@ -80,6 +80,22 @@ pub(crate) struct ModelRead {
 	serial: u64,
 	material: Material,
 	state: ReadState,
+	/// Whether a fine or fee letter it found is tracked.
+	tracked: Tracked,
+}
+
+/// Where tracking a fine or fee letter found by a read stands. A letter
+/// whose date and amount were read is tracked without a press; the note
+/// says so and offers Stop tracking.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Tracked {
+	/// Nothing to track, or not yet read.
+	No,
+	Tracking,
+	Done(Box<openbudget_serverpod_client::Notice>),
+	Failed,
+	/// The person stopped tracking it.
+	Stopped,
 }
 
 /// Where a read by the model stands.
@@ -206,8 +222,6 @@ enum Undo {
 		transaction: String,
 		amount: String,
 	},
-	/// Stops tracking a notice Jot tracked.
-	Tracked { notice: String },
 }
 
 impl Jot {

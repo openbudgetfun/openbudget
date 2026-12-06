@@ -34,6 +34,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::NoticeDraft;
 
 pub(crate) use self::moving::sources;
+pub(crate) use self::notice::draft_for as notice_draft;
 pub(crate) use self::reading::note as read_note;
 use crate::components::account_register::HandOver;
 use crate::components::ledger_icons::Icon;
@@ -294,8 +295,11 @@ pub(crate) enum Act {
 	ReadAgain,
 	/// Opens the import review with a statement's rows, as a CSV.
 	Review { csv: String, currency: &'static str },
-	/// Tracks a notice read from a letter, which turns on its reminders.
+	/// Tracks a notice read from a letter again, after tracking it
+	/// automatically failed or was stopped.
 	TrackNotice(Box<NoticeDraft>),
+	/// Stops tracking the notice with this id.
+	Untrack(String),
 	/// Takes a photo of the letter's back and reads both pages again.
 	AddBack,
 	/// Closes Jot without doing anything.
@@ -358,6 +362,10 @@ pub(crate) struct Note {
 	pub(crate) affected: Vec<Affected>,
 	/// Where a move's money comes from.
 	pub(crate) source: Option<Source>,
+	/// A fine or fee's prices from today on, by date.
+	pub(crate) prices: Vec<crate::services::notices::Price>,
+	/// What can follow when a fine or fee is left unpaid.
+	pub(crate) warning: Option<String>,
 	/// Lines under the sentence that explain, never more than two.
 	pub(crate) lines: Vec<String>,
 	pub(crate) answers: Vec<Button>,
@@ -376,6 +384,8 @@ impl Note {
 			consequence: None,
 			affected: Vec::new(),
 			source: None,
+			prices: Vec::new(),
+			warning: None,
 			lines: Vec::new(),
 			answers: Vec::new(),
 			rows: Vec::new(),

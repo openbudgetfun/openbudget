@@ -22,6 +22,8 @@ use super::Consequence;
 use super::Kind;
 use super::Note;
 use super::amount_name;
+use crate::components::jot::Tracked;
+use crate::routes;
 use crate::services::notices;
 use crate::services::notices::due_name;
 use crate::services::notices::wire_date;
@@ -35,6 +37,78 @@ pub(super) fn note(
 	material: &Material,
 	intake: &Intake,
 	notice: &Notice,
+	tracked: &Tracked,
+	budget: &Budget<'_>,
+) -> Note {
+	match tracked {
+		Tracked::Done(tracked) => tracked_note(material, tracked, budget),
+		_ => printed(material, intake, notice, tracked, budget),
+	}
+}
+
+/// A tracked notice: what is due by when as the server worked it out,
+/// every price from today on, and what follows if it is left unpaid.
+fn tracked_note(material: &Material, notice: &wire::Notice, budget: &Budget<'_>) -> Note {
+	let today = budget.today;
+	let currency = notice.currency_code.as_str();
+	let outlook = notices::outlook(notice, today);
+	let mut note = Note::new(
+		Kind::Notice,
+		En.jot_notice_tracked_label(notices::kind_label(notice.kind)),
+	);
+	note = match (&outlook.next_deadline, outlook.due_now, outlook.holds_until) {
+		(_, Some(amount), Some(until)) if amount > 0 => note
+			.words(En.jot_notice_pay_by(&amount_name(amount, currency), &due_name(until, today))),
+		(Some((deadline, day)), ..) => note.words(En.jot_notice_act_by(
+			notices::action_label(deadline.action),
+			&due_name(*day, today),
+		)),
+		(None, Some(amount), None) if amount > 0 => {
+			note.words(En.notices_due(&amount_name(amount, currency)))
+		}
+		_ => note.words(En.jot_notice_reminders()),
+	};
+	if let Some(cost) = outlook.miss_cost() {
+		note.consequence = Some(Consequence {
+			before: En.jot_notice_miss_before().into(),
+			figure: amount_name(cost, currency),
+			after: En.jot_notice_miss_after().into(),
+			state: MoneyState::Overspent,
+		});
+	}
+	note.prices = notices::prices(notice, today);
+	note.warning = notices::escalation(notice.kind).map(str::to_owned);
+	note = note.line(match &notice.reference {
+		Some(reference) => En.jot_notice_from_ref(&notice.issuer, reference),
+		None => En.jot_notice_from(&notice.issuer),
+	});
+	note = note.line(En.jot_notice_reminders()).primary(Button::new(
+		En.jot_notice_see_steps(),
+		Act::Go {
+			to: routes::FinesAndFees {
+				entity_id: budget.entity_id.to_owned(),
+			}
+			.into(),
+			said: En.notices_title().to_owned(),
+			other: None,
+		},
+	));
+	if material.takes_back() {
+		note = note.quiet(Button::new(En.jot_notice_add_back(), Act::AddBack));
+	}
+	match &notice.id {
+		Some(id) => note.quiet(Button::new(En.jot_notice_stop(), Act::Untrack(id.clone()))),
+		None => note,
+	}
+}
+
+/// What the letter prints, before it is tracked or when tracking it did
+/// not happen.
+fn printed(
+	material: &Material,
+	intake: &Intake,
+	notice: &Notice,
+	tracked: &Tracked,
 	budget: &Budget<'_>,
 ) -> Note {
 	let today = budget.today;
@@ -84,6 +158,13 @@ pub(super) fn note(
 	let trackable = notice.trackable();
 	if !trackable {
 		note = note.line(En.jot_notice_needs());
+	} else if let Some(state) = match tracked {
+		Tracked::Tracking => Some(En.jot_notice_tracking()),
+		Tracked::Failed => Some(En.jot_notice_not_tracked()),
+		Tracked::Stopped => Some(En.jot_notice_stopped()),
+		Tracked::No | Tracked::Done(_) => None,
+	} {
+		note = note.line(state);
 	} else if notice.notice_kind == NoticeKind::SpeedingNotice {
 		note = note.line(En.jot_notice_section172());
 	} else if let Some(challenge) = notice
@@ -106,7 +187,10 @@ pub(super) fn note(
 	}
 
 	let guide = Button::new(En.jot_open_guide(), Act::Guide);
-	if trackable && let Some(draft) = draft(notice, currency, issuer.clone()) {
+	if trackable
+		&& *tracked != Tracked::Tracking
+		&& let Some(draft) = draft(notice, currency, issuer.clone())
+	{
 		note = note.primary(Button::new(
 			En.jot_notice_track(),
 			Act::TrackNotice(Box::new(draft)),
@@ -122,6 +206,21 @@ pub(super) fn note(
 		}
 		note
 	}
+}
+
+/// What tracking the fine or fee letter `intake` found sends, when its
+/// date and amount were read: the amounts' currency, else `fallback`.
+pub(crate) fn draft_for(intake: &Intake, fallback: &str) -> Option<wire::NoticeDraft> {
+	if intake.kind != openbudget_intake::Kind::PenaltyNotice {
+		return None;
+	}
+	let notice = intake.notice.as_ref().filter(|notice| notice.trackable())?;
+	let currency = notice
+		.full_amount
+		.or(notice.reduced_amount)
+		.or(notice.stages.first().map(|stage| stage.amount))
+		.map_or(fallback, |money| money.currency.as_str());
+	draft(notice, currency, issuer(intake))
 }
 
 /// What the server is sent to track the notice: only what the letter
@@ -323,7 +422,7 @@ mod tests {
 	}
 
 	fn note_for(material: &Material, intake: &Intake, notice: &Notice) -> Note {
-		super::note(material, intake, notice, &budget())
+		super::note(material, intake, notice, &Tracked::No, &budget())
 	}
 
 	#[test]
@@ -474,5 +573,115 @@ mod tests {
 			note.quiet.iter().map(|b| &b.act).collect::<Vec<_>>(),
 			[&Act::AddBack]
 		);
+	}
+
+	#[test]
+	fn a_read_letter_is_tracked_without_a_press_and_then_shows_every_price() {
+		let (intake, notice) = read(
+			serde_json::json!({
+				"notice_kind": "council_pcn", "reference": "FH40021877",
+				"issued_on": "2026-12-01",
+				"full_amount": {"minor": 11000, "currency": "GBP"},
+				"reduced_amount": {"minor": 5500, "currency": "GBP"}
+			}),
+			"London Borough of Fernhale",
+		);
+		let draft = draft_for(&intake, "EUR").unwrap();
+		assert_eq!(draft.currency_code, "GBP");
+		assert_eq!(draft.issuer, "London Borough of Fernhale");
+
+		// While it is tracked, nothing asks to be pressed.
+		let tracking = super::note(&photo(), &intake, &notice, &Tracked::Tracking, &budget());
+		assert_eq!(tracking.lines[0], En.jot_notice_tracking());
+		assert_eq!(tracking.primary.as_ref().map(|b| &b.act), Some(&Act::Guide));
+
+		let wire_day = |d: u32| wire_date(NaiveDate::from_ymd_opt(2026, 12, d).unwrap());
+		let tracked = wire::Notice {
+			id: Some("notice-1".into()),
+			entity_id: "home".into(),
+			kind: wire::NoticeKind::CouncilPcn,
+			status: wire::NoticeStatus::Open,
+			issuer: "London Borough of Fernhale".into(),
+			reference: Some("FH40021877".into()),
+			currency_code: "GBP".into(),
+			full_amount_minor: 11000,
+			issued_on: wire_day(1),
+			offence_on: None,
+			stages: vec![
+				wire::NoticeStage {
+					amount_minor: 5500,
+					until: Some(wire_day(14)),
+					up_to: false,
+				},
+				wire::NoticeStage {
+					amount_minor: 11000,
+					until: Some(wire_day(28)),
+					up_to: false,
+				},
+				wire::NoticeStage {
+					amount_minor: 16500,
+					until: None,
+					up_to: false,
+				},
+			],
+			deadlines: vec![wire::NoticeDeadline {
+				action: wire::NoticeAction::PayReduced,
+				due_on: wire_day(14),
+				from_letter: false,
+			}],
+			appeal_to: None,
+			steps: None,
+			paid_minor: None,
+			paid_on: None,
+			remind_by_email: true,
+			note: None,
+		};
+		let note = super::note(
+			&photo(),
+			&intake,
+			&notice,
+			&Tracked::Done(Box::new(tracked)),
+			&budget(),
+		);
+		assert_eq!(note.label, "Tracked · Parking penalty from a council");
+		assert_eq!(
+			note.sentence_text(),
+			"Pay £55.00 by Monday 14 December to keep that price."
+		);
+		assert_eq!(
+			note.consequence.as_ref().unwrap().text(),
+			"Missing that date costs £55.00 more."
+		);
+		assert_eq!(
+			note.prices
+				.iter()
+				.map(|price| format!("{}: {}", price.when, price.amount))
+				.collect::<Vec<_>>(),
+			[
+				"Until Monday 14 December: £55.00",
+				"Until Monday 28 December: £110.00",
+				"After that: £165.00",
+			]
+		);
+		assert_eq!(
+			note.warning.as_deref(),
+			Some(En.notice_escalation_council_pcn())
+		);
+		assert!(matches!(
+			note.primary.as_ref().map(|b| &b.act),
+			Some(Act::Go { .. })
+		));
+		assert_eq!(
+			note.quiet.iter().map(|b| &b.act).collect::<Vec<_>>(),
+			[&Act::AddBack, &Act::Untrack("notice-1".into())]
+		);
+
+		// A letter without its date is not tracked.
+		let (undated, _) = read(
+			serde_json::json!({"notice_kind": "council_pcn",
+				"full_amount": {"minor": 13000, "currency": "GBP"}}),
+			"Transport for London",
+		);
+		assert!(draft_for(&undated, "GBP").is_none());
 	}
 }

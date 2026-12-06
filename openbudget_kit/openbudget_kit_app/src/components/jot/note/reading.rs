@@ -29,6 +29,7 @@ use super::Edits;
 use super::Kind;
 use super::Note;
 use crate::components::jot::ReadState;
+use crate::components::jot::Tracked;
 use crate::services::reader::Intake;
 use crate::services::reader::Material;
 use crate::services::reader::MediaType;
@@ -43,13 +44,14 @@ const MAX_QUESTION: usize = 512;
 pub(crate) fn note(
 	material: &Material,
 	state: &ReadState,
+	tracked: &Tracked,
 	edits: &Edits,
 	budget: &Budget<'_>,
 ) -> Note {
 	match state {
 		ReadState::Checking | ReadState::Reading => reading(material),
 		ReadState::Asking => disclosure(material),
-		ReadState::Read(intake) => read(material, intake, edits, budget),
+		ReadState::Read(intake) => read(material, intake, tracked, edits, budget),
 		ReadState::Refused(refusal) => refused(*refusal),
 	}
 }
@@ -145,7 +147,13 @@ fn refused(refusal: Refusal) -> Note {
 }
 
 /// Only an explicit transaction proposal opens a transaction review.
-fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>) -> Note {
+fn read(
+	material: &Material,
+	intake: &Intake,
+	tracked: &Tracked,
+	edits: &Edits,
+	budget: &Budget<'_>,
+) -> Note {
 	if let Some(question) = &intake.question {
 		return Note::new(Kind::Question, En.jot_label_question())
 			.words(plain(question, MAX_QUESTION))
@@ -155,7 +163,7 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 	if intake.kind == Found::PenaltyNotice
 		&& let Some(notice) = &intake.notice
 	{
-		return super::notice::note(material, intake, notice, budget);
+		return super::notice::note(material, intake, notice, tracked, budget);
 	}
 
 	let mut also = None;

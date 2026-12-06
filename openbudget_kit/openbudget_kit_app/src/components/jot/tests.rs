@@ -1085,12 +1085,47 @@ mod screen {
 				"/notice/list" => ("200 OK", json!(*self.notices.lock().unwrap())),
 				"/notice/create" => {
 					let draft = &body["draft"];
+					// The same letter read again updates its notice.
+					let mut notices = self.notices.lock().unwrap();
+					if let Some(same) = notices
+						.iter_mut()
+						.find(|notice| notice["reference"] == draft["reference"])
+					{
+						same["stages"] = draft["stages"].clone();
+						same["deadlines"] = draft["deadlines"].clone();
+						return ("200 OK", same.clone());
+					}
+					drop(notices);
+					// The server fills the stages a letter leaves out; the
+					// fake does so for a reduced amount only.
+					let reduced = draft["reducedAmountMinor"].as_i64();
+					let stages = match (draft["stages"].as_array(), reduced) {
+						(Some(stages), Some(reduced)) if stages.is_empty() => {
+							let issued = chrono::NaiveDate::parse_from_str(
+								&draft["issuedOn"].as_str().unwrap()[..10],
+								"%Y-%m-%d",
+							)
+							.unwrap();
+							let day = |days| {
+								crate::services::notices::wire_date(
+									issued + chrono::Duration::days(days),
+								)
+							};
+							let full = draft["fullAmountMinor"].as_i64().unwrap();
+							json!([
+								{"amountMinor":reduced,"until":day(13)},
+								{"amountMinor":full,"until":day(27)},
+								{"amountMinor":full * 3 / 2}
+							])
+						}
+						_ => draft["stages"].clone(),
+					};
 					let notice = json!({
 						"id":"notice-1","entityId":body["entityId"],"kind":draft["kind"],
 						"status":"open","issuer":draft["issuer"],"reference":draft["reference"],
 						"currencyCode":draft["currencyCode"],
 						"fullAmountMinor":draft["fullAmountMinor"],"issuedOn":draft["issuedOn"],
-						"stages":draft["stages"],"deadlines":draft["deadlines"],
+						"stages":stages,"deadlines":draft["deadlines"],
 						"steps":draft["steps"],"remindByEmail":draft["remindByEmail"]
 					});
 					self.notices.lock().unwrap().push(notice.clone());

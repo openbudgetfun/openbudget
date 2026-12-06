@@ -88,6 +88,64 @@ pub(crate) fn days_left(day: NaiveDate, today: NaiveDate) -> i64 {
 	(day - today).num_days()
 }
 
+/// One price step on a notice, as it is shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Price {
+	/// "Until Monday 14 December", or "After that".
+	pub(crate) when: String,
+	pub(crate) amount: String,
+	/// Whether this is the price today.
+	pub(crate) now: bool,
+}
+
+/// Every price step from today on, in date order: what the notice costs
+/// until each date, then after the last one.
+pub(crate) fn prices(notice: &Notice, today: NaiveDate) -> Vec<Price> {
+	let mut stages: Vec<_> = notice
+		.stages
+		.iter()
+		.map(|stage| (stage, stage.until.as_deref().and_then(civil)))
+		.filter(|(_, until)| until.is_none_or(|until| until >= today))
+		.collect();
+	stages.sort_by_key(|(_, until)| until.unwrap_or(NaiveDate::MAX));
+	stages
+		.iter()
+		.enumerate()
+		.map(|(index, (stage, until))| {
+			let amount =
+				openbudget_money::format_minor_for_code(stage.amount_minor, &notice.currency_code);
+			Price {
+				when: match until {
+					Some(until) => En.notice_price_until(&due_name(*until, today)),
+					None => En.notice_price_after().to_owned(),
+				},
+				amount: if stage.up_to {
+					En.notices_up_to(&amount)
+				} else {
+					amount
+				},
+				now: index == 0,
+			}
+		})
+		.collect()
+}
+
+/// What can follow when a notice is left unpaid or unanswered, beyond the
+/// prices it prints, for the kinds where the rules say.
+pub(crate) fn escalation(kind: NoticeKind) -> Option<&'static str> {
+	match kind {
+		NoticeKind::CouncilPcn => Some(En.notice_escalation_council_pcn()),
+		NoticeKind::PrivateParkingCharge => Some(En.notice_escalation_private()),
+		NoticeKind::SpeedingNotice => Some(En.notice_escalation_speeding()),
+		NoticeKind::FixedPenalty => Some(En.notice_escalation_fixed_penalty()),
+		NoticeKind::LatePaymentFee => Some(En.notice_escalation_card_fee()),
+		NoticeKind::OverdraftCharge | NoticeKind::BankCharge => {
+			Some(En.notice_escalation_bank_fee())
+		}
+		NoticeKind::CourtFine | NoticeKind::Other => None,
+	}
+}
+
 /// What a notice is, in words.
 pub(crate) fn kind_label(kind: NoticeKind) -> &'static str {
 	match kind {
@@ -263,6 +321,29 @@ mod tests {
 		assert_eq!(civil("2026-12-14T00:00:00.000Z"), Some(day(2026, 12, 14)));
 		assert_eq!(civil("nope"), None);
 		assert_eq!(days_left(day(2026, 12, 14), day(2026, 12, 6)), 8);
+	}
+
+	#[test]
+	fn prices_run_from_today_with_the_last_open_ended() {
+		let notice = pcn();
+		let prices = prices(&notice, day(2026, 12, 6));
+		assert_eq!(
+			prices
+				.iter()
+				.map(|price| (price.when.as_str(), price.amount.as_str(), price.now))
+				.collect::<Vec<_>>(),
+			[
+				("Until Monday 14 December", "£40.00", true),
+				("Until Monday 28 December", "£80.00", false),
+				("After that", "£120.00", false),
+			]
+		);
+		// A step whose date has passed is no longer shown.
+		let later = super::prices(&notice, day(2026, 12, 20));
+		assert_eq!(later.len(), 2);
+		assert!(later[0].now && later[0].amount == "£80.00");
+		assert!(escalation(NoticeKind::CouncilPcn).is_some());
+		assert!(escalation(NoticeKind::Other).is_none());
 	}
 
 	#[test]

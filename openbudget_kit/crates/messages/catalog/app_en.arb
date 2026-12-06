@@ -4708,9 +4708,7 @@
   },
   "jotNoticeTrack": "Track and remind me",
   "jotNoticeAddBack": "Add the back",
-  "jotNoticeTracked": "Tracking it. Reminders come before each date.",
   "jotNoticeTrackFailed": "Couldn't track it. Try again.",
-  "jotNoticeShow": "See deadlines",
   "noticeActionPayReduced": "Pay the reduced amount",
   "noticeActionChallenge": "Challenge it",
   "noticeActionAppeal": "Appeal",
@@ -4859,7 +4857,6 @@
     }
   },
   "noticesGuidance": "Guidance, not legal advice. Citizens Advice can help with a fine or fee for free.",
-  "jotNoticeUntracked": "Stopped tracking it.",
   "jotNoticeBackFailed": "That photo can't be read with the front. Take a JPEG or PNG photo of the back; both pages together must be under 12 MB.",
   "jotNoticeAsksOrReduced": "It asks for {full}, or {reduced} if paid early.",
   "@jotNoticeAsksOrReduced": {
@@ -4873,21 +4870,41 @@
     }
   },
   "jotNoticeTrackToDate": "Tracking works out the last day for each price from the date of the notice, and reminds you before it.",
-  "jotNoticeTrackedDue": "Tracking it. Pay {amount} by {date} to keep that price.",
-  "@jotNoticeTrackedDue": {
+  "noticePriceUntil": "Until {date}",
+  "@noticePriceUntil": {
     "placeholders": {
-      "amount": {
-        "type": "String"
-      },
       "date": {
         "type": "String"
       }
     }
   },
-  "jotNoticeTrackedAct": "Tracking it. {action} by {date}.",
-  "@jotNoticeTrackedAct": {
+  "noticePriceAfter": "After that",
+  "noticePriceNow": "now",
+  "noticePricesHeading": "What it costs, by date",
+  "noticeEscalationCouncilPcn": "Still unpaid after the full price, a charge certificate adds 50%, then the council can register the debt at court for £8 more and send enforcement agents.",
+  "noticeEscalationPrivate": "Still unpaid, it can go to debt collectors, who can add up to £70, and the company can take it to court.",
+  "noticeEscalationSpeeding": "Not returning the form in 28 days can mean 6 points and a fine of up to £1,000. A fixed penalty is usually £100 and 3 points; in court the fine can reach £1,000, or £2,500 on a motorway.",
+  "noticeEscalationFixedPenalty": "Not paid within 28 days, a fixed penalty usually goes up by 50%.",
+  "noticeEscalationCardFee": "A credit card late, over-limit or failed payment fee above £12 can be reclaimed.",
+  "noticeEscalationBankFee": "Since April 2020 overdrafts have one interest rate and no fixed fees. The bank has 8 weeks to answer a complaint, then the Financial Ombudsman is free.",
+  "jotNoticeTrackedLabel": "Tracked · {kind}",
+  "@jotNoticeTrackedLabel": {
     "placeholders": {
-      "action": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeTracking": "Tracking it and working out its dates…",
+  "jotNoticeNotTracked": "Couldn't track it automatically.",
+  "jotNoticeStopped": "Not tracked.",
+  "jotNoticeReminders": "Email reminders come before each date. The steps are on Fines and fees.",
+  "jotNoticeSeeSteps": "See the steps",
+  "jotNoticeStop": "Stop tracking",
+  "jotNoticePayBy": "Pay {amount} by {date} to keep that price.",
+  "@jotNoticePayBy": {
+    "placeholders": {
+      "amount": {
         "type": "String"
       },
       "date": {

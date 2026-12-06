@@ -57,6 +57,19 @@ async fn drawn(tester: &mut WidgetTester, text: &str) {
 	.unwrap_or_else(|_| panic!("{text} missing\n{}", tester.describe()));
 }
 
+/// Waits until a drawn text contains `part`.
+async fn drawn_part(tester: &mut WidgetTester, part: &str) {
+	let quoted = format!("text=Some(\"{part}");
+	tokio::time::timeout(std::time::Duration::from_secs(3), async {
+		while !tester.describe().contains(&quoted) {
+			tokio::time::sleep(std::time::Duration::from_millis(8)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("{part} missing\n{}", tester.describe()));
+}
+
 fn today() -> chrono::NaiveDate {
 	crate::services::entity_today("Europe/London").unwrap()
 }
@@ -99,18 +112,33 @@ async fn a_letter_read_front_then_back_is_tracked_with_what_it_prints() {
 			assert_eq!(sent[0]["input"]["mime"], "image/jpeg");
 			assert!(sent[0]["input"].get("back").is_none());
 			reader.then(json!({"status":"complete","result":pcn_example()}));
-			appeared(&mut tester, &Finder::test_id("jot-penalty")).await;
+			// The letter is tracked as soon as it is read, without a press.
+			// The fake's dates are fixed, so the price today depends on the day
+			// the test runs; the last price is always shown.
+			drawn_part(&mut tester, "After that: £165.00").await;
+			let created = requests_for(&requests, "/notice/create");
+			assert_eq!(created.len(), 1);
+			let draft = &created[0]["draft"];
+			assert_eq!(created[0]["entityId"], HOME);
+			assert_eq!(draft["kind"], "councilPcn");
+			assert_eq!(draft["issuer"], "London Borough of Fernhale");
+			assert_eq!(draft["issuedOn"], "2026-12-01T00:00:00.000Z");
+			assert_eq!(draft["fullAmountMinor"], 11000);
+			assert_eq!(draft["reducedAmountMinor"], 5500);
+			assert_eq!(draft["steps"].as_array().map(Vec::len), Some(2));
+			assert_eq!(draft["remindByEmail"], true);
 			let note = text_of(&tester, "jot-penalty");
-			assert!(
-				note.contains("It asks for £110.00, or £55.00 if paid early."),
-				"{note}"
-			);
+			assert!(note.contains("Tracked"), "{note}");
 			assert!(
 				note.contains("From London Borough of Fernhale, reference FH40021877."),
 				"{note}"
 			);
+			tester.get(&Finder::test_id("jot-warning")).unwrap();
+			// Nothing was paid or sent anywhere else.
+			assert!(requests_for(&requests, "/transaction/create").is_empty());
 
-			// The back goes with the front, as one letter.
+			// The back goes with the front, as one letter, and updates the
+			// same tracked notice.
 			crate::components::intake::TEST_PICKED.set(Some(Ok(Some(
 				crate::services::intake::Incoming::File(crate::services::intake::IncomingFile {
 					name: "Back.png".into(),
@@ -126,29 +154,20 @@ async fn a_letter_read_front_then_back_is_tracked_with_what_it_prints() {
 			assert_eq!(sent[1]["input"]["mime"], "image/jpeg");
 			assert_eq!(sent[1]["input"]["back"]["mime"], "image/png");
 			reader.then(json!({"status":"complete","result":pcn_example()}));
-			let track = button("Track and remind me");
-			appeared(&mut tester, &track).await;
+			let stop = button("Stop tracking");
+			appeared(&mut tester, &stop).await;
 			assert!(tester.query(&button("Add the back")).unwrap().is_none());
-			assert!(requests_for(&requests, "/notice/create").is_empty());
+			assert_eq!(requests_for(&requests, "/notice/create").len(), 2);
 
-			tester.tap(&track).unwrap();
-			appeared(&mut tester, &Finder::test_id("jot-toast")).await;
-			let created = requests_for(&requests, "/notice/create");
-			assert_eq!(created.len(), 1);
-			let draft = &created[0]["draft"];
-			assert_eq!(created[0]["entityId"], HOME);
-			assert_eq!(draft["kind"], "councilPcn");
-			assert_eq!(draft["issuer"], "London Borough of Fernhale");
-			assert_eq!(draft["issuedOn"], "2026-12-01T00:00:00.000Z");
-			assert_eq!(draft["fullAmountMinor"], 11000);
-			assert_eq!(draft["reducedAmountMinor"], 5500);
-			assert_eq!(draft["steps"].as_array().map(Vec::len), Some(2));
-			assert_eq!(draft["remindByEmail"], true);
-			// Nothing was paid or sent anywhere else.
-			assert!(requests_for(&requests, "/transaction/create").is_empty());
-			assert!(text_of(&tester, "jot-toast").starts_with("Tracking it."));
+			tester.tap(&stop).unwrap();
+			appeared(&mut tester, &button("Track and remind me")).await;
+			assert_eq!(requests_for(&requests, "/notice/delete").len(), 1);
+			assert!(receipts.notices.lock().unwrap().is_empty());
 
-			tester.tap(&Finder::test_id("jot-show")).unwrap();
+			tester.tap(&button("Track and remind me")).unwrap();
+			let steps = button("See the steps");
+			appeared(&mut tester, &steps).await;
+			tester.tap(&steps).unwrap();
 			appeared(&mut tester, &Finder::text("London Borough of Fernhale")).await;
 			assert!(matches!(navigation.current(), Route::FinesAndFees(_)));
 		})

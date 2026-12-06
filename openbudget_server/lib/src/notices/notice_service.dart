@@ -80,7 +80,8 @@ abstract final class NoticeService {
   }
 
   /// Tracks a notice read from a letter or typed in, filling any deadline
-  /// the letter does not print from the default rules.
+  /// the letter does not print from the default rules. The same letter
+  /// read again updates the notice already tracked rather than adding one.
   static Future<Notice> create(
     Session session, {
     required UuidValue entityId,
@@ -143,8 +144,39 @@ abstract final class NoticeService {
       letterStages: draft.stages,
       letterDeadlines: draft.deadlines,
     );
-    _log.info('Tracking notice entity=$entityId kind=${draft.kind.name}');
     final now = DateTime.now().toUtc();
+    final same = await _sameLetter(
+      session,
+      entityId: entityId,
+      kind: draft.kind,
+      reference: reference,
+      issuer: issuer,
+      issuedOn: issuedOn,
+    );
+    if (same != null) {
+      // The same letter read again, such as with its back page: its facts
+      // are replaced, and what the person recorded on it stays.
+      _log.info(
+        'Updating tracked notice entity=$entityId kind=${draft.kind.name}',
+      );
+      return Notice.db.updateRow(
+        session,
+        same.copyWith(
+          issuer: issuer,
+          reference: reference ?? same.reference,
+          currencyCode: currencyCode,
+          fullAmountMinor: draft.fullAmountMinor,
+          issuedOn: issuedOn,
+          offenceOn: offenceOn ?? same.offenceOn,
+          stages: schedule.stages,
+          deadlines: schedule.deadlines,
+          appealTo: appealTo ?? same.appealTo,
+          steps: letterSteps.isEmpty ? same.steps : letterSteps,
+          updatedAt: now,
+        ),
+      );
+    }
+    _log.info('Tracking notice entity=$entityId kind=${draft.kind.name}');
     return Notice.db.insertRow(
       session,
       Notice(
@@ -166,6 +198,34 @@ abstract final class NoticeService {
         updatedAt: now,
       ),
     );
+  }
+
+  /// An open or challenged notice of the same kind from the same letter:
+  /// the same reference when the letter has one, otherwise the same issuer
+  /// and date of notice.
+  static Future<Notice?> _sameLetter(
+    Session session, {
+    required UuidValue entityId,
+    required NoticeKind kind,
+    required String? reference,
+    required String issuer,
+    required DateTime issuedOn,
+  }) async {
+    final open = await Notice.db.find(
+      session,
+      where: (t) =>
+          t.entityId.equals(entityId) &
+          t.kind.equals(kind) &
+          t.status.inSet({NoticeStatus.open, NoticeStatus.challenged}),
+    );
+    String fold(String text) => text.trim().toLowerCase();
+    for (final notice in open) {
+      final matches = reference != null && notice.reference != null
+          ? fold(notice.reference!) == fold(reference)
+          : fold(notice.issuer) == fold(issuer) && notice.issuedOn == issuedOn;
+      if (matches) return notice;
+    }
+    return null;
   }
 
   /// Records what happened to a notice: a challenge, a payment, a

@@ -13,6 +13,7 @@ use super::Jot;
 use super::Load;
 use super::ModelRead;
 use super::ReadState;
+use super::Tracked;
 use super::Request;
 use super::Toast;
 use super::Undo;
@@ -335,33 +336,33 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			jot.read.set(None);
 			intake::review_statement(session, navigation, csv, currency, opener);
 		}
-		Act::TrackNotice(draft) => track_notice(session, *draft),
+		Act::TrackNotice(draft) => {
+			let serial = jot.read.with_untracked(|read| {
+				read.as_ref()
+					.filter(|read| read.generation == session.generation())
+					.map(|read| read.serial)
+			});
+			if let Some(serial) = serial {
+				auto_track(session, serial, *draft);
+			}
+		}
+		Act::Untrack(notice_id) => untrack(session, notice_id),
 		Act::AddBack => add_back(session, accounts),
 	}
 }
 
-/// Tracks the notice read from a letter. The server fills in the dates the
-/// letter leaves out and sends the reminders.
-fn track_notice(session: &Session, draft: NoticeDraft) {
-	let jot = session.jot.clone();
-	let Some(pad) = jot.pad.get_untracked() else {
+/// Tracks the notice the read `serial` found, without a press: the server
+/// fills in the dates the letter leaves out, and the note shows them.
+fn auto_track(session: &Session, serial: u64, draft: NoticeDraft) {
+	let Some(entity_id) = session.jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.serial == serial && read.generation == session.generation())
+			.map(|read| read.entity_id.clone())
+	}) else {
 		return;
 	};
-	if pad.busy {
-		return;
-	}
-	jot.change(|pad| {
-		pad.busy = true;
-		pad.error = None;
-	});
+	set_tracked(session, serial, Tracked::Tracking);
 	let session = session.clone();
-	let generation = pad.generation;
-	let entity_id = pad.entity_id.clone();
-	let today = session
-		.budget_entity(&entity_id)
-		.and_then(|entity| crate::services::entity_today(&entity.time_zone))
-		.or_else(|| crate::services::entity_today("UTC"))
-		.unwrap_or_default();
 	tasks::spawn(async move {
 		let tracked = session
 			.request(|client, token| {
@@ -369,63 +370,55 @@ fn track_notice(session: &Session, draft: NoticeDraft) {
 				async move { client.create_notice(&token, &entity_id, &draft).await }
 			})
 			.await;
-		if session.generation() != generation {
-			return;
-		}
-		let jot = session.jot.clone();
-		match tracked {
-			Ok(notice) => {
-				jot.read.set(None);
-				jot.close();
-				jot.toast.set(Some(Toast {
-					message: tracked_message(&notice, today),
-					undo: notice.id.map(|notice| Undo::Tracked { notice }),
-					show: Some(
-						routes::FinesAndFees {
-							entity_id: entity_id.clone(),
-						}
-						.into(),
-					),
-					other: None,
-					check: None,
-				}));
-				session.jot.notices_revision.update(|revision| *revision += 1);
-			}
-			Err(_) => {
-				jot.change(|pad| {
-					pad.busy = false;
-					pad.error = Some(En.jot_notice_track_failed().into());
-				});
-			}
+		set_tracked(
+			&session,
+			serial,
+			match tracked {
+				Ok(notice) => Tracked::Done(Box::new(notice)),
+				Err(_) => Tracked::Failed,
+			},
+		);
+		session.jot.notices_revision.update(|revision| *revision += 1);
+	});
+}
+
+/// Stops tracking a notice the note tracked.
+fn untrack(session: &Session, notice_id: String) {
+	let Some(serial) = session.jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.generation == session.generation())
+			.map(|read| read.serial)
+	}) else {
+		return;
+	};
+	let session = session.clone();
+	tasks::spawn(async move {
+		let stopped = session
+			.request(|client, token| {
+				let notice_id = notice_id.clone();
+				async move { client.delete_notice(&token, &notice_id).await }
+			})
+			.await;
+		if stopped.is_ok() {
+			set_tracked(&session, serial, Tracked::Stopped);
+			session.jot.notices_revision.update(|revision| *revision += 1);
+		} else {
+			session
+				.jot
+				.change(|pad| pad.error = Some(En.jot_notice_track_failed().into()));
 		}
 	});
 }
 
-/// What tracking a notice says: the price to pay by its last day, else the
-/// next dated action, as the server worked them out.
-fn tracked_message(
-	notice: &openbudget_serverpod_client::Notice,
-	today: chrono::NaiveDate,
-) -> String {
-	use crate::services::notices;
-	let outlook = notices::outlook(notice, today);
-	if let (Some(amount), Some(until)) = (outlook.due_now, outlook.holds_until)
-		&& amount > 0
-	{
-		return En.jot_notice_tracked_due(
-			&amount_name(amount, &notice.currency_code),
-			&notices::due_name(until, today),
-		);
+fn set_tracked(session: &Session, serial: u64, tracked: Tracked) {
+	if !current_read(session, serial) {
+		return;
 	}
-	match &outlook.next_deadline {
-		Some((deadline, day)) => {
-			En.jot_notice_tracked_act(
-				notices::action_label(deadline.action),
-				&notices::due_name(*day, today),
-			)
+	session.jot.read.update(|read| {
+		if let Some(read) = read {
+			read.tracked = tracked;
 		}
-		None => En.jot_notice_tracked().into(),
-	}
+	});
 }
 
 /// Takes a photo of the letter's back and reads both pages again. The
@@ -483,6 +476,7 @@ pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: 
 		entity_id,
 		serial,
 		material,
+		tracked: Tracked::No,
 		state: if has_receipt_codes {
 			ReadState::Asking
 		} else {
@@ -565,7 +559,17 @@ fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
 					step = reader::poll(&session, &read.entity_id, job).await;
 				}
 				Step::Read(intake) => {
-					return finish_read(&session, serial, ReadState::Read(intake));
+					// A fine or fee letter whose date and amount were read is
+					// tracked at once, so its dates and reminders need no press.
+					let draft = super::note::notice_draft(&intake, &currency);
+					if draft.is_some() {
+						set_tracked(&session, serial, Tracked::Tracking);
+					}
+					finish_read(&session, serial, ReadState::Read(intake));
+					if let Some(draft) = draft {
+						auto_track(&session, serial, draft);
+					}
+					return;
 				}
 				Step::Refused(refusal) => {
 					return finish_read(&session, serial, ReadState::Refused(refusal));
@@ -858,28 +862,6 @@ pub(super) fn undo(
 	jot.toast.set(None);
 	let session = session.clone();
 	match undo {
-		Undo::Tracked { notice } => {
-			tasks::spawn(async move {
-				let result = session
-					.request(move |client, token| {
-						let notice = notice.clone();
-						async move { client.delete_notice(&token, &notice).await }
-					})
-					.await;
-				let message = match result {
-					Ok(_) => En.jot_notice_untracked().into(),
-					Err(_) => En.jot_undo_failed().into(),
-				};
-				session.jot.notices_revision.update(|revision| *revision += 1);
-				session.jot.toast.set(Some(Toast {
-					message,
-					undo: None,
-					show: None,
-					other: None,
-					check: None,
-				}));
-			});
-		}
 		Undo::Added {
 			entity_id,
 			transaction,

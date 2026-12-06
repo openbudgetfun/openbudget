@@ -289,6 +289,7 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 	let today = screen.today;
 	let outlook = notices::outlook(notice, today);
+	let prices = notices::prices(notice, today);
 	let currency = notice.currency_code.as_str();
 	let money = |minor: i64, up_to: bool| {
 		let amount = format_minor_for_code(minor, currency);
@@ -413,6 +414,34 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			Text(miss)
 				.class("text-base")
 				.class(tone_class("text", OVERSPENT_PEN))
+		}))
+		.children((prices.len() > 1).then(|| {
+			View()
+				.role(Role::List)
+				.aria_label(En.notice_prices_heading())
+				.class("gap-0.5")
+				.children(prices.iter().map(|price| {
+					let words = if price.now {
+						format!(
+							"{}: {} ({})",
+							price.when,
+							price.amount,
+							En.notice_price_now()
+						)
+					} else {
+						format!("{}: {}", price.when, price.amount)
+					};
+					Text(words).role(Role::ListItem).class(if price.now {
+						"text-base font-bold"
+					} else {
+						"text-base"
+					})
+				}))
+		}))
+		.children(notices::escalation(notice.kind).map(|warning| {
+			Text(warning.to_owned())
+				.class("text-sm")
+				.class(tone_class("text", INK_2))
 		}))
 		.children((!deadlines.is_empty()).then(|| View().role(Role::List).children(deadlines)))
 		.children((!steps.is_empty()).then(|| {
