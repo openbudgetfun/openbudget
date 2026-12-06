@@ -103,6 +103,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraX")
     implementation("androidx.camera:camera-view:$cameraX")
     implementation("androidx.core:core:1.17.0")
+    // Google's document scanner, which Play services downloads on first use.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     file("../../.leptoskit/android/plugin-dependencies.txt").readLines().forEach {
