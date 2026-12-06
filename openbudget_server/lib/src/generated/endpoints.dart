@@ -18,6 +18,8 @@ import 'package:openbudget_server/src/generated/budget/allocation_input.dart'
 import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kind.dart'
     as _i16hg0wx;
 import 'package:openbudget_server/src/generated/future_calls.dart' as _iwv90kfd;
+import 'package:openbudget_server/src/generated/goals/goal_plan_request.dart'
+    as _ikadpd7j;
 import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmation.dart'
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
@@ -72,6 +74,7 @@ import '../entities/entity_stream.dart' as _il264xkw;
 import '../envelope_goals/envelope_goal_endpoint.dart' as _i76paldx;
 import '../envelopes/envelope_endpoint.dart' as _in6dn9dl;
 import '../fx_rates/fx_rate_endpoint.dart' as _i7xoygut;
+import '../goals/goal_endpoint.dart' as _i5n5ce2l;
 import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
@@ -186,6 +189,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'fxRate',
+          null,
+        ),
+      'goal': _i5n5ce2l.GoalEndpoint()
+        ..initialize(
+          server,
+          'goal',
           null,
         ),
       'institution': _i9rhv37i.InstitutionEndpoint()
@@ -2555,6 +2564,200 @@ class Endpoints extends _is.EndpointDispatch {
                     params['fromCurrencyCode'],
                     params['toCurrencyCode'],
                     params['date'],
+                  ),
+        ),
+      },
+    );
+    connectors['goal'] = _is.EndpointConnector(
+      name: 'goal',
+      endpoint: endpoints['goal']!,
+      methodConnectors: {
+        'start': _is.MethodConnector(
+          name: 'start',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).start(
+                session,
+                params['entityId'],
+              ),
+        ),
+        'plan': _is.MethodConnector(
+          name: 'plan',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_ikadpd7j.GoalPlanRequest>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).plan(
+                session,
+                params['entityId'],
+                params['request'],
+              ),
+        ),
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).list(
+                session,
+                params['entityId'],
+              ),
+        ),
+        'save': _is.MethodConnector(
+          name: 'save',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_ikadpd7j.GoalPlanRequest>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).save(
+                session,
+                params['entityId'],
+                params['request'],
+                id: params['id'],
+              ),
+        ),
+        'delete': _is.MethodConnector(
+          name: 'delete',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).delete(
+                session,
+                params['entityId'],
+                params['id'],
+              ),
+        ),
+        'incomeIdeas': _is.MethodConnector(
+          name: 'incomeIdeas',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).incomeIdeas(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'answer': _is.MethodConnector(
+          name: 'answer',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'questionKey': _is.ParameterDescription(
+              name: 'questionKey',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'yes': _is.ParameterDescription(
+              name: 'yes',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).answer(
+                session,
+                params['entityId'],
+                params['questionKey'],
+                yes: params['yes'],
+              ),
+        ),
+        'setSector': _is.MethodConnector(
+          name: 'setSector',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'benchmarkId': _is.ParameterDescription(
+              name: 'benchmarkId',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['goal'] as _i5n5ce2l.GoalEndpoint).setSector(
+                    session,
+                    params['entityId'],
+                    params['benchmarkId'],
                   ),
         ),
       },

@@ -45,6 +45,8 @@ import 'package:openbudget_client/src/protocol/envelope_goals/envelope_goal.dart
     as _ibdhi9gv;
 import 'package:openbudget_client/src/protocol/envelopes/envelope.dart'
     as _i29jf3by;
+import 'package:openbudget_client/src/protocol/goals/life_goal_view.dart'
+    as _i6hdi96r;
 import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
 import 'package:openbudget_client/src/protocol/ledger/journal.dart'
@@ -160,6 +162,22 @@ import 'fx_rates/fx_latest_snapshot.dart' as _i8cxakqz;
 import 'fx_rates/fx_provider.dart' as _ifsg8hc8;
 import 'fx_rates/fx_quote_view.dart' as _i8bj7347;
 import 'fx_rates/fx_rate_quote.dart' as _i15udi7x;
+import 'goals/goal_adjustment_view.dart' as _idawswl5;
+import 'goals/goal_illustration_view.dart' as _ilbew294;
+import 'goals/goal_input_view.dart' as _iyudl84j;
+import 'goals/goal_plan_request.dart' as _iwzo9jpi;
+import 'goals/goal_plan_view.dart' as _ijwnnn4s;
+import 'goals/goal_source_view.dart' as _iekkgp9q;
+import 'goals/goal_start_view.dart' as _ikln8egz;
+import 'goals/goal_suggestion_view.dart' as _ifxkkcvq;
+import 'goals/goal_template_view.dart' as _in12f4ex;
+import 'goals/income_idea_view.dart' as _ii4xxxef;
+import 'goals/income_ideas_view.dart' as _iinxg4w7;
+import 'goals/life_goal.dart' as _i629rbc4;
+import 'goals/life_goal_kind.dart' as _igjfd3zu;
+import 'goals/life_goal_view.dart' as _i2pfdkbh;
+import 'goals/pay_benchmark_view.dart' as _i2mb1wlt;
+import 'goals/spending_question_view.dart' as _i1zxd9tk;
 import 'institutions/institution.dart' as _ikgmcjq7;
 import 'institutions/institution_location.dart' as _iclizrec;
 import 'ledger/journal.dart' as _iqqjzj2w;
@@ -324,6 +342,22 @@ export 'fx_rates/fx_latest_snapshot.dart';
 export 'fx_rates/fx_provider.dart';
 export 'fx_rates/fx_quote_view.dart';
 export 'fx_rates/fx_rate_quote.dart';
+export 'goals/goal_adjustment_view.dart';
+export 'goals/goal_illustration_view.dart';
+export 'goals/goal_input_view.dart';
+export 'goals/goal_plan_request.dart';
+export 'goals/goal_plan_view.dart';
+export 'goals/goal_source_view.dart';
+export 'goals/goal_start_view.dart';
+export 'goals/goal_suggestion_view.dart';
+export 'goals/goal_template_view.dart';
+export 'goals/income_idea_view.dart';
+export 'goals/income_ideas_view.dart';
+export 'goals/life_goal.dart';
+export 'goals/life_goal_kind.dart';
+export 'goals/life_goal_view.dart';
+export 'goals/pay_benchmark_view.dart';
+export 'goals/spending_question_view.dart';
 export 'institutions/institution.dart';
 export 'institutions/institution_location.dart';
 export 'ledger/journal.dart';
@@ -503,6 +537,22 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ifsg8hc8.FxProvider>,
           _isc.getType<_i8bj7347.FxQuoteView>,
           _isc.getType<_i15udi7x.FxRateQuote>,
+          _isc.getType<_idawswl5.GoalAdjustmentView>,
+          _isc.getType<_ilbew294.GoalIllustrationView>,
+          _isc.getType<_iyudl84j.GoalInputView>,
+          _isc.getType<_iwzo9jpi.GoalPlanRequest>,
+          _isc.getType<_ijwnnn4s.GoalPlanView>,
+          _isc.getType<_iekkgp9q.GoalSourceView>,
+          _isc.getType<_ikln8egz.GoalStartView>,
+          _isc.getType<_ifxkkcvq.GoalSuggestionView>,
+          _isc.getType<_in12f4ex.GoalTemplateView>,
+          _isc.getType<_ii4xxxef.IncomeIdeaView>,
+          _isc.getType<_iinxg4w7.IncomeIdeasView>,
+          _isc.getType<_i629rbc4.LifeGoal>,
+          _isc.getType<_igjfd3zu.LifeGoalKind>,
+          _isc.getType<_i2pfdkbh.LifeGoalView>,
+          _isc.getType<_i2mb1wlt.PayBenchmarkView>,
+          _isc.getType<_i1zxd9tk.SpendingQuestionView>,
           _isc.getType<_ikgmcjq7.Institution>,
           _isc.getType<_iclizrec.InstitutionLocation>,
           _isc.getType<_iqqjzj2w.Journal>,
@@ -667,6 +717,22 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ifsg8hc8.FxProvider?>,
           _isc.getType<_i8bj7347.FxQuoteView?>,
           _isc.getType<_i15udi7x.FxRateQuote?>,
+          _isc.getType<_idawswl5.GoalAdjustmentView?>,
+          _isc.getType<_ilbew294.GoalIllustrationView?>,
+          _isc.getType<_iyudl84j.GoalInputView?>,
+          _isc.getType<_iwzo9jpi.GoalPlanRequest?>,
+          _isc.getType<_ijwnnn4s.GoalPlanView?>,
+          _isc.getType<_iekkgp9q.GoalSourceView?>,
+          _isc.getType<_ikln8egz.GoalStartView?>,
+          _isc.getType<_ifxkkcvq.GoalSuggestionView?>,
+          _isc.getType<_in12f4ex.GoalTemplateView?>,
+          _isc.getType<_ii4xxxef.IncomeIdeaView?>,
+          _isc.getType<_iinxg4w7.IncomeIdeasView?>,
+          _isc.getType<_i629rbc4.LifeGoal?>,
+          _isc.getType<_igjfd3zu.LifeGoalKind?>,
+          _isc.getType<_i2pfdkbh.LifeGoalView?>,
+          _isc.getType<_i2mb1wlt.PayBenchmarkView?>,
+          _isc.getType<_i1zxd9tk.SpendingQuestionView?>,
           _isc.getType<_ikgmcjq7.Institution?>,
           _isc.getType<_iclizrec.InstitutionLocation?>,
           _isc.getType<_iqqjzj2w.Journal?>,
@@ -771,13 +837,23 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iwxpkdmg.Category>>,
           _isc.getType<List<_ii8h2sft.EnvelopeMonthView>>,
           _isc.getType<List<_i15udi7x.FxRateQuote>>,
+          _isc.getType<Map<String, int>>,
+          _isc.getType<List<_idawswl5.GoalAdjustmentView>>,
+          _isc.getType<List<String>>,
+          _isc.getType<List<_ilbew294.GoalIllustrationView>>,
+          _isc.getType<List<_i1zxd9tk.SpendingQuestionView>>,
+          _isc.getType<List<_iekkgp9q.GoalSourceView>>,
+          _isc.getType<List<_in12f4ex.GoalTemplateView>>,
+          _isc.getType<List<_ifxkkcvq.GoalSuggestionView>>,
+          _isc.getType<List<_iyudl84j.GoalInputView>>,
+          _isc.getType<List<_ii4xxxef.IncomeIdeaView>>,
+          _isc.getType<List<_i2mb1wlt.PayBenchmarkView>>,
           _isc.getType<List<_id7zp91q.JournalLineInput>>,
           _isc.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
           _isc.getType<List<int>>,
           _isc.getType<List<_izfz06qu.CarOptionInput>>,
           _isc.getType<List<_i30oj5nz.PurchaseReasonInput>>,
           _isc.getType<List<_i30oj5nz.PurchaseReasonInput>?>,
-          _isc.getType<List<String>>,
           _isc.getType<List<String>?>,
           _isc.getType<List<_isc.UuidValue>>,
           _isc.getType<List<_isc.UuidValue>?>,
@@ -829,6 +905,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ib1vbiwb.EntitySummaryView>>,
           _isc.getType<List<_ibdhi9gv.EnvelopeGoal>>,
           _isc.getType<List<_i29jf3by.Envelope>>,
+          _isc.getType<List<_i6hdi96r.LifeGoalView>>,
           _isc.getType<List<_i6ysl1a4.Institution>>,
           _isc.getType<List<_ixq9t892.LedgerAccount>>,
           _isc.getType<List<_i3j8x5or.JournalLineInput>>,
@@ -930,6 +1007,22 @@ class Protocol extends _isc.SerializationManager
           'FxProvider',
           'FxQuoteView',
           'FxRateQuote',
+          'GoalAdjustmentView',
+          'GoalIllustrationView',
+          'GoalInputView',
+          'GoalPlanRequest',
+          'GoalPlanView',
+          'GoalSourceView',
+          'GoalStartView',
+          'GoalSuggestionView',
+          'GoalTemplateView',
+          'IncomeIdeaView',
+          'IncomeIdeasView',
+          'LifeGoal',
+          'LifeGoalKind',
+          'LifeGoalView',
+          'PayBenchmarkView',
+          'SpendingQuestionView',
           'Institution',
           'InstitutionLocation',
           'Journal',
@@ -1250,6 +1343,54 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i15udi7x.FxRateQuote) {
       return _i15udi7x.FxRateQuote.fromJson(data) as T;
+    }
+    if (t == _idawswl5.GoalAdjustmentView) {
+      return _idawswl5.GoalAdjustmentView.fromJson(data) as T;
+    }
+    if (t == _ilbew294.GoalIllustrationView) {
+      return _ilbew294.GoalIllustrationView.fromJson(data) as T;
+    }
+    if (t == _iyudl84j.GoalInputView) {
+      return _iyudl84j.GoalInputView.fromJson(data) as T;
+    }
+    if (t == _iwzo9jpi.GoalPlanRequest) {
+      return _iwzo9jpi.GoalPlanRequest.fromJson(data) as T;
+    }
+    if (t == _ijwnnn4s.GoalPlanView) {
+      return _ijwnnn4s.GoalPlanView.fromJson(data) as T;
+    }
+    if (t == _iekkgp9q.GoalSourceView) {
+      return _iekkgp9q.GoalSourceView.fromJson(data) as T;
+    }
+    if (t == _ikln8egz.GoalStartView) {
+      return _ikln8egz.GoalStartView.fromJson(data) as T;
+    }
+    if (t == _ifxkkcvq.GoalSuggestionView) {
+      return _ifxkkcvq.GoalSuggestionView.fromJson(data) as T;
+    }
+    if (t == _in12f4ex.GoalTemplateView) {
+      return _in12f4ex.GoalTemplateView.fromJson(data) as T;
+    }
+    if (t == _ii4xxxef.IncomeIdeaView) {
+      return _ii4xxxef.IncomeIdeaView.fromJson(data) as T;
+    }
+    if (t == _iinxg4w7.IncomeIdeasView) {
+      return _iinxg4w7.IncomeIdeasView.fromJson(data) as T;
+    }
+    if (t == _i629rbc4.LifeGoal) {
+      return _i629rbc4.LifeGoal.fromJson(data) as T;
+    }
+    if (t == _igjfd3zu.LifeGoalKind) {
+      return _igjfd3zu.LifeGoalKind.fromJson(data) as T;
+    }
+    if (t == _i2pfdkbh.LifeGoalView) {
+      return _i2pfdkbh.LifeGoalView.fromJson(data) as T;
+    }
+    if (t == _i2mb1wlt.PayBenchmarkView) {
+      return _i2mb1wlt.PayBenchmarkView.fromJson(data) as T;
+    }
+    if (t == _i1zxd9tk.SpendingQuestionView) {
+      return _i1zxd9tk.SpendingQuestionView.fromJson(data) as T;
     }
     if (t == _ikgmcjq7.Institution) {
       return _ikgmcjq7.Institution.fromJson(data) as T;
@@ -1831,6 +1972,70 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i15udi7x.FxRateQuote?>()) {
       return (data != null ? _i15udi7x.FxRateQuote.fromJson(data) : null) as T;
     }
+    if (t == _isc.getType<_idawswl5.GoalAdjustmentView?>()) {
+      return (data != null ? _idawswl5.GoalAdjustmentView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ilbew294.GoalIllustrationView?>()) {
+      return (data != null
+              ? _ilbew294.GoalIllustrationView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_iyudl84j.GoalInputView?>()) {
+      return (data != null ? _iyudl84j.GoalInputView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iwzo9jpi.GoalPlanRequest?>()) {
+      return (data != null ? _iwzo9jpi.GoalPlanRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ijwnnn4s.GoalPlanView?>()) {
+      return (data != null ? _ijwnnn4s.GoalPlanView.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_iekkgp9q.GoalSourceView?>()) {
+      return (data != null ? _iekkgp9q.GoalSourceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ikln8egz.GoalStartView?>()) {
+      return (data != null ? _ikln8egz.GoalStartView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ifxkkcvq.GoalSuggestionView?>()) {
+      return (data != null ? _ifxkkcvq.GoalSuggestionView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_in12f4ex.GoalTemplateView?>()) {
+      return (data != null ? _in12f4ex.GoalTemplateView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ii4xxxef.IncomeIdeaView?>()) {
+      return (data != null ? _ii4xxxef.IncomeIdeaView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iinxg4w7.IncomeIdeasView?>()) {
+      return (data != null ? _iinxg4w7.IncomeIdeasView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i629rbc4.LifeGoal?>()) {
+      return (data != null ? _i629rbc4.LifeGoal.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_igjfd3zu.LifeGoalKind?>()) {
+      return (data != null ? _igjfd3zu.LifeGoalKind.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i2pfdkbh.LifeGoalView?>()) {
+      return (data != null ? _i2pfdkbh.LifeGoalView.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i2mb1wlt.PayBenchmarkView?>()) {
+      return (data != null ? _i2mb1wlt.PayBenchmarkView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i1zxd9tk.SpendingQuestionView?>()) {
+      return (data != null
+              ? _i1zxd9tk.SpendingQuestionView.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _isc.getType<_ikgmcjq7.Institution?>()) {
       return (data != null ? _ikgmcjq7.Institution.fromJson(data) : null) as T;
     }
@@ -2280,6 +2485,68 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == Map<String, int>) {
+      return (data as Map).map(
+        (k, v) => MapEntry(deserialize<String>(k), deserialize<int>(v)),
+      ) as T;
+    }
+    if (t == List<_idawswl5.GoalAdjustmentView>) {
+      return (data as List)
+              .map((e) => deserialize<_idawswl5.GoalAdjustmentView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == List<_ilbew294.GoalIllustrationView>) {
+      return (data as List)
+              .map((e) => deserialize<_ilbew294.GoalIllustrationView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i1zxd9tk.SpendingQuestionView>) {
+      return (data as List)
+              .map((e) => deserialize<_i1zxd9tk.SpendingQuestionView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iekkgp9q.GoalSourceView>) {
+      return (data as List)
+              .map((e) => deserialize<_iekkgp9q.GoalSourceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_in12f4ex.GoalTemplateView>) {
+      return (data as List)
+              .map((e) => deserialize<_in12f4ex.GoalTemplateView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifxkkcvq.GoalSuggestionView>) {
+      return (data as List)
+              .map((e) => deserialize<_ifxkkcvq.GoalSuggestionView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iyudl84j.GoalInputView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyudl84j.GoalInputView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ii4xxxef.IncomeIdeaView>) {
+      return (data as List)
+              .map((e) => deserialize<_ii4xxxef.IncomeIdeaView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i2mb1wlt.PayBenchmarkView>) {
+      return (data as List)
+              .map((e) => deserialize<_i2mb1wlt.PayBenchmarkView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_id7zp91q.JournalLineInput>) {
       return (data as List)
               .map((e) => deserialize<_id7zp91q.JournalLineInput>(e))
@@ -2314,9 +2581,6 @@ class Protocol extends _isc.SerializationManager
                     .toList()
               : null)
           as T;
-    }
-    if (t == List<String>) {
-      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == _isc.getType<List<String>?>()) {
       return (data != null
@@ -2625,6 +2889,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i6hdi96r.LifeGoalView>) {
+      return (data as List)
+              .map((e) => deserialize<_i6hdi96r.LifeGoalView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i6ysl1a4.Institution>) {
       return (data as List)
               .map((e) => deserialize<_i6ysl1a4.Institution>(e))
@@ -2883,6 +3153,22 @@ class Protocol extends _isc.SerializationManager
       _ifsg8hc8.FxProvider => 'FxProvider',
       _i8bj7347.FxQuoteView => 'FxQuoteView',
       _i15udi7x.FxRateQuote => 'FxRateQuote',
+      _idawswl5.GoalAdjustmentView => 'GoalAdjustmentView',
+      _ilbew294.GoalIllustrationView => 'GoalIllustrationView',
+      _iyudl84j.GoalInputView => 'GoalInputView',
+      _iwzo9jpi.GoalPlanRequest => 'GoalPlanRequest',
+      _ijwnnn4s.GoalPlanView => 'GoalPlanView',
+      _iekkgp9q.GoalSourceView => 'GoalSourceView',
+      _ikln8egz.GoalStartView => 'GoalStartView',
+      _ifxkkcvq.GoalSuggestionView => 'GoalSuggestionView',
+      _in12f4ex.GoalTemplateView => 'GoalTemplateView',
+      _ii4xxxef.IncomeIdeaView => 'IncomeIdeaView',
+      _iinxg4w7.IncomeIdeasView => 'IncomeIdeasView',
+      _i629rbc4.LifeGoal => 'LifeGoal',
+      _igjfd3zu.LifeGoalKind => 'LifeGoalKind',
+      _i2pfdkbh.LifeGoalView => 'LifeGoalView',
+      _i2mb1wlt.PayBenchmarkView => 'PayBenchmarkView',
+      _i1zxd9tk.SpendingQuestionView => 'SpendingQuestionView',
       _ikgmcjq7.Institution => 'Institution',
       _iclizrec.InstitutionLocation => 'InstitutionLocation',
       _iqqjzj2w.Journal => 'Journal',
@@ -3127,6 +3413,38 @@ class Protocol extends _isc.SerializationManager
         return 'FxQuoteView';
       case _i15udi7x.FxRateQuote():
         return 'FxRateQuote';
+      case _idawswl5.GoalAdjustmentView():
+        return 'GoalAdjustmentView';
+      case _ilbew294.GoalIllustrationView():
+        return 'GoalIllustrationView';
+      case _iyudl84j.GoalInputView():
+        return 'GoalInputView';
+      case _iwzo9jpi.GoalPlanRequest():
+        return 'GoalPlanRequest';
+      case _ijwnnn4s.GoalPlanView():
+        return 'GoalPlanView';
+      case _iekkgp9q.GoalSourceView():
+        return 'GoalSourceView';
+      case _ikln8egz.GoalStartView():
+        return 'GoalStartView';
+      case _ifxkkcvq.GoalSuggestionView():
+        return 'GoalSuggestionView';
+      case _in12f4ex.GoalTemplateView():
+        return 'GoalTemplateView';
+      case _ii4xxxef.IncomeIdeaView():
+        return 'IncomeIdeaView';
+      case _iinxg4w7.IncomeIdeasView():
+        return 'IncomeIdeasView';
+      case _i629rbc4.LifeGoal():
+        return 'LifeGoal';
+      case _igjfd3zu.LifeGoalKind():
+        return 'LifeGoalKind';
+      case _i2pfdkbh.LifeGoalView():
+        return 'LifeGoalView';
+      case _i2mb1wlt.PayBenchmarkView():
+        return 'PayBenchmarkView';
+      case _i1zxd9tk.SpendingQuestionView():
+        return 'SpendingQuestionView';
       case _ikgmcjq7.Institution():
         return 'Institution';
       case _iclizrec.InstitutionLocation():
@@ -3555,6 +3873,54 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'FxRateQuote') {
       return deserialize<_i15udi7x.FxRateQuote>(data['data']);
+    }
+    if (dataClassName == 'GoalAdjustmentView') {
+      return deserialize<_idawswl5.GoalAdjustmentView>(data['data']);
+    }
+    if (dataClassName == 'GoalIllustrationView') {
+      return deserialize<_ilbew294.GoalIllustrationView>(data['data']);
+    }
+    if (dataClassName == 'GoalInputView') {
+      return deserialize<_iyudl84j.GoalInputView>(data['data']);
+    }
+    if (dataClassName == 'GoalPlanRequest') {
+      return deserialize<_iwzo9jpi.GoalPlanRequest>(data['data']);
+    }
+    if (dataClassName == 'GoalPlanView') {
+      return deserialize<_ijwnnn4s.GoalPlanView>(data['data']);
+    }
+    if (dataClassName == 'GoalSourceView') {
+      return deserialize<_iekkgp9q.GoalSourceView>(data['data']);
+    }
+    if (dataClassName == 'GoalStartView') {
+      return deserialize<_ikln8egz.GoalStartView>(data['data']);
+    }
+    if (dataClassName == 'GoalSuggestionView') {
+      return deserialize<_ifxkkcvq.GoalSuggestionView>(data['data']);
+    }
+    if (dataClassName == 'GoalTemplateView') {
+      return deserialize<_in12f4ex.GoalTemplateView>(data['data']);
+    }
+    if (dataClassName == 'IncomeIdeaView') {
+      return deserialize<_ii4xxxef.IncomeIdeaView>(data['data']);
+    }
+    if (dataClassName == 'IncomeIdeasView') {
+      return deserialize<_iinxg4w7.IncomeIdeasView>(data['data']);
+    }
+    if (dataClassName == 'LifeGoal') {
+      return deserialize<_i629rbc4.LifeGoal>(data['data']);
+    }
+    if (dataClassName == 'LifeGoalKind') {
+      return deserialize<_igjfd3zu.LifeGoalKind>(data['data']);
+    }
+    if (dataClassName == 'LifeGoalView') {
+      return deserialize<_i2pfdkbh.LifeGoalView>(data['data']);
+    }
+    if (dataClassName == 'PayBenchmarkView') {
+      return deserialize<_i2mb1wlt.PayBenchmarkView>(data['data']);
+    }
+    if (dataClassName == 'SpendingQuestionView') {
+      return deserialize<_i1zxd9tk.SpendingQuestionView>(data['data']);
     }
     if (dataClassName == 'Institution') {
       return deserialize<_ikgmcjq7.Institution>(data['data']);
