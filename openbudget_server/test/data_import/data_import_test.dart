@@ -637,6 +637,77 @@ void main() {
       },
     );
 
+    test('Xero contacts and sales invoices go to invoicing', () async {
+      const contacts =
+          '*ContactName,EmailAddress,POAddressLine1,POCity,POPostalCode,POCountry,TaxNumber\n'
+          'Acme Ltd,accounts@acme.example,1 High Street,London,EC1A 1AA,United Kingdom,GB123456789\n'
+          'Paper Co,,,,,,\n';
+      const invoices =
+          'ContactName,InvoiceNumber,Reference,InvoiceDate,DueDate,Total,TaxTotal,InvoiceAmountPaid,InvoiceAmountDue,Description,Quantity,UnitAmount,LineAmount,AccountCode,TaxType,TaxAmount,Currency,Type,Status\n'
+          'Acme Ltd,INV-0041,PO-9,01/11/2026,15/11/2026,120.00,20.00,120.00,0.00,Design work,2,50.00,100.00,200,20% (VAT on Income),20.00,GBP,Sales invoice,Paid\n'
+          'Acme Ltd,INV-0042,,13/11/2026,27/11/2026,60.00,10.00,0.00,60.00,Hosting,1,60.00,60.00,200,20% (VAT on Income),10.00,GBP,Sales invoice,Awaiting Payment\n'
+          'Acme Ltd,CN-0001,,20/11/2026,,12.00,2.00,0.00,12.00,Refund,1,-10.00,-10.00,200,20% (VAT on Income),-2.00,GBP,Sales credit note,Awaiting Payment\n';
+      const bills =
+          'ContactName,InvoiceNumber,InvoiceDate,DueDate,Description,Quantity,UnitAmount,AccountCode,TaxType,TaxAmount,Currency\n'
+          'Paper Co,B-77,02/11/2026,30/11/2026,Paper,3,1.333,429,No VAT,0.00,GBP\n';
+      final started = await upload(DataImportSource.xero, {
+        'Contacts.csv': utf8.encode(contacts),
+        'Invoices.csv': utf8.encode(invoices),
+        'Bills.csv': utf8.encode(bills),
+      });
+      final previewed = await DataImportService.preview(
+        book.session,
+        started.id!,
+        dayFirst: true,
+      );
+      expect(previewed.error, isNull);
+      expect(previewed.summary!.invoiceCount, 4);
+
+      var applied = previewed;
+      while (applied.status != DataImportStatus.applied) {
+        applied = await DataImportApplier.step(book.session, started.id!);
+      }
+      expect(applied.progress!.contactsCreated, 1);
+      expect(applied.progress!.invoicesCreated, 2);
+      expect(applied.progress!.errors.single, contains('2 supplier bills'));
+
+      final acme = await Contact.db.findFirstRow(
+        book.session,
+        where: (t) =>
+            t.entityId.equals(book.entity.id) & t.name.equals('Acme Ltd'),
+      );
+      expect(acme!.email, 'accounts@acme.example');
+      expect(acme.addressLines, '1 High Street\nUnited Kingdom');
+      expect(acme.taxNumber, 'GB123456789');
+      expect(
+        await Contact.db.count(
+          book.session,
+          where: (t) =>
+              t.entityId.equals(book.entity.id) & t.name.equals('Paper Co'),
+        ),
+        0,
+      );
+
+      final imported = await Invoice.db.find(
+        book.session,
+        where: (t) => t.entityId.equals(book.entity.id),
+        orderBy: (t) => t.number,
+      );
+      expect(imported.map((i) => i.number), ['INV-0041', 'INV-0042']);
+      expect(imported.first.contactId, acme.id);
+      expect(imported.first.totalMinor, 12000);
+      expect(imported.first.paidMinor, 12000);
+      expect(imported.last.taxInclusive, isTrue);
+      expect(imported.last.totalMinor, 6000);
+      final lines = await InvoiceLine.db.find(
+        book.session,
+        where: (t) => t.invoiceId.equals(imported.last.id),
+      );
+      // Xero states an inclusive line gross; invoicing keeps it net.
+      expect(lines.single.netMinor, 5000);
+      expect(lines.single.taxMinor, 1000);
+    });
+
     test('another person cannot see or apply an import', () async {
       final started = await upload(DataImportSource.monarch, {
         'a.csv': utf8.encode(

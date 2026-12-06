@@ -15,8 +15,9 @@ fields:
   goalsCreated: int
   ### Records an earlier run already brought over.
   skippedDuplicates: int
-  ### Contacts and invoices kept on the import until invoicing can take them.
-  documentsWaiting: int
+  ### Customers and sales invoices handed to invoicing.
+  contactsCreated: int
+  invoicesCreated: int
   ### Records that could not be written, each with its reason. At most 50.
   errors: List<String>
   ### Count of records that could not be written, including ones past 50.

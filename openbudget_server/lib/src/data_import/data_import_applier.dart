@@ -144,7 +144,7 @@ abstract final class DataImportApplier {
     final done = phase == 'done';
     final progress = run.progress.copyWith(done: run.doneCount());
     final now = DateTime.now().toUtc();
-    if (done && progress.documentsWaiting == 0) {
+    if (done) {
       await DataImportBlob.db.deleteWhere(
         session,
         where: (t) => t.dataImportId.equals(importId),
@@ -187,7 +187,8 @@ abstract final class DataImportApplier {
         allocationsCreated: 0,
         goalsCreated: 0,
         skippedDuplicates: 0,
-        documentsWaiting: 0,
+        contactsCreated: 0,
+        invoicesCreated: 0,
         errors: const [],
         errorCount: 0,
       );
@@ -730,17 +731,23 @@ final class _Run {
 
   Future<bool> documents() async {
     if (bundle.contacts.isEmpty && bundle.invoices.isEmpty) return false;
-    if (progress.documentsWaiting > 0) return false;
-    final waiting = await DataImportDocuments.handOff(
+    final handed = await DataImportDocuments.handOff(
       session,
       tx,
       entity: entity,
       bundle: bundle,
     );
     progress = progress.copyWith(
-      documentsWaiting: waiting,
+      contactsCreated: handed.contacts,
+      invoicesCreated: handed.invoices,
       phase: 'finish',
     );
+    if (handed.leftOut > 0) {
+      error(
+        '${handed.leftOut} supplier bills and credit notes were left out: '
+        'invoicing takes sales invoices only.',
+      );
+    }
     return true;
   }
 
