@@ -29,6 +29,8 @@ mod imagine_tests;
 #[cfg(test)]
 mod invoice_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
 mod recurring_tests;
 #[cfg(test)]
 mod reflect_tests;

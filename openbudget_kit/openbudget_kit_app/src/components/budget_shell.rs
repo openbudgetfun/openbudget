@@ -91,7 +91,7 @@ impl Section {
 			| Route::JournalReceipt(_)
 			| Route::Receipts(_) => Self::Books,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
-			Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) => Self::More,
+			Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) | Route::AppImport(_) => Self::More,
 			_ => return None,
 		})
 	}

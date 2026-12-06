@@ -273,6 +273,12 @@ impl Jot {
 		self.revision.get()
 	}
 
+	/// Says money changed outside Jot, such as an import, so the screens
+	/// that read [`Self::revision`] read it again.
+	pub(crate) fn money_changed(&self) {
+		self.revision.update(|revision| *revision += 1);
+	}
+
 	/// Invalidates an open inbox after Jot keeps a receipt.
 	pub(crate) fn receipts_revision(&self) -> u64 {
 		self.receipts_revision.get()

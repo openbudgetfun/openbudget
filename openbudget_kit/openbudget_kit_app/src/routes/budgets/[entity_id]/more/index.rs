@@ -39,6 +39,7 @@ use crate::components::plan_inspector::PLAN_SHORTCUTS;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
+use crate::routes::AppImport;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
@@ -558,6 +559,13 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
 				.child(fact("Time zone", entity.time_zone.replace('_', " "))),
 		)
+		.child(navigation_row(
+			&screen.navigation,
+			En.data_import_title(),
+			AppImport {
+				entity_id: screen.route.entity_id.clone(),
+			},
+		))
 		.child(
 			View()
 				.class("gap-2")
