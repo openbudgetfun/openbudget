@@ -7,6 +7,7 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
@@ -30,12 +31,14 @@ use super::index::More;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm_forms;
+use crate::components::charts::Band;
+use crate::components::charts::BarChart;
+use crate::components::charts::Bars;
+use crate::components::charts::LineChart;
+use crate::components::charts::Marker;
+use crate::components::charts::Series;
+use crate::components::charts::Stroke;
 use crate::components::entry_form;
-use crate::components::what_if_charts::Band;
-use crate::components::what_if_charts::Bar;
-use crate::components::what_if_charts::Series;
-use crate::components::what_if_charts::bar_chart;
-use crate::components::what_if_charts::line_chart;
 use crate::receipt_entry::open_link;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -1252,27 +1255,14 @@ fn month_effect(screen: &Screen, what_if: &PurchaseWhatIfView, label: &str) -> E
 		screen.money(end(&without)),
 		screen.money(end(&with)),
 	);
-	let chart = line_chart(
-		words,
-		"what-if-net-worth",
-		&screen.currency,
-		&labels,
-		&[
-			Series {
-				label: "Without".into(),
-				tone: INK_2,
-				dashed: true,
-				points: without,
-			},
-			Series {
-				label: format!("With {label}"),
-				tone: BALLPOINT,
-				dashed: false,
-				points: with,
-			},
-		],
-		None,
-	);
+	let mut chart = LineChart::new("what-if-net-worth", words, screen.currency.clone(), labels)
+		.series(Series::new("Without it", without, GRAPE))
+		.series(Series::new(format!("With {label}"), with, PINK))
+		.now(0);
+	if let Some(month) = what_if.first_month_cash_below_zero {
+		chart = chart.marker(Marker::new(f64::from(month) / 3.0, "Cash runs out", CORAL));
+	}
+	let chart = chart.render();
 	let mut sentences = vec![format!(
 		"Each month you have {} spare now, and would have {} after.",
 		screen.money(what_if.surplus_now_minor),
@@ -1509,34 +1499,8 @@ fn equity_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 			percent(i64::from(low.annual_growth_bps))
 		));
 	}
-	let chart = line_chart(
-		words,
-		"what-if-equity",
-		&screen.currency,
-		&labels,
-		&[
-			Series {
-				label: "Your share".into(),
-				tone: FUNDED_PEN,
-				dashed: false,
-				points: expected
-					.years
-					.iter()
-					.map(|point| point.equity_minor)
-					.collect(),
-			},
-			Series {
-				label: "Owed".into(),
-				tone: OVERSPENT_PEN,
-				dashed: true,
-				points: expected
-					.years
-					.iter()
-					.map(|point| point.balance_minor)
-					.collect(),
-			},
-		],
-		Some(&Band {
+	let mut chart = LineChart::new("what-if-equity", words, screen.currency.clone(), labels)
+		.band(Band {
 			label: format!(
 				"Your share if prices grew {} to {}",
 				percent(i64::from(low.annual_growth_bps)),
@@ -1544,8 +1508,40 @@ fn equity_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 			),
 			low: low.years.iter().map(|point| point.equity_minor).collect(),
 			high: high.years.iter().map(|point| point.equity_minor).collect(),
-		}),
-	);
+			hue: SKY,
+		})
+		.series(
+			Series::new(
+				"Your share",
+				expected
+					.years
+					.iter()
+					.map(|point| point.equity_minor)
+					.collect(),
+				MINT,
+			)
+			.stroke(Stroke::Area),
+		)
+		.series(
+			Series::new(
+				"Owed",
+				expected
+					.years
+					.iter()
+					.map(|point| point.balance_minor)
+					.collect(),
+				CORAL,
+			)
+			.stroke(Stroke::Dashed),
+		);
+	if let Some(year) = low.first_negative_equity_year {
+		chart = chart.marker(Marker::new(
+			f64::from(year),
+			"Owe more than it’s worth",
+			CORAL,
+		));
+	}
+	let chart = chart.render();
 	Some(
 		View()
 			.class("gap-2")
@@ -1586,35 +1582,31 @@ fn rent_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 		View()
 			.class("gap-2")
 			.child(calm::section_heading("Renting or buying"))
-			.child(line_chart(
-				words,
-				"what-if-rent-buy",
-				&screen.currency,
-				&labels,
-				&[
-					Series {
-						label: "Buying".into(),
-						tone: BALLPOINT,
-						dashed: false,
-						points: plan
-							.rent_vs_buy
-							.iter()
-							.map(|point| point.buy_wealth_minor)
-							.collect(),
-					},
-					Series {
-						label: "Renting".into(),
-						tone: INK_2,
-						dashed: true,
-						points: plan
-							.rent_vs_buy
-							.iter()
-							.map(|point| point.rent_wealth_minor)
-							.collect(),
-					},
-				],
-				None,
-			)),
+			.child({
+				let mut chart =
+					LineChart::new("what-if-rent-buy", words, screen.currency.clone(), labels)
+						.series(Series::new(
+							"Buying",
+							plan.rent_vs_buy
+								.iter()
+								.map(|point| point.buy_wealth_minor)
+								.collect(),
+							MINT,
+						))
+						.series(Series::new(
+							"Renting",
+							plan.rent_vs_buy
+								.iter()
+								.map(|point| point.rent_wealth_minor)
+								.collect(),
+							SUN,
+						));
+				if let Some(year) = break_even {
+					// The first point is year one.
+					chart = chart.marker(Marker::new(f64::from(year - 1), "Buying ahead", MINT));
+				}
+				chart.render()
+			}),
 	)
 }
 
@@ -1625,15 +1617,20 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 		.options
 		.iter()
 		.min_by_key(|option| option.net_monthly_cost_minor);
-	let bars: Vec<Bar> = plan
+	let names: Vec<String> = plan
 		.options
 		.iter()
-		.map(|option| Bar {
-			label: option.label.clone(),
-			value: option.net_monthly_cost_minor,
-			tone: BALLPOINT,
-		})
+		.map(|option| option.label.clone())
 		.collect();
+	let costs = Bars::new(
+		"Each month, after what it’s worth at the end",
+		plan.options
+			.iter()
+			.map(|option| option.net_monthly_cost_minor)
+			.collect(),
+		SKY,
+		FillStyle::Hachure,
+	);
 	let words = format!(
 		"What each way costs a month over {years} years, after what the car is worth at the end: {}.",
 		plan.options
@@ -1700,12 +1697,11 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 				&money(option.net_monthly_cost_minor),
 			)
 		}))
-		.child(bar_chart(
-			words,
-			"what-if-car-costs",
-			&screen.currency,
-			&bars,
-		))
+		.child(
+			BarChart::new("what-if-car-costs", words, screen.currency.clone(), names)
+				.bars(costs)
+				.render(),
+		)
 		.children(options)
 		.children(reasons)
 		.child(month_effect(screen, &plan.what_if, &plan.what_if_label))
