@@ -96,6 +96,22 @@ impl Section {
 		})
 	}
 
+	/// The section's colour: its icon in the navigation, the tint behind it
+	/// when it is current, and the sticker beside its page title.
+	pub(crate) const fn hue(self) -> Hue {
+		match self {
+			Self::Plan => PINK,
+			Self::Accounts => MINT,
+			Self::Add => GRAPE,
+			Self::Reflect => GRAPE,
+			Self::Recurring => SUN,
+			Self::Guide => SKY,
+			Self::Books => TEAL,
+			Self::Taxes => CORAL,
+			Self::More => GRAPE,
+		}
+	}
+
 	fn item(self, entity_id: &str) -> (Route, &'static str, Icon) {
 		let entity_id = entity_id.to_owned();
 		match self {
@@ -279,7 +295,10 @@ impl Shell<'_> {
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
 		let ink = if selected { INK } else { INK_2 };
-		let icon_ink = if selected { BALLPOINT } else { INK_2 };
+		// Every section wears its own colour, so the navigation reads at a
+		// glance and each page has an identity.
+		let hue = section.hue();
+		let icon_ink = hue.pen;
 		let size = if mode == NavMode::Sidebar {
 			"size-5"
 		} else {
@@ -294,14 +313,14 @@ impl Shell<'_> {
 		if let Some(current) = current {
 			link = link
 				.aria_current(current)
-				.class(tone_class("bg", SELECT))
+				.class(tone_class("bg", hue.wash))
 				.class("rounded-lg");
 		}
 		// The current section is framed in the sidebar and rail, and that
 		// frame shows its focus; a tab, or a section not current, draws a
 		// frame only for focus.
 		link = if current.is_some() && mode != NavMode::Tab {
-			framed_link(link, BALLPOINT, None, 11, key)
+			framed_link(link, hue.pen, None, 11, key)
 		} else {
 			focus_framed(link, 11, key)
 		};
@@ -399,7 +418,7 @@ impl Shell<'_> {
 				framed_link(
 					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
 						.class(tone_class("bg", PAPER)),
-					OPENBUDGET.ink(),
+					CONTROL,
 					None,
 					15,
 					(NavMode::Sidebar, name),
@@ -553,7 +572,7 @@ impl Shell<'_> {
 			.class(SIDE)
 			.class(if collapsed { "" } else { self.rail_classes() })
 			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
-			.class(tone_class("bg", MIST))
+			.class(tone_class("bg", SIDEBAR))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
 			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
@@ -576,7 +595,7 @@ impl Shell<'_> {
 			.test_id("budget-sidebar")
 			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
 			.class(self.sidebar_classes())
-			.class(tone_class("bg", MIST))
+			.class(tone_class("bg", SIDEBAR))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(
 				View()

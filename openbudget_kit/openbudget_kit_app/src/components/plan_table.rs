@@ -443,10 +443,11 @@ fn row_name(name: &str) -> Element {
 	let icon = if emoji {
 		slot.child(Text(mark).class("text-base"))
 	} else {
-		slot.class(tone_class("bg", MIST_2)).child(
+		let hue = hue_for(label);
+		slot.class(tone_class("bg", hue.wash)).child(
 			Text(mark)
-				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", INK_3)),
+				.class("text-[0.8125rem] font-bold")
+				.class(tone_class("text", hue.pen)),
 		)
 	};
 	View()

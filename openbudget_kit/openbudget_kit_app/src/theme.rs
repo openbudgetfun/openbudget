@@ -55,38 +55,97 @@ const fn tone(light: u32, dark: u32) -> Tone {
 	}
 }
 
-/// The page, table and inspector surface in each appearance. Dark paper
-/// carries a slight ink-blue cast, so the blue of the brand and the
-/// highlighters sit in the same room as the paper instead of floating on
-/// neutral grey.
-pub const PAPER: Tone = tone(0xff_ff_ff, 0x0f_12_1c);
+/// The page, table and inspector surface in each appearance: warm paper in
+/// light and a plum night in dark, so the hues and highlighters sit in a
+/// coloured room instead of floating on neutral white or grey.
+pub const PAPER: Tone = tone(0xff_fb_f3, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
-pub const MIST: Tone = tone(0xf6_f7_f9, 0x15_19_26);
+pub const MIST: Tone = tone(0xf5_f0_ff, 0x24_1d_40);
 /// Hover and pressed surfaces.
-pub const MIST_2: Tone = tone(0xee_f0_f4, 0x1c_21_31);
+pub const MIST_2: Tone = tone(0xec_e4_ff, 0x2f_27_52);
 /// Decorative hairlines between rows and regions.
-pub const RULE: Tone = tone(0xe3_e6_ec, 0x28_2e_3e);
+pub const RULE: Tone = tone(0xe6_df_f2, 0x3a_31_60);
 /// Input, chip and progress track boundaries.
-pub const CONTROL: Tone = tone(0x86_8a_98, 0x6e_74_86);
+pub const CONTROL: Tone = tone(0x7d_73_99, 0x8f_84_be);
 /// Main text and outlines.
-pub const INK: Tone = tone(0x15_13_1d, 0xf2_f2_f5);
+pub const INK: Tone = tone(0x1f_1a_2e, 0xf7_f2_ff);
 /// Secondary text.
-pub const INK_2: Tone = tone(0x4b_4d_5c, 0xbc_bf_cb);
+pub const INK_2: Tone = tone(0x46_3e_5e, 0xd3_ca_f0);
 /// Metadata, labels and placeholders.
-pub const INK_3: Tone = tone(0x64_67_76, 0x9e_a2_b1);
+pub const INK_3: Tone = tone(0x5f_56_77, 0xad_a2_d6);
 /// The brand: the fill of the one primary action on a screen and of the
-/// prominent Add tab. Blue in both appearances; in dark it is a saturated
-/// mid-blue that carries the paper-white label.
-pub const BRAND: Tone = tone(0x23_42_c8, 0x3a_57_e8);
-/// The blue ballpoint: your hand. Focus rings, selection marks, notes, and
+/// prominent Add tab. Violet in both appearances; in dark it is a light
+/// lavender that carries a night-coloured label.
+pub const BRAND: Tone = tone(0x5b_3f_e0, 0xa4_8b_ff);
+/// The violet ballpoint: your hand. Focus rings, selection marks, notes, and
 /// the icon of the current page. In dark it is lighter than [`BRAND`] so
 /// that it reads as a line on the paper.
-pub const BALLPOINT: Tone = tone(0x23_42_c8, 0x93_a6_ff);
-/// The blue swipe a hand leaves behind a label it marks: pale on white
+pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
+/// The violet swipe a hand leaves behind a label it marks: pale on white
 /// paper, bright with dark text on dark paper, like the status markers.
-pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x9d_b0_ff);
-/// The selected row and the current navigation item: a visible blue tint.
-pub const SELECT: Tone = tone(0xeb_f0_ff, 0x1d_28_56);
+pub const BALLPOINT_MIST: Tone = tone(0xdd_d3_ff, 0xb7_a5_ff);
+/// The selected row and the current navigation item: a visible violet tint.
+pub const SELECT: Tone = tone(0xe9_e0_ff, 0x38_2c_66);
+/// The navigation's own paper: lavender in light, and in dark a night a
+/// step deeper than the page, so the sidebar and rail read as a separate
+/// region on both.
+pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
+
+/// One of the app's named colours: a pen that reads as text, icon or chart
+/// stroke on the paper, the mist and the sidebar, and a wash that tints a
+/// surface while the ink on it stays readable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hue {
+	/// Strokes, icons, chart lines and coloured words.
+	pub pen: Tone,
+	/// The tint behind a selected item, a chip or a card that wears the hue.
+	pub wash: Tone,
+}
+
+const fn hue(pen: (u32, u32), wash: (u32, u32)) -> Hue {
+	Hue {
+		pen: tone(pen.0, pen.1),
+		wash: tone(wash.0, wash.1),
+	}
+}
+
+/// Pink, from the envelope in the mark: the Plan.
+pub const PINK: Hue = hue((0xc8_1f_66, 0xff_7a_b6), (0xff_dc_ea, 0x4a_21_48));
+/// Mint: money that came in and money with a job; the accounts.
+pub const MINT: Hue = hue((0x0b_7f_52, 0x5e_e6_b0), (0xcf_f5_e3, 0x17_3f_3a));
+/// Grape, the brand's own violet: looking back in Reflect.
+pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x33_28_5e));
+/// Sun, from the coin in the mark: what repeats, and what money kept.
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x43_38_1e));
+/// Sky: the Money Guide and anything it suggests.
+pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x19_36_5a));
+/// Coral: money going out, and the taxes.
+pub const CORAL: Hue = hue((0xc2_3a_26, 0xff_8a_6b), (0xff_dc_d2, 0x4a_26_32));
+/// Teal, from the mark's shadow: the books.
+pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_3f_48));
+/// Lime: a spare hue for a seventh group or chart series.
+pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x2e_3d_16));
+
+/// The hues in the order categories, groups and chart series take them, so
+/// neighbours never share a colour.
+pub const HUES: [Hue; 8] = [PINK, SKY, SUN, MINT, GRAPE, CORAL, TEAL, LIME];
+
+/// The hue at `index`, wrapping round the eight.
+pub const fn hue_at(index: usize) -> Hue {
+	HUES[index % HUES.len()]
+}
+
+/// The hue a category wears wherever it appears (its tile on Plan, its bar
+/// in Reflect, its slice of a chart), chosen from its name so it stays the
+/// same on every screen and every device.
+pub fn hue_for(name: &str) -> Hue {
+	// FNV-1a: small, stable across builds and hosts.
+	let hash = name.trim().to_lowercase().bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+		(hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+	});
+	hue_at(hash as usize)
+}
+
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
@@ -110,27 +169,27 @@ pub const DROP_WASH: Tone = Tone {
 };
 
 /// The highlighter behind funded and available amounts.
-pub const FUNDED_MARKER: Tone = tone(0xb6_ed_b0, 0x86_db_8f);
+pub const FUNDED_MARKER: Tone = tone(0xa8_ef_cb, 0x5e_e6_b0);
 /// The pen for funded and available amounts, and the colour of money notes.
-pub const FUNDED_PEN: Tone = tone(0x12_81_3d, 0x5f_d3_7e);
+pub const FUNDED_PEN: Tone = tone(0x0b_7a_4b, 0x5e_e6_b0);
 /// The highlighter behind an amount that needs more money.
-pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_cf_8a, 0xff_c1_6e);
+pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_d8_6b, 0xff_d4_5c);
 /// The pen for an amount that needs more money.
-pub const NEEDS_MONEY_PEN: Tone = tone(0xb3_54_00, 0xff_ae_52);
+pub const NEEDS_MONEY_PEN: Tone = tone(0x8f_4c_00, 0xff_d4_5c);
 /// The highlighter behind an overspent amount.
-pub const OVERSPENT_MARKER: Tone = tone(0xff_b8_be, 0xff_9a_a4);
+pub const OVERSPENT_MARKER: Tone = tone(0xff_b3_b8, 0xff_8f_a0);
 /// The pen for an overspent amount and for a balance below zero.
-pub const OVERSPENT_PEN: Tone = tone(0xcc_1f_36, 0xff_7a_86);
+pub const OVERSPENT_PEN: Tone = tone(0xc4_2b_3b, 0xff_8f_a0);
 /// The highlighter behind an amount with nothing left, and the tint of an
 /// empty envelope.
-pub const NOTHING_LEFT_MARKER: Tone = tone(0xe7_e9_ee, 0x3a_3e_4a);
+pub const NOTHING_LEFT_MARKER: Tone = tone(0xec_e6_f5, 0x3e_35_66);
 /// The pen for an amount with nothing left.
 pub const NOTHING_LEFT_PEN: Tone = INK_3;
 
 /// The body of an open envelope on the welcome that is still waiting for
 /// money: paper in light, and clearly lighter than the ground in dark, so
 /// an empty envelope reads as open and inviting rather than disabled.
-pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x3a_43_60);
+pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x4c_40_80);
 
 /// The one decorative exception: the lining and stamp of the welcome's three
 /// envelopes (Rent, Food, Fun), so they read as three different things. They
@@ -415,6 +474,7 @@ mod tests {
 				("mist", MIST),
 				("mist-2", MIST_2),
 				("select", SELECT),
+				("sidebar", SIDEBAR),
 			];
 			for (name, surface) in surfaces {
 				check(&format!("ink on {name}"), INK, surface, 4.5);
@@ -533,6 +593,40 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	/// Every hue's pen reads as text on the paper, the mist and the sidebar,
+	/// the ink reads on its wash, and the pen still shows on the wash it
+	/// sits on when a section is current.
+	#[test]
+	fn every_hue_reads_on_every_surface_in_both_appearances() {
+		for appearance in Appearance::ALL {
+			for (index, hue) in HUES.iter().enumerate() {
+				let check = |name: &str, foreground: Tone, background: Tone, minimum| {
+					let ratio = foreground
+						.get(appearance)
+						.contrast(background.get(appearance));
+					assert!(ratio >= minimum, "{appearance:?} hue {index} {name}: {ratio:.2}:1");
+				};
+				for (name, surface) in [("paper", PAPER), ("mist", MIST), ("sidebar", SIDEBAR)] {
+					check(&format!("pen on {name}"), hue.pen, surface, 4.5);
+				}
+				check("ink on the wash", INK, hue.wash, 4.5);
+				check("pen on its wash", hue.pen, hue.wash, 3.0);
+				check("label on a pen fill", OPENBUDGET.on(hue.pen), hue.pen, 4.5);
+			}
+		}
+	}
+
+	#[test]
+	fn a_category_keeps_its_hue_and_neighbours_differ() {
+		assert_eq!(hue_for("Groceries"), hue_for(" groceries "));
+		let names = ["Rent", "Groceries", "Transport", "Eating out", "Holidays"];
+		let distinct: std::collections::BTreeSet<_> = names
+			.iter()
+			.map(|name| hue_for(name).pen.light.css_hex())
+			.collect();
+		assert!(distinct.len() >= 3, "{distinct:?}");
 	}
 
 	#[test]

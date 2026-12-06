@@ -42,6 +42,7 @@ use openbudget_serverpod_client::TransactionQuery;
 use openbudget_serverpod_client::TransactionView;
 
 use crate::components::calm::Rule;
+use crate::components::charts;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
@@ -567,40 +568,6 @@ fn signed(minor: i128, currency: &str) -> String {
 	}
 }
 
-/// A short axis label: £4k, ¥1.2m.
-fn axis_label(minor: i128, currency: &str) -> String {
-	let decimals = i32::from(currency_decimals_for_code(currency));
-	let units = minor as f64 / 10_f64.powi(decimals);
-	let symbol = currency_symbol_for_code(currency);
-	let short = |value: f64, suffix: &str| {
-		let text = format!("{value:.1}");
-		format!(
-			"{}{suffix}",
-			text.trim_end_matches('0').trim_end_matches('.')
-		)
-	};
-	let text = if units >= 1_000_000.0 {
-		short(units / 1_000_000.0, "m")
-	} else if units >= 1_000.0 {
-		short(units / 1_000.0, "k")
-	} else {
-		format!("{units:.0}")
-	};
-	format!("{symbol}{text}")
-}
-
-/// A round step for four gridlines that clear the tallest bar.
-fn axis_step(largest: i128) -> i128 {
-	let raw = (largest as f64 * 1.08 / 4.0).max(1.0);
-	let magnitude = 10_f64.powf(raw.log10().floor());
-	let step = [1.0, 2.0, 2.5, 5.0, 10.0]
-		.into_iter()
-		.map(|multiple| multiple * magnitude)
-		.find(|step| *step >= raw)
-		.unwrap_or(10.0 * magnitude);
-	step.ceil() as i128
-}
-
 fn percent(part: i128, whole: i128) -> String {
 	if whole <= 0 {
 		return String::new();
@@ -690,130 +657,6 @@ fn scribble(
 		.unwrap_or_default()
 }
 
-/// The chart's canvas: drawn at the size it is shown, so the hand's
-/// strokes keep their weight.
-fn canvas_size() -> (f64, f64) {
-	if navigation::full_sidebar_width() {
-		(820.0, 240.0)
-	} else if navigation::table_width() {
-		(760.0, 240.0)
-	} else {
-		(340.0, 200.0)
-	}
-}
-
-/// Income as hatched green bars and spending as solid ink bars, month by
-/// month, with a red-pink mark over every month that spent more than came
-/// in, so colour is never the only sign.
-fn chart_drawing(months: &[MonthFigures], top: i128, (width, height): (f64, f64)) -> InkDrawing {
-	const PAD: f64 = 8.0;
-	let floor = height - PAD;
-	let y = |value: i128| floor - (value as f64 / top as f64) * (floor - PAD);
-	let slot = width / months.len() as f64;
-	let bar = (slot * 0.3).clamp(3.0, 30.0);
-	let gap = (slot * 0.04).clamp(1.0, 5.0);
-	let mut grid = Vec::new();
-	for tick in 1..=4 {
-		let at = y(top * tick / 4);
-		grid.push(Shape::line((0.0, at), (width, at)));
-	}
-	let mut income = Vec::new();
-	let mut spending = Vec::new();
-	let mut marks = Vec::new();
-	for (index, month) in months.iter().enumerate() {
-		let centre = slot * (index as f64 + 0.5);
-		if month.income > 0 {
-			let top = y(month.income);
-			income.push(Shape::rectangle(
-				centre - gap / 2.0 - bar,
-				top,
-				bar,
-				floor - top,
-			));
-		}
-		if month.spent > 0 {
-			let top = y(month.spent);
-			spending.push(Shape::rectangle(centre + gap / 2.0, top, bar, floor - top));
-			if month.spent > month.income {
-				let x = centre + gap / 2.0 + bar / 2.0;
-				let top = top.max(PAD + 14.0);
-				marks.push(Shape::line((x, top - 15.0), (x, top - 8.0)));
-				marks.push(Shape::circle(x, top - 4.0, 2.5));
-			}
-		}
-	}
-	let size = (width, height);
-	let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
-	drawing
-		.paths
-		.extend(scribble(size, grid, RULE, None, 1.0, 81));
-	drawing.paths.extend(scribble(
-		size,
-		vec![Shape::line((0.0, floor), (width, floor))],
-		CONTROL,
-		None,
-		1.2,
-		82,
-	));
-	drawing.paths.extend(scribble(
-		size,
-		income,
-		FUNDED_PEN,
-		Some((FillStyle::Hachure, FUNDED_PEN)),
-		1.4,
-		83,
-	));
-	drawing.paths.extend(scribble(
-		size,
-		spending,
-		INK,
-		Some((FillStyle::Solid, INK)),
-		1.4,
-		84,
-	));
-	drawing
-		.paths
-		.extend(scribble(size, marks, OVERSPENT_PEN, None, 1.8, 85));
-	drawing
-}
-
-/// A small drawn swatch for the legend.
-fn swatch(tone: Tone, style: FillStyle) -> Element {
-	let mut drawing = InkDrawing::new(14.0, 14.0, InkScaling::Fit);
-	drawing.paths.extend(scribble(
-		(14.0, 14.0),
-		vec![Shape::rectangle(1.5, 1.5, 11.0, 11.0)],
-		tone,
-		Some((style, tone)),
-		1.2,
-		86,
-	));
-	View()
-		.class("relative size-3.5 shrink-0")
-		.aria_hidden(true)
-		.child(layer(&drawing))
-}
-
-fn legend(any_over: bool) -> Element {
-	let item = |mark: Element, label: &str| {
-		View()
-			.class("flex-row items-center gap-1.5")
-			.child(mark)
-			.child(Text(label.to_owned()).class("text-sm"))
-	};
-	View()
-		.class("flex-row flex-wrap items-center gap-x-4 gap-y-1")
-		.aria_hidden(true)
-		.child(item(swatch(FUNDED_PEN, FillStyle::Hachure), "Income"))
-		.child(item(swatch(INK, FillStyle::Solid), "Spending"))
-		.children(any_over.then(|| {
-			item(
-				Icon::Alert.draw("size-3.5", OVERSPENT_PEN),
-				"More out than in",
-			)
-		}))
-}
-
 fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element {
 	let currency = &budget.currency;
 	let words = chart_words(report, budget);
@@ -827,111 +670,75 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 		if tabular { Icon::Reflect } else { Icon::Books },
 	)
 	.on_press(move || as_table.set(!tabular));
-	let key =
-		(!tabular).then(|| legend(report.months.iter().any(|month| month.spent > month.income)));
-	// Wide, the key and the switch sit beside the heading. On phones they
-	// take a row of their own, and the switch wraps under the key rather
-	// than running off the edge.
-	let header = if navigation::table_width() {
-		View()
-			.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
-			.child(calm::section_heading("Income and spending"))
-			.child(
-				View()
-					.class("flex-row flex-wrap items-center gap-x-3")
-					.children(key)
-					.child(toggle),
-			)
-	} else {
-		View()
-			.class("gap-1")
-			.child(calm::section_heading("Income and spending"))
-			.child(
-				View()
-					.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
-					.children(key)
-					.child(toggle),
-			)
-	};
+	let header = View()
+		.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
+		.child(calm::section_heading("Income and spending"))
+		.child(toggle);
 
-	let body = if tabular {
-		month_table(report, budget, false)
-	} else {
-		let largest = report
-			.months
-			.iter()
-			.map(|month| month.income.max(month.spent))
-			.max()
-			.unwrap_or(0);
-		let step = axis_step(largest);
-		let size = canvas_size();
-		let height = if navigation::table_width() {
-			"h-60"
-		} else {
-			"h-[12.5rem]"
-		};
-		let labels = View()
-			.class("w-11 shrink-0 items-end justify-between")
-			.class(height)
-			.aria_hidden(true)
-			.children((0..=4).rev().map(|tick| {
-				Text(axis_label(step * tick, currency))
-					.class("text-[0.8125rem] leading-4")
-					.class(tone_class("text", INK_3))
-			}));
-		let every = report.months.len().div_ceil(12);
-		let current = budget.current;
-		let ticks = report.months.iter().enumerate().map(|(index, month)| {
-			let now = month.date == current;
+	if tabular {
+		return View()
+			.class("min-w-0 gap-3")
+			.child(header)
+			.child(month_table(report, budget, false))
+			.child(
+				Text(words)
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+			);
+	}
+	let current = budget.current;
+	let labels = report
+		.months
+		.iter()
+		.enumerate()
+		.map(|(index, month)| {
 			let first_of_year = month.date.month() == 1 || index == 0;
-			let label = if index % every != 0 {
-				String::new()
-			} else if report.period.first.year() != report.period.last.year() && first_of_year {
+			if report.period.first.year() != report.period.last.year() && first_of_year {
 				month.date.format("%b %y").to_string()
 			} else {
 				month.date.format("%b").to_string()
-			};
-			Text(label)
-				.class("min-w-0 flex-1 text-center text-[0.8125rem]")
-				.class(if now { "font-bold" } else { "" })
-				.class(tone_class("text", if now { INK } else { INK_2 }))
-		});
-		View()
-			.class("gap-1")
-			.child(
-				View()
-					.role(Role::Img)
-					.aria_label(words.clone())
-					.test_id("reflect-chart")
-					.class("flex-row gap-2")
-					.child(labels)
-					.child(
-						View()
-							.class("relative min-w-0 flex-1")
-							.class(height)
-							.aria_hidden(true)
-							.child(layer(&chart_drawing(&report.months, step * 4, size))),
-					),
-			)
-			.child(
-				View()
-					.class("flex-row gap-2")
-					.aria_hidden(true)
-					.child(View().class("w-11 shrink-0"))
-					.child(View().class("min-w-0 flex-1 flex-row").children(ticks)),
-			)
-	};
-
+			}
+		})
+		.collect();
+	let clamp = |value: i128| i64::try_from(value).unwrap_or(i64::MAX);
+	// Income in mint hachure, spending in coral cross-hatch: the hue and the
+	// pattern both tell them apart, and a red-pink flag marks every month
+	// that spent more than came in.
+	let mut bars = charts::BarChart::new(
+		"reflect-chart",
+		words,
+		currency.clone(),
+		labels,
+	)
+	.bars(charts::Bars::new(
+		"Income",
+		report.months.iter().map(|month| clamp(month.income)).collect(),
+		MINT,
+		FillStyle::Hachure,
+	))
+	.bars(charts::Bars::new(
+		"Spending",
+		report.months.iter().map(|month| clamp(month.spent)).collect(),
+		CORAL,
+		FillStyle::CrossHatch,
+	))
+	.flag(
+		report
+			.months
+			.iter()
+			.enumerate()
+			.filter(|(_, month)| month.spent > month.income)
+			.map(|(index, _)| index)
+			.collect(),
+		"More out than in",
+	);
+	if let Some(index) = report.months.iter().position(|month| month.date == current) {
+		bars = bars.now(index);
+	}
 	View()
 		.class("min-w-0 gap-3")
 		.child(header)
-		.child(body)
-		.child(
-			Text(words)
-				.aria_hidden(!tabular)
-				.class("text-sm")
-				.class(tone_class("text", INK_2)),
-		)
+		.child(bars.render())
 }
 
 /// One of the four figures at the top.
@@ -1099,15 +906,15 @@ fn right(width: &str, text: Element) -> Element {
 /// A category's share of the spending: an outline in the control line with
 /// the share filled in the secondary ink. Shares are not the state of any
 /// money, so they never borrow a status colour.
-fn share_bar(share: f64, seed: i64) -> Element {
+fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 	let (width, height) = (100.0, 12.0);
 	let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
 	let filled = (share.clamp(0.0, 1.0) * (width - 2.0)).max(1.5);
 	drawing.paths.extend(scribble(
 		(width, height),
 		vec![Shape::rectangle(1.0, 2.0, filled, height - 4.0)],
-		INK_2,
-		Some((FillStyle::Solid, INK_2)),
+		hue.pen,
+		Some((FillStyle::Solid, hue.pen)),
 		1.0,
 		seed,
 	));
@@ -1186,7 +993,11 @@ fn categories(
 			cat: Some(category.key().to_owned()),
 			..route.clone()
 		};
-		let bar = share_bar(category.spent as f64 / total as f64, 70 + 2 * index as i64);
+		let bar = share_bar(
+			category.spent as f64 / total as f64,
+			hue_for(&category.name),
+			70 + 2 * index as i64,
+		);
 		let name = calm::one_line(
 			category.name.clone(),
 			calm::Line::Body,
