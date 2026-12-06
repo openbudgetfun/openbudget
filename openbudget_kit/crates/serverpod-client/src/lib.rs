@@ -9,7 +9,9 @@ pub mod receipt;
 mod accounts;
 mod agent_connections;
 mod budget_structure;
+mod members;
 mod payee;
+mod private_ai;
 mod proposals;
 mod recurring;
 mod register;
@@ -20,7 +22,9 @@ pub use accounts::*;
 pub use agent_connections::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
+pub use members::*;
 pub use payee::Payee;
+pub use private_ai::*;
 pub use proposals::*;
 pub use recurring::*;
 pub use register::*;
@@ -141,6 +145,10 @@ pub struct Entity {
 pub struct EntitySummary {
 	pub entity: Entity,
 	pub month: i32,
+	/// The caller's role. Missing from servers that predate sharing, where
+	/// every listed budget is the caller's own.
+	#[serde(default)]
+	pub role: Option<EntityRole>,
 }
 
 #[derive(Debug, Serialize)]
