@@ -140,6 +140,13 @@ plaid:
   - listConnections:
   - removeConnection:
   - importSandboxAccounts:
+purchase:
+  - planHome:
+  - planCar:
+  - housePriceTrend:
+  - listPreferences:
+  - savePreference:
+  - deletePreference:
 receipt:
   - beginInboxUpload:
   - keepInInbox:

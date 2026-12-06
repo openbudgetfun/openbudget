@@ -22,6 +22,12 @@ import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmatio
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
+import 'package:openbudget_server/src/generated/purchase/car_plan_request.dart'
+    as _i092g56w;
+import 'package:openbudget_server/src/generated/purchase/home_plan_request.dart'
+    as _iduh0eoh;
+import 'package:openbudget_server/src/generated/purchase/life_preference_topic.dart'
+    as _iqts93fh;
 import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
     as _ib2ninxt;
 import 'package:openbudget_server/src/generated/reports/crypto_breakdown_grouping.dart'
@@ -70,6 +76,7 @@ import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
+import '../purchase/purchase_endpoint.dart' as _iwjf3mdn;
 import '../receipts/receipt_endpoint.dart' as _itek3rfq;
 import '../recurring_transactions/recurring_transaction_endpoint.dart'
     as _ipwgw1dv;
@@ -203,6 +210,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'plaid',
+          null,
+        ),
+      'purchase': _iwjf3mdn.PurchaseEndpoint()
+        ..initialize(
+          server,
+          'purchase',
           null,
         ),
       'receipt': _itek3rfq.ReceiptEndpoint()
@@ -3360,6 +3373,168 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['entityId'],
                     plaidInstitutionId: params['plaidInstitutionId'],
+                  ),
+        ),
+      },
+    );
+    connectors['purchase'] = _is.EndpointConnector(
+      name: 'purchase',
+      endpoint: endpoints['purchase']!,
+      methodConnectors: {
+        'planHome': _is.MethodConnector(
+          name: 'planHome',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_iduh0eoh.HomePlanRequest>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint)
+                  .planHome(
+                    session,
+                    params['entityId'],
+                    params['request'],
+                  ),
+        ),
+        'planCar': _is.MethodConnector(
+          name: 'planCar',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_i092g56w.CarPlanRequest>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint).planCar(
+                    session,
+                    params['entityId'],
+                    params['request'],
+                  ),
+        ),
+        'housePriceTrend': _is.MethodConnector(
+          name: 'housePriceTrend',
+          params: {
+            'regionSlug': _is.ParameterDescription(
+              name: 'regionSlug',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint)
+                  .housePriceTrend(
+                    session,
+                    params['regionSlug'],
+                  ),
+        ),
+        'listPreferences': _is.MethodConnector(
+          name: 'listPreferences',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint)
+                  .listPreferences(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'savePreference': _is.MethodConnector(
+          name: 'savePreference',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'topic': _is.ParameterDescription(
+              name: 'topic',
+              type: _is.getType<_iqts93fh.LifePreferenceTopic>(),
+              nullable: false,
+            ),
+            'statement': _is.ParameterDescription(
+              name: 'statement',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'importance': _is.ParameterDescription(
+              name: 'importance',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint)
+                  .savePreference(
+                    session,
+                    params['entityId'],
+                    params['topic'],
+                    params['statement'],
+                    params['importance'],
+                    id: params['id'],
+                  ),
+        ),
+        'deletePreference': _is.MethodConnector(
+          name: 'deletePreference',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['purchase'] as _iwjf3mdn.PurchaseEndpoint)
+                  .deletePreference(
+                    session,
+                    params['entityId'],
+                    params['id'],
                   ),
         ),
       },

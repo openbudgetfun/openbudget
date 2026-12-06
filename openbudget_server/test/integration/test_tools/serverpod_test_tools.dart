@@ -101,6 +101,20 @@ import 'package:openbudget_server/src/generated/ledger/trial_balance_view.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/purchase/car_plan_request.dart'
+    as _i092g56w;
+import 'package:openbudget_server/src/generated/purchase/car_plan_view.dart'
+    as _i60jr1j9;
+import 'package:openbudget_server/src/generated/purchase/home_plan_request.dart'
+    as _iduh0eoh;
+import 'package:openbudget_server/src/generated/purchase/home_plan_view.dart'
+    as _im0onvtq;
+import 'package:openbudget_server/src/generated/purchase/house_price_trend_view.dart'
+    as _i72m468c;
+import 'package:openbudget_server/src/generated/purchase/life_preference.dart'
+    as _iuwummlr;
+import 'package:openbudget_server/src/generated/purchase/life_preference_topic.dart'
+    as _iqts93fh;
 import 'package:openbudget_server/src/generated/receipts/inbox_receipt.dart'
     as _ipwwe7l2;
 import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
@@ -356,6 +370,8 @@ class TestEndpoints {
 
   late final _PlaidEndpoint plaid;
 
+  late final _PurchaseEndpoint purchase;
+
   late final _ReceiptEndpoint receipt;
 
   late final _RecurringTransactionEndpoint recurringTransaction;
@@ -457,6 +473,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     plaid = _PlaidEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    purchase = _PurchaseEndpoint(
       endpoints,
       serializationManager,
     );
@@ -4628,6 +4648,213 @@ class _PlaidEndpoint {
           _localUniqueSession,
           _localCallContext.arguments,
         ) as _ida.Future<_iyqk0wcc.PlaidConnection>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _PurchaseEndpoint {
+  _PurchaseEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_im0onvtq.HomePlanView> planHome(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _iduh0eoh.HomePlanRequest request,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'planHome',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'planHome',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_im0onvtq.HomePlanView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i60jr1j9.CarPlanView> planCar(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _i092g56w.CarPlanRequest request,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'planCar',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'planCar',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_i60jr1j9.CarPlanView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i72m468c.HousePriceTrendView> housePriceTrend(
+    _ist.TestSessionBuilder sessionBuilder,
+    String regionSlug,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'housePriceTrend',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'housePriceTrend',
+          parameters: _ist.testObjectToJson({'regionSlug': regionSlug}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_i72m468c.HousePriceTrendView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_iuwummlr.LifePreference>> listPreferences(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'listPreferences',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'listPreferences',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_iuwummlr.LifePreference>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iuwummlr.LifePreference> savePreference(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _iqts93fh.LifePreferenceTopic topic,
+    String statement,
+    int importance, {
+    _is.UuidValue? id,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'savePreference',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'savePreference',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'topic': topic,
+            'statement': statement,
+            'importance': importance,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iuwummlr.LifePreference>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> deletePreference(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue id,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'purchase',
+            method: 'deletePreference',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'purchase',
+          methodName: 'deletePreference',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();
