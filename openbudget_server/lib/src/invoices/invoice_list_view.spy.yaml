@@ -1,0 +1,5 @@
+### An entity's invoices, newest first, with what is owed per currency.
+class: InvoiceListView
+fields:
+  items: List<InvoiceListItem>
+  totals: List<InvoiceCurrencyTotalView>

@@ -1,0 +1,20 @@
+### One invoice with everything its screen shows.
+class: InvoiceView
+fields:
+  invoice: Invoice
+  lines: List<InvoiceLine>
+  payments: List<InvoicePayment>
+  deliveries: List<InvoiceDelivery>
+  taxSummary: List<InvoiceTaxSummaryView>
+  state: InvoiceDisplayState
+  amountDueMinor: int
+  ### `fullVat`, `simplifiedVat` or `plain`.
+  form: String
+  ### What must be added before issuing, as `InvoiceRequirement` names.
+  missing: List<String>
+  ### Points to know, as `InvoiceWarning` names.
+  warnings: List<String>
+  ### Wording the invoice prints, such as a reverse-charge note.
+  notes: List<String>
+  ### The customer's private link to the PDF, once issued.
+  pdfUrl: String?

@@ -1,0 +1,12 @@
+### One row of the invoice list.
+class: InvoiceListItem
+fields:
+  id: UuidValue
+  number: String?
+  customerName: String?
+  currencyCode: String
+  totalMinor: int
+  amountDueMinor: int
+  issueDate: DateTime
+  dueDate: DateTime
+  state: InvoiceDisplayState

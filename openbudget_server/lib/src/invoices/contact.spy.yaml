@@ -1,0 +1,37 @@
+### A customer or supplier of an entity: who an invoice is to.
+###
+### Invoices copy the customer's details when they are issued, so editing or
+### archiving a contact never changes an invoice already sent.
+class: Contact
+table: contact
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The name printed on invoices: a person or a business.
+  name: String
+  ### Where invoices and reminders are emailed.
+  email: String?
+  phone: String?
+  ### The customer's VAT or tax number, for business customers.
+  taxNumber: String?
+  ### Street lines, one per line.
+  addressLines: String?
+  city: String?
+  region: String?
+  postalCode: String?
+  ### ISO 3166-1 alpha-2, upper case.
+  countryCode: String?
+  isCustomer: bool, default=true
+  isSupplier: bool, default=false
+  ### The record's id in the tool it was imported from, so a second import
+  ### updates instead of duplicating.
+  sourceId: String?
+  archivedAt: DateTime?
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  contact_entity_name_idx:
+    fields: entityId, name
+  contact_entity_source_unique_idx:
+    fields: entityId, sourceId
+    unique: true

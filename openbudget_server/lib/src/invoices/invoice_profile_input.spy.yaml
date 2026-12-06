@@ -1,0 +1,23 @@
+### Everything the owner can change about their invoices' look and details.
+class: InvoiceProfileInput
+fields:
+  tradingName: String
+  legalName: String?
+  address: String?
+  email: String?
+  phone: String?
+  website: String?
+  taxRegistered: bool
+  taxNumber: String?
+  companyNumber: String?
+  paymentDetails: String?
+  footer: String?
+  accentColor: String
+  paymentTermsDays: int
+  defaultTaxRateBasisPoints: int
+  taxRounding: InvoiceTaxRoundingMethod
+  numberPrefix: String
+  numberWidth: int
+  ### Raise only: the server refuses a number at or below one already used.
+  nextNumber: int
+  remindersEnabled: bool
