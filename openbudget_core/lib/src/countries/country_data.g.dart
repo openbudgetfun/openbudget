@@ -240,7 +240,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 100000,
           "from": "2022-01-01",
           "to": null,
-          "appliesTo": "luxury hotels and restaurants and telecommunications services",
+          "appliesTo":
+              "luxury hotels and restaurants and telecommunications services",
           "source": 3,
         },
       ],
@@ -1151,7 +1152,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 0,
           "from": "2000-07-01",
           "to": null,
-          "appliesTo": "GST-free supplies: exports, most basic food, health, education",
+          "appliesTo":
+              "GST-free supplies: exports, most basic food, health, education",
           "source": 4,
         },
       ],
@@ -3598,7 +3600,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Direction Générale des Impôts (Ministère des Finances et du Budget)",
+      "name":
+          "Direction Générale des Impôts (Ministère des Finances et du Budget)",
       "url": "https://www.dgi.cf",
     },
     "sources": [
@@ -3831,13 +3834,15 @@ const Map<String, Map<String, Object?>> countryData = {
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "Eidgenoessische Steuerverwaltung (ESTV): Mehrwertsteuersaetze",
+        "title":
+            "Eidgenoessische Steuerverwaltung (ESTV): Mehrwertsteuersaetze",
         "url": "https://www.estv.admin.ch/estv/de/home/mehrwertsteuer/mwst-steuersaetze.html",
         "grade": "primary",
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "ESTV: Development of the Swiss VAT rates (official rate history)",
+        "title":
+            "ESTV: Development of the Swiss VAT rates (official rate history)",
         "url": "https://www.estv.admin.ch/en/development-swiss-vat-rates",
         "grade": "primary",
         "retrievedOn": "2026-11-13",
@@ -5879,7 +5884,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Direction Générale des Impôts du Maroc (administering authority)",
+      "name":
+          "Direction Générale des Impôts du Maroc (administering authority)",
       "url": "https://www.tax.gov.ma",
     },
     "sources": [
@@ -7040,7 +7046,8 @@ const Map<String, Map<String, Object?>> countryData = {
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "Grant Thornton: indirect tax guide — Georgia (18% standard rate)",
+        "title":
+            "Grant Thornton: indirect tax guide — Georgia (18% standard rate)",
         "url": "https://www.grantthornton.global/en/insights/indirect-tax-guide/indirect-tax---Georgia",
         "grade": "secondary",
         "retrievedOn": "2026-11-13",
@@ -7289,7 +7296,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 10000,
           "from": "2021-05-01",
           "to": "2026-01-01",
-          "appliesTo": "COVID-19 Health Recovery Levy, abolished from 1 January 2026",
+          "appliesTo":
+              "COVID-19 Health Recovery Levy, abolished from 1 January 2026",
           "source": 3,
         },
       ],
@@ -7785,7 +7793,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Dirección General de Impuestos (Ministerio de Hacienda y Economía)",
+      "name":
+          "Dirección General de Impuestos (Ministerio de Hacienda y Economía)",
       "url": "https://www.economiafinanzas.gob.gq",
     },
     "sources": [
@@ -7808,7 +7817,8 @@ const Map<String, Map<String, Object?>> countryData = {
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "afriref: Equatorial Guinea — VAT standard rate (Ley núm. 4/2004)",
+        "title":
+            "afriref: Equatorial Guinea — VAT standard rate (Ley núm. 4/2004)",
         "url": "https://afriref.dev/gq/vat",
         "grade": "secondary",
         "retrievedOn": "2026-11-13",
@@ -8851,7 +8861,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 120000,
           "from": "2025-01-01",
           "to": null,
-          "appliesTo": "luxury goods subject to the luxury-goods sales tax (LGST)",
+          "appliesTo":
+              "luxury goods subject to the luxury-goods sales tax (LGST)",
           "source": 4,
         },
       ],
@@ -8884,7 +8895,8 @@ const Map<String, Map<String, Object?>> countryData = {
       },
       {
         "title": "Direktorat Jenderal Pajak: Multitarif, era baru PPN Indonesia — standard rate 11% from April 2022 under the HPP Law (Law 7/2021), 10% before",
-        "url": "https://pajak.go.id/id/artikel/multitarif-era-baru-ppn-indonesia",
+        "url":
+            "https://pajak.go.id/id/artikel/multitarif-era-baru-ppn-indonesia",
         "grade": "primary",
         "retrievedOn": "2026-11-13",
       },
@@ -9225,7 +9237,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 120000,
           "from": "2022-01-01",
           "to": "2025-09-22",
-          "appliesTo": "12% slab (retained only for bricks after 22 September 2025)",
+          "appliesTo":
+              "12% slab (retained only for bricks after 22 September 2025)",
           "source": 3,
         },
         {
@@ -10036,7 +10049,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 80000,
           "from": "2022-01-01",
           "to": "2023-07-01",
-          "appliesTo": "petroleum products band, deleted by the Finance Act 2023",
+          "appliesTo":
+              "petroleum products band, deleted by the Finance Act 2023",
           "source": 3,
         },
       ],
@@ -11201,13 +11215,15 @@ const Map<String, Map<String, Object?>> countryData = {
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "Eidgenoessische Steuerverwaltung (ESTV): Mehrwertsteuersaetze",
+        "title":
+            "Eidgenoessische Steuerverwaltung (ESTV): Mehrwertsteuersaetze",
         "url": "https://www.estv.admin.ch/estv/de/home/mehrwertsteuer/mwst-steuersaetze.html",
         "grade": "primary",
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "ESTV: Development of the Swiss VAT rates (official rate history)",
+        "title":
+            "ESTV: Development of the Swiss VAT rates (official rate history)",
         "url": "https://www.estv.admin.ch/en/development-swiss-vat-rates",
         "grade": "primary",
         "retrievedOn": "2026-11-13",
@@ -12774,7 +12790,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 30000,
           "from": "2022-01-01",
           "to": null,
-          "appliesTo": "hotel and tourism services; construction and sale of buildings",
+          "appliesTo":
+              "hotel and tourism services; construction and sale of buildings",
           "source": 3,
         },
         {
@@ -13013,7 +13030,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Department of Finance, Commonwealth of the Northern Mariana Islands",
+      "name":
+          "Department of Finance, Commonwealth of the Northern Mariana Islands",
       "url": "https://www.gov.mp",
     },
     "sources": [
@@ -13661,7 +13679,8 @@ const Map<String, Map<String, Object?>> countryData = {
       },
       {
         "title": "PwC Worldwide Tax Summaries: Malawi — administration (tax year runs 1 April to 31 March with effect from 1 April 2022)",
-        "url": "https://taxsummaries.pwc.com/malawi/corporate/tax-administration",
+        "url":
+            "https://taxsummaries.pwc.com/malawi/corporate/tax-administration",
         "grade": "secondary",
         "retrievedOn": "2026-11-13",
       },
@@ -15099,7 +15118,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Dirección General de Ingresos, Ministerio de Economía y Finanzas",
+      "name":
+          "Dirección General de Ingresos, Ministerio de Economía y Finanzas",
       "url": "https://www.dgi.mef.gob.pa",
     },
     "sources": [
@@ -16132,7 +16152,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 50000,
           "from": "2022-01-01",
           "to": null,
-          "appliesTo": "basic foodstuffs, some real estate and financial services",
+          "appliesTo":
+              "basic foodstuffs, some real estate and financial services",
           "source": 3,
         },
       ],
@@ -16231,7 +16252,8 @@ const Map<String, Map<String, Object?>> countryData = {
         "retrievedOn": "2026-11-13",
       },
       {
-        "title": "mearef: Qatar — no VAT (General Tax Authority's taxes overview)",
+        "title":
+            "mearef: Qatar — no VAT (General Tax Authority's taxes overview)",
         "url": "https://mearef.dev/qa/vat",
         "grade": "secondary",
         "retrievedOn": "2026-11-13",
@@ -18560,7 +18582,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Ministère des Finances et du Budget (Direction Générale des Impôts)",
+      "name":
+          "Ministère des Finances et du Budget (Direction Générale des Impôts)",
       "url": "https://finances.gouv.td",
     },
     "sources": [
@@ -19503,7 +19526,8 @@ const Map<String, Map<String, Object?>> countryData = {
       "subdivisions": [],
     },
     "authority": {
-      "name": "Inland Revenue Division, Ministry of Finance (Trinidad and Tobago)",
+      "name":
+          "Inland Revenue Division, Ministry of Finance (Trinidad and Tobago)",
       "url": "https://www.ird.gov.tt",
     },
     "sources": [
@@ -21365,7 +21389,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 80000,
           "from": "2022-02-01",
           "to": "2023-01-01",
-          "appliesTo": "2-point cut under Resolution 43/2022/QH15 (Decree 15/2022)",
+          "appliesTo":
+              "2-point cut under Resolution 43/2022/QH15 (Decree 15/2022)",
           "source": 3,
         },
         {
@@ -21373,7 +21398,8 @@ const Map<String, Map<String, Object?>> countryData = {
           "ratePerMillion": 100000,
           "from": "2023-01-01",
           "to": "2023-07-01",
-          "appliesTo": "cut lapsed 1 January 2023 until Resolution 101/2023/QH15",
+          "appliesTo":
+              "cut lapsed 1 January 2023 until Resolution 101/2023/QH15",
           "source": 4,
         },
         {
