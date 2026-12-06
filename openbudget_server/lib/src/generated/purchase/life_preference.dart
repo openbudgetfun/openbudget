@@ -26,6 +26,7 @@ abstract class LifePreference
     required this.topic,
     required this.statement,
     required this.importance,
+    this.questionKey,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -37,6 +38,7 @@ abstract class LifePreference
     required _iblpn7e7.LifePreferenceTopic topic,
     required String statement,
     required int importance,
+    String? questionKey,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) = _LifePreferenceImpl;
@@ -54,6 +56,7 @@ abstract class LifePreference
       ),
       statement: jsonSerialization['statement'] as String,
       importance: jsonSerialization['importance'] as int,
+      questionKey: jsonSerialization['questionKey'] as String?,
       createdAt: jsonSerialization['createdAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
@@ -80,6 +83,11 @@ abstract class LifePreference
   /// 0 (not at all) to 5 (a lot).
   int importance;
 
+  /// Set when the preference answers one of OpenBudget's questions, such
+  /// as income.tutoring or spending.<envelope id>, so a new answer replaces
+  /// the old one. An importance of 3 or more reads as yes.
+  String? questionKey;
+
   DateTime createdAt;
 
   DateTime updatedAt;
@@ -96,6 +104,7 @@ abstract class LifePreference
     _iblpn7e7.LifePreferenceTopic? topic,
     String? statement,
     int? importance,
+    String? questionKey,
     DateTime? createdAt,
     DateTime? updatedAt,
   });
@@ -108,6 +117,7 @@ abstract class LifePreference
       'topic': topic.toJson(),
       'statement': statement,
       'importance': importance,
+      if (questionKey != null) 'questionKey': questionKey,
       'createdAt': createdAt.toJson(),
       'updatedAt': updatedAt.toJson(),
     };
@@ -122,6 +132,7 @@ abstract class LifePreference
       'topic': topic.toJson(),
       'statement': statement,
       'importance': importance,
+      if (questionKey != null) 'questionKey': questionKey,
       'createdAt': createdAt.toJson(),
       'updatedAt': updatedAt.toJson(),
     };
@@ -155,6 +166,8 @@ abstract class LifePreference
   }
 }
 
+class _Undefined {}
+
 class _LifePreferenceImpl extends LifePreference {
   _LifePreferenceImpl({
     _is.UuidValue? id,
@@ -162,6 +175,7 @@ class _LifePreferenceImpl extends LifePreference {
     required _iblpn7e7.LifePreferenceTopic topic,
     required String statement,
     required int importance,
+    String? questionKey,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : super._(
@@ -170,6 +184,7 @@ class _LifePreferenceImpl extends LifePreference {
          topic: topic,
          statement: statement,
          importance: importance,
+         questionKey: questionKey,
          createdAt: createdAt,
          updatedAt: updatedAt,
        );
@@ -184,6 +199,7 @@ class _LifePreferenceImpl extends LifePreference {
     _iblpn7e7.LifePreferenceTopic? topic,
     String? statement,
     int? importance,
+    Object? questionKey = _Undefined,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -193,6 +209,7 @@ class _LifePreferenceImpl extends LifePreference {
       topic: topic ?? this.topic,
       statement: statement ?? this.statement,
       importance: importance ?? this.importance,
+      questionKey: questionKey is String? ? questionKey : this.questionKey,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -221,6 +238,11 @@ class LifePreferenceUpdateTable extends _is.UpdateTable<LifePreferenceTable> {
 
   _is.ColumnValue<int, int> importance(int value) => _is.ColumnValue(
     table.importance,
+    value,
+  );
+
+  _is.ColumnValue<String, String> questionKey(String? value) => _is.ColumnValue(
+    table.questionKey,
     value,
   );
 
@@ -258,6 +280,10 @@ class LifePreferenceTable extends _is.Table<_is.UuidValue?> {
       'importance',
       this,
     );
+    questionKey = _is.ColumnString(
+      'questionKey',
+      this,
+    );
     createdAt = _is.ColumnDateTime(
       'createdAt',
       this,
@@ -282,6 +308,11 @@ class LifePreferenceTable extends _is.Table<_is.UuidValue?> {
   /// 0 (not at all) to 5 (a lot).
   late final _is.ColumnInt importance;
 
+  /// Set when the preference answers one of OpenBudget's questions, such
+  /// as income.tutoring or spending.<envelope id>, so a new answer replaces
+  /// the old one. An importance of 3 or more reads as yes.
+  late final _is.ColumnString questionKey;
+
   late final _is.ColumnDateTime createdAt;
 
   late final _is.ColumnDateTime updatedAt;
@@ -293,6 +324,7 @@ class LifePreferenceTable extends _is.Table<_is.UuidValue?> {
     topic,
     statement,
     importance,
+    questionKey,
     createdAt,
     updatedAt,
   ];
