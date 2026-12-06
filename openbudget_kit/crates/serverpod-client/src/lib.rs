@@ -3,6 +3,7 @@
 //! Credentials are owned by the caller: persist them securely, replace them after
 //! refresh, and remove them after logout. No credential is stored globally.
 
+pub mod invoice;
 pub mod ledger;
 pub mod receipt;
 
