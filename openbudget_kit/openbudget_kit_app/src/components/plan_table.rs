@@ -386,7 +386,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-[55%] shrink-0 items-end min-[900px]:w-[10rem]"),
+			.class("w-[55%] shrink-0 items-end min-[900px]:w-[11.5rem]"),
 		)
 }
 
