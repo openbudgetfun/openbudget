@@ -44,6 +44,7 @@ use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
 use crate::routes::InboxReceipts;
+use crate::routes::Invoices;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -327,12 +328,20 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 	let id = || entity_id.to_owned();
 	View()
 		.class("w-full gap-1")
-		.class(if receipts { "" } else { "min-[600px]:hidden" })
 		.child(calm::section_heading("Go to"))
 		.child(
 			View()
 				.role(Role::Navigation)
 				.aria_label("More screens")
+				.child(navigation_row(
+					navigation,
+					En.invoices_title(),
+					Invoices {
+						entity_id: id(),
+						invoice: None,
+						view: None,
+					},
+				))
 				.children(receipts.then(|| {
 					navigation_row(
 						navigation,
