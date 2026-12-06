@@ -22,6 +22,7 @@ use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
 use crate::routes::Budgets;
+use crate::routes::Goals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
@@ -43,7 +44,7 @@ use crate::theme::*;
 
 /// Setup's address. Steps replace one another in history, so Back in the
 /// browser leaves setup rather than stepping through it, and a finished
-/// setup is never a step back from its new Plan.
+/// setup is never a step back from the goals it opens on.
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Create {
 	/// The step: `money` or `categories`; the first step when absent.
@@ -1023,7 +1024,9 @@ fn start(session: &Session, memory: &SetupMemory, navigation: &Navigation) {
 		if let setup::Outcome::Done(entity_id) = outcome {
 			memory.finish();
 			if matches!(navigation.current(), crate::routes::Route::Create(_)) {
-				navigation.replace(Plan::new(entity_id));
+				// The last step: what the person wants their money to do,
+				// which they can skip straight to the plan.
+				navigation.replace(Goals::welcome(entity_id));
 			}
 		}
 	});
