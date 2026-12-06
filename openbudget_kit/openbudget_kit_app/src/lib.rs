@@ -32,6 +32,8 @@ mod tax_tests;
 mod test_api;
 #[cfg(test)]
 mod wallet_tests;
+#[cfg(test)]
+mod what_if_tests;
 
 #[cfg(feature = "extension")]
 mod extension;

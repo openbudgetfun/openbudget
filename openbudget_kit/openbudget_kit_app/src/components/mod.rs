@@ -31,4 +31,5 @@ pub(crate) mod plan_structure;
 pub(crate) mod plan_table;
 
 pub(crate) mod sketch;
+pub(crate) mod what_if_charts;
 pub(crate) mod widths;
