@@ -33,6 +33,7 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use super::pdf::extract_pdf;
+use super::pdf::scanned_pages;
 
 pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
 pub(super) const MAX_PROMPT_BYTES: usize = 4096;
@@ -74,6 +75,8 @@ pub(super) enum Evidence {
 		bytes: Bytes,
 		receipt_qr_codes: ReceiptCodes,
 	},
+	/// The pages of a scanned PDF, each a model-sized PNG, in page order.
+	Pages(Vec<Bytes>),
 }
 
 pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidence, ProblemCode> {
@@ -288,7 +291,60 @@ fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, Problem
 	Ok(png.into_inner())
 }
 
-fn read_binary(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
+/// What the worker read: a PDF's text or one image, or a scan's pages.
+#[derive(Debug, PartialEq)]
+enum Worked {
+	One(Vec<u8>),
+	Pages(Vec<Vec<u8>>),
+}
+
+/// The most PNG bytes the worker returns for one scan's pages together.
+const MAX_SCAN_REPLY_BYTES: usize = MAX_IMAGE_REPLY_BYTES - 1024;
+
+fn read_binary(bytes: &[u8]) -> Result<Worked, ProblemCode> {
+	match sniff_format(bytes) {
+		// A PDF without text on every page is read as a scan: its page
+		// photos, through the same checks as any photo.
+		Some(Format::Pdf) => {
+			match extract_pdf(bytes) {
+				Err(UnreadableDocument) => read_scan(bytes),
+				text => text.map(|text| Worked::One(text.into_bytes())),
+			}
+		}
+		_ => read_one(bytes).map(Worked::One),
+	}
+}
+
+fn read_scan(bytes: &[u8]) -> Result<Worked, ProblemCode> {
+	let mut pages = Vec::new();
+	let mut total = 0;
+	let mut blank = false;
+	for jpeg in scanned_pages(bytes)? {
+		let png = match normalize_image(&jpeg, ImageFormat::Jpeg) {
+			Err(BlankInput) => {
+				blank = true;
+				continue;
+			}
+			other => other?,
+		};
+		total += png.len() + 4;
+		if total > MAX_SCAN_REPLY_BYTES {
+			// The pages read so far still describe the document.
+			if pages.is_empty() {
+				return Err(InputTooLarge);
+			}
+			break;
+		}
+		pages.push(png);
+	}
+	match pages.len() {
+		0 if blank => Err(BlankInput),
+		0 => Err(UnreadableDocument),
+		_ => Ok(Worked::Pages(pages)),
+	}
+}
+
+fn read_one(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
 	match sniff_format(bytes) {
 		Some(Format::Pdf) => extract_pdf(bytes).map(String::into_bytes),
 		Some(Format::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
@@ -306,16 +362,21 @@ async fn read_in_worker(
 	bytes: &[u8],
 	receipt_qr_codes: ReceiptCodes,
 ) -> Result<Evidence, ProblemCode> {
-	let reply_limit = if format == Format::Pdf {
-		MAX_TEXT_BYTES
-	} else {
-		MAX_IMAGE_REPLY_BYTES
-	} + 1;
+	// A PDF may come back as text or, for a scan, as its pages.
+	let reply_limit = MAX_IMAGE_REPLY_BYTES + 1;
 	let mut command = Command::new(executable);
 	command.arg(DOCUMENT_WORKER_ARGUMENT);
 	let output =
 		Bytes::from(run_worker(command, bytes, reply_limit, Duration::from_secs(10)).await?);
 	match output.split_first() {
+		Some((2, _)) if format == Format::Pdf => {
+			decode_pages(&output.slice(1..))
+				.map(Evidence::Pages)
+				.ok_or(UnreadableDocument)
+		}
+		Some((0, document)) if format == Format::Pdf && document.len() > MAX_TEXT_BYTES => {
+			Err(InputTooLarge)
+		}
 		Some((0, document)) if format == Format::Pdf => {
 			std::str::from_utf8(document)
 				.map(|text| Evidence::Document(text.to_owned()))
@@ -413,9 +474,12 @@ pub fn run_document_worker() -> std::io::Result<()> {
 	};
 	let mut stdout = std::io::stdout().lock();
 	match result {
-		Ok(bytes) => {
+		Ok(Worked::One(bytes)) => {
 			stdout.write_all(&[0])?;
 			stdout.write_all(&bytes)?;
+		}
+		Ok(Worked::Pages(pages)) => {
+			stdout.write_all(&encode_pages(&pages))?;
 		}
 		Err(code) => {
 			stdout.write_all(&[1])?;
@@ -423,6 +487,42 @@ pub fn run_document_worker() -> std::io::Result<()> {
 		}
 	}
 	stdout.flush()
+}
+
+/// The worker's reply for a scan: tag 2, a page count, then each page's
+/// length (u32, little endian) and PNG bytes.
+fn encode_pages(pages: &[Vec<u8>]) -> Vec<u8> {
+	let mut reply = vec![2, pages.len() as u8];
+	for page in pages {
+		reply.extend_from_slice(&(page.len() as u32).to_le_bytes());
+		reply.extend_from_slice(page);
+	}
+	reply
+}
+
+/// Reads [`encode_pages`] after its tag. Every page must be a PNG and the
+/// reply must end exactly after the last one.
+fn decode_pages(reply: &Bytes) -> Option<Vec<Bytes>> {
+	let (&count, _) = reply.split_first()?;
+	let count = usize::from(count);
+	if !(1..=super::pdf::MAX_SCAN_READ_PAGES).contains(&count) {
+		return None;
+	}
+	let mut offset = 1;
+	let mut pages = Vec::with_capacity(count);
+	for _ in 0..count {
+		let length = reply.get(offset..offset + 4)?;
+		let length = u32::from_le_bytes(length.try_into().ok()?) as usize;
+		offset += 4;
+		let end = offset.checked_add(length)?;
+		let page = reply.get(offset..end)?;
+		if !page.starts_with(PNG_SIGNATURE) {
+			return None;
+		}
+		pages.push(reply.slice(offset..end));
+		offset = end;
+	}
+	(offset == reply.len()).then_some(pages)
 }
 
 /// Reads a typed sentence without the model, with the same reader the app
@@ -457,7 +557,8 @@ pub(super) fn parse_sentence(text: &str, context: &Context) -> Option<Intake> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+	use image::GenericImageView;
 	use lopdf::Document;
 	use lopdf::Object;
 	use lopdf::Stream;
@@ -468,6 +569,162 @@ mod tests {
 	use super::super::pdf::MAX_PDF_PAGES;
 	use super::super::pdf::MAX_PDF_STREAM_BYTES;
 	use super::*;
+
+	/// What the worker read from one image or text PDF.
+	fn read_binary(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
+		match super::read_binary(bytes)? {
+			Worked::One(bytes) => Ok(bytes),
+			Worked::Pages(_) => panic!("read a single document as pages"),
+		}
+	}
+
+	/// A PDF written by the app's scanner, one photo of each size per page.
+	pub(in super::super) fn scanned_pdf(sizes: &[(u32, u32)]) -> Vec<u8> {
+		scanned_pdf_of(sizes, |x, y, width, height| {
+			if y > height / 3 && y < height / 2 && x > width / 8 {
+				Rgb([20, 20, 20])
+			} else {
+				Rgb([250, 248, 240])
+			}
+		})
+	}
+
+	fn scanned_pdf_of(
+		sizes: &[(u32, u32)],
+		pixel: impl Fn(u32, u32, u32, u32) -> Rgb<u8>,
+	) -> Vec<u8> {
+		let mut scan = openbudget_scan::Scan::new();
+		for &(width, height) in sizes {
+			let image = RgbImage::from_fn(width, height, |x, y| pixel(x, y, width, height));
+			let mut jpeg = Cursor::new(Vec::new());
+			image.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+			scan.push(openbudget_scan::Page::new(jpeg.into_inner()).unwrap())
+				.unwrap();
+		}
+		scan.pdf(Some("Scan")).unwrap()
+	}
+
+	#[test]
+	fn a_scanned_pdf_reads_as_its_first_pages_in_order() {
+		let Worked::Pages(pages) = super::read_binary(&scanned_pdf(&[(40, 60), (60, 40)])).unwrap()
+		else {
+			panic!("a scan reads as pages");
+		};
+		let sizes: Vec<_> = pages
+			.iter()
+			.map(|png| {
+				assert!(png.starts_with(PNG_SIGNATURE));
+				image::load_from_memory(png).unwrap().dimensions()
+			})
+			.collect();
+		assert_eq!(sizes, [(40, 60), (60, 40)]);
+
+		let long = scanned_pdf(&[(10, 10), (11, 11), (12, 12), (13, 13), (14, 14), (15, 15)]);
+		let Worked::Pages(pages) = super::read_binary(&long).unwrap() else {
+			panic!("a scan reads as pages");
+		};
+		assert_eq!(pages.len(), super::super::pdf::MAX_SCAN_READ_PAGES);
+		assert_eq!(
+			image::load_from_memory(&pages[3]).unwrap().dimensions(),
+			(13, 13)
+		);
+	}
+
+	#[test]
+	fn a_blank_scan_says_so_and_blank_pages_are_skipped() {
+		let blank = scanned_pdf_of(&[(20, 20), (20, 20)], |_, _, _, _| Rgb([255, 255, 255]));
+		assert_eq!(super::read_binary(&blank), Err(BlankInput));
+
+		let mut scan = openbudget_scan::Scan::new();
+		for page in [blank_jpeg(), text_jpeg()] {
+			scan.push(openbudget_scan::Page::new(page).unwrap())
+				.unwrap();
+		}
+		let Worked::Pages(pages) = super::read_binary(&scan.pdf(None).unwrap()).unwrap() else {
+			panic!("a scan reads as pages");
+		};
+		assert_eq!(pages.len(), 1);
+	}
+
+	fn blank_jpeg() -> Vec<u8> {
+		let mut jpeg = Cursor::new(Vec::new());
+		RgbImage::from_pixel(16, 16, Rgb([255, 255, 255]))
+			.write_to(&mut jpeg, ImageFormat::Jpeg)
+			.unwrap();
+		jpeg.into_inner()
+	}
+
+	fn text_jpeg() -> Vec<u8> {
+		let mut jpeg = Cursor::new(Vec::new());
+		RgbImage::from_fn(16, 16, |x, _| {
+			if x < 8 {
+				Rgb([0, 0, 0])
+			} else {
+				Rgb([255, 255, 255])
+			}
+		})
+		.write_to(&mut jpeg, ImageFormat::Jpeg)
+		.unwrap();
+		jpeg.into_inner()
+	}
+
+	#[test]
+	fn a_pdf_without_text_or_photos_stays_unreadable() {
+		// Images that are not JPEGs never reach the image decoder.
+		let mut pdf = Document::with_version("1.4");
+		let pages_id = pdf.new_object_id();
+		let image = pdf.add_object(Stream::new(
+			dictionary! {
+				"Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 1,
+				"ColorSpace" => "DeviceGray", "BitsPerComponent" => 8,
+			},
+			vec![0],
+		));
+		let contents = pdf.add_object(Stream::new(
+			dictionary! {},
+			b"q 1 0 0 1 0 0 cm /I Do Q".to_vec(),
+		));
+		let page = pdf.add_object(dictionary! {
+			"Type" => "Page", "Parent" => pages_id, "Contents" => contents,
+			"Resources" => dictionary! { "XObject" => dictionary! { "I" => image } },
+		});
+		pdf.objects.insert(
+			pages_id,
+			Object::Dictionary(
+				dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 },
+			),
+		);
+		let catalog = pdf.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+		pdf.trailer.set("Root", catalog);
+		let mut bytes = Vec::new();
+		pdf.save_to(&mut bytes).unwrap();
+		assert_eq!(super::read_binary(&bytes), Err(UnreadableDocument));
+	}
+
+	#[test]
+	fn page_replies_round_trip_and_reject_anything_else() {
+		let png = |byte: u8| [PNG_SIGNATURE, &[byte]].concat();
+		let pages = vec![png(1), png(2)];
+		let reply = encode_pages(&pages);
+		assert_eq!(reply[0], 2);
+		let decoded = decode_pages(&Bytes::from(reply[1..].to_vec())).unwrap();
+		assert_eq!(decoded, [Bytes::from(png(1)), Bytes::from(png(2))]);
+
+		for malformed in [
+			vec![],
+			vec![0],
+			vec![5],
+			[&[1u8, 10, 0, 0, 0][..], &png(1)].concat(),
+			[&[1u8, 1, 0, 0, 0][..], b"x"].concat(),
+			[&reply[1..], b"!"].concat(),
+		] {
+			assert_eq!(
+				decode_pages(&Bytes::from(malformed.clone())),
+				None,
+				"{malformed:?}"
+			);
+		}
+	}
 
 	fn context(currency: &str) -> Context {
 		serde_json::from_value(json!({

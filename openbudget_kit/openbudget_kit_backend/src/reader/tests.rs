@@ -1940,6 +1940,55 @@ async fn kept_webp_reference_traverses_the_real_kit_worker() {
 }
 
 #[tokio::test]
+#[ignore = "requires the Kit binary built by the preceding SSR test job"]
+async fn kept_scan_reads_each_page_through_the_real_kit_worker() {
+	let executable = std::env::var_os("OPENBUDGET_TEST_READER_WORKER")
+		.map(PathBuf::from)
+		.expect("point OPENBUDGET_TEST_READER_WORKER at the compiled Kit web binary");
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+		executable,
+	)
+	.await;
+	*harness.kept.bytes.lock().unwrap() = super::prepare::tests::scanned_pdf(&[(60, 80), (80, 60)]);
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	let submission = Submission {
+		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+		context: context(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+	let calls = fake.requests.lock().unwrap();
+	let content = calls[0]["messages"][1]["content"].as_array().unwrap();
+	let context: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+	assert!(context["input"].as_str().unwrap().contains("in page order"));
+	let sizes: Vec<_> = content[1..3]
+		.iter()
+		.map(|part| {
+			let data = part["image_url"]["url"]
+				.as_str()
+				.unwrap()
+				.strip_prefix("data:image/png;base64,")
+				.unwrap();
+			image::load_from_memory(&STANDARD.decode(data).unwrap())
+				.unwrap()
+				.dimensions()
+		})
+		.collect();
+	assert_eq!(sizes, [(60, 80), (80, 60)]);
+}
+
+#[tokio::test]
 async fn provider_panic_cannot_leave_a_job_active() {
 	struct PanickingProvider;
 	#[async_trait]

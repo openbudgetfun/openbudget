@@ -1,0 +1,11 @@
+[package]
+name = "openbudget-scan"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+lopdf = { version = "0.47", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

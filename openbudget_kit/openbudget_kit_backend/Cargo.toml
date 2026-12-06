@@ -34,6 +34,7 @@ futures-util = { version = "0.3", default-features = false }
 hmac = "0.12"
 image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-scan = { path = "../crates/scan" }
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }

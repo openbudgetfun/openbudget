@@ -13,6 +13,10 @@ use super::prepare::MAX_TEXT_BYTES;
 use super::prepare::read_text;
 
 pub(super) const MAX_PDF_PAGES: usize = 20;
+/// The pages of a scan the model sees. A longer scan is read from its start.
+pub(super) const MAX_SCAN_READ_PAGES: usize = 4;
+/// One scanned page's JPEG. The app's scanner writes pages well under this.
+const MAX_SCAN_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const MAX_PDF_STREAM_BYTES: usize = 1024 * 1024;
 const MAX_PDF_EXPANDED_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PDF_OBJECTS: usize = 5_000;
@@ -21,6 +25,8 @@ const MAX_XREF_BYTES: usize = 256 * 1024;
 struct Budget {
 	objects_left: usize,
 	bytes_left: usize,
+	/// Raw JPEG bytes still allowed through, or none when images are dropped.
+	jpegs_left: Option<usize>,
 	error: Option<ProblemCode>,
 }
 
@@ -39,6 +45,64 @@ pub(super) fn extract_pdf_with_budget(
 	bytes: &[u8],
 	bytes_left: usize,
 ) -> Result<String, ProblemCode> {
+	let document = load(bytes, bytes_left, false)?;
+	let pages = page_count(&document)?;
+	let mut text = String::new();
+	for page in 1..=pages as u32 {
+		let page = document
+			.extract_text_with_limit(&[page], MAX_PDF_STREAM_BYTES)
+			.map_err(pdf_error)?;
+		let page = match read_text(page.as_bytes()) {
+			Err(BlankInput) => return Err(UnreadableDocument),
+			other => other?,
+		};
+		if text.len() + page.len() + 1 > MAX_TEXT_BYTES {
+			return Err(InputTooLarge);
+		}
+		text.push_str(&page);
+		text.push('\n');
+	}
+	Ok(text)
+}
+
+/// The JPEG of each scanned page, in page order, for a PDF with no text.
+///
+/// A phone scan is a PDF of photos: one JPEG image drawn over each page.
+/// Only single-filter `DCTDecode` images are kept, so no image codec runs
+/// inside the PDF parser; the bytes go through the same image checks as a
+/// photo afterwards. Each page gives its largest JPEG. Pages without one are
+/// skipped, and only the first [`MAX_SCAN_READ_PAGES`] pages with one count.
+pub(super) fn scanned_pages(bytes: &[u8]) -> Result<Vec<Vec<u8>>, ProblemCode> {
+	let document = load(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES, true)?;
+	page_count(&document)?;
+	let mut pages = Vec::new();
+	for (_, page) in document.get_pages().into_iter().take(MAX_PDF_PAGES) {
+		let Ok(images) = document.get_page_images(page) else {
+			continue;
+		};
+		let largest = images
+			.iter()
+			.filter(|image| {
+				image.filters.as_deref() == Some(&["DCTDecode".to_owned()][..])
+					&& image.content.starts_with(&[0xff, 0xd8, 0xff])
+			})
+			.max_by_key(|image| image.width.saturating_mul(image.height));
+		if let Some(image) = largest {
+			pages.push(image.content.to_vec());
+			if pages.len() == MAX_SCAN_READ_PAGES {
+				break;
+			}
+		}
+	}
+	if pages.is_empty() {
+		return Err(UnreadableDocument);
+	}
+	Ok(pages)
+}
+
+/// Loads one bounded, unencrypted revision. With `keep_jpegs`, JPEG images
+/// stay as their raw bytes; every other image is dropped while loading.
+fn load(bytes: &[u8], bytes_left: usize, keep_jpegs: bool) -> Result<Document, ProblemCode> {
 	if bytes.len() > MAX_FILE_BYTES {
 		return Err(InputTooLarge);
 	}
@@ -51,6 +115,7 @@ pub(super) fn extract_pdf_with_budget(
 		*slot = Some(Budget {
 			objects_left: MAX_PDF_OBJECTS,
 			bytes_left,
+			jpegs_left: keep_jpegs.then_some(MAX_FILE_BYTES),
 			error: None,
 		});
 	});
@@ -79,11 +144,15 @@ pub(super) fn extract_pdf_with_budget(
 	for object in document.objects.values_mut() {
 		if let Ok(stream) = object.as_stream_mut()
 			&& !stream.dict.has_type(b"ObjStm")
+			&& !is_image(stream)
 		{
 			budget.expand(stream)?;
 		}
 	}
+	Ok(document)
+}
 
+fn page_count(document: &Document) -> Result<usize, ProblemCode> {
 	let pages = document.page_iter().take(MAX_PDF_PAGES + 1).count();
 	if pages > MAX_PDF_PAGES {
 		return Err(TooManyPages);
@@ -91,22 +160,21 @@ pub(super) fn extract_pdf_with_budget(
 	if pages == 0 {
 		return Err(UnreadableDocument);
 	}
-	let mut text = String::new();
-	for page in 1..=pages as u32 {
-		let page = document
-			.extract_text_with_limit(&[page], MAX_PDF_STREAM_BYTES)
-			.map_err(pdf_error)?;
-		let page = match read_text(page.as_bytes()) {
-			Err(BlankInput) => return Err(UnreadableDocument),
-			other => other?,
-		};
-		if text.len() + page.len() + 1 > MAX_TEXT_BYTES {
-			return Err(InputTooLarge);
-		}
-		text.push_str(&page);
-		text.push('\n');
-	}
-	Ok(text)
+	Ok(pages)
+}
+
+fn is_image(stream: &Stream) -> bool {
+	stream
+		.dict
+		.get(b"Subtype")
+		.and_then(Object::as_name)
+		.is_ok_and(|name| name == b"Image")
+}
+
+fn is_jpeg(stream: &Stream) -> bool {
+	stream
+		.filters()
+		.is_ok_and(|filters| filters.len() == 1 && filters[0] == b"DCTDecode")
 }
 
 fn pdf_error(error: lopdf::Error) -> ProblemCode {
@@ -186,14 +254,22 @@ impl Budget {
 	fn visit(&mut self, object: &mut Object) -> Result<bool, ProblemCode> {
 		self.objects_left = self.objects_left.checked_sub(1).ok_or(InputTooLarge)?;
 		if let Ok(stream) = object.as_stream_mut() {
-			// The reader only uses text. Omit image bytes even when embedded in a text PDF.
-			if stream
-				.dict
-				.get(b"Subtype")
-				.and_then(Object::as_name)
-				.is_ok_and(|name| name == b"Image")
-			{
-				return Ok(false);
+			// Reading text, omit image bytes even when embedded in a text PDF.
+			// Reading a scan, keep only raw JPEGs, within their own budget.
+			if is_image(stream) {
+				let Some(jpegs_left) = self.jpegs_left.as_mut() else {
+					return Ok(false);
+				};
+				if !is_jpeg(stream) {
+					return Ok(false);
+				}
+				if stream.content.len() > MAX_SCAN_IMAGE_BYTES {
+					return Err(InputTooLarge);
+				}
+				*jpegs_left = jpegs_left
+					.checked_sub(stream.content.len())
+					.ok_or(InputTooLarge)?;
+				return Ok(true);
 			}
 			if stream.dict.has_type(b"ObjStm") {
 				self.expand(stream)?;
@@ -236,6 +312,7 @@ mod tests {
 			*slot = Some(Budget {
 				objects_left: 5,
 				bytes_left: 12,
+				jpegs_left: None,
 				error: None,
 			});
 		});
@@ -252,6 +329,7 @@ mod tests {
 		let mut budget = Budget {
 			objects_left: 1,
 			bytes_left: 5,
+			jpegs_left: None,
 			error: None,
 		};
 		let stream = || Stream::new(Default::default(), b"abc".to_vec());
