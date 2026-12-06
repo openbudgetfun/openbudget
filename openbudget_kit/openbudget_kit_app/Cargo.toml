@@ -53,6 +53,7 @@ leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "0a3221
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-scan = { path = "../crates/scan" }
 openbudget-serverpod-client = { path = "../crates/serverpod-client" }
 openbudget_messages = { path = "../crates/messages" }
 
@@ -117,6 +118,7 @@ optional = true
 version = "0.3"
 features = [
   "Blob",
+  "CanvasRenderingContext2d",
   "Clipboard",
   "Crypto",
   "BlobPropertyBag",
@@ -126,8 +128,10 @@ features = [
   "DragEvent",
   "Navigator",
   "PointerEvent",
+  "HtmlCanvasElement",
   "HtmlInputElement",
   "HtmlElement",
+  "ImageBitmap",
   "Event",
   "File",
   "FileList",

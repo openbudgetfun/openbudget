@@ -534,7 +534,7 @@ impl Client {
 			.await
 	}
 
-	pub(crate) async fn discard_stage(
+	async fn discard_stage(
 		&self,
 		token: &str,
 		entity_id: &str,

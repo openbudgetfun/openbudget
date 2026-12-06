@@ -728,7 +728,11 @@ async fn a_saved_pdf_is_read_by_private_reference_not_as_file_data() {
 			tester.tap(&button("Choose a file")).unwrap();
 			appeared(&mut tester, &button("Save receipt")).await;
 			tester.tap(&button("Save receipt")).unwrap();
-			appeared(&mut tester, &Finder::text("Saved to Receipts · receipt.pdf")).await;
+			appeared(
+				&mut tester,
+				&Finder::text("Saved to Documents · receipt.pdf"),
+			)
+			.await;
 			assert!(submissions(&requests).is_empty());
 			let consent = button("Read it");
 			appeared(&mut tester, &consent).await;
@@ -786,7 +790,7 @@ async fn a_receipt_falls_back_to_a_file_and_retries_the_same_original_when_keep_
 			tester.tap(&retry).unwrap();
 			appeared(
 				&mut tester,
-				&Finder::text("Saved to Receipts · receipt.png"),
+				&Finder::text("Saved to Documents · receipt.png"),
 			)
 			.await;
 			appeared(&mut tester, &button("Add it by hand")).await;
@@ -1037,7 +1041,11 @@ async fn an_eight_megabyte_photo_is_streamed_and_the_kept_scan_is_read() {
 			tester.tap(&button("Choose a file")).unwrap();
 			appeared(&mut tester, &button("Save receipt")).await;
 			tester.tap(&button("Save receipt")).unwrap();
-			appeared(&mut tester, &Finder::text("Saved to Receipts · Camera.jpg")).await;
+			appeared(
+				&mut tester,
+				&Finder::text("Saved to Documents · Camera.jpg"),
+			)
+			.await;
 
 			// The native stream carried the whole original, byte for byte.
 			let uploads = requests_for(

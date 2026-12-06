@@ -4727,6 +4727,7 @@ dependencies = [
  "openbudget-intake",
  "openbudget-money",
  "openbudget-reader-client",
+ "openbudget-scan",
  "openbudget-serverpod-client",
  "openbudget_messages",
  "reactive_graph",

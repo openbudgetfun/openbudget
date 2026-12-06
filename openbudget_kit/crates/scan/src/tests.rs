@@ -186,6 +186,12 @@ fn stops_at_the_page_and_size_limits() {
 	assert_eq!(scan.push(big.clone()), Err(ScanError::TooLarge));
 	assert_eq!(scan.replace(0, big.clone()), Ok(()));
 	assert!(scan.pdf(None).unwrap().len() <= MAX_PDF_BYTES);
+
+	// A host with a smaller request limit stops sooner, and never later.
+	let mut phone = Scan::limited(7 * 1024 * 1024);
+	phone.push(big.clone()).unwrap();
+	assert_eq!(phone.push(big.clone()), Err(ScanError::TooLarge));
+	assert_eq!(Scan::limited(usize::MAX).max_bytes(), MAX_PDF_BYTES);
 }
 
 #[test]

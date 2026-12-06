@@ -25,7 +25,6 @@ use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::ai_connections;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
-use crate::components::budget_navigation::receipt_inbox_available;
 use crate::components::budget_navigation::sign_out;
 use crate::components::budget_picker::kind_name;
 use crate::components::calm::Rule;
@@ -654,7 +653,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		_ => (None, None),
 	};
 	let books = entity.as_ref().is_some_and(books_available);
-	let receipts = entity.as_ref().is_some_and(receipt_inbox_available);
+	// Every budget keeps documents, a business one too.
+	let receipts = entity.is_some();
 
 	let toast = screen.toast.get().map(|toast| {
 		let undo = toast.undo.clone().map(|undo| {

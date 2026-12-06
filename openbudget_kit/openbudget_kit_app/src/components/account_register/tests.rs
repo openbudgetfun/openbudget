@@ -1505,7 +1505,7 @@ async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 			);
 			appeared(
 				&mut tester,
-				&Finder::text("Keep this original in your budget’s Receipts."),
+				&Finder::text("Keep this original in your budget’s Documents."),
 			)
 			.await;
 			tap(&mut tester, "Add it by hand");

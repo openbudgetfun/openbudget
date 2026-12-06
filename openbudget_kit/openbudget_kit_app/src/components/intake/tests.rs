@@ -195,7 +195,7 @@ fn a_receipt_goes_to_books_or_the_personal_inbox() {
 	);
 	assert_eq!(
 		household.sentence,
-		"Keep this original in your budget’s Receipts."
+		"Keep this original in your budget’s Documents."
 	);
 	assert_eq!(household.primary, step("Save receipt", Act::SaveReceipt));
 	assert_eq!(household.also, step("Add it by hand", Act::ByHand));

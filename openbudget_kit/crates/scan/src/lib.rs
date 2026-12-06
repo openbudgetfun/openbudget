@@ -37,7 +37,8 @@ pub enum ScanError {
 	PageTooLarge,
 	/// The scan already has [`MAX_PAGES`] pages.
 	TooManyPages,
-	/// The PDF would be larger than [`MAX_PDF_BYTES`].
+	/// The PDF would be larger than [`MAX_PDF_BYTES`], or than the scan's
+	/// own lower limit.
 	TooLarge,
 	/// There are no pages to write.
 	Empty,
@@ -111,14 +112,38 @@ impl Page {
 }
 
 /// The pages of one scan, in reading order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scan {
 	pages: Vec<Page>,
+	max_bytes: usize,
+}
+
+impl Default for Scan {
+	fn default() -> Self {
+		Self {
+			pages: Vec::new(),
+			max_bytes: MAX_PDF_BYTES,
+		}
+	}
 }
 
 impl Scan {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	/// A scan whose PDF stays under `max_bytes`, for a host that cannot send
+	/// a full [`MAX_PDF_BYTES`] in one request. Never above that limit.
+	pub fn limited(max_bytes: usize) -> Self {
+		Self {
+			pages: Vec::new(),
+			max_bytes: max_bytes.min(MAX_PDF_BYTES),
+		}
+	}
+
+	/// The largest PDF this scan writes.
+	pub fn max_bytes(&self) -> usize {
+		self.max_bytes
 	}
 
 	pub fn pages(&self) -> &[Page] {
@@ -143,7 +168,7 @@ impl Scan {
 		if self.pages.len() >= MAX_PAGES {
 			return Err(ScanError::TooManyPages);
 		}
-		if self.estimated_bytes() + page.cost() > MAX_PDF_BYTES {
+		if self.estimated_bytes() + page.cost() > self.max_bytes {
 			return Err(ScanError::TooLarge);
 		}
 		self.pages.push(page);
@@ -155,7 +180,7 @@ impl Scan {
 		let Some(old) = self.pages.get(index) else {
 			return self.push(page);
 		};
-		if self.estimated_bytes() - old.cost() + page.cost() > MAX_PDF_BYTES {
+		if self.estimated_bytes() - old.cost() + page.cost() > self.max_bytes {
 			return Err(ScanError::TooLarge);
 		}
 		self.pages[index] = page;
@@ -196,7 +221,7 @@ impl Scan {
 			return Err(ScanError::Empty);
 		}
 		let bytes = pdf::write(&self.pages, title);
-		if bytes.len() > MAX_PDF_BYTES {
+		if bytes.len() > self.max_bytes {
 			return Err(ScanError::TooLarge);
 		}
 		Ok(bytes)

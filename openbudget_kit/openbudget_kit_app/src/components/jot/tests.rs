@@ -999,6 +999,12 @@ mod screen {
 		download_gate: Option<Arc<tokio::sync::Semaphore>>,
 		/// Refuses the original as a missing or expired file once.
 		lose_download_reply: Arc<std::sync::atomic::AtomicBool>,
+		/// What kept documents are attached to, as the server lists them.
+		links: Arc<Mutex<Vec<Value>>>,
+		/// The server's reading of a document, or none to fail it.
+		reading: Arc<Mutex<Option<Value>>>,
+		/// The transactions a search finds.
+		found: Arc<Mutex<Vec<Value>>>,
 	}
 
 	impl ReceiptMock {
@@ -1021,6 +1027,11 @@ mod screen {
 				}
 				"/receipt/keepInInbox" => {
 					let mut file = self.staged.lock().unwrap().clone();
+					for field in ["title", "pageCount"] {
+						if !body[field].is_null() {
+							file[field] = body[field].clone();
+						}
+					}
 					if let Some(bytes) = self.kept_bytes.lock().unwrap().clone() {
 						// The durable scan the real inbox keeps is WebP.
 						file["mimeType"] = json!("image/webp");
@@ -1080,6 +1091,46 @@ mod screen {
 					)
 				}
 				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
+				"/document/listLinks" => ("200 OK", json!(*self.links.lock().unwrap())),
+				"/document/suggest" => {
+					match self.reading.lock().unwrap().clone() {
+						Some(reading) => ("200 OK", reading),
+						None => ("503 Service Unavailable", Value::Null),
+					}
+				}
+				"/document/link" => {
+					let mut links = self.links.lock().unwrap();
+					let transaction = body["transactionId"].as_str().unwrap_or_default();
+					let link = json!({
+						"id": format!("link-{}", links.len() + 1),
+						"documentId": body["documentId"],
+						"transactionId": transaction,
+						"label": format!("Transaction {transaction}"),
+						"date": "2026-11-28T00:00:00.000Z",
+						"amountMinor": -2450,
+						"currencyCode": "GBP",
+						"suggested": body["suggested"],
+					});
+					links.push(link.clone());
+					("200 OK", link)
+				}
+				"/document/unlink" => {
+					self.links
+						.lock()
+						.unwrap()
+						.retain(|link| link["id"] != body["linkId"]);
+					("200 OK", Value::Null)
+				}
+				"/document/rename" => {
+					let mut file = self.kept.lock().unwrap().clone().unwrap_or_default();
+					file["title"] = body["title"].clone();
+					("200 OK", file)
+				}
+				"/document/delete" => ("200 OK", Value::Null),
+				"/transaction/list" => (
+					"200 OK",
+					json!({"items": *self.found.lock().unwrap(), "nextCursor": null}),
+				),
 				_ => ("404 Not Found", Value::Null),
 			}
 		}
@@ -1227,6 +1278,9 @@ mod screen {
 							)
 						}
 						"/payee/list" => ("200 OK", json!([])),
+						"/transaction/list" if body["query"]["search"].is_string() => {
+							receipts.respond(&path, &body).await
+						}
 						"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
 						"/transaction/findDuplicates" => ("200 OK", json!([])),
 						"/transaction/create" => {
@@ -1785,7 +1839,7 @@ mod screen {
 				appeared(&mut tester, &button("Save receipt")).await;
 				assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
 				tester.tap(&button("Save receipt")).unwrap();
-				appeared(&mut tester, &Finder::text("Saved to Receipts · receipt.pdf")).await;
+				appeared(&mut tester, &Finder::text("Saved to Documents · receipt.pdf")).await;
 				assert_eq!(requests_for(&requests, "/receipt/beginInboxUpload"), [
 					json!({"entityId":HOME,"fileName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":pdf.len()})
 				]);
@@ -1793,7 +1847,7 @@ mod screen {
 				assert!(requests_for(&requests, "/transaction/create").is_empty());
 				tester.tap(&button("Close Jot")).unwrap();
 				navigation.navigate(crate::routes::More { entity_id: HOME.into() });
-				let receipts = Finder::aria_role(Role::Link, "Receipts");
+				let receipts = Finder::aria_role(Role::Link, "Documents");
 				appeared(&mut tester, &receipts).await;
 				tester.tap(&receipts).unwrap();
 				assert!(matches!(navigation.current(), Route::InboxReceipts(_)));
@@ -1851,14 +1905,14 @@ mod screen {
 		tester.tap(&button("Save receipt")).unwrap();
 		appeared(
 			&mut tester,
-			&Finder::text(format!("Saved to Receipts · {name}")),
+			&Finder::text(format!("Saved to Documents · {name}")),
 		)
 		.await;
 		tester.tap(&button("Close Jot")).unwrap();
 		navigation.navigate(crate::routes::More {
 			entity_id: HOME.into(),
 		});
-		let link = Finder::aria_role(Role::Link, "Receipts");
+		let link = Finder::aria_role(Role::Link, "Documents");
 		appeared(&mut tester, &link).await;
 		tester.tap(&link).unwrap();
 		(session, requests, navigation, tester)
@@ -2458,5 +2512,6 @@ mod screen {
 			.await;
 	}
 
+	mod documents;
 	mod reading;
 }
