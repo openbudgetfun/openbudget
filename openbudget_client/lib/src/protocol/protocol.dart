@@ -269,6 +269,8 @@ import 'notices/notice.dart' as _is7ha23q;
 import 'notices/notice_draft.dart' as _i96lg6oj;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'private_ai/private_ai_status.dart' as _ikix5u8n;
+import 'private_ai/private_guide.dart' as _i1bis6rt;
 import 'purchase/car_finance_type.dart' as _i4nn7aei;
 import 'purchase/car_option_input.dart' as _izfz06qu;
 import 'purchase/car_option_view.dart' as _icz5q7ga;
@@ -514,6 +516,8 @@ export 'notices/notice.dart';
 export 'notices/notice_draft.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'private_ai/private_ai_status.dart';
+export 'private_ai/private_guide.dart';
 export 'purchase/car_finance_type.dart';
 export 'purchase/car_option_input.dart';
 export 'purchase/car_option_view.dart';
@@ -774,6 +778,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i96lg6oj.NoticeDraft>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
+          _isc.getType<_ikix5u8n.PrivateAiStatus>,
+          _isc.getType<_i1bis6rt.PrivateGuide>,
           _isc.getType<_i4nn7aei.CarFinanceType>,
           _isc.getType<_izfz06qu.CarOptionInput>,
           _isc.getType<_icz5q7ga.CarOptionView>,
@@ -1019,6 +1025,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i96lg6oj.NoticeDraft?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
+          _isc.getType<_ikix5u8n.PrivateAiStatus?>,
+          _isc.getType<_i1bis6rt.PrivateGuide?>,
           _isc.getType<_i4nn7aei.CarFinanceType?>,
           _isc.getType<_izfz06qu.CarOptionInput?>,
           _isc.getType<_icz5q7ga.CarOptionView?>,
@@ -1406,6 +1414,8 @@ class Protocol extends _isc.SerializationManager
           'NoticeDraft',
           'Payee',
           'PlaidConnection',
+          'PrivateAiStatus',
+          'PrivateGuide',
           'CarFinanceType',
           'CarOptionInput',
           'CarOptionView',
@@ -1989,6 +1999,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
+    }
+    if (t == _ikix5u8n.PrivateAiStatus) {
+      return _ikix5u8n.PrivateAiStatus.fromJson(data) as T;
+    }
+    if (t == _i1bis6rt.PrivateGuide) {
+      return _i1bis6rt.PrivateGuide.fromJson(data) as T;
     }
     if (t == _i4nn7aei.CarFinanceType) {
       return _i4nn7aei.CarFinanceType.fromJson(data) as T;
@@ -2919,6 +2935,13 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i1vmvtrm.PlaidConnection?>()) {
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_ikix5u8n.PrivateAiStatus?>()) {
+      return (data != null ? _ikix5u8n.PrivateAiStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i1bis6rt.PrivateGuide?>()) {
+      return (data != null ? _i1bis6rt.PrivateGuide.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_i4nn7aei.CarFinanceType?>()) {
       return (data != null ? _i4nn7aei.CarFinanceType.fromJson(data) : null)
@@ -4278,6 +4301,8 @@ class Protocol extends _isc.SerializationManager
       _i96lg6oj.NoticeDraft => 'NoticeDraft',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _ikix5u8n.PrivateAiStatus => 'PrivateAiStatus',
+      _i1bis6rt.PrivateGuide => 'PrivateGuide',
       _i4nn7aei.CarFinanceType => 'CarFinanceType',
       _izfz06qu.CarOptionInput => 'CarOptionInput',
       _icz5q7ga.CarOptionView => 'CarOptionView',
@@ -4694,6 +4719,10 @@ class Protocol extends _isc.SerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _ikix5u8n.PrivateAiStatus():
+        return 'PrivateAiStatus';
+      case _i1bis6rt.PrivateGuide():
+        return 'PrivateGuide';
       case _i4nn7aei.CarFinanceType():
         return 'CarFinanceType';
       case _izfz06qu.CarOptionInput():
@@ -5375,6 +5404,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
+    }
+    if (dataClassName == 'PrivateAiStatus') {
+      return deserialize<_ikix5u8n.PrivateAiStatus>(data['data']);
+    }
+    if (dataClassName == 'PrivateGuide') {
+      return deserialize<_i1bis6rt.PrivateGuide>(data['data']);
     }
     if (dataClassName == 'CarFinanceType') {
       return deserialize<_i4nn7aei.CarFinanceType>(data['data']);

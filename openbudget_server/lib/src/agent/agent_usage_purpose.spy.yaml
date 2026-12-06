@@ -5,3 +5,5 @@ serialized: byName
 values:
   - reader
   - chat
+  ### A sealed request relayed to the privacy enclave.
+  - privateAi

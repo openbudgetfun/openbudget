@@ -1,4 +1,5 @@
 import 'package:openbudget_server/src/billing/billing_json.dart';
+import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/billing_subscription_update.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart' show UuidValue;
@@ -43,8 +44,14 @@ abstract final class RevenueCatEventParser {
       status: status,
       currentPeriodStart: start,
       currentPeriodEnd: end,
+      planId: planForProduct(asJsonString(event['product_id'])),
     );
   }
+
+  /// The plan a store product id stands for. Store products for Private use
+  /// [BillingPlan.privateId] as their id; anything else is Plus.
+  static String? planForProduct(String? productId) =>
+      productId == BillingPlan.privateId ? BillingPlan.privateId : null;
 
   /// Maps a RevenueCat store to the entitlement source, or null when the
   /// store is billed by another rail.

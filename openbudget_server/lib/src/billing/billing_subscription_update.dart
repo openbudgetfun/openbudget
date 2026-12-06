@@ -11,6 +11,7 @@ class BillingSubscriptionUpdate {
     required this.status,
     required this.currentPeriodStart,
     required this.currentPeriodEnd,
+    this.planId,
   });
 
   final UuidValue userId;
@@ -19,4 +20,7 @@ class BillingSubscriptionUpdate {
   final EntitlementStatus status;
   final DateTime currentPeriodStart;
   final DateTime currentPeriodEnd;
+
+  /// The plan the rail reported, when it named a known one.
+  final String? planId;
 }

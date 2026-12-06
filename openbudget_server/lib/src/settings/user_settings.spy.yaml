@@ -6,6 +6,9 @@ fields:
   userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
   ### ISO 4217 code that combined net worth and cross-entity totals use.
   reportingCurrencyCode: String
+  ### Privacy mode: the Money guide runs on the person's device against the
+  ### enclave, and the server refuses to run or store a guide conversation.
+  privateGuide: bool, default=false
   updatedAt: DateTime, default=now
 indexes:
   user_settings_user_unique_idx:

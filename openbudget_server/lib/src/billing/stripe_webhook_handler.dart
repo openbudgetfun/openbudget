@@ -141,6 +141,7 @@ class StripeWebhookHandler {
       status: update.status,
       currentPeriodStart: update.currentPeriodStart,
       currentPeriodEnd: update.currentPeriodEnd,
+      planId: update.planId,
     );
   }
 

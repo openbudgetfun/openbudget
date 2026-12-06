@@ -12,6 +12,9 @@ fields:
   ### original transaction, or a Solana subscription account address.
   externalId: String
   status: EntitlementStatus
+  ### The plan paid for, such as `openbudget_private_monthly`. Null for rows
+  ### written before plans had ids, which are OpenBudget Plus.
+  planId: String?
   currentPeriodStart: DateTime
   currentPeriodEnd: DateTime
   createdAt: DateTime, default=now
