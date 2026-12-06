@@ -6,6 +6,9 @@ abstract final class BillingSecretKeys {
   static const stripeSecretKey = 'stripeSecretKey';
   static const stripeWebhookSecret = 'stripeWebhookSecret';
   static const stripePriceId = 'stripePriceId';
+
+  /// The Stripe price for OpenBudget Private.
+  static const stripePrivatePriceId = 'stripePrivatePriceId';
   static const revenueCatWebhookAuthorization =
       'revenueCatWebhookAuthorization';
   static const solanaCollectorSecretKey = 'solanaCollectorSecretKey';

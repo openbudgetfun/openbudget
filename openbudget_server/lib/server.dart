@@ -11,6 +11,7 @@ import 'package:openbudget_server/src/fx_rates/fx_service.dart';
 import 'package:openbudget_server/src/generated/serverpod.dart';
 import 'package:openbudget_server/src/institutions/institution_service.dart';
 import 'package:openbudget_server/src/logging/server_logging.dart';
+import 'package:openbudget_server/src/private_ai/private_ai_route.dart';
 import 'package:openbudget_server/src/recurring_transactions/recurring_post_future_call.dart';
 import 'package:openbudget_server/src/tax/export/tax_export_route.dart';
 import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
@@ -130,6 +131,10 @@ Future<void> run(List<String> args) async {
   // tokens, and the OAuth authorization server that signs them in.
   pod.webServer.addRoute(AgentMcpRoute(), '/mcp');
   AgentOAuthRoute.addAll(pod.webServer);
+
+  // Privacy mode: forwards sealed model requests from the person's device to
+  // an attested enclave, adding the provider key and metering the allowance.
+  PrivateAiRoute.addAll(pod.webServer);
 
   // Tax summary export downloads, authorised by a signed short-lived token.
   pod.webServer.addRoute(TaxExportRoute(), '/tax/export/:token');

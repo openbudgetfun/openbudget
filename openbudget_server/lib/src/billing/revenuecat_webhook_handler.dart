@@ -71,6 +71,7 @@ class RevenueCatWebhookHandler {
         status: update.status,
         currentPeriodStart: update.currentPeriodStart,
         currentPeriodEnd: update.currentPeriodEnd,
+        planId: update.planId,
       );
     } on ValidationException catch (error) {
       _log.warning('Ignoring invalid RevenueCat event $type: ${error.message}');

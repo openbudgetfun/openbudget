@@ -1,0 +1,15 @@
+### What a device needs to run the Money guide itself in privacy mode.
+###
+### The device sends these, with the person's messages, to the enclave
+### through the relay, and runs each tool the model asks for through
+### `privateAi.runTool`. The server never sees the conversation.
+class: PrivateGuide
+fields:
+  ### The guide's system messages as a JSON array of chat messages.
+  systemMessagesJson: String
+  ### The function tools as a JSON array, in the chat completions format.
+  toolsJson: String
+  ### Whether the caller's role lets the guide propose changes.
+  canPropose: bool
+  ### The chat model to ask for unless the person picked another.
+  model: String

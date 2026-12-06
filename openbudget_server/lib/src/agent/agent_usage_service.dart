@@ -32,6 +32,12 @@ abstract final class AgentUsageService {
           1) ~/
       readerReservationMicroUsd;
 
+  /// Sealed privacy requests one person may have in flight at once.
+  static const int maxPrivateHolds = 4;
+
+  /// The hold for a sealed request when the relay cannot size it: $0.25.
+  static const int privateReservationMicroUsd = 250000;
+
   /// Longer than the reader's 210-second provider deadline.
   static const Duration reservationLifetime = Duration(minutes: 5);
   static const Duration reservationRetention = Duration(days: 30);
@@ -61,8 +67,8 @@ abstract final class AgentUsageService {
 
   /// Total managed spend overlapping [entitlement], or all spend if it is null.
   ///
-  /// Only the built-in provider is metered; BYO calls are recorded at zero
-  /// and never count against the included allowance.
+  /// The built-in provider and the privacy enclave are metered; BYO calls
+  /// are recorded at zero and never count against the included allowance.
   static Future<int> _meteredMicroUsd(
     Session session, {
     required UuidValue userId,
@@ -73,16 +79,16 @@ abstract final class AgentUsageService {
     final query = entitlement == null
         ? '''
 SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint
-FROM agent_usage_record WHERE "userId" = @owner::uuid AND provider = 'zen'
+FROM agent_usage_record WHERE "userId" = @owner::uuid AND provider IN ('zen', 'enclave')
 '''
         : '''
 SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
   SELECT "costMicroUsd" FROM agent_usage_record
-  WHERE "userId" = @owner::uuid AND provider = 'zen'
+  WHERE "userId" = @owner::uuid AND provider IN ('zen', 'enclave')
     AND "allowancePeriodStart" IS NULL AND "createdAt" >= @start::timestamp
   UNION ALL
   SELECT "costMicroUsd" FROM agent_usage_record
-  WHERE "userId" = @owner::uuid AND provider = 'zen'
+  WHERE "userId" = @owner::uuid AND provider IN ('zen', 'enclave')
     AND "allowancePeriodEnd" > @start::timestamp
     AND "allowancePeriodStart" < @end::timestamp
 ) AS charges
@@ -127,6 +133,7 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     DateTime? allowancePeriodStart,
     DateTime? allowancePeriodEnd,
     DateTime? createdAt,
+    int? costMicroUsd,
     Transaction? transaction,
   }) => AgentUsageRecord.db.insertRow(
     session,
@@ -138,7 +145,11 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
       promptTokens: usage.promptTokens,
       cachedTokens: usage.cachedTokens,
       completionTokens: usage.completionTokens,
-      costMicroUsd: provider == AgentProvider.zen ? usage.costMicroUsd : 0,
+      costMicroUsd: switch (provider) {
+        AgentProvider.zen => usage.costMicroUsd,
+        AgentProvider.enclave => costMicroUsd ?? 0,
+        AgentProvider.byo => 0,
+      },
       allowancePeriodStart: allowancePeriodStart,
       allowancePeriodEnd: allowancePeriodEnd,
       createdAt: createdAt,
@@ -184,11 +195,15 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
   }
 
   /// Holds allowance before dispatch. Replaying an attempt returns its state.
+  ///
+  /// A [AgentUsagePurpose.privateAi] hold is [holdMicroUsd], the most the
+  /// sealed request can cost, capped by what is left of the allowance.
   static Future<AgentUsageReservation> reserve(
     Session session, {
     required UuidValue attemptId,
     required UuidValue userId,
     required AgentUsagePurpose purpose,
+    int? holdMicroUsd,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
     await lockOwner(session, userId, transaction);
@@ -243,6 +258,15 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
         throw const _ChatInFlight();
       }
       reserved = math.min(balance, chatReservationMicroUsd);
+    } else if (purpose == AgentUsagePurpose.privateAi) {
+      final remaining = balance - holds.periodMicroUsd;
+      if (holds.privateCount >= maxPrivateHolds || remaining <= 0) {
+        throw AgentAllowanceExhaustedException();
+      }
+      reserved = math.min(
+        remaining,
+        math.max(1, holdMicroUsd ?? privateReservationMicroUsd),
+      );
     } else {
       final remaining = balance - holds.periodMicroUsd;
       if (holds.readerCount >= _maxReaderHolds ||
@@ -271,7 +295,9 @@ SELECT COALESCE(SUM("costMicroUsd"), 0)::bigint FROM (
     );
   });
 
-  static Future<({int periodMicroUsd, int chatCount, int readerCount})>
+  static Future<
+    ({int periodMicroUsd, int chatCount, int readerCount, int privateCount})
+  >
   _liveHolds(
     Session session,
     UuidValue userId,
@@ -285,7 +311,8 @@ SELECT COALESCE(SUM("reservedMicroUsd") FILTER (
   WHERE "periodStart" < @end::timestamp AND "periodEnd" > @start::timestamp
 ), 0)::bigint,
 COUNT(*) FILTER (WHERE purpose = 'chat'),
-COUNT(*) FILTER (WHERE purpose = 'reader')
+COUNT(*) FILTER (WHERE purpose = 'reader'),
+COUNT(*) FILTER (WHERE purpose = 'privateAi')
 FROM agent_usage_reservation
 WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::timestamp
 ''',
@@ -302,10 +329,14 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
       periodMicroUsd: row[0] as int,
       chatCount: row[1] as int,
       readerCount: row[2] as int,
+      privateCount: row[3] as int,
     );
   }
 
   /// Charges a completion once, in the period that funded its reservation.
+  ///
+  /// A privacy enclave call passes [provider] `enclave`, its [model] and the
+  /// [costMicroUsd] the enclave reported, since its rates are not Zen's.
   static Future<AgentUsageReservation> settle(
     Session session, {
     required UuidValue attemptId,
@@ -313,6 +344,9 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
     required AgentUsagePurpose purpose,
     required ChatCompletionUsage usage,
     UuidValue? conversationId,
+    AgentProvider provider = AgentProvider.zen,
+    String? model,
+    int? costMicroUsd,
     DateTime? now,
   }) => session.db.transaction((transaction) async {
     await lockOwner(session, userId, transaction);
@@ -367,12 +401,13 @@ WHERE "userId" = @owner::uuid AND state = 'reserved' AND "expiresAt" > @at::time
       session,
       userId: userId,
       conversationId: conversation?.id,
-      provider: AgentProvider.zen,
-      model: AgentPricing.zenModel,
+      provider: provider,
+      model: model ?? AgentPricing.zenModel,
       usage: usage,
       allowancePeriodStart: reservation.periodStart,
       allowancePeriodEnd: reservation.periodEnd,
       createdAt: at,
+      costMicroUsd: costMicroUsd,
       transaction: transaction,
     );
     return AgentUsageReservation.db.updateRow(

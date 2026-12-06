@@ -33,6 +33,9 @@ void main() {
   final entityMembers = migrations.singleWhere(
     (m) => m.path.endsWith('entity-members'),
   );
+  final privateAi = migrations.singleWhere(
+    (m) => m.path.endsWith('private-ai'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -42,9 +45,10 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage, agent OAuth and entity members migrations, in order',
+    'receipt storage, agent OAuth, entity members and private AI '
+    'migrations, in order',
     () {
-      expect(migrations, hasLength(12));
+      expect(migrations, hasLength(13));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -57,8 +61,27 @@ void main() {
       expect(migrations[9], receiptStorage);
       expect(migrations[10], agentOAuth);
       expect(migrations[11], entityMembers);
+      expect(migrations[12], privateAi);
     },
   );
+
+  test('the private AI migration only adds two columns with safe defaults', () {
+    final migrationSql = File(
+      '${privateAi.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(
+      migrationSql,
+      contains('ALTER TABLE "entitlement" ADD COLUMN "planId" text;'),
+    );
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "user_settings" ADD COLUMN '
+        '"privateGuide" boolean NOT NULL DEFAULT false;',
+      ),
+    );
+  });
 
   test('the entity members migration only adds the two new tables', () {
     final migrationSql = File(
