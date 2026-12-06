@@ -227,33 +227,37 @@ pub(crate) fn render(email: &InvoiceEmail) -> (String, RenderedEmail) {
 		.as_deref()
 		.filter(|text| !text.trim().is_empty())
 	{
+		// Email clients size a section to the full width, so the inset comes
+		// from an outer section's padding rather than the box's margin.
 		card = card.child(
-			Section()
-				.class(format!(
-					"mx-[32px] my-[8px] px-[16px] py-[8px] border-l-[3px] border-[{accent}] bg-[#f7f5fa]"
-				))
-				.child(Fragment(paragraphs(message))),
+			Section().class("px-[32px] py-[8px]").child(
+				Section()
+					.class("px-[16px] py-[8px] rounded-[10px] bg-[#f7f5fa]")
+					.child(Fragment(paragraphs(message))),
+			),
 		);
 	}
 
 	card = card
 		.child(
-			Section()
-				.class("mx-[32px] mt-[16px] p-[20px] rounded-[10px] bg-[#f7f5fa]")
-				.child(
-					Text("Amount due")
-						.class("m-0 text-[12px] uppercase tracking-[1px] text-[#6b6478]"),
-				)
-				.child(Text(summary.amount_due.clone()).class(format!(
-					"mt-[4px] mb-[4px] text-[28px] leading-[34px] font-semibold text-[{accent}]"
-				)))
-				.child(
-					Text(format!(
-						"Due {} · Invoice {}",
-						summary.due_date, summary.number
-					))
-					.class("m-0 text-[13px] text-[#6b6478]"),
-				),
+			Section().class("px-[32px] pt-[16px]").child(
+				Section()
+					.class("p-[20px] rounded-[10px] bg-[#f7f5fa]")
+					.child(
+						Text("Amount due")
+							.class("m-0 text-[12px] uppercase tracking-[1px] text-[#6b6478]"),
+					)
+					.child(Text(summary.amount_due.clone()).class(format!(
+						"mt-[4px] mb-[4px] text-[28px] leading-[34px] font-semibold text-[{accent}]"
+					)))
+					.child(
+						Text(format!(
+							"Due {} · Invoice {}",
+							summary.due_date, summary.number
+						))
+						.class("m-0 text-[13px] text-[#6b6478]"),
+					),
+			),
 		)
 		.child(Section().class("px-[32px] pt-[20px] pb-[8px]").child(
 			Button("View and download the invoice", &summary.view_url).class(format!(
