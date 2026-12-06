@@ -120,7 +120,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 			View()
 				.class(crate::theme::BODY)
 				.class(
-					"min-h-screen w-full items-center justify-center px-5 py-5 md:px-12 md:py-12",
+					"min-h-screen w-full items-center justify-center px-3 py-3 md:px-12 md:py-12",
 				)
 				.child(
 					View()
@@ -138,7 +138,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 								crate::components::sketch::sticker(
 									crate::theme::GRAPE,
 									81,
-									main.class("px-5 py-6 md:px-8 md:py-8"),
+									main.class("px-3 py-3 md:px-8 md:py-8"),
 								)
 							}
 							.class("w-full")
