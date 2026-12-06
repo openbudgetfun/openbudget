@@ -31,6 +31,7 @@ abstract class NoticeDraft
     required this.stages,
     required this.deadlines,
     this.appealTo,
+    this.steps,
     bool? remindByEmail,
     this.note,
   }) : byPost = byPost ?? false,
@@ -49,6 +50,7 @@ abstract class NoticeDraft
     required List<_ifz8weqz.NoticeStage> stages,
     required List<_ifz8weqz.NoticeDeadline> deadlines,
     String? appealTo,
+    List<String>? steps,
     bool? remindByEmail,
     String? note,
   }) = _NoticeDraftImpl;
@@ -80,6 +82,11 @@ abstract class NoticeDraft
             jsonSerialization['deadlines'],
           ),
       appealTo: jsonSerialization['appealTo'] as String?,
+      steps: jsonSerialization['steps'] == null
+          ? null
+          : _is0sbm8r.Protocol().deserialize<List<String>>(
+              jsonSerialization['steps'],
+            ),
       remindByEmail: jsonSerialization['remindByEmail'] == null
           ? null
           : _is.BoolJsonExtension.fromJson(jsonSerialization['remindByEmail']),
@@ -115,6 +122,9 @@ abstract class NoticeDraft
 
   String? appealTo;
 
+  /// Short steps read from the letter, at most eight.
+  List<String>? steps;
+
   bool remindByEmail;
 
   String? note;
@@ -135,6 +145,7 @@ abstract class NoticeDraft
     List<_ifz8weqz.NoticeStage>? stages,
     List<_ifz8weqz.NoticeDeadline>? deadlines,
     String? appealTo,
+    List<String>? steps = const _is.$UndefinedList<String>(),
     bool? remindByEmail,
     String? note,
   });
@@ -154,6 +165,7 @@ abstract class NoticeDraft
       'stages': stages.toJson(valueToJson: (v) => v.toJson()),
       'deadlines': deadlines.toJson(valueToJson: (v) => v.toJson()),
       if (appealTo != null) 'appealTo': appealTo,
+      if (steps != null) 'steps': steps?.toJson(),
       'remindByEmail': remindByEmail,
       if (note != null) 'note': note,
     };
@@ -175,6 +187,7 @@ abstract class NoticeDraft
       'stages': stages.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       'deadlines': deadlines.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       if (appealTo != null) 'appealTo': appealTo,
+      if (steps != null) 'steps': steps?.toJson(),
       'remindByEmail': remindByEmail,
       if (note != null) 'note': note,
     };
@@ -202,6 +215,7 @@ class _NoticeDraftImpl extends NoticeDraft {
     required List<_ifz8weqz.NoticeStage> stages,
     required List<_ifz8weqz.NoticeDeadline> deadlines,
     String? appealTo,
+    List<String>? steps,
     bool? remindByEmail,
     String? note,
   }) : super._(
@@ -217,6 +231,7 @@ class _NoticeDraftImpl extends NoticeDraft {
          stages: stages,
          deadlines: deadlines,
          appealTo: appealTo,
+         steps: steps,
          remindByEmail: remindByEmail,
          note: note,
        );
@@ -238,6 +253,7 @@ class _NoticeDraftImpl extends NoticeDraft {
     List<_ifz8weqz.NoticeStage>? stages,
     List<_ifz8weqz.NoticeDeadline>? deadlines,
     Object? appealTo = _Undefined,
+    List<String>? steps = const _is.$UndefinedList<String>(),
     bool? remindByEmail,
     Object? note = _Undefined,
   }) {
@@ -259,6 +275,9 @@ class _NoticeDraftImpl extends NoticeDraft {
       deadlines:
           deadlines ?? this.deadlines.map((e0) => e0.copyWith()).toList(),
       appealTo: appealTo is String? ? appealTo : this.appealTo,
+      steps: steps is _is.UndefinedSentinel
+          ? this.steps?.map((e0) => e0).toList()
+          : steps,
       remindByEmail: remindByEmail ?? this.remindByEmail,
       note: note is String? ? note : this.note,
     );

@@ -119,6 +119,14 @@
           },
           {
             "__className__": "serverpod.ColumnDefinition",
+            "name": "steps",
+            "fieldName": "steps",
+            "columnType": 8,
+            "isNullable": true,
+            "dartType": "List<String>?"
+          },
+          {
+            "__className__": "serverpod.ColumnDefinition",
             "name": "paidMinor",
             "fieldName": "paidMinor",
             "columnType": 6,

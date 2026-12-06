@@ -26,6 +26,12 @@ abstract final class NoticeService {
   /// The most stages or deadlines one notice holds.
   static const int maxSteps = 12;
 
+  /// The most steps read from a letter that one notice keeps.
+  static const int maxLetterSteps = 8;
+
+  /// The longest step read from a letter.
+  static const int maxStepLength = 240;
+
   /// The window a review may cover, in months.
   static const int maxReviewMonths = 36;
 
@@ -120,6 +126,13 @@ abstract final class NoticeService {
     for (final deadline in draft.deadlines) {
       _requireCivilDate(deadline.dueOn, 'deadline dueOn');
     }
+    final steps = draft.steps ?? const <String>[];
+    if (steps.length > maxLetterSteps) {
+      throw ValidationException(message: 'Too many steps');
+    }
+    final letterSteps = [
+      for (final step in steps) _requireText(step, 'step', maxStepLength),
+    ];
 
     final schedule = defaultNoticeSchedule(
       kind: draft.kind,
@@ -146,6 +159,7 @@ abstract final class NoticeService {
         stages: schedule.stages,
         deadlines: schedule.deadlines,
         appealTo: appealTo,
+        steps: letterSteps.isEmpty ? null : letterSteps,
         remindByEmail: draft.remindByEmail,
         note: note,
         createdAt: now,

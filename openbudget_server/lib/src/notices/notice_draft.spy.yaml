@@ -18,5 +18,7 @@ fields:
   ### Deadlines printed on the letter; the default rules add any missing.
   deadlines: List<NoticeDeadline>
   appealTo: String?
+  ### Short steps read from the letter, at most eight.
+  steps: List<String>?
   remindByEmail: bool, default=true
   note: String?

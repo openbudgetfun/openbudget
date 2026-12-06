@@ -27,6 +27,9 @@ fields:
   deadlines: List<NoticeDeadline>
   ### The independent body named for an appeal or complaint, as printed.
   appealTo: String?
+  ### Short steps read from the letter (how to pay, challenge or name the
+  ### driver), in the letter's order. Plain text, never markup or links.
+  steps: List<String>?
   ### Amount paid in minor units, once paid.
   paidMinor: int?
   ### Civil date of payment, once paid.

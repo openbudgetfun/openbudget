@@ -46,6 +46,7 @@ CREATE TABLE "notice" (
     "stages" json NOT NULL,
     "deadlines" json NOT NULL,
     "appealTo" text,
+    "steps" json,
     "paidMinor" bigint,
     "paidOn" timestamp without time zone,
     "remindByEmail" boolean NOT NULL DEFAULT true,
@@ -73,9 +74,9 @@ ALTER TABLE ONLY "notice"
 -- MIGRATION VERSION FOR openbudget
 --
 INSERT INTO "serverpod_migrations" ("module", "version", "timestamp")
-    VALUES ('openbudget', '20261206110903393-fines-and-deadlines', now())
+    VALUES ('openbudget', '20261206112401213-fines-and-deadlines', now())
     ON CONFLICT ("module")
-    DO UPDATE SET "version" = '20261206110903393-fines-and-deadlines', "timestamp" = now();
+    DO UPDATE SET "version" = '20261206112401213-fines-and-deadlines', "timestamp" = now();
 
 --
 -- MIGRATION VERSION FOR serverpod

@@ -33,6 +33,7 @@ abstract class Notice
     required this.stages,
     required this.deadlines,
     this.appealTo,
+    this.steps,
     this.paidMinor,
     this.paidOn,
     bool? remindByEmail,
@@ -59,6 +60,7 @@ abstract class Notice
     required List<_ifz8weqz.NoticeStage> stages,
     required List<_ifz8weqz.NoticeDeadline> deadlines,
     String? appealTo,
+    List<String>? steps,
     int? paidMinor,
     DateTime? paidOn,
     bool? remindByEmail,
@@ -102,6 +104,11 @@ abstract class Notice
             jsonSerialization['deadlines'],
           ),
       appealTo: jsonSerialization['appealTo'] as String?,
+      steps: jsonSerialization['steps'] == null
+          ? null
+          : _irkl4crj.Protocol().deserialize<List<String>>(
+              jsonSerialization['steps'],
+            ),
       paidMinor: jsonSerialization['paidMinor'] as int?,
       paidOn: jsonSerialization['paidOn'] == null
           ? null
@@ -163,6 +170,10 @@ abstract class Notice
   /// The independent body named for an appeal or complaint, as printed.
   String? appealTo;
 
+  /// Short steps read from the letter (how to pay, challenge or name the
+  /// driver), in the letter's order. Plain text, never markup or links.
+  List<String>? steps;
+
   /// Amount paid in minor units, once paid.
   int? paidMinor;
 
@@ -199,6 +210,7 @@ abstract class Notice
     List<_ifz8weqz.NoticeStage>? stages,
     List<_ifz8weqz.NoticeDeadline>? deadlines,
     String? appealTo,
+    List<String>? steps = const _isc.$UndefinedList<String>(),
     int? paidMinor,
     DateTime? paidOn = const _isc.$UndefinedDateTime(),
     bool? remindByEmail,
@@ -224,6 +236,7 @@ abstract class Notice
       'stages': stages.toJson(valueToJson: (v) => v.toJson()),
       'deadlines': deadlines.toJson(valueToJson: (v) => v.toJson()),
       if (appealTo != null) 'appealTo': appealTo,
+      if (steps != null) 'steps': steps?.toJson(),
       if (paidMinor != null) 'paidMinor': paidMinor,
       if (paidOn != null) 'paidOn': paidOn?.toJson(),
       'remindByEmail': remindByEmail,
@@ -251,6 +264,7 @@ abstract class Notice
       'stages': stages.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       'deadlines': deadlines.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       if (appealTo != null) 'appealTo': appealTo,
+      if (steps != null) 'steps': steps?.toJson(),
       if (paidMinor != null) 'paidMinor': paidMinor,
       if (paidOn != null) 'paidOn': paidOn?.toJson(),
       'remindByEmail': remindByEmail,
@@ -284,6 +298,7 @@ class _NoticeImpl extends Notice {
     required List<_ifz8weqz.NoticeStage> stages,
     required List<_ifz8weqz.NoticeDeadline> deadlines,
     String? appealTo,
+    List<String>? steps,
     int? paidMinor,
     DateTime? paidOn,
     bool? remindByEmail,
@@ -305,6 +320,7 @@ class _NoticeImpl extends Notice {
          stages: stages,
          deadlines: deadlines,
          appealTo: appealTo,
+         steps: steps,
          paidMinor: paidMinor,
          paidOn: paidOn,
          remindByEmail: remindByEmail,
@@ -332,6 +348,7 @@ class _NoticeImpl extends Notice {
     List<_ifz8weqz.NoticeStage>? stages,
     List<_ifz8weqz.NoticeDeadline>? deadlines,
     Object? appealTo = _Undefined,
+    List<String>? steps = const _isc.$UndefinedList<String>(),
     Object? paidMinor = _Undefined,
     DateTime? paidOn = const _isc.$UndefinedDateTime(),
     bool? remindByEmail,
@@ -357,6 +374,9 @@ class _NoticeImpl extends Notice {
       deadlines:
           deadlines ?? this.deadlines.map((e0) => e0.copyWith()).toList(),
       appealTo: appealTo is String? ? appealTo : this.appealTo,
+      steps: steps is _isc.UndefinedSentinel
+          ? this.steps?.map((e0) => e0).toList()
+          : steps,
       paidMinor: paidMinor is int? ? paidMinor : this.paidMinor,
       paidOn: paidOn is _isc.UndefinedSentinel ? this.paidOn : paidOn,
       remindByEmail: remindByEmail ?? this.remindByEmail,

@@ -87,6 +87,30 @@ void main() {
       expect(listed.single.deadlines.length, notice.deadlines.length);
     });
 
+    test('when the letter gives steps then they are kept trimmed and too '
+        'many are refused', () async {
+      final book = await newBook();
+      final notice = await endpoint.create(
+        book.session,
+        book.entity.id!,
+        pcn().copyWith(
+          steps: ['  Pay online with the PCN number.  ', 'Keep the receipt.'],
+        ),
+      );
+      expect(notice.steps, [
+        'Pay online with the PCN number.',
+        'Keep the receipt.',
+      ]);
+      await expectLater(
+        endpoint.create(
+          book.session,
+          book.entity.id!,
+          pcn().copyWith(steps: List.filled(9, 'A step.')),
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+    });
+
     test('when paid at the reduced amount then it leaves the open list and '
         'counts as kept', () async {
       final book = await newBook();
@@ -255,6 +279,7 @@ void main() {
       final notice = (listed['notices']! as List).single as Map;
       expect(notice['dueNow'], '40.00 GBP');
       expect(notice['missingThatDateCosts'], '40.00 GBP');
+      expect(notice['stepsReadFromLetter'], isEmpty);
       expect(listed['guidance'], isA<Map<String, Object?>>());
 
       final reviewed = jsonDecode(

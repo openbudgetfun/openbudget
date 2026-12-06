@@ -1206,6 +1206,7 @@ class AgentToolRegistry {
           },
       ],
       'appealTo': notice.appealTo,
+      'stepsReadFromLetter': notice.steps ?? const <String>[],
       'paid': notice.paidMinor == null ? null : money(notice.paidMinor!),
       'remindByEmail': notice.remindByEmail,
     };
