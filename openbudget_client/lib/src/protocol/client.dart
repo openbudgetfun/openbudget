@@ -96,6 +96,10 @@ import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/receipts/document_link_view.dart'
+    as _iwyafo6x;
+import 'package:openbudget_client/src/protocol/receipts/document_reading.dart'
+    as _i68aahay;
 import 'package:openbudget_client/src/protocol/receipts/inbox_receipt.dart'
     as _izsnwho8;
 import 'package:openbudget_client/src/protocol/receipts/receipt_review.dart'
@@ -1948,6 +1952,130 @@ class EndpointPlaid extends _isc.EndpointRef {
   );
 }
 
+/// A budget's kept documents: receipts, letters and multi-page scans, what
+/// each is attached to, and the transactions it probably belongs to.
+///
+/// Uploading and keeping go through [ReceiptEndpoint]'s inbox calls.
+/// {@category Endpoint}
+class EndpointDocument extends _isc.EndpointRef {
+  EndpointDocument(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'document';
+
+  /// Renames a kept document. An empty title shows its file name again.
+  _ida.Future<_izsnwho8.InboxReceipt> rename(
+    _isc.UuidValue entityId,
+    _isc.UuidValue documentId,
+    String title,
+  ) => caller.callServerEndpoint<_izsnwho8.InboxReceipt>(
+    'document',
+    'rename',
+    {
+      'entityId': entityId,
+      'documentId': documentId,
+      'title': title,
+    },
+  );
+
+  /// Forgets a kept document, its attachments and its stored file.
+  _ida.Future<void> delete(
+    _isc.UuidValue entityId,
+    _isc.UuidValue documentId,
+  ) => caller.callServerEndpoint<void>(
+    'document',
+    'delete',
+    {
+      'entityId': entityId,
+      'documentId': documentId,
+    },
+  );
+
+  /// Attaches a document to one transaction or one account.
+  _ida.Future<_iwyafo6x.DocumentLinkView> link(
+    _isc.UuidValue entityId,
+    _isc.UuidValue documentId, {
+    _isc.UuidValue? transactionId,
+    _isc.UuidValue? accountId,
+    required bool suggested,
+  }) => caller.callServerEndpoint<_iwyafo6x.DocumentLinkView>(
+    'document',
+    'link',
+    {
+      'entityId': entityId,
+      'documentId': documentId,
+      'transactionId': transactionId,
+      'accountId': accountId,
+      'suggested': suggested,
+    },
+  );
+
+  /// Removes one attachment; the document and the other side stay.
+  _ida.Future<void> unlink(
+    _isc.UuidValue entityId,
+    _isc.UuidValue linkId,
+  ) => caller.callServerEndpoint<void>(
+    'document',
+    'unlink',
+    {
+      'entityId': entityId,
+      'linkId': linkId,
+    },
+  );
+
+  /// What a document is attached to.
+  _ida.Future<List<_iwyafo6x.DocumentLinkView>> listLinks(
+    _isc.UuidValue entityId,
+    _isc.UuidValue documentId,
+  ) => caller.callServerEndpoint<List<_iwyafo6x.DocumentLinkView>>(
+    'document',
+    'listLinks',
+    {
+      'entityId': entityId,
+      'documentId': documentId,
+    },
+  );
+
+  /// The documents attached to one transaction.
+  _ida.Future<List<_izsnwho8.InboxReceipt>> listForTransaction(
+    _isc.UuidValue entityId,
+    _isc.UuidValue transactionId,
+  ) => caller.callServerEndpoint<List<_izsnwho8.InboxReceipt>>(
+    'document',
+    'listForTransaction',
+    {
+      'entityId': entityId,
+      'transactionId': transactionId,
+    },
+  );
+
+  /// The documents attached to one account.
+  _ida.Future<List<_izsnwho8.InboxReceipt>> listForAccount(
+    _isc.UuidValue entityId,
+    _isc.UuidValue accountId,
+  ) => caller.callServerEndpoint<List<_izsnwho8.InboxReceipt>>(
+    'document',
+    'listForAccount',
+    {
+      'entityId': entityId,
+      'accountId': accountId,
+    },
+  );
+
+  /// Reads a document once and suggests the transactions it belongs to.
+  _ida.Future<_i68aahay.DocumentReading> suggest(
+    _isc.UuidValue entityId,
+    _isc.UuidValue documentId,
+  ) => caller.callServerEndpoint<_i68aahay.DocumentReading>(
+    'document',
+    'suggest',
+    {
+      'entityId': entityId,
+      'documentId': documentId,
+    },
+  );
+}
+
 /// Handles private originals for personal inboxes and journal attachments.
 /// {@category Endpoint}
 class EndpointReceipt extends _isc.EndpointRef {
@@ -1974,15 +2102,21 @@ class EndpointReceipt extends _isc.EndpointRef {
   );
 
   /// Keeps the verified original and returns the same receipt on a retry.
+  ///
+  /// [title] names it in Documents; [pageCount] records a PDF scan's pages.
   _ida.Future<_izsnwho8.InboxReceipt> keepInInbox(
     _isc.UuidValue entityId,
-    _isc.UuidValue receiptId,
-  ) => caller.callServerEndpoint<_izsnwho8.InboxReceipt>(
+    _isc.UuidValue receiptId, {
+    String? title,
+    int? pageCount,
+  }) => caller.callServerEndpoint<_izsnwho8.InboxReceipt>(
     'receipt',
     'keepInInbox',
     {
       'entityId': entityId,
       'receiptId': receiptId,
+      'title': title,
+      'pageCount': pageCount,
     },
   );
 
@@ -3039,6 +3173,7 @@ class Client extends _isc.ServerpodClientShared {
     ledger = EndpointLedger(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
+    document = EndpointDocument(this);
     receipt = EndpointReceipt(this);
     recurringTransaction = EndpointRecurringTransaction(this);
     report = EndpointReport(this);
@@ -3090,6 +3225,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointPlaid plaid;
 
+  late final EndpointDocument document;
+
   late final EndpointReceipt receipt;
 
   late final EndpointRecurringTransaction recurringTransaction;
@@ -3130,6 +3267,7 @@ class Client extends _isc.ServerpodClientShared {
     'ledger': ledger,
     'payee': payee,
     'plaid': plaid,
+    'document': document,
     'receipt': receipt,
     'recurringTransaction': recurringTransaction,
     'report': report,

@@ -35,9 +35,14 @@ abstract class ReceiptAttachment
     bool? optimized,
     this.originalSizeBytes,
     this.review,
+    this.title,
+    this.pageCount,
+    this.readDate,
+    bool? read,
     DateTime? createdAt,
   }) : inboxUpload = inboxUpload ?? false,
        optimized = optimized ?? false,
+       read = read ?? false,
        createdAt = createdAt ?? DateTime.now();
 
   factory ReceiptAttachment({
@@ -55,6 +60,10 @@ abstract class ReceiptAttachment
     bool? optimized,
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
+    String? title,
+    int? pageCount,
+    DateTime? readDate,
+    bool? read,
     DateTime? createdAt,
   }) = _ReceiptAttachmentImpl;
 
@@ -94,6 +103,14 @@ abstract class ReceiptAttachment
           : _is0sbm8r.Protocol().deserialize<_i0jtpr6i.ReceiptReview>(
               jsonSerialization['review'],
             ),
+      title: jsonSerialization['title'] as String?,
+      pageCount: jsonSerialization['pageCount'] as int?,
+      readDate: jsonSerialization['readDate'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(jsonSerialization['readDate']),
+      read: jsonSerialization['read'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['read']),
       createdAt: jsonSerialization['createdAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
@@ -142,6 +159,21 @@ abstract class ReceiptAttachment
 
   _i0jtpr6i.ReceiptReview? review;
 
+  /// The name shown in Documents. Null shows [fileName].
+  String? title;
+
+  /// Pages in a scanned PDF, as the scanner counted them. Null for photos
+  /// and for files kept before multi-page scanning.
+  int? pageCount;
+
+  /// The date read from the document by the last suggestion pass, at UTC
+  /// midnight, so later suggestions need not read it again.
+  DateTime? readDate;
+
+  /// True once a suggestion pass has read this document, even when it found
+  /// nothing.
+  bool read;
+
   DateTime createdAt;
 
   @override
@@ -166,6 +198,10 @@ abstract class ReceiptAttachment
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review =
         const _UndefinedReceiptAttachment$review(),
+    String? title,
+    int? pageCount,
+    DateTime? readDate = const _is.$UndefinedDateTime(),
+    bool? read,
     DateTime? createdAt,
   });
   @override
@@ -186,6 +222,10 @@ abstract class ReceiptAttachment
       'optimized': optimized,
       if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
       if (review != null) 'review': review?.toJson(),
+      if (title != null) 'title': title,
+      if (pageCount != null) 'pageCount': pageCount,
+      if (readDate != null) 'readDate': readDate?.toJson(),
+      'read': read,
       'createdAt': createdAt.toJson(),
     };
   }
@@ -246,6 +286,10 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     bool? optimized,
     int? originalSizeBytes,
     _i0jtpr6i.ReceiptReview? review,
+    String? title,
+    int? pageCount,
+    DateTime? readDate,
+    bool? read,
     DateTime? createdAt,
   }) : super._(
          id: id,
@@ -262,6 +306,10 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
          optimized: optimized,
          originalSizeBytes: originalSizeBytes,
          review: review,
+         title: title,
+         pageCount: pageCount,
+         readDate: readDate,
+         read: read,
          createdAt: createdAt,
        );
 
@@ -285,6 +333,10 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
     Object? originalSizeBytes = _Undefined,
     _i0jtpr6i.ReceiptReview? review =
         const _UndefinedReceiptAttachment$review(),
+    Object? title = _Undefined,
+    Object? pageCount = _Undefined,
+    DateTime? readDate = const _is.$UndefinedDateTime(),
+    bool? read,
     DateTime? createdAt,
   }) {
     return ReceiptAttachment(
@@ -312,6 +364,10 @@ class _ReceiptAttachmentImpl extends ReceiptAttachment {
       review: review is _is.UndefinedSentinel
           ? this.review?.copyWith()
           : review,
+      title: title is String? ? title : this.title,
+      pageCount: pageCount is int? ? pageCount : this.pageCount,
+      readDate: readDate is _is.UndefinedSentinel ? this.readDate : readDate,
+      read: read ?? this.read,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -393,6 +449,27 @@ class ReceiptAttachmentUpdateTable
     value,
   );
 
+  _is.ColumnValue<String, String> title(String? value) => _is.ColumnValue(
+    table.title,
+    value,
+  );
+
+  _is.ColumnValue<int, int> pageCount(int? value) => _is.ColumnValue(
+    table.pageCount,
+    value,
+  );
+
+  _is.ColumnValue<DateTime, DateTime> readDate(DateTime? value) =>
+      _is.ColumnValue(
+        table.readDate,
+        value,
+      );
+
+  _is.ColumnValue<bool, bool> read(bool value) => _is.ColumnValue(
+    table.read,
+    value,
+  );
+
   _is.ColumnValue<DateTime, DateTime> createdAt(DateTime value) =>
       _is.ColumnValue(
         table.createdAt,
@@ -458,6 +535,23 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
       'review',
       this,
     );
+    title = _is.ColumnString(
+      'title',
+      this,
+    );
+    pageCount = _is.ColumnInt(
+      'pageCount',
+      this,
+    );
+    readDate = _is.ColumnDateTime(
+      'readDate',
+      this,
+    );
+    read = _is.ColumnBool(
+      'read',
+      this,
+      hasDefault: true,
+    );
     createdAt = _is.ColumnDateTime(
       'createdAt',
       this,
@@ -502,6 +596,21 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
 
   late final _is.ColumnSerializable<_i0jtpr6i.ReceiptReview> review;
 
+  /// The name shown in Documents. Null shows [fileName].
+  late final _is.ColumnString title;
+
+  /// Pages in a scanned PDF, as the scanner counted them. Null for photos
+  /// and for files kept before multi-page scanning.
+  late final _is.ColumnInt pageCount;
+
+  /// The date read from the document by the last suggestion pass, at UTC
+  /// midnight, so later suggestions need not read it again.
+  late final _is.ColumnDateTime readDate;
+
+  /// True once a suggestion pass has read this document, even when it found
+  /// nothing.
+  late final _is.ColumnBool read;
+
   late final _is.ColumnDateTime createdAt;
 
   @override
@@ -520,6 +629,10 @@ class ReceiptAttachmentTable extends _is.Table<_is.UuidValue?> {
     optimized,
     originalSizeBytes,
     review,
+    title,
+    pageCount,
+    readDate,
+    read,
     createdAt,
   ];
 }

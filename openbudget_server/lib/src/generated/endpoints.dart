@@ -70,6 +70,7 @@ import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
+import '../receipts/document_endpoint.dart' as _ivs3wuv1;
 import '../receipts/receipt_endpoint.dart' as _itek3rfq;
 import '../recurring_transactions/recurring_transaction_endpoint.dart'
     as _ipwgw1dv;
@@ -203,6 +204,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'plaid',
+          null,
+        ),
+      'document': _ivs3wuv1.DocumentEndpoint()
+        ..initialize(
+          server,
+          'document',
           null,
         ),
       'receipt': _itek3rfq.ReceiptEndpoint()
@@ -3364,6 +3371,236 @@ class Endpoints extends _is.EndpointDispatch {
         ),
       },
     );
+    connectors['document'] = _is.EndpointConnector(
+      name: 'document',
+      endpoint: endpoints['document']!,
+      methodConnectors: {
+        'rename': _is.MethodConnector(
+          name: 'rename',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'title': _is.ParameterDescription(
+              name: 'title',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['document'] as _ivs3wuv1.DocumentEndpoint).rename(
+                    session,
+                    params['entityId'],
+                    params['documentId'],
+                    params['title'],
+                  ),
+        ),
+        'delete': _is.MethodConnector(
+          name: 'delete',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['document'] as _ivs3wuv1.DocumentEndpoint).delete(
+                    session,
+                    params['entityId'],
+                    params['documentId'],
+                  ),
+        ),
+        'link': _is.MethodConnector(
+          name: 'link',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'transactionId': _is.ParameterDescription(
+              name: 'transactionId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+            'suggested': _is.ParameterDescription(
+              name: 'suggested',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['document'] as _ivs3wuv1.DocumentEndpoint).link(
+                    session,
+                    params['entityId'],
+                    params['documentId'],
+                    transactionId: params['transactionId'],
+                    accountId: params['accountId'],
+                    suggested: params['suggested'],
+                  ),
+        ),
+        'unlink': _is.MethodConnector(
+          name: 'unlink',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'linkId': _is.ParameterDescription(
+              name: 'linkId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['document'] as _ivs3wuv1.DocumentEndpoint).unlink(
+                    session,
+                    params['entityId'],
+                    params['linkId'],
+                  ),
+        ),
+        'listLinks': _is.MethodConnector(
+          name: 'listLinks',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['document'] as _ivs3wuv1.DocumentEndpoint)
+                  .listLinks(
+                    session,
+                    params['entityId'],
+                    params['documentId'],
+                  ),
+        ),
+        'listForTransaction': _is.MethodConnector(
+          name: 'listForTransaction',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'transactionId': _is.ParameterDescription(
+              name: 'transactionId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['document'] as _ivs3wuv1.DocumentEndpoint)
+                  .listForTransaction(
+                    session,
+                    params['entityId'],
+                    params['transactionId'],
+                  ),
+        ),
+        'listForAccount': _is.MethodConnector(
+          name: 'listForAccount',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'accountId': _is.ParameterDescription(
+              name: 'accountId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['document'] as _ivs3wuv1.DocumentEndpoint)
+                  .listForAccount(
+                    session,
+                    params['entityId'],
+                    params['accountId'],
+                  ),
+        ),
+        'suggest': _is.MethodConnector(
+          name: 'suggest',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'documentId': _is.ParameterDescription(
+              name: 'documentId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['document'] as _ivs3wuv1.DocumentEndpoint).suggest(
+                    session,
+                    params['entityId'],
+                    params['documentId'],
+                  ),
+        ),
+      },
+    );
     connectors['receipt'] = _is.EndpointConnector(
       name: 'receipt',
       endpoint: endpoints['receipt']!,
@@ -3418,6 +3655,16 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<_is.UuidValue>(),
               nullable: false,
             ),
+            'title': _is.ParameterDescription(
+              name: 'title',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'pageCount': _is.ParameterDescription(
+              name: 'pageCount',
+              type: _is.getType<int?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -3428,6 +3675,8 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['entityId'],
                     params['receiptId'],
+                    title: params['title'],
+                    pageCount: params['pageCount'],
                   ),
         ),
         'listInbox': _is.MethodConnector(
