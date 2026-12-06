@@ -56,6 +56,10 @@ import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
 import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
     as _iab1c098;
+import 'package:openbudget_server/src/generated/members/entity_invite_view.dart'
+    as _iaw2v62h;
+import 'package:openbudget_server/src/generated/members/entity_member_view.dart'
+    as _imay763y;
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
@@ -182,6 +186,13 @@ import 'ledger/ledger_account.dart' as _ivazbnnp;
 import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
+import 'members/entity_invite.dart' as _it063edt;
+import 'members/entity_invite_created.dart' as _i8sv94iu;
+import 'members/entity_invite_preview.dart' as _irsb8bau;
+import 'members/entity_invite_view.dart' as _i4ixpnmw;
+import 'members/entity_member.dart' as _i13bpocy;
+import 'members/entity_member_view.dart' as _iiz42416;
+import 'members/entity_role.dart' as _iu532oub;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
@@ -338,6 +349,13 @@ export 'ledger/ledger_account.dart';
 export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
+export 'members/entity_invite.dart';
+export 'members/entity_invite_created.dart';
+export 'members/entity_invite_preview.dart';
+export 'members/entity_invite_view.dart';
+export 'members/entity_member.dart';
+export 'members/entity_member_view.dart';
+export 'members/entity_role.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
@@ -509,6 +527,13 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i7t4btg4.LedgerPeriodLock>,
           _is.getType<_i5gsx3ds.TrialBalanceRowView>,
           _is.getType<_i7q128aw.TrialBalanceView>,
+          _is.getType<_it063edt.EntityInvite>,
+          _is.getType<_i8sv94iu.EntityInviteCreated>,
+          _is.getType<_irsb8bau.EntityInvitePreview>,
+          _is.getType<_i4ixpnmw.EntityInviteView>,
+          _is.getType<_i13bpocy.EntityMember>,
+          _is.getType<_iiz42416.EntityMemberView>,
+          _is.getType<_iu532oub.EntityRole>,
           _is.getType<_igdgld5u.MonthlyAllocation>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
@@ -666,6 +691,13 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i7t4btg4.LedgerPeriodLock?>,
           _is.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _is.getType<_i7q128aw.TrialBalanceView?>,
+          _is.getType<_it063edt.EntityInvite?>,
+          _is.getType<_i8sv94iu.EntityInviteCreated?>,
+          _is.getType<_irsb8bau.EntityInvitePreview?>,
+          _is.getType<_i4ixpnmw.EntityInviteView?>,
+          _is.getType<_i13bpocy.EntityMember?>,
+          _is.getType<_iiz42416.EntityMemberView?>,
+          _is.getType<_iu532oub.EntityRole?>,
           _is.getType<_igdgld5u.MonthlyAllocation?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
@@ -790,6 +822,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ixvlhhyv.Journal>>,
           _is.getType<List<_icjh3b69.JournalLine>>,
           _is.getType<List<_ictk02ka.AuditEvent>>,
+          _is.getType<List<_imay763y.EntityMemberView>>,
+          _is.getType<List<_iaw2v62h.EntityInviteView>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
           _is.getType<List<_ipwwe7l2.InboxReceipt>>,
@@ -907,6 +941,13 @@ class Protocol extends _is.DatabaseSerializationManager
           'LedgerPeriodLock',
           'TrialBalanceRowView',
           'TrialBalanceView',
+          'EntityInvite',
+          'EntityInviteCreated',
+          'EntityInvitePreview',
+          'EntityInviteView',
+          'EntityMember',
+          'EntityMemberView',
+          'EntityRole',
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
@@ -3206,6 +3247,265 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'linkedPersonalEntityId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'entity_invite',
+      dartName: 'EntityInvite',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'email',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'role',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:EntityRole',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenHash',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invitedById',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'acceptedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'acceptedById',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'revokedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_invite_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_invite_fk_1',
+          columns: ['invitedById'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_invite_fk_2',
+          columns: ['acceptedById'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'entity_invite_token_hash_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'tokenHash',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'entity_invite_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'entity_member',
+      dartName: 'EntityMember',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'role',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:EntityRole',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invitedById',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_member_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_member_fk_1',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'entity_member_fk_2',
+          columns: ['invitedById'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'entity_member_entity_user_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'entity_member_user_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
             ),
           ],
           type: 'btree',
@@ -6861,6 +7161,27 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i7q128aw.TrialBalanceView) {
       return _i7q128aw.TrialBalanceView.fromJson(data) as T;
     }
+    if (t == _it063edt.EntityInvite) {
+      return _it063edt.EntityInvite.fromJson(data) as T;
+    }
+    if (t == _i8sv94iu.EntityInviteCreated) {
+      return _i8sv94iu.EntityInviteCreated.fromJson(data) as T;
+    }
+    if (t == _irsb8bau.EntityInvitePreview) {
+      return _irsb8bau.EntityInvitePreview.fromJson(data) as T;
+    }
+    if (t == _i4ixpnmw.EntityInviteView) {
+      return _i4ixpnmw.EntityInviteView.fromJson(data) as T;
+    }
+    if (t == _i13bpocy.EntityMember) {
+      return _i13bpocy.EntityMember.fromJson(data) as T;
+    }
+    if (t == _iiz42416.EntityMemberView) {
+      return _iiz42416.EntityMemberView.fromJson(data) as T;
+    }
+    if (t == _iu532oub.EntityRole) {
+      return _iu532oub.EntityRole.fromJson(data) as T;
+    }
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
     }
@@ -7453,6 +7774,35 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_i7q128aw.TrialBalanceView?>()) {
       return (data != null ? _i7q128aw.TrialBalanceView.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_it063edt.EntityInvite?>()) {
+      return (data != null ? _it063edt.EntityInvite.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i8sv94iu.EntityInviteCreated?>()) {
+      return (data != null
+              ? _i8sv94iu.EntityInviteCreated.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_irsb8bau.EntityInvitePreview?>()) {
+      return (data != null
+              ? _irsb8bau.EntityInvitePreview.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i4ixpnmw.EntityInviteView?>()) {
+      return (data != null ? _i4ixpnmw.EntityInviteView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i13bpocy.EntityMember?>()) {
+      return (data != null ? _i13bpocy.EntityMember.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iiz42416.EntityMemberView?>()) {
+      return (data != null ? _iiz42416.EntityMemberView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iu532oub.EntityRole?>()) {
+      return (data != null ? _iu532oub.EntityRole.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_igdgld5u.MonthlyAllocation?>()) {
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
@@ -8074,6 +8424,18 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_imay763y.EntityMemberView>) {
+      return (data as List)
+              .map((e) => deserialize<_imay763y.EntityMemberView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iaw2v62h.EntityInviteView>) {
+      return (data as List)
+              .map((e) => deserialize<_iaw2v62h.EntityInviteView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i2xhh3nq.Payee>) {
       return (data as List).map((e) => deserialize<_i2xhh3nq.Payee>(e)).toList()
           as T;
@@ -8313,6 +8675,13 @@ class Protocol extends _is.DatabaseSerializationManager
       _i7t4btg4.LedgerPeriodLock => 'LedgerPeriodLock',
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
+      _it063edt.EntityInvite => 'EntityInvite',
+      _i8sv94iu.EntityInviteCreated => 'EntityInviteCreated',
+      _irsb8bau.EntityInvitePreview => 'EntityInvitePreview',
+      _i4ixpnmw.EntityInviteView => 'EntityInviteView',
+      _i13bpocy.EntityMember => 'EntityMember',
+      _iiz42416.EntityMemberView => 'EntityMemberView',
+      _iu532oub.EntityRole => 'EntityRole',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
@@ -8572,6 +8941,20 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'TrialBalanceRowView';
       case _i7q128aw.TrialBalanceView():
         return 'TrialBalanceView';
+      case _it063edt.EntityInvite():
+        return 'EntityInvite';
+      case _i8sv94iu.EntityInviteCreated():
+        return 'EntityInviteCreated';
+      case _irsb8bau.EntityInvitePreview():
+        return 'EntityInvitePreview';
+      case _i4ixpnmw.EntityInviteView():
+        return 'EntityInviteView';
+      case _i13bpocy.EntityMember():
+        return 'EntityMember';
+      case _iiz42416.EntityMemberView():
+        return 'EntityMemberView';
+      case _iu532oub.EntityRole():
+        return 'EntityRole';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
       case _ignezpci.Payee():
@@ -9015,6 +9398,27 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'TrialBalanceView') {
       return deserialize<_i7q128aw.TrialBalanceView>(data['data']);
     }
+    if (dataClassName == 'EntityInvite') {
+      return deserialize<_it063edt.EntityInvite>(data['data']);
+    }
+    if (dataClassName == 'EntityInviteCreated') {
+      return deserialize<_i8sv94iu.EntityInviteCreated>(data['data']);
+    }
+    if (dataClassName == 'EntityInvitePreview') {
+      return deserialize<_irsb8bau.EntityInvitePreview>(data['data']);
+    }
+    if (dataClassName == 'EntityInviteView') {
+      return deserialize<_i4ixpnmw.EntityInviteView>(data['data']);
+    }
+    if (dataClassName == 'EntityMember') {
+      return deserialize<_i13bpocy.EntityMember>(data['data']);
+    }
+    if (dataClassName == 'EntityMemberView') {
+      return deserialize<_iiz42416.EntityMemberView>(data['data']);
+    }
+    if (dataClassName == 'EntityRole') {
+      return deserialize<_iu532oub.EntityRole>(data['data']);
+    }
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);
     }
@@ -9346,6 +9750,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ivazbnnp.LedgerAccount.t;
       case _i7t4btg4.LedgerPeriodLock:
         return _i7t4btg4.LedgerPeriodLock.t;
+      case _it063edt.EntityInvite:
+        return _it063edt.EntityInvite.t;
+      case _i13bpocy.EntityMember:
+        return _i13bpocy.EntityMember.t;
       case _igdgld5u.MonthlyAllocation:
         return _igdgld5u.MonthlyAllocation.t;
       case _ignezpci.Payee:

@@ -93,6 +93,16 @@ import 'package:openbudget_client/src/protocol/ledger/ledger_period_lock.dart'
     as _i10h3ni6;
 import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
     as _i0gvlz5s;
+import 'package:openbudget_client/src/protocol/members/entity_invite_created.dart'
+    as _iaeih0i9;
+import 'package:openbudget_client/src/protocol/members/entity_invite_preview.dart'
+    as _i8gt57z0;
+import 'package:openbudget_client/src/protocol/members/entity_invite_view.dart'
+    as _ixta8bzd;
+import 'package:openbudget_client/src/protocol/members/entity_member_view.dart'
+    as _ifuvgvn5;
+import 'package:openbudget_client/src/protocol/members/entity_role.dart'
+    as _i3i82zo1;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -1782,6 +1792,107 @@ class EndpointLedger extends _isc.EndpointRef {
   );
 }
 
+/// People who share a budget: members, roles and invitations.
+///
+/// The owner holds every permission. Admins manage editors, accountants and
+/// viewers; only the owner manages admins. Everyone can see who else is in a
+/// budget they belong to, and anyone can leave.
+/// {@category Endpoint}
+class EndpointMember extends _isc.EndpointRef {
+  EndpointMember(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'member';
+
+  /// Everyone in the entity, owner first.
+  _ida.Future<List<_ifuvgvn5.EntityMemberView>> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_ifuvgvn5.EntityMemberView>>(
+        'member',
+        'list',
+        {'entityId': entityId},
+      );
+
+  /// Pending invitations. Admins and the owner only.
+  _ida.Future<List<_ixta8bzd.EntityInviteView>> listInvites(
+    _isc.UuidValue entityId,
+  ) => caller.callServerEndpoint<List<_ixta8bzd.EntityInviteView>>(
+    'member',
+    'listInvites',
+    {'entityId': entityId},
+  );
+
+  /// Invites someone with [role]. Returns the link token once.
+  ///
+  /// With an email, only that address can accept and an email is sent when
+  /// the server can send mail. Without one, the link works once for whoever
+  /// opens it first.
+  _ida.Future<_iaeih0i9.EntityInviteCreated> invite(
+    _isc.UuidValue entityId,
+    _i3i82zo1.EntityRole role, {
+    String? email,
+  }) => caller.callServerEndpoint<_iaeih0i9.EntityInviteCreated>(
+    'member',
+    'invite',
+    {
+      'entityId': entityId,
+      'role': role,
+      'email': email,
+    },
+  );
+
+  /// Cancels a pending invitation.
+  _ida.Future<void> revokeInvite(_isc.UuidValue inviteId) =>
+      caller.callServerEndpoint<void>(
+        'member',
+        'revokeInvite',
+        {'inviteId': inviteId},
+      );
+
+  /// Shows what an invitation link would join, before accepting.
+  _ida.Future<_i8gt57z0.EntityInvitePreview> previewInvite(String token) =>
+      caller.callServerEndpoint<_i8gt57z0.EntityInvitePreview>(
+        'member',
+        'previewInvite',
+        {'token': token},
+      );
+
+  /// Joins the entity an invitation link names.
+  _ida.Future<_i2ulk6h5.Entity> acceptInvite(String token) =>
+      caller.callServerEndpoint<_i2ulk6h5.Entity>(
+        'member',
+        'acceptInvite',
+        {'token': token},
+      );
+
+  /// Gives a member a different role.
+  _ida.Future<_ifuvgvn5.EntityMemberView> changeRole(
+    _isc.UuidValue entityId,
+    _isc.UuidValue userId,
+    _i3i82zo1.EntityRole role,
+  ) => caller.callServerEndpoint<_ifuvgvn5.EntityMemberView>(
+    'member',
+    'changeRole',
+    {
+      'entityId': entityId,
+      'userId': userId,
+      'role': role,
+    },
+  );
+
+  /// Removes a member, or lets the caller leave when [userId] is their own.
+  _ida.Future<void> remove(
+    _isc.UuidValue entityId,
+    _isc.UuidValue userId,
+  ) => caller.callServerEndpoint<void>(
+    'member',
+    'remove',
+    {
+      'entityId': entityId,
+      'userId': userId,
+    },
+  );
+}
+
 /// API surface for payee operations.
 ///
 /// All methods require authentication and delegate to [PayeeService], which
@@ -3037,6 +3148,7 @@ class Client extends _isc.ServerpodClientShared {
     fxRate = EndpointFxRate(this);
     institution = EndpointInstitution(this);
     ledger = EndpointLedger(this);
+    member = EndpointMember(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
     receipt = EndpointReceipt(this);
@@ -3086,6 +3198,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointLedger ledger;
 
+  late final EndpointMember member;
+
   late final EndpointPayee payee;
 
   late final EndpointPlaid plaid;
@@ -3128,6 +3242,7 @@ class Client extends _isc.ServerpodClientShared {
     'fxRate': fxRate,
     'institution': institution,
     'ledger': ledger,
+    'member': member,
     'payee': payee,
     'plaid': plaid,
     'receipt': receipt,

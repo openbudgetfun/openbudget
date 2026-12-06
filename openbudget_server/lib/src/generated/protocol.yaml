@@ -125,6 +125,15 @@ ledger:
   - setLockDate:
   - trialBalance:
   - listAuditEvents:
+member:
+  - list:
+  - listInvites:
+  - invite:
+  - revokeInvite:
+  - previewInvite:
+  - acceptInvite:
+  - changeRole:
+  - remove:
 payee:
   - create:
   - list:

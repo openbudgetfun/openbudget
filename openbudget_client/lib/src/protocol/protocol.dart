@@ -55,6 +55,10 @@ import 'package:openbudget_client/src/protocol/ledger/journal_line_input.dart'
     as _i3j8x5or;
 import 'package:openbudget_client/src/protocol/ledger/ledger_account.dart'
     as _ixq9t892;
+import 'package:openbudget_client/src/protocol/members/entity_invite_view.dart'
+    as _ixta8bzd;
+import 'package:openbudget_client/src/protocol/members/entity_member_view.dart'
+    as _ifuvgvn5;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -168,6 +172,12 @@ import 'ledger/ledger_account.dart' as _ivazbnnp;
 import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
+import 'members/entity_invite_created.dart' as _i8sv94iu;
+import 'members/entity_invite_preview.dart' as _irsb8bau;
+import 'members/entity_invite_view.dart' as _i4ixpnmw;
+import 'members/entity_member.dart' as _i13bpocy;
+import 'members/entity_member_view.dart' as _iiz42416;
+import 'members/entity_role.dart' as _iu532oub;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
@@ -310,6 +320,12 @@ export 'ledger/ledger_account.dart';
 export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
+export 'members/entity_invite_created.dart';
+export 'members/entity_invite_preview.dart';
+export 'members/entity_invite_view.dart';
+export 'members/entity_member.dart';
+export 'members/entity_member_view.dart';
+export 'members/entity_role.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
@@ -467,6 +483,12 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i7t4btg4.LedgerPeriodLock>,
           _isc.getType<_i5gsx3ds.TrialBalanceRowView>,
           _isc.getType<_i7q128aw.TrialBalanceView>,
+          _isc.getType<_i8sv94iu.EntityInviteCreated>,
+          _isc.getType<_irsb8bau.EntityInvitePreview>,
+          _isc.getType<_i4ixpnmw.EntityInviteView>,
+          _isc.getType<_i13bpocy.EntityMember>,
+          _isc.getType<_iiz42416.EntityMemberView>,
+          _isc.getType<_iu532oub.EntityRole>,
           _isc.getType<_igdgld5u.MonthlyAllocation>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
@@ -609,6 +631,12 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i7t4btg4.LedgerPeriodLock?>,
           _isc.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _isc.getType<_i7q128aw.TrialBalanceView?>,
+          _isc.getType<_i8sv94iu.EntityInviteCreated?>,
+          _isc.getType<_irsb8bau.EntityInvitePreview?>,
+          _isc.getType<_i4ixpnmw.EntityInviteView?>,
+          _isc.getType<_i13bpocy.EntityMember?>,
+          _isc.getType<_iiz42416.EntityMemberView?>,
+          _isc.getType<_iu532oub.EntityRole?>,
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
@@ -730,6 +758,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_izuizaeu.Journal>>,
           _isc.getType<List<_iwruw2s3.JournalLine>>,
           _isc.getType<List<_ioe147d0.AuditEvent>>,
+          _isc.getType<List<_ifuvgvn5.EntityMemberView>>,
+          _isc.getType<List<_ixta8bzd.EntityInviteView>>,
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
           _isc.getType<List<_izsnwho8.InboxReceipt>>,
@@ -834,6 +864,12 @@ class Protocol extends _isc.SerializationManager
           'LedgerPeriodLock',
           'TrialBalanceRowView',
           'TrialBalanceView',
+          'EntityInviteCreated',
+          'EntityInvitePreview',
+          'EntityInviteView',
+          'EntityMember',
+          'EntityMemberView',
+          'EntityRole',
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
@@ -1152,6 +1188,24 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i7q128aw.TrialBalanceView) {
       return _i7q128aw.TrialBalanceView.fromJson(data) as T;
+    }
+    if (t == _i8sv94iu.EntityInviteCreated) {
+      return _i8sv94iu.EntityInviteCreated.fromJson(data) as T;
+    }
+    if (t == _irsb8bau.EntityInvitePreview) {
+      return _irsb8bau.EntityInvitePreview.fromJson(data) as T;
+    }
+    if (t == _i4ixpnmw.EntityInviteView) {
+      return _i4ixpnmw.EntityInviteView.fromJson(data) as T;
+    }
+    if (t == _i13bpocy.EntityMember) {
+      return _i13bpocy.EntityMember.fromJson(data) as T;
+    }
+    if (t == _iiz42416.EntityMemberView) {
+      return _iiz42416.EntityMemberView.fromJson(data) as T;
+    }
+    if (t == _iu532oub.EntityRole) {
+      return _iu532oub.EntityRole.fromJson(data) as T;
     }
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
@@ -1679,6 +1733,32 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i7q128aw.TrialBalanceView?>()) {
       return (data != null ? _i7q128aw.TrialBalanceView.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_i8sv94iu.EntityInviteCreated?>()) {
+      return (data != null
+              ? _i8sv94iu.EntityInviteCreated.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_irsb8bau.EntityInvitePreview?>()) {
+      return (data != null
+              ? _irsb8bau.EntityInvitePreview.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i4ixpnmw.EntityInviteView?>()) {
+      return (data != null ? _i4ixpnmw.EntityInviteView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i13bpocy.EntityMember?>()) {
+      return (data != null ? _i13bpocy.EntityMember.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_iiz42416.EntityMemberView?>()) {
+      return (data != null ? _iiz42416.EntityMemberView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iu532oub.EntityRole?>()) {
+      return (data != null ? _iu532oub.EntityRole.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_igdgld5u.MonthlyAllocation?>()) {
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
@@ -2287,6 +2367,18 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ifuvgvn5.EntityMemberView>) {
+      return (data as List)
+              .map((e) => deserialize<_ifuvgvn5.EntityMemberView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ixta8bzd.EntityInviteView>) {
+      return (data as List)
+              .map((e) => deserialize<_ixta8bzd.EntityInviteView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iaf6ifsb.Payee>) {
       return (data as List).map((e) => deserialize<_iaf6ifsb.Payee>(e)).toList()
           as T;
@@ -2513,6 +2605,12 @@ class Protocol extends _isc.SerializationManager
       _i7t4btg4.LedgerPeriodLock => 'LedgerPeriodLock',
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
+      _i8sv94iu.EntityInviteCreated => 'EntityInviteCreated',
+      _irsb8bau.EntityInvitePreview => 'EntityInvitePreview',
+      _i4ixpnmw.EntityInviteView => 'EntityInviteView',
+      _i13bpocy.EntityMember => 'EntityMember',
+      _iiz42416.EntityMemberView => 'EntityMemberView',
+      _iu532oub.EntityRole => 'EntityRole',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
@@ -2745,6 +2843,18 @@ class Protocol extends _isc.SerializationManager
         return 'TrialBalanceRowView';
       case _i7q128aw.TrialBalanceView():
         return 'TrialBalanceView';
+      case _i8sv94iu.EntityInviteCreated():
+        return 'EntityInviteCreated';
+      case _irsb8bau.EntityInvitePreview():
+        return 'EntityInvitePreview';
+      case _i4ixpnmw.EntityInviteView():
+        return 'EntityInviteView';
+      case _i13bpocy.EntityMember():
+        return 'EntityMember';
+      case _iiz42416.EntityMemberView():
+        return 'EntityMemberView';
+      case _iu532oub.EntityRole():
+        return 'EntityRole';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
       case _ignezpci.Payee():
@@ -3139,6 +3249,24 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'TrialBalanceView') {
       return deserialize<_i7q128aw.TrialBalanceView>(data['data']);
+    }
+    if (dataClassName == 'EntityInviteCreated') {
+      return deserialize<_i8sv94iu.EntityInviteCreated>(data['data']);
+    }
+    if (dataClassName == 'EntityInvitePreview') {
+      return deserialize<_irsb8bau.EntityInvitePreview>(data['data']);
+    }
+    if (dataClassName == 'EntityInviteView') {
+      return deserialize<_i4ixpnmw.EntityInviteView>(data['data']);
+    }
+    if (dataClassName == 'EntityMember') {
+      return deserialize<_i13bpocy.EntityMember>(data['data']);
+    }
+    if (dataClassName == 'EntityMemberView') {
+      return deserialize<_iiz42416.EntityMemberView>(data['data']);
+    }
+    if (dataClassName == 'EntityRole') {
+      return deserialize<_iu532oub.EntityRole>(data['data']);
     }
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);

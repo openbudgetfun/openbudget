@@ -22,6 +22,8 @@ import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmatio
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
+import 'package:openbudget_server/src/generated/members/entity_role.dart'
+    as _idsylxso;
 import 'package:openbudget_server/src/generated/receipts/receipt_review.dart'
     as _ib2ninxt;
 import 'package:openbudget_server/src/generated/reports/crypto_breakdown_grouping.dart'
@@ -68,6 +70,7 @@ import '../envelopes/envelope_endpoint.dart' as _in6dn9dl;
 import '../fx_rates/fx_rate_endpoint.dart' as _i7xoygut;
 import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
+import '../members/member_endpoint.dart' as _ilbw8umk;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
 import '../receipts/receipt_endpoint.dart' as _itek3rfq;
@@ -191,6 +194,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'ledger',
+          null,
+        ),
+      'member': _ilbw8umk.MemberEndpoint()
+        ..initialize(
+          server,
+          'member',
           null,
         ),
       'payee': _i5rb0bcw.PayeeEndpoint()
@@ -3071,6 +3080,193 @@ class Endpoints extends _is.EndpointDispatch {
                     params['entityId'],
                     before: params['before'],
                     limit: params['limit'],
+                  ),
+        ),
+      },
+    );
+    connectors['member'] = _is.EndpointConnector(
+      name: 'member',
+      endpoint: endpoints['member']!,
+      methodConnectors: {
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['member'] as _ilbw8umk.MemberEndpoint).list(
+                session,
+                params['entityId'],
+              ),
+        ),
+        'listInvites': _is.MethodConnector(
+          name: 'listInvites',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['member'] as _ilbw8umk.MemberEndpoint).listInvites(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'invite': _is.MethodConnector(
+          name: 'invite',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<_idsylxso.EntityRole>(),
+              nullable: false,
+            ),
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['member'] as _ilbw8umk.MemberEndpoint).invite(
+                    session,
+                    params['entityId'],
+                    params['role'],
+                    email: params['email'],
+                  ),
+        ),
+        'revokeInvite': _is.MethodConnector(
+          name: 'revokeInvite',
+          params: {
+            'inviteId': _is.ParameterDescription(
+              name: 'inviteId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['member'] as _ilbw8umk.MemberEndpoint)
+                  .revokeInvite(
+                    session,
+                    params['inviteId'],
+                  ),
+        ),
+        'previewInvite': _is.MethodConnector(
+          name: 'previewInvite',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['member'] as _ilbw8umk.MemberEndpoint)
+                  .previewInvite(
+                    session,
+                    params['token'],
+                  ),
+        ),
+        'acceptInvite': _is.MethodConnector(
+          name: 'acceptInvite',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['member'] as _ilbw8umk.MemberEndpoint)
+                  .acceptInvite(
+                    session,
+                    params['token'],
+                  ),
+        ),
+        'changeRole': _is.MethodConnector(
+          name: 'changeRole',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'userId': _is.ParameterDescription(
+              name: 'userId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<_idsylxso.EntityRole>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['member'] as _ilbw8umk.MemberEndpoint).changeRole(
+                    session,
+                    params['entityId'],
+                    params['userId'],
+                    params['role'],
+                  ),
+        ),
+        'remove': _is.MethodConnector(
+          name: 'remove',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'userId': _is.ParameterDescription(
+              name: 'userId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['member'] as _ilbw8umk.MemberEndpoint).remove(
+                    session,
+                    params['entityId'],
+                    params['userId'],
                   ),
         ),
       },

@@ -14,6 +14,7 @@ import 'package:openbudget_server/src/generated/protocol.dart' as _is0sbm8r;
 import 'package:serverpod/serverpod.dart' as _is;
 
 import '../entities/entity.dart' as _im38gx2o;
+import '../members/entity_role.dart' as _i6ctpaku;
 
 /// One entity's headline figures for the home screen. `entity.listSummaries`
 /// returns one per entity, so the home screen loads with one call.
@@ -29,6 +30,7 @@ abstract class EntitySummaryView
     required this.uncategorizedCount,
     required this.pendingProposalCount,
     required this.dueRecurringCount,
+    this.role,
   });
 
   factory EntitySummaryView({
@@ -41,6 +43,7 @@ abstract class EntitySummaryView
     required int uncategorizedCount,
     required int pendingProposalCount,
     required int dueRecurringCount,
+    _i6ctpaku.EntityRole? role,
   }) = _EntitySummaryViewImpl;
 
   factory EntitySummaryView.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -59,6 +62,11 @@ abstract class EntitySummaryView
       uncategorizedCount: jsonSerialization['uncategorizedCount'] as int,
       pendingProposalCount: jsonSerialization['pendingProposalCount'] as int,
       dueRecurringCount: jsonSerialization['dueRecurringCount'] as int,
+      role: jsonSerialization['role'] == null
+          ? null
+          : _i6ctpaku.EntityRole.fromJson(
+              (jsonSerialization['role'] as String),
+            ),
     );
   }
 
@@ -87,6 +95,10 @@ abstract class EntitySummaryView
 
   int dueRecurringCount;
 
+  /// The caller's role in this entity. Null from servers older than shared
+  /// entities.
+  _i6ctpaku.EntityRole? role;
+
   /// Returns a shallow copy of this [EntitySummaryView]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -100,6 +112,7 @@ abstract class EntitySummaryView
     int? uncategorizedCount,
     int? pendingProposalCount,
     int? dueRecurringCount,
+    _i6ctpaku.EntityRole? role,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -114,6 +127,7 @@ abstract class EntitySummaryView
       'uncategorizedCount': uncategorizedCount,
       'pendingProposalCount': pendingProposalCount,
       'dueRecurringCount': dueRecurringCount,
+      if (role != null) 'role': role?.toJson(),
     };
   }
 
@@ -130,6 +144,7 @@ abstract class EntitySummaryView
       'uncategorizedCount': uncategorizedCount,
       'pendingProposalCount': pendingProposalCount,
       'dueRecurringCount': dueRecurringCount,
+      if (role != null) 'role': role?.toJson(),
     };
   }
 
@@ -152,6 +167,7 @@ class _EntitySummaryViewImpl extends EntitySummaryView {
     required int uncategorizedCount,
     required int pendingProposalCount,
     required int dueRecurringCount,
+    _i6ctpaku.EntityRole? role,
   }) : super._(
          entity: entity,
          month: month,
@@ -162,6 +178,7 @@ class _EntitySummaryViewImpl extends EntitySummaryView {
          uncategorizedCount: uncategorizedCount,
          pendingProposalCount: pendingProposalCount,
          dueRecurringCount: dueRecurringCount,
+         role: role,
        );
 
   /// Returns a shallow copy of this [EntitySummaryView]
@@ -178,6 +195,7 @@ class _EntitySummaryViewImpl extends EntitySummaryView {
     int? uncategorizedCount,
     int? pendingProposalCount,
     int? dueRecurringCount,
+    Object? role = _Undefined,
   }) {
     return EntitySummaryView(
       entity: entity ?? this.entity.copyWith(),
@@ -192,6 +210,7 @@ class _EntitySummaryViewImpl extends EntitySummaryView {
       uncategorizedCount: uncategorizedCount ?? this.uncategorizedCount,
       pendingProposalCount: pendingProposalCount ?? this.pendingProposalCount,
       dueRecurringCount: dueRecurringCount ?? this.dueRecurringCount,
+      role: role is _i6ctpaku.EntityRole? ? role : this.role,
     );
   }
 }
