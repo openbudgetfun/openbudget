@@ -4633,5 +4633,167 @@
   "doorReadText": "That text isn't a bank CSV or a wallet address. OpenBudget can read it with AI and show you what it finds.",
   "doorReadStatement": "This looks like a bank statement. OpenBudget can read it with AI, or you can export a CSV from your bank.",
   "doorReadScreenshot": "This looks like a list of transactions. OpenBudget can read it with AI, or you can export a CSV from your bank.",
-  "planOnlyChanges": "Only the categories this move changes, until it is made or put away."
+  "planOnlyChanges": "Only the categories this move changes, until it is made or put away.",
+  "dataImportTitle": "Bring your money from another app",
+  "dataImportMoreLabel": "More",
+  "dataImportIntro": "OpenBudget brings over your accounts, transactions, categories and payees. Nothing is written until you have checked what it found, and running it again adds only what is new.",
+  "dataImportChooseHeading": "Where is your money now?",
+  "dataImportYnab": "YNAB",
+  "dataImportYnabHint": "Connect with a personal access token. Brings accounts, transactions, categories, what you assigned each month, and targets.",
+  "dataImportYnabExport": "YNAB export files",
+  "dataImportYnabExportHint": "In YNAB, open the menu by your plan's name and choose Export Plan. Choose both files it saves, one after the other, or the zip if you have one.",
+  "dataImportMonarch": "Monarch Money",
+  "dataImportCopilot": "Copilot Money",
+  "dataImportMint": "Mint",
+  "dataImportMintHint": "Choose the transactions.csv you saved from Mint before it closed.",
+  "dataImportRocketMoney": "Rocket Money",
+  "dataImportLunchMoney": "Lunch Money",
+  "dataImportGoodbudget": "Goodbudget",
+  "dataImportGoodbudgetHint": "Export your transaction history as a CSV from Goodbudget. Envelopes come over as envelopes.",
+  "dataImportXero": "Xero",
+  "dataImportXeroHint": "Export your contacts and sales invoices as CSV files from Xero. OpenBudget keeps them ready for invoicing.",
+  "dataImportOther": "Another app",
+  "dataImportOtherHint": "Emma, Snoop, Quicken or any app that exports transactions with dates, payees and amounts as a CSV.",
+  "dataImportCsvHint": "Export your transactions as a CSV from {app}, then choose it here.",
+  "@dataImportCsvHint": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportChooseAnotherApp": "Choose another app",
+  "dataImportYnabTokenLabel": "YNAB personal access token",
+  "dataImportYnabTokenHelp": "In YNAB, open Account Settings, then Developer Settings, and make a new personal access token. OpenBudget uses it to read your plan and does not keep it.",
+  "dataImportYnabFindPlans": "Find my plans",
+  "dataImportYnabFinding": "Asking YNAB for your plans…",
+  "dataImportYnabTokenMissing": "Paste your token first.",
+  "dataImportYnabPlansHeading": "Which plan?",
+  "dataImportYnabNoPlans": "YNAB has no plans for this token.",
+  "dataImportYnabReading": "Reading {name} from YNAB…",
+  "@dataImportYnabReading": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportFilesHeading": "Your exported files",
+  "dataImportChooseFile": "Choose a file",
+  "dataImportAddFile": "Add another file",
+  "dataImportSending": "Sending {name}…",
+  "@dataImportSending": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportFileTooLarge": "{name} is too large to send from here. Files can be up to 12 MB each.",
+  "@dataImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportFileUnreadable": "{name} couldn't be opened on this device. Try it from OpenBudget on the web.",
+  "@dataImportFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportTooManyFiles": "An import takes up to 12 files.",
+  "dataImportReadFiles": "Check what's in them",
+  "dataImportNoFiles": "Choose a file first.",
+  "dataImportReading": "Reading your files…",
+  "dataImportPreviewHeading": "What will come over",
+  "dataImportAccountsHeading": "Accounts",
+  "dataImportTransactionCount": "{count, plural, =1{1 transaction} other{{count} transactions}}",
+  "@dataImportTransactionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dataImportOffBudget": "Off budget",
+  "dataImportClosed": "Closed",
+  "dataImportAlreadyHere": "Already here",
+  "dataImportDateRange": "{first} to {last}",
+  "@dataImportDateRange": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportDatesLabel": "Dates",
+  "dataImportTransactionsLabel": "Transactions",
+  "dataImportTransfersLabel": "Transfers",
+  "dataImportCategoriesLabel": "Category groups",
+  "dataImportEnvelopesLabel": "Envelopes",
+  "dataImportAssignedLabel": "Assigned amounts",
+  "dataImportGoalsLabel": "Targets",
+  "dataImportContactsLabel": "Contacts",
+  "dataImportInvoicesLabel": "Invoices",
+  "dataImportAlreadyLabel": "Already brought over",
+  "dataImportNotesHeading": "Worth knowing",
+  "dataImportDayFirst": "Dates were read day first, as in 31/01/2026.",
+  "dataImportMonthFirst": "Dates were read month first, as in 01/31/2026.",
+  "dataImportSwapDates": "Read them the other way",
+  "dataImportApply": "Bring it over",
+  "dataImportStartAgain": "Start again",
+  "dataImportNothingNew": "Everything here is already in OpenBudget.",
+  "dataImportApplying": "Bringing it over: {done} of {total}…",
+  "@dataImportApplying": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "dataImportStopped": "The import stopped part way. What came over is kept, and trying again continues from there.",
+  "dataImportTryAgain": "Try again",
+  "dataImportDone": "Brought over.",
+  "dataImportAccountsMade": "Accounts made",
+  "dataImportEnvelopesMade": "Envelopes made",
+  "dataImportTransactionsAdded": "Transactions added",
+  "dataImportTransfersAdded": "Transfers added",
+  "dataImportSkipped": "Already here, skipped",
+  "dataImportWaiting": "Kept for invoicing",
+  "dataImportErrorsHeading": "{count, plural, =1{1 record couldn't be brought over} other{{count} records couldn't be brought over}}",
+  "@dataImportErrorsHeading": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dataImportOpenAccounts": "Open accounts",
+  "dataImportAnother": "Bring over something else",
+  "dataImportHistoryHeading": "Earlier imports",
+  "dataImportStatusApplied": "Brought over",
+  "dataImportStatusStopped": "Stopped part way",
+  "dataImportStatusPreviewed": "Checked, not brought over",
+  "dataImportStatusCollecting": "Not finished",
+  "dataImportContinue": "Continue",
+  "dataImportContinueNamed": "Continue {name}",
+  "@dataImportContinueNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dataImportUnreachable": "OpenBudget couldn't reach the server. Try again.",
+  "dataImportRefused": "OpenBudget couldn't take that. Check the file, or start again."
 }

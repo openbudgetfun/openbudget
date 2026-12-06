@@ -21,6 +21,8 @@ mod entry_tests;
 #[cfg(test)]
 mod guide_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
 mod recurring_tests;
 #[cfg(test)]
 mod reflect_tests;
