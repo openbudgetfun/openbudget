@@ -37,6 +37,8 @@ import 'package:openbudget_client/src/protocol/budget_templates/budget_template_
     as _ik2p0evm;
 import 'package:openbudget_client/src/protocol/categories/category.dart'
     as _iels1fku;
+import 'package:openbudget_client/src/protocol/data_import/data_import.dart'
+    as _i2wsbjkv;
 import 'package:openbudget_client/src/protocol/entities/entity.dart'
     as _i2ulk6h5;
 import 'package:openbudget_client/src/protocol/entities/entity_summary_view.dart'
@@ -148,6 +150,17 @@ import 'budget_templates/budget_template_line.dart' as _iagnrffn;
 import 'categories/category.dart' as _iwxpkdmg;
 import 'common/confidence.dart' as _i4zfq652;
 import 'common/sync_status.dart' as _iynfhhr3;
+import 'data_import/data_import.dart' as _ifkkj8i4;
+import 'data_import/data_import_account_view.dart' as _ioc0mxum;
+import 'data_import/data_import_blob.dart' as _ilr4dxr8;
+import 'data_import/data_import_link.dart' as _ivweouxc;
+import 'data_import/data_import_note.dart' as _iwmwzzqo;
+import 'data_import/data_import_progress.dart' as _iyla2pog;
+import 'data_import/data_import_source.dart' as _in514vlh;
+import 'data_import/data_import_status.dart' as _i7poheen;
+import 'data_import/data_import_summary.dart' as _iilszce7;
+import 'data_import/ynab_plan_choice.dart' as _i0pgdgto;
+import 'data_import/ynab_plan_list.dart' as _i8zowsb0;
 import 'entities/change_scope.dart' as _i03vgs6n;
 import 'entities/entity.dart' as _iamyw1yn;
 import 'entities/entity_changed_event.dart' as _is12mxpv;
@@ -376,6 +389,17 @@ export 'budget_templates/budget_template_line.dart';
 export 'categories/category.dart';
 export 'common/confidence.dart';
 export 'common/sync_status.dart';
+export 'data_import/data_import.dart';
+export 'data_import/data_import_account_view.dart';
+export 'data_import/data_import_blob.dart';
+export 'data_import/data_import_link.dart';
+export 'data_import/data_import_note.dart';
+export 'data_import/data_import_progress.dart';
+export 'data_import/data_import_source.dart';
+export 'data_import/data_import_status.dart';
+export 'data_import/data_import_summary.dart';
+export 'data_import/ynab_plan_choice.dart';
+export 'data_import/ynab_plan_list.dart';
 export 'entities/change_scope.dart';
 export 'entities/entity.dart';
 export 'entities/entity_changed_event.dart';
@@ -619,6 +643,17 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iwxpkdmg.Category>,
           _isc.getType<_i4zfq652.Confidence>,
           _isc.getType<_iynfhhr3.SyncStatus>,
+          _isc.getType<_ifkkj8i4.DataImport>,
+          _isc.getType<_ioc0mxum.DataImportAccountView>,
+          _isc.getType<_ilr4dxr8.DataImportBlob>,
+          _isc.getType<_ivweouxc.DataImportLink>,
+          _isc.getType<_iwmwzzqo.DataImportNote>,
+          _isc.getType<_iyla2pog.DataImportProgress>,
+          _isc.getType<_in514vlh.DataImportSource>,
+          _isc.getType<_i7poheen.DataImportStatus>,
+          _isc.getType<_iilszce7.DataImportSummary>,
+          _isc.getType<_i0pgdgto.YnabPlanChoice>,
+          _isc.getType<_i8zowsb0.YnabPlanList>,
           _isc.getType<_i03vgs6n.ChangeScope>,
           _isc.getType<_iamyw1yn.Entity>,
           _isc.getType<_is12mxpv.EntityChangedEvent>,
@@ -847,6 +882,17 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iwxpkdmg.Category?>,
           _isc.getType<_i4zfq652.Confidence?>,
           _isc.getType<_iynfhhr3.SyncStatus?>,
+          _isc.getType<_ifkkj8i4.DataImport?>,
+          _isc.getType<_ioc0mxum.DataImportAccountView?>,
+          _isc.getType<_ilr4dxr8.DataImportBlob?>,
+          _isc.getType<_ivweouxc.DataImportLink?>,
+          _isc.getType<_iwmwzzqo.DataImportNote?>,
+          _isc.getType<_iyla2pog.DataImportProgress?>,
+          _isc.getType<_in514vlh.DataImportSource?>,
+          _isc.getType<_i7poheen.DataImportStatus?>,
+          _isc.getType<_iilszce7.DataImportSummary?>,
+          _isc.getType<_i0pgdgto.YnabPlanChoice?>,
+          _isc.getType<_i8zowsb0.YnabPlanList?>,
           _isc.getType<_i03vgs6n.ChangeScope?>,
           _isc.getType<_iamyw1yn.Entity?>,
           _isc.getType<_is12mxpv.EntityChangedEvent?>,
@@ -1038,10 +1084,13 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i8g2gx4m.AgentCitation>?>,
           _isc.getType<List<_iwxpkdmg.Category>>,
           _isc.getType<List<_ii8h2sft.EnvelopeMonthView>>,
+          _isc.getType<List<String>>,
+          _isc.getType<List<_ioc0mxum.DataImportAccountView>>,
+          _isc.getType<List<_iwmwzzqo.DataImportNote>>,
+          _isc.getType<List<_i0pgdgto.YnabPlanChoice>>,
           _isc.getType<List<_i15udi7x.FxRateQuote>>,
           _isc.getType<Map<String, int>>,
           _isc.getType<List<_idawswl5.GoalAdjustmentView>>,
-          _isc.getType<List<String>>,
           _isc.getType<List<_ilbew294.GoalIllustrationView>>,
           _isc.getType<List<_i1zxd9tk.SpendingQuestionView>>,
           _isc.getType<List<_iekkgp9q.GoalSourceView>>,
@@ -1124,6 +1173,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_itiojbb0.BudgetTemplate>>,
           _isc.getType<List<_ik2p0evm.BudgetTemplateLine>>,
           _isc.getType<List<_iels1fku.Category>>,
+          _isc.getType<List<_i2wsbjkv.DataImport>>,
           _isc.getType<List<_i2ulk6h5.Entity>>,
           _isc.getType<List<_ib1vbiwb.EntitySummaryView>>,
           _isc.getType<List<_ibdhi9gv.EnvelopeGoal>>,
@@ -1211,6 +1261,17 @@ class Protocol extends _isc.SerializationManager
           'Category',
           'Confidence',
           'SyncStatus',
+          'DataImport',
+          'DataImportAccountView',
+          'DataImportBlob',
+          'DataImportLink',
+          'DataImportNote',
+          'DataImportProgress',
+          'DataImportSource',
+          'DataImportStatus',
+          'DataImportSummary',
+          'YnabPlanChoice',
+          'YnabPlanList',
           'ChangeScope',
           'Entity',
           'EntityChangedEvent',
@@ -1547,6 +1608,39 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iynfhhr3.SyncStatus) {
       return _iynfhhr3.SyncStatus.fromJson(data) as T;
+    }
+    if (t == _ifkkj8i4.DataImport) {
+      return _ifkkj8i4.DataImport.fromJson(data) as T;
+    }
+    if (t == _ioc0mxum.DataImportAccountView) {
+      return _ioc0mxum.DataImportAccountView.fromJson(data) as T;
+    }
+    if (t == _ilr4dxr8.DataImportBlob) {
+      return _ilr4dxr8.DataImportBlob.fromJson(data) as T;
+    }
+    if (t == _ivweouxc.DataImportLink) {
+      return _ivweouxc.DataImportLink.fromJson(data) as T;
+    }
+    if (t == _iwmwzzqo.DataImportNote) {
+      return _iwmwzzqo.DataImportNote.fromJson(data) as T;
+    }
+    if (t == _iyla2pog.DataImportProgress) {
+      return _iyla2pog.DataImportProgress.fromJson(data) as T;
+    }
+    if (t == _in514vlh.DataImportSource) {
+      return _in514vlh.DataImportSource.fromJson(data) as T;
+    }
+    if (t == _i7poheen.DataImportStatus) {
+      return _i7poheen.DataImportStatus.fromJson(data) as T;
+    }
+    if (t == _iilszce7.DataImportSummary) {
+      return _iilszce7.DataImportSummary.fromJson(data) as T;
+    }
+    if (t == _i0pgdgto.YnabPlanChoice) {
+      return _i0pgdgto.YnabPlanChoice.fromJson(data) as T;
+    }
+    if (t == _i8zowsb0.YnabPlanList) {
+      return _i8zowsb0.YnabPlanList.fromJson(data) as T;
     }
     if (t == _i03vgs6n.ChangeScope) {
       return _i03vgs6n.ChangeScope.fromJson(data) as T;
@@ -2278,6 +2372,50 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _isc.getType<_iynfhhr3.SyncStatus?>()) {
       return (data != null ? _iynfhhr3.SyncStatus.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ifkkj8i4.DataImport?>()) {
+      return (data != null ? _ifkkj8i4.DataImport.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ioc0mxum.DataImportAccountView?>()) {
+      return (data != null
+              ? _ioc0mxum.DataImportAccountView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ilr4dxr8.DataImportBlob?>()) {
+      return (data != null ? _ilr4dxr8.DataImportBlob.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ivweouxc.DataImportLink?>()) {
+      return (data != null ? _ivweouxc.DataImportLink.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iwmwzzqo.DataImportNote?>()) {
+      return (data != null ? _iwmwzzqo.DataImportNote.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iyla2pog.DataImportProgress?>()) {
+      return (data != null ? _iyla2pog.DataImportProgress.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_in514vlh.DataImportSource?>()) {
+      return (data != null ? _in514vlh.DataImportSource.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i7poheen.DataImportStatus?>()) {
+      return (data != null ? _i7poheen.DataImportStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iilszce7.DataImportSummary?>()) {
+      return (data != null ? _iilszce7.DataImportSummary.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i0pgdgto.YnabPlanChoice?>()) {
+      return (data != null ? _i0pgdgto.YnabPlanChoice.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i8zowsb0.YnabPlanList?>()) {
+      return (data != null ? _i8zowsb0.YnabPlanList.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_i03vgs6n.ChangeScope?>()) {
       return (data != null ? _i03vgs6n.ChangeScope.fromJson(data) : null) as T;
@@ -3103,6 +3241,27 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == List<_ioc0mxum.DataImportAccountView>) {
+      return (data as List)
+              .map((e) => deserialize<_ioc0mxum.DataImportAccountView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iwmwzzqo.DataImportNote>) {
+      return (data as List)
+              .map((e) => deserialize<_iwmwzzqo.DataImportNote>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0pgdgto.YnabPlanChoice>) {
+      return (data as List)
+              .map((e) => deserialize<_i0pgdgto.YnabPlanChoice>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i15udi7x.FxRateQuote>) {
       return (data as List)
               .map((e) => deserialize<_i15udi7x.FxRateQuote>(e))
@@ -3119,9 +3278,6 @@ class Protocol extends _isc.SerializationManager
               .map((e) => deserialize<_idawswl5.GoalAdjustmentView>(e))
               .toList()
           as T;
-    }
-    if (t == List<String>) {
-      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == List<_ilbew294.GoalIllustrationView>) {
       return (data as List)
@@ -3615,6 +3771,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i2wsbjkv.DataImport>) {
+      return (data as List)
+              .map((e) => deserialize<_i2wsbjkv.DataImport>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i2ulk6h5.Entity>) {
       return (data as List)
               .map((e) => deserialize<_i2ulk6h5.Entity>(e))
@@ -3904,6 +4066,17 @@ class Protocol extends _isc.SerializationManager
       _iwxpkdmg.Category => 'Category',
       _i4zfq652.Confidence => 'Confidence',
       _iynfhhr3.SyncStatus => 'SyncStatus',
+      _ifkkj8i4.DataImport => 'DataImport',
+      _ioc0mxum.DataImportAccountView => 'DataImportAccountView',
+      _ilr4dxr8.DataImportBlob => 'DataImportBlob',
+      _ivweouxc.DataImportLink => 'DataImportLink',
+      _iwmwzzqo.DataImportNote => 'DataImportNote',
+      _iyla2pog.DataImportProgress => 'DataImportProgress',
+      _in514vlh.DataImportSource => 'DataImportSource',
+      _i7poheen.DataImportStatus => 'DataImportStatus',
+      _iilszce7.DataImportSummary => 'DataImportSummary',
+      _i0pgdgto.YnabPlanChoice => 'YnabPlanChoice',
+      _i8zowsb0.YnabPlanList => 'YnabPlanList',
       _i03vgs6n.ChangeScope => 'ChangeScope',
       _iamyw1yn.Entity => 'Entity',
       _is12mxpv.EntityChangedEvent => 'EntityChangedEvent',
@@ -4193,6 +4366,28 @@ class Protocol extends _isc.SerializationManager
         return 'Confidence';
       case _iynfhhr3.SyncStatus():
         return 'SyncStatus';
+      case _ifkkj8i4.DataImport():
+        return 'DataImport';
+      case _ioc0mxum.DataImportAccountView():
+        return 'DataImportAccountView';
+      case _ilr4dxr8.DataImportBlob():
+        return 'DataImportBlob';
+      case _ivweouxc.DataImportLink():
+        return 'DataImportLink';
+      case _iwmwzzqo.DataImportNote():
+        return 'DataImportNote';
+      case _iyla2pog.DataImportProgress():
+        return 'DataImportProgress';
+      case _in514vlh.DataImportSource():
+        return 'DataImportSource';
+      case _i7poheen.DataImportStatus():
+        return 'DataImportStatus';
+      case _iilszce7.DataImportSummary():
+        return 'DataImportSummary';
+      case _i0pgdgto.YnabPlanChoice():
+        return 'YnabPlanChoice';
+      case _i8zowsb0.YnabPlanList():
+        return 'YnabPlanList';
       case _i03vgs6n.ChangeScope():
         return 'ChangeScope';
       case _iamyw1yn.Entity():
@@ -4715,6 +4910,39 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'SyncStatus') {
       return deserialize<_iynfhhr3.SyncStatus>(data['data']);
+    }
+    if (dataClassName == 'DataImport') {
+      return deserialize<_ifkkj8i4.DataImport>(data['data']);
+    }
+    if (dataClassName == 'DataImportAccountView') {
+      return deserialize<_ioc0mxum.DataImportAccountView>(data['data']);
+    }
+    if (dataClassName == 'DataImportBlob') {
+      return deserialize<_ilr4dxr8.DataImportBlob>(data['data']);
+    }
+    if (dataClassName == 'DataImportLink') {
+      return deserialize<_ivweouxc.DataImportLink>(data['data']);
+    }
+    if (dataClassName == 'DataImportNote') {
+      return deserialize<_iwmwzzqo.DataImportNote>(data['data']);
+    }
+    if (dataClassName == 'DataImportProgress') {
+      return deserialize<_iyla2pog.DataImportProgress>(data['data']);
+    }
+    if (dataClassName == 'DataImportSource') {
+      return deserialize<_in514vlh.DataImportSource>(data['data']);
+    }
+    if (dataClassName == 'DataImportStatus') {
+      return deserialize<_i7poheen.DataImportStatus>(data['data']);
+    }
+    if (dataClassName == 'DataImportSummary') {
+      return deserialize<_iilszce7.DataImportSummary>(data['data']);
+    }
+    if (dataClassName == 'YnabPlanChoice') {
+      return deserialize<_i0pgdgto.YnabPlanChoice>(data['data']);
+    }
+    if (dataClassName == 'YnabPlanList') {
+      return deserialize<_i8zowsb0.YnabPlanList>(data['data']);
     }
     if (dataClassName == 'ChangeScope') {
       return deserialize<_i03vgs6n.ChangeScope>(data['data']);

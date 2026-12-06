@@ -81,6 +81,16 @@ category:
   - update:
   - reorder:
   - delete:
+dataImport:
+  - start:
+  - addFilePart:
+  - preview:
+  - ynabPlans:
+  - previewYnab:
+  - applyStep:
+  - discard:
+  - get:
+  - list:
 entity:
   - create:
   - list:

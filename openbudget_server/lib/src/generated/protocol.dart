@@ -38,6 +38,8 @@ import 'package:openbudget_server/src/generated/budget_templates/budget_template
     as _iz4ekkcc;
 import 'package:openbudget_server/src/generated/categories/category.dart'
     as _iwlneq7u;
+import 'package:openbudget_server/src/generated/data_import/data_import.dart'
+    as _ijr5552g;
 import 'package:openbudget_server/src/generated/entities/entity.dart'
     as _if2ry2np;
 import 'package:openbudget_server/src/generated/entities/entity_summary_view.dart'
@@ -160,6 +162,17 @@ import 'budget_templates/budget_template_line.dart' as _iagnrffn;
 import 'categories/category.dart' as _iwxpkdmg;
 import 'common/confidence.dart' as _i4zfq652;
 import 'common/sync_status.dart' as _iynfhhr3;
+import 'data_import/data_import.dart' as _ifkkj8i4;
+import 'data_import/data_import_account_view.dart' as _ioc0mxum;
+import 'data_import/data_import_blob.dart' as _ilr4dxr8;
+import 'data_import/data_import_link.dart' as _ivweouxc;
+import 'data_import/data_import_note.dart' as _iwmwzzqo;
+import 'data_import/data_import_progress.dart' as _iyla2pog;
+import 'data_import/data_import_source.dart' as _in514vlh;
+import 'data_import/data_import_status.dart' as _i7poheen;
+import 'data_import/data_import_summary.dart' as _iilszce7;
+import 'data_import/ynab_plan_choice.dart' as _i0pgdgto;
+import 'data_import/ynab_plan_list.dart' as _i8zowsb0;
 import 'entities/change_scope.dart' as _i03vgs6n;
 import 'entities/entity.dart' as _iamyw1yn;
 import 'entities/entity_changed_event.dart' as _is12mxpv;
@@ -406,6 +419,17 @@ export 'budget_templates/budget_template_line.dart';
 export 'categories/category.dart';
 export 'common/confidence.dart';
 export 'common/sync_status.dart';
+export 'data_import/data_import.dart';
+export 'data_import/data_import_account_view.dart';
+export 'data_import/data_import_blob.dart';
+export 'data_import/data_import_link.dart';
+export 'data_import/data_import_note.dart';
+export 'data_import/data_import_progress.dart';
+export 'data_import/data_import_source.dart';
+export 'data_import/data_import_status.dart';
+export 'data_import/data_import_summary.dart';
+export 'data_import/ynab_plan_choice.dart';
+export 'data_import/ynab_plan_list.dart';
 export 'entities/change_scope.dart';
 export 'entities/entity.dart';
 export 'entities/entity_changed_event.dart';
@@ -664,6 +688,17 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iwxpkdmg.Category>,
           _is.getType<_i4zfq652.Confidence>,
           _is.getType<_iynfhhr3.SyncStatus>,
+          _is.getType<_ifkkj8i4.DataImport>,
+          _is.getType<_ioc0mxum.DataImportAccountView>,
+          _is.getType<_ilr4dxr8.DataImportBlob>,
+          _is.getType<_ivweouxc.DataImportLink>,
+          _is.getType<_iwmwzzqo.DataImportNote>,
+          _is.getType<_iyla2pog.DataImportProgress>,
+          _is.getType<_in514vlh.DataImportSource>,
+          _is.getType<_i7poheen.DataImportStatus>,
+          _is.getType<_iilszce7.DataImportSummary>,
+          _is.getType<_i0pgdgto.YnabPlanChoice>,
+          _is.getType<_i8zowsb0.YnabPlanList>,
           _is.getType<_i03vgs6n.ChangeScope>,
           _is.getType<_iamyw1yn.Entity>,
           _is.getType<_is12mxpv.EntityChangedEvent>,
@@ -909,6 +944,17 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iwxpkdmg.Category?>,
           _is.getType<_i4zfq652.Confidence?>,
           _is.getType<_iynfhhr3.SyncStatus?>,
+          _is.getType<_ifkkj8i4.DataImport?>,
+          _is.getType<_ioc0mxum.DataImportAccountView?>,
+          _is.getType<_ilr4dxr8.DataImportBlob?>,
+          _is.getType<_ivweouxc.DataImportLink?>,
+          _is.getType<_iwmwzzqo.DataImportNote?>,
+          _is.getType<_iyla2pog.DataImportProgress?>,
+          _is.getType<_in514vlh.DataImportSource?>,
+          _is.getType<_i7poheen.DataImportStatus?>,
+          _is.getType<_iilszce7.DataImportSummary?>,
+          _is.getType<_i0pgdgto.YnabPlanChoice?>,
+          _is.getType<_i8zowsb0.YnabPlanList?>,
           _is.getType<_i03vgs6n.ChangeScope?>,
           _is.getType<_iamyw1yn.Entity?>,
           _is.getType<_is12mxpv.EntityChangedEvent?>,
@@ -1107,6 +1153,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<String>>,
           _is.getType<List<_iwxpkdmg.Category>>,
           _is.getType<List<_ii8h2sft.EnvelopeMonthView>>,
+          _is.getType<List<_ioc0mxum.DataImportAccountView>>,
+          _is.getType<List<_iwmwzzqo.DataImportNote>>,
+          _is.getType<List<_i0pgdgto.YnabPlanChoice>>,
           _is.getType<List<_i15udi7x.FxRateQuote>>,
           _is.getType<Map<String, int>>,
           _is.getType<List<_idawswl5.GoalAdjustmentView>>,
@@ -1192,6 +1241,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ihbdj8p6.BudgetTemplate>>,
           _is.getType<List<_iz4ekkcc.BudgetTemplateLine>>,
           _is.getType<List<_iwlneq7u.Category>>,
+          _is.getType<List<_ijr5552g.DataImport>>,
           _is.getType<List<_if2ry2np.Entity>>,
           _is.getType<List<_im3neacv.EntitySummaryView>>,
           _is.getType<List<_iuyjld9f.EnvelopeGoal>>,
@@ -1291,6 +1341,17 @@ class Protocol extends _is.DatabaseSerializationManager
           'Category',
           'Confidence',
           'SyncStatus',
+          'DataImport',
+          'DataImportAccountView',
+          'DataImportBlob',
+          'DataImportLink',
+          'DataImportNote',
+          'DataImportProgress',
+          'DataImportSource',
+          'DataImportStatus',
+          'DataImportSummary',
+          'YnabPlanChoice',
+          'YnabPlanList',
           'ChangeScope',
           'Entity',
           'EntityChangedEvent',
@@ -3717,6 +3778,301 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'sourceId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'data_import',
+      dartName: 'DataImport',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'source',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:DataImportSource',
+        ),
+        _isp.ColumnDefinition(
+          name: 'status',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:DataImportStatus',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fileNames',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<String>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'summary',
+          columnType: _isp.ColumnType.json,
+          isNullable: true,
+          dartType: 'protocol:DataImportSummary?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'progress',
+          columnType: _isp.ColumnType.json,
+          isNullable: true,
+          dartType: 'protocol:DataImportProgress?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'error',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'appliedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'data_import_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'data_import_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'data_import_blob',
+      dartName: 'DataImportBlob',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'dataImportId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'name',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'partIndex',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'content',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'data_import_blob_fk_0',
+          columns: ['dataImportId'],
+          referenceTable: 'data_import',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'data_import_blob_part_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'dataImportId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'name',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'partIndex',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'data_import_link',
+      dartName: 'DataImportLink',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'scope',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'sourceId',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'targetId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'dataImportId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'data_import_link_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'data_import_link_source_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'scope',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'kind',
             ),
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
@@ -9124,6 +9480,39 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iynfhhr3.SyncStatus) {
       return _iynfhhr3.SyncStatus.fromJson(data) as T;
     }
+    if (t == _ifkkj8i4.DataImport) {
+      return _ifkkj8i4.DataImport.fromJson(data) as T;
+    }
+    if (t == _ioc0mxum.DataImportAccountView) {
+      return _ioc0mxum.DataImportAccountView.fromJson(data) as T;
+    }
+    if (t == _ilr4dxr8.DataImportBlob) {
+      return _ilr4dxr8.DataImportBlob.fromJson(data) as T;
+    }
+    if (t == _ivweouxc.DataImportLink) {
+      return _ivweouxc.DataImportLink.fromJson(data) as T;
+    }
+    if (t == _iwmwzzqo.DataImportNote) {
+      return _iwmwzzqo.DataImportNote.fromJson(data) as T;
+    }
+    if (t == _iyla2pog.DataImportProgress) {
+      return _iyla2pog.DataImportProgress.fromJson(data) as T;
+    }
+    if (t == _in514vlh.DataImportSource) {
+      return _in514vlh.DataImportSource.fromJson(data) as T;
+    }
+    if (t == _i7poheen.DataImportStatus) {
+      return _i7poheen.DataImportStatus.fromJson(data) as T;
+    }
+    if (t == _iilszce7.DataImportSummary) {
+      return _iilszce7.DataImportSummary.fromJson(data) as T;
+    }
+    if (t == _i0pgdgto.YnabPlanChoice) {
+      return _i0pgdgto.YnabPlanChoice.fromJson(data) as T;
+    }
+    if (t == _i8zowsb0.YnabPlanList) {
+      return _i8zowsb0.YnabPlanList.fromJson(data) as T;
+    }
     if (t == _i03vgs6n.ChangeScope) {
       return _i03vgs6n.ChangeScope.fromJson(data) as T;
     }
@@ -9923,6 +10312,50 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_iynfhhr3.SyncStatus?>()) {
       return (data != null ? _iynfhhr3.SyncStatus.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ifkkj8i4.DataImport?>()) {
+      return (data != null ? _ifkkj8i4.DataImport.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ioc0mxum.DataImportAccountView?>()) {
+      return (data != null
+              ? _ioc0mxum.DataImportAccountView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ilr4dxr8.DataImportBlob?>()) {
+      return (data != null ? _ilr4dxr8.DataImportBlob.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ivweouxc.DataImportLink?>()) {
+      return (data != null ? _ivweouxc.DataImportLink.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iwmwzzqo.DataImportNote?>()) {
+      return (data != null ? _iwmwzzqo.DataImportNote.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iyla2pog.DataImportProgress?>()) {
+      return (data != null ? _iyla2pog.DataImportProgress.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_in514vlh.DataImportSource?>()) {
+      return (data != null ? _in514vlh.DataImportSource.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i7poheen.DataImportStatus?>()) {
+      return (data != null ? _i7poheen.DataImportStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iilszce7.DataImportSummary?>()) {
+      return (data != null ? _iilszce7.DataImportSummary.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i0pgdgto.YnabPlanChoice?>()) {
+      return (data != null ? _i0pgdgto.YnabPlanChoice.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i8zowsb0.YnabPlanList?>()) {
+      return (data != null ? _i8zowsb0.YnabPlanList.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_i03vgs6n.ChangeScope?>()) {
       return (data != null ? _i03vgs6n.ChangeScope.fromJson(data) : null) as T;
@@ -10776,6 +11209,24 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ioc0mxum.DataImportAccountView>) {
+      return (data as List)
+              .map((e) => deserialize<_ioc0mxum.DataImportAccountView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iwmwzzqo.DataImportNote>) {
+      return (data as List)
+              .map((e) => deserialize<_iwmwzzqo.DataImportNote>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0pgdgto.YnabPlanChoice>) {
+      return (data as List)
+              .map((e) => deserialize<_i0pgdgto.YnabPlanChoice>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i15udi7x.FxRateQuote>) {
       return (data as List)
               .map((e) => deserialize<_i15udi7x.FxRateQuote>(e))
@@ -11285,6 +11736,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ijr5552g.DataImport>) {
+      return (data as List)
+              .map((e) => deserialize<_ijr5552g.DataImport>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_if2ry2np.Entity>) {
       return (data as List)
               .map((e) => deserialize<_if2ry2np.Entity>(e))
@@ -11585,6 +12042,17 @@ class Protocol extends _is.DatabaseSerializationManager
       _iwxpkdmg.Category => 'Category',
       _i4zfq652.Confidence => 'Confidence',
       _iynfhhr3.SyncStatus => 'SyncStatus',
+      _ifkkj8i4.DataImport => 'DataImport',
+      _ioc0mxum.DataImportAccountView => 'DataImportAccountView',
+      _ilr4dxr8.DataImportBlob => 'DataImportBlob',
+      _ivweouxc.DataImportLink => 'DataImportLink',
+      _iwmwzzqo.DataImportNote => 'DataImportNote',
+      _iyla2pog.DataImportProgress => 'DataImportProgress',
+      _in514vlh.DataImportSource => 'DataImportSource',
+      _i7poheen.DataImportStatus => 'DataImportStatus',
+      _iilszce7.DataImportSummary => 'DataImportSummary',
+      _i0pgdgto.YnabPlanChoice => 'YnabPlanChoice',
+      _i8zowsb0.YnabPlanList => 'YnabPlanList',
       _i03vgs6n.ChangeScope => 'ChangeScope',
       _iamyw1yn.Entity => 'Entity',
       _is12mxpv.EntityChangedEvent => 'EntityChangedEvent',
@@ -11903,6 +12371,28 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Confidence';
       case _iynfhhr3.SyncStatus():
         return 'SyncStatus';
+      case _ifkkj8i4.DataImport():
+        return 'DataImport';
+      case _ioc0mxum.DataImportAccountView():
+        return 'DataImportAccountView';
+      case _ilr4dxr8.DataImportBlob():
+        return 'DataImportBlob';
+      case _ivweouxc.DataImportLink():
+        return 'DataImportLink';
+      case _iwmwzzqo.DataImportNote():
+        return 'DataImportNote';
+      case _iyla2pog.DataImportProgress():
+        return 'DataImportProgress';
+      case _in514vlh.DataImportSource():
+        return 'DataImportSource';
+      case _i7poheen.DataImportStatus():
+        return 'DataImportStatus';
+      case _iilszce7.DataImportSummary():
+        return 'DataImportSummary';
+      case _i0pgdgto.YnabPlanChoice():
+        return 'YnabPlanChoice';
+      case _i8zowsb0.YnabPlanList():
+        return 'YnabPlanList';
       case _i03vgs6n.ChangeScope():
         return 'ChangeScope';
       case _iamyw1yn.Entity():
@@ -12474,6 +12964,39 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'SyncStatus') {
       return deserialize<_iynfhhr3.SyncStatus>(data['data']);
+    }
+    if (dataClassName == 'DataImport') {
+      return deserialize<_ifkkj8i4.DataImport>(data['data']);
+    }
+    if (dataClassName == 'DataImportAccountView') {
+      return deserialize<_ioc0mxum.DataImportAccountView>(data['data']);
+    }
+    if (dataClassName == 'DataImportBlob') {
+      return deserialize<_ilr4dxr8.DataImportBlob>(data['data']);
+    }
+    if (dataClassName == 'DataImportLink') {
+      return deserialize<_ivweouxc.DataImportLink>(data['data']);
+    }
+    if (dataClassName == 'DataImportNote') {
+      return deserialize<_iwmwzzqo.DataImportNote>(data['data']);
+    }
+    if (dataClassName == 'DataImportProgress') {
+      return deserialize<_iyla2pog.DataImportProgress>(data['data']);
+    }
+    if (dataClassName == 'DataImportSource') {
+      return deserialize<_in514vlh.DataImportSource>(data['data']);
+    }
+    if (dataClassName == 'DataImportStatus') {
+      return deserialize<_i7poheen.DataImportStatus>(data['data']);
+    }
+    if (dataClassName == 'DataImportSummary') {
+      return deserialize<_iilszce7.DataImportSummary>(data['data']);
+    }
+    if (dataClassName == 'YnabPlanChoice') {
+      return deserialize<_i0pgdgto.YnabPlanChoice>(data['data']);
+    }
+    if (dataClassName == 'YnabPlanList') {
+      return deserialize<_i8zowsb0.YnabPlanList>(data['data']);
     }
     if (dataClassName == 'ChangeScope') {
       return deserialize<_i03vgs6n.ChangeScope>(data['data']);
@@ -13169,6 +13692,12 @@ class Protocol extends _is.DatabaseSerializationManager
         return _iagnrffn.BudgetTemplateLine.t;
       case _iwxpkdmg.Category:
         return _iwxpkdmg.Category.t;
+      case _ifkkj8i4.DataImport:
+        return _ifkkj8i4.DataImport.t;
+      case _ilr4dxr8.DataImportBlob:
+        return _ilr4dxr8.DataImportBlob.t;
+      case _ivweouxc.DataImportLink:
+        return _ivweouxc.DataImportLink.t;
       case _iamyw1yn.Entity:
         return _iamyw1yn.Entity.t;
       case _ifl4yivq.EnvelopeGoal:
