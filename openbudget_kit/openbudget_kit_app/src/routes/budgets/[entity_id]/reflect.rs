@@ -755,7 +755,7 @@ fn figure(
 		.aria_label(spoken)
 		.child(
 			View()
-				.class("flex-row items-center justify-between gap-2")
+				.class("h-7 flex-row items-center justify-between gap-2")
 				.child(
 					Text(label.to_uppercase())
 						.aria_hidden(true)
@@ -882,13 +882,15 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 		figure(
 			"Kept",
 			SUN,
-			View().class("self-start").child(calm::money_marker(
-				kept_state,
-				&kept_text,
-				"text-lg min-[400px]:text-xl min-[600px]:text-2xl",
-				"size-4",
-				87,
-			)),
+			plain_figure(kept_text.clone())
+				.test_id(format!("money-{}", kept_state.name()))
+				.class(tone_class(
+					"text",
+					match kept_state {
+						MoneyState::Overspent => OVERSPENT_PEN,
+						_ => FUNDED_PEN,
+					},
+				)),
 			kept_note.clone(),
 			spoken("Kept", &kept_text, &kept_note),
 			trend(MonthFigures::kept),
@@ -951,7 +953,7 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 		seed + 1,
 	));
 	View()
-		.class("relative h-3 w-full")
+		.class("relative h-3.5 w-full")
 		.aria_hidden(true)
 		.child(layer(&drawing))
 }
@@ -1017,8 +1019,11 @@ fn categories(
 			cat: Some(category.key().to_owned()),
 			..route.clone()
 		};
+		// Scaled to the largest category, so the smaller ones still read;
+		// the percentage beside each says its true share.
+		let largest = report.categories.first().map_or(1, |first| first.spent.max(1));
 		let bar = share_bar(
-			category.spent as f64 / total as f64,
+			category.spent as f64 / largest as f64,
 			hue_for(&category.name),
 			70 + 2 * index as i64,
 		);

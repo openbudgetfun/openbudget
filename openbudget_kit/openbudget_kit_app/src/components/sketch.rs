@@ -116,9 +116,15 @@ const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
 	..OPENBUDGET
 };
 
+/// A field's frame filled with the page's paper, so a field reads as a well
+/// to write in on a coloured card as well as on the page.
+fn well(ink: Ink) -> Ink {
+	ink.filled(leptoskit_skribble::FillStyle::Solid, crate::theme::PAPER)
+}
+
 /// Frame the existing native field without changing its input behavior.
 pub fn sketch_input(field: Element) -> Element {
-	let ink = components::input(1, INPUT_THEME);
+	let ink = well(components::input(1, INPUT_THEME));
 	let key = (1, field_key(&field));
 	framed_field(
 		View().class("justify-center px-4"),
@@ -135,7 +141,7 @@ pub fn sketch_input(field: Element) -> Element {
 
 /// Draw the frame around a single-line editor with room for native insets.
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
-	let ink = components::input(seed, INPUT_THEME);
+	let ink = well(components::input(seed, INPUT_THEME));
 	let key = (seed, field_key(&field));
 	framed_field(
 		View().class("w-full px-4"),
@@ -287,3 +293,4 @@ pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> El
 				.child(content),
 		)
 }
+

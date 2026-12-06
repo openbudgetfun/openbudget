@@ -338,7 +338,9 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 }
 
 /// The target bar and what the category needs, or, while a note on Jot
-/// would move money here, what the move does to it, in ballpoint.
+/// would move money here, what the move does to it, in ballpoint. A paid
+/// category shows a tick in place of the bar. The words take a fixed share
+/// of the row, so every bar starts and ends at the same place.
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>) -> Element {
 	let (words, pen) = match mark {
 		Some(mark) => (mark.to_owned(), BALLPOINT),
@@ -346,25 +348,29 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			(
 				status(row, currency),
 				match state(row) {
-					MoneyState::Funded | MoneyState::NothingLeft => INK_3,
+					MoneyState::NothingLeft if paid(row) => FUNDED_PEN,
+					MoneyState::NothingLeft => INK_3,
 					other => other.pen(),
 				},
 			)
 		}
+	};
+	let test_id = format!("plan-bar-{}", row.envelope.id.as_deref().unwrap_or_default());
+	let visual = if paid(row) && mark.is_none() {
+		View()
+			.test_id(test_id)
+			.aria_hidden(true)
+			.class("min-w-12 flex-1 flex-row items-center")
+			.child(Icon::Check.draw("size-5", FUNDED_PEN))
+	} else {
+		bar(row).test_id(test_id).class("min-w-12 flex-1")
 	};
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
 		.class(class)
 		.class("flex-row items-center justify-between gap-2 min-[900px]:pl-2")
-		.child(
-			bar(row)
-				.test_id(format!(
-					"plan-bar-{}",
-					row.envelope.id.as_deref().unwrap_or_default()
-				))
-				.class("min-w-12 flex-1"),
-		)
+		.child(visual)
 		.child(
 			calm::one_line(
 				words,
@@ -372,7 +378,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				&format!(
 					"text-end {}{}",
 					tone_class("text", pen),
-					if mark.is_some() { " font-bold" } else { "" }
+					if mark.is_some() || paid(row) { " font-bold" } else { "" }
 				),
 			)
 			.test_id(if mark.is_some() {
@@ -380,51 +386,68 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("items-end"),
+			.class("w-[55%] shrink-0 items-end min-[900px]:w-[10rem]"),
 		)
 }
 
+/// Whether the category's money all went on what it was for this month.
+pub(crate) fn paid(row: &EnvelopeMonth) -> bool {
+	state(row) == MoneyState::NothingLeft && row.activity_minor < 0
+}
+
+/// How much of the bar each part takes: the money the category had this
+/// month, and the share of it already spent, both against the target when
+/// there is one, so a bar reads at a glance.
+pub(crate) fn bar_parts(row: &EnvelopeMonth) -> (f64, f64) {
+	let had = row.available_minor.saturating_sub(row.activity_minor).max(0) as f64;
+	let spent = row.activity_minor.saturating_neg().max(0) as f64;
+	let whole = had + row.goal_underfunded_minor.max(0) as f64;
+	if whole <= 0.0 {
+		return (0.0, 0.0);
+	}
+	((had / whole).min(1.0), (spent.min(had) / whole).min(1.0))
+}
+
+/// The category's bar, coloured by its state only: hachure for the money it
+/// holds, solid ink for the part already spent, and the empty track for what
+/// the target still needs. An overspent category is cross-hatched end to end.
 pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
+	use std::fmt::Write;
 	let mut drawing = InkDrawing::new(100.0, 9.0, InkScaling::Stretch);
 	let track = "M1 1.7 Q51 2.4 99 1.4 L98.8 7.6 Q49 6.8 1.3 7.7 Z";
 	drawing.push_fill(track.into(), MIST_2);
 	drawing.push_stroke(track.into(), CONTROL, 0.65);
-	if row.goal.is_some() || row.available_minor < 0 {
-		let supplied = row.allocated_minor.max(0) as f64;
-		let short = row.goal_underfunded_minor.max(0) as f64;
-		let fraction = if supplied + short > 0.0 {
-			supplied / (supplied + short)
-		} else {
-			1.0
-		};
-		let end = if row.available_minor < 0 {
-			99.0
-		} else {
-			1.0 + fraction * 98.0
-		};
-		if row.available_minor < 0 {
+	let pen = state(row).pen();
+	if row.available_minor < 0 {
+		let mut hatch = String::new();
+		for x in (3..97).step_by(4) {
+			let _ = write!(hatch, "M{x} 7 l2 -5 M{} 2 l2 5 ", x + 1);
+		}
+		drawing.push_stroke(hatch, pen, 1.2);
+	} else {
+		let (held, spent) = bar_parts(row);
+		let held_end = 1.0 + held * 98.0;
+		let spent_end = 1.0 + spent * 98.0;
+		if held_end > 2.0 {
 			let mut hatch = String::new();
-			for x in (3..97).step_by(4) {
-				use std::fmt::Write;
-				let _ = write!(hatch, "M{x} 7 l2 -5 ");
+			let mut x = 2.0;
+			while x + 2.0 <= held_end {
+				let _ = write!(hatch, "M{x:.1} 7 l2 -5 ");
+				x += 3.0;
 			}
-			drawing.push_stroke(hatch, state(row).pen(), 1.3);
-		} else if end > 1.0 {
-			// A funded or paid category fills in its own hue; one that
-			// needs money keeps the status pen, with its words beside it.
-			let pen = match state(row) {
-				MoneyState::Funded | MoneyState::NothingLeft => hue_for(&row.envelope.name).fill,
-				other => other.pen(),
-			};
+			drawing.push_stroke(hatch, pen, 1.1);
+			drawing.push_stroke(format!("M{held_end:.1} 1.6 L{held_end:.1} 7.6"), pen, 1.2);
+		}
+		if spent_end > 2.0 {
 			drawing.push_stroke(
-				format!("M1 4.7 Q{} 3.8 {end} 4.5", (end + 1.0) / 2.0),
+				format!("M1 4.7 Q{:.1} 3.9 {spent_end:.1} 4.5", (spent_end + 1.0) / 2.0),
 				pen,
-				5.2,
+				5.0,
 			);
 		}
-		if row.goal.is_some() {
-			drawing.push_stroke("M98 0.6 L98 8.3".into(), CONTROL, 1.0);
-		}
+	}
+	if row.goal.is_some() {
+		drawing.push_stroke("M98 0.6 L98 8.3".into(), INK_3, 1.0);
 	}
 	View()
 		.aria_hidden(true)
@@ -449,11 +472,11 @@ fn row_name(name: &str) -> Element {
 	let icon = if emoji {
 		slot.child(Text(mark).class("text-base"))
 	} else {
-		let hue = hue_for(name);
-		slot.class(tone_class("bg", hue.wash)).child(
+		let (badge, words) = hue_for(name).badge();
+		slot.class(tone_class("bg", badge)).child(
 			Text(mark)
 				.class("text-[0.8125rem] font-bold")
-				.class(tone_class("text", hue.pen)),
+				.class(tone_class("text", words)),
 		)
 	};
 	View()

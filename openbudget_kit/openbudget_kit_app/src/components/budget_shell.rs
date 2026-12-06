@@ -364,14 +364,32 @@ impl Shell<'_> {
 			// past the box without moving anything or reaching the bar's rule.
 			.child(
 				View()
-					.class("relative size-[22px] items-center justify-center")
+					// On the phone's tab bar Jot is the centrepiece: a bigger
+					// disc raised above its neighbours' icons, the label still
+					// on their baseline.
+					.class(if mode == NavMode::Tab {
+						"relative -top-3 size-[22px] items-center justify-center"
+					} else {
+						"relative size-[22px] items-center justify-center"
+					})
 					.test_id("jot-mark")
-					.child(View().class("absolute -inset-1").child(disc(
-						OPENBUDGET.ink(),
-						BRAND,
-						41,
-					)))
-					.child(Icon::Pen.draw("size-[16px]", OPENBUDGET.on(BRAND)))
+					.child(
+						View()
+							.class(if mode == NavMode::Tab {
+								"absolute -inset-3"
+							} else {
+								"absolute -inset-1"
+							})
+							.child(disc(OPENBUDGET.ink(), BRAND, 41)),
+					)
+					.child(Icon::Pen.draw(
+						if mode == NavMode::Tab {
+							"size-[20px]"
+						} else {
+							"size-[16px]"
+						},
+						OPENBUDGET.on(BRAND),
+					))
 					.children(has_draft.then(|| {
 						// A saved draft: a dot on the disc's rim, ringed in
 						// paper so it reads against the blue.

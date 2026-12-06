@@ -625,6 +625,9 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.child(labeled(
 				&sent_label,
 				field(&sent_label, &value.sent)
+					.placeholder("0.00")
+					.class(FIGURES)
+					.class("text-2xl! min-h-14! px-3!")
 					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))
 					.on_change(move |text| draft.update(|draft| draft.sent = text.to_owned())),
 			))
@@ -669,7 +672,9 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 						let save = save.clone();
 						move || save()
 					}),
-				reason,
+				// An untouched form dims its button rather than opening
+				// with a complaint.
+				reason.filter(|_| !value.sent.is_empty()),
 			))
 			.on_key(move |key| {
 				if key.key == "Enter" && (key.meta || key.ctrl) {

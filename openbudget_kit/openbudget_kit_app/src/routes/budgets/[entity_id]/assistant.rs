@@ -1154,8 +1154,20 @@ fn stream(
 		}
 		view = view
 			.child(
-				Text("Ask about your money and return to earlier conversations.")
-					.class("w-full text-base"),
+				View()
+					.class("w-full flex-row items-start gap-3")
+					.child(crate::routes::index::brand_mark("size-14 mt-1"))
+					.child(
+						View().class("min-w-0 flex-1").child(crate::components::sketch::sticker(
+							crate::theme::SKY,
+							95,
+							View().class("gap-1 px-4 py-3").child(
+								Text("Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.")
+									.class("text-base")
+									.class(crate::theme::LARGE_LEADING),
+							),
+						)),
+					),
 			)
 			.child(questions);
 	}

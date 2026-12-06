@@ -573,18 +573,43 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					)
 				}
 				State::Unsupported(entity) => {
+					let place = match entity.country_code.as_str() {
+						"GB" => None,
+						"US" => Some("the US".to_owned()),
+						"DE" => Some("Germany".to_owned()),
+						"NG" => Some("Nigeria".to_owned()),
+						other => Some(other.to_owned()),
+					};
+					let named = place.clone().unwrap_or_else(|| "the UK".to_owned());
+					let sentence = match place {
+						Some(place) => format!(
+							"Tax figures for {place} aren't here yet. OpenBudget works out UK tax for people and limited companies today, and more countries are on the way."
+						),
+						None => "Tax figures for sole traders aren't here yet. OpenBudget works out UK tax for people and limited companies today.".to_owned(),
+					};
+					let nav = navigation.clone();
+					let guide_entity = entity.id.clone().unwrap_or_default();
+					let ask = calm::navigation_row("Ask the Money Guide about your taxes").on_press(move || {
+						nav.navigate(crate::routes::Assistant {
+							entity_id: guide_entity.clone(),
+						})
+					});
 					View()
 						.class("w-full max-w-[40rem] gap-3")
 						.child(
-							Text(format!("{} · {}", entity.name, entity.country_code))
-								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+							Text(format!(
+								"{} is set up as a {} budget in {named}",
+								entity.name,
+								crate::components::budget_picker::kind_name(entity.kind).to_lowercase(),
+							))
+							.class("text-sm")
+							.class(tone_class("text", INK_2)),
 						)
 						.child(calm::empty_card(
 							Icon::Taxes,
-							crate::theme::CORAL,
-							"Tax preparation is available here for UK individual and company entities.",
-							None,
+							crate::theme::SKY,
+							sentence,
+							Some(ask),
 						))
 				}
 				State::Missing(entity) => {

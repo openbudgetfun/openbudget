@@ -93,9 +93,11 @@ pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
 
 /// One of the app's named colours: a pen that reads as text, icon or chart
 /// stroke on the paper, the mist and the sidebar, and a wash that tints a
-/// surface while the ink on it stays readable. In dark the wash is the night
-/// mist with a fifth of the pen mixed in, so a card reads as a coloured
-/// outline on a tinted night rather than a muddy slab.
+/// surface while the ink on it stays readable. In dark a wash is a deep,
+/// saturated night of its hue (never the hue greyed down, which turns
+/// yellows and corals into mud); sun, which can only darken to brown, keeps
+/// the plain raised night. Small things (badges, monograms, ticks) take the
+/// hue as a solid fill instead (see [`Hue::badge`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hue {
 	/// Strokes, icons, chart lines and coloured words.
@@ -108,6 +110,10 @@ pub struct Hue {
 	pub fill: Tone,
 }
 
+/// The one raised night every hue's wash takes in dark: a step above the
+/// mist, below the hover surface.
+const RAISED_NIGHT: u32 = 0x28_20_48;
+
 const fn hue(pen: (u32, u32), wash: (u32, u32), fill: u32) -> Hue {
 	Hue {
 		pen: tone(pen.0, pen.1),
@@ -116,22 +122,41 @@ const fn hue(pen: (u32, u32), wash: (u32, u32), fill: u32) -> Hue {
 	}
 }
 
+impl Hue {
+	/// A small solid badge (a monogram, a category tile, a tick): the wash
+	/// with the pen's words on the light paper, and on the night the bright
+	/// hue itself with night-coloured words, so dark mode gets its colour
+	/// from small saturated things.
+	pub const fn badge(self) -> (Tone, Tone) {
+		(
+			Tone {
+				light: self.wash.light,
+				dark: self.fill.dark,
+			},
+			Tone {
+				light: self.pen.light,
+				dark: PAPER.dark,
+			},
+		)
+	}
+}
+
 /// Pink, from the envelope in the mark: the Plan.
-pub const PINK: Hue = hue((0xc8_1f_66, 0xff_7a_b6), (0xff_dc_ea, 0x50_30_58), 0xff_5c_9e);
+pub const PINK: Hue = hue((0xb8_1a_5c, 0xff_7a_b6), (0xff_dc_ea, 0x3a_1c_44), 0xff_5c_9e);
 /// Mint: money that came in and money with a job; the accounts.
-pub const MINT: Hue = hue((0x0b_7f_52, 0x5e_e6_b0), (0xcf_f5_e3, 0x30_45_56), 0x2d_d4_a0);
+pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x2d_d4_a0);
 /// Grape, the brand's own violet: looking back in Reflect.
-pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x42_38_66), 0x8b_6c_f6);
+pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x2e_24_5c), 0x8b_6c_f6);
 /// Sun, from the coin in the mark: what repeats, and what money kept.
-pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x50_42_46), 0xff_c8_3d);
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, RAISED_NIGHT), 0xff_c8_3d);
 /// Sky: the Money Guide and anything it suggests.
-pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x32_3f_66), 0x4d_a8_ff);
+pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
-pub const CORAL: Hue = hue((0xc2_3a_26, 0xff_8a_6b), (0xff_dc_d2, 0x50_33_49), 0xff_7a_59);
+pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x3e_1e_36), 0xff_7a_59);
 /// Teal, from the mark's shadow: the books.
-pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x2f_44_62), 0x2c_c7_d1);
+pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x2c_c7_d1);
 /// Lime: a spare hue for a seventh group or chart series.
-pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x42_46_45), 0x9b_d9_3c);
+pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
 
 /// The hues in the order categories, groups and chart series take them, so
 /// neighbours never share a colour.
@@ -621,6 +646,8 @@ mod tests {
 				check("ink on the wash", INK, hue.wash, 4.5);
 				check("pen on its wash", hue.pen, hue.wash, 3.0);
 				check("label on a pen fill", OPENBUDGET.on(hue.pen), hue.pen, 4.5);
+				let (badge, words) = hue.badge();
+				check("words on its badge", words, badge, 4.5);
 			}
 		}
 	}

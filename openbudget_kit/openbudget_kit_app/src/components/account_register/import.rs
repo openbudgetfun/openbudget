@@ -638,9 +638,32 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			);
 			#[cfg(target_arch = "wasm32")]
 			{
-				body = body.child(calm::action("Choose a CSV file").on_press(move || {
-					pick_file(csv, columns, error);
-				}));
+				body = body.child(crate::components::sketch::sticker(
+					crate::theme::SKY,
+					91,
+					View()
+						.class("flex-row items-center gap-4 px-4 py-4")
+						.child(
+							View()
+								.aria_hidden(true)
+								.class("size-12 shrink-0 items-center justify-center rounded-xl border-2")
+								.class(tone_class("border", crate::theme::SKY.pen))
+								.class(tone_class("bg", crate::theme::PAPER))
+								.child(Icon::Import.draw("size-7", crate::theme::SKY.pen)),
+						)
+						.child(
+							View()
+								.class("min-w-0 flex-1 items-start gap-1")
+								.child(calm::action("Choose a CSV file").on_press(move || {
+									pick_file(csv, columns, error);
+								}))
+								.child(
+									Text("Or drop it here, or paste it below.")
+										.class("text-sm")
+										.class(tone_class("text", crate::theme::INK_2)),
+								),
+						),
+				));
 			}
 			let source = csv.get();
 			body = body.child(
@@ -716,7 +739,8 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			}
 			let currency = openbudget_money::currency_for_code(&ledger.account.currency_code);
 			let flow = ledger.clone();
-			let reason = if source.trim().is_empty() {
+			let has_source = !source.trim().is_empty();
+			let reason = if !has_source {
 				Some("Choose a CSV file or paste its contents.".into())
 			} else if currency.is_none() {
 				Some("This account currency is unavailable.".into())
@@ -759,7 +783,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 							let start = start_review.clone();
 							move || start()
 						}),
-					reason,
+					reason.filter(|_| has_source),
 				))
 				.on_key(move |key| {
 					if key.key == "Enter" && (key.ctrl || key.meta) {

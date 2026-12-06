@@ -173,7 +173,7 @@ pub(crate) fn page(
 		HandButton::builder()
 			.label("New budget")
 			.theme(OPENBUDGET)
-			.variant(leptoskit_skribble::ButtonVariant::Primary)
+			.variant(leptoskit_skribble::ButtonVariant::Secondary)
 			.class(format!("{BODY} min-h-11 md:px-8"))
 			.on_press(move || navigation.navigate(Create::new()))
 			.build()
@@ -348,14 +348,10 @@ fn list(
 			.role(Role::Link)
 			.aria_description(described)
 			.test_id("budget-row")
-			.class("relative min-h-14 flex-row items-center gap-4 rounded-lg px-2 py-2")
-			.class(tone_class("hover:bg", MIST))
-			.child(calm::row_rule(calm::Rule::Light))
+			.class("relative min-h-16 flex-row items-center gap-4 rounded-lg px-4 py-3")
 			.child(monogram_tile(&budget.name))
 			.child(name);
-		if here {
-			row = row.class(tone_class("bg", MIST));
-		}
+		let hue = crate::theme::hue_for(&budget.name);
 		if wide {
 			let cell = |text: String, width: &str| {
 				Text(text)
@@ -368,7 +364,8 @@ fn list(
 			}
 			row = row.child(cell(currency, "w-44"));
 		}
-		row.child(Icon::Right.draw("size-4", INK_2))
+		let seed = 41 + budget.name.len() as i64;
+		crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)))
 	});
 	View()
 		.class("w-full gap-1")
@@ -377,7 +374,7 @@ fn list(
 			View()
 				.role(Role::List)
 				.aria_label(format!("{title} budgets"))
-				.class("w-full")
+				.class("w-full gap-3")
 				.children(rows.map(|row| View().role(Role::ListItem).child(row))),
 		)
 }
@@ -385,6 +382,7 @@ fn list(
 /// A budget's initials on a tile in its own hue, the same in every list.
 fn monogram_tile(name: &str) -> Element {
 	let hue = crate::theme::hue_for(name);
+	let (badge, words) = hue.badge();
 	let initials: String = name
 		.split_whitespace()
 		.filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
@@ -394,12 +392,12 @@ fn monogram_tile(name: &str) -> Element {
 	View()
 		.aria_hidden(true)
 		.class("size-11 shrink-0 items-center justify-center rounded-xl border-2")
-		.class(tone_class("bg", hue.wash))
+		.class(tone_class("bg", badge))
 		.class(tone_class("border", hue.pen))
 		.child(
 			Text(initials)
 				.class("text-base font-bold")
-				.class(tone_class("text", hue.pen)),
+				.class(tone_class("text", words)),
 		)
 }
 

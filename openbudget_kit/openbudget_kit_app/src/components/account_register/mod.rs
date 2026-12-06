@@ -287,9 +287,28 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		} else {
 			""
 		};
+		let (badge, words) = crate::theme::hue_for(&account.name).badge();
+		let initial: String = account
+			.name
+			.chars()
+			.find(|c| c.is_alphanumeric())
+			.map(|c| c.to_uppercase().collect())
+			.unwrap_or_default();
 		list = list.child(
 			View()
 				.class("flex-row items-center gap-1")
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-9 shrink-0 items-center justify-center rounded-[18px] border-2")
+						.class(tone_class("bg", badge))
+						.class(tone_class("border", crate::theme::hue_for(&account.name).pen))
+						.child(
+							Text(initial)
+								.class("text-base font-bold")
+								.class(tone_class("text", words)),
+						),
+				)
 				.child(
 					crate::components::calm_forms::account_row(
 						&account.name,
@@ -299,7 +318,6 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						false,
 					)
 					.class("relative min-h-16 min-w-0 flex-1 px-2")
-					.child(Icon::Right.draw("size-4", INK_3))
 					.on_press(move || {
 						if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
 						{

@@ -68,6 +68,13 @@ fn split_sum(splits: &[Split], currency: &str) -> Option<i64> {
 	})
 }
 
+/// The reason Save is unavailable, shown once someone has started: an
+/// untouched form only dims its Save button (which still carries the reason
+/// for assistive technology) instead of greeting people with a complaint.
+fn shown(reason: &Option<String>, draft: &Draft) -> Option<String> {
+	reason.clone().filter(|_| !draft.amount.is_empty())
+}
+
 fn input(
 	draft: &Draft,
 	account: &Account,
@@ -1198,8 +1205,7 @@ impl Entry {
 				View()
 					.class("flex-row items-center justify-end gap-2")
 					.children(
-						reason
-							.clone()
+						shown(&reason, &self.draft())
 							.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
 					)
 					.child(
@@ -1321,7 +1327,7 @@ impl Entry {
 							.on_press(move || reset.change(|draft| *draft = Draft::default())),
 					)
 			}))
-			.children(reason.map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
+			.children(shown(&reason, &draft).map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
 			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
 			.children(
 				self.conversion()

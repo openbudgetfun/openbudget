@@ -82,7 +82,7 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 		.filter(|row| row.allocated_minor > 0)
 		.map(|row| (row.envelope.name.clone(), row.allocated_minor))
 		.collect();
-	assigned.sort_by(|a, b| b.1.cmp(&a.1));
+	assigned.sort_by_key(|(_, minor)| std::cmp::Reverse(*minor));
 	if !assigned.is_empty() {
 		let total: i64 = assigned.iter().map(|(_, minor)| *minor).sum();
 		let mut shares: Vec<_> = assigned

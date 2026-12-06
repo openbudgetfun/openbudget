@@ -435,7 +435,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/assistant",
-			"Ask about your money and return to earlier conversations.",
+			"Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.",
 			Some("Back to More"),
 			vec![
 				ok(

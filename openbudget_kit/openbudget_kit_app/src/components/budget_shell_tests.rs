@@ -420,7 +420,13 @@ fn the_tab_bar_jot_keeps_the_row_rhythm() {
 				(plan_icon.width, plan_icon.height),
 				"{case}"
 			);
-			assert_eq!(mark.y, plan_icon.y, "{case}");
+			// Jot, the centrepiece, sits raised above the other icons; its
+			// label still shares their baseline.
+			if name == "Jot" {
+				assert!(mark.y < plan_icon.y, "{case}");
+			} else {
+				assert_eq!(mark.y, plan_icon.y, "{case}");
+			}
 			assert_eq!(
 				label.y + label.height,
 				plan_label.y + plan_label.height,
