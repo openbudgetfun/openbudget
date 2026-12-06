@@ -80,7 +80,7 @@ mod tests {
 				.map(|fixture| fixture.expected.kind)
 				.collect::<BTreeSet<_>>()
 				.len(),
-			11
+			12
 		);
 		assert!(fixtures.len() >= 40);
 		assert!(

@@ -2230,7 +2230,7 @@ async fn a_letter_traverses_the_real_kit_worker_for_both_pages() {
 	};
 	let submission = Submission {
 		context: context(),
-		input: Input::letter(MediaType::Png, &png(255), MediaType::Png, &png(0)).unwrap(),
+		input: Input::letter(MediaType::Png, &png(255), MediaType::Png, &png(128)).unwrap(),
 	};
 	let accepted: Accepted = decode(
 		harness.submit(USER, BUDGET, submission).await,
