@@ -6,6 +6,7 @@ use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::NoticeDraft;
 
 use super::Facts;
 use super::Jot;
@@ -334,7 +335,133 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			jot.read.set(None);
 			intake::review_statement(session, navigation, csv, currency, opener);
 		}
+		Act::TrackNotice(draft) => track_notice(session, *draft),
+		Act::AddBack => add_back(session, accounts),
 	}
+}
+
+/// Tracks the notice read from a letter. The server fills in the dates the
+/// letter leaves out and sends the reminders.
+fn track_notice(session: &Session, draft: NoticeDraft) {
+	let jot = session.jot.clone();
+	let Some(pad) = jot.pad.get_untracked() else {
+		return;
+	};
+	if pad.busy {
+		return;
+	}
+	jot.change(|pad| {
+		pad.busy = true;
+		pad.error = None;
+	});
+	let session = session.clone();
+	let generation = pad.generation;
+	let entity_id = pad.entity_id.clone();
+	let today = session
+		.budget_entity(&entity_id)
+		.and_then(|entity| crate::services::entity_today(&entity.time_zone))
+		.or_else(|| crate::services::entity_today("UTC"))
+		.unwrap_or_default();
+	tasks::spawn(async move {
+		let tracked = session
+			.request(|client, token| {
+				let (entity_id, draft) = (entity_id.clone(), draft.clone());
+				async move { client.create_notice(&token, &entity_id, &draft).await }
+			})
+			.await;
+		if session.generation() != generation {
+			return;
+		}
+		let jot = session.jot.clone();
+		match tracked {
+			Ok(notice) => {
+				jot.read.set(None);
+				jot.close();
+				jot.toast.set(Some(Toast {
+					message: tracked_message(&notice, today),
+					undo: notice.id.map(|notice| Undo::Tracked { notice }),
+					show: Some(
+						routes::FinesAndFees {
+							entity_id: entity_id.clone(),
+						}
+						.into(),
+					),
+					other: None,
+					check: None,
+				}));
+				session.jot.notices_revision.update(|revision| *revision += 1);
+			}
+			Err(_) => {
+				jot.change(|pad| {
+					pad.busy = false;
+					pad.error = Some(En.jot_notice_track_failed().into());
+				});
+			}
+		}
+	});
+}
+
+/// What tracking a notice says: the price to pay by its last day, else the
+/// next dated action, as the server worked them out.
+fn tracked_message(
+	notice: &openbudget_serverpod_client::Notice,
+	today: chrono::NaiveDate,
+) -> String {
+	use crate::services::notices;
+	let outlook = notices::outlook(notice, today);
+	if let (Some(amount), Some(until)) = (outlook.due_now, outlook.holds_until)
+		&& amount > 0
+	{
+		return En.jot_notice_tracked_due(
+			&amount_name(amount, &notice.currency_code),
+			&notices::due_name(until, today),
+		);
+	}
+	match &outlook.next_deadline {
+		Some((deadline, day)) => {
+			En.jot_notice_tracked_act(
+				notices::action_label(deadline.action),
+				&notices::due_name(*day, today),
+			)
+		}
+		None => En.jot_notice_tracked().into(),
+	}
+}
+
+/// Takes a photo of the letter's back and reads both pages again. The
+/// camera opens before this returns, as a browser requires.
+fn add_back(session: &Session, accounts: BudgetAccounts) {
+	let jot = session.jot.clone();
+	let Some(front) = jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.generation == session.generation() && read.material.takes_back())
+			.map(|read| read.material.clone())
+	}) else {
+		return;
+	};
+	let picked = intake::pick_source(intake::Source::Camera);
+	let session = session.clone();
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let picked = picked.await;
+		if session.generation() != generation {
+			return;
+		}
+		let back = match picked {
+			// Cancelling leaves the front's note as it was.
+			Ok(None) => return,
+			Ok(Some(Incoming::File(file))) => file.bytes.and_then(reader::photo),
+			Ok(Some(Incoming::Text(_))) | Err(_) => None,
+		};
+		match back.and_then(|back| front.with_back(back)) {
+			Some(letter) => begin_read(&session, accounts, letter),
+			None => {
+				session
+					.jot
+					.change(|pad| pad.error = Some(En.jot_notice_back_failed().into()));
+			}
+		}
+	});
 }
 
 /// Reads `material` with the model in the open pad's budget, after the
@@ -731,6 +858,28 @@ pub(super) fn undo(
 	jot.toast.set(None);
 	let session = session.clone();
 	match undo {
+		Undo::Tracked { notice } => {
+			tasks::spawn(async move {
+				let result = session
+					.request(move |client, token| {
+						let notice = notice.clone();
+						async move { client.delete_notice(&token, &notice).await }
+					})
+					.await;
+				let message = match result {
+					Ok(_) => En.jot_notice_untracked().into(),
+					Err(_) => En.jot_undo_failed().into(),
+				};
+				session.jot.notices_revision.update(|revision| *revision += 1);
+				session.jot.toast.set(Some(Toast {
+					message,
+					undo: None,
+					show: None,
+					other: None,
+					check: None,
+				}));
+			});
+		}
 		Undo::Added {
 			entity_id,
 			transaction,

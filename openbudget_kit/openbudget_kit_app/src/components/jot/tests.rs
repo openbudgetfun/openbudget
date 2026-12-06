@@ -999,6 +999,8 @@ mod screen {
 		download_gate: Option<Arc<tokio::sync::Semaphore>>,
 		/// Refuses the original as a missing or expired file once.
 		lose_download_reply: Arc<std::sync::atomic::AtomicBool>,
+		/// The notices `/notice/list` answers with.
+		notices: Arc<Mutex<Vec<Value>>>,
 	}
 
 	impl ReceiptMock {
@@ -1080,6 +1082,58 @@ mod screen {
 					)
 				}
 				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
+				"/notice/list" => ("200 OK", json!(*self.notices.lock().unwrap())),
+				"/notice/create" => {
+					let draft = &body["draft"];
+					let notice = json!({
+						"id":"notice-1","entityId":body["entityId"],"kind":draft["kind"],
+						"status":"open","issuer":draft["issuer"],"reference":draft["reference"],
+						"currencyCode":draft["currencyCode"],
+						"fullAmountMinor":draft["fullAmountMinor"],"issuedOn":draft["issuedOn"],
+						"stages":draft["stages"],"deadlines":draft["deadlines"],
+						"steps":draft["steps"],"remindByEmail":draft["remindByEmail"]
+					});
+					self.notices.lock().unwrap().push(notice.clone());
+					("200 OK", notice)
+				}
+				"/notice/update" | "/notice/delete" => {
+					let mut notices = self.notices.lock().unwrap();
+					let Some(index) = notices
+						.iter()
+						.position(|notice| notice["id"] == body["noticeId"])
+					else {
+						return ("404 Not Found", Value::Null);
+					};
+					if path == "/notice/delete" {
+						return ("200 OK", notices.remove(index));
+					}
+					let notice = &mut notices[index];
+					if !body["status"].is_null() {
+						notice["status"] = body["status"].clone();
+					}
+					if !body["paidMinor"].is_null() {
+						notice["paidMinor"] = body["paidMinor"].clone();
+					}
+					if !body["remindByEmail"].is_null() {
+						notice["remindByEmail"] = body["remindByEmail"].clone();
+					}
+					let notice = notice.clone();
+					if matches!(notice["status"].as_str(), Some("paid" | "cancelled" | "closed")) {
+						notices.remove(index);
+					}
+					("200 OK", notice)
+				}
+				"/notice/review" => {
+					(
+						"200 OK",
+						json!({"from":"2025-12-07T00:00:00.000Z","to":"2026-12-06T00:00:00.000Z",
+							"months":body["months"],"currencies":[{"currencyCode":"GBP",
+							"spentMinor":24500,"couldHaveSavedUpToMinor":7000,"hasSavedMinor":4000,
+							"monthlyUpToMinor":583,"lines":[]}],
+							"assumptions":["Savings are ceilings."],
+							"disclaimerKey":"guidance.general"}),
+					)
+				}
 				_ => ("404 Not Found", Value::Null),
 			}
 		}
@@ -2458,5 +2512,6 @@ mod screen {
 			.await;
 	}
 
+	mod fines;
 	mod reading;
 }

@@ -1314,6 +1314,7 @@ fn material(incoming: &Incoming, recognition: &Recognition) -> Option<Material> 
 				} else {
 					Default::default()
 				},
+				back: None,
 			})
 		}
 		Incoming::Text(text) if matches!(recognition, Recognition::Unusable(Unusable::Text)) => {

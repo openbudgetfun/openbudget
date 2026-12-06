@@ -152,6 +152,12 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 			.quiet(Button::new(En.jot_add_it_by_hand(), Act::Form(None)));
 	}
 
+	if intake.kind == Found::PenaltyNotice
+		&& let Some(notice) = &intake.notice
+	{
+		return super::notice::note(material, intake, notice, budget);
+	}
+
 	let mut also = None;
 	let mut rows = false;
 	let mut total = None;

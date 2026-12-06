@@ -64,6 +64,9 @@ pub(crate) struct Jot {
 	/// on when Jot closes, and says so when it is done.
 	read: ArcRwSignal<Option<ModelRead>>,
 	receipts_revision: ArcRwSignal<u64>,
+	/// Counts the notices Jot tracked or stopped tracking, so the fines and
+	/// fees screen reads them again.
+	notices_revision: ArcRwSignal<u64>,
 	/// Keeps stopped reads from reusing a serial while their tasks can still finish.
 	read_serial: ArcRwSignal<u64>,
 }
@@ -120,6 +123,7 @@ impl Default for Jot {
 			marks: ArcRwSignal::new(None),
 			read: ArcRwSignal::new(None),
 			receipts_revision: ArcRwSignal::new(0),
+			notices_revision: ArcRwSignal::new(0),
 			read_serial: ArcRwSignal::new(0),
 		}
 	}
@@ -202,6 +206,8 @@ enum Undo {
 		transaction: String,
 		amount: String,
 	},
+	/// Stops tracking a notice Jot tracked.
+	Tracked { notice: String },
 }
 
 impl Jot {
@@ -256,6 +262,10 @@ impl Jot {
 	/// Invalidates an open inbox after Jot keeps a receipt.
 	pub(crate) fn receipts_revision(&self) -> u64 {
 		self.receipts_revision.get()
+	}
+
+	pub(crate) fn notices_revision(&self) -> u64 {
+		self.notices_revision.get()
 	}
 
 	/// Whether the pad is open.
