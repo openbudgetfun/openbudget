@@ -137,7 +137,7 @@ abstract final class AccountValuationService {
     Account account,
     Transaction tx,
   ) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       account.entityId,
       transaction: tx,

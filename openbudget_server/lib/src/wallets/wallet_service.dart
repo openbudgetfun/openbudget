@@ -124,7 +124,7 @@ abstract final class WalletService {
     final cleanAccountName = _normaliseOptional(accountName);
 
     final connection = await session.db.transaction((tx) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
@@ -229,7 +229,11 @@ abstract final class WalletService {
 
   /// Lists the wallets of one owned entity, newest first.
   static Future<List<Wallet>> list(Session session, UuidValue entityId) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return Wallet.db.find(
       session,
       where: (t) => t.entityId.equals(entityId),
@@ -244,7 +248,11 @@ abstract final class WalletService {
   ) async {
     final account = await Account.db.findById(session, accountId);
     if (account == null) throw NotFoundException();
-    await EntityAccess.requireOwned(session, account.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      account.entityId,
+      permission: EntityPermission.read,
+    );
     return Wallet.db.findFirstRow(
       session,
       where: (t) => t.accountId.equals(accountId),
@@ -280,7 +288,7 @@ abstract final class WalletService {
       systemOwner: systemOwner,
     );
     _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         systemOwner: systemOwner,
@@ -413,7 +421,7 @@ abstract final class WalletService {
       systemOwner: systemOwner,
     );
     _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         systemOwner: systemOwner,
@@ -421,7 +429,7 @@ abstract final class WalletService {
     );
 
     await session.db.transaction((tx) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -594,7 +602,11 @@ abstract final class WalletService {
     UuidValue entityId,
     String address,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final (candidate, ambiguous) = _requirePreviewAddress(address);
     final supported = [
       for (final network in candidate.networks)
@@ -721,11 +733,13 @@ RETURNING "requestCount"''',
     List<WalletNetwork>? networks,
   ) async {
     final wallet = await _ownedWallet(session, walletId);
-    _requireWritable(await EntityAccess.requireOwned(session, wallet.entityId));
+    _requireWritable(
+      await EntityAccess.requireAccess(session, wallet.entityId),
+    );
     final cleanNetworks = _requireScanNetworks(wallet.network, networks);
 
     final changed = await session.db.transaction((tx) async {
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -832,7 +846,7 @@ RETURNING "requestCount"''',
     if (discovered == null) throw NotFoundException();
     final wallet = await Wallet.db.findById(session, discovered.walletId);
     if (wallet == null) throw NotFoundException();
-    final entity = await EntityAccess.requireOwned(session, wallet.entityId);
+    final entity = await EntityAccess.requireAccess(session, wallet.entityId);
     _requireWritable(entity);
 
     SpamVerdict newVerdict;
@@ -855,7 +869,7 @@ RETURNING "requestCount"''',
     }
 
     final updated = await session.db.transaction((tx) async {
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -940,7 +954,11 @@ LIMIT @limit''',
     UuidValue walletId,
   ) async {
     final wallet = await _ownedWallet(session, walletId);
-    final entity = await EntityAccess.requireOwned(session, wallet.entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      wallet.entityId,
+      permission: EntityPermission.read,
+    );
     final rows = await WalletTransaction.db.find(
       session,
       where: (t) => t.walletId.equals(walletId),
@@ -1015,7 +1033,7 @@ LIMIT @limit''',
     if (discovered == null) throw NotFoundException();
     final wallet = await Wallet.db.findById(session, discovered.walletId);
     if (wallet == null) throw NotFoundException();
-    final entity = await EntityAccess.requireOwned(session, wallet.entityId);
+    final entity = await EntityAccess.requireAccess(session, wallet.entityId);
     _requireWritable(entity);
 
     final cleanCategory = category == null
@@ -1025,7 +1043,7 @@ LIMIT @limit''',
     final cleanTags = tags == null ? null : _normaliseTags(tags);
 
     final updated = await session.db.transaction((tx) async {
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -1074,7 +1092,7 @@ LIMIT @limit''',
     bool? deleteAccount,
   }) async {
     final wallet = await _ownedWallet(session, walletId);
-    final entity = await EntityAccess.requireOwned(session, wallet.entityId);
+    final entity = await EntityAccess.requireAccess(session, wallet.entityId);
     _requireWritable(entity);
 
     if (deleteAccount ?? false) {
@@ -1083,7 +1101,7 @@ LIMIT @limit''',
     }
 
     final entityId = await session.db.transaction((tx) async {
-      final currentEntity = await EntityAccess.requireOwned(
+      final currentEntity = await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -1119,7 +1137,7 @@ LIMIT @limit''',
     SystemEntityOwner? systemOwner,
   }) async {
     final outcome = await session.db.transaction((tx) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         wallet.entityId,
         transaction: tx,
@@ -1994,7 +2012,7 @@ LIMIT @limit''',
   }) async {
     final wallet = await Wallet.db.findById(session, walletId);
     if (wallet == null) throw NotFoundException();
-    await EntityAccess.requireOwned(
+    await EntityAccess.requireAccess(
       session,
       wallet.entityId,
       systemOwner: systemOwner,

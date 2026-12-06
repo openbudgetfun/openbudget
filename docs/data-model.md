@@ -79,7 +79,7 @@ The skill's coexistence note (all tagged inferred) makes `Transaction` rows a _p
 
 - `entity.ownerId` references `serverpod_auth_core_user` with `onDelete=Restrict`. Every other user-scoped table (`userId`) references the same table with `onDelete=Cascade`.
 - **Every row reachable directly by id from the client carries `entityId`**, even when a parent also implies it (`envelope`, `transaction`, `monthly_allocation`, `envelope_goal`). `entityId` never changes after insert, and services check `child.entityId == parent.entityId` on insert. It is an immutable tenancy key, not mutable duplicated state: access checks and hot queries become one indexed predicate, and the envelope → category → budget lookup chain goes away.
-- One function guards access: `EntityAccess.requireOwned(session, entityId) → Entity` in `lib/src/entities/entity_access.dart`. Today it compares `ownerId`. Shared households later (section 11) change only this function.
+- One function guards access: `EntityAccess.requireAccess(session, entityId, permission:) → Entity` in `lib/src/entities/entity_access.dart`. The owner (`ownerId`) holds every permission; anyone else needs an `entity_member` row whose `EntityRole` grants the `EntityPermission` asked for (`read`, `write`, `books`, `manageMembers` or `owner`). The default is `write`, so a call site that forgets to say it only reads refuses viewers rather than letting them change money. Invitations are `entity_invite` rows holding only a SHA-256 hash of the link token.
 - Rows that hang off a tenancy-keyed parent and are always reached through it (`transaction_line`, `journal_line`, `wallet_holding`, `account_valuation`, `budget_template_line`) do not repeat `entityId`.
 
 ### 2.7 Enums and reference data
@@ -3940,7 +3940,7 @@ Each item is a separate pull request with at most one migration.
    - `payment` references the bank `transaction` that settled it.
    - `JournalSource` gains `invoice`, `bill` and `payment`.
    - Realised FX on settlement then follows the skill exactly.
-3. **Shared households**: an `entity_member` table (`entityId`, `userId`, `role`) and a change to `EntityAccess.requireOwned` only (Q5).
+3. **Shared households**: done. `entity_member` (`entityId`, `userId`, `role`), `entity_invite`, and `EntityAccess.requireAccess` (Q5).
 4. **Plaid `/transactions/sync`** using `plaid_connection.transactionsCursor`, which is already in place.
 5. **Credit card payment envelopes** (Q3), if users ask for them. They need a `paymentEnvelopeId` on `account`.
 6. **Database enforcement of journal immutability** (Q4).
@@ -3959,7 +3959,7 @@ Each question has a recommended default, which the implementation should follow 
 | Q2  | Allow future-dated transactions?                                 | **No**, beyond the entity's today plus one day for time zones. Scheduled money is a recurring transaction, which keeps `balanceMinor` equal to the money that exists.                                                          |
 | Q3  | Add credit card payment envelopes in the reset?                  | **No.** Card spending reduces its envelope, and paying the card is an internal transfer. The plan stays zero-sum (section 6.4). Add them later if users ask (section 11).                                                      |
 | Q4  | Enforce journal immutability in the database with triggers?      | **Not in the reset.** Serverpod builds fresh databases from `definition.sql` only, so triggers there cannot be carried. Enforce in services and tests now. Revisit with an idempotent startup installer.                       |
-| Q5  | Let several users share an entity?                               | **Not yet.** One owner per entity; `EntityAccess.requireOwned` is the only seam to change.                                                                                                                                     |
+| Q5  | Let several users share an entity?                               | **Yes, with roles.** One owner per entity plus members (admin, editor, accountant, viewer) checked by `EntityAccess.requireAccess`.                                                                                              |
 | Q6  | Revalue envelope-mode foreign accounts automatically each month? | **Yes, on-budget accounts only**, on the first of the month, shown as "Exchange-rate difference" in Ready to Assign. Without it, the plan drifts away from what foreign money is worth.                                        |
 | Q7  | Detect the device time zone with a plugin?                       | **No.** Default from the country, with a picker. A plugin adds native code, which forces a major app release and a store review.                                                                                               |
 | Q8  | What currency is a wallet's crypto account in?                   | **USD**, the price currency. It converts like any foreign account in net worth, and needs no revaluation, because it is valuation-sourced.                                                                                     |

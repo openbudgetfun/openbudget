@@ -30,7 +30,7 @@ abstract final class TransactionRuleService {
 
     final rule = await session.db.transaction((tx) async {
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
@@ -90,7 +90,11 @@ abstract final class TransactionRuleService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     return TransactionRule.db.find(
       session,
@@ -109,7 +113,11 @@ abstract final class TransactionRuleService {
       throw NotFoundException(message: 'Transaction rule not found');
     }
 
-    await EntityAccess.requireOwned(session, rule.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      rule.entityId,
+      permission: EntityPermission.read,
+    );
     return rule;
   }
 
@@ -133,7 +141,7 @@ abstract final class TransactionRuleService {
       }
 
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -189,7 +197,11 @@ abstract final class TransactionRuleService {
     required UuidValue entityId,
     required UuidValue payeeId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     await _requirePayee(session, entityId: entityId, payeeId: payeeId);
 
     final envelopeId = await PayeeRuleLookup.enabledEnvelope(
@@ -227,7 +239,7 @@ abstract final class TransactionRuleService {
       }
 
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,

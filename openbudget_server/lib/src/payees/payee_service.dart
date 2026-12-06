@@ -35,7 +35,7 @@ abstract final class PayeeService {
 
     final payee = await session.db.transaction((tx) async {
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
@@ -75,7 +75,11 @@ abstract final class PayeeService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     return Payee.db.find(
       session,
@@ -94,7 +98,11 @@ abstract final class PayeeService {
       throw NotFoundException(message: 'Payee not found');
     }
 
-    await EntityAccess.requireOwned(session, payee.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      payee.entityId,
+      permission: EntityPermission.read,
+    );
     return payee;
   }
 
@@ -124,7 +132,7 @@ abstract final class PayeeService {
         }
 
         _requireWritable(
-          await EntityAccess.requireOwned(
+          await EntityAccess.requireAccess(
             session,
             discovered.entityId,
             transaction: tx,
@@ -190,7 +198,11 @@ abstract final class PayeeService {
       throw NotFoundException(message: 'Payee not found');
     }
 
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     final rows = await session.db.unsafeQuery(
       '''
@@ -265,7 +277,7 @@ LIMIT 1
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           source.entityId,
           transaction: tx,
@@ -355,7 +367,7 @@ LIMIT 1
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,

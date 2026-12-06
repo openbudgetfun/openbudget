@@ -21,7 +21,7 @@ abstract final class AgentProposalService {
     required bool pendingOnly,
   }) async {
     final userId = requireAgentUserId(session);
-    await requireOwnedEntity(session, userId: userId, entityId: entityId);
+    await requireAgentEntity(session, userId: userId, entityId: entityId);
 
     return AgentProposal.db.find(
       session,

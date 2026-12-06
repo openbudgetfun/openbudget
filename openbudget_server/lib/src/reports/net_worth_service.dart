@@ -245,10 +245,11 @@ abstract final class NetWorthService {
     final result = await session.db.transaction(
       (transaction) async {
         _countStatement('scope');
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: transaction,
+          permission: EntityPermission.read,
         );
         final reporting = await _reportingCurrency(
           session,
@@ -516,11 +517,17 @@ ORDER BY "accountId", "valuationDate" DESC''';
     );
     final byId = {for (final entity in rows) entity.id!: entity};
 
+    final roles = await EntityAccess.rolesFor(
+      session,
+      userId,
+      rows,
+      transaction: transaction,
+    );
     final entities = <Entity>[];
     for (final entityId in unique) {
       final entity = byId[entityId];
       if (entity == null) throw NotFoundException();
-      if (entity.ownerId != userId) throw ForbiddenException();
+      if (roles[entityId] == null) throw ForbiddenException();
       entities.add(entity);
     }
     return entities..sort(_entityOrder);

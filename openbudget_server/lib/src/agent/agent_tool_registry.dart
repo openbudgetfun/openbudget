@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_month_service.dart';
+import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
@@ -466,7 +467,7 @@ class AgentToolRegistry {
     if (args.isNotEmpty) {
       throw ValidationException(message: 'This tool takes no arguments.');
     }
-    await requireOwnedEntity(
+    await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: context.entityId!,
@@ -509,7 +510,7 @@ class AgentToolRegistry {
       throw ValidationException(message: 'Invalid budget view specification.');
     }
     final entityId = context.entityId!;
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -624,7 +625,7 @@ class AgentToolRegistry {
       throw ValidationException(message: 'Invalid clarifying question.');
     }
     final entityId = context.entityId!;
-    await requireOwnedEntity(
+    await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -646,10 +647,21 @@ class AgentToolRegistry {
   }
 
   Future<String> _listEntities(AgentToolContext context) async {
+    final shared = await EntityAccess.memberEntityIds(
+      context.session,
+      context.userId,
+    );
     final entities = await Entity.db.find(
       context.session,
-      where: (t) => t.ownerId.equals(context.userId),
+      where: (t) => shared.isEmpty
+          ? t.ownerId.equals(context.userId)
+          : t.ownerId.equals(context.userId) | t.id.inSet(shared),
       orderByList: (t) => [t.sortOrder, t.id],
+    );
+    final roles = await EntityAccess.rolesFor(
+      context.session,
+      context.userId,
+      entities,
     );
     return _json({
       'entities': [
@@ -661,6 +673,7 @@ class AgentToolRegistry {
             'countryCode': entity.countryCode,
             'baseCurrencyCode': entity.baseCurrencyCode,
             'isArchived': entity.archivedAt != null,
+            'role': roles[entity.id]?.name,
           },
       ],
     });
@@ -671,7 +684,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -721,7 +734,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    await requireOwnedEntity(
+    await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -823,7 +836,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -864,7 +877,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -878,7 +891,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    await requireOwnedEntity(
+    await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -897,7 +910,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -1093,7 +1106,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -1131,7 +1144,7 @@ class AgentToolRegistry {
     Map<String, Object?> args,
   ) async {
     final entityId = _requireUuid(args, 'entityId');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -1175,7 +1188,7 @@ class AgentToolRegistry {
   ) async {
     final entityId = _optionalUuid(args, 'entityId');
     if (entityId != null) {
-      await requireOwnedEntity(
+      await requireAgentEntity(
         context.session,
         userId: context.userId,
         entityId: entityId,
@@ -1240,7 +1253,7 @@ class AgentToolRegistry {
       );
     }
 
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: entityId,
@@ -1305,7 +1318,7 @@ class AgentToolRegistry {
     if (transaction == null) {
       throw NotFoundException(message: 'Transaction not found');
     }
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: transaction.entityId,
@@ -1350,7 +1363,7 @@ class AgentToolRegistry {
     if (envelope == null) {
       throw NotFoundException(message: 'Envelope not found');
     }
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
       entityId: envelope.entityId,

@@ -396,7 +396,11 @@ abstract final class BudgetService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return BudgetTemplate.db.find(
       session,
       where: (t) => t.entityId.equals(entityId),
@@ -418,10 +422,11 @@ abstract final class BudgetService {
       if (template == null) {
         throw NotFoundException(message: 'Budget template not found');
       }
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         template.entityId,
         transaction: transaction,
+        permission: EntityPermission.read,
       );
       return BudgetTemplateLine.db.find(
         session,
@@ -616,7 +621,7 @@ abstract final class BudgetService {
     UuidValue entityId,
     Transaction transaction,
   ) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       entityId,
       transaction: transaction,

@@ -182,7 +182,7 @@ abstract final class ReceiptService {
     UuidValue entityId,
     UuidValue? beforeReceiptId,
   ) async {
-    await _inboxEntity(session, entityId);
+    await _inboxEntity(session, entityId, null, EntityPermission.read);
     final before = beforeReceiptId == null
         ? null
         : await _keptInboxReceipt(session, entityId, beforeReceiptId);
@@ -212,7 +212,7 @@ abstract final class ReceiptService {
     UuidValue entityId,
     UuidValue receiptId,
   ) async {
-    await _inboxEntity(session, entityId);
+    await _inboxEntity(session, entityId, null, EntityPermission.read);
     final receipt = await _keptInboxReceipt(session, entityId, receiptId);
 
     try {
@@ -421,7 +421,7 @@ abstract final class ReceiptService {
     UuidValue entityId,
     UuidValue journalId,
   ) async {
-    await _entity(session, entityId);
+    await _entity(session, entityId, null, EntityPermission.read);
     await _journal(session, entityId, journalId);
     final receipts = await ReceiptAttachment.db.find(
       session,
@@ -437,7 +437,7 @@ abstract final class ReceiptService {
     UuidValue entityId,
     UuidValue receiptId,
   ) async {
-    await _entity(session, entityId);
+    await _entity(session, entityId, null, EntityPermission.read);
     final receipt = await _receipt(session, entityId, receiptId);
     if (receipt.journalId == null) {
       throw NotFoundException(message: 'Receipt not found.');
@@ -471,10 +471,12 @@ abstract final class ReceiptService {
     Session session,
     UuidValue id, [
     Transaction? transaction,
+    EntityPermission permission = EntityPermission.books,
   ]) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       id,
+      permission: permission,
       transaction: transaction,
       lock: transaction != null,
     );
@@ -491,10 +493,12 @@ abstract final class ReceiptService {
     Session session,
     UuidValue id, [
     Transaction? transaction,
+    EntityPermission permission = EntityPermission.write,
   ]) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       id,
+      permission: permission,
       transaction: transaction,
       lock: transaction != null,
     );

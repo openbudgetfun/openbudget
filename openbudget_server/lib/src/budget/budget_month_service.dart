@@ -112,10 +112,11 @@ GROUP BY 1, 2''';
     return session.db.transaction(
       (transaction) async {
         _countStatement('entity');
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: transaction,
+          permission: EntityPermission.read,
         );
         return _build(session, transaction, entity, month);
       },
@@ -147,10 +148,11 @@ GROUP BY 1, 2''';
     return session.db.transaction(
       (transaction) async {
         _countStatement('entity');
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: transaction,
+          permission: EntityPermission.read,
         );
         final facts = await _loadFacts(
           session,

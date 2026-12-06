@@ -9,7 +9,11 @@ class EntityStreamEndpoint extends Endpoint {
 
   /// Ownership is checked before subscribing to the global channel.
   Stream<EntityChangedEvent> watch(Session session, UuidValue entityId) async* {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     yield* session.messages.createStream<EntityChangedEvent>(
       'entity:$entityId',
     );

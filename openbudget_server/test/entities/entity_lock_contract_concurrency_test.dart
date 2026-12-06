@@ -187,7 +187,7 @@ final class _EntityWriteLock {
     final locked = Completer<void>();
     final release = Completer<void>();
     final done = session.db.transaction((tx) async {
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,

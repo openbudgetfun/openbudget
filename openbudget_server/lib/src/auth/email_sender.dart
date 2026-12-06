@@ -2,11 +2,28 @@ import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
 import 'package:serverpod/serverpod.dart' hide Message;
 
-/// Abstraction for sending email verification codes.
+/// Abstraction for sending OpenBudget's own emails: verification codes and
+/// invitations to shared budgets.
 ///
 /// Implementations handle the actual delivery mechanism (console logging,
 /// SMTP, third-party service, etc.).
 abstract class EmailSender {
+  /// The sender the running server configured, or null when email is off.
+  ///
+  /// Set once at start-up by `run`. Tests leave it null, which makes invites
+  /// link-only.
+  static EmailSender? current;
+
+  /// Sends an invitation to join a shared budget.
+  Future<void> sendEntityInvite(
+    Session session, {
+    required String email,
+    required String entityName,
+    required String roleName,
+    required String joinUrl,
+    String? inviterLabel,
+  });
+
   /// Sends a registration verification code to the given email.
   Future<void> sendVerificationCode(
     Session session, {
@@ -24,6 +41,18 @@ abstract class EmailSender {
 
 /// Logs verification codes to the console. For development and testing only.
 class ConsoleEmailSender implements EmailSender {
+  @override
+  Future<void> sendEntityInvite(
+    Session session, {
+    required String email,
+    required String entityName,
+    required String roleName,
+    required String joinUrl,
+    String? inviterLabel,
+  }) async {
+    session.log('[Invite] $email joins "$entityName" as $roleName: $joinUrl');
+  }
+
   @override
   Future<void> sendVerificationCode(
     Session session, {
@@ -100,6 +129,33 @@ class SmtpEmailSender implements EmailSender {
     );
   }
 
+  @override
+  Future<void> sendEntityInvite(
+    Session session, {
+    required String email,
+    required String entityName,
+    required String roleName,
+    required String joinUrl,
+    String? inviterLabel,
+  }) async {
+    final who = inviterLabel ?? 'Someone';
+    await _send(
+      session: session,
+      email: email,
+      subject: '$who invited you to $entityName on OpenBudget',
+      text:
+          '''
+$who invited you to join "$entityName" on OpenBudget as $roleName.
+
+Open this link to accept. It works once and expires in seven days:
+$joinUrl
+
+If you were not expecting this, you can safely ignore this email.
+''',
+      description: 'budget invitation',
+    );
+  }
+
   Future<void> _sendCode({
     required Session session,
     required String email,
@@ -108,18 +164,34 @@ class SmtpEmailSender implements EmailSender {
     required String purpose,
     required String description,
   }) async {
+    await _send(
+      session: session,
+      email: email,
+      subject: subject,
+      text:
+          '''
+Your OpenBudget $purpose code is: $code
+
+If you did not request this code, you can safely ignore this email.
+''',
+      description: description,
+    );
+  }
+
+  Future<void> _send({
+    required Session session,
+    required String email,
+    required String subject,
+    required String text,
+    required String description,
+  }) async {
     final message = Message()
       ..from = fromName == null
           ? Address(fromAddress)
           : Address(fromAddress, fromName)
       ..recipients.add(email)
       ..subject = subject
-      ..text =
-          '''
-Your OpenBudget $purpose code is: $code
-
-If you did not request this code, you can safely ignore this email.
-''';
+      ..text = text;
 
     final smtpServer = SmtpServer(
       host,

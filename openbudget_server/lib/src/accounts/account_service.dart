@@ -137,7 +137,7 @@ abstract final class AccountService {
     _requireMinor(openingBalanceMinor, 'openingBalanceMinor');
 
     final entity = _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
@@ -231,7 +231,11 @@ abstract final class AccountService {
     Session session,
     UuidValue entityId,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return Account.db.find(
       session,
       where: (t) => t.entityId.equals(entityId),
@@ -276,7 +280,11 @@ abstract final class AccountService {
   /// Loads one account after checking that the caller owns its entity.
   static Future<Account> get(Session session, UuidValue accountId) async {
     final account = await _findAccount(session, accountId);
-    await EntityAccess.requireOwned(session, account.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      account.entityId,
+      permission: EntityPermission.read,
+    );
     return account;
   }
 
@@ -354,7 +362,7 @@ abstract final class AccountService {
   ) async {
     final result = await session.db.transaction((tx) async {
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
@@ -419,7 +427,7 @@ abstract final class AccountService {
       if (discovered == null) {
         throw NotFoundException(message: 'Account not found');
       }
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         discovered.entityId,
         transaction: tx,
@@ -578,7 +586,7 @@ FROM "transaction" WHERE "accountId" = @accountId::uuid''',
       throw NotFoundException(message: 'Account not found');
     }
     final entity = _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         account.entityId,
         transaction: tx,

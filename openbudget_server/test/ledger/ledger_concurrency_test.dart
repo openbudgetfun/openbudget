@@ -210,7 +210,7 @@ void main() {
       await book.session.db.transaction((transaction) async {
         // Put the writer first in PostgreSQL's lock queue with both requests
         // in flight before releasing the entity lock.
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           book.session,
           entityId,
           transaction: transaction,
@@ -389,7 +389,7 @@ void main() {
 
         late Future<Journal> postFuture;
         await locker.db.transaction((transaction) async {
-          await EntityAccess.requireOwned(
+          await EntityAccess.requireAccess(
             locker,
             book.entity.id!,
             transaction: transaction,

@@ -1,0 +1,30 @@
+### An invitation to join an entity with a role.
+###
+### The link carries a random token; only its SHA-256 hash is stored. An
+### invite is single use and expires after seven days. When it names an email,
+### only an account signed in with that email can accept it.
+class: EntityInvite
+serverOnly: true
+table: entity_invite
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### Lower-case email the invite is for, or null for a link anyone signed in
+  ### can accept once.
+  email: String?
+  ### Never `owner`.
+  role: EntityRole
+  ### Lower-case hex SHA-256 of the token in the link.
+  tokenHash: String
+  invitedById: UuidValue?, relation(parent=serverpod_auth_core_user, onDelete=SetNull)
+  expiresAt: DateTime
+  acceptedAt: DateTime?
+  acceptedById: UuidValue?, relation(parent=serverpod_auth_core_user, onDelete=SetNull)
+  revokedAt: DateTime?
+  createdAt: DateTime, default=now
+indexes:
+  entity_invite_token_hash_unique_idx:
+    fields: tokenHash
+    unique: true
+  entity_invite_entity_idx:
+    fields: entityId, createdAt

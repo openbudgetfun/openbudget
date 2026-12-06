@@ -40,7 +40,7 @@ abstract final class EnvelopeService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -80,7 +80,11 @@ abstract final class EnvelopeService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     final categories = await Category.db.find(
       session,
@@ -117,7 +121,11 @@ abstract final class EnvelopeService {
       throw NotFoundException(message: 'Envelope not found');
     }
 
-    await EntityAccess.requireOwned(session, envelope.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      envelope.entityId,
+      permission: EntityPermission.read,
+    );
     return envelope;
   }
 
@@ -168,7 +176,7 @@ abstract final class EnvelopeService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -281,7 +289,7 @@ abstract final class EnvelopeService {
       }
 
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -357,7 +365,7 @@ abstract final class EnvelopeService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,

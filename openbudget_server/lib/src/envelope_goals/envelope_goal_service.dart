@@ -36,7 +36,7 @@ abstract final class EnvelopeGoalService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -109,7 +109,11 @@ abstract final class EnvelopeGoalService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     return EnvelopeGoal.db.find(
       session,
@@ -136,7 +140,7 @@ abstract final class EnvelopeGoalService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,

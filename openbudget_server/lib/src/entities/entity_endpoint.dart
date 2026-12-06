@@ -43,7 +43,11 @@ class EntityEndpoint extends Endpoint {
 
   /// Loads one owned entity.
   Future<Entity> get(Session session, UuidValue entityId) =>
-      EntityAccess.requireOwned(session, entityId);
+      EntityAccess.requireAccess(
+        session,
+        entityId,
+        permission: EntityPermission.read,
+      );
 
   /// Updates mutable entity properties.
   Future<Entity> update(

@@ -30,6 +30,9 @@ void main() {
   final agentOAuth = migrations.singleWhere(
     (m) => m.path.endsWith('agent-oauth-connections'),
   );
+  final entityMembers = migrations.singleWhere(
+    (m) => m.path.endsWith('entity-members'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -39,9 +42,9 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage and agent OAuth migrations, in order',
+    'receipt storage, agent OAuth and entity members migrations, in order',
     () {
-      expect(migrations, hasLength(11));
+      expect(migrations, hasLength(12));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -53,8 +56,26 @@ void main() {
       expect(migrations[8], receiptImage);
       expect(migrations[9], receiptStorage);
       expect(migrations[10], agentOAuth);
+      expect(migrations[11], entityMembers);
     },
   );
+
+  test('the entity members migration only adds the two new tables', () {
+    final migrationSql = File(
+      '${entityMembers.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(migrationSql, isNot(contains('ALTER TABLE "entity" ')));
+    expect(tableSql('entity_member'), contains('"role" text NOT NULL'));
+    expect(tableSql('entity_invite'), contains('"tokenHash" text NOT NULL'));
+    expect(
+      sql,
+      contains(
+        'CREATE UNIQUE INDEX "entity_member_entity_user_unique_idx" ON '
+        '"entity_member" USING btree ("entityId", "userId");',
+      ),
+    );
+  });
 
   test(
     'the agent OAuth migration is additive and keeps tokens below write',

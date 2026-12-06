@@ -68,11 +68,12 @@ abstract final class LedgerService {
   ) async {
     final actorId = EntityAccess.userId(session);
     final result = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.owner,
       );
       _requireWritable(entity);
       if (entity.accountingMode == AccountingMode.ledger) {
@@ -226,11 +227,12 @@ abstract final class LedgerService {
   }) async {
     final actorId = EntityAccess.userId(session);
     final result = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -326,11 +328,12 @@ abstract final class LedgerService {
     }
 
     final result = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         initial.entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -423,11 +426,12 @@ abstract final class LedgerService {
     final trimmedNarration = _normaliseOptional(narration);
 
     Future<Journal> save(Transaction transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -549,11 +553,12 @@ abstract final class LedgerService {
     final entityId = initial.entityId;
 
     await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -605,11 +610,12 @@ abstract final class LedgerService {
     final entityId = initial.entityId;
 
     final posted = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -747,11 +753,12 @@ abstract final class LedgerService {
     final entityId = initial.entityId;
 
     final reversal = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -1006,11 +1013,12 @@ abstract final class LedgerService {
     final actorId = EntityAccess.userId(session);
 
     final lock = await session.db.transaction((transaction) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: transaction,
         lock: true,
+        permission: EntityPermission.books,
       );
       _requireWritable(entity);
       _requireLedger(entity);
@@ -1082,10 +1090,11 @@ abstract final class LedgerService {
     _requireCivilDate(asOf, 'asOf');
     return session.db.transaction(
       (transaction) async {
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: transaction,
+          permission: EntityPermission.read,
         );
         _requireLedger(entity);
         final rows = await session.db.unsafeQuery(
@@ -1194,7 +1203,11 @@ abstract final class LedgerService {
     Session session,
     UuidValue entityId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     _requireLedger(entity);
     return entity;
   }
@@ -1311,7 +1324,11 @@ abstract final class LedgerService {
     if (journal == null) {
       throw NotFoundException(message: 'Journal not found');
     }
-    await EntityAccess.requireOwned(session, journal.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      journal.entityId,
+      permission: EntityPermission.read,
+    );
     return journal;
   }
 

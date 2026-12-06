@@ -50,6 +50,7 @@ Future<void> run(List<String> args) async {
     smtpIgnoreBadCertificate:
         _readBoolPassword(pod, 'smtpIgnoreBadCertificate') ?? false,
   );
+  EmailSender.current = emailSender;
   final emailIdpEnabled = emailSender != null;
   final idpSettings = SocialIdpSettings.fromPasswords(pod.getPassword);
   final googleIdpEnabled = idpSettings.googleEnabled;
