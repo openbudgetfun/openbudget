@@ -11,6 +11,7 @@ import 'package:openbudget_server/src/fx_rates/fx_service.dart';
 import 'package:openbudget_server/src/generated/serverpod.dart';
 import 'package:openbudget_server/src/institutions/institution_service.dart';
 import 'package:openbudget_server/src/logging/server_logging.dart';
+import 'package:openbudget_server/src/notices/notice_reminder_future_call.dart';
 import 'package:openbudget_server/src/recurring_transactions/recurring_post_future_call.dart';
 import 'package:openbudget_server/src/tax/export/tax_export_route.dart';
 import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
@@ -239,6 +240,15 @@ Future<void> run(List<String> args) async {
       .every(RecurringPostFutureCall.interval)
       .recurringPost
       .postDue();
+
+  // Email the deadline reminders people turned on for tracked notices.
+  NoticeReminderFutureCall.sender = emailSender;
+  await pod.futureCalls.cancel(NoticeReminderFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: NoticeReminderFutureCall.identifier)
+      .every(NoticeReminderFutureCall.interval)
+      .noticeReminder
+      .send();
 
   // Refresh wallets hourly: due reads by plan, then revalue the rest.
   const walletRefreshIdentifier = 'wallet-refresh-hourly';

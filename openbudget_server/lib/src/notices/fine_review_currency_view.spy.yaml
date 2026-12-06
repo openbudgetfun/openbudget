@@ -1,0 +1,14 @@
+### One currency's fines and fees review.
+class: FineReviewCurrencyView
+fields:
+  currencyCode: String
+  ### Every fine and fee found, in minor units.
+  spentMinor: int
+  ### The most that paying early or on time could have kept. A ceiling,
+  ### never rounded up.
+  couldHaveSavedUpToMinor: int
+  ### What tracked notices kept: reductions taken and charges cancelled.
+  hasSavedMinor: int
+  ### couldHaveSavedUpToMinor spread over the window's months, rounded down.
+  monthlyUpToMinor: int
+  lines: List<FineReviewLineView>

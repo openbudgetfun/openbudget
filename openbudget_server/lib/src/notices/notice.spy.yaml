@@ -1,0 +1,44 @@
+### A fine, penalty or fee letter the person is tracking: what it is, what
+### it costs at each date, and the dated actions on it. Reminders come from
+### its stages and deadlines (docs/fines-and-deadlines.md).
+class: Notice
+table: notice
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  kind: NoticeKind
+  status: NoticeStatus, default=open
+  ### Who sent it, as printed: a council, an operator, a police force, a
+  ### lender or a bank.
+  issuer: String
+  ### The notice, PCN or account reference, as printed.
+  reference: String?
+  ### ISO 4217 currency of every amount on the notice.
+  currencyCode: String
+  ### The full (undiscounted) amount in minor units.
+  fullAmountMinor: int
+  ### The civil date printed as the date of the notice.
+  issuedOn: DateTime
+  ### The civil date of the parking, offence or charge, when printed.
+  offenceOn: DateTime?
+  ### Price steps in date order; empty when the notice has one amount.
+  stages: List<NoticeStage>
+  ### Dated actions in date order.
+  deadlines: List<NoticeDeadline>
+  ### The independent body named for an appeal or complaint, as printed.
+  appealTo: String?
+  ### Amount paid in minor units, once paid.
+  paidMinor: int?
+  ### Civil date of payment, once paid.
+  paidOn: DateTime?
+  ### Whether the owner gets email reminders before each deadline.
+  remindByEmail: bool, default=true
+  ### The civil date of the last reminder sent, so a day sends one at most.
+  lastRemindedOn: DateTime?
+  ### The person's own note.
+  note: String?
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  notice_entity_idx:
+    fields: entityId, status

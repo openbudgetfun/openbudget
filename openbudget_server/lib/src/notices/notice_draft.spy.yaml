@@ -1,0 +1,22 @@
+### What the app sends to track a notice: the facts read from the letter
+### (or typed), before the server fills in default deadlines.
+class: NoticeDraft
+fields:
+  kind: NoticeKind
+  issuer: String
+  reference: String?
+  currencyCode: String
+  fullAmountMinor: int
+  ### The reduced amount printed on the letter, when it offers one.
+  reducedAmountMinor: int?
+  issuedOn: DateTime
+  offenceOn: DateTime?
+  ### Whether the notice came by post rather than on the vehicle.
+  byPost: bool, default=false
+  ### Stages printed on the letter; empty to use the default rules.
+  stages: List<NoticeStage>
+  ### Deadlines printed on the letter; the default rules add any missing.
+  deadlines: List<NoticeDeadline>
+  appealTo: String?
+  remindByEmail: bool, default=true
+  note: String?

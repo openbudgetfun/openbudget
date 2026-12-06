@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_month_service.dart';
+import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
+import 'package:openbudget_server/src/notices/notice_service.dart';
 import 'package:openbudget_server/src/reports/net_worth_service.dart';
 import 'package:openbudget_server/src/reports/report_service.dart';
 import 'package:openbudget_server/src/tax/tax_service.dart';
@@ -296,6 +298,40 @@ class AgentToolRegistry {
       required: ['entityId'],
     ),
     _tool(
+      name: 'list_notices',
+      description:
+          "List the entity's tracked fine, penalty and fee notices: what "
+          'each costs now, until when, what missing that date costs, and '
+          'every dated action. Call it before discussing a parking ticket, '
+          'speeding notice, late fee or bank charge.',
+      properties: {
+        'entityId': _uuidSchema('The entity whose notices to read.'),
+        'includeClosed': {
+          'type': 'boolean',
+          'description': 'Also list paid, cancelled and closed notices.',
+        },
+      },
+      required: ['entityId'],
+    ),
+    _tool(
+      name: 'review_fines_and_fees',
+      description:
+          'Total the fines and fees paid over the last months per currency, '
+          'what paying early or on time could have kept (a ceiling), what '
+          'tracked notices kept, and the monthly figure, with the '
+          'assumptions behind each saving.',
+      properties: {
+        'entityId': _uuidSchema('The entity to review.'),
+        'months': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': NoticeService.maxReviewMonths,
+          'description': 'Months to cover, ending today. Defaults to 12.',
+        },
+      },
+      required: ['entityId'],
+    ),
+    _tool(
       name: 'get_tax_summary',
       description:
           'Read the tax-ready summary totals (U8) for any country, with '
@@ -439,6 +475,8 @@ class AgentToolRegistry {
       'get_spending_summary' => _getSpendingSummary(context, args),
       'get_tax_calendar' => _getTaxCalendar(context, args),
       'get_tax_summary' => _getTaxSummary(context, args),
+      'list_notices' => _listNotices(context, args),
+      'review_fines_and_fees' => _reviewFinesAndFees(context, args),
       'propose_move_money' => _proposeMoveMoney(context, args),
       'propose_transaction_tax_category' => _proposeTransactionTaxCategory(
         context,
@@ -1085,6 +1123,158 @@ class AgentToolRegistry {
       'envelopes': envelopeJson,
       'categoryGroups': categoryJson,
       'guidance': block,
+    });
+  }
+
+  Future<String> _listNotices(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    final entityId = _requireUuid(args, 'entityId');
+    final entity = await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: entityId,
+    );
+    final notices = await NoticeService.list(
+      context.session,
+      entityId: entityId,
+      includeClosed: args['includeClosed'] == true,
+      systemOwner: EntityAccess.systemOwnerFromEntity(entity),
+    );
+    final today = EntityClock.today(entity);
+    String day(DateTime date) => date.toIso8601String().split('T').first;
+    return _json({
+      'today': day(today),
+      'notices': [
+        for (final notice in notices.take(25)) _noticeJson(notice, today, day),
+      ],
+      'guidance': buildGuidanceBlock(entity: entity),
+      'note':
+          'Dates marked fromLetter were printed on the letter; others come '
+          'from the default rules, counted conservatively. Paying ends a '
+          'challenge. Nothing here pays or submits anything.',
+    });
+  }
+
+  static Map<String, Object?> _noticeJson(
+    Notice notice,
+    DateTime today,
+    String Function(DateTime) day,
+  ) {
+    final outlook = noticeOutlook(
+      stages: notice.stages,
+      deadlines: notice.deadlines,
+      today: today,
+    );
+    String money(int minor) => _formatAmount(minor, notice.currencyCode);
+    return {
+      'id': notice.id.toString(),
+      'kind': notice.kind.name,
+      'status': notice.status.name,
+      'issuer': notice.issuer,
+      'reference': notice.reference,
+      'issuedOn': day(notice.issuedOn),
+      'offenceOn': notice.offenceOn == null ? null : day(notice.offenceOn!),
+      'fullAmount': money(notice.fullAmountMinor),
+      'dueNow': outlook.dueNowMinor == null
+          ? null
+          : '${outlook.dueNowUpTo ? 'up to ' : ''}'
+                '${money(outlook.dueNowMinor!)}',
+      'priceHoldsUntil': outlook.priceHoldsUntil == null
+          ? null
+          : day(outlook.priceHoldsUntil!),
+      'missingThatDateCosts': outlook.missCostMinor == null
+          ? null
+          : money(outlook.missCostMinor!),
+      'stages': [
+        for (final stage in notice.stages)
+          {
+            'amount':
+                '${stage.upTo ? 'up to ' : ''}'
+                '${money(stage.amountMinor)}',
+            'until': stage.until == null ? null : day(stage.until!),
+          },
+      ],
+      'deadlines': [
+        for (final deadline in notice.deadlines)
+          {
+            'action': deadline.action.name,
+            'dueOn': day(deadline.dueOn),
+            'daysLeft': deadline.dueOn.difference(today).inDays,
+            'fromLetter': deadline.fromLetter,
+          },
+      ],
+      'appealTo': notice.appealTo,
+      'paid': notice.paidMinor == null ? null : money(notice.paidMinor!),
+      'remindByEmail': notice.remindByEmail,
+    };
+  }
+
+  Future<String> _reviewFinesAndFees(
+    AgentToolContext context,
+    Map<String, Object?> args,
+  ) async {
+    final entityId = _requireUuid(args, 'entityId');
+    final entity = await requireOwnedEntity(
+      context.session,
+      userId: context.userId,
+      entityId: entityId,
+    );
+    final months = args['months'];
+    if (months != null && months is! int) {
+      throw const FormatException('months must be an integer');
+    }
+    final review = await NoticeService.review(
+      context.session,
+      entityId: entityId,
+      months: (months as int?) ?? 12,
+      systemOwner: EntityAccess.systemOwnerFromEntity(entity),
+    );
+    String day(DateTime date) => date.toIso8601String().split('T').first;
+    return _json({
+      'from': day(review.from),
+      'to': day(review.to),
+      'months': review.months,
+      'currencies': [
+        for (final currency in review.currencies)
+          {
+            'currency': currency.currencyCode,
+            'spent': _formatAmount(currency.spentMinor, currency.currencyCode),
+            'couldHaveSavedUpTo': _formatAmount(
+              currency.couldHaveSavedUpToMinor,
+              currency.currencyCode,
+            ),
+            'hasSaved': _formatAmount(
+              currency.hasSavedMinor,
+              currency.currencyCode,
+            ),
+            'perMonthUpTo': _formatAmount(
+              currency.monthlyUpToMinor,
+              currency.currencyCode,
+            ),
+            'lines': [
+              for (final line in currency.lines)
+                {
+                  'kind': line.kind.name,
+                  'count': line.count,
+                  'spent': _formatAmount(
+                    line.spentMinor,
+                    currency.currencyCode,
+                  ),
+                  'savingUpTo': line.savingUpToMinor == null
+                      ? null
+                      : _formatAmount(
+                          line.savingUpToMinor!,
+                          currency.currencyCode,
+                        ),
+                  'assumption': line.assumption,
+                },
+            ],
+          },
+      ],
+      'assumptions': review.assumptions,
+      'guidance': buildGuidanceBlock(entity: entity),
     });
   }
 

@@ -1,0 +1,25 @@
+# Fines, fees and deadline reminders
+
+OpenBudget helps people stop paying more than they have to for fines, penalties and fees. Many of these get cheaper when paid early, dearer when ignored, and can be challenged within a fixed time. Missing a date is the expensive part, so the feature is about dates.
+
+## What it does
+
+1. **Read the letter.** Jot reads a photo of a parking ticket, penalty charge notice, speeding notice, fixed penalty, court fine or fee letter, front and back, and proposes tracking it. Nothing is saved until the person taps Track.
+2. **Work out the dates.** `defaultNoticeSchedule` in `openbudget_core` turns the notice date, kind and amount into price stages (reduced, full, increased) and dated actions (pay the reduced amount, challenge, name the driver, pay). Dates printed on the letter win over the defaults. Defaults count conservatively ("within 14 days" ends 13 days after the notice date) and amounts owed round up, so a reminder is never late and a cost is never understated.
+3. **Remind.** `NoticeReminderFutureCall` emails the owner 7, 3 and 1 days before each deadline and on the day, from 08:00 in the budget's time zone, with what is due, by when, and what missing the date costs. Reminders are on by default for a notice the person tracks and can be turned off per notice. No SMTP, no emails.
+4. **Guide.** The Money guide calls `list_notices` and `search_knowledge` and gives numbered steps to pay or challenge, with each step's deadline, from the cards in `openbudget_server/knowledge/gb/fines/` and `gb/fees/`. It never pays, signs or submits anything, does not judge whether a challenge will win, and points to Citizens Advice for court claims, enforcement agents or a possible ban.
+5. **Count.** `reviewFinesAndFees` reads the last months of outgoing payments for fines and fees by description and payee, per currency. It reports what they cost, what paying early or on time could have kept (a ceiling, rounded down), what tracked notices did keep (reductions taken and charges cancelled), and the monthly figure. `NoticeEndpoint.review` and the `review_fines_and_fees` tool return it with its assumptions.
+
+## Data
+
+| Where                                          | What                                                                                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openbudget_core/lib/src/models/notice_*.yaml` | `NoticeKind`, `NoticeStatus`, `NoticeAction`, `NoticeStage`, `NoticeDeadline`, shared by the server and clients                                                  |
+| `openbudget_core/lib/src/notices/`             | The schedule, the outlook (owed now, until when, cost of missing it), reminder days and the fines and fees review                                                |
+| `openbudget_server/lib/src/notices/`           | Table `notice`, `NoticeDraft`, `NoticeEndpoint` (`list`, `create`, `update`, `delete`, `review`), the reminder email and its hourly future call. One migration. |
+| `openbudget_server/lib/src/agent/`             | Tools `list_notices` and `review_fines_and_fees`, also on MCP                                                                                                    |
+| `openbudget_kit/crates/intake/`                | Intake kind `penalty_notice`, the `notice` facts and the `track_notice` change                                                                                   |
+
+## Rules and sources
+
+The rules, figures and sources are in [`.claude/skills/fines-and-fees/SKILL.md`](../.claude/skills/fines-and-fees/SKILL.md), with what could not be verified and when to check again. Payment integration is out of scope.

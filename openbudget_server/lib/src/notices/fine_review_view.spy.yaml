@@ -1,0 +1,13 @@
+### What fines and fees cost over a window, and what deadlines kept or
+### could have kept, per currency. Never summed across currencies.
+class: FineReviewView
+fields:
+  ### First and last civil dates covered.
+  from: DateTime
+  to: DateTime
+  months: int
+  currencies: List<FineReviewCurrencyView>
+  ### What every saving assumes, in plain words.
+  assumptions: List<String>
+  ### The guidance disclaimer key the app shows with the figures.
+  disclaimerKey: String

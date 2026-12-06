@@ -2,7 +2,8 @@ import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
 import 'package:serverpod/serverpod.dart' hide Message;
 
-/// Abstraction for sending email verification codes.
+/// Abstraction for sending email verification codes and the reminders a
+/// person asked for, such as a notice deadline.
 ///
 /// Implementations handle the actual delivery mechanism (console logging,
 /// SMTP, third-party service, etc.).
@@ -19,6 +20,14 @@ abstract class EmailSender {
     Session session, {
     required String email,
     required String code,
+  });
+
+  /// Sends a plain-text reminder the person turned on.
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
   });
 }
 
@@ -40,6 +49,16 @@ class ConsoleEmailSender implements EmailSender {
     required String code,
   }) async {
     session.log('[EmailIdp] Password reset code ($email): $code');
+  }
+
+  @override
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
+  }) async {
+    session.log('[Reminder] ${_maskEmailForLogs(email)}: $subject');
   }
 }
 
@@ -100,12 +119,45 @@ class SmtpEmailSender implements EmailSender {
     );
   }
 
+  @override
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
+  }) => _send(
+    session: session,
+    email: email,
+    subject: subject,
+    text: text,
+    description: 'reminder',
+  );
+
   Future<void> _sendCode({
     required Session session,
     required String email,
     required String code,
     required String subject,
     required String purpose,
+    required String description,
+  }) => _send(
+    session: session,
+    email: email,
+    subject: subject,
+    description: description,
+    text:
+        '''
+Your OpenBudget $purpose code is: $code
+
+If you did not request this code, you can safely ignore this email.
+''',
+  );
+
+  Future<void> _send({
+    required Session session,
+    required String email,
+    required String subject,
+    required String text,
     required String description,
   }) async {
     final message = Message()
@@ -114,12 +166,7 @@ class SmtpEmailSender implements EmailSender {
           : Address(fromAddress, fromName)
       ..recipients.add(email)
       ..subject = subject
-      ..text =
-          '''
-Your OpenBudget $purpose code is: $code
-
-If you did not request this code, you can safely ignore this email.
-''';
+      ..text = text;
 
     final smtpServer = SmtpServer(
       host,
