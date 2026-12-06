@@ -903,6 +903,19 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&change.code,
 			));
 		}
+		Ok(AgentProposalPayload::SetGoal(change)) => {
+			apply_label = "Set this goal".to_owned();
+			let title = change.title.clone().unwrap_or_else(|| "A new goal".to_owned());
+			let when = change
+				.months
+				.map(|months| format!("in {months} months"))
+				.unwrap_or_else(|| "by its usual date".to_owned());
+			rows = rows.child(change_row(
+				&title,
+				"Not set yet",
+				&format!("Its own envelope under Goals, {when}"),
+			));
+		}
 		Ok(AgentProposalPayload::RememberPreference(change)) => {
 			apply_label = "Remember this".to_owned();
 			rows = rows.child(change_row(
