@@ -1,0 +1,7 @@
+### A home's value against what is owed, at the end of one year.
+class: EquityPointView
+fields:
+  year: int
+  valueMinor: int
+  balanceMinor: int
+  equityMinor: int

@@ -1,0 +1,10 @@
+### One house price growth case and the equity it gives.
+class: GrowthCaseView
+fields:
+  ### low, expected or high.
+  id: String
+  annualGrowthBps: int
+  years: List<EquityPointView>
+  firstNegativeEquityYear: int?
+  ### First year buying leaves more wealth than renting, within ten years.
+  rentBuyBreakEvenYear: int?

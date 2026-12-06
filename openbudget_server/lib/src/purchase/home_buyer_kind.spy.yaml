@@ -1,0 +1,7 @@
+### Who is buying, for property purchase tax.
+enum: HomeBuyerType
+serialized: byName
+values:
+  - firstTime
+  - mover
+  - additional

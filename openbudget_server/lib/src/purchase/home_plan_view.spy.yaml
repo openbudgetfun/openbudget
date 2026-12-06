@@ -1,0 +1,37 @@
+### A planned home and mortgage, side by side with today.
+class: HomePlanView
+fields:
+  currencyCode: String
+  loanMinor: int
+  ltvBps: int
+  ltvBandBps: int?
+  depositForLowerBandMinor: int?
+  initialRateBps: int
+  ### True when the rate came from market averages, not a quote.
+  rateIsTypical: bool
+  reversionRateBps: int
+  initialPaymentMinor: int
+  reversionPaymentMinor: int?
+  interestOnlyPaymentMinor: int
+  totalInterestMinor: int
+  balanceAtEndMinor: int
+  ### Null when capital is still owed at the end of the term.
+  monthsToOwn: int?
+  propertyTaxMinor: int?
+  propertyTaxRuleId: String?
+  buyingCostsMinor: int
+  upfrontCashMinor: int
+  monthlyOwningMinor: int
+  stressedPaymentMinor: int
+  loanToIncomeHundredths: int?
+  checks: List<PlanCheckView>
+  monthsUntilCashReady: int?
+  growthCases: List<GrowthCaseView>
+  rentVsBuy: List<RentBuyPointView>
+  marketTrend: HousePriceTrendView?
+  whatIf: PurchaseWhatIfView
+  assumptions: List<String>
+  sources: List<PlanSourceView>
+  signposts: List<PlanSourceView>
+  disclaimerKey: String
+  rulesVerifiedOn: DateTime
