@@ -186,7 +186,7 @@ fn read(material: &Material, intake: &Intake, edits: &Edits, budget: &Budget<'_>
 			Change::CreateRecurringBill { .. } => Some(En.jot_read_bill()),
 			Change::AddTaxDeadlineReminder { .. } => Some(En.jot_read_reminder()),
 			Change::AddAccountOrWallet { .. } => Some(En.jot_read_account()),
-			Change::Nothing {} => None,
+			Change::TrackNotice {} | Change::Nothing {} => None,
 		};
 		also = also.or(line);
 	}

@@ -23,6 +23,7 @@ pub fn load() -> Result<Vec<Fixture>> {
 	for source in [
 		include_str!("../../../fixtures/abstention.jsonl"),
 		include_str!("../../../fixtures/invoices-bills.jsonl"),
+		include_str!("../../../fixtures/notices.jsonl"),
 		include_str!("../../../fixtures/payroll-payments.jsonl"),
 		include_str!("../../../fixtures/receipts.jsonl"),
 		include_str!("../../../fixtures/statements.jsonl"),
