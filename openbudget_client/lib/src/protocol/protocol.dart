@@ -55,6 +55,8 @@ import 'package:openbudget_client/src/protocol/ledger/journal_line_input.dart'
     as _i3j8x5or;
 import 'package:openbudget_client/src/protocol/ledger/ledger_account.dart'
     as _ixq9t892;
+import 'package:openbudget_client/src/protocol/notices/notice.dart'
+    as _innzdb4x;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -169,6 +171,11 @@ import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
+import 'notices/fine_review_currency_view.dart' as _itjvsy9x;
+import 'notices/fine_review_line_view.dart' as _iyx840oh;
+import 'notices/fine_review_view.dart' as _imxwk3jt;
+import 'notices/notice.dart' as _is7ha23q;
+import 'notices/notice_draft.dart' as _i96lg6oj;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
 import 'receipts/inbox_receipt.dart' as _i040jp58;
@@ -311,6 +318,11 @@ export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
+export 'notices/fine_review_currency_view.dart';
+export 'notices/fine_review_line_view.dart';
+export 'notices/fine_review_view.dart';
+export 'notices/notice.dart';
+export 'notices/notice_draft.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
 export 'receipts/inbox_receipt.dart';
@@ -468,6 +480,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i5gsx3ds.TrialBalanceRowView>,
           _isc.getType<_i7q128aw.TrialBalanceView>,
           _isc.getType<_igdgld5u.MonthlyAllocation>,
+          _isc.getType<_itjvsy9x.FineReviewCurrencyView>,
+          _isc.getType<_iyx840oh.FineReviewLineView>,
+          _isc.getType<_imxwk3jt.FineReviewView>,
+          _isc.getType<_is7ha23q.Notice>,
+          _isc.getType<_i96lg6oj.NoticeDraft>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
           _isc.getType<_i040jp58.InboxReceipt>,
@@ -610,6 +627,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _isc.getType<_i7q128aw.TrialBalanceView?>,
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
+          _isc.getType<_itjvsy9x.FineReviewCurrencyView?>,
+          _isc.getType<_iyx840oh.FineReviewLineView?>,
+          _isc.getType<_imxwk3jt.FineReviewView?>,
+          _isc.getType<_is7ha23q.Notice?>,
+          _isc.getType<_i96lg6oj.NoticeDraft?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
           _isc.getType<_i040jp58.InboxReceipt?>,
@@ -683,7 +705,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i15udi7x.FxRateQuote>>,
           _isc.getType<List<_id7zp91q.JournalLineInput>>,
           _isc.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
+          _isc.getType<List<_iyx840oh.FineReviewLineView>>,
+          _isc.getType<List<_itjvsy9x.FineReviewCurrencyView>>,
           _isc.getType<List<String>>,
+          _isc.getType<List<_ifz8weqz.NoticeStage>>,
+          _isc.getType<List<_ifz8weqz.NoticeDeadline>>,
           _isc.getType<List<String>?>,
           _isc.getType<List<_ifz8weqz.WalletNetwork>>,
           _isc.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
@@ -730,6 +756,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_izuizaeu.Journal>>,
           _isc.getType<List<_iwruw2s3.JournalLine>>,
           _isc.getType<List<_ioe147d0.AuditEvent>>,
+          _isc.getType<List<_innzdb4x.Notice>>,
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
           _isc.getType<List<_izsnwho8.InboxReceipt>>,
@@ -835,6 +862,11 @@ class Protocol extends _isc.SerializationManager
           'TrialBalanceRowView',
           'TrialBalanceView',
           'MonthlyAllocation',
+          'FineReviewCurrencyView',
+          'FineReviewLineView',
+          'FineReviewView',
+          'Notice',
+          'NoticeDraft',
           'Payee',
           'PlaidConnection',
           'InboxReceipt',
@@ -1155,6 +1187,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
+    }
+    if (t == _itjvsy9x.FineReviewCurrencyView) {
+      return _itjvsy9x.FineReviewCurrencyView.fromJson(data) as T;
+    }
+    if (t == _iyx840oh.FineReviewLineView) {
+      return _iyx840oh.FineReviewLineView.fromJson(data) as T;
+    }
+    if (t == _imxwk3jt.FineReviewView) {
+      return _imxwk3jt.FineReviewView.fromJson(data) as T;
+    }
+    if (t == _is7ha23q.Notice) {
+      return _is7ha23q.Notice.fromJson(data) as T;
+    }
+    if (t == _i96lg6oj.NoticeDraft) {
+      return _i96lg6oj.NoticeDraft.fromJson(data) as T;
     }
     if (t == _ignezpci.Payee) {
       return _ignezpci.Payee.fromJson(data) as T;
@@ -1684,6 +1731,26 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_itjvsy9x.FineReviewCurrencyView?>()) {
+      return (data != null
+              ? _itjvsy9x.FineReviewCurrencyView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_iyx840oh.FineReviewLineView?>()) {
+      return (data != null ? _iyx840oh.FineReviewLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_imxwk3jt.FineReviewView?>()) {
+      return (data != null ? _imxwk3jt.FineReviewView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_is7ha23q.Notice?>()) {
+      return (data != null ? _is7ha23q.Notice.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i96lg6oj.NoticeDraft?>()) {
+      return (data != null ? _i96lg6oj.NoticeDraft.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_ignezpci.Payee?>()) {
       return (data != null ? _ignezpci.Payee.fromJson(data) : null) as T;
     }
@@ -2007,8 +2074,32 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iyx840oh.FineReviewLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyx840oh.FineReviewLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_itjvsy9x.FineReviewCurrencyView>) {
+      return (data as List)
+              .map((e) => deserialize<_itjvsy9x.FineReviewCurrencyView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<String>) {
       return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == List<_ifz8weqz.NoticeStage>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeStage>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeDeadline>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeDeadline>(e))
+              .toList()
+          as T;
     }
     if (t == _isc.getType<List<String>?>()) {
       return (data != null
@@ -2287,6 +2378,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_innzdb4x.Notice>) {
+      return (data as List)
+              .map((e) => deserialize<_innzdb4x.Notice>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iaf6ifsb.Payee>) {
       return (data as List).map((e) => deserialize<_iaf6ifsb.Payee>(e)).toList()
           as T;
@@ -2514,6 +2611,11 @@ class Protocol extends _isc.SerializationManager
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
+      _itjvsy9x.FineReviewCurrencyView => 'FineReviewCurrencyView',
+      _iyx840oh.FineReviewLineView => 'FineReviewLineView',
+      _imxwk3jt.FineReviewView => 'FineReviewView',
+      _is7ha23q.Notice => 'Notice',
+      _i96lg6oj.NoticeDraft => 'NoticeDraft',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
       _i040jp58.InboxReceipt => 'InboxReceipt',
@@ -2747,6 +2849,16 @@ class Protocol extends _isc.SerializationManager
         return 'TrialBalanceView';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
+      case _itjvsy9x.FineReviewCurrencyView():
+        return 'FineReviewCurrencyView';
+      case _iyx840oh.FineReviewLineView():
+        return 'FineReviewLineView';
+      case _imxwk3jt.FineReviewView():
+        return 'FineReviewView';
+      case _is7ha23q.Notice():
+        return 'Notice';
+      case _i96lg6oj.NoticeDraft():
+        return 'NoticeDraft';
       case _ignezpci.Payee():
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
@@ -3142,6 +3254,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);
+    }
+    if (dataClassName == 'FineReviewCurrencyView') {
+      return deserialize<_itjvsy9x.FineReviewCurrencyView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewLineView') {
+      return deserialize<_iyx840oh.FineReviewLineView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewView') {
+      return deserialize<_imxwk3jt.FineReviewView>(data['data']);
+    }
+    if (dataClassName == 'Notice') {
+      return deserialize<_is7ha23q.Notice>(data['data']);
+    }
+    if (dataClassName == 'NoticeDraft') {
+      return deserialize<_i96lg6oj.NoticeDraft>(data['data']);
     }
     if (dataClassName == 'Payee') {
       return deserialize<_ignezpci.Payee>(data['data']);
