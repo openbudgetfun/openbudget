@@ -602,7 +602,9 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 	let over: Vec<_> = report
 		.months
 		.iter()
-		.filter(|month| month.spent > month.income)
+		// The running month is still waiting on its income, so it is not
+		// called out for spending more than came in.
+		.filter(|month| month.spent > month.income && month.date != budget.current)
 		.map(|month| month.date.format("%B").to_string())
 		.collect();
 	let span = if months == 1 {
@@ -958,7 +960,8 @@ fn chart(
 			.months
 			.iter()
 			.enumerate()
-			.filter(|(_, month)| month.spent > month.income)
+			// The running month waits on its income, so it carries no flag.
+			.filter(|(_, month)| month.spent > month.income && month.date != current)
 			.map(|(index, _)| index)
 			.collect(),
 		"More out than in",

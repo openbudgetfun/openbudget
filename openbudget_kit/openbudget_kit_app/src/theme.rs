@@ -186,7 +186,12 @@ pub fn hue_for(name: &str) -> Hue {
 	let hash = name.trim().to_lowercase().bytes().fold(0x811c_9dc5_u32, |hash, byte| {
 		(hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
 	});
-	hue_at(hash as usize)
+	// Coral is the ink of money out and debt, so no account, category or
+	// budget wears it as its own colour: it would read as a warning.
+	match hue_at(hash as usize) {
+		hue if hue == CORAL => INDIGO,
+		hue => hue,
+	}
 }
 
 /// Hues for categories shown together in one chart or list: each keeps its
@@ -463,6 +468,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 }}
 		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
+		 [data-testid=sheet-edge]{{z-index:1;pointer-events:none}}
 		 @media(min-width:600px){{[data-testid=jot-pad]:not(dialog){{left:50%!important;right:auto!important;top:12vh!important;width:min(600px,calc(100% - 2rem));transform:translateX(-50%)}}}}
 		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
