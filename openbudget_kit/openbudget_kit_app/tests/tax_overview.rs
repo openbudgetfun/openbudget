@@ -21,7 +21,7 @@ fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error:
 	let owner = reactive_graph::owner::Owner::new();
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
-	tester.get_by_text("Entity kind: Individual")?;
+	tester.get_by_text("Filing as an individual")?;
 	tester.find(&Finder::label("Tax resident: Not sure, selected"))?;
 	tester.tap(&Finder::label("Tax resident: Yes"))?;
 	assert_eq!(form.get().resident, Some(true));
@@ -37,7 +37,7 @@ fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error
 		RwSignal::new(Form::from_json(true, 12, 31, Some(r#"{"associatedCompanies":2}"#)).unwrap())
 	});
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
-	tester.get_by_text("Entity kind: Company")?;
+	tester.get_by_text("Filing as a company")?;
 	tester.get_by_text("Accounting period end: 31 Dec (set on the entity)")?;
 	tester.get_by_text("Associated companies")?;
 	tester.enter_text(&Finder::label("Associated companies"), "4")?;

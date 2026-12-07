@@ -658,7 +658,11 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 									pick_file(csv, columns, error);
 								}))
 								.child(
-									Text("Or drop it here, or paste it below.")
+									Text(if crate::navigation::table_width() {
+										"Or drop it here, or paste it below."
+									} else {
+										"Or paste it below."
+									})
 										.class("text-sm")
 										.class(tone_class("text", crate::theme::INK_2)),
 								),

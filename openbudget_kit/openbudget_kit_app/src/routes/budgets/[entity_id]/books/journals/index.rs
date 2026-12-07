@@ -439,7 +439,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Book entries"))
+			.child(calm::title_in("Book entries", crate::theme::TEAL))
 			.child(Text("Sign in to see book entries."))
 			.child(
 				HandButton::builder()

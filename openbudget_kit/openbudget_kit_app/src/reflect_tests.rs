@@ -82,12 +82,13 @@ impl Fixture {
 		request.reply(entities);
 	}
 
-	/// The three reads a period needs, in whatever order they arrive.
+	/// The four reads a period needs, in whatever order they arrive.
 	async fn reports(&mut self, id: &str, token: &str, from: i32, to: i32) -> Reports {
 		let mut spending = None;
 		let mut months = None;
 		let mut accounts = None;
-		for _ in 0..3 {
+		let mut envelopes = None;
+		for _ in 0..4 {
 			let request = self.next_request(token).await;
 			match request.path.as_str() {
 				"report/spending" => {
@@ -108,6 +109,10 @@ impl Fixture {
 					assert_eq!(request.body, json!({"entityId": id}));
 					accounts = Some(request);
 				}
+				"envelope/list" => {
+					assert_eq!(request.body, json!({"entityId": id}));
+					envelopes = Some(request);
+				}
 				path => panic!("unexpected request to {path}"),
 			}
 		}
@@ -115,6 +120,7 @@ impl Fixture {
 			spending: spending.unwrap(),
 			months: months.unwrap(),
 			accounts: accounts.unwrap(),
+			envelopes: envelopes.unwrap(),
 		}
 	}
 }
@@ -123,6 +129,7 @@ struct Reports {
 	spending: Request,
 	months: Request,
 	accounts: Request,
+	envelopes: Request,
 }
 
 impl Reports {
@@ -130,6 +137,7 @@ impl Reports {
 		self.spending.reply(spending);
 		self.months.reply(months);
 		self.accounts.reply(accounts);
+		self.envelopes.reply(json!([]));
 	}
 }
 

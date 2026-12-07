@@ -260,6 +260,71 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 	groups
 }
 
+/// Four figures above the books: what the business holds, what it owes,
+/// what came in and what it kept after costs, each on its own sticker so the
+/// page answers "how are we doing" before anyone reads a table.
+fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Element {
+	let balance = |kind: &str| -> i64 {
+		groups(accounts, report)
+			.iter()
+			.find(|group| group.kind == kind)
+			.and_then(|group| group.balance)
+			.unwrap_or(0)
+	};
+	let currency = report.currency_code.as_str();
+	let (assets, owed, income, costs) = (
+		balance("asset"),
+		balance("liability"),
+		balance("income"),
+		balance("expense"),
+	);
+	let profit = income - costs;
+	let cells = [
+		("Holds", MINT, amount(assets, currency), "Everything the business owns".to_owned()),
+		("Owes", CORAL, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned()),
+		("Income", SKY, amount(income, currency), format!("Costs {}", amount(costs, currency))),
+		(
+			if profit < 0 { "Loss" } else { "Profit" },
+			SUN,
+			amount(profit.abs(), currency),
+			"Income less costs, before tax".to_owned(),
+		),
+	];
+	View()
+		.role(Role::Group)
+		.aria_label("Books at a glance")
+		.test_id("books-summary")
+		.class("w-full flex-row flex-wrap")
+		.children(cells.into_iter().enumerate().map(|(index, (label, hue, value, note))| {
+			let content = View()
+				.class("min-w-0 gap-1 px-3 py-3")
+				.aria_label(format!("{label} {}. {note}", calm::spoken_amount(&value)))
+				.child(
+					Text(label.to_uppercase())
+						.aria_hidden(true)
+						.class("text-[0.8125rem] font-bold tracking-wider")
+						.class(tone_class("text", INK)),
+				)
+				.child(
+					Text(value)
+						.aria_hidden(true)
+						.class(FIGURES)
+						.class("text-lg min-[400px]:text-xl min-[600px]:text-2xl")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(note)
+						.aria_hidden(true)
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				);
+			View()
+				.class("relative min-w-0 p-1.5")
+				.class(if wide { "flex-1" } else { "w-1/2" })
+				.child(crate::components::sketch::sticker(hue, 91 + index as i64, content))
+		}))
+}
+
 fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
 	report
 		.rows
@@ -530,17 +595,45 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		.test_id("books-chart")
 		.class("w-full")
 		.child(head);
-	for group in groups(accounts, report) {
+	let grouped = groups(accounts, report);
+	let balance_of = |kind: &str| {
+		grouped
+			.iter()
+			.find(|group| group.kind == kind)
+			.and_then(|group| group.balance)
+			.unwrap_or(0)
+	};
+	let (assets, owed, equity, profit) = (
+		balance_of("asset"),
+		balance_of("liability"),
+		balance_of("equity"),
+		balance_of("income") - balance_of("expense"),
+	);
+	for group in grouped {
+		// Each kind of account on a band in its own colour, its total the
+		// strongest figure in the group.
+		let hue = match group.kind {
+			"asset" => MINT,
+			"liability" => CORAL,
+			"equity" => GRAPE,
+			"income" => SKY,
+			"expense" => SUN,
+			_ => LIME,
+		};
 		table = table.child(
 			View()
 				.role(Role::Row)
-				.class("relative min-h-10 flex-row items-end gap-3 px-2 pt-3 pb-1")
-				.child(calm::row_rule(Rule::Light))
+				.class("relative mt-3 min-h-10 flex-row items-center gap-3 rounded-lg px-2 py-1.5")
+				.class(tone_class("bg", hue.wash))
 				.child(
 					View()
 						.role(Role::RowHeader)
 						.class("min-w-0 flex-1")
-						.child(Text(group.heading).class("text-sm font-bold")),
+						.child(
+							Text(group.heading)
+								.class("text-base font-bold")
+								.class(tone_class("text", hue.pen)),
+						),
 				)
 				.child(cell(
 					"w-32",
@@ -551,7 +644,7 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 						.unwrap_or_default(),
 					FIGURES,
 				))
-				.class("font-semibold"),
+				.class("font-bold"),
 		);
 		for account in group.accounts {
 			let Some(id) = account.id.clone() else {
@@ -602,7 +695,43 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 			});
 		}
 	}
+	// The balance sheet closes: what the business holds equals what it owes,
+	// its equity and the profit not yet moved into equity.
+	let claims = owed + equity + profit;
+	let closing = |label: String, minor: i64, strong: bool| {
+		View()
+			.role(Role::Row)
+			.class("relative min-h-10 flex-row items-center gap-3 px-2")
+			.child(calm::row_rule(Rule::Light))
+			.child(View().class("w-16"))
+			.child(
+				View()
+					.role(Role::RowHeader)
+					.class("min-w-0 flex-1")
+					.child(Text(label).class(if strong { "text-sm font-bold" } else { "text-sm" })),
+			)
+			.child(cell(
+				"w-32",
+				true,
+				amount(minor, currency),
+				&if strong { format!("{FIGURES} font-bold") } else { FIGURES.to_owned() },
+			))
+	};
 	table
+		.child(closing(
+			if profit < 0 { "Loss not yet in equity".into() } else { "Profit not yet in equity".into() },
+			profit,
+			false,
+		))
+		.child(closing(
+			if claims == assets {
+				"Owed, equity and profit · matches assets".into()
+			} else {
+				"Owed, equity and profit".into()
+			},
+			claims,
+			true,
+		))
 }
 
 /// One account's details: what it is and where it stood on the date.
@@ -903,7 +1032,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Books"))
+			.child(calm::title_in("Books", crate::theme::TEAL))
 			.child(Text("Sign in to see your books."))
 			.child(
 				HandButton::builder()
@@ -1005,7 +1134,11 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			let in_words = Text(format!("All figures in {}", report.currency_code))
 				.class("text-sm")
 				.class(tone_class("text", INK_2));
-			match (segment, wide) {
+			// A phone opens straight onto the list; the figures are for the
+			// desk, where the tables leave room above them.
+			let glance = (wide && matches!(segment, Segment::TrialBalance | Segment::Chart))
+				.then(|| summary(accounts, report, wide));
+			let tables = match (segment, wide) {
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
 					// inspector takes its width beside the page.
@@ -1071,7 +1204,8 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						.child(chart_list(accounts, report, Some(&open)))
 				}
 				(Segment::Entries | Segment::Receipts, _) => View(),
-			}
+			};
+			View().class("w-full gap-6").children(glance).child(tables)
 		}
 	};
 

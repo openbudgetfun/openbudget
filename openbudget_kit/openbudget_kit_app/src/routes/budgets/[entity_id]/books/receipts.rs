@@ -388,7 +388,7 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Receipts"))
+			.child(calm::title_in("Receipts", crate::theme::TEAL))
 			.child(Text("Sign in to see receipts."))
 			.child(
 				crate::components::sketch::SketchPrimary("Sign in")

@@ -21,6 +21,7 @@ use crate::theme::OPENBUDGET;
 use crate::theme::PAPER;
 use crate::theme::RULE;
 use crate::theme::SELECT;
+use crate::theme::TRANSPARENT;
 
 /// A ruled row whose value wraps under its label instead of colliding with it.
 const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2";
@@ -363,22 +364,25 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 rounded-xl border-2 px-3 py-2.5")
 			.class(tone_class("border", if selected { BALLPOINT } else { RULE }))
-			.class(tone_class("bg", PAPER))
+			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
 			.child(
 				View()
 					.class("min-w-0 shrink grow gap-1")
-					.child(Text(label.to_owned()).class("text-base"))
+					.child(Text(label.to_owned()).class(if selected {
+						"text-base font-semibold"
+					} else {
+						"text-base"
+					}))
 					.child(Text(detail.to_owned()).class("text-sm")),
 			)
 	} else {
 		control
-			.class("min-h-11 flex-row items-center gap-2 rounded-lg pl-1 pr-3")
-			.class(if selected {
-				tone_class("bg", SELECT)
-			} else {
-				String::new()
-			})
-			.child(Text(label.to_owned()))
+			// The chosen chip is lifted onto paper inside a ballpoint
+			// outline, which shows on a tinted card as well as on the page.
+			.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 pl-1 pr-3")
+			.class(tone_class("border", if selected { BALLPOINT } else { RULE }))
+			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
+			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
 	};
 	Choice {
 		row,

@@ -238,7 +238,7 @@ pub(crate) fn inspector(
 					.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
 					.child(target_control),
 			)
-			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
+			.child(Text(target_words(goal, currency)).class("text-base font-semibold"))
 			.child(plan_table::bar(row))
 			.child(bar_legend(row, currency));
 	} else {
@@ -323,6 +323,25 @@ pub(crate) fn inspector(
 				}),
 		);
 	(Some(header), body)
+}
+
+/// The target in words: how much, and by when or how often.
+fn target_words(goal: &openbudget_serverpod_client::EnvelopeGoal, currency: &str) -> String {
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+	let amount = budget_amount(goal.amount_minor, currency);
+	match goal.kind {
+		EnvelopeGoalKind::MonthlyFunding => format!("{amount} every month"),
+		EnvelopeGoalKind::TargetBalance => format!("Keep {amount} here"),
+		EnvelopeGoalKind::TargetByDate => {
+			let by = goal
+				.target_date
+				.as_deref()
+				.and_then(|date| chrono::NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok())
+				.map(|date| date.format(" by %-d %b %Y").to_string())
+				.unwrap_or_default();
+			format!("Save {amount}{by}")
+		}
+	}
 }
 
 /// What the bar above it shows, in words beside a swatch of each mark:
@@ -569,6 +588,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			}
 		},
 	);
+	let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 	let close = selection.clone();
 	let content = View()
 		.class("gap-2")
@@ -590,7 +610,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 		)
 		.children(rows.into_iter().map(|(id, label, available, state)| {
 			let go = go.clone();
-			let (badge, words) = hue_for(&label).badge();
+			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
 			let initial: String = label.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
 			Pressable(label.clone())
 				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")

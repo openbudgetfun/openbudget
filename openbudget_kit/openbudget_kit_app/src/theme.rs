@@ -215,6 +215,13 @@ pub const SCRIM: Tone = Tone {
 	dark: Rgba::new(0x08, 0x05, 0x14, 150),
 };
 
+/// The face of a drawn button that cannot be pressed yet: a pale wash of
+/// the brand, so the button keeps its place and shape.
+pub const DISABLED_FILL: Tone = tone(0xe9_e3_f7, 0x2e_28_50);
+/// The label and outline of a drawn button that cannot be pressed yet,
+/// readable on [`DISABLED_FILL`].
+pub const DISABLED_INK: Tone = tone(0x5f_56_77, 0xb8_af_d8);
+
 /// The soft shadow under Jot's floating note, which lifts it off the page
 /// it floats over without a scrim.
 pub const NOTE_SHADOW: Tone = Tone {
@@ -391,43 +398,25 @@ pub fn paper_ground() -> String {
 pub(crate) fn budget_chrome_css() -> String {
 	// LeptosKit marks a control that draws its own focus with this attribute.
 	const DRAWN: &str = "[data-lk-focus-ring=drawn]";
-	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba, shadow: Rgba, scrim: Rgba| {
+	use leptoskit_skribble::colorway::Appearance;
+	let palette = |root: &str, appearance: Appearance| {
 		format!(
-			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{}}}",
-			focus.css_hex(),
-			gap.css_hex(),
-			placeholder.css_hex(),
-			shadow.css_hex(),
-			scrim.css_hex(),
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{};--budget-disabled-fill:{};--budget-disabled-ink:{}}}",
+			BALLPOINT.get(appearance).css_hex(),
+			PAPER.get(appearance).css_hex(),
+			INK_3.get(appearance).css_hex(),
+			NOTE_SHADOW.get(appearance).css_hex(),
+			SCRIM.get(appearance).css_hex(),
+			DISABLED_FILL.get(appearance).css_hex(),
+			DISABLED_INK.get(appearance).css_hex(),
 		)
 	};
 	// The device's dark setting applies unless the person chose light in
 	// Settings, and a choice of dark applies whatever the device says, as
 	// LeptosKit's own `dark:` utilities do.
-	let light = palette(
-		":root",
-		BALLPOINT.light,
-		PAPER.light,
-		INK_3.light,
-		NOTE_SHADOW.light,
-		SCRIM.light,
-	);
-	let device_dark = palette(
-		":root:not([data-lk-appearance=light])",
-		BALLPOINT.dark,
-		PAPER.dark,
-		INK_3.dark,
-		NOTE_SHADOW.dark,
-		SCRIM.dark,
-	);
-	let chosen_dark = palette(
-		":root[data-lk-appearance=dark]",
-		BALLPOINT.dark,
-		PAPER.dark,
-		INK_3.dark,
-		NOTE_SHADOW.dark,
-		SCRIM.dark,
-	);
+	let light = palette(":root", Appearance::Light);
+	let device_dark = palette(":root:not([data-lk-appearance=light])", Appearance::Dark);
+	let chosen_dark = palette(":root[data-lk-appearance=dark]", Appearance::Dark);
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible:not({DRAWN}),
@@ -447,7 +436,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
-		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.6;cursor:not-allowed}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.6}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]{{color:var(--budget-disabled-ink)!important}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=currentColor]){{color:var(--budget-disabled-fill)!important}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=none]){{color:var(--budget-disabled-ink)!important;opacity:.7}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
@@ -991,6 +984,8 @@ mod source_tests {
 				assert!(palette.contains(&format!("--budget-{name}:{}", colour.css_hex())));
 			}
 			assert!(placeholder.contrast(gap) >= 4.5);
+			assert!(DISABLED_INK.get(appearance).contrast(DISABLED_FILL.get(appearance)) >= 4.5);
+			assert!(palette.contains(&format!("--budget-disabled-ink:{}", DISABLED_INK.get(appearance).css_hex())));
 			assert!(ring.contrast(gap) >= 3.0);
 			assert!(gap.contrast(BRAND.get(appearance)) >= 3.0);
 			for surface in [MIST, MIST_2, SELECT] {

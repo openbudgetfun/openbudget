@@ -267,6 +267,12 @@ pub(crate) fn move_sheet(
 			TextInput()
 				.id("plan-move-amount")
 				.aria_label("Move amount")
+				.placeholder(format!(
+					"{}0.00",
+					openbudget_money::currency_symbol_for_code(code)
+				))
+				.class(crate::theme::FIGURES)
+				.class("text-xl")
 				.keyboard(amount_keyboard(code))
 				.value(draft.amount.clone())
 				.on_change(updated),
@@ -409,13 +415,17 @@ pub(crate) fn move_sheet(
 								.class("min-w-0 shrink text-base font-semibold")
 								.class(crate::theme::LEADING),
 						)
-						.child(calm::money_marker(
-							plan_table::state(row),
-							&budget_amount(row.available_minor, code),
-							"text-sm",
-							"size-3.5",
-							42,
-						))
+						.child(
+							// The highlight sits at the top of its box; centre it
+							// on the name.
+							View().class("shrink-0 self-center").child(calm::money_marker(
+								plan_table::state(row),
+								&budget_amount(row.available_minor, code),
+								"text-sm",
+								"size-3.5",
+								42,
+							)),
+						)
 						.on_press(move || choose(to.clone())),
 				)
 				.child(calm::rule(Rule::Light)),

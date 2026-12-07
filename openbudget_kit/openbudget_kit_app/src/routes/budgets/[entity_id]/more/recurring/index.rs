@@ -1390,7 +1390,7 @@ fn row(
 			.child(next)
 			.child(
 				View()
-					.class("w-36 shrink-0 items-start")
+					.class("w-40 shrink-0 items-start")
 					.child(state.mark(40 + index as i64)),
 			)
 			.child(View().class("w-28 shrink-0 items-end").child(figure_text))
@@ -1497,7 +1497,7 @@ fn schedules(
 				.child(ledger_layout::column("Schedule", "min-w-0 flex-1", false))
 				.child(ledger_layout::column("How often", "w-28 shrink-0", false))
 				.child(ledger_layout::column("Next", "w-32 shrink-0", false))
-				.child(ledger_layout::column("This month", "w-36 shrink-0", false))
+				.child(ledger_layout::column("This month", "w-40 shrink-0", false))
 				.child(ledger_layout::column("Amount", "w-28 shrink-0", true))
 		});
 		View().class("w-full").children(header).child(
@@ -1653,9 +1653,27 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							.and_then(|envelope| emoji(&envelope.envelope.name));
 						match category {
 							Some(icon) => Text(icon.to_owned()).class("text-[0.8125rem] leading-4"),
-							None => Icon::Recurring.draw("size-3", INK_2),
+							None => Icon::Recurring.draw(
+								"size-3",
+								if schedule.row.amount_minor > 0 { crate::theme::MINT.pen } else { crate::theme::CORAL.pen },
+							),
 						}
 					});
+					// The day's net, short and signed: money in in mint, out in
+					// coral, so a glance shows the heavy days.
+					let net: i128 = landing.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
+					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
+					let total = (!landing.is_empty() && !currency.is_empty()).then(|| {
+						let short = crate::components::charts::axis_label(net, currency);
+						Text(if net > 0 { format!("+{short}") } else { short })
+							.class(FIGURES)
+							.class("text-[0.8125rem] leading-4 font-semibold")
+							.class(tone_class(
+								"text",
+								if net > 0 { crate::theme::MINT.pen } else { crate::theme::CORAL.pen },
+							))
+					});
+					let past = date < snapshot.today;
 					let more = (landing.len() > 3).then(|| {
 						Text(format!("+{}", landing.len() - 3))
 							.class("text-[0.8125rem] leading-4")
@@ -1675,7 +1693,8 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 									Text(date.day().to_string())
 										.class(FIGURES)
 										.class("text-sm")
-										.class(if today { "font-bold" } else { "" }),
+										.class(if today { "font-bold" } else { "" })
+										.class(tone_class("text", if past { INK_3 } else { INK })),
 								),
 						)
 						.child(
@@ -1685,6 +1704,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 								.children(marks)
 								.children(more),
 						)
+						.children(total.map(|total| total.aria_hidden(true)))
 						.on_press({
 							let day = screen.day;
 							move || day.set((!selected).then_some(date))
@@ -1746,6 +1766,32 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 				}))
 		}
 	};
+	// What the month's schedules take and bring, as two chips over the grid.
+	let totals = snapshot.month.as_ref().map(|budget| {
+		let currency = budget.currency_code.as_str();
+		let (out, inward) = days.iter().flatten().fold((0_i64, 0_i64), |(out, inward), schedule| {
+			let minor = schedule.row.amount_minor;
+			if minor < 0 { (out.saturating_add(-minor), inward) } else { (out, inward.saturating_add(minor)) }
+		});
+		let chip = |label: &str, minor: i64, hue: Hue| {
+			let (fill, words) = hue.badge();
+			View()
+				.class("flex-row items-center gap-1.5 rounded-lg px-2.5 py-1")
+				.class(tone_class("bg", fill))
+				.child(Text(label.to_owned()).class("text-sm font-semibold").class(tone_class("text", words)))
+				.child(
+					Text(format_minor_for_code(minor, currency))
+						.class(FIGURES)
+						.class("text-sm font-bold")
+						.class(tone_class("text", words)),
+				)
+		};
+		View()
+			.class("flex-row flex-wrap gap-2")
+			.test_id("recurring-month-totals")
+			.child(chip("Going out", out, CORAL))
+			.child(chip("Coming in", inward, MINT))
+	});
 	View()
 		.class("w-full min-w-0 gap-2")
 		.child(header)
@@ -1756,6 +1802,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 			.class("text-sm")
 			.class(tone_class("text", INK_2)),
 		)
+		.children(totals)
 		.child(grid)
 		.child(detail)
 }

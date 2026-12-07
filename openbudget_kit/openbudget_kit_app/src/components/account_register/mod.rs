@@ -282,6 +282,9 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
 		let status = if account.closed_at.is_some() {
 			" · Closed"
+		} else if overdrawn.is_some() && account.kind == "creditCard" {
+			// A card's balance below zero is what is owed on it, not a fault.
+			" · Owed"
 		} else if overdrawn.is_some() {
 			" · Overdrawn"
 		} else {
@@ -336,6 +339,49 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				),
 		);
 	}
+	// What the budget holds across its open accounts, when they share one
+	// currency, on a sticker above the list.
+	let open: Vec<&Account> = accounts
+		.iter()
+		.filter(|account| account.on_budget && account.closed_at.is_none())
+		.collect();
+	let total = open.first().map(|first| first.currency_code.clone()).filter(|code| {
+		open.iter().all(|account| &account.currency_code == code)
+	}).map(|code| {
+		let sum: i64 = open.iter().map(|account| account.balance_minor).sum();
+		let figure = budget_amount(sum, &code);
+		let note = format!(
+			"Across {} open account{}",
+			open.len(),
+			if open.len() == 1 { "" } else { "s" }
+		);
+		crate::components::sketch::sticker(
+			crate::theme::MINT,
+			73,
+			View()
+				.class("gap-1 px-4 py-3")
+				.test_id("accounts-total")
+				.aria_label(format!("In your budget {}. {note}", calm::spoken_amount(&figure)))
+				.child(
+					Text("IN YOUR BUDGET")
+						.aria_hidden(true)
+						.class("text-[0.8125rem] font-bold tracking-wider"),
+				)
+				.child(
+					Text(figure)
+						.aria_hidden(true)
+						.class(crate::theme::FIGURES)
+						.class("text-2xl")
+						.class(crate::theme::LARGE_LEADING),
+				)
+				.child(
+					Text(note)
+						.aria_hidden(true)
+						.class("text-sm")
+						.class(tone_class("text", crate::theme::INK_2)),
+				),
+		)
+	});
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
@@ -366,6 +412,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					),
 			)
 			.children(notice)
+			.children(total)
 			.child(list)
 			.child(wallets),
 	)
@@ -627,7 +674,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.child(
 							View()
 								.class("min-w-0 flex-row items-center gap-2")
-								.child(calm::title(&account.name))
+								.child(calm::title_in(&account.name, crate::theme::MINT))
 								.child(
 									View()
 										.class("shrink-0 rounded-md px-2 py-1")

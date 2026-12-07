@@ -10,8 +10,6 @@ use openbudget_serverpod_client::CreateAccount;
 use openbudget_serverpod_client::UpdateAccount;
 
 use super::Context;
-use super::entry::field;
-use super::entry::labeled;
 use super::table;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -26,6 +24,26 @@ use crate::theme::FIGURES;
 use crate::theme::INK_2;
 use crate::theme::MIST;
 use leptoskit_skribble::ink::tone_class;
+
+/// A field in this sheet: drawn in the same hand as the rest of the app's
+/// forms, with an example in place of a repeated label.
+fn field(label: &str, value: &str) -> Element {
+	let example = match label {
+		"Account name" => "Like Joint current or Rainy day",
+		"Opening balance" => "0.00",
+		"Opening date" => "YYYY-MM-DD",
+		"Currency code" => "GBP",
+		other => other,
+	};
+	TextInput()
+		.aria_label(label.to_owned())
+		.value(value.to_owned())
+		.placeholder(example.to_owned())
+}
+
+fn labeled(label: &str, field: Element) -> Element {
+	crate::components::sketch::labeled_editor(label, field, 17 + label.len() as i64)
+}
 
 /// Why the account's controls wait while it saves.
 const SAVING: &str = "Saving the account…";

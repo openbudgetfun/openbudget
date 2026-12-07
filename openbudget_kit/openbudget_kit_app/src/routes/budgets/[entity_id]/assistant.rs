@@ -1038,13 +1038,23 @@ fn limits() -> Element {
 				.class(DISPLAY)
 				.class("text-lg"),
 		)
-		.child(
-			Text("Move money or edit anything without you pressing a button.")
-				.class("w-full text-sm"),
-		)
-		.child(
-			Text("See your bank logins. It only reads what’s in OpenBudget.")
-				.class("w-full text-sm"),
+		.children(
+			[
+				"Move money or edit anything without you pressing a button.",
+				"See your bank logins. It only reads what’s in OpenBudget.",
+			]
+			.map(|line| {
+				// A cross, so the list never reads as things it can do.
+				View()
+					.class("w-full flex-row items-start gap-2")
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("pt-0.5")
+							.child(Icon::Close.draw("size-4", crate::theme::CORAL.pen)),
+					)
+					.child(Text(line).class("min-w-0 flex-1 text-sm"))
+			}),
 		)
 }
 
@@ -1418,12 +1428,9 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.class("relative h-full w-[17rem] shrink-0 gap-3 px-3 py-5")
 				.child(calm::column_rule(Rule::Light))
 				.child(
-					View().class("w-full gap-1 px-3").child(title).child(
-						Text("Guidance, not advice")
-							.class(BODY)
-							.class("text-sm")
-							.class(tone_class("text", INK_2)),
-					),
+					// The composer says "Guidance, not advice" once, where
+					// questions are asked.
+					View().class("w-full gap-1 px-3").child(title),
 				)
 				.child(
 					ledger_layout::quiet_action("New conversation", Icon::Add)

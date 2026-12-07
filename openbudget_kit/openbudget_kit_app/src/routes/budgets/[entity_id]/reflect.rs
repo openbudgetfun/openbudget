@@ -360,7 +360,10 @@ async fn read(
 	let entity_id = route.entity_id.as_str();
 	let period = Period::resolve(&route, budget.current);
 	let (first, last) = (month_key(period.first), month_key(period.last));
-	let (rows, mut summaries, accounts) = futures::try_join!(
+	// Every category's name, so colours are dealt over the same set Plan
+	// deals them over; without it a category keeps its own hue.
+	let envelopes = async { Ok::<_, Error>(client.list_envelopes(&token, entity_id).await.unwrap_or_default()) };
+	let (rows, mut summaries, accounts, envelopes) = futures::try_join!(
 		client.report_spending(
 			&token,
 			entity_id,
@@ -371,6 +374,7 @@ async fn read(
 		),
 		client.report_month_summaries(&token, entity_id, first, last),
 		client.list_accounts(&token, entity_id),
+		envelopes,
 	)?;
 
 	// A missing month cannot contribute a reliable income total.
@@ -417,7 +421,8 @@ async fn read(
 		});
 		entry.spent += spent(row.outflow_minor);
 	}
-	let names = categories.values().filter(|category| category.id.is_some()).map(|category| category.name.clone()).collect();
+	let mut names: Vec<String> = categories.values().filter(|category| category.id.is_some()).map(|category| category.name.clone()).collect();
+	names.extend(envelopes.into_iter().map(|envelope| envelope.name));
 	let mut categories: Vec<_> = categories
 		.into_values()
 		.filter(|category| category.spent > 0)
@@ -698,10 +703,16 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 		.enumerate()
 		.map(|(index, month)| {
 			let first_of_year = month.date.month() == 1 || index == 0;
-			if report.period.first.year() != report.period.last.year() && first_of_year {
+			let name = if report.period.first.year() != report.period.last.year() && first_of_year {
 				month.date.format("%b %y").to_string()
 			} else {
 				month.date.format("%b").to_string()
+			};
+			// The month still running is not a full bar yet; say so.
+			if month.date == current && report.months.len() > 1 {
+				format!("{name} so far")
+			} else {
+				name
 			}
 		})
 		.collect();
@@ -1767,7 +1778,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Reflect"))
+			.child(calm::title_in("Reflect", crate::theme::GRAPE))
 			.child(Text("Sign in to see your reports."))
 			.child(
 				HandButton::builder()

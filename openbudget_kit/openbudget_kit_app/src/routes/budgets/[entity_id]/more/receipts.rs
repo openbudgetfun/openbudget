@@ -263,7 +263,7 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 			.class(GUTTER)
 			.class("gap-4")
 			.child(back.class("self-start"))
-			.child(calm::title(En.receipt_inbox_title()))
+			.child(calm::title_in(En.receipt_inbox_title(), crate::theme::GRAPE))
 			.children((!state.rows.is_empty()).then_some(list))
 			.children(paging),
 	)

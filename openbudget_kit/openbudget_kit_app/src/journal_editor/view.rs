@@ -75,7 +75,7 @@ fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
 			View()
 				.class("w-full max-w-md self-center shrink-0 gap-4 px-6 pt-8 pb-4")
 				.child(back)
-				.child(calm::title(title)),
+				.child(calm::title_in(title, crate::theme::TEAL)),
 		)
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(

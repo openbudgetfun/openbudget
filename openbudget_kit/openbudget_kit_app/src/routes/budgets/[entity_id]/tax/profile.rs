@@ -167,9 +167,20 @@ impl Form {
 }
 #[track_caller]
 fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
+	hinted(label, None, options)
+}
+
+/// A question with a line under its label that says what it means.
+#[track_caller]
+fn hinted(label: &str, hint: Option<&str>, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.class("w-full gap-1")
 		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
+		.children(hint.map(|hint| {
+			Text(hint.to_owned())
+				.class("w-full pb-1 text-sm")
+				.class(tone_class("text", INK_2))
+		}))
 		.child(calm_forms::choice_group(label, options))
 }
 #[component]
@@ -186,24 +197,26 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 						.child(Text("United Kingdom").class(DISPLAY).class("text-xl"))
 						.child(
 							Text(if f.company {
-								"Entity kind: Company"
+								"Filing as a company"
 							} else {
-								"Entity kind: Individual"
+								"Filing as an individual"
 							})
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
 						),
 				)
-				.child(choices(
+				.child(hinted(
 					"VAT",
+					Some("Registered with HMRC to charge VAT."),
 					[("Yes", true), ("No", false)].map(|(label, value)| {
 						calm_forms::choice(label, f.sales == value)
 							.aria_label(format!("VAT: {label}"))
 							.on_press(move || form.update(|f| f.sales = value))
 					}),
 				))
-				.child(choices(
+				.child(hinted(
 					"Tax resident",
+					Some("Usually yes if you lived in the UK this tax year. HMRC’s residence test decides."),
 					[
 						("Yes", Some(true)),
 						("No", Some(false)),
@@ -215,8 +228,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.on_press(move || form.update(|f| f.resident = value))
 					}),
 				))
-				.child(choices(
+				.child(hinted(
 					"US person",
+					Some("A US citizen or green card holder, wherever you live."),
 					[
 						("Yes", Some(true)),
 						("No", Some(false)),
@@ -228,8 +242,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.on_press(move || form.update(|f| f.us = value))
 					}),
 				))
-				.child(choices(
+				.child(hinted(
 					"Scottish taxpayer",
+					Some("You live in Scotland, so Scottish income tax bands apply."),
 					[("Yes", true), ("No", false)].map(|(label, value)| {
 						calm_forms::choice(label, f.scottish == value)
 							.aria_label(format!("Scottish taxpayer: {label}"))
@@ -578,7 +593,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 							entity_id: route.entity_id.clone(),
 						},
 					))
-					.child(calm::title("Tax profile"))
+					.child(calm::title_in("Tax profile", crate::theme::CORAL))
 					.child(
 						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
 							.class("text-sm")

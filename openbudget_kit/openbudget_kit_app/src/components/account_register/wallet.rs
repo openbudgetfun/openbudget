@@ -179,7 +179,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 		.child(
 			View()
 				.class("min-w-0 flex-row flex-wrap items-center gap-2")
-				.child(calm::title(&account.name))
+				.child(calm::title_in(&account.name, crate::theme::MINT))
 				.child(
 					View()
 						.class("shrink-0 flex-row items-center gap-1 rounded-md px-2 py-1")
