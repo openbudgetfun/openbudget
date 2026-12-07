@@ -3,6 +3,7 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -53,6 +54,7 @@ use crate::theme::INVOICE_ACCENTS;
 use crate::theme::NEEDS_MONEY_MARKER;
 use crate::theme::NEEDS_MONEY_PEN;
 use crate::theme::NOTHING_LEFT_MARKER;
+use crate::theme::OPENBUDGET;
 use crate::theme::OVERSPENT_MARKER;
 use crate::theme::OVERSPENT_PEN;
 use crate::theme::PAPER;
@@ -102,7 +104,7 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 		},
 	};
 	let title = match (&route.view, &route.invoice, &state.detail) {
-		(Some(_), _, _) => En.invoices_details_title().to_owned(),
+		(Some(view), _, _) if view == "details" => En.invoices_details_title().to_owned(),
 		(_, Some(id), _) if id == "new" => En.invoices_new_title().to_owned(),
 		(_, Some(_), Some(detail)) => detail
 			.invoice
@@ -208,15 +210,30 @@ pub(crate) fn state_label(state: InvoiceState) -> &'static str {
 	}
 }
 
-fn chip(state: InvoiceState) -> Element {
-	let (border, fill, ink) = match state {
+/// A chip's outline, fill and words for each state.
+fn chip_tones(state: InvoiceState) -> (Tone, Tone, Tone) {
+	match state {
 		InvoiceState::Draft => (CONTROL, PAPER, INK_2),
 		InvoiceState::AwaitingPayment | InvoiceState::Sent => (BALLPOINT, SELECT, BALLPOINT),
-		InvoiceState::PartiallyPaid => (NEEDS_MONEY_PEN, NEEDS_MONEY_MARKER, NEEDS_MONEY_PEN),
-		InvoiceState::Paid => (FUNDED_PEN, FUNDED_MARKER, FUNDED_PEN),
-		InvoiceState::Overdue => (OVERSPENT_PEN, OVERSPENT_MARKER, OVERSPENT_PEN),
+		// A marker is as bright as its pen in dark mode, so words on it use
+		// the ink the theme picks for that marker.
+		InvoiceState::PartiallyPaid => (
+			NEEDS_MONEY_PEN,
+			NEEDS_MONEY_MARKER,
+			OPENBUDGET.on(NEEDS_MONEY_MARKER),
+		),
+		InvoiceState::Paid => (FUNDED_PEN, FUNDED_MARKER, OPENBUDGET.on(FUNDED_MARKER)),
+		InvoiceState::Overdue => (
+			OVERSPENT_PEN,
+			OVERSPENT_MARKER,
+			OPENBUDGET.on(OVERSPENT_MARKER),
+		),
 		InvoiceState::Voided => (INK_3, NOTHING_LEFT_MARKER, INK_3),
-	};
+	}
+}
+
+fn chip(state: InvoiceState) -> Element {
+	let (border, fill, ink) = chip_tones(state);
 	View()
 		.class("shrink-0 rounded-[0.875rem] border px-2 py-0.5")
 		.class(tone_class("border", border))
@@ -626,17 +643,16 @@ fn details(screen: &Screen, state: &State) -> Element {
 		);
 
 	let save = screen.clone();
-	body.children(form.problem.clone().map(Alert))
-		.child(
-			SketchPrimary(
-				state
-					.busy
-					.clone()
-					.unwrap_or_else(|| En.invoices_save_details().to_owned()),
-			)
-			.enabled(!busy)
-			.on_press(move || save.save_details()),
+	body.children(form.problem.clone().map(Alert)).child(
+		SketchPrimary(
+			state
+				.busy
+				.clone()
+				.unwrap_or_else(|| En.invoices_save_details().to_owned()),
 		)
+		.enabled(!busy)
+		.on_press(move || save.save_details()),
+	)
 }
 
 fn vat_choice(
@@ -1410,6 +1426,36 @@ fn panel(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 						)
 						.child(cancel()),
 				)
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn every_status_chip_reads_in_light_and_dark() {
+		for state in [
+			InvoiceState::Draft,
+			InvoiceState::AwaitingPayment,
+			InvoiceState::Sent,
+			InvoiceState::PartiallyPaid,
+			InvoiceState::Paid,
+			InvoiceState::Overdue,
+			InvoiceState::Voided,
+		] {
+			let (_, fill, ink) = chip_tones(state);
+			for (mode, words, ground) in [
+				("light", ink.light, fill.light),
+				("dark", ink.dark, fill.dark),
+			] {
+				let contrast = words.contrast(ground);
+				assert!(
+					contrast >= 4.5,
+					"{state:?} chip in {mode} is {contrast:.2}:1"
+				);
+			}
 		}
 	}
 }
