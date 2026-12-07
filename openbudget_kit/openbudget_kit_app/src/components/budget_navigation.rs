@@ -78,12 +78,32 @@ pub(crate) fn navigation_row(
 	route: impl Into<Route>,
 ) -> Element {
 	let label = label.into();
+	let route = route.into();
+	// A screen that has a section colour shows it here too, on a small
+	// tile with its icon, so a place looks the same wherever it is offered.
+	let mark = match &route {
+		Route::Recurring(_) => Some((Icon::Recurring, crate::theme::SUN)),
+		Route::Assistant(_) => Some((Icon::Guide, crate::theme::SKY)),
+		Route::Tax(_) => Some((Icon::Taxes, crate::theme::CORAL)),
+		Route::Books(_) => Some((Icon::Books, crate::theme::TEAL)),
+		Route::Budgets(_) => Some((Icon::Plan, crate::theme::PINK)),
+		Route::InboxReceipts(_) => Some((Icon::Paperclip, crate::theme::MINT)),
+		_ => None,
+	};
 	navigation
 		.link(route, label.clone())
 		.role(Role::Link)
 		.test_id("budget-nav-link")
-		.class("min-h-11 flex-row items-center justify-between gap-2 py-2")
+		.class("min-h-11 flex-row items-center justify-between gap-3 py-2")
 		.child(calm::row_rule(calm::Rule::Light))
+		.children(mark.map(|(icon, hue)| {
+			View()
+				.aria_hidden(true)
+				.class("size-8 shrink-0 items-center justify-center rounded-lg border-2")
+				.class(leptoskit_skribble::ink::tone_class("bg", hue.wash))
+				.class(leptoskit_skribble::ink::tone_class("border", hue.pen))
+				.child(icon.draw("size-5", hue.pen))
+		}))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
 		.child(Icon::Right.draw("size-4", crate::theme::INK_2))
 }

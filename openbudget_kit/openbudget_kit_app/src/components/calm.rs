@@ -81,7 +81,7 @@ pub(crate) enum Line {
 impl Line {
 	fn classes(self) -> (&'static str, &'static str) {
 		match self {
-			Self::Small => ("text-xs leading-4", "h-4"),
+			Self::Small => ("text-[0.8125rem] leading-4", "h-4"),
 			Self::Body => ("text-sm leading-5", "h-5"),
 		}
 	}
@@ -242,10 +242,44 @@ pub(crate) fn arrives(element: Element) -> Element {
 /// Tab order.
 #[track_caller]
 pub(crate) fn title(text: &str) -> Element {
-	Heading(1, text)
-		.class(DISPLAY)
-		.class(crate::theme::TITLE)
-		.focus_on(on_arrival(text, FocusRequest::new()))
+	title_in(text, crate::theme::PINK)
+}
+
+/// A page title with its section's squiggle in `hue` under it.
+#[track_caller]
+pub(crate) fn title_in(text: &str, hue: crate::theme::Hue) -> Element {
+	with_squiggle(
+		Heading(1, text)
+			.class(DISPLAY)
+			.class(crate::theme::TITLE)
+			.focus_on(on_arrival(text, FocusRequest::new())),
+		hue,
+	)
+}
+
+/// A page heading with its section's squiggle under it.
+pub(crate) fn with_squiggle(heading: Element, hue: crate::theme::Hue) -> Element {
+	View()
+		.class("min-w-0 gap-0.5")
+		.child(heading)
+		.child(squiggle(hue.pen))
+}
+
+/// A short wavy line drawn by hand under a page title, in `pen`.
+pub(crate) fn squiggle(pen: leptoskit_skribble::Tone) -> Element {
+	use leptoskit_skribble::InkDrawing;
+	use leptoskit_skribble::skribble_core::InkScaling;
+	let mut drawing = InkDrawing::new(64.0, 10.0, InkScaling::Stretch);
+	drawing.push_stroke(
+		"M2 6 Q7 1.5 12 5.5 Q17 9.5 22 5.2 Q27 1 32 5.4 Q37 9.6 42 5.3 Q47 1.2 52 5.6 Q57 9.2 62 4.6"
+			.into(),
+		pen,
+		2.4,
+	);
+	View()
+		.class("relative h-2.5 w-16")
+		.aria_hidden(true)
+		.child(leptoskit_skribble::ink::layer(&drawing))
 }
 
 /// A sheet's title. It takes focus once each time the sheet opens, so
@@ -291,12 +325,13 @@ pub(crate) fn page(
 	)
 }
 
-/// A page's column inside its scroll view, no wider than `max_width`. The
-/// column centres itself rather than asking the scroll view to centre its
-/// children, so every host puts it in the middle of a wide window.
+/// A page's column inside its scroll view, no wider than `max_width`. On a
+/// phone or tablet it centres itself; from 900 points, where the sidebar
+/// sits beside it, it starts at the same left edge on every page, as an
+/// admin screen's content does.
 pub(crate) fn column(max_width: &str) -> Element {
 	View()
-		.class("w-full self-center py-8")
+		.class("w-full self-center py-8 min-[900px]:self-start")
 		.class(max_width)
 		.class(crate::theme::GUTTER)
 }
@@ -525,6 +560,205 @@ pub(crate) fn primary_with_reason(button: Element, reason: Option<String>) -> El
 				.child(disabled_reason(reason))
 		}
 		None => button,
+	}
+}
+
+/// A screen's empty state on a sticker card in `hue`: the screen's icon on a
+/// drawn disc, one sentence, and the one action that fixes it. Use it where
+/// a whole screen or section has nothing yet; [`empty`] stays for a quiet
+/// line inside a list.
+pub(crate) fn empty_card(
+	icon: Icon,
+	hue: crate::theme::Hue,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+) -> Element {
+	use leptoskit_skribble::FillStyle;
+	use leptoskit_skribble::skribble_core::Canvas;
+	use leptoskit_skribble::skribble_core::Ink;
+	use leptoskit_skribble::skribble_core::InkShape;
+	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(64.0, 64.0), 71, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Hachure, hue.pen);
+	let content = View()
+		.class("gap-3 px-5 py-5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-5")
+		.child(
+			View()
+				.class("relative size-16 shrink-0 items-center justify-center")
+				.aria_hidden(true)
+				.child(layer(&disc.drawing()))
+				.child(
+					View()
+						.class("relative size-11 items-center justify-center rounded-[22px]")
+						.class(tone_class("bg", crate::theme::PAPER))
+						.child(icon.draw("size-7", hue.pen)),
+				),
+		)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-3")
+				.child(Text(sentence.into()).class("text-lg").class(crate::theme::LARGE_LEADING))
+				.children(fix),
+		);
+	View()
+		.class("w-full max-w-2xl py-2")
+		.child(crate::components::sketch::sticker(hue, 73, content))
+}
+
+/// What a screen will show once it has something, for [`empty_hero`]: an
+/// icon, a short name and one line about it.
+pub(crate) type Preview = (Icon, &'static str, &'static str);
+
+/// A whole screen's empty state, designed rather than left blank: a large
+/// drawn disc with the screen's icon, a headline, one sentence, the action
+/// that fills the screen, and up to three cards that show what will appear
+/// here, each in its own hue so the empty page is still bright.
+pub(crate) fn empty_hero(
+	icon: Icon,
+	hue: crate::theme::Hue,
+	headline: &str,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+	previews: &[Preview],
+) -> Element {
+	use leptoskit_skribble::FillStyle;
+	use leptoskit_skribble::skribble_core::Canvas;
+	use leptoskit_skribble::skribble_core::Ink;
+	use leptoskit_skribble::skribble_core::InkShape;
+	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(112.0, 112.0), 83, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Hachure, hue.pen);
+	let art = View()
+		.class("relative size-24 shrink-0 items-center justify-center min-[600px]:size-28")
+		.aria_hidden(true)
+		.child(layer(&disc.drawing()))
+		.child(
+			View()
+				.class("relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]")
+				.class(tone_class("bg", crate::theme::PAPER))
+				.child(icon.draw("size-9 min-[600px]:size-10", hue.pen)),
+		);
+	let content = View()
+		.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
+		.child(art)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-2")
+				.child(
+					Heading(2, headline)
+						.class(DISPLAY)
+						.class("text-2xl")
+						.class(crate::theme::LEADING),
+				)
+				.child(
+					Text(sentence.into())
+						.class("text-base")
+						.class(crate::theme::LARGE_LEADING),
+				)
+				.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))),
+		);
+	View()
+		.class("w-full max-w-4xl gap-5 py-2")
+		.child(crate::components::sketch::sticker(hue, 79, content))
+		.children((!previews.is_empty()).then(|| self::previews(hue, previews)))
+}
+
+/// Cards that show what a screen will hold once it has something, each
+/// tinted in a hue other than the screen's own.
+pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element {
+	let others: Vec<_> = crate::theme::HUES
+		.iter()
+		.copied()
+		.filter(|other| *other != hue)
+		.collect();
+	let cards = previews.iter().enumerate().map(|(index, (icon, name, line))| {
+		let tint = others[(index * 2 + 1) % others.len()];
+		let (wash, pen) = tint.badge();
+		View()
+			.class("min-w-0 flex-row items-start gap-3 rounded-xl border-2 px-4 py-3 min-[900px]:flex-1")
+			.class(tone_class("border", crate::theme::RULE))
+			.class(tone_class("bg", crate::theme::PAPER))
+			.child(
+				View()
+					.class("size-10 shrink-0 items-center justify-center rounded-xl")
+					.class(tone_class("bg", wash))
+					.aria_hidden(true)
+					.child(icon.draw("size-5", pen)),
+			)
+			.child(
+				View()
+					.class("min-w-0 flex-1 gap-0.5")
+					.child(Text(*name).class("text-base font-bold"))
+					.child(
+						Text(*line)
+							.class("text-sm")
+							.class(crate::theme::LARGE_LEADING)
+							.class(tone_class("text", crate::theme::INK_2)),
+					),
+			)
+	});
+	View()
+		.class("w-full max-w-4xl gap-3")
+		.child(
+			Text("What you'll see here")
+				.class("text-sm font-bold tracking-wide")
+				.class(tone_class("text", crate::theme::INK_2)),
+		)
+		.child(View().class("gap-3 min-[900px]:flex-row").children(cards))
+}
+
+/// A choice drawn as a sticker card in its name's hue: a badge with `icon`,
+/// the name, one detail line, an optional figure on the right and a chevron.
+/// The whole card is the button.
+pub(crate) fn choice_card(
+	icon: Icon,
+	name: &str,
+	detail: &str,
+	figure: Option<String>,
+	enabled: bool,
+	press: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	let hue = crate::theme::hue_for(name);
+	let (wash, pen) = hue.badge();
+	let row = Pressable(name.to_owned())
+		.enabled(enabled)
+		.on_press(press)
+		.class("relative min-h-14 w-full flex-row items-center gap-3 px-3 py-2")
+		.child(
+			View()
+				.class("size-9 shrink-0 items-center justify-center rounded-lg")
+				.class(tone_class("bg", wash))
+				.aria_hidden(true)
+				.child(icon.draw("size-5", pen).test_id("plan-button-icon")),
+		)
+		.child(
+			View()
+				.class("min-w-0 flex-1")
+				.child(Text(name.to_owned()).class("text-base font-semibold").class(crate::theme::LEADING))
+				.child(
+					Text(detail.to_owned())
+						.class("text-sm")
+						.class(crate::theme::LEADING)
+						.class(tone_class("text", crate::theme::INK_2)),
+				),
+		)
+		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-lg")))
+		.child(Icon::Right.draw("size-4 shrink-0", hue.pen).test_id("plan-button-icon"));
+	View()
+		.class("w-full max-w-2xl")
+		.child(crate::components::sketch::sticker(hue, 37 + name.len() as i64, row))
+}
+
+/// What an account's stored kind is called in words.
+pub(crate) fn account_kind_name(kind: &str) -> &'static str {
+	match kind {
+		"checking" => "Current account",
+		"savings" => "Savings",
+		"creditCard" => "Credit card",
+		"cash" => "Cash",
+		"loan" => "Loan",
+		"mortgage" => "Mortgage",
+		_ => "Account",
 	}
 }
 

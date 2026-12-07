@@ -167,11 +167,39 @@ impl Form {
 }
 #[track_caller]
 fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
+	hinted(label, None, options)
+}
+
+/// A question with a line under its label that says what it means.
+#[track_caller]
+fn hinted(label: &str, hint: Option<&str>, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
 	View()
 		.class("w-full gap-1")
 		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
+		.children(hint.map(|hint| {
+			Text(hint.to_owned())
+				.class("w-full pb-1 text-sm")
+				.class(tone_class("text", INK_2))
+		}))
 		.child(calm_forms::choice_group(label, options))
 }
+/// Whether the budget charges VAT, asked in the words of who files.
+fn vat(f: &Form, form: RwSignal<Form>) -> Element {
+	hinted(
+		"VAT",
+		Some(if f.company {
+			"Yes if the company is registered with HMRC to charge VAT."
+		} else {
+			"Yes only if you trade on your own account and HMRC registered you for VAT."
+		}),
+		[("Yes", true), ("No", false)].map(|(label, value)| {
+			calm_forms::choice(label, f.sales == value)
+				.aria_label(format!("VAT: {label}"))
+				.on_press(move || form.update(|f| f.sales = value))
+		}),
+	)
+}
+
 #[component]
 pub fn Fields(form: RwSignal<Form>) -> Element {
 	For(
@@ -186,28 +214,24 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 						.child(Text("United Kingdom").class(DISPLAY).class("text-xl"))
 						.child(
 							Text(if f.company {
-								"Entity kind: Company"
+								"Filing as a company"
 							} else {
-								"Entity kind: Individual"
+								"Filing as an individual"
 							})
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
 						),
 				)
-				.child(choices(
-					"VAT",
-					[("Yes", true), ("No", false)].map(|(label, value)| {
-						calm_forms::choice(label, f.sales == value)
-							.aria_label(format!("VAT: {label}"))
-							.on_press(move || form.update(|f| f.sales = value))
-					}),
-				))
-				.child(choices(
+				// A company is asked about VAT first; a person, who rarely
+				// trades, is asked last and in their own terms.
+				.children(f.company.then(|| vat(&f, form)))
+				.child(hinted(
 					"Tax resident",
+					Some("Usually yes if you lived in the UK this tax year; HMRC’s residence test decides."),
 					[
-						("Not answered", None),
 						("Yes", Some(true)),
 						("No", Some(false)),
+						("Not sure", None),
 					]
 					.map(|(label, value)| {
 						calm_forms::choice(label, f.resident == value)
@@ -215,12 +239,13 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.on_press(move || form.update(|f| f.resident = value))
 					}),
 				))
-				.child(choices(
+				.child(hinted(
 					"US person",
+					Some("Yes if you are a US citizen or green card holder, wherever you live."),
 					[
-						("Not answered", None),
 						("Yes", Some(true)),
 						("No", Some(false)),
+						("Not sure", None),
 					]
 					.map(|(label, value)| {
 						calm_forms::choice(label, f.us == value)
@@ -228,8 +253,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.on_press(move || form.update(|f| f.us = value))
 					}),
 				))
-				.child(choices(
+				.child(hinted(
 					"Scottish taxpayer",
+					Some("Yes if you live in Scotland; Scottish income tax bands then apply."),
 					[("Yes", true), ("No", false)].map(|(label, value)| {
 						calm_forms::choice(label, f.scottish == value)
 							.aria_label(format!("Scottish taxpayer: {label}"))
@@ -258,7 +284,8 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.aria_label(format!("Postgraduate loan: {label}"))
 							.on_press(move || form.update(|f| f.postgraduate = value))
 					}),
-				));
+				))
+				.children((!f.company).then(|| vat(&f, form)));
 			if f.company {
 				view = view
 					.child(Text(format!(
@@ -326,8 +353,8 @@ fn kind(entity: &Entity) -> &'static str {
 	}
 }
 /// Reads the entity and its profile. `saved` keeps what the server holds,
-/// so the page can say when answers have changed since; it stays empty
-/// until a profile exists.
+/// so the page can say when answers have changed since; before a profile
+/// exists it holds the blank answers the page starts from.
 fn load(
 	session: session::Session,
 	nav: Navigation,
@@ -371,10 +398,12 @@ fn load(
 			&& session.generation() == generation
 			&& request_generation.get() == request_id
 		{
-			let (result, exists) = result.unwrap_or((State::Error, false));
+			let (result, _exists) = result.unwrap_or((State::Error, false));
 			if let State::Ready(ref entity, ref data) = result {
 				form.set(data.clone());
-				saved.set(exists.then(|| data.payload(kind(entity)).ok()).flatten());
+				// A budget with no profile yet starts from the blank answers, so
+				// an untouched page has nothing waiting to be saved.
+				saved.set(data.payload(kind(entity)).ok());
 			}
 			state.set(result);
 		}
@@ -550,7 +579,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				// The bar keeps to the form's column, so Save sits under it.
 				.child(
 					View()
-						.class("w-full max-w-[36rem] gap-2 self-center min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
+						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
 						.class(crate::theme::GUTTER)
 						.child(
 							Status(words)
@@ -576,7 +605,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 							entity_id: route.entity_id.clone(),
 						},
 					))
-					.child(calm::title("Tax profile"))
+					.child(calm::title_in("Tax profile", crate::theme::CORAL))
 					.child(
 						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
 							.class("text-sm")
@@ -725,7 +754,7 @@ mod route_tests {
 						let expected = if reload {
 							"Tax resident: Yes, selected"
 						} else {
-							"Tax resident: Not answered, selected"
+							"Tax resident: Not sure, selected"
 						};
 						for _ in 0..200 {
 							tokio::time::sleep(Duration::from_millis(10)).await;

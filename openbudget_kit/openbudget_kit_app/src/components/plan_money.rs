@@ -463,7 +463,7 @@ impl Money {
 			return Some(
 				Text("Saving…")
 					.test_id("plan-saving")
-					.class("px-3 text-xs")
+					.class("px-3 text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			);
 		}
@@ -755,7 +755,7 @@ impl Money {
 		};
 		let shortcuts = if navigation::table_width() {
 			Text(hint)
-				.class("text-xs")
+				.class("text-[0.8125rem]")
 				.class(tone_class("text", BALLPOINT))
 		} else {
 			// The keypad has no letters: the shortcuts are buttons that type
@@ -857,7 +857,8 @@ impl Money {
 			.child(
 				Heading(2, "Fill what's needed")
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					// A short preview: its title stays small so the page shows above it.
+					.class("min-w-0 flex-1 text-2xl leading-8"),
 			)
 			.child(
 				plan_inspector::close_button("Close Fill", move || cancel.close_sheet())
@@ -872,7 +873,11 @@ impl Money {
 			.children((!skipped.is_empty()).then(|| Text(format!("Still short after Fill: {}.", skipped.join(", "))).class("text-sm")))
 			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))));
 		let footer =
-			sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code)))
+			sketch::SketchPrimary(format!(
+				"Fill {count} {} · {}",
+				if count == 1 { "category" } else { "categories" },
+				budget_amount(total, code)
+			))
 				.on_press(apply.clone());
 		plan_inspector::sheet(
 			"Fill what's needed",

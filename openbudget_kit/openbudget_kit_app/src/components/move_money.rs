@@ -69,7 +69,7 @@ fn header(title: &str, selection: &Selection) -> Element {
 		.child(
 			Heading(2, title.to_owned())
 				.class(DISPLAY)
-				.class("min-w-0 flex-1 text-xl leading-7"),
+				.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 		)
 		.child(
 			plan_inspector::close_button("Close", move || close.close_sheet())
@@ -267,6 +267,12 @@ pub(crate) fn move_sheet(
 			TextInput()
 				.id("plan-move-amount")
 				.aria_label("Move amount")
+				.placeholder(format!(
+					"{}0.00",
+					openbudget_money::currency_symbol_for_code(code)
+				))
+				.class(crate::theme::FIGURES)
+				.class("text-xl")
 				.keyboard(amount_keyboard(code))
 				.value(draft.amount.clone())
 				.on_change(updated),
@@ -310,6 +316,7 @@ pub(crate) fn move_sheet(
 	let search_input = submits(
 		TextInput()
 			.aria_label("Find a destination")
+			.placeholder("Find a category")
 			.value(draft.search)
 			.class("min-h-11")
 			.focus_on(destination_focus)
@@ -403,14 +410,22 @@ pub(crate) fn move_sheet(
 						.class("min-h-11 flex-row items-center justify-between gap-2 px-2")
 						.class(tone_class("bg", if selected { SELECT } else { PAPER }))
 						.aria_pressed(selected)
-						.child(Text(name.clone()).class("min-w-0 shrink text-sm font-semibold"))
-						.child(calm::money_marker(
-							plan_table::state(row),
-							&budget_amount(row.available_minor, code),
-							"text-sm",
-							"size-3.5",
-							42,
-						))
+						.child(
+							Text(name.clone())
+								.class("min-w-0 shrink text-base font-semibold")
+								.class(crate::theme::LEADING),
+						)
+						.child(
+							// The highlight sits at the top of its box; centre it
+							// on the name.
+							View().class("shrink-0 self-center").child(calm::money_marker(
+								plan_table::state(row),
+								&budget_amount(row.available_minor, code),
+								"text-sm",
+								"size-3.5",
+								42,
+							)),
+						)
 						.on_press(move || choose(to.clone())),
 				)
 				.child(calm::rule(Rule::Light)),
@@ -428,7 +443,12 @@ pub(crate) fn move_sheet(
 		} else {
 			amount
 		})
-		.child(search_input)
+		.child(
+			View()
+				.class("gap-2 pt-2")
+				.child(Text("Move to").class(crate::theme::DISPLAY).class("text-xl"))
+				.child(sketch::sketch_input(search_input)),
+		)
 		.child(options);
 	// The preview and the action stay pinned below the list of destinations.
 	let footer = View()

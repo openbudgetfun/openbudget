@@ -93,7 +93,27 @@ fn side(minor: i64, currency: &str) -> String {
 	}
 }
 
-/// What the rows on the screen add up to, debit then credit.
+/// An account's balance as a trial balance shows it: the net, on the side
+/// it falls, so no row carries both a debit and a credit.
+fn net(debit: i64, credit: i64) -> (i64, i64) {
+	if debit >= credit {
+		(debit.saturating_sub(credit), 0)
+	} else {
+		(0, credit.saturating_sub(debit))
+	}
+}
+
+/// What the net rows on the screen add up to, debit then credit. They
+/// balance exactly when the gross movements do.
+fn net_totals(report: &TrialBalance) -> (i64, i64) {
+	report.rows.iter().fold((0, 0), |(debit, credit), row| {
+		let (d, c) = net(row.debit_minor, row.credit_minor);
+		(debit.saturating_add(d), credit.saturating_add(c))
+	})
+}
+
+/// What the rows' gross movements add up to, debit then credit, which is
+/// what the books send as their totals.
 fn shown_totals(report: &TrialBalance) -> (i64, i64) {
 	report.rows.iter().fold((0, 0), |(debit, credit), row| {
 		(
@@ -131,7 +151,7 @@ fn statement(report: &TrialBalance) -> Element {
 	let currency = &report.currency_code;
 	match verdict(report) {
 		Verdict::Balanced => {
-			let (debit, _) = shown_totals(report);
+			let (debit, _) = net_totals(report);
 			View()
 				.role(Role::Status)
 				.test_id("books-balanced")
@@ -240,6 +260,110 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 	groups
 }
 
+/// Four figures above the books: what the business holds, what it owes,
+/// what came in and what it kept after costs, each on its own sticker so the
+/// page answers "how are we doing" before anyone reads a table.
+fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Element {
+	let balance = |kind: &str| -> i64 {
+		groups(accounts, report)
+			.iter()
+			.find(|group| group.kind == kind)
+			.and_then(|group| group.balance)
+			.unwrap_or(0)
+	};
+	let currency = report.currency_code.as_str();
+	let (assets, owed, income, costs) = (
+		balance("asset"),
+		balance("liability"),
+		balance("income"),
+		balance("expense"),
+	);
+	let profit = income - costs;
+	let cells = [
+		("Holds", MINT, amount(assets, currency), "Everything the business owns".to_owned()),
+		("Owes", CORAL, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned()),
+		("Income", SKY, amount(income, currency), "Sales and other income".to_owned()),
+		(
+			if profit < 0 { "Loss" } else { "Profit" },
+			SUN,
+			amount(profit.abs(), currency),
+			format!("After {} of costs, before tax", amount(costs, currency)),
+		),
+	];
+	View()
+		.role(Role::Group)
+		.aria_label("Books at a glance")
+		.test_id("books-summary")
+		.class("w-full flex-row flex-wrap")
+		.children(cells.into_iter().enumerate().map(|(index, (label, hue, value, note))| {
+			let content = View()
+				.class("min-w-0 gap-1 px-3 py-3")
+				.aria_label(format!("{label} {}. {note}", calm::spoken_amount(&value)))
+				.child(
+					Text(label.to_uppercase())
+						.aria_hidden(true)
+						.class("text-[0.8125rem] font-bold tracking-wider")
+						.class(tone_class("text", INK)),
+				)
+				.child(
+					Text(value)
+						.aria_hidden(true)
+						.class(FIGURES)
+						.class("text-lg min-[400px]:text-xl min-[600px]:text-2xl")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(note)
+						.aria_hidden(true)
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				);
+			View()
+				.class("relative min-w-0 p-1.5")
+				.class(if wide { "flex-1" } else { "w-1/2" })
+				.child(crate::components::sketch::sticker(hue, 91 + index as i64, content))
+		}))
+}
+
+/// Where the costs went: each expense account's share of the costs, as one
+/// hand-drawn bar with its key, so the biggest cost shows at a glance.
+fn costs_chart(accounts: &[LedgerAccount], report: &TrialBalance) -> Option<Element> {
+	let mut costs: Vec<(String, i64)> = accounts
+		.iter()
+		.filter(|account| account.account_type == "expense")
+		.filter_map(|account| {
+			let minor = normal_balance("expense", row_of(report, account)?);
+			(minor > 0).then(|| (account.name.clone(), minor))
+		})
+		.collect();
+	if costs.is_empty() {
+		return None;
+	}
+	costs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+	let hues = crate::theme::category_hues(costs.iter().map(|(name, _)| name.as_str()));
+	let shares = costs
+		.into_iter()
+		.map(|(name, minor)| {
+			let hue = hues.get(&name).copied().unwrap_or_else(|| hue_for(&name));
+			crate::components::charts::Share::new(name, minor, hue)
+		})
+		.collect();
+	Some(
+		View()
+			.class("w-full gap-2")
+			.child(calm::section_heading("Where the costs went"))
+			.child(
+				crate::components::charts::ShareBar::new(
+					"books-costs",
+					"Costs by account",
+					report.currency_code.clone(),
+					shares,
+				)
+				.render(),
+			),
+	)
+}
+
 fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
 	report
 		.rows
@@ -279,11 +403,11 @@ fn trial_list(report: &TrialBalance) -> Element {
 		content = content.child(calm_ledger::account_row(
 			&row.account_code,
 			&row.account_name,
-			side(row.debit_minor, currency),
-			side(row.credit_minor, currency),
+			side(net(row.debit_minor, row.credit_minor).0, currency),
+			side(net(row.debit_minor, row.credit_minor).1, currency),
 		));
 	}
-	let (debit, credit) = shown_totals(report);
+	let (debit, credit) = net_totals(report);
 	content
 		.child(calm_ledger::table_row(
 			"Totals".into(),
@@ -304,7 +428,7 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 	View()
 		.class("gap-5")
 		.children(groups(accounts, report).into_iter().map(|group| {
-			let total = group.balance.map(|minor| amount(minor, currency));
+			let total = Some(amount(group.balance.unwrap_or(0), currency));
 			let heading = View()
 				.class("flex-row flex-wrap items-end justify-between gap-x-3")
 				.child(Heading(3, group.heading).class("text-base font-bold"))
@@ -341,11 +465,15 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 									.class(tone_class("text", INK_3))
 							})),
 					)
-					.children(figure.map(|figure| {
-						Text(figure)
+					.child(match figure {
+						Some(figure) => Text(figure)
+							.class(FIGURES)
+							.class("ml-auto text-base text-end"),
+						None => Text(amount(0, currency))
 							.class(FIGURES)
 							.class("ml-auto text-base text-end")
-					}));
+							.class(tone_class("text", INK_3)),
+					});
 				match (open, &account.id) {
 					(Some(open), Some(id)) => {
 						let selected = open.account.as_deref() == Some(id.as_str());
@@ -444,11 +572,11 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 				calm_ledger::display_kind(&row.account_type).to_owned(),
 				"text-sm",
 			))
-			.child(cell("w-32", true, side(row.debit_minor, currency), FIGURES))
+			.child(cell("w-32", true, side(net(row.debit_minor, row.credit_minor).0, currency), FIGURES))
 			.child(cell(
 				"w-32",
 				true,
-				side(row.credit_minor, currency),
+				side(net(row.debit_minor, row.credit_minor).1, currency),
 				FIGURES,
 			));
 		if selected {
@@ -457,7 +585,7 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 			line
 		}
 	});
-	let (debit, credit) = shown_totals(report);
+	let (debit, credit) = net_totals(report);
 	let totals = View()
 		.role(Role::Row)
 		.class("relative min-h-11 flex-row items-center gap-3 px-2")
@@ -510,28 +638,53 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		.test_id("books-chart")
 		.class("w-full")
 		.child(head);
-	for group in groups(accounts, report) {
+	let grouped = groups(accounts, report);
+	let balance_of = |kind: &str| {
+		grouped
+			.iter()
+			.find(|group| group.kind == kind)
+			.and_then(|group| group.balance)
+			.unwrap_or(0)
+	};
+	let (assets, owed, equity, profit) = (
+		balance_of("asset"),
+		balance_of("liability"),
+		balance_of("equity"),
+		balance_of("income") - balance_of("expense"),
+	);
+	for group in grouped {
+		// Each kind of account on a band in its own colour, its total the
+		// strongest figure in the group.
+		let hue = match group.kind {
+			"asset" => MINT,
+			"liability" => CORAL,
+			"equity" => GRAPE,
+			"income" => SKY,
+			"expense" => SUN,
+			_ => LIME,
+		};
 		table = table.child(
 			View()
 				.role(Role::Row)
-				.class("relative min-h-10 flex-row items-end gap-3 px-2 pt-3 pb-1")
-				.child(calm::row_rule(Rule::Light))
+				.class("relative mt-3 min-h-10 flex-row items-center gap-3 rounded-lg px-2 py-1.5")
+				.class(tone_class("bg", hue.wash))
 				.child(
 					View()
 						.role(Role::RowHeader)
 						.class("min-w-0 flex-1")
-						.child(Text(group.heading).class("text-sm font-bold")),
+						.child(
+							Text(group.heading)
+								.class("text-base font-bold")
+								.class(tone_class("text", hue.pen)),
+						),
 				)
 				.child(cell(
 					"w-32",
 					true,
-					group
-						.balance
-						.map(|minor| amount(minor, currency))
-						.unwrap_or_default(),
+					amount(group.balance.unwrap_or(0), currency),
 					FIGURES,
 				))
-				.class("font-semibold"),
+				.class("font-bold"),
 		);
 		for account in group.accounts {
 			let Some(id) = account.id.clone() else {
@@ -557,7 +710,7 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(Text(account.name.clone()).class("text-sm"))
 				.children(foreign(account, report).map(|code| {
 					Text(code.to_owned())
-						.class("text-xs font-semibold")
+						.class("text-[0.8125rem] font-semibold")
 						.class(tone_class("text", INK_3))
 				}));
 			let line = View()
@@ -567,14 +720,22 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(calm::row_rule(Rule::Light))
 				.child(cell("w-16", false, account.code.clone(), FIGURES))
 				.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
-				.child(cell(
-					"w-32",
-					true,
-					row_of(report, account)
-						.map(|row| amount(normal_balance(&account.account_type, row), currency))
-						.unwrap_or_default(),
-					FIGURES,
-				));
+				.child(match row_of(report, account) {
+					Some(row) => cell(
+						"w-32",
+						true,
+						amount(normal_balance(&account.account_type, row), currency),
+						FIGURES,
+					),
+					// An account nothing has touched reads as a quiet zero,
+					// not a gap.
+					None => cell(
+						"w-32",
+						true,
+						amount(0, currency),
+						&format!("{FIGURES} {}", tone_class("text", INK_3)),
+					),
+				});
 			table = table.child(if selected {
 				line.class(tone_class("bg", SELECT))
 			} else {
@@ -582,7 +743,43 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 			});
 		}
 	}
+	// The balance sheet closes: what the business holds equals what it owes,
+	// its equity and the profit not yet moved into equity.
+	let claims = owed + equity + profit;
+	let closing = |label: String, minor: i64, strong: bool| {
+		View()
+			.role(Role::Row)
+			.class("relative min-h-10 flex-row items-center gap-3 px-2")
+			.child(calm::row_rule(Rule::Light))
+			.child(View().class("w-16"))
+			.child(
+				View()
+					.role(Role::RowHeader)
+					.class("min-w-0 flex-1")
+					.child(Text(label).class(if strong { "text-sm font-bold" } else { "text-sm" })),
+			)
+			.child(cell(
+				"w-32",
+				true,
+				amount(minor, currency),
+				&if strong { format!("{FIGURES} font-bold") } else { FIGURES.to_owned() },
+			))
+	};
 	table
+		.child(closing(
+			if profit < 0 { "Loss not yet in equity".into() } else { "Profit not yet in equity".into() },
+			profit,
+			false,
+		))
+		.child(closing(
+			if claims == assets {
+				"Owed, equity and profit · matches assets".into()
+			} else {
+				"Owed, equity and profit".into()
+			},
+			claims,
+			true,
+		))
 }
 
 /// One account's details: what it is and where it stood on the date.
@@ -883,7 +1080,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Books"))
+			.child(calm::title_in("Books", crate::theme::TEAL))
 			.child(Text("Sign in to see your books."))
 			.child(
 				HandButton::builder()
@@ -985,7 +1182,11 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			let in_words = Text(format!("All figures in {}", report.currency_code))
 				.class("text-sm")
 				.class(tone_class("text", INK_2));
-			match (segment, wide) {
+			// A phone opens straight onto the list; the figures are for the
+			// desk, where the tables leave room above them.
+			let glance = (wide && matches!(segment, Segment::TrialBalance | Segment::Chart))
+				.then(|| summary(accounts, report, wide));
+			let tables = match (segment, wide) {
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
 					// inspector takes its width beside the page.
@@ -1014,7 +1215,8 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 								.class(wider)
 								.child(calm::section_heading("Trial balance"))
 								.child(in_words)
-								.child(trial_table(report, &open)),
+								.child(trial_table(report, &open))
+								.children(costs_chart(accounts, report).map(|chart| chart.class("pt-6"))),
 						)
 						.child(
 							View()
@@ -1051,7 +1253,8 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						.child(chart_list(accounts, report, Some(&open)))
 				}
 				(Segment::Entries | Segment::Receipts, _) => View(),
-			}
+			};
+			View().class("w-full gap-6").children(glance).child(tables)
 		}
 	};
 

@@ -529,13 +529,31 @@ fn accounts_view(screen: &Screen, busy: bool) -> Element {
 			);
 	}
 
-	body = body.child(calm::section_heading("Choose a bank account"));
+	body = body
+		.child(calm::section_heading("Choose a bank account"))
+		.child(
+			Text("Pick the account the money moved in. Its transactions that aren't in the books yet come next.")
+				.class("text-base")
+				.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+		);
 	for account in accounts {
 		let action = screen.clone();
+		let detail = format!(
+			"{} · {}",
+			calm::account_kind_name(&account.kind),
+			account.currency_code
+		);
+		let figure = openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
+		let name = account.name.clone();
 		body = body.child(
-			calm::navigation_row(&account.name)
-				.enabled(!busy)
-				.on_press(move || action.select_account(account.clone())),
+			calm::choice_card(
+				crate::components::ledger_icons::Icon::Accounts,
+				&name,
+				&detail,
+				Some(figure),
+				!busy,
+				move || action.select_account(account.clone()),
+			),
 		);
 	}
 

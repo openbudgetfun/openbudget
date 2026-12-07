@@ -172,7 +172,7 @@ fn kbd(key: &str) -> Element {
 		.class(tone_class("bg", PAPER))
 		.child(
 			Text(key.to_owned())
-				.class("text-xs leading-5")
+				.class("text-[0.8125rem] leading-5")
 				.class(tone_class("text", INK_3)),
 		)
 }
@@ -680,7 +680,7 @@ fn hints(note: &Note) -> Element {
 			.child(kbd(key))
 			.child(
 				Text(words.to_owned())
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			)
 	};
@@ -716,6 +716,18 @@ fn body(
 		// A phone's keyboard has no Enter that picks a row.
 		let highlight = (!budget.phone).then_some(pad.highlight);
 		body = body.child(rows(note, highlight, run.clone()));
+	}
+	if note.kind == Kind::Suggestions && pad.text.trim().is_empty() {
+		// A blank note shows what it can read, so a first-timer has
+		// something to type.
+		body = body.child(
+			View()
+				.test_id("jot-try")
+				.class("mt-2 flex-row items-start gap-2 rounded-xl px-3 py-2.5")
+				.class(tone_class("bg", crate::theme::SKY.wash))
+				.child(Icon::Pen.draw("size-4 shrink-0 mt-0.5", crate::theme::SKY.pen))
+				.child(Text(En.jot_try_typing()).class("min-w-0 shrink text-sm")),
+		);
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
@@ -791,7 +803,7 @@ fn slip(
 		slip = slip.child(
 			Text(note.label.clone())
 				.test_id("jot-label")
-				.class("text-xs font-bold tracking-wide")
+				.class("text-[0.8125rem] font-bold tracking-wide")
 				.class(tone_class("text", INK_3)),
 		);
 	}

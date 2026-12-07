@@ -888,7 +888,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Book entry"))
+			.child(calm::title_in("Book entry", crate::theme::TEAL))
 			.child(Text("Sign in to see this book entry."))
 			.child(
 				HandButton::builder()

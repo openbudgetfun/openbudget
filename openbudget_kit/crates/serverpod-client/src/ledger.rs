@@ -30,6 +30,10 @@ pub struct Journal {
 	pub status: String,
 	pub source: String,
 	pub reversal_of_journal_id: Option<String>,
+	/// The sum of the journal's base-currency debits, sent with list
+	/// pages; absent from older servers and single reads.
+	#[serde(default)]
+	pub base_total_minor: Option<i64>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
