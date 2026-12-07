@@ -353,16 +353,19 @@ fn summary(
 						.class("text-lg min-[400px]:text-xl min-[600px]:text-2xl")
 						.class(LARGE_LEADING),
 				)
-				.child(
+				// With money to book, the link says it in place of the
+				// note, so the sticker stays as short as its neighbours.
+				.children((index != 0 || book.is_none()).then(|| {
 					Text(note)
 						.aria_hidden(true)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
-				);
+						.class(tone_class("text", INK_2))
+				}));
 			let content = match (index, &book) {
-				(0, Some(book)) => View().class("min-w-0").child(content).child(
-					View().class("items-start px-3 pb-2").child(book.clone()),
-				),
+				(0, Some(book)) => View()
+					.class("min-w-0")
+					.child(content.class("pb-0"))
+					.child(View().class("items-start px-3 pb-1").child(book.clone())),
 				_ => content,
 			};
 			View()
@@ -1249,7 +1252,13 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					let book = (gap != 0).then(|| {
 						let navigation = navigation.clone();
 						let entity_id = route.entity_id.clone();
-						calm::forward_action("Book bank lines").on_press(move || {
+						let currency = report.currency_code.as_str();
+						let label = if gap > 0 {
+							format!("{} to book", amount(gap, currency))
+						} else {
+							format!("{} over the bank", amount(-gap, currency))
+						};
+						calm::forward_action(label).on_press(move || {
 							navigation.navigate(crate::routes::JournalBank {
 								entity_id: entity_id.clone(),
 							})

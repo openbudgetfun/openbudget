@@ -409,7 +409,7 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 				.unwrap();
 			tester
 				.find(&Finder::label(
-					"October 2026: In £1,000.00 · Out £1,100.00, kept minus £100.00",
+					"October 2026: In £1,000.00 · Out £1,100.00, kept £100.00 over",
 				))
 				.unwrap();
 

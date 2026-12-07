@@ -860,9 +860,12 @@ async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
 					"onBudget":true, "ledgerAccountId":"cash"}]),
 			)
 			.await;
-			shown(&mut tester, "Plus £835.00 at the bank, not booked yet").await;
+			shown(&mut tester, "£835.00 to book").await;
+			tester
+				.find(&Finder::label("Holds £11,895.00. Plus £835.00 at the bank, not booked yet"))
+				.unwrap();
 			fixture.quiet().await;
-			press(&mut tester, "Book bank lines");
+			press(&mut tester, "£835.00 to book");
 			assert_eq!(navigation.current().href().as_str(), BANK);
 		})
 		.await;

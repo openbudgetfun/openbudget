@@ -578,6 +578,16 @@ fn signed(minor: i128, currency: &str) -> String {
 	}
 }
 
+/// A month's kept figure without a minus: "+£2,522.80" kept, or
+/// "£1,497.85 over" when more went out than came in.
+fn kept_words(minor: i128, currency: &str) -> String {
+	if minor < 0 {
+		format!("{} over", amount(-minor, currency))
+	} else {
+		signed(minor, currency)
+	}
+}
+
 fn percent(part: i128, whole: i128) -> String {
 	if whole <= 0 {
 		return String::new();
@@ -619,7 +629,21 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 	};
 	let mut words = format!("{income} came in and {spent} went out {span}.");
 	match over.as_slice() {
-		[] if months > 1 => words.push_str(" Every month, less went out than came in."),
+		[] if months > 1 => {
+			// The running month is left out above, so say so rather than
+			// claim it too; its income may not have landed yet.
+			let running = report
+				.months
+				.iter()
+				.find(|month| month.date == budget.current && month.spent > month.income);
+			match running {
+				Some(month) => words.push_str(&format!(
+					" Every full month, less went out than came in. {} is still under way, with more out than in so far.",
+					month.date.format("%B")
+				)),
+				None => words.push_str(" Every month, less went out than came in."),
+			}
+		}
 		[] => {}
 		[_] if months == 1 => words.push_str(" More went out than came in."),
 		names => {
@@ -1415,7 +1439,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 			.class("min-w-0 flex-1 flex-row items-center justify-end gap-1")
 			.children(kept_alert(kept, now).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)))
 			.child(
-				Text(signed(kept, currency))
+				Text(kept_words(kept, currency))
 					.class(FIGURES)
 					.class("text-sm")
 					.class(tone_class("text", kept_ink(kept, now))),
@@ -1450,7 +1474,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 			row = row.child(cell(amount(month.assigned.into(), currency)));
 		}
 		row = row
-			.child(cell(amount(-month.spent, currency)))
+			.child(cell(amount(month.spent, currency)))
 			.child(kept_cell);
 		if full {
 			let ready = View().role(Role::Cell).class("min-w-0 flex-1 items-end");
@@ -1525,7 +1549,7 @@ fn month_list(report: &Report, budget: &Budget) -> Element {
 				amount(month.income, currency),
 				amount(month.spent, currency)
 			);
-			let kept_text = signed(kept, currency);
+			let kept_text = kept_words(kept, currency);
 			calm::spoken(
 				View()
 					.role(Role::ListItem)
