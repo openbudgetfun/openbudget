@@ -15,10 +15,12 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 hmac = "0.12"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# The MCP server and its agent UI views come from LeptosKit main. The app
+# itself stays on its pinned LeptosKit until it moves off Leptos onto
+# LeptosKit's own runtime.
+leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "644d691ed48cf75eac2110e045d96c539dab3be9" }
 leptoskit_email = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
-# Model Context Protocol server from LeptosKit main. The app itself stays on
-# its pinned LeptosKit until it moves off Leptos onto LeptosKit's own runtime.
-leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "14f44e1fd49e4a80a0a243c02b38a96e328ac0ac", features = ["server"] }
+leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "644d691ed48cf75eac2110e045d96c539dab3be9", features = ["agent-ui", "server"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }

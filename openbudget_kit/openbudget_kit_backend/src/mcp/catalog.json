@@ -3338,6 +3338,181 @@
         }
       ],
       "level": "write"
+    },
+    {
+      "name": "show_view",
+      "title": "Show a view",
+      "description": "Show the person an interface you write: figures, charts, tables, cards and what-ifs they can adjust with sliders and buttons. Claude, ChatGPT, Gemini and Grok show it inside the chat; every view is also saved for 90 days and opens in OpenBudget at the returned url, so share that link too. Read get_view_guide first for the language. Put figures from other tools in data (minor units divided into major units) and read them in the document, and pass symbol=\"£\" (the budget currency symbol) to every money format. Problems in the document come back in the result to fix.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "A short title, shown above the view and in links."
+          },
+          "document": {
+            "type": "string",
+            "description": "The view in the agent views language: Markdown with components such as <Stat>, <Chart>, <Slider> and <Var>."
+          },
+          "data": {
+            "type": "object",
+            "description": "Values the document reads by name, such as {\"months\": [\"Jan\", \"Feb\"], \"spent\": [412.5, 380]}."
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget the view is about, if any."
+          }
+        },
+        "required": [
+          "title",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Show a view",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read",
+      "view": true
+    },
+    {
+      "name": "forecast_what_if",
+      "title": "Forecast a what-if",
+      "description": "Forecast the budget's cash and net worth month by month under up to four what-if scenarios against carrying on as now: a windfall or big bill (oneOff), a raise, bonus, new cost or side income (monthly), or investing a lump sum or a monthly amount at an assumed yearly return (invest, investMonthly). The baseline is today's cash and the average income and spending of the last three complete months. Amounts are after tax, in minor units. Returns each path, when cash would run out, the difference at the end, and a ready-made view with charts that shows inside the chat and opens in OpenBudget at the returned url. It never recommends an investment or product.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget to forecast."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The question, such as \"What if I got £1m?\"."
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How far ahead, 60 when left out."
+          },
+          "cashMinor": {
+            "type": "integer",
+            "description": "Cash to start from instead of the account balances."
+          },
+          "monthlyIncomeMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Monthly take-home pay instead of the average."
+          },
+          "scenarios": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "events": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "oneOff",
+                          "monthly",
+                          "invest",
+                          "investMonthly"
+                        ]
+                      },
+                      "amountMinor": {
+                        "type": "integer",
+                        "description": "oneOff and monthly: positive is money in, negative is money out. invest and investMonthly: the positive amount moved from cash."
+                      },
+                      "startMonth": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "The month it happens or starts, 1 for next month."
+                      },
+                      "months": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "How long a monthly event lasts; to the end when left out."
+                      },
+                      "annualReturnBps": {
+                        "type": "integer",
+                        "minimum": -5000,
+                        "maximum": 5000,
+                        "description": "Assumed yearly return for an investment, in basis points (500 is 5%). Say it is an assumption."
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "kind",
+                      "amountMinor"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "label",
+                "events"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "entityId",
+          "scenarios"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Forecast a what-if",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read",
+      "view": true
     }
   ],
   "prompts": [
