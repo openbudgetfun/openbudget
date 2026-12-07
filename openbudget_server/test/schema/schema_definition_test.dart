@@ -33,6 +33,9 @@ void main() {
   final lifePreferences = migrations.singleWhere(
     (m) => m.path.endsWith('life-preferences'),
   );
+  final lifeGoals = migrations.singleWhere(
+    (m) => m.path.endsWith('life-goals'),
+  );
   final scannedDocuments = migrations.singleWhere(
     (m) => m.path.endsWith('scanned-documents'),
   );
@@ -45,10 +48,11 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage, agent OAuth, life preferences and scanned documents '
+    'receipt storage, agent OAuth, life preferences, life goals and scanned '
+    'documents '
     'migrations, in order',
     () {
-      expect(migrations, hasLength(13));
+      expect(migrations, hasLength(14));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -61,7 +65,8 @@ void main() {
       expect(migrations[9], receiptStorage);
       expect(migrations[10], agentOAuth);
       expect(migrations[11], lifePreferences);
-      expect(migrations[12], scannedDocuments);
+      expect(migrations[12], lifeGoals);
+      expect(migrations[13], scannedDocuments);
     },
   );
 

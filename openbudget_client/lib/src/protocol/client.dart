@@ -77,6 +77,16 @@ import 'package:openbudget_client/src/protocol/fx_rates/fx_latest_snapshot.dart'
     as _it7vndki;
 import 'package:openbudget_client/src/protocol/fx_rates/fx_quote_view.dart'
     as _ij92xk61;
+import 'package:openbudget_client/src/protocol/goals/goal_plan_request.dart'
+    as _il7xt46j;
+import 'package:openbudget_client/src/protocol/goals/goal_plan_view.dart'
+    as _ij8zzidz;
+import 'package:openbudget_client/src/protocol/goals/goal_start_view.dart'
+    as _ihp0aqkl;
+import 'package:openbudget_client/src/protocol/goals/income_ideas_view.dart'
+    as _i42zdn8g;
+import 'package:openbudget_client/src/protocol/goals/life_goal_view.dart'
+    as _i6hdi96r;
 import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
 import 'package:openbudget_client/src/protocol/ledger/journal.dart'
@@ -1531,6 +1541,113 @@ class EndpointFxRate extends _isc.EndpointRef {
       'fromCurrencyCode': fromCurrencyCode,
       'toCurrencyCode': toCurrencyCode,
       'date': date,
+    },
+  );
+}
+
+/// Life goals: "Set a new goal", plans against the budget's own money,
+/// saved goals backed by envelopes, and ideas for earning more.
+///
+/// Every method requires the caller to own the entity. Pay figures and
+/// income ideas are general information; investing goals show growth only
+/// as illustrations and never name a product.
+/// {@category Endpoint}
+class EndpointGoal extends _isc.EndpointRef {
+  EndpointGoal(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'goal';
+
+  /// Every template and the goals the budget's spending points to.
+  _ida.Future<_ihp0aqkl.GoalStartView> start(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_ihp0aqkl.GoalStartView>(
+        'goal',
+        'start',
+        {'entityId': entityId},
+      );
+
+  /// What a goal asks each month, the trims from the budget's own spending
+  /// that could fund it, and the income still missing after them.
+  _ida.Future<_ij8zzidz.GoalPlanView> plan(
+    _isc.UuidValue entityId,
+    _il7xt46j.GoalPlanRequest request,
+  ) => caller.callServerEndpoint<_ij8zzidz.GoalPlanView>(
+    'goal',
+    'plan',
+    {
+      'entityId': entityId,
+      'request': request,
+    },
+  );
+
+  _ida.Future<List<_i6hdi96r.LifeGoalView>> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_i6hdi96r.LifeGoalView>>(
+        'goal',
+        'list',
+        {'entityId': entityId},
+      );
+
+  /// Saves a goal with an envelope to hold its money, or changes [id].
+  _ida.Future<_i6hdi96r.LifeGoalView> save(
+    _isc.UuidValue entityId,
+    _il7xt46j.GoalPlanRequest request, {
+    _isc.UuidValue? id,
+  }) => caller.callServerEndpoint<_i6hdi96r.LifeGoalView>(
+    'goal',
+    'save',
+    {
+      'entityId': entityId,
+      'request': request,
+      'id': id,
+    },
+  );
+
+  /// Forgets a goal. Its envelope and money stay.
+  _ida.Future<void> delete(
+    _isc.UuidValue entityId,
+    _isc.UuidValue id,
+  ) => caller.callServerEndpoint<void>(
+    'goal',
+    'delete',
+    {
+      'entityId': entityId,
+      'id': id,
+    },
+  );
+
+  /// Ways to earn more, ranked by what the person enjoys, with median pay.
+  _ida.Future<_i42zdn8g.IncomeIdeasView> incomeIdeas(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_i42zdn8g.IncomeIdeasView>(
+        'goal',
+        'incomeIdeas',
+        {'entityId': entityId},
+      );
+
+  /// Remembers a yes or no to "Do you enjoy this?".
+  _ida.Future<_i9690etz.LifePreference> answer(
+    _isc.UuidValue entityId,
+    String questionKey, {
+    required bool yes,
+  }) => caller.callServerEndpoint<_i9690etz.LifePreference>(
+    'goal',
+    'answer',
+    {
+      'entityId': entityId,
+      'questionKey': questionKey,
+      'yes': yes,
+    },
+  );
+
+  /// Remembers which pay figure the person's work sits under, or forgets it.
+  _ida.Future<void> setSector(
+    _isc.UuidValue entityId,
+    String? benchmarkId,
+  ) => caller.callServerEndpoint<void>(
+    'goal',
+    'setSector',
+    {
+      'entityId': entityId,
+      'benchmarkId': benchmarkId,
     },
   );
 }
@@ -3274,6 +3391,7 @@ class Client extends _isc.ServerpodClientShared {
     envelopeGoal = EndpointEnvelopeGoal(this);
     envelope = EndpointEnvelope(this);
     fxRate = EndpointFxRate(this);
+    goal = EndpointGoal(this);
     institution = EndpointInstitution(this);
     ledger = EndpointLedger(this);
     payee = EndpointPayee(this);
@@ -3323,6 +3441,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointFxRate fxRate;
 
+  late final EndpointGoal goal;
+
   late final EndpointInstitution institution;
 
   late final EndpointLedger ledger;
@@ -3371,6 +3491,7 @@ class Client extends _isc.ServerpodClientShared {
     'envelopeGoal': envelopeGoal,
     'envelope': envelope,
     'fxRate': fxRate,
+    'goal': goal,
     'institution': institution,
     'ledger': ledger,
     'payee': payee,

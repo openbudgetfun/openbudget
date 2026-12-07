@@ -1,0 +1,17 @@
+### One way to bring more money in, and what the person said about it.
+class: IncomeIdeaView
+fields:
+  id: String
+  ### career, extraWork, teaching, creating, selling or renting.
+  category: String
+  title: String
+  question: String
+  ### The key the answer is remembered under: income.<id>.
+  questionKey: String
+  earnings: String
+  firstSteps: List<String>
+  watchOut: String
+  ### What UK tax rules ask, for budgets in the UK.
+  taxNote: String?
+  enjoys: bool?
+  sourceIds: List<String>

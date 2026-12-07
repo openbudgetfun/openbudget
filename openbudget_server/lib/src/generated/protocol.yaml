@@ -105,6 +105,15 @@ fxRate:
   - latest:
   - refresh:
   - quote:
+goal:
+  - start:
+  - plan:
+  - list:
+  - save:
+  - delete:
+  - incomeIdeas:
+  - answer:
+  - setSector:
 institution:
   - list:
 ledger:

@@ -1,0 +1,5 @@
+### What the monthly saving might come to at one FCA projection rate.
+class: GoalIllustrationView
+fields:
+  rateBps: int
+  valueMinor: int

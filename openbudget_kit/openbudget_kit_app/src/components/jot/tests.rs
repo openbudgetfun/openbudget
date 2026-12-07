@@ -52,6 +52,7 @@ fn account(id: &str, name: &str, currency: &str, on_budget: bool) -> Account {
 		balance_minor: 0,
 		on_budget,
 		closed_at: None,
+		ledger_account_id: None,
 	}
 }
 

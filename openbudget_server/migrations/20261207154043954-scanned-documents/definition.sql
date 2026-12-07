@@ -598,6 +598,27 @@ CREATE TABLE "ledger_period_lock" (
 CREATE UNIQUE INDEX "ledger_period_lock_entity_unique_idx" ON "ledger_period_lock" USING btree ("entityId");
 
 --
+-- Class LifeGoal as table life_goal
+--
+CREATE TABLE "life_goal" (
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid_v7(),
+    "entityId" uuid NOT NULL,
+    "envelopeId" uuid,
+    "kind" text NOT NULL,
+    "title" text NOT NULL,
+    "targetMinor" bigint NOT NULL,
+    "currencyCode" text NOT NULL,
+    "targetDate" timestamp without time zone NOT NULL,
+    "answersJson" text NOT NULL,
+    "growthBps" bigint NOT NULL DEFAULT 0,
+    "createdAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes
+CREATE INDEX "life_goal_entity_idx" ON "life_goal" USING btree ("entityId");
+
+--
 -- Class LifePreference as table life_preference
 --
 CREATE TABLE "life_preference" (
@@ -606,12 +627,14 @@ CREATE TABLE "life_preference" (
     "topic" text NOT NULL,
     "statement" text NOT NULL,
     "importance" bigint NOT NULL,
+    "questionKey" text,
     "createdAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Indexes
 CREATE INDEX "life_preference_entity_idx" ON "life_preference" USING btree ("entityId", "topic");
+CREATE INDEX "life_preference_question_idx" ON "life_preference" USING btree ("entityId", "questionKey");
 
 --
 -- Class MonthlyAllocation as table monthly_allocation
@@ -1866,6 +1889,22 @@ ALTER TABLE ONLY "ledger_period_lock"
     ON UPDATE NO ACTION;
 
 --
+-- Foreign relations for "life_goal" table
+--
+ALTER TABLE ONLY "life_goal"
+    ADD CONSTRAINT "life_goal_fk_0"
+    FOREIGN KEY("entityId")
+    REFERENCES "entity"("id")
+    ON DELETE CASCADE
+    ON UPDATE NO ACTION;
+ALTER TABLE ONLY "life_goal"
+    ADD CONSTRAINT "life_goal_fk_1"
+    FOREIGN KEY("envelopeId")
+    REFERENCES "envelope"("id")
+    ON DELETE SET NULL
+    ON UPDATE NO ACTION;
+
+--
 -- Foreign relations for "life_preference" table
 --
 ALTER TABLE ONLY "life_preference"
@@ -2375,9 +2414,9 @@ ALTER TABLE ONLY "serverpod_auth_core_session"
 -- MIGRATION VERSION FOR openbudget
 --
 INSERT INTO "serverpod_migrations" ("module", "version", "timestamp")
-    VALUES ('openbudget', '20261207151502206-scanned-documents', now())
+    VALUES ('openbudget', '20261207154043954-scanned-documents', now())
     ON CONFLICT ("module")
-    DO UPDATE SET "version" = '20261207151502206-scanned-documents', "timestamp" = now();
+    DO UPDATE SET "version" = '20261207154043954-scanned-documents', "timestamp" = now();
 
 --
 -- MIGRATION VERSION FOR serverpod

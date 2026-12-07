@@ -1,0 +1,9 @@
+### A goal the budget's own spending points to.
+class: GoalSuggestionView
+fields:
+  kind: LifeGoalKind
+  ### thinSafetyNet, travelSpending, paysRent or spareMoney.
+  reason: String
+  sentence: String
+  ### The monthly amount the sentence is about, in base-currency minor units.
+  amountMinor: int?

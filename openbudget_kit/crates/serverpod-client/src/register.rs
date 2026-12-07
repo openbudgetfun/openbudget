@@ -20,6 +20,10 @@ pub struct Account {
 	pub on_budget: bool,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub closed_at: Option<String>,
+	/// The Books account this bank account posts to, on a budget that keeps
+	/// books.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub ledger_account_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

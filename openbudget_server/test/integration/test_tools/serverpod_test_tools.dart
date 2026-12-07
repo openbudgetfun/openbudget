@@ -82,6 +82,16 @@ import 'package:openbudget_server/src/generated/fx_rates/fx_latest_snapshot.dart
     as _ictw4lhv;
 import 'package:openbudget_server/src/generated/fx_rates/fx_quote_view.dart'
     as _irw5ufyh;
+import 'package:openbudget_server/src/generated/goals/goal_plan_request.dart'
+    as _ikadpd7j;
+import 'package:openbudget_server/src/generated/goals/goal_plan_view.dart'
+    as _ihmobxpk;
+import 'package:openbudget_server/src/generated/goals/goal_start_view.dart'
+    as _ijqiv5v1;
+import 'package:openbudget_server/src/generated/goals/income_ideas_view.dart'
+    as _iw98xago;
+import 'package:openbudget_server/src/generated/goals/life_goal_view.dart'
+    as _il4qra11;
 import 'package:openbudget_server/src/generated/institutions/institution.dart'
     as _izagyfe8;
 import 'package:openbudget_server/src/generated/ledger/journal.dart'
@@ -366,6 +376,8 @@ class TestEndpoints {
 
   late final _FxRateEndpoint fxRate;
 
+  late final _GoalEndpoint goal;
+
   late final _InstitutionEndpoint institution;
 
   late final _LedgerEndpoint ledger;
@@ -463,6 +475,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     fxRate = _FxRateEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    goal = _GoalEndpoint(
       endpoints,
       serializationManager,
     );
@@ -3611,6 +3627,273 @@ class _FxRateEndpoint {
           _localUniqueSession,
           _localCallContext.arguments,
         ) as _ida.Future<_irw5ufyh.FxQuoteView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _GoalEndpoint {
+  _GoalEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_ijqiv5v1.GoalStartView> start(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'start',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'start',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ijqiv5v1.GoalStartView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ihmobxpk.GoalPlanView> plan(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _ikadpd7j.GoalPlanRequest request,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'plan',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'plan',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ihmobxpk.GoalPlanView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_il4qra11.LifeGoalView>> list(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'list',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'list',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_il4qra11.LifeGoalView>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_il4qra11.LifeGoalView> save(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _ikadpd7j.GoalPlanRequest request, {
+    _is.UuidValue? id,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'save',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'save',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_il4qra11.LifeGoalView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> delete(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue id,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'delete',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'delete',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iw98xago.IncomeIdeasView> incomeIdeas(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'incomeIdeas',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'incomeIdeas',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iw98xago.IncomeIdeasView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iuwummlr.LifePreference> answer(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    String questionKey, {
+    required bool yes,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'answer',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'answer',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'questionKey': questionKey,
+            'yes': yes,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iuwummlr.LifePreference>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> setSector(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    String? benchmarkId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'goal',
+            method: 'setSector',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'goal',
+          methodName: 'setSector',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'benchmarkId': benchmarkId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

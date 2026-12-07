@@ -31,6 +31,10 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `plan_car_purchase`                | plan_car_purchase                  | Read only       | read            |
 | `get_house_price_trend`            | get_house_price_trend              | Read only       | read            |
 | `list_preferences`                 | list_preferences                   | Read only       | read            |
+| `list_goal_templates`              | list_goal_templates                | Read only       | read            |
+| `plan_goal`                        | plan_goal                          | Read only       | read            |
+| `list_goals`                       | list_goals                         | Read only       | read            |
+| `get_income_ideas`                 | get_income_ideas                   | Read only       | read            |
 | `list_accounts`                    | List accounts                      | Read only       | read            |
 | `get_account`                      | Read an account                    | Read only       | read            |
 | `list_categories`                  | List categories and envelopes      | Read only       | read            |
@@ -40,6 +44,7 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_recurring`                   | List scheduled transactions        | Read only       | read            |
 | `list_proposals`                   | List suggested changes             | Read only       | read            |
 | `propose_remember_preference`      | propose_remember_preference        | Suggest changes | write           |
+| `propose_set_goal`                 | propose_set_goal                   | Suggest changes | write           |
 | `propose_move_money`               | Suggest moving money               | Suggest changes | write           |
 | `propose_transaction_tax_category` | Suggest a tax category             | Suggest changes | write           |
 | `propose_envelope_tax_category`    | Suggest an envelope's tax category | Suggest changes | write           |
