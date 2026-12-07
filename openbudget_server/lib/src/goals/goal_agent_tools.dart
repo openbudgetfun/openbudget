@@ -14,7 +14,7 @@ import 'package:serverpod/serverpod.dart' hide Transaction;
 abstract final class GoalAgentTools {
   static const String templates = 'list_goal_templates';
   static const String plan = 'plan_goal';
-  static const String goals = 'list_goals';
+  static const String goals = 'list_life_goals';
   static const String incomeIdeas = 'get_income_ideas';
   static const String setGoal = 'propose_set_goal';
 

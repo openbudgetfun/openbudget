@@ -377,6 +377,86 @@
       "level": "read"
     },
     {
+      "name": "list_notices",
+      "title": "Read fines, penalties and fee notices",
+      "description": "List the entity's tracked fine, penalty and fee notices: what each costs now, until when, what missing that date costs, and every dated action. Call it before discussing a parking ticket, speeding notice, late fee or bank charge.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The entity whose notices to read."
+          },
+          "includeClosed": {
+            "type": "boolean",
+            "description": "Also list paid, cancelled and closed notices."
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read fines, penalties and fee notices",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
+      "name": "review_fines_and_fees",
+      "title": "Review what fines and fees cost",
+      "description": "Total the fines and fees paid over the last months per currency, what paying early or on time could have kept (a ceiling), what tracked notices kept, and the monthly figure, with the assumptions behind each saving.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The entity to review."
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36,
+            "description": "Months to cover, ending today. Defaults to 12."
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Review what fines and fees cost",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
       "name": "get_tax_summary",
       "title": "Read the tax summary",
       "description": "Read the tax-ready summary totals (U8) for any country, with citeAs for each sourced figure.",
@@ -1064,8 +1144,8 @@
       "level": "read"
     },
     {
-      "name": "list_goals",
-      "title": "list_goals",
+      "name": "list_life_goals",
+      "title": "list_life_goals",
       "description": "List the entity's saved goals with what is saved in each goal's envelope, months left and the monthly saving still needed.",
       "inputSchema": {
         "type": "object",
@@ -1082,7 +1162,7 @@
         "additionalProperties": false
       },
       "annotations": {
-        "title": "list_goals",
+        "title": "list_life_goals",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -3357,6 +3437,69 @@
       "name": "never-suggest",
       "title": "Never-suggest list",
       "description": "Tax patterns the guide declines to help with, and why.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fees-card-late-payment",
+      "name": "gb-fees-card-late-payment",
+      "title": "Credit card default fees are capped at £12 a time",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fees-complaints-ombudsman",
+      "name": "gb-fees-complaints-ombudsman",
+      "title": "A complaint about a fee goes to the firm first, then the ombudsman",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fees-overdraft-charges",
+      "name": "gb-fees-overdraft-charges",
+      "title": "Overdrafts carry one interest rate and no fixed fees since April 2020",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-council-pcn-challenge",
+      "name": "gb-fines-council-pcn-challenge",
+      "title": "Challenging a council PCN runs in three stages",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-council-pcn-timeline",
+      "name": "gb-fines-council-pcn-timeline",
+      "title": "Council penalty charge notices get cheaper early and dearer late",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-private-parking-charge",
+      "name": "gb-fines-private-parking-charge",
+      "title": "Private parking charges follow the operator's code, not council rules",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-private-parking-code-2026",
+      "name": "gb-fines-private-parking-code-2026",
+      "title": "The 2026 Private Parking Code adds grace periods and a £20 charge for slips",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-scotland-council-pcn",
+      "name": "gb-fines-scotland-council-pcn",
+      "title": "Scottish council PCNs halve within 14 days and rise by half after 28",
+      "description": "GB knowledge card, verified 2026-12-06.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-fines-speeding-notice",
+      "name": "gb-fines-speeding-notice",
+      "title": "A speeding notice has a 28-day reply and a fixed penalty option",
+      "description": "GB knowledge card, verified 2026-12-06.",
       "mimeType": "text/markdown"
     },
     {

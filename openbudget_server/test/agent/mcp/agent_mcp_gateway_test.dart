@@ -194,6 +194,7 @@ void main() {
           for (final tool in tools) tool['name']! as String,
         ];
         expect(names, hasLength(31));
+        expect(names.toSet(), hasLength(names.length));
         expect(names, contains('list_accounts'));
         expect(names, isNot(contains('create_transaction')));
         expect(names, isNot(contains('compose_budget_view')));
@@ -233,6 +234,7 @@ void main() {
           for (final tool in tools) tool['name']! as String,
         ];
         expect(names, hasLength(37));
+        expect(names.toSet(), hasLength(names.length));
         expect(names, contains('dismiss_proposal'));
         expect(names, contains('propose_remember_preference'));
         expect(names, contains('propose_set_goal'));

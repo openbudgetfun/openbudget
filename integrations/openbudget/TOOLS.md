@@ -35,7 +35,7 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_preferences`                 | list_preferences                      | Read only       | read            |
 | `list_goal_templates`              | list_goal_templates                   | Read only       | read            |
 | `plan_goal`                        | plan_goal                             | Read only       | read            |
-| `list_goals`                       | list_goals                            | Read only       | read            |
+| `list_life_goals`                  | list_life_goals                       | Read only       | read            |
 | `get_income_ideas`                 | get_income_ideas                      | Read only       | read            |
 | `list_imagine_ideas`               | list_imagine_ideas                    | Read only       | read            |
 | `imagine_future`                   | imagine_future                        | Read only       | read            |
