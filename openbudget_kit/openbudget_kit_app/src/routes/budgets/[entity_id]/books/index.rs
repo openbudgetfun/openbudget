@@ -17,6 +17,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::LedgerAccount;
@@ -39,6 +40,8 @@ use crate::routes::Journals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::books::stored_date;
+use crate::services::budget_accounts::AccountsState;
+use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::books::wire_date;
 use crate::services::entity_today;
 use crate::services::session;
@@ -260,10 +263,37 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 	groups
 }
 
+/// How much more the linked bank accounts hold than the books show for
+/// them: bank lines nobody has booked yet. Only accounts in the books'
+/// currency count, and only against today's trial balance, because a bank
+/// balance is always today's. Zero when everything is booked.
+fn unbooked(bank: &[Account], report: &TrialBalance) -> i64 {
+	bank.iter()
+		.filter(|account| {
+			account.closed_at.is_none() && account.currency_code == report.currency_code
+		})
+		.filter_map(|account| {
+			let ledger = account.ledger_account_id.as_deref()?;
+			let booked = report
+				.rows
+				.iter()
+				.find(|row| row.ledger_account_id == ledger)
+				.map_or(0, |row| row.debit_minor - row.credit_minor);
+			Some(account.balance_minor - booked)
+		})
+		.sum()
+}
+
 /// Four figures above the books: what the business holds, what it owes,
 /// what came in and what it kept after costs, each on its own sticker so the
 /// page answers "how are we doing" before anyone reads a table.
-fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Element {
+fn summary(
+	accounts: &[LedgerAccount],
+	report: &TrialBalance,
+	wide: bool,
+	gap: i64,
+	book: Option<Element>,
+) -> Element {
 	let balance = |kind: &str| -> i64 {
 		groups(accounts, report)
 			.iter()
@@ -280,7 +310,18 @@ fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Ele
 	);
 	let profit = income - costs;
 	let cells = [
-		("Holds", MINT, amount(assets, currency), "Everything the business owns".to_owned()),
+		(
+			"Holds",
+			MINT,
+			amount(assets, currency),
+			if gap > 0 {
+				format!("Plus {} at the bank, not booked yet", amount(gap, currency))
+			} else if gap < 0 {
+				format!("Less {} at the bank, not booked yet", amount(-gap, currency))
+			} else {
+				"Everything the business owns".to_owned()
+			},
+		),
 		("Owes", CORAL, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned()),
 		("Income", SKY, amount(income, currency), "Sales and other income".to_owned()),
 		(
@@ -318,10 +359,16 @@ fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Ele
 						.class("text-sm")
 						.class(tone_class("text", INK_2)),
 				);
+			let content = match (index, &book) {
+				(0, Some(book)) => View().class("min-w-0").child(content).child(
+					View().class("items-start px-3 pb-2").child(book.clone()),
+				),
+				_ => content,
+			};
 			View()
 				.class("relative min-w-0 p-1.5")
 				.class(if wide { "flex-1" } else { "w-1/2" })
-				.child(crate::components::sketch::sticker(hue, 91 + index as i64, content))
+				.child(crate::components::sketch::tall_sticker(hue, 91 + index as i64, content))
 		}))
 }
 
@@ -903,6 +950,9 @@ struct Snapshot {
 	accounts: Arc<[LedgerAccount]>,
 	report: TrialBalance,
 	date: NaiveDate,
+	/// The budget's today, so a bank balance (always today's) is compared
+	/// only with a trial balance of the same day.
+	today: NaiveDate,
 }
 
 #[derive(Clone, Copy)]
@@ -982,8 +1032,8 @@ impl Screen {
 		change: Option<&(Arc<Snapshot>, NaiveDate)>,
 	) -> Result<State, Error> {
 		let id = &self.route.entity_id;
-		let (accounts, date) = if let Some((previous, date)) = change {
-			(previous.accounts.clone(), *date)
+		let (accounts, date, today) = if let Some((previous, date)) = change {
+			(previous.accounts.clone(), *date, previous.today)
 		} else {
 			let entity = client.entity(&token, id).await?;
 			if entity.id.as_ref() != Some(id) {
@@ -997,7 +1047,7 @@ impl Screen {
 				return Err(Error::InvalidPayload);
 			}
 			let today = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
-			(accounts.into(), self.route.day().unwrap_or(today))
+			(accounts.into(), self.route.day().unwrap_or(today), today)
 		};
 		let report = client.trial_balance(&token, id, &wire_date(date)).await?;
 		if &report.entity_id != id || stored_date(&report.as_of) != Some(date) {
@@ -1008,6 +1058,7 @@ impl Screen {
 				accounts,
 				report,
 				date,
+				today,
 			}),
 			ReportRequest::Current,
 		))
@@ -1185,7 +1236,27 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			// A phone opens straight onto the list; the figures are for the
 			// desk, where the tables leave room above them.
 			let glance = (wide && matches!(segment, Segment::TrialBalance | Segment::Chart))
-				.then(|| summary(accounts, report, wide));
+				.then(|| {
+					// The sidebar has the bank accounts already; read them
+					// rather than asking again.
+					let bank = BudgetAccounts::for_budget(&screen.session, &route.entity_id);
+					let gap = match bank.state() {
+						AccountsState::Ready(bank) if snapshot.date == snapshot.today => {
+							unbooked(&bank, report)
+						}
+						_ => 0,
+					};
+					let book = (gap != 0).then(|| {
+						let navigation = navigation.clone();
+						let entity_id = route.entity_id.clone();
+						calm::forward_action("Book bank lines").on_press(move || {
+							navigation.navigate(crate::routes::JournalBank {
+								entity_id: entity_id.clone(),
+							})
+						})
+					});
+					summary(accounts, report, wide, gap, book)
+				});
 			let tables = match (segment, wide) {
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
@@ -1368,5 +1439,52 @@ mod tests {
 			Verdict::TotalsDisagree
 		);
 		assert_eq!(verdict(&report(&[], (0, 0))), Verdict::Balanced);
+	}
+
+	fn bank(ledger: Option<&str>, balance: i64, currency: &str, closed: bool) -> Account {
+		Account {
+			id: Some(format!("bank-{balance}")),
+			entity_id: "e".into(),
+			name: "Bank".into(),
+			kind: "checking".into(),
+			currency_code: currency.into(),
+			balance_source: "transactions".into(),
+			balance_minor: balance,
+			on_budget: true,
+			closed_at: closed.then(|| "2026-11-01T00:00:00.000Z".into()),
+			ledger_account_id: ledger.map(str::to_owned),
+		}
+	}
+
+	#[test]
+	fn unbooked_is_what_the_bank_holds_beyond_the_books() {
+		// Row "0" is the bank's ledger account: 1,189,500 debit, 0 credit.
+		let books = report(&[(1_189_500, 0), (0, 1_189_500)], (1_189_500, 1_189_500));
+		assert_eq!(
+			unbooked(&[bank(Some("0"), 1_273_000, "GBP", false)], &books),
+			83_500
+		);
+		assert_eq!(
+			unbooked(&[bank(Some("0"), 1_189_500, "GBP", false)], &books),
+			0,
+			"nothing to book once the books match the bank"
+		);
+		assert_eq!(
+			unbooked(&[bank(Some("7"), 2_000, "GBP", false)], &books),
+			2_000,
+			"a linked account with nothing booked is all unbooked"
+		);
+		assert_eq!(
+			unbooked(
+				&[
+					bank(None, 9_000, "GBP", false),
+					bank(Some("0"), 5_000, "EUR", false),
+					bank(Some("0"), 5_000, "GBP", true),
+				],
+				&books,
+			),
+			0,
+			"unlinked, foreign and closed accounts are left out"
+		);
 	}
 }

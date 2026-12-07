@@ -30,6 +30,7 @@ fn fixture() -> (Session, Navigation, Entity, Vec<Account>) {
 			balance_minor,
 			on_budget: true,
 			closed_at: None,
+			ledger_account_id: None,
 		}
 	};
 	let accounts = vec![

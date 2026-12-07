@@ -265,6 +265,17 @@ mod tests {
 ///
 /// `content` brings its own padding.
 pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	sticker_sized(hue, seed, content, "")
+}
+
+/// A sticker as tall as its parent, so a row of them lines up even when
+/// one says more than the others. The parent must have a height to fill,
+/// such as a stretched item in a row.
+pub(crate) fn tall_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	sticker_sized(hue, seed, content, "h-full")
+}
+
+fn sticker_sized(hue: crate::theme::Hue, seed: i64, content: Element, size: &str) -> Element {
 	use leptoskit_skribble::FillStyle;
 	let canvas = Canvas::new(320.0, 120.0);
 	let shadow = Ink::outline(InkShape::Rectangle, canvas, seed + 1, OPENBUDGET)
@@ -275,6 +286,7 @@ pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> El
 		.filled(FillStyle::Solid, hue.wash);
 	View()
 		.class("relative min-w-0 pb-[5px] pr-[5px]")
+		.class(size)
 		.child(
 			View()
 				.class("absolute top-[5px] left-[5px] right-0 bottom-0")
@@ -284,6 +296,7 @@ pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> El
 		.child(
 			View()
 				.class("relative min-w-0")
+				.class(size)
 				.child(layer(&face.drawing()))
 				.child(content),
 		)
