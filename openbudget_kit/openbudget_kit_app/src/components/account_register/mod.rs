@@ -289,8 +289,9 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let status = if account.closed_at.is_some() {
 			" · Closed"
 		} else if overdrawn.is_some() && account.kind == "creditCard" {
-			// A card's balance below zero is what is owed on it, not a fault.
-			" · Owed"
+			// A card's balance below zero is what is owed on it, not a fault,
+			// and its figure already says "owed".
+			""
 		} else if overdrawn.is_some() {
 			" · Overdrawn"
 		} else {

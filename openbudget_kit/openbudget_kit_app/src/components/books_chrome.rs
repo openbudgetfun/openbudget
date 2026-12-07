@@ -59,7 +59,7 @@ impl Segment {
 	fn short(self) -> &'static str {
 		match self {
 			Self::TrialBalance => "Balance",
-			Self::Chart => "Accounts",
+			Self::Chart => "Chart",
 			Self::Entries => "Entries",
 			Self::Receipts => "Receipts",
 		}

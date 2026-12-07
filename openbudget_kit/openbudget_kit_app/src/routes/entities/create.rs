@@ -272,6 +272,65 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 				.class(LARGE_LEADING),
 		)
 		.child(Text(lead).class("text-base md:text-lg"))
+		.children((step == Step::Budget).then(|| preview(draft)))
+}
+
+/// The budget as it will look, drawn while it is named: its own colour,
+/// name, kind and currency. Wide windows only, beside the form.
+fn preview(draft: &SetupDraft) -> Element {
+	let name = Some(draft.name.trim())
+		.filter(|name| !name.is_empty())
+		.unwrap_or("Your budget");
+	let hue = crate::theme::hue_for(name);
+	let (badge, words) = hue.badge();
+	let on = crate::theme::OPENBUDGET.on(hue.wash);
+	let initial: String = name
+		.chars()
+		.find(|c| c.is_alphanumeric())
+		.map(|c| c.to_uppercase().collect())
+		.unwrap_or_default();
+	let currency = openbudget_money::currency_for_code(&draft.currency)
+		.map_or_else(|| draft.currency.clone(), |currency| currency.display_name.to_owned());
+	View()
+		.aria_hidden(true)
+		.test_id("setup-preview")
+		.class("hidden w-[20rem] pt-4 md:flex")
+		.child(crate::components::sketch::sticker(
+			hue,
+			44,
+			View()
+				.class("flex-row items-center gap-3 px-4 pt-4 pb-5")
+				.child(
+					View()
+						.class("size-12 shrink-0 items-center justify-center rounded-2xl border-2")
+						.class(tone_class("bg", badge))
+						.class(tone_class("border", hue.pen))
+						.child(
+							Text(initial)
+								.class("text-xl font-bold")
+								.class(tone_class("text", words)),
+						),
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(
+							calm::one_line(
+								name,
+								calm::Line::Body,
+								&format!("font-bold {}", tone_class("text", on)),
+							),
+						)
+						.child(
+							Text(format!(
+								"{} · {currency}",
+								crate::components::budget_picker::kind_name(draft.kind)
+							))
+							.class("text-sm")
+							.class(tone_class("text", on)),
+						),
+				),
+		))
 }
 
 /// Where the person is in setup: three named steps, the current one marked.

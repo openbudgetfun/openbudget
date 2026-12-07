@@ -651,8 +651,9 @@ impl Entry {
 		let label = name.unwrap_or_else(|| "Choose category".into());
 		Pressable(format!("Category: {label}"))
 			.class(
-				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
+				"min-w-0 min-h-11 min-[900px]:min-h-8 flex-row items-center justify-between gap-1 rounded-md border px-2",
 			)
+			.class(tone_class("border", CONTROL))
 			.class(tone_class("bg", MIST))
 			.child(
 				Text(shown)
@@ -873,9 +874,12 @@ impl Entry {
 		let calendar = self.calendar;
 		let value = date.map_or_else(|| "Date".into(), |day| day.format("%-d %b").to_string());
 		let money = self.clone();
+		// Boxed like the fields beside it, so the row reads as one form.
 		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))
 			.class(table::DATE)
-			.class("min-h-9 justify-center")
+			.class("min-h-9 min-[900px]:min-h-8 justify-center rounded-md border px-2")
+			.class(tone_class("border", CONTROL))
+			.class(tone_class("bg", PAPER))
 			.focus_on(self.first_field)
 			.child(Text(value).class("text-sm"))
 			.on_key(move |key| {
