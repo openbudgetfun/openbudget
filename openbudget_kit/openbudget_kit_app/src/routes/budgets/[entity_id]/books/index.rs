@@ -93,7 +93,27 @@ fn side(minor: i64, currency: &str) -> String {
 	}
 }
 
-/// What the rows on the screen add up to, debit then credit.
+/// An account's balance as a trial balance shows it: the net, on the side
+/// it falls, so no row carries both a debit and a credit.
+fn net(debit: i64, credit: i64) -> (i64, i64) {
+	if debit >= credit {
+		(debit.saturating_sub(credit), 0)
+	} else {
+		(0, credit.saturating_sub(debit))
+	}
+}
+
+/// What the net rows on the screen add up to, debit then credit. They
+/// balance exactly when the gross movements do.
+fn net_totals(report: &TrialBalance) -> (i64, i64) {
+	report.rows.iter().fold((0, 0), |(debit, credit), row| {
+		let (d, c) = net(row.debit_minor, row.credit_minor);
+		(debit.saturating_add(d), credit.saturating_add(c))
+	})
+}
+
+/// What the rows' gross movements add up to, debit then credit, which is
+/// what the books send as their totals.
 fn shown_totals(report: &TrialBalance) -> (i64, i64) {
 	report.rows.iter().fold((0, 0), |(debit, credit), row| {
 		(
@@ -131,7 +151,7 @@ fn statement(report: &TrialBalance) -> Element {
 	let currency = &report.currency_code;
 	match verdict(report) {
 		Verdict::Balanced => {
-			let (debit, _) = shown_totals(report);
+			let (debit, _) = net_totals(report);
 			View()
 				.role(Role::Status)
 				.test_id("books-balanced")
@@ -279,11 +299,11 @@ fn trial_list(report: &TrialBalance) -> Element {
 		content = content.child(calm_ledger::account_row(
 			&row.account_code,
 			&row.account_name,
-			side(row.debit_minor, currency),
-			side(row.credit_minor, currency),
+			side(net(row.debit_minor, row.credit_minor).0, currency),
+			side(net(row.debit_minor, row.credit_minor).1, currency),
 		));
 	}
-	let (debit, credit) = shown_totals(report);
+	let (debit, credit) = net_totals(report);
 	content
 		.child(calm_ledger::table_row(
 			"Totals".into(),
@@ -444,11 +464,11 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 				calm_ledger::display_kind(&row.account_type).to_owned(),
 				"text-sm",
 			))
-			.child(cell("w-32", true, side(row.debit_minor, currency), FIGURES))
+			.child(cell("w-32", true, side(net(row.debit_minor, row.credit_minor).0, currency), FIGURES))
 			.child(cell(
 				"w-32",
 				true,
-				side(row.credit_minor, currency),
+				side(net(row.debit_minor, row.credit_minor).1, currency),
 				FIGURES,
 			));
 		if selected {
@@ -457,7 +477,7 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 			line
 		}
 	});
-	let (debit, credit) = shown_totals(report);
+	let (debit, credit) = net_totals(report);
 	let totals = View()
 		.role(Role::Row)
 		.class("relative min-h-11 flex-row items-center gap-3 px-2")

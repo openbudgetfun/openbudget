@@ -447,7 +447,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
-		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.45;cursor:not-allowed}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.6;cursor:not-allowed}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}

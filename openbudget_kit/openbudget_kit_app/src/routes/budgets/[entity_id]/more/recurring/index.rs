@@ -1848,7 +1848,7 @@ fn detail(
 		)
 	});
 	let reason = busy;
-	let actions = {
+	let (actions, delete) = {
 		let editable = account.and_then(schedule_currency).is_some();
 		let edit = quiet_action("Edit", Icon::Settings)
 			.unavailable(
@@ -1864,7 +1864,7 @@ fn detail(
 				}
 			});
 		let skip = row.is_active.then(|| {
-			quiet_action(&format!("Skip {}", day(schedule.next)), Icon::Right)
+			quiet_action(&format!("Skip {}", day(schedule.next)), Icon::ArrowRight)
 				.aria_label(format!("Skip {} on {}", label, full_day(schedule.next)))
 				.unavailable(reason)
 				.on_press({
@@ -1882,7 +1882,7 @@ fn detail(
 			let active = row.is_active;
 			quiet_action(
 				if active { "Pause" } else { "Resume" },
-				if active { Icon::Lock } else { Icon::Check },
+				if active { Icon::Circle } else { Icon::Refresh },
 			)
 			.unavailable(reason)
 			.on_press({
@@ -1896,7 +1896,8 @@ fn detail(
 				}
 			})
 		});
-		let delete = quiet_action("Delete", Icon::Close)
+		let delete = calm::action("Delete schedule")
+			.class(tone_class("text", OVERSPENT_PEN))
 			.aria_label(format!("Delete {label}"))
 			.unavailable(reason)
 			.on_press({
@@ -1909,14 +1910,16 @@ fn detail(
 					}
 				}
 			});
-		View()
-			.role(Role::Group)
-			.aria_label(format!("Change {label}"))
-			.class("flex-row flex-wrap items-center gap-x-1")
-			.child(edit)
-			.children(skip)
-			.children(pause)
-			.child(delete)
+		(
+			View()
+				.role(Role::Group)
+				.aria_label(format!("Change {label}"))
+				.class("flex-row flex-wrap items-center gap-x-1")
+				.child(edit)
+				.children(skip)
+				.children(pause),
+			delete,
+		)
 	};
 	let body = View()
 		.class("gap-4")
@@ -1960,13 +1963,13 @@ fn detail(
 				))
 				.child(fact(
 					"Category",
-					category.unwrap_or_else(|| "None".to_owned()),
+					category.unwrap_or_else(|| "Not set".to_owned()),
 				))
 				.child(fact(
 					"Payee",
 					snapshot
 						.payee(row.payee_id.as_deref())
-						.map_or_else(|| "None".to_owned(), str::to_owned),
+						.map_or_else(|| "Not set".to_owned(), str::to_owned),
 				))
 				.children(
 					row.memo
@@ -1974,6 +1977,12 @@ fn detail(
 						.filter(|memo| !memo.trim().is_empty())
 						.map(|memo| fact("Memo", memo.to_owned())),
 				),
+		)
+		.child(
+			View()
+				.class("gap-2 pt-2")
+				.child(calm::rule(Rule::Light))
+				.child(View().class("self-start").child(delete)),
 		);
 	(header, body)
 }

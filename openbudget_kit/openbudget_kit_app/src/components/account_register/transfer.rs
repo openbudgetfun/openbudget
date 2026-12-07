@@ -292,7 +292,11 @@ fn picker(
 					return None;
 				}
 				let pick = pick.clone();
-				let description = format!("{} · {}", choice.budget, account.currency_code);
+				let description = format!(
+					"{} · {} now",
+					choice.budget,
+					openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code)
+				);
 				Some(
 					calm_forms::choice_detail(&account.name, &description, selected)
 						.test_id(format!("register-transfer-{label}-{id}"))
