@@ -457,7 +457,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
-		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.75}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.85}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]{{color:var(--budget-disabled-ink)!important}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=currentColor]){{color:var(--budget-disabled-fill)!important}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=none]){{color:var(--budget-disabled-ink)!important;opacity:.7}}

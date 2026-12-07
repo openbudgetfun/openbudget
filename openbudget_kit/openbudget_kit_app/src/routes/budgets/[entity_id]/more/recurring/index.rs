@@ -1431,12 +1431,18 @@ enum Filter {
 	In,
 }
 
+/// Money a schedule moves into one of the budget's own categories, such as a
+/// monthly top-up of savings: neither income to assign nor spending.
+fn tops_up(row: &RecurringTransaction) -> bool {
+	row.amount_minor > 0 && row.envelope_id.is_some()
+}
+
 impl Filter {
 	fn includes(self, schedule: &Schedule) -> bool {
 		match self {
 			Self::All => true,
 			Self::Out => schedule.row.amount_minor < 0,
-			Self::In => schedule.row.amount_minor > 0,
+			Self::In => schedule.row.amount_minor > 0 && !tops_up(&schedule.row),
 		}
 	}
 
@@ -1659,15 +1665,22 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							Some(icon) => Text(icon.to_owned()).class("text-[0.8125rem] leading-4"),
 							None => Icon::Recurring.draw(
 								"size-3",
-								if schedule.row.amount_minor > 0 { crate::theme::MINT.pen } else { crate::theme::CORAL.pen },
+								if tops_up(&schedule.row) {
+									INK_2
+								} else if schedule.row.amount_minor > 0 {
+									crate::theme::MINT.pen
+								} else {
+									crate::theme::CORAL.pen
+								},
 							),
 						}
 					});
 					// The day's net, short and signed: money in in mint, out in
 					// coral, so a glance shows the heavy days.
-					let net: i128 = landing.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
+					let counted: Vec<_> = landing.iter().filter(|schedule| !tops_up(&schedule.row)).collect();
+					let net: i128 = counted.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
 					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
-					let total = (!landing.is_empty() && !currency.is_empty()).then(|| {
+					let total = (!counted.is_empty() && !currency.is_empty()).then(|| {
 						let short = crate::components::charts::axis_label(net, currency);
 						Text(if net > 0 { format!("+{short}") } else { short })
 							.class(FIGURES)
@@ -1773,7 +1786,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 	// What the month's schedules take and bring, as two chips over the grid.
 	let totals = snapshot.month.as_ref().map(|budget| {
 		let currency = budget.currency_code.as_str();
-		let (out, inward) = days.iter().flatten().fold((0_i64, 0_i64), |(out, inward), schedule| {
+		let (out, inward) = days.iter().flatten().filter(|schedule| !tops_up(&schedule.row)).fold((0_i64, 0_i64), |(out, inward), schedule| {
 			let minor = schedule.row.amount_minor;
 			if minor < 0 { (out.saturating_add(-minor), inward) } else { (out, inward.saturating_add(minor)) }
 		});

@@ -282,12 +282,12 @@ fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Ele
 	let cells = [
 		("Holds", MINT, amount(assets, currency), "Everything the business owns".to_owned()),
 		("Owes", CORAL, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned()),
-		("Income", SKY, amount(income, currency), format!("Costs {}", amount(costs, currency))),
+		("Income", SKY, amount(income, currency), "Sales and other income".to_owned()),
 		(
 			if profit < 0 { "Loss" } else { "Profit" },
 			SUN,
 			amount(profit.abs(), currency),
-			"Income less costs, before tax".to_owned(),
+			format!("After {} of costs, before tax", amount(costs, currency)),
 		),
 	];
 	View()
