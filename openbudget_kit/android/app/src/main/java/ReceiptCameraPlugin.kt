@@ -128,11 +128,13 @@ internal class ReceiptCameraPlugin(
     private fun smallJpeg(uri: Uri): ByteArray {
         val resolver = activity.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: throw PluginException(PluginException.NATIVE)
+        // Decoding bounds only fills `bounds` and always returns null.
+        (resolver.openInputStream(uri) ?: throw PluginException(PluginException.NATIVE))
+            .use { BitmapFactory.decodeStream(it, null, bounds) }
         val longSide = maxOf(bounds.outWidth, bounds.outHeight)
         if (longSide <= 0) throw PluginException(PluginException.NATIVE)
-        val options = BitmapFactory.Options()
+        // `inSampleSize` starts at 0, which would divide by zero below.
+        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
         while (longSide / (options.inSampleSize * 2) >= PAGE_LONG_SIDE) options.inSampleSize *= 2
         val decoded =
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
