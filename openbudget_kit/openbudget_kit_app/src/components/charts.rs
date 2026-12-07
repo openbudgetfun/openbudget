@@ -200,6 +200,38 @@ pub(crate) fn axis_label(minor: i128, currency: &str) -> String {
 	format!("{sign}{symbol}{text}")
 }
 
+/// A figure shortened the same way every time, for a cell too small for the
+/// whole amount: exact below a thousand ("£19.99", "£20"), then one decimal
+/// with "k" or "m" ("£2.0k", "£2.9k"), so neighbouring days read alike.
+pub(crate) fn short_figure(minor: i128, currency: &str) -> String {
+	let decimals = u32::from(currency_decimals_for_code(currency));
+	let scale = 10_i128.pow(decimals);
+	let sign = if minor < 0 { "-" } else { "" };
+	let minor = minor.abs();
+	if minor < 1_000 * scale {
+		let exact = openbudget_money::format_minor_total_for_code(minor, currency);
+		let whole = exact
+			.strip_suffix(&format!(".{}", "0".repeat(decimals as usize)))
+			.filter(|_| decimals > 0)
+			.map(str::to_owned)
+			.unwrap_or(exact);
+		return format!("{sign}{whole}");
+	}
+	let (unit, suffix) = if minor >= 1_000_000 * scale {
+		(1_000_000 * scale, "m")
+	} else {
+		(1_000 * scale, "k")
+	};
+	// Tenths of the unit, rounded half up.
+	let tenths = (minor * 10 + unit / 2) / unit;
+	format!(
+		"{sign}{}{}.{}{suffix}",
+		currency_symbol_for_code(currency),
+		tenths / 10,
+		tenths % 10
+	)
+}
+
 /// Paths for `shapes` drawn with the hand's wobble.
 pub(crate) fn scribble(
 	size: (f64, f64),
@@ -1226,6 +1258,17 @@ impl StageStrip {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn short_figures_read_alike_from_day_to_day() {
+		assert_eq!(short_figure(1_999, "GBP"), "£19.99");
+		assert_eq!(short_figure(20_000, "GBP"), "£200");
+		assert_eq!(short_figure(196_000, "GBP"), "£2.0k");
+		assert_eq!(short_figure(285_000, "GBP"), "£2.9k");
+		assert_eq!(short_figure(-285_000, "GBP"), "-£2.9k");
+		assert_eq!(short_figure(125_000_000, "GBP"), "£1.3m");
+		assert_eq!(short_figure(150_000, "JPY"), "¥150.0k");
+	}
 
 	#[test]
 	fn scales_include_zero_and_round_their_steps() {

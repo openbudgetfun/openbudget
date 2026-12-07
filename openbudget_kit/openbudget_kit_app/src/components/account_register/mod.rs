@@ -751,7 +751,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	};
 	let working_balance = View()
 		.class("min-w-0 gap-1")
-		.child(Text("Working").class(DISPLAY).class("text-base"))
+		.child(Text("Balance").class(DISPLAY).class("text-base"))
 		.children(working.map(|minor| {
 			let formatted = budget_amount(minor, currency);
 			View()

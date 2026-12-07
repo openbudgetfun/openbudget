@@ -268,7 +268,10 @@ enum Standing {
 	/// Its category is short by this much this month.
 	Needs(String),
 	Income,
-	/// No category, or one in another currency, so funding is not compared.
+	/// Money out with no category: nothing sets money aside for it.
+	Uncategorised,
+	/// A category that is gone, or one in another currency, so funding is
+	/// not compared.
 	Unknown(String),
 	Paused,
 	Ended,
@@ -289,19 +292,16 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 	if row.amount_minor > 0 {
 		// Money that lands in a category is a top-up, not income to assign.
 		return match snapshot.envelope(row.envelope_id.as_deref()) {
-			Some(envelope) => Standing::Unknown(format!("Adds to {}", envelope.envelope.name)),
+			Some(envelope) => Standing::Unknown(format!("Into {}", envelope.envelope.name)),
 			None => Standing::Income,
 		};
 	}
 	let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) else {
-		return Standing::Unknown(
-			if row.envelope_id.is_some() {
-				"Category unavailable"
-			} else {
-				"No category"
-			}
-			.into(),
-		);
+		return if row.envelope_id.is_some() {
+			Standing::Unknown("Category unavailable".into())
+		} else {
+			Standing::Uncategorised
+		};
 	};
 	let account = snapshot.account(schedule);
 	let budget = snapshot
@@ -338,7 +338,8 @@ impl Standing {
 		match self {
 			Self::Due => "Due".into(),
 			Self::Funded => "Funded".into(),
-			Self::Needs(short) => format!("Needs {short}"),
+			Self::Needs(short) => format!("{short} short"),
+			Self::Uncategorised => "Pick a category".into(),
 			Self::Income => "Income".into(),
 			Self::Unknown(words) => words.clone(),
 			Self::Paused => "Paused".into(),
@@ -354,7 +355,7 @@ impl Standing {
 			Self::Needs(short) => {
 				calm::money_marker(
 					MoneyState::NeedsMoney,
-					&format!("Needs {short}"),
+					&format!("{short} short"),
 					"text-sm",
 					"size-3.5",
 					seed,
@@ -365,6 +366,16 @@ impl Standing {
 					.class("flex-row items-center gap-1")
 					.child(Icon::Alert.draw("size-3.5", INK))
 					.child(Text("Due").class("text-sm font-semibold"))
+			}
+			Self::Uncategorised => {
+				// A problem to fix, so it wears the sun chip of the other
+				// things that need doing, not the grey of a plain fact.
+				View()
+					.class("flex-row items-center gap-1 rounded-md border px-1.5 py-0.5")
+					.class(tone_class("border", crate::theme::SUN.pen))
+					.class(tone_class("bg", crate::theme::SUN.wash))
+					.child(Icon::Alert.draw("size-3.5", INK))
+					.child(Text("Pick a category").class("text-sm font-semibold"))
 			}
 			other => {
 				Text(other.words())
@@ -1696,25 +1707,30 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 					let counted: Vec<_> = landing.iter().filter(|schedule| !tops_up(&schedule.row)).collect();
 					let net: i128 = counted.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
 					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
-					let total = (!counted.is_empty() && !currency.is_empty()).then(|| {
+					// A day of only transfers to savings still shows what moves,
+					// in the sky blue that means money kept, not spent.
+					let moved: i128 = landing
+						.iter()
+						.filter(|schedule| tops_up(&schedule.row))
+						.map(|schedule| i128::from(schedule.row.amount_minor).abs())
+						.sum();
+					let total = (!currency.is_empty() && (!counted.is_empty() || moved > 0)).then(|| {
 						// Exact below a thousand, so £19.99 never reads as £20;
-						// past that a "k" says the figure is shortened.
-						let scale = 10_i128.pow(u32::from(openbudget_money::currency_decimals_for_code(currency)));
+						// past that one decimal and a "k", the same on every day.
 						// Money out goes without a minus: its coral says so, and a
 						// minus is a place for the line to break.
-						let short = if net.abs() < 1_000 * scale {
-							let exact = openbudget_money::format_minor_total_for_code(net.abs(), currency);
-							exact.strip_suffix(".00").map(str::to_owned).unwrap_or(exact)
+						let (figure, sign, hue) = if counted.is_empty() {
+							(moved, "", crate::theme::SKY.pen)
+						} else if net > 0 {
+							(net, "+", crate::theme::MINT.pen)
 						} else {
-							crate::components::charts::axis_label(net.abs(), currency)
+							(net.abs(), "", crate::theme::CORAL.pen)
 						};
-						Text(if net > 0 { format!("+{short}") } else { short })
+						let short = crate::components::charts::short_figure(figure, currency);
+						Text(format!("{sign}{short}"))
 							.class(FIGURES)
 							.class("text-[0.8125rem] leading-4 font-semibold")
-							.class(tone_class(
-								"text",
-								if net > 0 { crate::theme::MINT.pen } else { crate::theme::CORAL.pen },
-							))
+							.class(tone_class("text", hue))
 					});
 					let past = date < snapshot.today;
 					let more = (landing.len() > 3).then(|| {

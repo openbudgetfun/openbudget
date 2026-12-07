@@ -541,10 +541,15 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		let submit_label = if existing.is_some() {
 			"Save transfer".into()
 		} else {
-			sent.zip(from_code).map_or_else(
-				|| "Transfer money".into(),
-				|(amount, code)| format!("Transfer {}", budget_amount(amount, code)),
-			)
+			// The button says the whole move, so it reads back what is about
+			// to happen: "Transfer £250.00 to Marcus savings".
+			match (sent.zip(from_code), to) {
+				(Some((amount, code)), Some(to)) => {
+					format!("Transfer {} to {}", budget_amount(amount, code), to.name)
+				}
+				(Some((amount, code)), None) => format!("Transfer {}", budget_amount(amount, code)),
+				(None, _) => "Transfer money".into(),
+			}
 		};
 		let rate = if foreign && value.received.is_some() {
 			sent.zip(received)
