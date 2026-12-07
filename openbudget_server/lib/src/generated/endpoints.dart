@@ -22,6 +22,10 @@ import 'package:openbudget_server/src/generated/envelope_goals/envelope_goal_kin
 import 'package:openbudget_server/src/generated/future_calls.dart' as _iwv90kfd;
 import 'package:openbudget_server/src/generated/goals/goal_plan_request.dart'
     as _ikadpd7j;
+import 'package:openbudget_server/src/generated/imagine/imagine_request.dart'
+    as _i8pkdm0w;
+import 'package:openbudget_server/src/generated/imagine/imagine_work_kind.dart'
+    as _irod57nw;
 import 'package:openbudget_server/src/generated/invoices/contact_input.dart'
     as _ilqiy8ts;
 import 'package:openbudget_server/src/generated/invoices/invoice_draft_input.dart'
@@ -83,6 +87,7 @@ import '../envelope_goals/envelope_goal_endpoint.dart' as _i76paldx;
 import '../envelopes/envelope_endpoint.dart' as _in6dn9dl;
 import '../fx_rates/fx_rate_endpoint.dart' as _i7xoygut;
 import '../goals/goal_endpoint.dart' as _i5n5ce2l;
+import '../imagine/imagine_endpoint.dart' as _iu4kozhf;
 import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../invoices/invoice_endpoint.dart' as _iqyu1his;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
@@ -204,6 +209,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'goal',
+          null,
+        ),
+      'imagine': _iu4kozhf.ImagineEndpoint()
+        ..initialize(
+          server,
+          'imagine',
           null,
         ),
       'institution': _i9rhv37i.InstitutionEndpoint()
@@ -2773,6 +2784,162 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['entityId'],
                     params['benchmarkId'],
+                  ),
+        ),
+      },
+    );
+    connectors['imagine'] = _is.EndpointConnector(
+      name: 'imagine',
+      endpoint: endpoints['imagine']!,
+      methodConnectors: {
+        'start': _is.MethodConnector(
+          name: 'start',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).start(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'future': _is.MethodConnector(
+          name: 'future',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_i8pkdm0w.ImagineRequest>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).future(
+                    session,
+                    params['entityId'],
+                    params['request'],
+                  ),
+        ),
+        'takeHome': _is.MethodConnector(
+          name: 'takeHome',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'grossAnnualMinor': _is.ParameterDescription(
+              name: 'grossAnnualMinor',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'work': _is.ParameterDescription(
+              name: 'work',
+              type: _is.getType<_irod57nw.ImagineWorkKind?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).takeHome(
+                    session,
+                    params['entityId'],
+                    params['grossAnnualMinor'],
+                    work: params['work'],
+                  ),
+        ),
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).list(
+                    session,
+                    params['entityId'],
+                  ),
+        ),
+        'save': _is.MethodConnector(
+          name: 'save',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<_i8pkdm0w.ImagineRequest>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).save(
+                    session,
+                    params['entityId'],
+                    params['request'],
+                    id: params['id'],
+                  ),
+        ),
+        'delete': _is.MethodConnector(
+          name: 'delete',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['imagine'] as _iu4kozhf.ImagineEndpoint).delete(
+                    session,
+                    params['entityId'],
+                    params['id'],
                   ),
         ),
       },

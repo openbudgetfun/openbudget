@@ -1,0 +1,8 @@
+### One year of today's path and the imagined one.
+class: ImaginedYearView
+fields:
+  year: int
+  todayCashMinor: int
+  imaginedCashMinor: int
+  todayNetWorthMinor: int
+  imaginedNetWorthMinor: int

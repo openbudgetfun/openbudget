@@ -1,0 +1,9 @@
+### One line of the month's budget, today and imagined.
+class: ImaginedBudgetLineView
+fields:
+  ### pay, deduction, otherIncome, takeHome, needs, wants, newCost, saving
+  ### or leftOver.
+  section: String
+  label: String
+  todayMinor: int
+  imaginedMinor: int

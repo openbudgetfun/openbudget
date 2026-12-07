@@ -1,0 +1,25 @@
+### An imagined future beside today.
+class: ImaginedFutureView
+fields:
+  title: String
+  ideaId: String?
+  currencyCode: String
+  countryCode: String
+  ### Every change, the idea's first, as worked out.
+  changes: List<ImaginedChangeInput>
+  todayGrossAnnualMinor: int
+  ### True when today's pay was worked back from money in.
+  grossEstimated: bool
+  takeHomeToday: TakeHomeView
+  takeHomeImagined: TakeHomeView
+  ### The month the budget shows, from 1.
+  budgetMonth: int
+  budget: List<ImaginedBudgetLineView>
+  years: List<ImaginedYearView>
+  bigCosts: List<BigCostOutcomeView>
+  ### Three months of needs, kept back before a big cost is paid.
+  bufferMinor: int
+  firstMonthCashBelowZero: int?
+  notes: List<String>
+  sources: List<ImagineSourceView>
+  disclaimerKey: String

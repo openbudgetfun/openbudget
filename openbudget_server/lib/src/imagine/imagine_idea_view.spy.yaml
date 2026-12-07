@@ -1,0 +1,11 @@
+### A way to imagine a different future.
+class: ImagineIdeaView
+fields:
+  id: String
+  title: String
+  ### "What if …?", as the card reads.
+  question: String
+  inputs: List<ImagineInputView>
+  sourceIds: List<String>
+  ### What the reference figures do not say.
+  caution: String?

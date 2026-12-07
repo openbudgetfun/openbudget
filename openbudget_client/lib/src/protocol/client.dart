@@ -88,6 +88,18 @@ import 'package:openbudget_client/src/protocol/goals/income_ideas_view.dart'
     as _i42zdn8g;
 import 'package:openbudget_client/src/protocol/goals/life_goal_view.dart'
     as _i6hdi96r;
+import 'package:openbudget_client/src/protocol/imagine/imagine_request.dart'
+    as _ijrjn0ft;
+import 'package:openbudget_client/src/protocol/imagine/imagine_start_view.dart'
+    as _ii6r51h3;
+import 'package:openbudget_client/src/protocol/imagine/imagine_work_kind.dart'
+    as _ib807u10;
+import 'package:openbudget_client/src/protocol/imagine/imagined_future_view.dart'
+    as _i25z9b2r;
+import 'package:openbudget_client/src/protocol/imagine/imagined_scenario.dart'
+    as _igfm9eob;
+import 'package:openbudget_client/src/protocol/imagine/take_home_view.dart'
+    as _i2n0ak4f;
 import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
 import 'package:openbudget_client/src/protocol/invoices/contact.dart'
@@ -1661,6 +1673,90 @@ class EndpointGoal extends _isc.EndpointRef {
     {
       'entityId': entityId,
       'benchmarkId': benchmarkId,
+    },
+  );
+}
+
+/// Imagined futures: "What if I earned a million?", "What if I built my
+/// own house?" and the whole budget, tax and years each would mean.
+///
+/// Every method requires the caller to own the entity. Tax is an estimate
+/// with its assumptions; pay and cost figures are references with their
+/// sources, never advice.
+/// {@category Endpoint}
+class EndpointImagine extends _isc.EndpointRef {
+  EndpointImagine(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'imagine';
+
+  /// Every idea, with its choices in the budget's currency.
+  _ida.Future<_ii6r51h3.ImagineStartView> start(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_ii6r51h3.ImagineStartView>(
+        'imagine',
+        'start',
+        {'entityId': entityId},
+      );
+
+  /// Today's budget beside the future [request] imagines.
+  _ida.Future<_i25z9b2r.ImaginedFutureView> future(
+    _isc.UuidValue entityId,
+    _ijrjn0ft.ImagineRequest request,
+  ) => caller.callServerEndpoint<_i25z9b2r.ImaginedFutureView>(
+    'imagine',
+    'future',
+    {
+      'entityId': entityId,
+      'request': request,
+    },
+  );
+
+  /// Take-home pay on [grossAnnualMinor] a year in the budget's country.
+  _ida.Future<_i2n0ak4f.TakeHomeView> takeHome(
+    _isc.UuidValue entityId,
+    int grossAnnualMinor, {
+    _ib807u10.ImagineWorkKind? work,
+  }) => caller.callServerEndpoint<_i2n0ak4f.TakeHomeView>(
+    'imagine',
+    'takeHome',
+    {
+      'entityId': entityId,
+      'grossAnnualMinor': grossAnnualMinor,
+      'work': work,
+    },
+  );
+
+  _ida.Future<List<_igfm9eob.ImaginedScenario>> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_igfm9eob.ImaginedScenario>>(
+        'imagine',
+        'list',
+        {'entityId': entityId},
+      );
+
+  /// Keeps an imagined future to come back to, or changes [id].
+  _ida.Future<_igfm9eob.ImaginedScenario> save(
+    _isc.UuidValue entityId,
+    _ijrjn0ft.ImagineRequest request, {
+    _isc.UuidValue? id,
+  }) => caller.callServerEndpoint<_igfm9eob.ImaginedScenario>(
+    'imagine',
+    'save',
+    {
+      'entityId': entityId,
+      'request': request,
+      'id': id,
+    },
+  );
+
+  _ida.Future<void> delete(
+    _isc.UuidValue entityId,
+    _isc.UuidValue id,
+  ) => caller.callServerEndpoint<void>(
+    'imagine',
+    'delete',
+    {
+      'entityId': entityId,
+      'id': id,
     },
   );
 }
@@ -3494,6 +3590,7 @@ class Client extends _isc.ServerpodClientShared {
     envelope = EndpointEnvelope(this);
     fxRate = EndpointFxRate(this);
     goal = EndpointGoal(this);
+    imagine = EndpointImagine(this);
     institution = EndpointInstitution(this);
     invoice = EndpointInvoice(this);
     ledger = EndpointLedger(this);
@@ -3545,6 +3642,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointGoal goal;
 
+  late final EndpointImagine imagine;
+
   late final EndpointInstitution institution;
 
   late final EndpointInvoice invoice;
@@ -3594,6 +3693,7 @@ class Client extends _isc.ServerpodClientShared {
     'envelope': envelope,
     'fxRate': fxRate,
     'goal': goal,
+    'imagine': imagine,
     'institution': institution,
     'invoice': invoice,
     'ledger': ledger,

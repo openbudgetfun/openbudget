@@ -24,6 +24,8 @@ mod goals_tests;
 #[cfg(test)]
 mod guide_tests;
 #[cfg(test)]
+mod imagine_tests;
+#[cfg(test)]
 mod invoice_tests;
 #[cfg(test)]
 mod recurring_tests;

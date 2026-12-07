@@ -1,0 +1,21 @@
+### An imagined future the person kept, to come back to and compare.
+class: ImaginedScenario
+table: imagined_scenario
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The person's own name for it, at most 80 characters.
+  title: String
+  ideaId: String?
+  ### The ImagineRequest that makes it, as JSON.
+  requestJson: String
+  ### Money in after tax a month, when it was kept.
+  takeHomeMonthlyMinor: int
+  ### Left over a month, when it was kept.
+  leftOverMonthlyMinor: int
+  currencyCode: String
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  imagined_scenario_entity_idx:
+    fields: entityId

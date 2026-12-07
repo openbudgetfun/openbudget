@@ -1,0 +1,22 @@
+### A future to imagine: an idea's answers, changes given outright, or both.
+class: ImagineRequest
+fields:
+  ### The person's own name for it. Omit for the idea's title.
+  title: String?
+  ### An idea from ImagineStartView. Its changes come first.
+  ideaId: String?
+  ### Idea answers keyed by input id: money in base-currency minor units,
+  ### percents in basis points, choices as an index.
+  answers: Map<String, int>
+  ### Changes on top of the idea's.
+  changes: List<ImaginedChangeInput>
+  ### Today's pay a year before tax. Omit to work it back from money in.
+  currentGrossAnnualMinor: int?
+  ### How today's pay is earned. Omit for employed.
+  work: ImagineWorkKind?
+  ### Years to project, 1 to 50. Omit for 10.
+  years: int?
+  ### Yearly growth on savings, in basis points. Omit for none.
+  growthBps: int?
+  ### Scottish income tax bands, for a UK budget.
+  scottish: bool?

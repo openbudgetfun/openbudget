@@ -1,0 +1,17 @@
+### Pay before tax, what comes off it and what is left, for one year.
+class: TakeHomeView
+fields:
+  countryCode: String
+  work: ImagineWorkKind
+  taxYearLabel: String
+  grossAnnualMinor: int
+  lines: List<TakeHomeLineView>
+  taxMinor: int
+  contributionsMinor: int
+  netAnnualMinor: int
+  netMonthlyMinor: int
+  effectiveRateBps: int
+  marginalRateBps: int
+  supported: bool
+  notes: List<String>
+  sourceUrls: List<String>
