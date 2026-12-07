@@ -193,8 +193,9 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(31));
+        expect(names, hasLength(33));
         expect(names.toSet(), hasLength(names.length));
+        expect(names, containsAll(['show_view', 'forecast_what_if']));
         expect(names, contains('list_accounts'));
         expect(names, isNot(contains('create_transaction')));
         expect(names, isNot(contains('compose_budget_view')));
@@ -233,7 +234,7 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(37));
+        expect(names, hasLength(39));
         expect(names.toSet(), hasLength(names.length));
         expect(names, contains('dismiss_proposal'));
         expect(names, contains('propose_remember_preference'));
@@ -891,6 +892,17 @@ void main() {
         expect(result['isError'], isTrue);
       });
 
+      test('then the catalog marks the tools that return views', () async {
+        final catalog = AgentMcpGateway().catalogTools();
+        final views = [
+          for (final tool in catalog)
+            if (tool['view'] == true) tool['name'],
+        ];
+        expect(views, unorderedEquals(['show_view', 'forecast_what_if']));
+        final show = catalog.firstWhere((t) => t['name'] == 'show_view');
+        expect(show['level'], 'read');
+      });
+
       test('then write tools are annotated for confirmation', () async {
         final tools = AgentMcpGateway().toolsFor(AgentAccessLevel.write);
         final delete = tools.firstWhere(
@@ -907,6 +919,166 @@ void main() {
         for (final tool in tools) {
           expect(tool['title'], isA<String>(), reason: '${tool['name']}');
         }
+      });
+    });
+
+    group('when an AI app shows the person a view', () {
+      test('then it is saved for its owner only', () async {
+        final shown = await callTool(secret, 'show_view', {
+          'title': 'Groceries this year',
+          'document': '# {title}\n\n<Stat label="Spent" value={spent} />',
+          'data': {'spent': 412.5},
+        });
+        final viewId = UuidValue.fromString(shown['viewId']! as String);
+        expect(shown['url'], endsWith('/views/$viewId'));
+        final view = shown['view']! as Map<String, Object?>;
+        expect(view['document'], contains('<Stat'));
+        expect(view['data'], {'spent': 412.5});
+
+        final saved = await endpoints.agentView.get(authedSession, viewId);
+        expect(saved.title, 'Groceries this year');
+        expect(jsonDecode(saved.dataJson), {'spent': 412.5});
+        expect(saved.appName, isNotNull);
+
+        final other = _newUser(sessionBuilder);
+        await _ensureAuthUser(sessionBuilder, other.userId);
+        await expectLater(
+          endpoints.agentView.get(other.session, viewId),
+          throwsA(isA<NotFoundException>()),
+        );
+
+        await endpoints.agentView.delete(authedSession, viewId);
+        await expectLater(
+          endpoints.agentView.get(authedSession, viewId),
+          throwsA(isA<NotFoundException>()),
+        );
+      });
+
+      test('then an oversized or empty document is a tool error', () async {
+        for (final document in ['', 'x' * (33 * 1024)]) {
+          final response = await send(
+            _request(
+              'tools/call',
+              params: {
+                'name': 'show_view',
+                'arguments': {'title': 'Big', 'document': document},
+              },
+            ),
+          );
+          expect(_result(response)['isError'], isTrue);
+        }
+      });
+
+      test('then a what-if forecast compares paths and draws them', () async {
+        final token = await createWriteToken();
+        final entity = await createEntity('Household');
+        final entityId = entity.id.toString();
+        await callTool(token, 'create_account', {
+          'entityId': entityId,
+          'name': 'Current account',
+          'kind': 'checking',
+          'currencyCode': 'gbp',
+          'openingBalanceMinor': 4800000,
+          'onBudget': true,
+        });
+
+        final forecast = await callTool(secret, 'forecast_what_if', {
+          'entityId': entityId,
+          'title': 'What if I got £1m?',
+          'months': 24,
+          'scenarios': [
+            {
+              'label': 'Windfall',
+              'events': [
+                {
+                  'label': '£1m payment',
+                  'kind': 'oneOff',
+                  'amountMinor': 100000000,
+                },
+              ],
+            },
+            {
+              'label': 'Windfall, half invested',
+              'events': [
+                {
+                  'label': '£1m payment',
+                  'kind': 'oneOff',
+                  'amountMinor': 100000000,
+                },
+                {
+                  'label': 'Index fund',
+                  'kind': 'invest',
+                  'amountMinor': 50000000,
+                  'annualReturnBps': 500,
+                },
+              ],
+            },
+          ],
+        });
+        expect(forecast['currencyCode'], 'GBP');
+        final today = forecast['today']! as Map<String, Object?>;
+        expect(today['endCashMinor'], 4800000);
+        final scenarios = forecast['scenarios']! as List<Object?>;
+        final windfall = scenarios.first! as Map<String, Object?>;
+        expect(windfall['netWorthDifferenceMinor'], 100000000);
+        final invested = scenarios.last! as Map<String, Object?>;
+        expect(
+          invested['netWorthDifferenceMinor']! as int,
+          greaterThan(100000000),
+        );
+        expect(forecast['yearly'], hasLength(2));
+        expect(forecast['disclaimer'], contains('not regulated'));
+
+        final view = forecast['view']! as Map<String, Object?>;
+        expect(view['document'], contains('<Chart type="line"'));
+        expect(view['document'], contains('symbol="£"'));
+        final data = view['data']! as Map<String, Object?>;
+        expect(data['names'], ['Windfall', 'Windfall, half invested']);
+        expect(data['labels'], hasLength(25));
+        expect((data['todayWorth']! as List<Object?>).first, 48000);
+
+        final saved = await endpoints.agentView.get(
+          authedSession,
+          UuidValue.fromString(forecast['viewId']! as String),
+        );
+        expect(saved.entityId, entity.id);
+        expect(saved.title, 'What if I got £1m?');
+      });
+
+      test('then a scenario outside the forecast is a tool error', () async {
+        final entity = await createEntity('Household');
+        final response = await send(
+          _request(
+            'tools/call',
+            params: {
+              'name': 'forecast_what_if',
+              'arguments': {
+                'entityId': entity.id.toString(),
+                'months': 12,
+                'scenarios': [
+                  {
+                    'label': 'Late',
+                    'events': [
+                      {
+                        'label': 'Bonus',
+                        'kind': 'oneOff',
+                        'amountMinor': 100,
+                        'startMonth': 13,
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ),
+        );
+        final result = _result(response);
+        expect(result['isError'], isTrue);
+        final content = result['content']! as List<Object?>;
+        expect(
+          (content.single! as Map<String, Object?>)['text'],
+          contains('startMonth'),
+        );
       });
     });
   });
