@@ -64,6 +64,8 @@ import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
 import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
     as _iab1c098;
+import 'package:openbudget_server/src/generated/notices/notice.dart'
+    as _ild31pb0;
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
@@ -248,6 +250,11 @@ import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
+import 'notices/fine_review_currency_view.dart' as _itjvsy9x;
+import 'notices/fine_review_line_view.dart' as _iyx840oh;
+import 'notices/fine_review_view.dart' as _imxwk3jt;
+import 'notices/notice.dart' as _is7ha23q;
+import 'notices/notice_draft.dart' as _i96lg6oj;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
 import 'purchase/car_finance_type.dart' as _i4nn7aei;
@@ -481,6 +488,11 @@ export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
+export 'notices/fine_review_currency_view.dart';
+export 'notices/fine_review_line_view.dart';
+export 'notices/fine_review_view.dart';
+export 'notices/notice.dart';
+export 'notices/notice_draft.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
 export 'purchase/car_finance_type.dart';
@@ -729,6 +741,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i5gsx3ds.TrialBalanceRowView>,
           _is.getType<_i7q128aw.TrialBalanceView>,
           _is.getType<_igdgld5u.MonthlyAllocation>,
+          _is.getType<_itjvsy9x.FineReviewCurrencyView>,
+          _is.getType<_iyx840oh.FineReviewLineView>,
+          _is.getType<_imxwk3jt.FineReviewView>,
+          _is.getType<_is7ha23q.Notice>,
+          _is.getType<_i96lg6oj.NoticeDraft>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
           _is.getType<_i4nn7aei.CarFinanceType>,
@@ -963,6 +980,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _is.getType<_i7q128aw.TrialBalanceView?>,
           _is.getType<_igdgld5u.MonthlyAllocation?>,
+          _is.getType<_itjvsy9x.FineReviewCurrencyView?>,
+          _is.getType<_iyx840oh.FineReviewLineView?>,
+          _is.getType<_imxwk3jt.FineReviewView?>,
+          _is.getType<_is7ha23q.Notice?>,
+          _is.getType<_i96lg6oj.NoticeDraft?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
           _is.getType<_i4nn7aei.CarFinanceType?>,
@@ -1088,11 +1110,15 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_isoresp1.InvoiceTaxSummaryView>>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
+          _is.getType<List<_iyx840oh.FineReviewLineView>>,
+          _is.getType<List<_itjvsy9x.FineReviewCurrencyView>>,
+          _is.getType<List<_ifz8weqz.NoticeStage>>,
+          _is.getType<List<_ifz8weqz.NoticeDeadline>>,
+          _is.getType<List<String>?>,
           _is.getType<List<int>>,
           _is.getType<List<_izfz06qu.CarOptionInput>>,
           _is.getType<List<_i30oj5nz.PurchaseReasonInput>>,
           _is.getType<List<_i30oj5nz.PurchaseReasonInput>?>,
-          _is.getType<List<String>?>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<_is.UuidValue>?>,
           _is.getType<List<_icz5q7ga.CarOptionView>>,
@@ -1153,6 +1179,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ixvlhhyv.Journal>>,
           _is.getType<List<_icjh3b69.JournalLine>>,
           _is.getType<List<_ictk02ka.AuditEvent>>,
+          _is.getType<List<_ild31pb0.Notice>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
           _is.getType<List<_iuwummlr.LifePreference>>,
@@ -1327,6 +1354,11 @@ class Protocol extends _is.DatabaseSerializationManager
           'TrialBalanceRowView',
           'TrialBalanceView',
           'MonthlyAllocation',
+          'FineReviewCurrencyView',
+          'FineReviewLineView',
+          'FineReviewView',
+          'Notice',
+          'NoticeDraft',
           'Payee',
           'PlaidConnection',
           'CarFinanceType',
@@ -6225,6 +6257,177 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'notice',
+      dartName: 'Notice',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'openbudget_core:NoticeKind',
+        ),
+        _isp.ColumnDefinition(
+          name: 'status',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'openbudget_core:NoticeStatus',
+          columnDefault: '\'open\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issuer',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reference',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currencyCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fullAmountMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issuedOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'offenceOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'stages',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<openbudget_core:NoticeStage>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'deadlines',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<openbudget_core:NoticeDeadline>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'appealTo',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'steps',
+          columnType: _isp.ColumnType.json,
+          isNullable: true,
+          dartType: 'List<String>?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'remindByEmail',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastRemindedOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'note',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'notice_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'notice_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'status',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'payee',
       dartName: 'Payee',
       schema: 'public',
@@ -8875,6 +9078,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
     }
+    if (t == _itjvsy9x.FineReviewCurrencyView) {
+      return _itjvsy9x.FineReviewCurrencyView.fromJson(data) as T;
+    }
+    if (t == _iyx840oh.FineReviewLineView) {
+      return _iyx840oh.FineReviewLineView.fromJson(data) as T;
+    }
+    if (t == _imxwk3jt.FineReviewView) {
+      return _imxwk3jt.FineReviewView.fromJson(data) as T;
+    }
+    if (t == _is7ha23q.Notice) {
+      return _is7ha23q.Notice.fromJson(data) as T;
+    }
+    if (t == _i96lg6oj.NoticeDraft) {
+      return _i96lg6oj.NoticeDraft.fromJson(data) as T;
+    }
     if (t == _ignezpci.Payee) {
       return _ignezpci.Payee.fromJson(data) as T;
     }
@@ -9767,6 +9985,26 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_itjvsy9x.FineReviewCurrencyView?>()) {
+      return (data != null
+              ? _itjvsy9x.FineReviewCurrencyView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iyx840oh.FineReviewLineView?>()) {
+      return (data != null ? _iyx840oh.FineReviewLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_imxwk3jt.FineReviewView?>()) {
+      return (data != null ? _imxwk3jt.FineReviewView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_is7ha23q.Notice?>()) {
+      return (data != null ? _is7ha23q.Notice.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i96lg6oj.NoticeDraft?>()) {
+      return (data != null ? _i96lg6oj.NoticeDraft.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_ignezpci.Payee?>()) {
       return (data != null ? _ignezpci.Payee.fromJson(data) : null) as T;
     }
@@ -10352,6 +10590,36 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iyx840oh.FineReviewLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyx840oh.FineReviewLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_itjvsy9x.FineReviewCurrencyView>) {
+      return (data as List)
+              .map((e) => deserialize<_itjvsy9x.FineReviewCurrencyView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeStage>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeStage>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeDeadline>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeDeadline>(e))
+              .toList()
+          as T;
+    }
+    if (t == _is.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
+          as T;
+    }
     if (t == List<int>) {
       return (data as List).map((e) => deserialize<int>(e)).toList() as T;
     }
@@ -10372,12 +10640,6 @@ class Protocol extends _is.DatabaseSerializationManager
               ? (data as List)
                     .map((e) => deserialize<_i30oj5nz.PurchaseReasonInput>(e))
                     .toList()
-              : null)
-          as T;
-    }
-    if (t == _is.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
           as T;
     }
@@ -10742,6 +11004,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ild31pb0.Notice>) {
+      return (data as List)
+              .map((e) => deserialize<_ild31pb0.Notice>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i2xhh3nq.Payee>) {
       return (data as List).map((e) => deserialize<_i2xhh3nq.Payee>(e)).toList()
           as T;
@@ -11043,6 +11311,11 @@ class Protocol extends _is.DatabaseSerializationManager
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
+      _itjvsy9x.FineReviewCurrencyView => 'FineReviewCurrencyView',
+      _iyx840oh.FineReviewLineView => 'FineReviewLineView',
+      _imxwk3jt.FineReviewView => 'FineReviewView',
+      _is7ha23q.Notice => 'Notice',
+      _i96lg6oj.NoticeDraft => 'NoticeDraft',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
       _i4nn7aei.CarFinanceType => 'CarFinanceType',
@@ -11435,6 +11708,16 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'TrialBalanceView';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
+      case _itjvsy9x.FineReviewCurrencyView():
+        return 'FineReviewCurrencyView';
+      case _iyx840oh.FineReviewLineView():
+        return 'FineReviewLineView';
+      case _imxwk3jt.FineReviewView():
+        return 'FineReviewView';
+      case _is7ha23q.Notice():
+        return 'Notice';
+      case _i96lg6oj.NoticeDraft():
+        return 'NoticeDraft';
       case _ignezpci.Payee():
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
@@ -12088,6 +12371,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);
     }
+    if (dataClassName == 'FineReviewCurrencyView') {
+      return deserialize<_itjvsy9x.FineReviewCurrencyView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewLineView') {
+      return deserialize<_iyx840oh.FineReviewLineView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewView') {
+      return deserialize<_imxwk3jt.FineReviewView>(data['data']);
+    }
+    if (dataClassName == 'Notice') {
+      return deserialize<_is7ha23q.Notice>(data['data']);
+    }
+    if (dataClassName == 'NoticeDraft') {
+      return deserialize<_i96lg6oj.NoticeDraft>(data['data']);
+    }
     if (dataClassName == 'Payee') {
       return deserialize<_ignezpci.Payee>(data['data']);
     }
@@ -12500,6 +12798,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i7t4btg4.LedgerPeriodLock.t;
       case _igdgld5u.MonthlyAllocation:
         return _igdgld5u.MonthlyAllocation.t;
+      case _is7ha23q.Notice:
+        return _is7ha23q.Notice.t;
       case _ignezpci.Payee:
         return _ignezpci.Payee.t;
       case _i1vmvtrm.PlaidConnection:

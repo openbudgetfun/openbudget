@@ -132,6 +132,12 @@ import 'package:openbudget_client/src/protocol/ledger/ledger_period_lock.dart'
     as _i10h3ni6;
 import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
     as _i0gvlz5s;
+import 'package:openbudget_client/src/protocol/notices/fine_review_view.dart'
+    as _isa0k3ek;
+import 'package:openbudget_client/src/protocol/notices/notice.dart'
+    as _innzdb4x;
+import 'package:openbudget_client/src/protocol/notices/notice_draft.dart'
+    as _i4eoi7ka;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -2245,6 +2251,89 @@ class EndpointLedger extends _isc.EndpointRef {
   );
 }
 
+/// Tracked fine, penalty and fee notices, and the review of what fines and
+/// fees cost. Every method requires sign-in and delegates to
+/// [NoticeService], which owns the entity boundary.
+/// {@category Endpoint}
+class EndpointNotice extends _isc.EndpointRef {
+  EndpointNotice(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'notice';
+
+  /// Open and challenged notices, soonest deadline first; with
+  /// [includeClosed], the paid, cancelled and closed ones after them.
+  _ida.Future<List<_innzdb4x.Notice>> list(
+    _isc.UuidValue entityId, {
+    bool? includeClosed,
+  }) => caller.callServerEndpoint<List<_innzdb4x.Notice>>(
+    'notice',
+    'list',
+    {
+      'entityId': entityId,
+      'includeClosed': includeClosed,
+    },
+  );
+
+  /// Tracks a notice and fills the deadlines its letter does not print.
+  _ida.Future<_innzdb4x.Notice> create(
+    _isc.UuidValue entityId,
+    _i4eoi7ka.NoticeDraft draft,
+  ) => caller.callServerEndpoint<_innzdb4x.Notice>(
+    'notice',
+    'create',
+    {
+      'entityId': entityId,
+      'draft': draft,
+    },
+  );
+
+  /// Records a challenge, payment, cancellation or reminder setting.
+  _ida.Future<_innzdb4x.Notice> update(
+    _isc.UuidValue noticeId, {
+    _ifz8weqz.NoticeStatus? status,
+    int? paidMinor,
+    DateTime? paidOn,
+    bool? remindByEmail,
+    String? note,
+    bool? clearNote,
+  }) => caller.callServerEndpoint<_innzdb4x.Notice>(
+    'notice',
+    'update',
+    {
+      'noticeId': noticeId,
+      'status': status,
+      'paidMinor': paidMinor,
+      'paidOn': paidOn,
+      'remindByEmail': remindByEmail,
+      'note': note,
+      'clearNote': clearNote,
+    },
+  );
+
+  /// Stops tracking a notice.
+  _ida.Future<_innzdb4x.Notice> delete(_isc.UuidValue noticeId) =>
+      caller.callServerEndpoint<_innzdb4x.Notice>(
+        'notice',
+        'delete',
+        {'noticeId': noticeId},
+      );
+
+  /// What fines and fees cost over the last [months] months (12 by
+  /// default), and what on-time action could have kept or did keep.
+  _ida.Future<_isa0k3ek.FineReviewView> review(
+    _isc.UuidValue entityId, {
+    int? months,
+  }) => caller.callServerEndpoint<_isa0k3ek.FineReviewView>(
+    'notice',
+    'review',
+    {
+      'entityId': entityId,
+      'months': months,
+    },
+  );
+}
+
 /// API surface for payee operations.
 ///
 /// All methods require authentication and delegate to [PayeeService], which
@@ -3594,6 +3683,7 @@ class Client extends _isc.ServerpodClientShared {
     institution = EndpointInstitution(this);
     invoice = EndpointInvoice(this);
     ledger = EndpointLedger(this);
+    notice = EndpointNotice(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
     purchase = EndpointPurchase(this);
@@ -3650,6 +3740,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointLedger ledger;
 
+  late final EndpointNotice notice;
+
   late final EndpointPayee payee;
 
   late final EndpointPlaid plaid;
@@ -3697,6 +3789,7 @@ class Client extends _isc.ServerpodClientShared {
     'institution': institution,
     'invoice': invoice,
     'ledger': ledger,
+    'notice': notice,
     'payee': payee,
     'plaid': plaid,
     'purchase': purchase,

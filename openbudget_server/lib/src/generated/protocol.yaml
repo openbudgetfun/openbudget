@@ -161,6 +161,12 @@ ledger:
   - setLockDate:
   - trialBalance:
   - listAuditEvents:
+notice:
+  - list:
+  - create:
+  - update:
+  - delete:
+  - review:
 payee:
   - create:
   - list:
