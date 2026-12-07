@@ -158,6 +158,21 @@ pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x
 /// Lime: a spare hue for a seventh group or chart series.
 pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
 
+/// Orange: a category hue, between sun and coral.
+pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x40_24_16), 0xff_93_2e);
+/// Magenta: a category hue, deeper and bluer than pink.
+pub const MAGENTA: Hue = hue((0x96_1e_a3, 0xf0_99_ff), (0xf7_dd_fa, 0x36_18_46), 0xd2_5b_e0);
+/// Indigo: a category hue, between sky and grape.
+pub const INDIGO: Hue = hue((0x33_46_c2, 0xa3_b0_ff), (0xdf_e4_ff, 0x1e_24_5e), 0x5b_6e_ff);
+/// Slate: a quiet category hue for a budget with many categories.
+pub const SLATE: Hue = hue((0x41_55_72, 0xb3_c6_e0), (0xe1_e8_f2, 0x22_2c_40), 0x7d_93_b5);
+
+/// The hues a budget's categories are dealt from: the eight section hues
+/// and four more, so a dozen categories never share a colour.
+pub const CATEGORY_HUES: [Hue; 12] = [
+	PINK, SKY, SUN, MINT, GRAPE, CORAL, TEAL, LIME, ORANGE, MAGENTA, INDIGO, SLATE,
+];
+
 /// The hues in the order categories, groups and chart series take them, so
 /// neighbours never share a colour.
 pub const HUES: [Hue; 8] = [PINK, SKY, SUN, MINT, GRAPE, CORAL, TEAL, LIME];
@@ -180,15 +195,17 @@ pub fn hue_for(name: &str) -> Hue {
 
 /// Hues for categories shown together in one chart or list: each keeps its
 /// own [`hue_for`] unless an earlier one already wears it, and then takes the
-/// next hue nobody nearby wears, so no two of any eight in a row match.
+/// next of the [`CATEGORY_HUES`] nobody nearby wears, so no two of any twelve
+/// in a row match.
 pub fn distinct_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Hue> {
 	let mut chosen: Vec<Hue> = Vec::new();
+	let all = &CATEGORY_HUES;
 	for name in names {
-		let recent = &chosen[chosen.len().saturating_sub(HUES.len() - 1)..];
+		let recent = &chosen[chosen.len().saturating_sub(all.len() - 1)..];
 		let own = hue_for(name);
-		let start = HUES.iter().position(|hue| *hue == own).unwrap_or(0);
-		let hue = (0..HUES.len())
-			.map(|step| HUES[(start + step) % HUES.len()])
+		let start = all.iter().position(|hue| *hue == own).unwrap_or(0);
+		let hue = (0..all.len())
+			.map(|step| all[(start + step) % all.len()])
 			.find(|hue| !recent.contains(hue))
 			.unwrap_or(own);
 		chosen.push(hue);
@@ -693,7 +710,7 @@ mod tests {
 	#[test]
 	fn every_hue_reads_on_every_surface_in_both_appearances() {
 		for appearance in Appearance::ALL {
-			for (index, hue) in HUES.iter().enumerate() {
+			for (index, hue) in CATEGORY_HUES.iter().enumerate() {
 				let check = |name: &str, foreground: Tone, background: Tone, minimum| {
 					let ratio = foreground
 						.get(appearance)
@@ -715,7 +732,10 @@ mod tests {
 	#[test]
 	fn a_category_keeps_its_hue_and_neighbours_differ() {
 		assert_eq!(hue_for("Groceries"), hue_for(" groceries "));
-		let names = ["Rent or mortgage", "Eating out", "Phone", "Groceries", "Transport", "Fun", "Gifts", "Travel"];
+		let names = [
+			"Rent or mortgage", "Eating out", "Phone", "Groceries", "Transport", "Fun", "Gifts", "Travel",
+			"Council tax", "Energy", "Water", "Holidays",
+		];
 		let hues = distinct_hues(names);
 		for (index, hue) in hues.iter().enumerate() {
 			assert!(!hues[..index].contains(hue), "{} repeats a hue above it", names[index]);

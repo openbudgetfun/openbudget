@@ -437,7 +437,7 @@ pub(crate) fn account_row(
 			// The name claims room before the amount does, so a two-word
 			// name stays on one line beside a short balance.
 			View()
-				.class("min-w-0 grow basis-[10rem] gap-0.5")
+				.class("min-w-0 grow basis-[8rem] gap-0.5")
 				.child(Text(label.to_owned()).class("font-semibold"))
 				.children(metadata.map(|text| {
 					Text(text)

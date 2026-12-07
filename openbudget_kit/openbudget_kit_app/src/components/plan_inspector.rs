@@ -58,6 +58,30 @@ pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static
 	icon_button(label, Icon::Close).on_press(close)
 }
 
+/// Which categories make up "Still needed", largest first: the same ones the
+/// Needs money filter shows and Fill would top up.
+fn needed_by(month: &BudgetMonth) -> Option<String> {
+	let mut short: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.goal_underfunded_minor > 0)
+		.map(|row| (row.envelope.name.clone(), row.goal_underfunded_minor))
+		.collect();
+	if short.is_empty() {
+		return None;
+	}
+	short.sort_by_key(|(_, minor)| std::cmp::Reverse(*minor));
+	let more = short.len().saturating_sub(3);
+	let mut words = short
+		.iter()
+		.take(3)
+		.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, &month.currency_code)))
+		.collect::<Vec<_>>()
+		.join(" · ");
+	if more > 0 {
+		words.push_str(&format!(" · {more} more"));
+	}
+	Some(words)
+}
+
 pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
 	let currency = &month.currency_code;
 	let need = plan_table::rows(month)
@@ -73,7 +97,11 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 		))
 		.child(calm::data_row(
 			"Still needed",
-			None,
+			needed_by(month).map(|words| {
+				Text(words)
+					.class("text-[0.8125rem]")
+					.class(tone_class("text", crate::theme::INK_2))
+			}),
 			&budget_amount(need, currency),
 		));
 	// Where this month's plan sends the money, largest first, each category

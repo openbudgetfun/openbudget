@@ -219,7 +219,9 @@ impl Filter {
 	pub(crate) fn matches(self, row: &EnvelopeMonth) -> bool {
 		match self {
 			Self::All => true,
-			Self::Needs => state(row) == MoneyState::NeedsMoney,
+			// Every category short of its target, overspent ones included, so
+			// the filter, "Still needed" and Fill count the same categories.
+			Self::Needs => row.goal_underfunded_minor > 0,
 			Self::Overspent => state(row) == MoneyState::Overspent,
 			Self::Available => row.available_minor > 0,
 		}

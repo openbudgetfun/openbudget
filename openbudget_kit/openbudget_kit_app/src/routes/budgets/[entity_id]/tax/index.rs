@@ -628,7 +628,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					let nav = navigation.clone();
 					View()
 						.class("w-full gap-3")
-						.child(Text(format!("{} · {}", entity.name, entity.country_code)).class("text-sm").class(tone_class("text", INK_2)))
+						.child(Text(format!("{} · {}", entity.name, match entity.country_code.as_str() {
+							"GB" => "United Kingdom",
+							"US" => "United States",
+							"DE" => "Germany",
+							"NG" => "Nigeria",
+							other => other,
+						})).class("text-sm").class(tone_class("text", INK_2)))
 						.child(calm::empty_hero(
 							Icon::Taxes,
 							crate::theme::GRAPE,
