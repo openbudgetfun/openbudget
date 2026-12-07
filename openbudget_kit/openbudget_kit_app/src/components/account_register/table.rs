@@ -37,7 +37,7 @@ pub(super) const ROW: &str = "min-w-0 flex-row items-center gap-2 px-4 min-[600p
 pub(super) const DATE: &str = "w-[5.5rem] shrink-0";
 pub(super) const PAYEE: &str = "min-w-0 flex-[3]";
 pub(super) const CATEGORY: &str = "min-w-0 flex-[2]";
-pub(super) const MEMO: &str = "min-w-0 flex-[2]";
+pub(super) const MEMO: &str = "min-w-0 flex-[1]";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
@@ -250,6 +250,17 @@ impl Ledger {
 				.iter()
 				.find(|category| category.id.as_deref() == Some(id))
 				.map(|category| category.name.clone())
+		})
+	}
+
+	/// The hue `name` wears on Plan and Reflect, dealt over the budget's
+	/// categories as those screens deal it.
+	pub(super) fn category_hue(&self, name: &str) -> crate::theme::Hue {
+		self.categories.with(|categories| {
+			crate::theme::category_hues(categories.iter().map(|category| category.name.as_str()))
+				.get(name)
+				.copied()
+				.unwrap_or_else(|| hue_for(name))
 		})
 	}
 
@@ -775,7 +786,7 @@ impl Ledger {
 			cell_text(
 				&category,
 				Line::Small,
-				&tone_class("text", hue_for(&category).pen),
+				&tone_class("text", self.category_hue(&category).pen),
 				"w-full",
 			)
 		};

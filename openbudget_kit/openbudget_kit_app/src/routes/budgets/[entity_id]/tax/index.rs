@@ -631,9 +631,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						.child(Text(format!("{} · {}", entity.name, entity.country_code)).class("text-sm").class(tone_class("text", INK_2)))
 						.child(calm::empty_hero(
 							Icon::Taxes,
-							crate::theme::CORAL,
+							crate::theme::GRAPE,
 							"Set up taxes",
-							"Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position.",
+							if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
+								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."
+							} else {
+								"Answer a few questions about how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."
+							},
 							Some(
 								crate::components::sketch::SketchPrimary("Start setup")
 									.class("max-w-xs")
@@ -702,7 +706,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				View()
-					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:px-8 min-[900px]:py-6")
+					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:self-start min-[900px]:px-6 min-[900px]:py-8")
 					.child(header)
 					.child(body),
 			),

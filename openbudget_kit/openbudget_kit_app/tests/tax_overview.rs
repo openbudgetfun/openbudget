@@ -22,7 +22,7 @@ fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error:
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Entity kind: Individual")?;
-	tester.find(&Finder::label("Tax resident: Not answered, selected"))?;
+	tester.find(&Finder::label("Tax resident: Not sure, selected"))?;
 	tester.tap(&Finder::label("Tax resident: Yes"))?;
 	assert_eq!(form.get().resident, Some(true));
 	tester.tap(&Finder::label("Student loan: Plan 1"))?;

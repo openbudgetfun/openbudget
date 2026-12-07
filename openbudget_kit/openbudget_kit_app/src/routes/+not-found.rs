@@ -15,8 +15,9 @@ use crate::theme::SKY;
 pub fn Page(navigation: &Navigation) -> Element {
 	let home = navigation.clone();
 	ScrollView().class("h-screen w-full shrink-0").child(
-		calm::column("max-w-2xl")
-			.class("gap-4")
+		View()
+			.class("w-full max-w-2xl self-center gap-4 py-8")
+			.class(crate::theme::GUTTER)
 			.child(calm::back(navigation, "Your budgets", Budgets::new()))
 			.child(calm::title_in("Page not found", SKY))
 			.child(calm::empty_hero(

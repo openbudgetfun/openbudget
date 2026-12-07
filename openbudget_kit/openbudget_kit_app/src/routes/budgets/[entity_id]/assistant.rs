@@ -1250,7 +1250,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 				}))
 				.child(
 					View()
-						.class("w-full flex-row items-end gap-2")
+						.class("w-full flex-row items-stretch gap-2")
 						.child(
 							sketch_input(
 								TextArea()

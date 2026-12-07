@@ -205,9 +205,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				.child(choices(
 					"Tax resident",
 					[
-						("Not answered", None),
 						("Yes", Some(true)),
 						("No", Some(false)),
+						("Not sure", None),
 					]
 					.map(|(label, value)| {
 						calm_forms::choice(label, f.resident == value)
@@ -218,9 +218,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				.child(choices(
 					"US person",
 					[
-						("Not answered", None),
 						("Yes", Some(true)),
 						("No", Some(false)),
+						("Not sure", None),
 					]
 					.map(|(label, value)| {
 						calm_forms::choice(label, f.us == value)
@@ -552,7 +552,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				// The bar keeps to the form's column, so Save sits under it.
 				.child(
 					View()
-						.class("w-full max-w-[36rem] gap-2 self-center min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
+						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
 						.class(crate::theme::GUTTER)
 						.child(
 							Status(words)
@@ -727,7 +727,7 @@ mod route_tests {
 						let expected = if reload {
 							"Tax resident: Yes, selected"
 						} else {
-							"Tax resident: Not answered, selected"
+							"Tax resident: Not sure, selected"
 						};
 						for _ in 0..200 {
 							tokio::time::sleep(Duration::from_millis(10)).await;

@@ -330,11 +330,13 @@ fn list(
 							.class(tone_class("text", BALLPOINT))
 					})),
 			)
-			// Phones say what the budget is under its name; wide windows give
-			// kind and currency their own columns and keep the zone here.
+			// What the budget is goes under its name: the whole currency name
+			// where there is room, its code on a phone.
 			.child(
-				Text(if wide {
-					zone
+				Text(if wide && kinds_differ {
+					format!("{kind} · {currency} · {zone}")
+				} else if wide {
+					format!("{currency} · {zone}")
 				} else if kinds_differ {
 					format!("{kind} · {}", budget.base_currency_code)
 				} else {
@@ -343,7 +345,7 @@ fn list(
 				.class("text-sm")
 				.class(tone_class("text", INK_2)),
 			);
-		let mut row = navigation
+		let row = navigation
 			.link(route, spoken)
 			.role(Role::Link)
 			.aria_description(described)
@@ -352,18 +354,6 @@ fn list(
 			.child(monogram_tile(&budget.name))
 			.child(name);
 		let hue = crate::theme::hue_for(&budget.name);
-		if wide {
-			let cell = |text: String, width: &str| {
-				Text(text)
-					.class("shrink-0 text-sm")
-					.class(width)
-					.class(tone_class("text", INK_2))
-			};
-			if kinds_differ {
-				row = row.child(cell(kind.to_owned(), "w-24"));
-			}
-			row = row.child(cell(currency, "w-44"));
-		}
 		let seed = 41 + budget.name.len() as i64;
 		crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)))
 	});

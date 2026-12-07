@@ -717,6 +717,18 @@ fn body(
 		let highlight = (!budget.phone).then_some(pad.highlight);
 		body = body.child(rows(note, highlight, run.clone()));
 	}
+	if note.kind == Kind::Suggestions && pad.text.trim().is_empty() {
+		// A blank note shows what it can read, so a first-timer has
+		// something to type.
+		body = body.child(
+			View()
+				.test_id("jot-try")
+				.class("mt-2 flex-row items-start gap-2 rounded-xl px-3 py-2.5")
+				.class(tone_class("bg", crate::theme::SKY.wash))
+				.child(Icon::Pen.draw("size-4 shrink-0 mt-0.5", crate::theme::SKY.pen))
+				.child(Text(En.jot_try_typing()).class("min-w-0 shrink text-sm")),
+		);
+	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
 	}

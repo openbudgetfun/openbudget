@@ -325,12 +325,13 @@ pub(crate) fn page(
 	)
 }
 
-/// A page's column inside its scroll view, no wider than `max_width`. The
-/// column centres itself rather than asking the scroll view to centre its
-/// children, so every host puts it in the middle of a wide window.
+/// A page's column inside its scroll view, no wider than `max_width`. On a
+/// phone or tablet it centres itself; from 900 points, where the sidebar
+/// sits beside it, it starts at the same left edge on every page, as an
+/// admin screen's content does.
 pub(crate) fn column(max_width: &str) -> Element {
 	View()
-		.class("w-full self-center py-8")
+		.class("w-full self-center py-8 min-[900px]:self-start")
 		.class(max_width)
 		.class(crate::theme::GUTTER)
 }
@@ -722,26 +723,27 @@ pub(crate) fn choice_card(
 	let row = Pressable(name.to_owned())
 		.enabled(enabled)
 		.on_press(press)
-		.class("relative min-h-16 w-full flex-row items-center gap-4 px-4 py-3")
+		.class("relative min-h-14 w-full flex-row items-center gap-3 px-3 py-2")
 		.child(
 			View()
-				.class("size-11 shrink-0 items-center justify-center rounded-xl")
+				.class("size-9 shrink-0 items-center justify-center rounded-lg")
 				.class(tone_class("bg", wash))
 				.aria_hidden(true)
-				.child(icon.draw("size-6", pen)),
+				.child(icon.draw("size-5", pen).test_id("plan-button-icon")),
 		)
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-0.5")
-				.child(Text(name.to_owned()).class("text-lg font-semibold"))
+				.class("min-w-0 flex-1")
+				.child(Text(name.to_owned()).class("text-base font-semibold").class(crate::theme::LEADING))
 				.child(
 					Text(detail.to_owned())
 						.class("text-sm")
+						.class(crate::theme::LEADING)
 						.class(tone_class("text", crate::theme::INK_2)),
 				),
 		)
 		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-lg")))
-		.child(Icon::Right.draw("size-4 shrink-0", hue.pen));
+		.child(Icon::Right.draw("size-4 shrink-0", hue.pen).test_id("plan-button-icon"));
 	View()
 		.class("w-full max-w-2xl")
 		.child(crate::components::sketch::sticker(hue, 37 + name.len() as i64, row))

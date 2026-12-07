@@ -312,6 +312,9 @@ struct Report {
 	period: Period,
 	months: Vec<MonthFigures>,
 	categories: Vec<CategorySpend>,
+	/// Every category the period read, spent in or not, so colours are
+	/// dealt over the whole budget as Plan deals them.
+	names: Vec<String>,
 	worth: Worth,
 }
 
@@ -414,6 +417,7 @@ async fn read(
 		});
 		entry.spent += spent(row.outflow_minor);
 	}
+	let names = categories.values().filter(|category| category.id.is_some()).map(|category| category.name.clone()).collect();
 	let mut categories: Vec<_> = categories
 		.into_values()
 		.filter(|category| category.spent > 0)
@@ -428,6 +432,7 @@ async fn read(
 		period,
 		months,
 		categories,
+		names,
 		worth,
 	})
 }
@@ -1005,7 +1010,16 @@ fn categories(
 	} else {
 		report.categories.split_at(listed)
 	};
-	let hues = crate::theme::distinct_hues(report.categories.iter().map(|category| category.name.as_str()));
+	// Hues are dealt in name order, not rank, so a category keeps its colour
+	// when the period changes how it ranks.
+	let hues = {
+		let dealt = crate::theme::category_hues(report.names.iter().map(String::as_str));
+		report
+			.categories
+			.iter()
+			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
+			.collect::<Vec<_>>()
+	};
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);

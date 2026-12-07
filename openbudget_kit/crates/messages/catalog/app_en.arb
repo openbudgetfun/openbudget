@@ -4625,6 +4625,7 @@
   "jotRefusedSignedOut": "Sign in again to read this.",
   "jotRefusedFailed": "The read didn't finish.",
   "jotTryAgain": "Try again",
+  "jotTryTyping": "Try typing “coffee 4.50”, “go to March” or “cover my overspending”.",
   "jotReadReady": "Finished reading. Check what it found.",
   "jotReadRefused": "Couldn't read it.",
   "jotCheckIt": "Check it",

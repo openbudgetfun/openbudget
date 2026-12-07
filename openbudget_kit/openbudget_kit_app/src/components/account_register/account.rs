@@ -33,7 +33,7 @@ const SAVING: &str = "Saving the account…";
 const CLOSE_AT_ZERO: &str = "Bring this account’s balance to zero before closing it.";
 
 const KINDS: [(AccountKind, &str); 4] = [
-	(AccountKind::Checking, "Checking"),
+	(AccountKind::Checking, "Current account"),
 	(AccountKind::Savings, "Savings"),
 	(AccountKind::Cash, "Cash"),
 	(AccountKind::CreditCard, "Credit card"),
@@ -438,13 +438,18 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			None
 		};
 		form = form
-			.child(calm_forms::choice_group(
-				"Account type",
-				KINDS.map(|(kind, name)| {
-					calm_forms::choice(name, current.kind == kind)
-						.on_press(move || draft.update(|draft| draft.kind = kind))
-				}),
-			))
+			.child(
+				View()
+					.class("gap-1")
+					.child(Text("Account type").class("text-sm font-semibold"))
+					.child(calm_forms::choice_group(
+						"Account type",
+						KINDS.map(|(kind, name)| {
+							calm_forms::choice(name, current.kind == kind)
+								.on_press(move || draft.update(|draft| draft.kind = kind))
+						}),
+					)),
+			)
 			.child(labeled(
 				"Currency code",
 				field("Currency code", &current.currency)

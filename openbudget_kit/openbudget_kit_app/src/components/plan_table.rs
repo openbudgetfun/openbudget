@@ -376,7 +376,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				words,
 				Line::Small,
 				&format!(
-					"text-end {}{}",
+					"text-end min-[900px]:text-start {}{}",
 					tone_class("text", pen),
 					if mark.is_some() || paid(row) { " font-bold" } else { "" }
 				),
@@ -386,7 +386,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-[55%] shrink-0 items-end min-[900px]:w-[11.5rem]"),
+			.class("w-[55%] shrink-0 items-end min-[900px]:w-[10rem] min-[900px]:items-start"),
 		)
 }
 
@@ -455,7 +455,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 		.child(layer(&drawing))
 }
 
-fn row_name(name: &str) -> Element {
+fn row_name(name: &str, hue: crate::theme::Hue) -> Element {
 	let first = name.chars().next().unwrap_or_default();
 	let emoji = matches!(first, '\u{1f000}'..='\u{1faff}' | '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}');
 	let (mark, label) = if emoji {
@@ -472,7 +472,7 @@ fn row_name(name: &str) -> Element {
 	let icon = if emoji {
 		slot.child(Text(mark).class("text-base"))
 	} else {
-		let (badge, words) = hue_for(name).badge();
+		let (badge, words) = hue.badge();
 		slot.class(tone_class("bg", badge)).child(
 			Text(mark)
 				.class("text-[0.8125rem] font-bold")
@@ -609,9 +609,13 @@ fn category(
 	let menu_focuses = [FocusRequest::new(), FocusRequest::new()];
 	let menu_focus = |desktop: bool| menu_focuses[usize::from(desktop)];
 	let editable = !money.read_only;
+	let hue = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()))
+		.get(name.as_str())
+		.copied()
+		.unwrap_or_else(|| hue_for(name));
 	let selector = |class: &str, responsive: &str, desktop: bool| {
 		let Some(id) = id.clone() else {
-			return row_name(name).class(class).class(responsive);
+			return row_name(name, hue).class(class).class(responsive);
 		};
 		let selection = selection.clone();
 		let keys = selection.clone();
@@ -625,7 +629,7 @@ fn category(
 			.class("min-h-11 justify-center min-[900px]:min-h-9")
 			.tab_index(if tab { 0 } else { -1 })
 			.test_id(format!("plan-category-{id}"))
-			.child(row_name(name));
+			.child(row_name(name, hue));
 		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
 		} else if !tab {

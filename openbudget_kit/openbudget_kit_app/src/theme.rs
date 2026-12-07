@@ -196,6 +196,17 @@ pub fn distinct_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Hue> {
 	chosen
 }
 
+/// The hue each of a budget's categories wears, dealt over all of them in
+/// name order with [`distinct_hues`], so a category keeps one colour on every
+/// screen while neighbours in a chart still differ.
+pub fn category_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> std::collections::BTreeMap<String, Hue> {
+	let mut names: Vec<&str> = names.into_iter().collect();
+	names.sort_unstable();
+	names.dedup();
+	let dealt = distinct_hues(names.iter().copied());
+	names.into_iter().map(str::to_owned).zip(dealt).collect()
+}
+
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
@@ -380,13 +391,14 @@ pub fn paper_ground() -> String {
 pub(crate) fn budget_chrome_css() -> String {
 	// LeptosKit marks a control that draws its own focus with this attribute.
 	const DRAWN: &str = "[data-lk-focus-ring=drawn]";
-	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba, shadow: Rgba| {
+	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba, shadow: Rgba, scrim: Rgba| {
 		format!(
-			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{}}}",
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{}}}",
 			focus.css_hex(),
 			gap.css_hex(),
 			placeholder.css_hex(),
 			shadow.css_hex(),
+			scrim.css_hex(),
 		)
 	};
 	// The device's dark setting applies unless the person chose light in
@@ -398,6 +410,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		PAPER.light,
 		INK_3.light,
 		NOTE_SHADOW.light,
+		SCRIM.light,
 	);
 	let device_dark = palette(
 		":root:not([data-lk-appearance=light])",
@@ -405,6 +418,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		PAPER.dark,
 		INK_3.dark,
 		NOTE_SHADOW.dark,
+		SCRIM.dark,
 	);
 	let chosen_dark = palette(
 		":root[data-lk-appearance=dark]",
@@ -412,6 +426,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		PAPER.dark,
 		INK_3.dark,
 		NOTE_SHADOW.dark,
+		SCRIM.dark,
 	);
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
@@ -425,11 +440,14 @@ pub(crate) fn budget_chrome_css() -> String {
 		 }}
 		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
+		 @media(min-width:600px){{[data-testid=jot-pad]:not(dialog){{left:50%!important;right:auto!important;top:12vh!important;width:min(600px,calc(100% - 2rem));transform:translateX(-50%)}}}}
+		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
 		 [data-lk-root] textarea{{resize:none}}
-		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.85;filter:saturate(.3);cursor:not-allowed}}
+		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.45;cursor:not-allowed}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}

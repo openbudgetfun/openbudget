@@ -85,6 +85,7 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 	assigned.sort_by_key(|(_, minor)| std::cmp::Reverse(*minor));
 	if !assigned.is_empty() {
 		let total: i64 = assigned.iter().map(|(_, minor)| *minor).sum();
+		let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 		let mut shares: Vec<_> = assigned
 			.iter()
 			.take(5)
@@ -92,7 +93,7 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 				crate::components::charts::Share::new(
 					name.clone(),
 					*minor,
-					crate::theme::hue_for(name),
+					hues.get(name).copied().unwrap_or_else(|| crate::theme::hue_for(name)),
 				)
 			})
 			.collect();
@@ -475,6 +476,21 @@ pub(crate) const PLAN_SHORTCUTS: [(&str, &str); 14] = [
 	("Close a sheet or cancel an edit", "Escape"),
 ];
 
+/// Keys written as drawn keycaps: each key or chord in its own cap.
+pub(crate) fn keycaps(keys: &str) -> Element {
+	let caps = keys
+		.split(", ")
+		.flat_map(|part| part.split(" or "))
+		.map(|key| {
+			View()
+				.class("min-w-7 items-center rounded-md border-2 px-1.5")
+				.class(tone_class("border", RULE))
+				.class(tone_class("bg", MIST))
+				.child(Text(key.to_owned()).class(FIGURES).class("text-[0.8125rem] leading-6"))
+		});
+	View().class("flex-row flex-wrap justify-end gap-1").children(caps)
+}
+
 pub(crate) fn shortcuts(selection: &Selection) -> Element {
 	let close = selection.clone();
 	let body = View()
@@ -489,11 +505,18 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 				)
 				.child(close_button("Close shortcuts", move || close.close_sheet())),
 		)
+		.children((!crate::navigation::table_width()).then(|| {
+			Text("These keys work with a keyboard attached. On a touch screen, tap a category and use its buttons instead.")
+				.class("text-sm")
+				.class(tone_class("text", INK_2))
+		}))
 		.children(PLAN_SHORTCUTS.map(|(label, keys)| {
 			View()
-				.class("gap-0.5")
-				.child(Text(label).class("text-sm font-semibold"))
-				.child(Text(keys).class(BODY).class("text-sm"))
+				.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5")
+				.aria_label(format!("{label}: {keys}"))
+				.child(calm::row_rule(Rule::Light))
+				.child(Text(label).aria_hidden(true).class("min-w-0 shrink text-sm font-semibold"))
+				.child(keycaps(keys).aria_hidden(true))
 		}));
 	let close = selection.clone();
 	sheet(
