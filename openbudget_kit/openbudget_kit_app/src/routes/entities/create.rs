@@ -550,7 +550,7 @@ fn budget_step(
 			View()
 				.class("gap-1")
 				.child(label("Who is it for?"))
-				.child(calm_forms::radio_group("Who is it for?", "gap-0", kinds)),
+				.child(calm_forms::radio_group("Who is it for?", "gap-2", kinds)),
 		)
 		.child(
 			View()
@@ -824,7 +824,7 @@ fn categories_step(
 			View()
 				.class("gap-1")
 				.child(label("Start from"))
-				.child(calm_forms::radio_group("Start from", "gap-0", starters)),
+				.child(calm_forms::radio_group("Start from", "gap-2", starters)),
 		)
 		.child(
 			View()

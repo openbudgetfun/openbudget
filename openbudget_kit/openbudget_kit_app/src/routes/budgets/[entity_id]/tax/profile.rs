@@ -326,8 +326,8 @@ fn kind(entity: &Entity) -> &'static str {
 	}
 }
 /// Reads the entity and its profile. `saved` keeps what the server holds,
-/// so the page can say when answers have changed since; it stays empty
-/// until a profile exists.
+/// so the page can say when answers have changed since; before a profile
+/// exists it holds the blank answers the page starts from.
 fn load(
 	session: session::Session,
 	nav: Navigation,
@@ -371,10 +371,12 @@ fn load(
 			&& session.generation() == generation
 			&& request_generation.get() == request_id
 		{
-			let (result, exists) = result.unwrap_or((State::Error, false));
+			let (result, _exists) = result.unwrap_or((State::Error, false));
 			if let State::Ready(ref entity, ref data) = result {
 				form.set(data.clone());
-				saved.set(exists.then(|| data.payload(kind(entity)).ok()).flatten());
+				// A budget with no profile yet starts from the blank answers, so
+				// an untouched page has nothing waiting to be saved.
+				saved.set(data.payload(kind(entity)).ok());
 			}
 			state.set(result);
 		}

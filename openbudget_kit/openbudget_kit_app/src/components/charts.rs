@@ -1110,7 +1110,7 @@ pub(crate) fn sparkline(values: &[i64], hue: Hue, words: &str) -> Element {
 		));
 	}
 	View()
-		.class("relative h-8 w-[7.5rem] shrink-0")
+		.class("relative h-8 w-[7.5rem] min-w-0 max-w-[55%] shrink")
 		.role(Role::Img)
 		.aria_label(words.to_owned())
 		.child(layer(&drawing))

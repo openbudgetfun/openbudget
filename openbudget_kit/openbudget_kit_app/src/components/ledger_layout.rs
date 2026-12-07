@@ -30,11 +30,13 @@ pub(crate) const SHEET_NOTICE: &str = "sheet-notice";
 ///
 /// Below 900 points every sheet rises from the bottom edge, no wider than
 /// 35rem and centred, leaving a strip of the page showing above it; from 900
-/// it is a full-height sheet along the right edge.
+/// a fitted sheet is a card in the middle and the others are full-height
+/// sheets along the right edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Form {
 	/// As tall as its content, up to the height the screen leaves: details,
-	/// previews and short choices.
+	/// previews and short choices. From 900 points it is a card in the
+	/// middle of the screen rather than a mostly empty full-height sheet.
 	Fit,
 	/// As tall as the screen leaves: forms with text fields, which keep them
 	/// near the top, clear of a keyboard, and long lists.
@@ -51,9 +53,7 @@ pub(crate) enum Form {
 impl Form {
 	fn panel(self) -> &'static str {
 		match self {
-			Self::Fit => {
-				"max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none"
-			}
+			Self::Fit => "max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[480px]",
 			Self::Full => {
 				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[420px] min-[900px]:rounded-none"
 			}
@@ -68,10 +68,10 @@ impl Form {
 	/// on the right edge, or in the middle for a dialog.
 	fn placement(self) -> &'static str {
 		match self {
-			Self::Dialog => {
+			Self::Dialog | Self::Fit => {
 				"justify-end items-center pt-safe-offset-10 min-[900px]:justify-center min-[900px]:p-6"
 			}
-			Self::Fit | Self::Full | Self::Wide => {
+			Self::Full | Self::Wide => {
 				"justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0"
 			}
 		}
@@ -170,9 +170,8 @@ pub(crate) fn sheet(
 	// sheet's body only shrinks: a growing one would fill the sheet's
 	// maximum height on native hosts.
 	let body = match form {
-		Form::Fit => body.class("min-[900px]:grow"),
 		Form::Full | Form::Wide => body.class("grow"),
-		Form::Dialog => body,
+		Form::Fit | Form::Dialog => body,
 	};
 	let close = std::sync::Arc::new(close);
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]

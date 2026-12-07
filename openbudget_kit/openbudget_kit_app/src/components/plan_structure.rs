@@ -375,12 +375,18 @@ impl Structure {
 				action.submit(command(name.clone()), status.clone());
 			}
 		});
+		let example = match label {
+			"Group name" => "Like Bills, Fun or Holidays",
+			"Category name" => "Like Groceries or Gym",
+			_ => "",
+		};
 		View()
-			.class("gap-2")
+			.class("gap-4")
 			.child(sketch::labeled_editor(
 				label,
 				submits(
 					TextInput()
+						.placeholder(example)
 						.value(draft.get())
 						.on_change(move |text| draft.set(text.to_owned())),
 					{

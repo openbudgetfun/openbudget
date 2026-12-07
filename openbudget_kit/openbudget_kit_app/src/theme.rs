@@ -178,12 +178,30 @@ pub fn hue_for(name: &str) -> Hue {
 	hue_at(hash as usize)
 }
 
+/// Hues for categories shown together in one chart or list: each keeps its
+/// own [`hue_for`] unless an earlier one already wears it, and then takes the
+/// next hue nobody nearby wears, so no two of any eight in a row match.
+pub fn distinct_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Hue> {
+	let mut chosen: Vec<Hue> = Vec::new();
+	for name in names {
+		let recent = &chosen[chosen.len().saturating_sub(HUES.len() - 1)..];
+		let own = hue_for(name);
+		let start = HUES.iter().position(|hue| *hue == own).unwrap_or(0);
+		let hue = (0..HUES.len())
+			.map(|step| HUES[(start + step) % HUES.len()])
+			.find(|hue| !recent.contains(hue))
+			.unwrap_or(own);
+		chosen.push(hue);
+	}
+	chosen
+}
+
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	light: Rgba::new(INK.light.red, INK.light.green, INK.light.blue, 97),
-	dark: Rgba::new(0, 0, 0, 140),
+	light: Rgba::new(0x2b, 0x1b, 0x5e, 82),
+	dark: Rgba::new(0x08, 0x05, 0x14, 150),
 };
 
 /// The soft shadow under Jot's floating note, which lifts it off the page
@@ -410,6 +428,8 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
+		 [data-lk-root] textarea{{resize:none}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{opacity:.85;filter:saturate(.3);cursor:not-allowed}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
@@ -655,6 +675,11 @@ mod tests {
 	#[test]
 	fn a_category_keeps_its_hue_and_neighbours_differ() {
 		assert_eq!(hue_for("Groceries"), hue_for(" groceries "));
+		let names = ["Rent or mortgage", "Eating out", "Phone", "Groceries", "Transport", "Fun", "Gifts", "Travel"];
+		let hues = distinct_hues(names);
+		for (index, hue) in hues.iter().enumerate() {
+			assert!(!hues[..index].contains(hue), "{} repeats a hue above it", names[index]);
+		}
 		let names = ["Rent", "Groceries", "Transport", "Eating out", "Holidays"];
 		let distinct: std::collections::BTreeSet<_> = names
 			.iter()

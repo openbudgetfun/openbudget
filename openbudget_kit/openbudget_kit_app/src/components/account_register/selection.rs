@@ -625,7 +625,7 @@ impl Ledger {
 					.child(
 						calm::action("Delete")
 							.class("self-start")
-							.class(tone_class("text", INK_2))
+							.class(tone_class("text", OVERSPENT_PEN))
 							.unavailable(if self.busy() {
 								Some(WAIT_FOR_CHANGE)
 							} else {

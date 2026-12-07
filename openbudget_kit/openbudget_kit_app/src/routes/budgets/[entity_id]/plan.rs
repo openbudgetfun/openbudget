@@ -1904,9 +1904,14 @@ mod tests {
 								assert!((bottom - height).abs() < 0.5, "{case}: {panel:?}");
 								assert!(panel.y >= 40.0 - 0.5, "{case}: top strip {panel:?}");
 							} else {
-								assert_eq!(panel.size.width, 420.0, "{case}: {panel:?}");
-								assert!((panel.x + 420.0 - width).abs() < 0.5, "{case}: {panel:?}");
-								assert_eq!((panel.y, panel.size.height), (0.0, height), "{case}");
+								// A fitted sheet is a card in the middle, as tall as
+								// its content.
+								assert_eq!(panel.size.width, 480.0, "{case}: {panel:?}");
+								assert!(
+									(panel.x - (width - 480.0) / 2.0).abs() < 0.5,
+									"{case}: centred {panel:?}"
+								);
+								assert!(panel.y > 0.0 && bottom < height, "{case}: {panel:?}");
 							}
 							if sheet == Some("fill") {
 								// The action is pinned to the sheet's bottom edge.

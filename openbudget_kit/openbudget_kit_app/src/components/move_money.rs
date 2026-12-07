@@ -310,6 +310,7 @@ pub(crate) fn move_sheet(
 	let search_input = submits(
 		TextInput()
 			.aria_label("Find a destination")
+			.placeholder("Find a category")
 			.value(draft.search)
 			.class("min-h-11")
 			.focus_on(destination_focus)
@@ -403,7 +404,11 @@ pub(crate) fn move_sheet(
 						.class("min-h-11 flex-row items-center justify-between gap-2 px-2")
 						.class(tone_class("bg", if selected { SELECT } else { PAPER }))
 						.aria_pressed(selected)
-						.child(Text(name.clone()).class("min-w-0 shrink text-sm font-semibold"))
+						.child(
+							Text(name.clone())
+								.class("min-w-0 shrink text-base font-semibold")
+								.class(crate::theme::LEADING),
+						)
 						.child(calm::money_marker(
 							plan_table::state(row),
 							&budget_amount(row.available_minor, code),
@@ -428,7 +433,12 @@ pub(crate) fn move_sheet(
 		} else {
 			amount
 		})
-		.child(search_input)
+		.child(
+			View()
+				.class("gap-2 pt-2")
+				.child(Text("Move to").class(crate::theme::DISPLAY).class("text-xl"))
+				.child(sketch::sketch_input(search_input)),
+		)
 		.child(options);
 	// The preview and the action stay pinned below the list of destinations.
 	let footer = View()

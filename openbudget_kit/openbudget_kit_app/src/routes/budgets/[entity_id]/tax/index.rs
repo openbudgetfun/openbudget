@@ -581,7 +581,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						other => Some(other.to_owned()),
 					};
 					let named = place.clone().unwrap_or_else(|| "the UK".to_owned());
-					let sentence = match place {
+					let sentence = match place.clone() {
 						Some(place) => format!(
 							"Tax figures for {place} aren't here yet. OpenBudget works out UK tax for people and limited companies today, and more countries are on the way."
 						),
@@ -589,13 +589,19 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					};
 					let nav = navigation.clone();
 					let guide_entity = entity.id.clone().unwrap_or_default();
-					let ask = calm::navigation_row("Ask the Money Guide about your taxes").on_press(move || {
-						nav.navigate(crate::routes::Assistant {
-							entity_id: guide_entity.clone(),
-						})
-					});
+					let ask = crate::components::sketch::SketchButton("Ask the Money Guide")
+						.class("max-w-xs")
+						.on_press(move || {
+							nav.navigate(crate::routes::Assistant {
+								entity_id: guide_entity.clone(),
+							})
+						});
+					let headline = match &place {
+						Some(place) => format!("Taxes for {place} are on the way"),
+						None => "Sole trader taxes are on the way".to_owned(),
+					};
 					View()
-						.class("w-full max-w-[40rem] gap-3")
+						.class("w-full gap-3")
 						.child(
 							Text(format!(
 								"{} is set up as a {} budget in {named}",
@@ -605,25 +611,44 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
 						)
-						.child(calm::empty_card(
+						.child(calm::empty_hero(
 							Icon::Taxes,
 							crate::theme::SKY,
+							&headline,
 							sentence,
 							Some(ask),
+							&[
+								(Icon::Guide, "Ask anything", "The Money Guide can explain allowances and deadlines in plain words."),
+								(Icon::Books, "Keep good records", "Categorised spending now makes any return easier later."),
+								(Icon::Reflect, "See the year", "Reflect already shows the year's income and spending."),
+							],
 						))
 				}
 				State::Missing(entity) => {
 					let nav = navigation.clone();
 					View()
-						.class("w-full max-w-[36rem] gap-3")
+						.class("w-full gap-3")
 						.child(Text(format!("{} · {}", entity.name, entity.country_code)).class("text-sm").class(tone_class("text", INK_2)))
-						.child(Heading(2, "Set up taxes").class(DISPLAY).class("text-2xl"))
-						.child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
-						.child(calm::navigation_row("Set up taxes").on_press(move || {
-							nav.navigate(TaxProfile {
-								entity_id: entity_id.clone(),
-							})
-						}))
+						.child(calm::empty_hero(
+							Icon::Taxes,
+							crate::theme::CORAL,
+							"Set up taxes",
+							"Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position.",
+							Some(
+								crate::components::sketch::SketchPrimary("Start setup")
+									.class("max-w-xs")
+									.on_press(move || {
+										nav.navigate(TaxProfile {
+											entity_id: entity_id.clone(),
+										})
+									}),
+							),
+							&[
+								(Icon::Taxes, "Balance due", "What you owe for the year, kept up to date as money moves."),
+								(Icon::Books, "Line-by-line workings", "Every figure shows how it was worked out."),
+								(Icon::Alert, "Things to check", "Uncategorised spending and caveats, flagged before they matter."),
+							],
+						))
 				}
 				State::Ready(entity, report) => {
 					let money = openbudget_money::format_minor_for_code(

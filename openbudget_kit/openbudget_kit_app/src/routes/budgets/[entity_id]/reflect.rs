@@ -1005,6 +1005,7 @@ fn categories(
 	} else {
 		report.categories.split_at(listed)
 	};
+	let hues = crate::theme::distinct_hues(report.categories.iter().map(|category| category.name.as_str()));
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);
@@ -1019,12 +1020,11 @@ fn categories(
 			cat: Some(category.key().to_owned()),
 			..route.clone()
 		};
-		// Scaled to the largest category, so the smaller ones still read;
-		// the percentage beside each says its true share.
-		let largest = report.categories.first().map_or(1, |first| first.spent.max(1));
+		// Each bar is the category's true share of the spending, the same
+		// number written beside it.
 		let bar = share_bar(
-			category.spent as f64 / largest as f64,
-			hue_for(&category.name),
+			category.spent as f64 / total.max(1) as f64,
+			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
 		);
 		let name = calm::one_line(

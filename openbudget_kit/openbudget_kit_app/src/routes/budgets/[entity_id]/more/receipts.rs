@@ -1,5 +1,6 @@
 //! The private originals kept for a personal budget.
 
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -22,7 +23,9 @@ use crate::routes::Route as AppRoute;
 use crate::services::entity_date_at;
 use crate::services::session;
 use crate::services::tasks;
+use crate::components::sketch::SketchPrimary;
 use crate::theme::GUTTER;
+use crate::theme::MINT;
 use crate::theme::INK_2;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -231,7 +234,27 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 			Some(calm::action(En.receipt_inbox_more()).on_press(move || screen.load()))
 		}
 		Load::Idle if state.loaded && state.rows.is_empty() => {
-			Some(calm::empty(En.receipt_inbox_empty(), None))
+			let opener = FocusRequest::new();
+			let (session, navigation) = (session.clone(), navigation.clone());
+			Some(calm::empty_hero(
+				Icon::Camera,
+				MINT,
+				"No receipts yet",
+				En.receipt_inbox_empty(),
+				Some(
+					SketchPrimary("Add a receipt")
+						.class("max-w-xs")
+						.focus_on(opener)
+						.on_press(move || {
+							crate::components::intake::add_from_file(&session, &navigation, opener)
+						}),
+				),
+				&[
+					(Icon::Camera, "Snap or drop", "Take a photo, or drop a PDF or picture anywhere."),
+					(Icon::Pen, "Read for you", "OpenBudget reads the shop, date and total, so you don't type them."),
+					(Icon::Search, "Ready when needed", "Open the original again for a return, a claim or your taxes."),
+				],
+			))
 		}
 		Load::Idle => None,
 	};

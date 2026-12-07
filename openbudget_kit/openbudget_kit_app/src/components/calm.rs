@@ -604,6 +604,162 @@ pub(crate) fn empty_card(
 		.child(crate::components::sketch::sticker(hue, 73, content))
 }
 
+/// What a screen will show once it has something, for [`empty_hero`]: an
+/// icon, a short name and one line about it.
+pub(crate) type Preview = (Icon, &'static str, &'static str);
+
+/// A whole screen's empty state, designed rather than left blank: a large
+/// drawn disc with the screen's icon, a headline, one sentence, the action
+/// that fills the screen, and up to three cards that show what will appear
+/// here, each in its own hue so the empty page is still bright.
+pub(crate) fn empty_hero(
+	icon: Icon,
+	hue: crate::theme::Hue,
+	headline: &str,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+	previews: &[Preview],
+) -> Element {
+	use leptoskit_skribble::FillStyle;
+	use leptoskit_skribble::skribble_core::Canvas;
+	use leptoskit_skribble::skribble_core::Ink;
+	use leptoskit_skribble::skribble_core::InkShape;
+	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(112.0, 112.0), 83, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Hachure, hue.pen);
+	let art = View()
+		.class("relative size-24 shrink-0 items-center justify-center min-[600px]:size-28")
+		.aria_hidden(true)
+		.child(layer(&disc.drawing()))
+		.child(
+			View()
+				.class("relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]")
+				.class(tone_class("bg", crate::theme::PAPER))
+				.child(icon.draw("size-9 min-[600px]:size-10", hue.pen)),
+		);
+	let content = View()
+		.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
+		.child(art)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-2")
+				.child(
+					Heading(2, headline)
+						.class(DISPLAY)
+						.class("text-2xl")
+						.class(crate::theme::LEADING),
+				)
+				.child(
+					Text(sentence.into())
+						.class("text-base")
+						.class(crate::theme::LARGE_LEADING),
+				)
+				.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))),
+		);
+	View()
+		.class("w-full max-w-4xl gap-5 py-2")
+		.child(crate::components::sketch::sticker(hue, 79, content))
+		.children((!previews.is_empty()).then(|| self::previews(hue, previews)))
+}
+
+/// Cards that show what a screen will hold once it has something, each
+/// tinted in a hue other than the screen's own.
+pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element {
+	let others: Vec<_> = crate::theme::HUES
+		.iter()
+		.copied()
+		.filter(|other| *other != hue)
+		.collect();
+	let cards = previews.iter().enumerate().map(|(index, (icon, name, line))| {
+		let tint = others[(index * 2 + 1) % others.len()];
+		let (wash, pen) = tint.badge();
+		View()
+			.class("min-w-0 flex-row items-start gap-3 rounded-xl border-2 px-4 py-3 min-[900px]:flex-1")
+			.class(tone_class("border", crate::theme::RULE))
+			.class(tone_class("bg", crate::theme::PAPER))
+			.child(
+				View()
+					.class("size-10 shrink-0 items-center justify-center rounded-xl")
+					.class(tone_class("bg", wash))
+					.aria_hidden(true)
+					.child(icon.draw("size-5", pen)),
+			)
+			.child(
+				View()
+					.class("min-w-0 flex-1 gap-0.5")
+					.child(Text(*name).class("text-base font-bold"))
+					.child(
+						Text(*line)
+							.class("text-sm")
+							.class(crate::theme::LARGE_LEADING)
+							.class(tone_class("text", crate::theme::INK_2)),
+					),
+			)
+	});
+	View()
+		.class("w-full max-w-4xl gap-3")
+		.child(
+			Text("What you'll see here")
+				.class("text-sm font-bold tracking-wide")
+				.class(tone_class("text", crate::theme::INK_2)),
+		)
+		.child(View().class("gap-3 min-[900px]:flex-row").children(cards))
+}
+
+/// A choice drawn as a sticker card in its name's hue: a badge with `icon`,
+/// the name, one detail line, an optional figure on the right and a chevron.
+/// The whole card is the button.
+pub(crate) fn choice_card(
+	icon: Icon,
+	name: &str,
+	detail: &str,
+	figure: Option<String>,
+	enabled: bool,
+	press: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	let hue = crate::theme::hue_for(name);
+	let (wash, pen) = hue.badge();
+	let row = Pressable(name.to_owned())
+		.enabled(enabled)
+		.on_press(press)
+		.class("relative min-h-16 w-full flex-row items-center gap-4 px-4 py-3")
+		.child(
+			View()
+				.class("size-11 shrink-0 items-center justify-center rounded-xl")
+				.class(tone_class("bg", wash))
+				.aria_hidden(true)
+				.child(icon.draw("size-6", pen)),
+		)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-0.5")
+				.child(Text(name.to_owned()).class("text-lg font-semibold"))
+				.child(
+					Text(detail.to_owned())
+						.class("text-sm")
+						.class(tone_class("text", crate::theme::INK_2)),
+				),
+		)
+		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-lg")))
+		.child(Icon::Right.draw("size-4 shrink-0", hue.pen));
+	View()
+		.class("w-full max-w-2xl")
+		.child(crate::components::sketch::sticker(hue, 37 + name.len() as i64, row))
+}
+
+/// What an account's stored kind is called in words.
+pub(crate) fn account_kind_name(kind: &str) -> &'static str {
+	match kind {
+		"checking" => "Current account",
+		"savings" => "Savings",
+		"creditCard" => "Credit card",
+		"cash" => "Cash",
+		"loan" => "Loan",
+		"mortgage" => "Mortgage",
+		_ => "Account",
+	}
+}
+
 /// An empty state: one sentence, and the one action that fixes it.
 pub(crate) fn empty(sentence: impl Into<String>, fix: Option<Element>) -> Element {
 	View()

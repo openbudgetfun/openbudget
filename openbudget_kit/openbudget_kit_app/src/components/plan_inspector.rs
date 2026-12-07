@@ -238,7 +238,8 @@ pub(crate) fn inspector(
 					.child(target_control),
 			)
 			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
-			.child(plan_table::bar(row));
+			.child(plan_table::bar(row))
+			.child(bar_legend(row, currency));
 	} else {
 		details = details.child(target_control.class("self-start"));
 	}
@@ -281,7 +282,7 @@ pub(crate) fn inspector(
 			.child(
 				View()
 					.class("gap-1 min-[900px]:hidden")
-					.child(Text("Assigned").class("text-sm"))
+					.child(Text("Assigned this month").class("text-base font-semibold"))
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
 			);
 	}
@@ -321,6 +322,52 @@ pub(crate) fn inspector(
 				}),
 		);
 	(Some(header), body)
+}
+
+/// What the bar above it shows, in words beside a swatch of each mark:
+/// solid for spent, hachure for what is still held, the empty track for
+/// what the target still needs.
+fn bar_legend(row: &EnvelopeMonth, currency: &str) -> Element {
+	let pen = plan_table::state(row).pen();
+	let swatch = |solid: bool| {
+		let mark = View().class("size-3 shrink-0 rounded-sm").aria_hidden(true);
+		if solid {
+			mark.class(tone_class("bg", pen))
+		} else {
+			mark.class("border-2").class(tone_class("border", pen))
+		}
+	};
+	let item = |solid: bool, words: String| {
+		View()
+			.class("flex-row items-center gap-1.5")
+			.child(swatch(solid))
+			.child(Text(words).class("text-sm"))
+	};
+	let spent = row.activity_minor.saturating_neg().max(0);
+	let mut legend = View().class("flex-row flex-wrap gap-x-4 gap-y-1");
+	if row.available_minor < 0 {
+		return legend.child(item(
+			true,
+			format!("Overspent by {}", budget_amount(-row.available_minor, currency)),
+		));
+	}
+	legend = legend
+		.child(item(true, format!("{} spent", budget_amount(spent, currency))))
+		.child(item(
+			false,
+			format!("{} left", budget_amount(row.available_minor, currency)),
+		));
+	if row.goal_underfunded_minor > 0 {
+		legend = legend.child(
+			Text(format!(
+				"{} still needed",
+				budget_amount(row.goal_underfunded_minor, currency)
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		);
+	}
+	legend
 }
 
 fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
@@ -461,7 +508,14 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 	let matching = query.get().trim().to_lowercase();
 	let rows: Vec<_> = plan_table::rows(month)
 		.filter(|row| row.envelope.name.to_lowercase().contains(&matching))
-		.filter_map(|row| Some((row.envelope.id.as_ref()?.clone(), row.envelope.name.clone())))
+		.filter_map(|row| {
+			Some((
+				row.envelope.id.as_ref()?.clone(),
+				row.envelope.name.clone(),
+				row.available_minor,
+				plan_table::state(row),
+			))
+		})
 		.collect();
 	let go = {
 		let select = selection.clone();
@@ -476,13 +530,14 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			select.focus.request();
 		}
 	};
-	let first = rows.first().map(|(id, _)| id.clone());
+	let first = rows.first().map(|(id, ..)| id.clone());
+	let currency = month.currency_code.clone();
 	let follow = go.clone();
 	let field = crate::components::calm_forms::submits(
 		TextInput()
 			.id("plan-jump-query")
 			.aria_label("Find a category")
-			.class("min-h-11")
+			.placeholder("Type a category name")
 			.value(query.get())
 			.on_change(move |value| query.set(value.to_owned())),
 		move || {
@@ -504,10 +559,42 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				)
 				.child(close_button("Close search", move || close.close_sheet())),
 		)
-		.child(field)
-		.children(rows.into_iter().map(|(id, label)| {
+		.child(crate::components::sketch::sketch_input(field))
+		.child(
+			Text("Enter opens the first match.")
+				.class("text-sm")
+				.class(tone_class("text", INK_3)),
+		)
+		.children(rows.into_iter().map(|(id, label, available, state)| {
 			let go = go.clone();
-			calm::action(label).on_press(move || go(&id))
+			let (badge, words) = hue_for(&label).badge();
+			let initial: String = label.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+			Pressable(label.clone())
+				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
+				.class(tone_class("hover:bg", MIST_2))
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-7 shrink-0 items-center justify-center rounded-md")
+						.class(tone_class("bg", badge))
+						.child(
+							Text(initial)
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", words)),
+						),
+				)
+				.child(Text(label).class("min-w-0 flex-1 text-base"))
+				.child(
+					Text(budget_amount(available, &currency))
+						.class(FIGURES)
+						.class("text-sm")
+						.class(tone_class("text", match state {
+							MoneyState::Overspent => OVERSPENT_PEN,
+							MoneyState::NeedsMoney => NEEDS_MONEY_PEN,
+							_ => INK_2,
+						})),
+				)
+				.on_press(move || go(&id))
 		}));
 	let close = selection.clone();
 	tall_sheet(

@@ -353,7 +353,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		);
 	}
 	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
-	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
 	let show_envelopes = remember_keyed(&scope, || false);
 	let from = accounts
 		.iter()
@@ -654,17 +653,12 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.filter(|_| leaves_plan && show_envelopes.get())
 					.map(|(from, day)| envelope_picker(ledger, from, day, draft)),
 			)
-			.child(
-				calm_forms::disclosure("Memo", show_memo.get())
-					.on_press(move || show_memo.set(!show_memo.get())),
-			)
-			.children(show_memo.get().then(|| {
-				labeled(
-					"Memo",
-					field("Memo", &value.memo)
-						.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
-				)
-			}))
+			.child(labeled(
+				"Memo",
+				field("Memo", &value.memo)
+					.placeholder("What's it for? (optional)")
+					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
+			))
 			.child(calm::primary_with_reason(
 				SketchPrimary(submit_label)
 					.enabled(reason.is_none())

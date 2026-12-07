@@ -21,6 +21,11 @@ use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Accounts;
 use crate::services::tasks;
+use crate::components::balances::budget_amount;
+use crate::theme::FIGURES;
+use crate::theme::INK_2;
+use crate::theme::MIST;
+use leptoskit_skribble::ink::tone_class;
 
 /// Why the account's controls wait while it saves.
 const SAVING: &str = "Saving the account…";
@@ -301,6 +306,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		));
 	let action;
 	let reason;
+	let mut closing = None;
 	if let Some(account) = account {
 		action = account
 			.id
@@ -312,7 +318,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					name: current.name.clone(),
 				}
 			});
-		reason = action.is_none().then(|| "Enter a new account name.".into());
+		// Renaming waits for a changed name; an untouched name says nothing.
+		reason = action
+			.is_none()
+			.then(|| "Enter a new account name.".into())
+			.filter(|_| current.name != account.name);
 		let reopen = account.closed_at.is_some();
 		let label = if reopen {
 			"Reopen account"
@@ -322,27 +332,73 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		if let Some(id) = account.id.clone() {
 			let flow = ctx.clone();
 			let can_close = reopen || account.balance_minor == 0;
-			form = form
+			let kind = calm::account_kind_name(&account.kind);
+			let facts = View()
+				.class("gap-1 rounded-lg px-3 py-2")
+				.class(tone_class("bg", MIST))
 				.child(
-					calm::action(label)
-						.unavailable(if busy.get() {
-							Some(SAVING)
-						} else {
-							(!can_close).then_some(CLOSE_AT_ZERO)
-						})
-						.on_press(move || {
-							run(
-								&flow,
-								Save::Close {
-									id: id.clone(),
-									reopen,
-								},
-								busy,
-								error,
-							)
-						}),
+					View()
+						.class("flex-row justify-between gap-3")
+						.child(Text(format!("{kind} · {}", account.currency_code)).class("text-sm"))
+						.child(
+							Text(budget_amount(account.balance_minor, &account.currency_code))
+								.class(FIGURES)
+								.class("text-sm"),
+						),
 				)
-				.children((!can_close).then(|| Text(CLOSE_AT_ZERO).class("text-sm")));
+				.child(
+					Text(if account.on_budget {
+						"Spends from this budget"
+					} else {
+						"Tracked outside the budget"
+					})
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+				);
+			let danger = crate::theme::CORAL;
+			closing = Some(
+				View()
+					.class("mt-4 gap-2 rounded-lg border-2 px-3 py-3")
+					.class(tone_class("border", danger.pen))
+					.child(
+						Text(label)
+							.role(Role::Heading)
+							.class("text-base font-bold")
+							.class(tone_class("text", danger.pen)),
+					)
+					.child(
+						Text(if reopen {
+							"Reopening puts this account back in your lists and lets you add to it again."
+						} else if can_close {
+							"Closing keeps its history but hides it from your lists. You can reopen it later."
+						} else {
+							CLOSE_AT_ZERO
+						})
+						.class("text-sm"),
+					)
+					.child(
+						calm::action(label)
+							.class("self-start")
+							.class(tone_class("text", danger.pen))
+							.unavailable(if busy.get() {
+								Some(SAVING)
+							} else {
+								(!can_close).then_some(CLOSE_AT_ZERO)
+							})
+							.on_press(move || {
+								run(
+									&flow,
+									Save::Close {
+										id: id.clone(),
+										reopen,
+									},
+									busy,
+									error,
+								)
+							}),
+					),
+			);
+			form = form.child(facts);
 		}
 	} else {
 		let code = openbudget_money::normalize_currency_code(&current.currency);
@@ -411,6 +467,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					.on_change(move |value| draft.update(|draft| draft.day = value.to_owned())),
 			));
 	}
+	let ready = action.is_some();
 	let ctx = ctx.clone();
 	let save = std::sync::Arc::new(move || {
 		if let Some(action) = action.clone() {
@@ -429,7 +486,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			} else {
 				"Save"
 			})
-			.enabled(reason.is_none())
+			.enabled(reason.is_none() && ready)
 			.on_press({
 				let save = save.clone();
 				move || save()
@@ -437,6 +494,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			reason,
 		))
 		.children((!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)))
+		.children(closing)
 		.on_key(move |key| {
 			if key.key == "Enter" && (key.meta || key.ctrl) {
 				save();
