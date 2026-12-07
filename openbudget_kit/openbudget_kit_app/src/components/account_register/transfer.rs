@@ -19,6 +19,7 @@ use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
 use crate::components::balances::budget_amount;
+use crate::components::balances::account_figure;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
@@ -296,7 +297,12 @@ fn picker(
 				let description = format!(
 					"{} · Balance {}",
 					choice.budget,
-					openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code)
+					crate::components::balances::owed_or(
+						&account.kind,
+						account.balance_minor,
+						&account.currency_code,
+						|minor, code| openbudget_money::format_minor_for_code(minor, code),
+					)
 				);
 				Some(
 					calm_forms::choice_detail(&account.name, &description, selected)
@@ -478,7 +484,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				format!(
 					" {} has {}.",
 					from.name,
-					budget_amount(from.balance_minor.saturating_sub(sent), code)
+					account_figure(&from.kind, from.balance_minor.saturating_sub(sent), code)
 				)
 			} else {
 				String::new()
@@ -723,13 +729,14 @@ fn outcome(
 				Text(match change {
 					Some(change) => format!(
 						"{} → {}",
-						budget_amount(account.balance_minor, &account.currency_code),
-						budget_amount(
+						account_figure(&account.kind, account.balance_minor, &account.currency_code),
+						account_figure(
+							&account.kind,
 							account.balance_minor.saturating_add(change),
 							&account.currency_code
 						)
 					),
-					None => budget_amount(account.balance_minor, &account.currency_code),
+					None => account_figure(&account.kind, account.balance_minor, &account.currency_code),
 				})
 				.class(FIGURES)
 				.class("text-sm")

@@ -807,7 +807,12 @@ impl Shell<'_> {
 	}
 
 	fn account_link(&self, account: &Account) -> Element {
-		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
+		let balance = crate::components::balances::owed_or(
+			&account.kind,
+			account.balance_minor,
+			&account.currency_code,
+			|minor, code| format_minor_for_code(minor, code),
+		);
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let link = crate::services::register::is_writable(account, self.entity_id);

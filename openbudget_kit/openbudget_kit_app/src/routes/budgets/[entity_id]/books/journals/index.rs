@@ -61,6 +61,22 @@ pub(crate) fn title(journal: &Journal) -> String {
 		.to_owned()
 }
 
+/// An entry's size, the sum of its debits in the budget's currency, where
+/// the server sent it and the currency is known.
+fn size(journal: &Journal, currency: Option<&str>) -> Option<String> {
+	Some(crate::components::balances::budget_amount(
+		journal.base_total_minor?,
+		currency?,
+	))
+}
+
+/// The budget's own currency, which every entry's size is counted in.
+fn books_currency(entity_id: &str) -> Option<String> {
+	session::current()?
+		.budget_entity(entity_id)
+		.map(|entity| entity.base_currency_code)
+}
+
 /// A draft is marked; a posted entry, the usual state, is not.
 pub(crate) fn status_tag(journal: &Journal) -> Element {
 	let draft = journal.status == "draft";
@@ -91,6 +107,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 	if items.is_empty() {
 		return calm::empty("No book entries yet.", None);
 	}
+	let currency = books_currency(&entity_id);
 	for journal in items {
 		let Some(id) = journal.id.clone() else {
 			continue;
@@ -101,8 +118,10 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 		let title = title(&journal);
 		let reference = journal.reference.trim().to_owned();
 		let status = display_kind(&journal.status);
+		let figure = size(&journal, currency.as_deref());
 		let phrase = [
 			title.clone(),
+			figure.clone().unwrap_or_default(),
 			date.clone(),
 			status.to_owned(),
 			reference.clone(),
@@ -122,16 +141,22 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 							.class("min-w-0 flex-1 gap-1")
 							.child(Text(title).class("text-base"))
 							.child(
-								Text(format!("{date} · {status}"))
-									.class("text-sm")
-									.class(tone_class("text", INK_2)),
+								Text(
+									[date, status.to_owned(), reference]
+										.into_iter()
+										.filter(|part| !part.is_empty())
+										.collect::<Vec<_>>()
+										.join(" · "),
+								)
+								.class("text-sm")
+								.class(tone_class("text", INK_2)),
 							),
 					)
-					.children((!reference.is_empty()).then(|| {
-						Text(reference)
+					// The amount where a phone's eye lands, on the right.
+					.children(figure.map(|figure| {
+						Text(figure)
 							.class(FIGURES)
-							.class("shrink-0 text-sm")
-							.class(tone_class("text", INK_3))
+							.class("shrink-0 text-base font-semibold")
 					}))
 					.child(crate::components::calm::chevron())
 					.on_press(move || {
@@ -170,7 +195,9 @@ pub(crate) fn register_table(
 			"min-w-0 flex-1",
 			false,
 		))
+		.child(ledger_layout::column("Amount", "w-32", true))
 		.child(ledger_layout::column("Status", "w-28", false));
+	let currency = books_currency(entity_id);
 	let rows = items.iter().filter_map(|journal| {
 		let id = journal.id.clone()?;
 		let selected = open == Some(id.as_str());
@@ -209,6 +236,12 @@ pub(crate) fn register_table(
 				link.role(Role::Link)
 					.class("min-h-9 justify-center")
 					.child(calm::one_line(title(journal), calm::Line::Body, "")),
+			))
+			.child(cell(
+				"w-32 items-end pr-1",
+				Text(size(journal, currency.as_deref()).unwrap_or_default())
+					.class(FIGURES)
+					.class("text-sm"),
 			))
 			.child(cell("w-28", status_tag(journal)));
 		Some(if selected {

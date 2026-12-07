@@ -428,7 +428,7 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 	View()
 		.class("gap-5")
 		.children(groups(accounts, report).into_iter().map(|group| {
-			let total = group.balance.map(|minor| amount(minor, currency));
+			let total = Some(amount(group.balance.unwrap_or(0), currency));
 			let heading = View()
 				.class("flex-row flex-wrap items-end justify-between gap-x-3")
 				.child(Heading(3, group.heading).class("text-base font-bold"))
@@ -465,11 +465,15 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 									.class(tone_class("text", INK_3))
 							})),
 					)
-					.children(figure.map(|figure| {
-						Text(figure)
+					.child(match figure {
+						Some(figure) => Text(figure)
+							.class(FIGURES)
+							.class("ml-auto text-base text-end"),
+						None => Text(amount(0, currency))
 							.class(FIGURES)
 							.class("ml-auto text-base text-end")
-					}));
+							.class(tone_class("text", INK_3)),
+					});
 				match (open, &account.id) {
 					(Some(open), Some(id)) => {
 						let selected = open.account.as_deref() == Some(id.as_str());
@@ -677,10 +681,7 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(cell(
 					"w-32",
 					true,
-					group
-						.balance
-						.map(|minor| amount(minor, currency))
-						.unwrap_or_default(),
+					amount(group.balance.unwrap_or(0), currency),
 					FIGURES,
 				))
 				.class("font-bold"),
@@ -719,14 +720,22 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(calm::row_rule(Rule::Light))
 				.child(cell("w-16", false, account.code.clone(), FIGURES))
 				.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
-				.child(cell(
-					"w-32",
-					true,
-					row_of(report, account)
-						.map(|row| amount(normal_balance(&account.account_type, row), currency))
-						.unwrap_or_default(),
-					FIGURES,
-				));
+				.child(match row_of(report, account) {
+					Some(row) => cell(
+						"w-32",
+						true,
+						amount(normal_balance(&account.account_type, row), currency),
+						FIGURES,
+					),
+					// An account nothing has touched reads as a quiet zero,
+					// not a gap.
+					None => cell(
+						"w-32",
+						true,
+						amount(0, currency),
+						&format!("{FIGURES} {}", tone_class("text", INK_3)),
+					),
+				});
 			table = table.child(if selected {
 				line.class(tone_class("bg", SELECT))
 			} else {

@@ -196,18 +196,25 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load());
 	let state = screen.state.get();
-	let back = {
+	// The page above is "More" on a phone and "Settings" beside the sidebar,
+	// so the way back names whichever one is on show.
+	let back_to = |label: &str, class: &str| {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();
-		calm::back_action(En.receipt_inbox_more_label()).on_press(move || {
-			navigation::return_to(
-				&navigation,
-				More {
-					entity_id: entity_id.clone(),
-				},
-			)
-		})
+		calm::back_action(label)
+			.class(class.to_owned())
+			.on_press(move || {
+				navigation::return_to(
+					&navigation,
+					More {
+						entity_id: entity_id.clone(),
+					},
+				)
+			})
 	};
+	let back = View()
+		.child(back_to(&En.receipt_inbox_more_label(), "min-[600px]:hidden"))
+		.child(back_to("Settings", "max-[599px]:hidden"));
 	let zone = session
 		.budget_entity(&route.entity_id)
 		.map(|entity| entity.time_zone);

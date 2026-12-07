@@ -1410,19 +1410,12 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 		let kept_cell = View()
 			.role(Role::Cell)
 			.class("min-w-0 flex-1 flex-row items-center justify-end gap-1")
-			.children((kept < 0).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)))
+			.children(kept_alert(kept, now).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)))
 			.child(
 				Text(signed(kept, currency))
 					.class(FIGURES)
 					.class("text-sm")
-					.class(tone_class(
-						"text",
-						match kept.signum() {
-							1 => FUNDED_PEN,
-							-1 => OVERSPENT_PEN,
-							_ => INK_3,
-						},
-					)),
+					.class(tone_class("text", kept_ink(kept, now))),
 			);
 		let mut row = View()
 			.role(Role::Row)
@@ -1493,6 +1486,23 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 		.children(rows)
 }
 
+/// Whether a month's kept figure is a warning: only once the month is over,
+/// since the running month's income may not have arrived yet.
+fn kept_alert(kept: i128, running: bool) -> bool {
+	kept < 0 && !running
+}
+
+/// The ink of a month's kept figure: green kept, coral lost, and plain
+/// for the month still running below zero.
+fn kept_ink(kept: i128, running: bool) -> leptoskit_skribble::Tone {
+	match kept.signum() {
+		1 => FUNDED_PEN,
+		-1 if running => INK_2,
+		-1 => OVERSPENT_PEN,
+		_ => INK_3,
+	}
+}
+
 /// The months on a phone: each one a ruled row, kept figure on the right.
 fn month_list(report: &Report, budget: &Budget) -> Element {
 	let currency = &budget.currency;
@@ -1536,20 +1546,14 @@ fn month_list(report: &Report, budget: &Budget) -> Element {
 						View()
 							.class("shrink-0 flex-row items-center gap-1")
 							.children(
-								(kept < 0).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)),
+								kept_alert(kept, now)
+									.then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)),
 							)
 							.child(
 								Text(kept_text.clone())
 									.class(FIGURES)
 									.class("text-base")
-									.class(tone_class(
-										"text",
-										match kept.signum() {
-											1 => FUNDED_PEN,
-											-1 => OVERSPENT_PEN,
-											_ => INK_3,
-										},
-									)),
+									.class(tone_class("text", kept_ink(kept, now))),
 							),
 					),
 				format!(

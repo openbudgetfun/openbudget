@@ -183,6 +183,23 @@ fn hinted(label: &str, hint: Option<&str>, options: impl IntoIterator<Item = cal
 		}))
 		.child(calm_forms::choice_group(label, options))
 }
+/// Whether the budget charges VAT, asked in the words of who files.
+fn vat(f: &Form, form: RwSignal<Form>) -> Element {
+	hinted(
+		"VAT",
+		Some(if f.company {
+			"Yes if the company is registered with HMRC to charge VAT."
+		} else {
+			"Yes only if you trade on your own account and HMRC registered you for VAT."
+		}),
+		[("Yes", true), ("No", false)].map(|(label, value)| {
+			calm_forms::choice(label, f.sales == value)
+				.aria_label(format!("VAT: {label}"))
+				.on_press(move || form.update(|f| f.sales = value))
+		}),
+	)
+}
+
 #[component]
 pub fn Fields(form: RwSignal<Form>) -> Element {
 	For(
@@ -205,15 +222,9 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.class(tone_class("text", INK_2)),
 						),
 				)
-				.child(hinted(
-					"VAT",
-					Some("Yes if the business is registered with HMRC to charge VAT."),
-					[("Yes", true), ("No", false)].map(|(label, value)| {
-						calm_forms::choice(label, f.sales == value)
-							.aria_label(format!("VAT: {label}"))
-							.on_press(move || form.update(|f| f.sales = value))
-					}),
-				))
+				// A company is asked about VAT first; a person, who rarely
+				// trades, is asked last and in their own terms.
+				.children(f.company.then(|| vat(&f, form)))
 				.child(hinted(
 					"Tax resident",
 					Some("Usually yes if you lived in the UK this tax year; HMRC’s residence test decides."),
@@ -273,7 +284,8 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.aria_label(format!("Postgraduate loan: {label}"))
 							.on_press(move || form.update(|f| f.postgraduate = value))
 					}),
-				));
+				))
+				.children((!f.company).then(|| vat(&f, form)));
 			if f.company {
 				view = view
 					.child(Text(format!(

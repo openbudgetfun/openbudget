@@ -333,7 +333,11 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				.child(
 					crate::components::calm_forms::account_row(
 						&account.name,
-						&budget_amount(account.balance_minor, &account.currency_code),
+						&crate::components::balances::account_figure(
+							&account.kind,
+							account.balance_minor,
+							&account.currency_code,
+						),
 						overdrawn,
 						Some(format!("{}{status}", account.currency_code)),
 						false,
@@ -471,14 +475,11 @@ fn account_card(
 		.map(|c| c.to_uppercase().collect())
 		.unwrap_or_default();
 	// What a card owes reads as a debt in words, not a minus sign.
-	let figure = if account.kind == "creditCard" && account.balance_minor < 0 {
-		format!(
-			"{} owed",
-			budget_amount(account.balance_minor.saturating_neg(), &account.currency_code)
-		)
-	} else {
-		budget_amount(account.balance_minor, &account.currency_code)
-	};
+	let figure = crate::components::balances::account_figure(
+		&account.kind,
+		account.balance_minor,
+		&account.currency_code,
+	);
 	let nav = ctx.navigation.clone();
 	let settings_nav = ctx.navigation.clone();
 	let open = Pressable(account.name.clone());

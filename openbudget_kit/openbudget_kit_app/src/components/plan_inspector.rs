@@ -581,14 +581,16 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 				.class("text-sm")
 				.class(tone_class("text", INK_2))
 		}))
-		.children(PLAN_SHORTCUTS.map(|(label, keys)| {
+		// The rows sit ruled edge to edge, so every key fits a laptop
+		// screen without scrolling.
+		.child(View().children(PLAN_SHORTCUTS.map(|(label, keys)| {
 			View()
 				.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5")
 				.aria_label(format!("{label}: {keys}"))
 				.child(calm::row_rule(Rule::Light))
 				.child(Text(label).aria_hidden(true).class("min-w-0 shrink text-sm font-semibold"))
 				.child(keycaps(keys).aria_hidden(true))
-		}));
+		})));
 	let close = selection.clone();
 	sheet(
 		"Plan keyboard shortcuts",

@@ -467,7 +467,9 @@ fn budget_step(
 		let currency = openbudget_money::currency_for_code(code)?;
 		let memory = memory.clone();
 		Some(
+			// Three to a row, so no code wraps on its own.
 			calm_forms::choice(code, draft.currency == code)
+				.class("basis-[30%] grow")
 				.aria_label(format!("{} ({code})", currency.display_name))
 				.on_press(move || memory.edit(|draft| draft.currency = code.to_owned())),
 		)
@@ -557,7 +559,7 @@ fn budget_step(
 				.class("gap-1")
 				.child(label("Currency"))
 				.child(
-					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-5", currencies)
+					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-3 gap-y-2", currencies)
 						.test_id("setup-currencies"),
 				)
 				.children((!open).then(|| problem_for(Field::Currency)).flatten())

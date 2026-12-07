@@ -162,6 +162,12 @@ impl Choice {
 		self.row = self.row.test_id(id);
 		self
 	}
+
+	/// Sizes the row within its group, such as a share of a wrapping row.
+	pub(crate) fn class(mut self, class: &str) -> Self {
+		self.row = self.row.class(class.to_owned());
+		self
+	}
 }
 
 /// An unboxed option which announces its selection.
