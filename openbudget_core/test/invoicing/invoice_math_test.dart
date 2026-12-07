@@ -125,9 +125,9 @@ void main() {
     });
 
     test('format rates', () {
-      expect(formatRateBasisPoints(2000), '20');
-      expect(formatRateBasisPoints(550), '5.5');
-      expect(formatRateBasisPoints(0), '0');
+      expect(formatInvoiceRateBasisPoints(2000), '20');
+      expect(formatInvoiceRateBasisPoints(550), '5.5');
+      expect(formatInvoiceRateBasisPoints(0), '0');
     });
   });
 }

@@ -292,7 +292,7 @@ String formatQuantityThousandths(int thousandths) {
 
 /// Writes a rate in basis points as a percentage: `2000` is `"20"`, `550`
 /// is `"5.5"`.
-String formatRateBasisPoints(int basisPoints) {
+String formatInvoiceRateBasisPoints(int basisPoints) {
   final whole = basisPoints ~/ 100;
   final fraction = (basisPoints % 100).toString().padLeft(2, '0');
   final trimmed = fraction.replaceFirst(RegExp(r'0+$'), '');

@@ -44,5 +44,5 @@ abstract final class InvoiceFormat {
 
   /// `20%` or `5.5%` for a rate in basis points.
   static String rate(int basisPoints) =>
-      '${formatRateBasisPoints(basisPoints)}%';
+      '${formatInvoiceRateBasisPoints(basisPoints)}%';
 }
