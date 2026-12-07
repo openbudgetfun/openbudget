@@ -246,6 +246,52 @@ void main() {
       expect(future.years[1].imaginedCashMinor, lessThan(0));
     });
 
+    test('keeps needs together before wants, whatever the ledger order', () {
+      final future = imagineFuture(
+        const ImaginedFutureInput(
+          baseline: Baseline(
+            currencyCode: 'GBP',
+            cashMinor: 4800000,
+            monthlyIncomeMinor: 300000,
+            spending: [
+              SpendingLine(name: 'Rent', monthlyMinor: 120000, essential: true),
+              SpendingLine(
+                name: 'Eating out',
+                monthlyMinor: 30000,
+                essential: false,
+              ),
+              SpendingLine(name: 'Energy', monthlyMinor: 9000, essential: true),
+            ],
+          ),
+          countryCode: 'GB',
+          taxYear: 2026,
+          changes: [],
+        ),
+      );
+      final spending = future.budget
+          .where(
+            (l) =>
+                l.section == ImaginedSection.needs ||
+                l.section == ImaginedSection.wants,
+          )
+          .map((l) => l.label);
+      expect(spending, ['Rent', 'Energy', 'Eating out']);
+    });
+
+    test('shows no other money in when pay is worked back from income', () {
+      final future = _imagine(const [
+        ImaginedChange(
+          kind: ImaginedChangeKind.newCost,
+          label: 'Car',
+          amountMinor: 30000,
+        ),
+      ]);
+      expect(
+        future.budget.where((l) => l.section == ImaginedSection.otherIncome),
+        isEmpty,
+      );
+    });
+
     test('a lifestyle change scales only the wants', () {
       final future = _imagine(const [
         ImaginedChange(

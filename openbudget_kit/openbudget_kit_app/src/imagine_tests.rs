@@ -216,7 +216,7 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 				))
 				.unwrap();
 			tester.find(&Finder::test_id("imagined-budget")).unwrap();
-			assert_eq!(tester.find_all(&Finder::text("Left over")).len(), 2);
+			assert_eq!(tester.find_all(&Finder::text("Left over")).len(), 1);
 			tester.find(&Finder::test_id("imagine-net-worth")).unwrap();
 			tester.find(&Finder::text(GUIDANCE)).unwrap();
 			api.quiet().await;
@@ -300,7 +300,7 @@ async fn a_hand_built_dream_is_sent_as_typed_and_becomes_a_goal() {
 				.unwrap();
 			tester
 				.find(&Finder::text(
-					"To have it within 8 years, put aside about £1,114.59 a month. That takes pay of about £64,200.00 a year before tax.",
+					"Having it within 8 years takes about £1,114.59 a month put aside, and pay of about £64,200.00 a year before tax.",
 				))
 				.unwrap();
 			tester

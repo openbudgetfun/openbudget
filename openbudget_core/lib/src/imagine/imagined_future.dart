@@ -256,6 +256,9 @@ final class ImaginedFuture {
       _line(ImaginedSection.leftOver, imagined: true);
 }
 
+/// Below this, in minor units, other money in is rounding and is not shown.
+const int _roundingMinor = 100;
+
 /// The most months a path is followed to find when a big cost is met.
 const int imagineSearchMonths = 1200;
 
@@ -510,7 +513,10 @@ ImaginedFuture imagineFuture(ImaginedFutureInput input) {
     );
   }
   final todayOther = otherIncome;
-  if (todayOther != 0 || otherImagined != 0) {
+  // Working pay back from what came in rounds to whole units, so a few
+  // pence either way is rounding, not money from elsewhere.
+  if (todayOther.abs() >= _roundingMinor ||
+      otherImagined.abs() >= _roundingMinor) {
     budget.add(
       ImaginedBudgetLine(
         section: ImaginedSection.otherIncome,
@@ -528,15 +534,20 @@ ImaginedFuture imagineFuture(ImaginedFutureInput input) {
       imaginedMinor: imaginedIncome,
     ),
   );
-  for (final line in baseline.spending) {
-    budget.add(
-      ImaginedBudgetLine(
-        section: line.essential ? ImaginedSection.needs : ImaginedSection.wants,
-        label: line.name,
-        todayMinor: line.monthlyMinor,
-        imaginedMinor: scaled(line, bps),
-      ),
-    );
+  // Needs first, then wants, each in the ledger's order, so every section
+  // reads as one group.
+  for (final essential in const [true, false]) {
+    for (final line in baseline.spending) {
+      if (line.essential != essential) continue;
+      budget.add(
+        ImaginedBudgetLine(
+          section: essential ? ImaginedSection.needs : ImaginedSection.wants,
+          label: line.name,
+          todayMinor: line.monthlyMinor,
+          imaginedMinor: scaled(line, bps),
+        ),
+      );
+    }
   }
   for (final change in input.changes) {
     if (change.kind != ImaginedChangeKind.newCost) continue;

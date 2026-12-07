@@ -274,6 +274,7 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
+			let shown = result.is_ok();
 			screen.state.update(|state| match result {
 				Ok(future) => {
 					state.future = Some(future);
@@ -282,6 +283,9 @@ impl Screen {
 				}
 				Err(_) => state.run = Run::Failed,
 			});
+			if shown {
+				reveal("imagined-future");
+			}
 		});
 	}
 
@@ -1132,6 +1136,36 @@ fn tax_sentence(screen: &Screen, pay: &TakeHomeView) -> String {
 	)
 }
 
+/// Scrolls the part with `test_id` into view once it has been drawn, so an
+/// answer that lands below the form is seen without hunting for it.
+fn reveal(test_id: &'static str) {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		use wasm_bindgen::JsCast;
+		use wasm_bindgen::closure::Closure;
+		let scroll = move || {
+			if let Some(part) = web_sys::window()
+				.and_then(|window| window.document())
+				.and_then(|doc| {
+					doc.query_selector(&format!("[data-testid=\"{test_id}\"]"))
+						.ok()
+						.flatten()
+				}) {
+				part.scroll_into_view();
+			}
+		};
+		let callback = Closure::once_into_js(scroll);
+		if let Some(window) = web_sys::window() {
+			let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+				callback.unchecked_ref(),
+				60,
+			);
+		}
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+	let _ = test_id;
+}
+
 fn section_label(section: &str) -> &'static str {
 	match section {
 		"pay" | "deduction" | "otherIncome" | "takeHome" => "Coming in",
@@ -1165,28 +1199,41 @@ fn budget(screen: &Screen, future: &ImaginedFutureView) -> Element {
 			);
 		}
 		if group != last {
-			view = view.child(Text(group).class("pt-3 text-base font-semibold"));
+			// "Left over" is its own one row: a heading would only repeat it.
+			if line.section != "leftOver" {
+				view = view.child(Text(group).class("pt-3 text-base font-semibold"));
+			}
 			last = group;
 		}
-		let today = screen.money(line.today_minor);
+		// A month that comes up short says so in words, never with a minus.
+		let amount = |minor: i64| {
+			if minor < 0 {
+				format!("{} short", screen.money(-minor))
+			} else {
+				screen.money(minor)
+			}
+		};
+		let today = amount(line.today_minor);
 		let change = line.imagined_minor - line.today_minor;
-		let secondary = if change == 0 {
-			format!("today {today}, the same")
+		let taken = if line.section == "deduction" {
+			"taken off pay, "
 		} else {
-			let sign = if change > 0 { "+" } else { "−" };
-			format!("today {today}, {sign}{}", screen.money(change.abs()))
+			""
 		};
-		let label = if line.section == "takeHome" || line.section == "leftOver" {
-			line.label.clone()
-		} else if line.section == "deduction" {
-			format!("Less {}", line.label.to_lowercase())
-		} else {
-			line.label.clone()
+		let secondary = match change.cmp(&0) {
+			std::cmp::Ordering::Equal => format!("{taken}today {today}, the same"),
+			std::cmp::Ordering::Greater => {
+				format!("{taken}today {today}, {} more", screen.money(change))
+			}
+			std::cmp::Ordering::Less => {
+				format!("{taken}today {today}, {} less", screen.money(-change))
+			}
 		};
+		let label = line.label.clone();
 		rows.push(calm::data_row(
 			&label,
 			Some(hint(&secondary)),
-			&screen.money(line.imagined_minor),
+			&amount(line.imagined_minor),
 		));
 	}
 	if !rows.is_empty() {
@@ -1213,7 +1260,7 @@ fn big_cost(screen: &Screen, outcome: &BigCostOutcomeView) -> Element {
 			when(outcome.month_on_imagined_path)
 		),
 		format!(
-			"To have it within {}, put aside about {} a month. That takes pay of about {} a year before tax.",
+			"Having it within {} takes about {} a month put aside, and pay of about {} a year before tax.",
 			months_words(outcome.target_months),
 			screen.money(outcome.monthly_saving_needed_minor),
 			screen.money(outcome.gross_annual_needed_minor)
