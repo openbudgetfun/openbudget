@@ -827,6 +827,48 @@ fn open_calendar(tester: &mut WidgetTester, date: NaiveDate) {
 }
 
 #[tokio::test]
+async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			let (mut tester, navigation) = mount(fixture.session.clone(), "/budgets/book/books");
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			reply(fixture.expect("entity/get", entity_arg()).await, 200, entity()).await;
+			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":false})).await, 200, accounts()).await;
+			reply(
+				fixture.ledger("trialBalance", json!({"entityId":"book", "asOf":wire_date(today)})).await,
+				200,
+				json!({
+					"entityId":"book", "currencyCode":"GBP", "asOf": wire_date(today),
+					"totalDebitMinor":1189500, "totalCreditMinor":1189500, "rows":[
+						{"ledgerAccountId":"cash", "accountCode":"100", "accountName":"Cash", "accountType":"asset", "debitMinor":1189500, "creditMinor":0, "netMinor":1189500},
+						{"ledgerAccountId":"sales", "accountCode":"200", "accountName":"Sales", "accountType":"income", "debitMinor":0, "creditMinor":1189500, "netMinor":-1189500},
+					]
+				}),
+			)
+			.await;
+			shown(&mut tester, "Totals").await;
+			fixture.quiet().await;
+			// The wide shell's sidebar lists the bank accounts; Books reads
+			// that list instead of asking for it again.
+			crate::test_api::resize(&mut tester, 1440.0, 1100.0);
+			reply(
+				fixture.expect("account/list", entity_arg()).await,
+				200,
+				json!([{"entityId":"book", "id":"bank", "name":"Starling business", "kind":"checking",
+					"currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":1273000,
+					"onBudget":true, "ledgerAccountId":"cash"}]),
+			)
+			.await;
+			shown(&mut tester, "Plus £835.00 at the bank, not booked yet").await;
+			fixture.quiet().await;
+			press(&mut tester, "Book bank lines");
+			assert_eq!(navigation.current().href().as_str(), BANK);
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() {
 	LocalSet::new()
 		.run_until(async {
