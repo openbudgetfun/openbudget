@@ -447,7 +447,16 @@ impl Ledger {
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
 		let category = self.category_label(row);
 		let date = calm_forms::display_date(&transaction.date);
-		let amount = budget_amount(transaction.amount_minor, &row.account_currency_code);
+		// The direction is said in words and colour, not a minus sign.
+		let amount = budget_amount(
+			transaction.amount_minor.saturating_abs(),
+			&row.account_currency_code,
+		);
+		let direction = match transaction.amount_minor.signum() {
+			-1 => "Spent",
+			1 => "Received",
+			_ => "Nothing moved",
+		};
 		let on_amount = if transaction.amount_minor < 0 {
 			OVERSPENT_MARKER
 		} else if transaction.amount_minor > 0 {
@@ -473,7 +482,7 @@ impl Ledger {
 			.child(
 				Heading(2, name)
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 			)
 			.child(
 				ledger_layout::icon_button("Close transaction", Icon::Close)
@@ -481,8 +490,13 @@ impl Ledger {
 			);
 		let mut detail = View()
 			.class("gap-3")
+			.child(
+				Text(direction)
+					.class("text-sm font-semibold")
+					.class(tone_class("text", INK_2)),
+			)
 			.child(detail_marker(
-				Text(amount).class(FIGURES).class("text-3xl"),
+				Text(amount).class(FIGURES).class("text-4xl"),
 				on_amount,
 				65,
 			))
@@ -500,23 +514,37 @@ impl Ledger {
 				detail_field(
 					"Category",
 					detail_marker(
-						Text(category).class("text-sm font-semibold"),
+						Text(category.clone()).class("text-sm font-semibold"),
 						BALLPOINT_MIST,
 						31,
 					),
 				)
 			}))
+			.children(
+				(category.is_empty() && row.transfer_peer.is_none() && transaction.amount_minor > 0)
+					.then(|| {
+						detail_field(
+							"Category",
+							detail_marker(
+								Text("Ready to assign").class("text-sm font-semibold"),
+								FUNDED_MARKER,
+								31,
+							),
+						)
+					}),
+			)
 			.child(detail_field(
 				"Memo",
-				Text(
-					transaction
-						.memo
-						.as_deref()
-						.filter(|memo| !memo.trim().is_empty())
-						.unwrap_or("No memo")
-						.to_owned(),
-				)
-				.class("text-sm"),
+				match transaction
+					.memo
+					.as_deref()
+					.filter(|memo| !memo.trim().is_empty())
+				{
+					Some(memo) => Text(memo.to_owned()).class("text-sm"),
+					None => Text("No memo")
+						.class("text-sm italic")
+						.class(tone_class("text", INK_3)),
+				},
 			))
 			.child(detail_field(
 				"Status",
@@ -605,7 +633,7 @@ impl Ledger {
 					),
 			)
 			.child(
-				calm::action("Select transaction")
+				ledger_layout::quiet_action("Select transaction", Icon::Check)
 					.class("min-[900px]:hidden")
 					.on_press({
 						let select = self.clone();
@@ -625,7 +653,7 @@ impl Ledger {
 					.child(
 						calm::action("Delete")
 							.class("self-start")
-							.class(tone_class("text", INK_2))
+							.class(tone_class("text", OVERSPENT_PEN))
 							.unavailable(if self.busy() {
 								Some(WAIT_FOR_CHANGE)
 							} else {
@@ -650,7 +678,7 @@ fn detail_field(label: &str, value: Element) -> Element {
 		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
 		.child(
 			Text(label.to_owned())
-				.class("w-16 text-xs")
+				.class("w-16 text-[0.8125rem]")
 				.class(tone_class("text", INK_3)),
 		)
 		.child(View().class("min-w-0 flex-1").child(value))
@@ -913,13 +941,13 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 					.child(
 						Text(calm_forms::display_date(&txn.date))
 							.class(table::DATE)
-							.class("text-xs"),
+							.class("text-[0.8125rem]"),
 					)
 					.child(payee.class(table::PAYEE))
 					.child(category.class(table::CATEGORY))
-					.child(memo.class(table::MEMO))
 					.child(outflow.class(table::MONEY))
 					.child(inflow.class(table::MONEY))
+					.child(memo.class("min-w-0 flex-[2]"))
 					.child(View().class(table::CLEARED)),
 			)
 			.child(buttons.class("px-4"))

@@ -203,6 +203,12 @@ impl Structure {
 		kind: &str,
 		id: Option<&str>,
 	) -> Option<Element> {
+		let taken: Vec<String> = month
+			.categories
+			.iter()
+			.map(|group| group.name.clone())
+			.chain(month.envelopes.iter().map(|row| row.envelope.name.clone()))
+			.collect();
 		let close = self.selection.clone();
 		let (title, controls) = match kind {
 			"new-group" => {
@@ -213,6 +219,7 @@ impl Structure {
 						"",
 						"Group name",
 						"Add group",
+						&taken,
 						Command::AddGroup,
 					),
 				)
@@ -253,7 +260,7 @@ impl Structure {
 									.find(|item| item.id.as_deref() == Some(id))?
 									.name
 							),
-							self.name(id, "", "Category name", "Add category", move |name| {
+							self.name(id, "", "Category name", "Add category", &taken, move |name| {
 								Command::AddCategory(group.clone(), name)
 							}),
 						)
@@ -262,7 +269,7 @@ impl Structure {
 						let key = id.to_owned();
 						(
 							"Rename group".into(),
-							self.name(id, &group.name, "Group name", "Save name", move |name| {
+							self.name(id, &group.name, "Group name", "Save name", &taken, move |name| {
 								Command::RenameGroup(key.clone(), name)
 							}),
 						)
@@ -283,6 +290,7 @@ impl Structure {
 								&row.envelope.name,
 								"Category name",
 								"Save name",
+								&taken,
 								move |name| Command::RenameCategory(key.clone(), name),
 							),
 						)
@@ -311,7 +319,7 @@ impl Structure {
 			.child(
 				Heading(2, title.clone())
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 			)
 			.child(plan_inspector::close_button("Close", move || {
 				close.close_sheet()
@@ -356,6 +364,7 @@ impl Structure {
 		initial: &str,
 		label: &str,
 		button: &str,
+		taken: &[String],
 		command: impl Fn(String) -> Command + Send + Sync + 'static,
 	) -> Element {
 		let draft = remember_keyed(&(key, &self.selection.route.sheet), || initial.to_owned());
@@ -375,12 +384,18 @@ impl Structure {
 				action.submit(command(name.clone()), status.clone());
 			}
 		});
+		let example = match label {
+			"Group name" => "Like Bills, Fun or Holidays",
+			"Category name" => "Like Groceries or Gym",
+			_ => "",
+		};
 		View()
-			.class("gap-2")
+			.class("gap-4")
 			.child(sketch::labeled_editor(
 				label,
 				submits(
 					TextInput()
+						.placeholder(example)
 						.value(draft.get())
 						.on_change(move |text| draft.set(text.to_owned())),
 					{
@@ -390,6 +405,7 @@ impl Structure {
 				),
 				64,
 			))
+			.children(ideas(label, initial, taken, draft))
 			.child(calm::primary_with_reason(
 				sketch::SketchPrimary(button)
 					.test_id("plan-structure-save")
@@ -402,6 +418,57 @@ impl Structure {
 			.on_key(move |key| command_enter(key, &*save))
 	}
 
+}
+
+/// A few common names to start from, each a chip that fills the field, for
+/// a new group or category; a rename keeps its own name.
+fn ideas(label: &str, initial: &str, taken: &[String], draft: RwSignal<String>) -> Option<Element> {
+	let names: &[&str] = match label {
+		"Group name" if initial.is_empty() => {
+			&["Bills", "Everyday", "Saving", "Fun", "Home", "Subscriptions", "Kids", "Pets", "Gifts"]
+		}
+		"Category name" if initial.is_empty() => {
+			&["Groceries", "Eating out", "Transport", "Gym", "Gifts", "Clothes", "Streaming", "Haircuts", "Pets"]
+		}
+		_ => return None,
+	};
+	// Only names the budget does not use yet, six at most.
+	let names: Vec<&str> = names
+		.iter()
+		.copied()
+		.filter(|name| !taken.iter().any(|used| used.trim().eq_ignore_ascii_case(name)))
+		.take(6)
+		.collect();
+	if names.is_empty() {
+		return None;
+	}
+	Some(
+		View()
+			.class("gap-2")
+			.child(Text("Ideas").class("text-sm font-semibold"))
+			.child(
+				View()
+					.role(Role::Group)
+					.aria_label("Name ideas")
+					.class("flex-row flex-wrap gap-2")
+					.children(names.into_iter().map(|name| {
+						let (fill, words) = crate::theme::hue_for(name).badge();
+						let chosen = name.to_owned();
+						Pressable(format!("Use {name}"))
+							.class("min-h-11 items-center justify-center rounded-lg px-3")
+							.class(leptoskit_skribble::ink::tone_class("bg", fill))
+							.child(
+								Text(name.to_owned())
+									.class("text-sm font-semibold")
+									.class(leptoskit_skribble::ink::tone_class("text", words)),
+							)
+							.on_press(move || draft.set(chosen.clone()))
+					})),
+			),
+	)
+}
+
+impl Structure {
 	fn group(&self, group: &Category) -> Element {
 		let Some(id) = group.id.as_deref() else {
 			return View();

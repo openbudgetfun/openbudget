@@ -942,7 +942,7 @@ abstract final class LedgerService {
     final decoded = _decodeCursor(cursor);
     await _requireLedgerEntity(session, entityId);
 
-    return Journal.db.find(
+    final journals = await Journal.db.find(
       session,
       where: (j) {
         var filter = j.entityId.equals(entityId);
@@ -959,6 +959,30 @@ abstract final class LedgerService {
       orderByList: (j) => [j.date.desc(), j.id.desc()],
       limit: limit,
     );
+    return _withTotals(session, journals);
+  }
+
+  /// Each journal with its size, the sum of its base-currency debits, read
+  /// in one query for the whole page.
+  static Future<List<Journal>> _withTotals(
+    Session session,
+    List<Journal> journals,
+  ) async {
+    final ids = {for (final journal in journals) journal.id!};
+    if (ids.isEmpty) return journals;
+    final lines = await JournalLine.db.find(
+      session,
+      where: (line) => line.journalId.inSet(ids),
+    );
+    final totals = <UuidValue, int>{};
+    for (final line in lines) {
+      totals[line.journalId] =
+          (totals[line.journalId] ?? 0) + line.baseDebitMinor;
+    }
+    return [
+      for (final journal in journals)
+        journal.copyWith(baseTotalMinor: totals[journal.id] ?? 0),
+    ];
   }
 
   /// Lists one journal's lines in entry order.

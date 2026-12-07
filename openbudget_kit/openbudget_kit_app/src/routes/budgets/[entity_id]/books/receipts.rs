@@ -179,29 +179,48 @@ fn add_receipt(navigation: &Navigation, entity_id: &str) -> Element {
 	} else {
 		"Choose a file of a receipt, then check what was read before anything is saved."
 	};
-	View()
-		.class("relative w-full gap-2 rounded-xl p-4 min-[600px]:flex-row min-[600px]:items-center")
-		.class(tone_class("bg", SELECT))
+	use leptoskit_skribble::FillStyle;
+	use leptoskit_skribble::ink::layer;
+	use leptoskit_skribble::skribble_core::Canvas;
+	use leptoskit_skribble::skribble_core::Ink;
+	use leptoskit_skribble::skribble_core::InkShape;
+	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(64.0, 64.0), 61, crate::theme::OPENBUDGET)
+		.outlined(TEAL.pen)
+		.filled(FillStyle::Hachure, TEAL.pen);
+	let content = View()
+		.class("w-full gap-3 px-5 py-5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-5")
+		.child(
+			View()
+				.class("relative size-16 shrink-0 items-center justify-center")
+				.aria_hidden(true)
+				.child(layer(&disc.drawing()))
+				.child(
+					View()
+						.class("relative size-11 items-center justify-center rounded-[22px]")
+						.class(tone_class("bg", crate::theme::PAPER))
+						.child(Icon::Camera.draw("size-7", TEAL.pen)),
+				),
+		)
 		.child(
 			View()
 				.class("min-w-0 gap-1 min-[600px]:flex-1")
 				.child(Heading(2, "Add a receipt").class(DISPLAY).class("text-xl"))
-				.child(
-					Text(photo)
+				.child(Text(photo).class("text-sm").class(crate::theme::LARGE_LEADING))
+				.children(navigation::table_width().then(|| {
+					Text("Or drop a JPEG, PNG or PDF anywhere on this page.")
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
-				)
-				.children(cfg!(feature = "web").then(|| {
-					Text("On a computer, drop a JPEG, PNG or PDF onto the receipt page.")
-						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::LARGE_LEADING)
 				})),
 		)
 		.child(
-			ledger_layout::quiet_action("Add a receipt", Icon::Add)
+			crate::components::sketch::SketchButton("Add a receipt")
 				.test_id("receipts-add")
+				.class("min-[600px]:w-auto min-[600px]:shrink-0")
 				.on_press(move || navigation.navigate(target.clone())),
-		)
+		);
+	View()
+		.class("w-full")
+		.child(crate::components::sketch::sticker(TEAL, 67, content))
 }
 
 fn entry_link(navigation: &Navigation, entity_id: &str, journal: &Journal) -> Element {
@@ -369,7 +388,7 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title("Receipts"))
+			.child(calm::title_in("Receipts", crate::theme::TEAL))
 			.child(Text("Sign in to see receipts."))
 			.child(
 				crate::components::sketch::SketchPrimary("Sign in")
@@ -498,6 +517,14 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 			body = body.child(calm::empty(
 				"No receipts are kept with the book entries read so far.",
 				None,
+			));
+			body = body.child(calm::previews(
+				TEAL,
+				&[
+					(Icon::Books, "Kept with entries", "Each receipt stays with the book entry it backs up."),
+					(Icon::Search, "Read for you", "Supplier, date and total are read, and nothing is saved until you check."),
+					(Icon::Taxes, "Ready for returns", "Open the original whenever a return or an accountant asks."),
+				],
 			));
 		} else if wide {
 			body = body.child(table(&rows, &session, navigation, &entity_id, opening));

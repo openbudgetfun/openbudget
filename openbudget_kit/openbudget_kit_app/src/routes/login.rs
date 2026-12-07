@@ -77,7 +77,8 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 		.child(
 			Text("Welcome back. Your envelopes are where you left them.")
 				.class("hidden md:flex md:text-lg lg:text-xl"),
-		);
+		)
+		.child(crate::routes::index::entry_doodle());
 	let form = View()
 		.class("gap-4")
 		.children(

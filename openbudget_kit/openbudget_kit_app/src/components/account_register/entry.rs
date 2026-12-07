@@ -68,6 +68,13 @@ fn split_sum(splits: &[Split], currency: &str) -> Option<i64> {
 	})
 }
 
+/// The reason Save is unavailable, shown once someone has started: an
+/// untouched form only dims its Save button (which still carries the reason
+/// for assistive technology) instead of greeting people with a complaint.
+fn shown(reason: &Option<String>, draft: &Draft) -> Option<String> {
+	reason.clone().filter(|_| !draft.amount.is_empty())
+}
+
 fn input(
 	draft: &Draft,
 	account: &Account,
@@ -595,7 +602,7 @@ impl Entry {
 			})
 			.collect();
 		let new = (!draft.payee.trim().is_empty() && choices.is_empty())
-			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-xs"));
+			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-[0.8125rem]"));
 		View()
 			.test_id("register-phone-recents")
 			.class("min-w-0 flex-row items-center gap-x-2")
@@ -644,8 +651,9 @@ impl Entry {
 		let label = name.unwrap_or_else(|| "Choose category".into());
 		Pressable(format!("Category: {label}"))
 			.class(
-				"min-w-0 min-h-11 min-[900px]:min-h-9 flex-row items-center justify-between gap-1 px-2",
+				"min-w-0 min-h-11 min-[900px]:min-h-8 flex-row items-center justify-between gap-1 rounded-md border px-2",
 			)
+			.class(tone_class("border", CONTROL))
 			.class(tone_class("bg", MIST))
 			.child(
 				Text(shown)
@@ -866,9 +874,12 @@ impl Entry {
 		let calendar = self.calendar;
 		let value = date.map_or_else(|| "Date".into(), |day| day.format("%-d %b").to_string());
 		let money = self.clone();
+		// Boxed like the fields beside it, so the row reads as one form.
 		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))
 			.class(table::DATE)
-			.class("min-h-9 justify-center")
+			.class("min-h-9 min-[900px]:min-h-8 justify-center rounded-md border px-2")
+			.class(tone_class("border", CONTROL))
+			.class(tone_class("bg", PAPER))
 			.focus_on(self.first_field)
 			.child(Text(value).class("text-sm"))
 			.on_key(move |key| {
@@ -1094,7 +1105,7 @@ impl Entry {
 			calm::money_marker(
 				MoneyState::of(available),
 				&budget_amount(available, code),
-				"text-xs",
+				"text-[0.8125rem]",
 				"size-4",
 				33,
 			)
@@ -1198,8 +1209,7 @@ impl Entry {
 				View()
 					.class("flex-row items-center justify-end gap-2")
 					.children(
-						reason
-							.clone()
+						shown(&reason, &self.draft())
 							.map(|reason| calm::disabled_reason(reason).class("min-w-0 flex-1")),
 					)
 					.child(
@@ -1258,12 +1268,6 @@ impl Entry {
 			.child(self.inline_payee())
 			.child(self.inline_category())
 			.child(
-				self.memo_field()
-					.class(table::MEMO)
-					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys(false)),
-			)
-			.child(
 				self.amount_field(false, "Spent")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
@@ -1274,6 +1278,13 @@ impl Entry {
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
+			)
+			.child(
+				self.memo_field()
+					// Under the Balance heading while a row is being written.
+					.class("min-w-0 flex-[2]")
+					.on(NativeEventSlot::Focus, hide_payee)
+					.on_key(self.inline_field_keys(false)),
 			)
 			.child(
 				View()
@@ -1321,7 +1332,7 @@ impl Entry {
 							.on_press(move || reset.change(|draft| *draft = Draft::default())),
 					)
 			}))
-			.children(reason.map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
+			.children(shown(&reason, &draft).map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
 			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
 			.children(
 				self.conversion()
@@ -1599,7 +1610,7 @@ pub(super) fn field(label: &str, value: &str) -> Element {
 pub(super) fn labeled(label: &str, field: Element) -> Element {
 	View()
 		.class("min-w-0 gap-1")
-		.child(Text(label.to_owned()).class("text-xs font-semibold"))
+		.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold"))
 		.child(field)
 }
 

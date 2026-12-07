@@ -900,6 +900,29 @@ void main() {
         );
       });
 
+      test("then the entry list carries each entry's size", () async {
+        final small = await book.endpoint.saveDraftJournal(
+          book.session,
+          book.entity.id!,
+          DateTime.utc(2026, 11),
+          [lines.debit(bank, 12500), lines.credit(equity, 12500)],
+        );
+        final large = await book.post(DateTime.utc(2026, 11, 3), [
+          lines.debit(bank, 40000),
+          lines.credit(equity, 40000),
+        ]);
+
+        final listed = await book.endpoint.listJournals(
+          book.session,
+          book.entity.id!,
+        );
+        final sizes = {
+          for (final journal in listed) journal.id: journal.baseTotalMinor,
+        };
+        expect(sizes[small.id], 12500);
+        expect(sizes[large.id], 40000);
+      });
+
       test('then a draft deletes and posted journals never do', () async {
         final draft = await book.endpoint.saveDraftJournal(
           book.session,

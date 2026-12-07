@@ -82,12 +82,13 @@ impl Fixture {
 		request.reply(entities);
 	}
 
-	/// The three reads a period needs, in whatever order they arrive.
+	/// The four reads a period needs, in whatever order they arrive.
 	async fn reports(&mut self, id: &str, token: &str, from: i32, to: i32) -> Reports {
 		let mut spending = None;
 		let mut months = None;
 		let mut accounts = None;
-		for _ in 0..3 {
+		let mut envelopes = None;
+		for _ in 0..4 {
 			let request = self.next_request(token).await;
 			match request.path.as_str() {
 				"report/spending" => {
@@ -108,6 +109,10 @@ impl Fixture {
 					assert_eq!(request.body, json!({"entityId": id}));
 					accounts = Some(request);
 				}
+				"envelope/list" => {
+					assert_eq!(request.body, json!({"entityId": id}));
+					envelopes = Some(request);
+				}
 				path => panic!("unexpected request to {path}"),
 			}
 		}
@@ -115,6 +120,7 @@ impl Fixture {
 			spending: spending.unwrap(),
 			months: months.unwrap(),
 			accounts: accounts.unwrap(),
+			envelopes: envelopes.unwrap(),
 		}
 	}
 }
@@ -123,6 +129,7 @@ struct Reports {
 	spending: Request,
 	months: Request,
 	accounts: Request,
+	envelopes: Request,
 }
 
 impl Reports {
@@ -130,6 +137,7 @@ impl Reports {
 		self.spending.reply(spending);
 		self.months.reply(months);
 		self.accounts.reply(accounts);
+		self.envelopes.reply(json!([]));
 	}
 }
 
@@ -426,7 +434,7 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 			tester
 				.find(&Finder::aria_role(Role::Table, "Month by month"))
 				.unwrap();
-			tester.get_by_text("Ready to assign at month end").unwrap();
+			tester.get_by_text("Left to assign").unwrap();
 			tester.get_by_text("All figures in GBP").unwrap();
 			calm::assert_disabled_controls_say_why(&tester);
 		})
@@ -827,6 +835,54 @@ async fn reflect_keeps_one_primary_and_fits_at_every_width() {
 			let mut api = Fixture::new().await;
 			let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
 			crate::test_api::guard(&mut tester, "Reflect");
+		})
+		.await;
+}
+
+/// Every screen's header names its budget, even one opened straight from
+/// its address, before anything on the screen itself has been read.
+#[tokio::test]
+async fn the_header_names_the_budget_on_a_screen_opened_by_its_address() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::layout::READS_ENTITY.set(true);
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			// The screen's own reads wait; only the header's is answered.
+			let mut waiting = Vec::new();
+			loop {
+				let request = api.next_request("current").await;
+				if request.path == "entity/get" {
+					assert_eq!(request.body, json!({"entityId": "home"}));
+					request.reply(entity("home", "Household", "GBP"));
+					break;
+				}
+				waiting.push(request);
+			}
+			wait_for_widget(&mut tester, &link("Switch budget: Household")).await;
+			// It is read once, however often the screen is built.
+			for _ in 0..5 {
+				tokio::time::sleep(Duration::from_millis(10)).await;
+				tester.pump();
+			}
+			while let Ok(request) = api.requests.try_recv() {
+				assert_ne!(request.path, "entity/get");
+			}
+			drop(waiting);
+		})
+		.await;
+}
+
+/// Reflect reads the budget with its month, and the header names it from
+/// that read.
+#[tokio::test]
+async fn reflect_names_its_budget_in_the_header() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+			tester.find(&link("Switch budget: Household")).unwrap();
 		})
 		.await;
 }

@@ -37,7 +37,8 @@ pub(super) const ROW: &str = "min-w-0 flex-row items-center gap-2 px-4 min-[600p
 pub(super) const DATE: &str = "w-[5.5rem] shrink-0";
 pub(super) const PAYEE: &str = "min-w-0 flex-[3]";
 pub(super) const CATEGORY: &str = "min-w-0 flex-[2]";
-pub(super) const MEMO: &str = "min-w-0 flex-[2]";
+/// The balance after each row, on the table width.
+pub(super) const BALANCE: &str = "min-w-0 flex-[2] items-end";
 pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
@@ -250,6 +251,17 @@ impl Ledger {
 				.iter()
 				.find(|category| category.id.as_deref() == Some(id))
 				.map(|category| category.name.clone())
+		})
+	}
+
+	/// The hue `name` wears on Plan and Reflect, dealt over the budget's
+	/// categories as those screens deal it.
+	pub(super) fn category_hue(&self, name: &str) -> crate::theme::Hue {
+		self.categories.with(|categories| {
+			crate::theme::category_hues(categories.iter().map(|category| category.name.as_str()))
+				.get(name)
+				.copied()
+				.unwrap_or_else(|| hue_for(name))
 		})
 	}
 
@@ -566,6 +578,18 @@ impl Ledger {
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
 		let display = self.optimistic(page.rows.clone());
+		// The balance after each row, counted back from the working balance.
+		// Only the whole, unfiltered list adds up to it.
+		let mut running = match self.balances.get() {
+			Balances::Ready(value)
+				if self.filter == Filter::All
+					&& self.search.is_empty()
+					&& self.amount_search.is_none() =>
+			{
+				Some(value.balance_minor)
+			}
+			_ => None,
+		};
 		let tab_stop = self
 			.ctx
 			.route
@@ -584,7 +608,9 @@ impl Ledger {
 				last_date = day;
 				list = list.children(day.map(|day| {
 					Heading(3, day.format("%-d %b %Y").to_string())
-						.class("px-4 py-2 text-xs font-bold min-[600px]:px-6 min-[900px]:hidden")
+						.class(
+							"px-4 py-2 text-[0.8125rem] font-bold min-[600px]:px-6 min-[900px]:hidden",
+						)
 						.class(tone_class("bg", MIST))
 				}));
 			}
@@ -596,7 +622,7 @@ impl Ledger {
 					{
 						selection::editor(self, row, true)
 					} else {
-						self.row(row, tab_stop, clearance_column)
+						self.row(row, tab_stop, clearance_column, running)
 					},
 				)
 				.children(
@@ -605,6 +631,7 @@ impl Ledger {
 						.as_deref()
 						.and_then(|id| self.pending_feedback(id)),
 				);
+			running = running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
 		}
 		if page.failed {
 			let ledger = self.clone();
@@ -693,6 +720,7 @@ impl Ledger {
 		row: &TransactionView,
 		tab_stop: Option<&str>,
 		clearance_column: &str,
+		balance: Option<i64>,
 	) -> Element {
 		let txn = &row.transaction;
 		let id = txn.id.as_deref().unwrap_or_default();
@@ -748,6 +776,14 @@ impl Ledger {
 					&tone_class("text", INK_3),
 					"min-[900px]:hidden",
 				)
+			}))
+			.children((!memo.is_empty()).then(|| {
+				cell_text(
+					memo,
+					Line::Small,
+					&tone_class("text", INK_3),
+					"hidden min-[900px]:flex",
+				)
 			}));
 		let expanded = self
 			.expanded
@@ -766,11 +802,32 @@ impl Ledger {
 					"w-full",
 				))
 				.on_press(move || ledger.toggle_split(&row_id))
+		} else if category.is_empty() {
+			// Money in with no category goes to Ready to assign; a transfer
+			// moves money between accounts and needs none.
+			let (words, pen) = if row.transfer_peer.is_some() {
+				("Transfer", INK_3)
+			} else if txn.amount_minor > 0 {
+				("Ready to assign", FUNDED_PEN)
+			} else {
+				("", INK_3)
+			};
+			cell_text(words, Line::Small, &tone_class("text", pen), "w-full")
 		} else {
-			cell_text(&category, Line::Small, &tone_class("text", INK_3), "w-full")
+			// A category is written in the hue it wears on Plan and Reflect.
+			cell_text(
+				&category,
+				Line::Small,
+				&tone_class("text", self.category_hue(&category).pen),
+				"w-full",
+			)
 		};
-		let outflow = figure(&amount, txn.amount_minor < 0);
-		let inflow = figure(&amount, txn.amount_minor >= 0);
+		let outflow = figure(&amount, txn.amount_minor < 0, "");
+		let inflow = figure(
+			&amount,
+			txn.amount_minor >= 0,
+			&tone_class("text", FUNDED_PEN),
+		);
 		let ledger = self.clone();
 		let row_id = id.to_owned();
 		let keys = self.clone();
@@ -845,7 +902,6 @@ impl Ledger {
 					.class("hidden overflow-hidden min-[900px]:flex")
 					.child(detail.clone()),
 			)
-			.child(text_cell(memo, MEMO).class("hidden min-[900px]:flex"))
 			.child(outflow.class(if txn.amount_minor < 0 {
 				""
 			} else {
@@ -856,6 +912,20 @@ impl Ledger {
 			} else {
 				"hidden min-[900px]:flex"
 			}))
+			.child(
+				View()
+					.role(Role::Cell)
+					.class(BALANCE)
+					.class("hidden overflow-hidden pr-1 min-[900px]:flex")
+					.children(balance.map(|minor| {
+						cell_text(
+							&budget_amount(minor, currency),
+							Line::Small,
+							&format!("text-end {FIGURES} {}", tone_class("text", INK_2)),
+							"w-full items-end",
+						)
+					})),
+			)
 			.child(
 				View()
 					.role(Role::Cell)
@@ -976,9 +1046,9 @@ fn header(clearance_column: &str) -> Element {
 				.child(ledger_layout::column("Date", DATE, false))
 				.child(ledger_layout::column("Payee", PAYEE, false))
 				.child(ledger_layout::column("Category", CATEGORY, false))
-				.child(ledger_layout::column("Memo", MEMO, false))
 				.child(ledger_layout::column("Spent", MONEY, true))
 				.child(ledger_layout::column("Received", MONEY, true))
+				.child(ledger_layout::column("Balance", BALANCE, true))
 				.child(
 					ledger_layout::column("Cleared", clearance_column, false).class("items-center"),
 				),
@@ -1009,7 +1079,7 @@ fn cell_text(value: &str, size: Line, style: &str, place: &str) -> Element {
 	text
 }
 
-fn figure(value: &str, present: bool) -> Element {
+fn figure(value: &str, present: bool, pen: &str) -> Element {
 	View()
 		.role(Role::Cell)
 		.class(MONEY)
@@ -1018,7 +1088,7 @@ fn figure(value: &str, present: bool) -> Element {
 			cell_text(
 				value,
 				Line::Body,
-				&format!("text-end {FIGURES}"),
+				&format!("text-end {FIGURES} {pen}"),
 				"w-full items-end",
 			)
 		}))

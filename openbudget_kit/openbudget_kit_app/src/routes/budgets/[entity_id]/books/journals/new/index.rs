@@ -3,7 +3,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 
 use crate::components::calm;
-use crate::components::calm_ledger;
+use crate::components::ledger_icons::Icon;
 use crate::routes::JournalBank;
 use crate::routes::JournalManual;
 use crate::routes::JournalReceipt;
@@ -35,24 +35,30 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 	let open_receipt = navigation.clone();
 	let body = View()
 		.class("gap-2")
-		.child(
-			calm_ledger::navigation_description(
-				"Choose a bank transaction",
-				"Start with a transaction from your bank.",
-			)
-			.on_press(move || open_bank.navigate(bank.clone())),
-		)
-		.child(
-			calm_ledger::navigation_description("Add a receipt", "Start with a receipt.")
-				.on_press(move || open_receipt.navigate(receipt.clone())),
-		)
-		.child(
-			calm_ledger::navigation_description(
-				"Enter manually",
-				"Enter the account lines yourself.",
-			)
-			.on_press(move || open_manual.navigate(manual.clone())),
-		);
+		.child(calm::choice_card(
+			Icon::Accounts,
+			"Choose a bank transaction",
+			"Start with a bank transaction.",
+			None,
+			true,
+			move || open_bank.navigate(bank.clone()),
+		))
+		.child(calm::choice_card(
+			Icon::Camera,
+			"Add a receipt",
+			"Start with a receipt.",
+			None,
+			true,
+			move || open_receipt.navigate(receipt.clone()),
+		))
+		.child(calm::choice_card(
+			Icon::Pen,
+			"Enter manually",
+			"Write the lines yourself.",
+			None,
+			true,
+			move || open_manual.navigate(manual.clone()),
+		));
 
 	calm::page(
 		Some(calm::back(navigation, "Book entries", journals)),

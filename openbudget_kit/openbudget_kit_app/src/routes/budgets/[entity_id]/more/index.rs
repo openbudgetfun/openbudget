@@ -113,6 +113,9 @@ struct Screen {
 	error: RwSignal<Option<(Part, String)>>,
 	toast: RwSignal<Option<Toast>>,
 	confirming: RwSignal<bool>,
+	/// Whether the currency choices are open; until then the currency reads
+	/// as a fact, since it rarely changes after the first transaction.
+	changing_currency: RwSignal<bool>,
 	shortcuts: RwSignal<bool>,
 }
 
@@ -442,6 +445,25 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			)
 		}));
 
+	// The currency reads as a fact until someone asks to change it.
+	let currency_part = if screen.changing_currency.get() {
+		currencies
+	} else {
+		let open = screen.clone();
+		let name = openbudget_money::currency_for_code(&entity.base_currency_code)
+			.map_or_else(
+				|| entity.base_currency_code.clone(),
+				|currency| format!("{} ({})", currency.display_name, currency.code),
+			);
+		View()
+			.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
+			.child(Text(name).class("text-lg font-semibold"))
+			.child(
+				calm::action("Change currency")
+					.unavailable(busy)
+					.on_press(move || open.changing_currency.set(true)),
+			)
+	};
 	let archive = if entity.archived_at.is_some() {
 		let screen = screen.clone();
 		View()
@@ -504,7 +526,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			View()
 				.class("gap-2")
 				.child(Text("Counts in").class("text-base font-semibold"))
-				.child(currencies)
+				.child(currency_part)
 				.child(
 					Text("Change it before the first transaction; after that it stays.")
 						.class("text-sm")
@@ -648,6 +670,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		error: remember_keyed(&(key.clone(), "error"), || None),
 		toast: remember_keyed(&(key.clone(), "toast"), || None),
 		confirming: remember_keyed(&(key.clone(), "confirming"), || false),
+		changing_currency: remember_keyed(&(key.clone(), "changing-currency"), || false),
 		shortcuts: remember_keyed(&(key.clone(), "shortcuts"), || false),
 	};
 	{
@@ -738,7 +761,17 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		calm::column("max-w-[60rem]")
 			.class("gap-6")
 			.class(GUTTER)
-			.child(calm::title("Settings"))
+			// The phone's tab bar reaches this page through More, and the
+			// pages it leads to go back to "More", so the title says More
+			// there; the sidebar and rail name it Settings.
+			.child(calm::title_in(
+				if crate::navigation::phone_width() {
+					"More"
+				} else {
+					"Settings"
+				},
+				crate::theme::GRAPE,
+			))
 			.children(toast)
 			.child(content),
 	);

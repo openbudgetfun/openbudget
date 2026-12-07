@@ -14,6 +14,7 @@ pub(crate) mod calendar;
 pub(crate) mod calm;
 pub(crate) mod calm_forms;
 pub(crate) mod calm_ledger;
+pub(crate) mod charts;
 pub(crate) mod entry_form;
 pub(crate) mod envelope_demo;
 pub(crate) mod intake;

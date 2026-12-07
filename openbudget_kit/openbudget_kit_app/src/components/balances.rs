@@ -31,7 +31,7 @@ pub enum BalanceState<'a> {
 fn measure(label: &str, minor: i64, currency_code: &str) -> Element {
 	View()
 		.class("min-w-[4.75rem] max-w-full grow")
-		.child(Text(label).class("text-xs leading-4"))
+		.child(Text(label).class("text-[0.8125rem] leading-4"))
 		.child(
 			Text(budget_amount(minor, currency_code))
 				.class(FIGURES)
@@ -54,6 +54,21 @@ pub(crate) fn budget_amount(minor: i64, code: &str) -> String {
 	}
 
 	formatted
+}
+
+/// An account's balance as people say it: what a credit card owes reads
+/// "£120.00 owed" rather than "-£120.00". Other balances keep their sign.
+pub(crate) fn account_figure(kind: &str, minor: i64, code: &str) -> String {
+	owed_or(kind, minor, code, budget_amount)
+}
+
+/// [`account_figure`] with the amount written by `format`.
+pub(crate) fn owed_or(kind: &str, minor: i64, code: &str, format: fn(i64, &str) -> String) -> String {
+	if kind == "creditCard" && minor < 0 {
+		format!("{} owed", format(minor.saturating_neg(), code))
+	} else {
+		format(minor, code)
+	}
 }
 
 /// An amount that always names its currency, "USD $1,240.00": for money
