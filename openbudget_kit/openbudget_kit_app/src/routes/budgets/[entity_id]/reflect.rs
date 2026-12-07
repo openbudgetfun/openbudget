@@ -775,18 +775,34 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 			let mut query = TransactionQuery::new(entity_id.clone());
 			query.from_date = Some(wire_day(previous));
 			query.to_date = Some(wire_day(end));
-			query.limit = 500;
+			query.limit = 200;
 			tasks::spawn(async move {
-				let page = session
-					.request(move |client, token| {
-						let query = query.clone();
-						async move { client.list_transactions(&token, &query).await }
-					})
-					.await;
+				// Two months rarely run past a few pages; past five, the pace
+				// stays unsaid rather than drawn from part of the month.
+				let mut items = Vec::new();
+				let mut complete = false;
+				for _ in 0..5 {
+					let asked = query.clone();
+					let Ok(page) = session
+						.request(move |client, token| {
+							let query = asked.clone();
+							async move { client.list_transactions(&token, &query).await }
+						})
+						.await
+					else {
+						break;
+					};
+					items.extend(page.items);
+					match page.next_cursor {
+						Some(cursor) => query.cursor = Some(cursor),
+						None => {
+							complete = true;
+							break;
+						}
+					}
+				}
 				let today = crate::services::entity_today(&zone).unwrap_or(current);
-				let value = page.ok().filter(|page| page.next_cursor.is_none()).map(|page| {
-					pace_from(&page.items, &currency, current, today)
-				});
+				let value = complete.then(|| pace_from(&items, &currency, current, today));
 				result.try_update(|state| *state = Some(value));
 			});
 			true
