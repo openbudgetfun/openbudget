@@ -1100,6 +1100,29 @@ async fn negative_working_balance_names_the_overdraft() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_wide_transaction_pane_reads_the_spending_against_its_category() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			let transaction = Finder::test_id("register-row-first");
+			appeared(&mut tester, &transaction).await;
+			tester.tap(&transaction).unwrap();
+			appeared(&mut tester, &Finder::test_id("transaction-category-month")).await;
+			tester
+				.get_by_text("£20.00 left in December, after £0.00 spent of £20.00")
+				.unwrap();
+			tester.get_by_text("Groceries in December").unwrap();
+			// Another row in the same month reads nothing again.
+			let months = requests_for(&requests, "/budget/getMonth").len();
+			tester.tap(&Finder::test_id("register-row-second")).unwrap();
+			appeared(&mut tester, &Finder::test_id("transaction-category-month")).await;
+			assert_eq!(requests_for(&requests, "/budget/getMonth").len(), months);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_new_account_opens_on_a_date_from_the_calendar() {
 	tokio::task::LocalSet::new()
 		.run_until(async {

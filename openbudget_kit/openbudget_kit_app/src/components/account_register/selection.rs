@@ -520,6 +520,7 @@ impl Ledger {
 					),
 				)
 			}))
+			.children(self.category_month(row))
 			.children(
 				(category.is_empty() && row.transfer_peer.is_none() && transaction.amount_minor > 0)
 					.then(|| {
@@ -670,6 +671,117 @@ impl Ledger {
 					}),
 			);
 		(header, body)
+	}
+}
+
+impl Ledger {
+	/// How the spending's category stands in the transaction's month, on a
+	/// wide window where the pane has room: what was spent of what it had
+	/// and what is left, so a purchase is read against its plan. Read once
+	/// per category month; nothing shows until it arrives.
+	fn category_month(&self, row: &TransactionView) -> Option<Element> {
+		use chrono::Datelike;
+		if !crate::navigation::table_width()
+			|| row.transfer_peer.is_some()
+			|| row.transaction.amount_minor >= 0
+			|| row.lines.len() > 1
+		{
+			return None;
+		}
+		let envelope_id = row.lines.first()?.envelope_id.clone()?;
+		let day = table::date(&row.transaction.date)?;
+		let key = day.year() * 100 + day.month() as i32;
+		let entity = self.ctx.route.entity_id.clone();
+		let session = self.ctx.session.clone();
+		let month = remember_keyed(
+			&("category-month", session.generation(), &entity, key),
+			|| None::<openbudget_serverpod_client::BudgetMonth>,
+		);
+		let read_key = ("category-month-read", session.generation(), entity.clone(), key);
+		remember_keyed(
+			&read_key,
+			move || {
+				tasks::spawn(async move {
+					let read = session
+						.request(move |client, token| {
+							let entity = entity.clone();
+							async move { client.budget_month(&token, &entity, key).await }
+						})
+						.await;
+					if let Ok(read) = read {
+						let _ = month.try_set(Some(read));
+					}
+				});
+				true
+			},
+		);
+		let snapshot = month.get()?;
+		if snapshot.currency_code != row.account_currency_code {
+			return None;
+		}
+		let envelope = snapshot
+			.envelopes
+			.iter()
+			.find(|item| item.envelope.id.as_deref() == Some(envelope_id.as_str()))?;
+		let had = envelope.carryover_minor.saturating_add(envelope.allocated_minor);
+		let spent = envelope.activity_minor.saturating_neg().max(0);
+		let left = envelope.available_minor;
+		let currency = snapshot.currency_code.as_str();
+		let name = envelope.envelope.name.clone();
+		let hue = crate::theme::hue_for(&name);
+		let month_name = day.format("%B").to_string();
+		let words = if left < 0 {
+			format!(
+				"{} over in {month_name}, after {} spent of {}",
+				budget_amount(-left, currency),
+				budget_amount(spent, currency),
+				budget_amount(had.max(0), currency)
+			)
+		} else {
+			format!(
+				"{} left in {month_name}, after {} spent of {}",
+				budget_amount(left, currency),
+				budget_amount(spent, currency),
+				budget_amount(had.max(0), currency)
+			)
+		};
+		let mut shares = vec![crate::components::charts::Share::new(
+			"Spent",
+			spent,
+			hue,
+		)];
+		if left > 0 {
+			shares.push(crate::components::charts::Share::new(
+				"Left",
+				left,
+				crate::theme::MINT,
+			));
+		}
+		Some(
+			View()
+				.test_id("transaction-category-month")
+				.class("gap-2 pt-1")
+				.child(calm::rule(calm::Rule::Light))
+				.child(
+					Text(format!("{name} in {month_name}"))
+						.class("text-sm font-semibold")
+						.class(tone_class("text", INK_2)),
+				)
+				.child(
+					Text(words)
+						.class("text-sm")
+						.class(tone_class("text", if left < 0 { OVERSPENT_PEN } else { INK })),
+				)
+				.children((spent > 0 || left > 0).then(|| {
+					crate::components::charts::ShareBar::new(
+						"transaction-category-bar",
+						&format!("{name} in {month_name}"),
+						currency.to_owned(),
+						shares,
+					)
+					.render()
+				})),
+		)
 	}
 }
 
