@@ -306,7 +306,7 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 			// money stands. Paused ones say so instead of a date.
 			let rows = [
 				format!(
-					"Phone, {} monthly, next {}, in 3 days, needs £15.00",
+					"Phone, {} monthly, next {}, in 3 days, £15.00 short",
 					spoken(-2_500, "GBP"),
 					full_day(later(3))
 				),
@@ -430,7 +430,7 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 			wait_for_widget(&mut tester, &Finder::test_id("recurring-inspector")).await;
 			absent(&tester, &Finder::test_id("recurring-detail"));
 			// The row and the inspector both say what it needs.
-			assert_eq!(tester.query_all_by_text("Needs £15.00").len(), 2);
+			assert_eq!(tester.query_all_by_text("£15.00 short").len(), 2);
 			api.quiet().await;
 		})
 		.await;

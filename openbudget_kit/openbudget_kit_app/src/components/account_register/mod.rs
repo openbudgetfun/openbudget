@@ -344,11 +344,26 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							Some(amount) => (amount.to_owned(), " · Owed"),
 							None => (figure.clone(), ""),
 						};
+						// The type says more than a currency every row shares;
+						// a currency shows only where it differs from the
+						// budget's.
+						let base = ctx
+							.session
+							.budget_entity(&ctx.route.entity_id)
+							.map(|entity| entity.base_currency_code);
+						let currency = if base.as_deref() == Some(account.currency_code.as_str()) {
+							String::new()
+						} else {
+							format!(" · {}", account.currency_code)
+						};
 						crate::components::calm_forms::account_row(
 							&account.name,
 							&amount,
 							overdrawn,
-							Some(format!("{}{status}{owes}", account.currency_code)),
+							Some(format!(
+								"{}{currency}{status}{owes}",
+								calm::account_kind_name(&account.kind)
+							)),
 							false,
 						)
 					}
@@ -477,13 +492,6 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
-	let total = total.map(|sticker| {
-		if grid {
-			View().class("max-w-[54rem]").child(sticker)
-		} else {
-			sticker
-		}
-	});
 	let wallets = wallets_section(ctx, accounts);
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
 	let dismiss = ctx.memory.clone();
@@ -554,11 +562,13 @@ fn account_card(
 	View()
 		.role(Role::ListItem)
 		.test_id("accounts-card")
-		.class("relative w-[17rem]")
+		// Cards share the row, from 16rem each up to 28rem, so a few fill
+		// the page and a lone one does not stretch across it.
+		.class("relative min-w-[16rem] max-w-[28rem] flex-1 basis-0")
 		.child(
-			open.class("min-w-0")
+			open.class("h-full min-w-0")
 				.on_press(move || nav.navigate(destination.clone()))
-				.child(crate::components::sketch::sticker(
+				.child(crate::components::sketch::tall_sticker(
 					hue,
 					90 + index as i64 * 7,
 					View()
@@ -675,12 +685,16 @@ fn wallets_section(ctx: &Context, accounts: &[Account]) -> Element {
 		.class("gap-1")
 		.child(
 			View()
-				.class("flex-row flex-wrap items-center justify-between gap-x-3")
+				.class("gap-0.5")
 				.child(calm::section_heading("Wallets"))
 				.child(
-					Text("Outside your budget")
-						.class("text-sm")
-						.class(tone_class("text", INK_3)),
+					Text(if list.children.is_empty() {
+						"Track a cash or crypto wallet's value without budgeting it."
+					} else {
+						"Outside your budget"
+					})
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
 				),
 		)
 		.children((!list.children.is_empty()).then_some(list))
@@ -751,7 +765,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	};
 	let working_balance = View()
 		.class("min-w-0 gap-1")
-		.child(Text("Working").class(DISPLAY).class("text-base"))
+		.child(Text("Balance").class(DISPLAY).class("text-base"))
 		.children(working.map(|minor| {
 			let formatted = budget_amount(minor, currency);
 			View()
