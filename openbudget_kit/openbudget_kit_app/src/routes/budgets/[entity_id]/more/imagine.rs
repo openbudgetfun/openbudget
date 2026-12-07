@@ -35,10 +35,11 @@ use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
+use crate::components::charts::LineChart;
+use crate::components::charts::Series;
+use crate::components::charts::Stroke;
 use crate::components::entry_form;
 use crate::components::sketch::SketchButton;
-use crate::components::what_if_charts::Series;
-use crate::components::what_if_charts::line_chart;
 use crate::receipt_entry::open_link;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -1269,27 +1270,13 @@ fn chart(screen: &Screen, future: &ImaginedFutureView) -> Option<Element> {
 		View()
 			.class("gap-2")
 			.child(calm::section_heading("The years ahead"))
-			.child(line_chart(
-				words,
-				"imagine-net-worth",
-				&screen.currency,
-				&labels,
-				&[
-					Series {
-						label: "As things are".into(),
-						tone: INK_2,
-						dashed: true,
-						points: today,
-					},
-					Series {
-						label: "Imagined".into(),
-						tone: BALLPOINT,
-						dashed: false,
-						points: imagined,
-					},
-				],
-				None,
-			))
+			.child(
+				LineChart::new("imagine-net-worth", words, screen.currency.clone(), labels)
+					.series(Series::new("As things are", today, GRAPE).stroke(Stroke::Dashed))
+					.series(Series::new("Imagined", imagined, PINK))
+					.now(0)
+					.render(),
+			)
 	})
 }
 
