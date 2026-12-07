@@ -656,6 +656,42 @@ async fn view_tools_open_the_widget_and_render_in_it() {
 	);
 }
 
+const IMAGINE_VIEW: &str = include_str!("testdata/imagine_view.json");
+
+#[tokio::test]
+async fn an_imagined_future_renders_without_problems() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let view: Value = serde_json::from_str(IMAGINE_VIEW).unwrap();
+	let (_, _, shown) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"tools/call",
+			json!({ "name": "show_view", "arguments": {
+				"title": view["title"],
+				"document": view["document"],
+				"data": view["data"],
+			} }),
+		),
+		&[],
+	)
+	.await;
+	let result = &shown["result"];
+	assert!(
+		result["structuredContent"]["viewProblems"].is_null(),
+		"{}",
+		result["structuredContent"]["viewProblems"]
+	);
+	let html = result["_meta"]["leptoskit/agentUi"]["html"]
+		.as_str()
+		.unwrap();
+	assert!(html.contains("<svg"), "the paths are drawn");
+	assert!(html.contains("A deposit"), "the big cost is listed");
+	assert!(html.contains("Net worth after 5 years, imagined"));
+	assert!(html.contains("£"), "amounts show in pounds");
+	assert!(!html.contains("$"), "no dollar signs");
+}
+
 #[tokio::test]
 async fn a_broken_view_tells_the_model_what_to_fix() {
 	let router = app(Arc::new(FakeGateway::default()), &[]);

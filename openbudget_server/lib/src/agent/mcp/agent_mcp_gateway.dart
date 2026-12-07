@@ -303,7 +303,7 @@ class AgentMcpGateway {
       {
         ...tool,
         'level': _levelOf(tool['name']! as String)!.name,
-        if (AgentViewTools.handles(tool['name']! as String)) 'view': true,
+        if (AgentViewTools.shows(tool['name']! as String)) 'view': true,
       },
   ];
 
@@ -409,7 +409,7 @@ class AgentMcpGateway {
       userId: caller.userId,
       canPropose: caller.level != AgentAccessLevel.read,
     );
-    final text = AgentViewTools.handles(toolName)
+    var text = AgentViewTools.handles(toolName)
         ? await views.call(
             context,
             toolName,
@@ -419,6 +419,15 @@ class AgentMcpGateway {
         : AgentControlTools.handles(toolName)
         ? await control.call(context, toolName, arguments)
         : await registry.call(context, toolName, arguments);
+    if (AgentViewTools.decorates(toolName)) {
+      text = await views.decorate(
+        context,
+        toolName,
+        arguments,
+        text,
+        appName: await _appName(session, caller),
+      );
+    }
     final structured = _decodeObject(text);
     return _result(id, {
       'content': [

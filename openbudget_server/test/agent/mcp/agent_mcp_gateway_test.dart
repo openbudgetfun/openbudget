@@ -898,7 +898,10 @@ void main() {
           for (final tool in catalog)
             if (tool['view'] == true) tool['name'],
         ];
-        expect(views, unorderedEquals(['show_view', 'forecast_what_if']));
+        expect(
+          views,
+          unorderedEquals(['show_view', 'forecast_what_if', 'imagine_future']),
+        );
         final show = catalog.firstWhere((t) => t['name'] == 'show_view');
         expect(show['level'], 'read');
       });
@@ -1043,6 +1046,63 @@ void main() {
         );
         expect(saved.entityId, entity.id);
         expect(saved.title, 'What if I got £1m?');
+      });
+
+      test('then an imagined future comes back as a view too', () async {
+        final token = await createWriteToken();
+        final entity = await createEntity('Household');
+        final entityId = entity.id.toString();
+        await callTool(token, 'create_account', {
+          'entityId': entityId,
+          'name': 'Current account',
+          'kind': 'checking',
+          'currencyCode': 'gbp',
+          'openingBalanceMinor': 4800000,
+          'onBudget': true,
+        });
+
+        final future = await callTool(secret, 'imagine_future', {
+          'entityId': entityId,
+          'title': 'The raise',
+          'years': 5,
+          'changes': [
+            {'kind': 'raise', 'label': 'A 20% raise', 'bps': 2000},
+            {
+              'kind': 'bigCost',
+              'label': 'A deposit',
+              'amountMinor': 2000000,
+              'months': 36,
+              'keepsValue': true,
+            },
+          ],
+        });
+        expect(future['title'], 'The raise');
+        expect(future['takeHomeImagined'], isNotNull);
+        expect(future['url'], endsWith('/views/${future['viewId']}'));
+        final view = future['view']! as Map<String, Object?>;
+        expect(view['document'], contains('<Chart type="line"'));
+        expect(view['document'], contains('symbol="£"'));
+        expect(view['document'], isNot(contains('A deposit')));
+        final data = view['data']! as Map<String, Object?>;
+        expect(data['labels'], hasLength(6));
+        expect((data['labels']! as List<Object?>).first, 'Now');
+        expect(data['worthLabel'], 'Net worth after 5 years, imagined');
+        expect(data['costs'], [
+          containsPair('label', 'A deposit'),
+        ]);
+
+        final saved = await endpoints.agentView.get(
+          authedSession,
+          UuidValue.fromString(future['viewId']! as String),
+        );
+        expect(saved.entityId, entity.id);
+        expect(saved.title, 'The raise');
+
+        final catalog = AgentMcpGateway().catalogTools();
+        expect(
+          catalog.singleWhere((t) => t['name'] == 'imagine_future')['view'],
+          isTrue,
+        );
       });
 
       test('then a scenario outside the forecast is a tool error', () async {

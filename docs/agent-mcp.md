@@ -242,9 +242,14 @@ language of LeptosKit's
 | `show_view`        | read  | Shows a view the app writes (`title`, `document`, `data`) and saves it.                                                                                                                                                                                                             |
 | `forecast_what_if` | read  | Forecasts cash and net worth month by month under up to four scenarios against carrying on as now: windfalls and big bills (`oneOff`), raises, bonuses and new costs (`monthly`), and investing (`invest`, `investMonthly`, with an assumed yearly return), with a ready-made view. |
 
+`imagine_future`, the imagination station's tool, also comes back with a saved
+view (`ImagineView`): take-home pay and net worth beside today's, the yearly
+paths, a month of the budget both ways and when any big cost could be met.
+
 How they are shown:
 
-- **In the chat.** `show_view` and `forecast_what_if` link to the MCP Apps
+- **In the chat.** `show_view`, `forecast_what_if` and `imagine_future` link
+  to the MCP Apps
   widget `ui://openbudget/view` (`_meta.ui.resourceUri`). The app server
   renders the document to HTML with `leptoskit_web`, because MCP Apps hosts do
   not run WebAssembly, and sends it in the result's `_meta`, which hosts keep

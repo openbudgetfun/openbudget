@@ -1459,7 +1459,8 @@
           ]
         }
       ],
-      "level": "read"
+      "level": "read",
+      "view": true
     },
     {
       "name": "estimate_take_home",

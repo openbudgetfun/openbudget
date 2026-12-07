@@ -5,9 +5,11 @@ import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/agent/agent_tool_registry.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_control_tools.dart';
 import 'package:openbudget_server/src/agent/views/agent_view_service.dart';
+import 'package:openbudget_server/src/agent/views/imagine_view.dart';
 import 'package:openbudget_server/src/agent/views/what_if_view.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/imagine/imagine_agent_tools.dart';
 import 'package:openbudget_server/src/purchase/purchase_baseline.dart';
 import 'package:serverpod/serverpod.dart' hide Transaction;
 
@@ -186,6 +188,59 @@ class AgentViewTools {
 
   static bool handles(String name) =>
       name == showView || name == forecastWhatIf;
+
+  /// Whether [name] is a guide tool whose result this class turns into a
+  /// view as well, so AI apps show it like their own view tools.
+  static bool decorates(String name) => name == ImagineAgentTools.future;
+
+  /// Whether the Kit server shows [name]'s result as a view.
+  static bool shows(String name) => handles(name) || decorates(name);
+
+  /// Adds a saved view, its `url` and the `view` object to [text], the
+  /// result of the guide tool [name]. A failed result is passed on as it
+  /// is, and so is the result when the view cannot be saved: the numbers
+  /// matter more than the picture.
+  Future<String> decorate(
+    AgentToolContext context,
+    String name,
+    Map<String, Object?> args,
+    String text, {
+    String? appName,
+  }) async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException {
+      return text;
+    }
+    if (decoded is! Map<String, Object?> || decoded.containsKey('error')) {
+      return text;
+    }
+    try {
+      final view = ImagineView.of(ImaginedFutureView.fromJson(decoded));
+      final title = view.title.length > AgentViewService.maxTitle
+          ? view.title.substring(0, AgentViewService.maxTitle)
+          : view.title;
+      final saved = await _views.save(
+        context.session,
+        userId: context.userId,
+        title: title.trim().isEmpty ? 'An imagined future' : title,
+        source: view.source,
+        data: view.data,
+        entityId: _optionalUuid(args, 'entityId'),
+        appName: appName,
+      );
+      return jsonEncode({
+        ...decoded,
+        'viewId': saved.id.toString(),
+        'url': AgentViewService.url(context.session, saved.id!).toString(),
+        'view': view.toJson(),
+      });
+    } on Object catch (error, stackTrace) {
+      _log.warning('Could not save a view of $name', error, stackTrace);
+      return text;
+    }
+  }
 
   static AgentToolSpec? spec(String name) {
     for (final spec in specs) {

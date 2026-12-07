@@ -239,7 +239,7 @@ fn guide() -> Guide {
 		.static_rules(format!(
 			"{}\n- To show charts, figures or a what-if, read `get_view_guide` once, then call \
 			 `show_view`, or `forecast_what_if` for money coming in, going out or invested. \
-			 Always give the person the view's link.",
+			 `imagine_future` draws its own view. Always give the person the view's link.",
 			instructions.shared
 		))
 		.level_instructions(|level: AccessLevel| match level {
