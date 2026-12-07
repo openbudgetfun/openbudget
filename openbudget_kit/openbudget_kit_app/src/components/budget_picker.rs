@@ -83,6 +83,41 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 	})
 }
 
+/// Each budget's last six months, oldest first, for its card on a desk.
+type Figures = std::collections::HashMap<String, Vec<openbudget_serverpod_client::BudgetSummary>>;
+
+/// Reads the months each budget's card draws. Only wide windows draw them,
+/// so a phone makes no extra requests.
+fn load_figures(session: session::Session, budgets: Vec<Entity>, figures: RwSignal<Figures>) {
+	use chrono::Datelike;
+	for budget in budgets {
+		let Some(id) = budget.id.clone() else { continue };
+		let Some(today) = crate::services::entity_today(&budget.time_zone) else { continue };
+		let key = |date: chrono::NaiveDate| date.year() * 100 + date.month() as i32;
+		let first = today
+			.with_day(1)
+			.and_then(|day| day.checked_sub_months(chrono::Months::new(5)))
+			.unwrap_or(today);
+		let (first, last) = (key(first), key(today));
+		let session = session.clone();
+		tasks::spawn(async move {
+			let entity = id.clone();
+			let result = session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move { client.report_month_summaries(&token, &entity, first, last).await }
+				})
+				.await;
+			if let Ok(mut months) = result {
+				months.sort_unstable_by_key(|month| month.month);
+				let _ = figures.try_update(|figures| {
+					figures.insert(id, months);
+				});
+			}
+		});
+	}
+}
+
 fn load(
 	session: session::Session,
 	navigation: Navigation,
@@ -157,6 +192,8 @@ pub(crate) fn page(
 ) -> Element {
 	let generation = session.generation();
 	let state = remember_keyed(&generation, || BudgetsState::Loading);
+	let figures = remember_keyed(&generation, Figures::new);
+	let asked = remember_keyed(&generation, || false);
 	let initial = session.clone();
 	let nav = navigation.clone();
 	let _started = remember_keyed(&generation, move || {
@@ -228,6 +265,11 @@ pub(crate) fn page(
 			})
 		}
 		BudgetsState::Ready(budgets) => {
+			if navigation::table_width() && !asked.get_untracked() {
+				asked.set(true);
+				load_figures(session.clone(), budgets.clone(), figures);
+			}
+			let figures = figures.get();
 			let (personal, business): (Vec<_>, Vec<_>) = budgets
 				.into_iter()
 				.partition(|budget| budget.kind == EntityKind::Individual);
@@ -240,6 +282,7 @@ pub(crate) fn page(
 						budgets,
 						current.as_deref(),
 						section.as_deref(),
+						&figures,
 					)
 				})
 			};
@@ -293,6 +336,7 @@ fn list(
 	budgets: Vec<Entity>,
 	current: Option<&str>,
 	section: Option<&str>,
+	figures: &Figures,
 ) -> Element {
 	let wide = navigation::table_width();
 	// The section already says "Personal", so a kind column earns its place
@@ -345,6 +389,51 @@ fn list(
 				.class("text-sm")
 				.class(tone_class("text", INK_2)),
 			);
+		let hue = crate::theme::hue_for(&budget.name);
+		// On a desk the card also says how the month stands: money still to
+		// assign, what went out, and six months of spending as a line.
+		let glance = figures
+			.get(budget.id.as_deref().unwrap_or_default())
+			.and_then(|months| months.last().map(|now| (now, months)))
+			.filter(|_| wide)
+			.map(|(now, months)| {
+				let code = budget.base_currency_code.as_str();
+				let ready = now.ready_to_assign_minor;
+				let spent = now.activity_minor.saturating_neg().max(0);
+				let trend: Vec<i64> = months
+					.iter()
+					.map(|month| month.activity_minor.saturating_neg().max(0))
+					.collect();
+				let figure = |label: &str, value: String, ink: leptoskit_skribble::Tone| {
+					View()
+						.class("items-end gap-0.5")
+						.child(
+							Text(label.to_owned())
+								.class("text-[0.8125rem] font-bold tracking-wider")
+								.class(tone_class("text", INK_2)),
+						)
+						.child(
+							Text(value)
+								.class(FIGURES)
+								.class("text-lg")
+								.class(tone_class("text", ink)),
+						)
+				};
+				View()
+					.aria_hidden(true)
+					.class("shrink-0 flex-row items-center gap-5")
+					.child(crate::components::charts::sparkline(&trend, hue, "Spending by month"))
+					.child(figure(
+						"TO ASSIGN",
+						crate::components::balances::budget_amount(ready, code),
+						if ready < 0 { OVERSPENT_PEN } else { INK },
+					))
+					.child(figure(
+						"SPENT",
+						crate::components::balances::budget_amount(spent, code),
+						INK,
+					))
+			});
 		let row = navigation
 			.link(route, spoken)
 			.role(Role::Link)
@@ -352,8 +441,8 @@ fn list(
 			.test_id("budget-row")
 			.class("relative min-h-16 flex-row items-center gap-4 rounded-lg px-4 py-3")
 			.child(monogram_tile(&budget.name))
-			.child(name);
-		let hue = crate::theme::hue_for(&budget.name);
+			.child(name)
+			.children(glance);
 		let seed = 41 + budget.name.len() as i64;
 		let card = crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)));
 		if !wide {

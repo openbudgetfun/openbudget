@@ -396,6 +396,7 @@ impl Structure {
 				),
 				64,
 			))
+			.children(ideas(label, initial, draft))
 			.child(calm::primary_with_reason(
 				sketch::SketchPrimary(button)
 					.test_id("plan-structure-save")
