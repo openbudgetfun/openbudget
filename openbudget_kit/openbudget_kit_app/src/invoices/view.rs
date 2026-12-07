@@ -223,7 +223,7 @@ fn chip(state: InvoiceState) -> Element {
 		.class(tone_class("bg", fill))
 		.child(
 			Text(state_label(state))
-				.class("text-xs font-semibold")
+				.class("text-sm font-semibold")
 				.class(tone_class("text", ink)),
 		)
 }
