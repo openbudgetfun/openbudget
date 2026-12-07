@@ -27,9 +27,8 @@ use leptoskit_skribble::ink::tone_class;
 /// forms, with an example in place of a repeated label.
 fn field(label: &str, value: &str) -> Element {
 	let example = match label {
-		"Account name" => "Like Joint current or Rainy day",
+		"Account name" => "e.g. Joint current",
 		"Opening balance" => "0.00",
-		"Opening date" => "YYYY-MM-DD",
 		"Currency code" => "GBP",
 		other => other,
 	};
@@ -290,6 +289,26 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	let busy = remember_keyed(&scope, || false);
 	let error = remember_keyed(&scope, String::new);
 	let current = draft.get();
+	let calendar = crate::components::calendar::DatePicker::new(&scope);
+	if account.is_none() {
+		if let Some(picker) = calendar.render_optional(
+			"Choose opening date",
+			table::date(&current.day),
+			move |chosen| draft.update(|draft| draft.day = chosen.to_string()),
+		) {
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			crate::navigation::on_system_back(move || calendar.dismiss());
+			return ledger_layout::sheet(
+				"Choose opening date",
+				"register-account-date",
+				ledger_layout::Form::Fit,
+				ledger_layout::pane(picker),
+				move || {
+					calendar.dismiss();
+				},
+			);
+		}
+	}
 	let close = ctx.clone();
 	let close_button = close.clone();
 	let new_for_spending = ctx.route.sheet.as_deref() == Some("add");
@@ -465,13 +484,13 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		};
 		let date = table::date(&current.day).map(table::wire_day);
 		reason = if current.name.trim().is_empty() {
-			Some("Enter an account name.".into())
+			Some("Name the account to save it.".into())
 		} else if openbudget_money::currency_for_code(&code).is_none() {
 			Some("Enter a supported currency code.".into())
 		} else if balance.is_none() {
 			Some("Enter a valid opening balance.".into())
 		} else if date.is_none() {
-			Some("Enter an opening date in YYYY-MM-DD format.".into())
+			Some("Choose an opening date.".into())
 		} else {
 			None
 		};
@@ -523,11 +542,10 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
 			))
-			.child(labeled(
+			.child(calm_forms::required_date_picker(
+				calendar,
 				"Opening date",
-				field("Opening date", &current.day)
-					.unavailable(busy.get().then_some(SAVING))
-					.on_change(move |value| draft.update(|draft| draft.day = value.to_owned())),
+				table::date(&current.day),
 			));
 	}
 	let ready = action.is_some();
