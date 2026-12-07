@@ -7,5 +7,5 @@ publish = false
 [dependencies]
 
 [dev-dependencies]
-lopdf = { version = "0.47", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+lopdf = { version = "0.47", default-features = false }

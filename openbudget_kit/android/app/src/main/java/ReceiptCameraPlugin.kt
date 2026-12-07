@@ -84,12 +84,19 @@ internal class ReceiptCameraPlugin(
             val result = host.launchPluginActivity(Intent(activity, DocumentScanActivity::class.java))
             when (result.resultCode) {
                 Activity.RESULT_OK -> {}
-                Activity.RESULT_CANCELED -> throw PluginException(PluginException.CANCELLED)
+
+                Activity.RESULT_CANCELED -> {
+                    throw PluginException(PluginException.CANCELLED)
+                }
+
                 Activity.RESULT_FIRST_USER -> {
                     val code = result.data?.getIntExtra(DocumentScanActivity.EXTRA_FAILURE, PluginException.NATIVE)
                     throw PluginException(code ?: PluginException.NATIVE)
                 }
-                else -> throw PluginException(PluginException.NATIVE)
+
+                else -> {
+                    throw PluginException(PluginException.NATIVE)
+                }
             }
             val uris = result.data?.scannedPages().orEmpty()
             if (uris.isEmpty()) throw PluginException(PluginException.CANCELLED)
