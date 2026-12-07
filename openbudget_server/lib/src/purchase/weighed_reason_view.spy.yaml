@@ -1,0 +1,8 @@
+### A reason for a purchase and how much it weighs.
+class: WeighedReasonView
+fields:
+  topic: LifePreferenceTopic
+  label: String
+  importance: int
+  fromPreference: bool
+  monthlyValueMinor: int?

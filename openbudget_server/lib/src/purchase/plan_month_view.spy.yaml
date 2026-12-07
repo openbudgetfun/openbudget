@@ -1,0 +1,10 @@
+### One month of the what-if, with and without the purchase.
+class: PlanMonthView
+fields:
+  month: int
+  baselineCashMinor: int
+  scenarioCashMinor: int
+  baselineNetWorthMinor: int
+  scenarioNetWorthMinor: int
+  assetMinor: int
+  liabilityMinor: int

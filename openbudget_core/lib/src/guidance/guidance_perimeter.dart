@@ -126,6 +126,27 @@ const gbPerimeter = GuidancePerimeter(
           'in force 6 April 2026) and need a permission OpenBudget does not '
           'hold.',
     ),
+    GuidanceReservedTopic(
+      id: 'gb.mortgage-advice',
+      title: 'Recommending a particular mortgage',
+      boundary: GuidanceBoundary.signpostOnly,
+      note:
+          'Advising someone to take out a particular regulated mortgage '
+          'contract is a regulated activity (RAO article 53A, FCA PERG 4.6). '
+          "Compare the person's own options side by side with their "
+          'figures, never pick a lender or deal, and signpost a mortgage '
+          'adviser or MoneyHelper.',
+    ),
+    GuidanceReservedTopic(
+      id: 'gb.credit-broking',
+      title: 'Recommending a particular credit agreement',
+      boundary: GuidanceBoundary.signpostOnly,
+      note:
+          'Introducing or recommending a particular lender or finance '
+          'agreement, such as a car PCP, is credit broking (RAO article '
+          '36A). Explain how HP, PCP, loans and leases work and cost out '
+          'the quotes the person brings, without choosing one.',
+    ),
   ],
 );
 

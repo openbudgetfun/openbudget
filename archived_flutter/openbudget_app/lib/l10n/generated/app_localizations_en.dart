@@ -4767,6 +4767,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantProposalPendingLabel => 'Waiting for your call';
 
   @override
+  String get assistantProposalRememberPreference => 'Remember what matters';
+
+  @override
   String get assistantProposalTransactionTax => 'Transaction tax category';
 
   @override

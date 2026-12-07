@@ -1,0 +1,20 @@
+### One car finance option, costed over the time the car is kept.
+class: CarOptionView
+fields:
+  label: String
+  type: CarFinanceType
+  owns: bool
+  monthlyPaymentMinor: int
+  upfrontMinor: int
+  paymentsMinor: int
+  finalPaymentMinor: int
+  interestMinor: int
+  runningMinor: int
+  valueAtEndMinor: int
+  balanceAtEndMinor: int
+  netCostMinor: int
+  netMonthlyCostMinor: int
+  ### Net monthly cost above the no-car alternative, when given.
+  extraOverAlternativeMinor: int?
+  ### The car's value at the end of each year, from year 0.
+  valueByYear: List<int>

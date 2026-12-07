@@ -30,6 +30,9 @@ void main() {
   final agentOAuth = migrations.singleWhere(
     (m) => m.path.endsWith('agent-oauth-connections'),
   );
+  final lifePreferences = migrations.singleWhere(
+    (m) => m.path.endsWith('life-preferences'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -39,9 +42,9 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage and agent OAuth migrations, in order',
+    'receipt storage, agent OAuth and life preferences migrations, in order',
     () {
-      expect(migrations, hasLength(11));
+      expect(migrations, hasLength(12));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -53,6 +56,7 @@ void main() {
       expect(migrations[8], receiptImage);
       expect(migrations[9], receiptStorage);
       expect(migrations[10], agentOAuth);
+      expect(migrations[11], lifePreferences);
     },
   );
 

@@ -1,0 +1,7 @@
+### How a planned mortgage repays its capital.
+enum: MortgageRepayment
+serialized: byName
+values:
+  - repayment
+  - interestOnly
+  - partAndPart

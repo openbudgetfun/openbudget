@@ -1,0 +1,15 @@
+### Ways of paying for a car, compared, with the person's reasons.
+class: CarPlanView
+fields:
+  currencyCode: String
+  horizonMonths: int
+  options: List<CarOptionView>
+  reasons: List<WeighedReasonView>
+  alternativeMonthlyCostMinor: int?
+  statedMonthlyValueMinor: int
+  whatIfLabel: String
+  whatIf: PurchaseWhatIfView
+  assumptions: List<String>
+  sources: List<PlanSourceView>
+  signposts: List<PlanSourceView>
+  disclaimerKey: String

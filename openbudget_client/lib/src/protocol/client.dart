@@ -96,6 +96,20 @@ import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/purchase/car_plan_request.dart'
+    as _ir3wliuu;
+import 'package:openbudget_client/src/protocol/purchase/car_plan_view.dart'
+    as _i3m4vrbv;
+import 'package:openbudget_client/src/protocol/purchase/home_plan_request.dart'
+    as _iou14bfh;
+import 'package:openbudget_client/src/protocol/purchase/home_plan_view.dart'
+    as _iidp1vwp;
+import 'package:openbudget_client/src/protocol/purchase/house_price_trend_view.dart'
+    as _i2v0of4b;
+import 'package:openbudget_client/src/protocol/purchase/life_preference.dart'
+    as _i9690etz;
+import 'package:openbudget_client/src/protocol/purchase/life_preference_topic.dart'
+    as _izrvcdwu;
 import 'package:openbudget_client/src/protocol/receipts/inbox_receipt.dart'
     as _izsnwho8;
 import 'package:openbudget_client/src/protocol/receipts/receipt_review.dart'
@@ -1948,6 +1962,97 @@ class EndpointPlaid extends _isc.EndpointRef {
   );
 }
 
+/// Plans for big purchases and the preferences that weigh them.
+///
+/// Every plan is an illustration from the entity's own figures: it compares
+/// options side by side and never picks a lender, a mortgage or a finance
+/// agreement. Every method requires the caller to own the entity.
+/// {@category Endpoint}
+class EndpointPurchase extends _isc.EndpointRef {
+  EndpointPurchase(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'purchase';
+
+  /// A home and mortgage against today's money: payments, equity under
+  /// low, expected and high growth, readiness checks, rent against buy,
+  /// and the month-by-month what-if.
+  _ida.Future<_iidp1vwp.HomePlanView> planHome(
+    _isc.UuidValue entityId,
+    _iou14bfh.HomePlanRequest request,
+  ) => caller.callServerEndpoint<_iidp1vwp.HomePlanView>(
+    'purchase',
+    'planHome',
+    {
+      'entityId': entityId,
+      'request': request,
+    },
+  );
+
+  /// One to five ways of paying for a car, costed over the time it is
+  /// kept, with the person's reasons and the what-if for one of them.
+  _ida.Future<_i3m4vrbv.CarPlanView> planCar(
+    _isc.UuidValue entityId,
+    _ir3wliuu.CarPlanRequest request,
+  ) => caller.callServerEndpoint<_i3m4vrbv.CarPlanView>(
+    'purchase',
+    'planCar',
+    {
+      'entityId': entityId,
+      'request': request,
+    },
+  );
+
+  /// The latest UK House Price Index figures for a region slug such as
+  /// `north-west`, `manchester` or `united-kingdom`.
+  _ida.Future<_i2v0of4b.HousePriceTrendView> housePriceTrend(
+    String regionSlug,
+  ) => caller.callServerEndpoint<_i2v0of4b.HousePriceTrendView>(
+    'purchase',
+    'housePriceTrend',
+    {'regionSlug': regionSlug},
+  );
+
+  _ida.Future<List<_i9690etz.LifePreference>> listPreferences(
+    _isc.UuidValue entityId,
+  ) => caller.callServerEndpoint<List<_i9690etz.LifePreference>>(
+    'purchase',
+    'listPreferences',
+    {'entityId': entityId},
+  );
+
+  /// Adds a preference, or changes the one named by [id].
+  _ida.Future<_i9690etz.LifePreference> savePreference(
+    _isc.UuidValue entityId,
+    _izrvcdwu.LifePreferenceTopic topic,
+    String statement,
+    int importance, {
+    _isc.UuidValue? id,
+  }) => caller.callServerEndpoint<_i9690etz.LifePreference>(
+    'purchase',
+    'savePreference',
+    {
+      'entityId': entityId,
+      'topic': topic,
+      'statement': statement,
+      'importance': importance,
+      'id': id,
+    },
+  );
+
+  _ida.Future<void> deletePreference(
+    _isc.UuidValue entityId,
+    _isc.UuidValue id,
+  ) => caller.callServerEndpoint<void>(
+    'purchase',
+    'deletePreference',
+    {
+      'entityId': entityId,
+      'id': id,
+    },
+  );
+}
+
 /// Handles private originals for personal inboxes and journal attachments.
 /// {@category Endpoint}
 class EndpointReceipt extends _isc.EndpointRef {
@@ -3039,6 +3144,7 @@ class Client extends _isc.ServerpodClientShared {
     ledger = EndpointLedger(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
+    purchase = EndpointPurchase(this);
     receipt = EndpointReceipt(this);
     recurringTransaction = EndpointRecurringTransaction(this);
     report = EndpointReport(this);
@@ -3090,6 +3196,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointPlaid plaid;
 
+  late final EndpointPurchase purchase;
+
   late final EndpointReceipt receipt;
 
   late final EndpointRecurringTransaction recurringTransaction;
@@ -3130,6 +3238,7 @@ class Client extends _isc.ServerpodClientShared {
     'ledger': ledger,
     'payee': payee,
     'plaid': plaid,
+    'purchase': purchase,
     'receipt': receipt,
     'recurringTransaction': recurringTransaction,
     'report': report,

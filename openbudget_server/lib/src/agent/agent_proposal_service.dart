@@ -4,6 +4,7 @@ import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_service.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/purchase/life_preference_service.dart';
 import 'package:openbudget_server/src/tax/tax_service.dart';
 import 'package:serverpod/serverpod.dart';
 
@@ -77,6 +78,8 @@ abstract final class AgentProposalService {
           await _applyTransactionTax(session, payload);
         case AgentProposalKind.setEnvelopeTaxCategory:
           await _applyEnvelopeTax(session, payload);
+        case AgentProposalKind.rememberPreference:
+          await _applyPreference(session, proposal, payload);
       }
     } on Object {
       // The change did not happen; return the proposal to the user.
@@ -199,6 +202,26 @@ abstract final class AgentProposalService {
       session,
       envelopeId: _requiredUuid(payload, 'envelopeId'),
       code: _requiredString(payload, 'code'),
+    );
+  }
+
+  static Future<void> _applyPreference(
+    Session session,
+    AgentProposal proposal,
+    Map<String, Object?> payload,
+  ) async {
+    final topic = LifePreferenceTopic.values
+        .asNameMap()[_requiredString(payload, 'topic')];
+    final importance = payload['importance'];
+    if (topic == null || importance is! int) {
+      throw ValidationException(message: 'The proposal is not valid.');
+    }
+    await LifePreferenceService.save(
+      session,
+      proposal.entityId,
+      topic: topic,
+      statement: _requiredString(payload, 'statement'),
+      importance: importance,
     );
   }
 

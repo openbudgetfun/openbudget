@@ -1,0 +1,14 @@
+### The household with and without a purchase, month by month, and what
+### the purchase would ask of it.
+class: PurchaseWhatIfView
+fields:
+  months: List<PlanMonthView>
+  surplusNowMinor: int
+  surplusAfterMinor: int
+  shortfallMinor: int
+  cuts: List<PlanCutView>
+  cutsCoverShortfall: bool
+  incomeNeededMinor: int
+  firstMonthCashBelowZero: int?
+  ### What the baseline was read from, in plain words.
+  baselineNotes: List<String>

@@ -49,6 +49,7 @@ use crate::routes::Navigation;
 use crate::routes::Recurring;
 use crate::routes::Route as AppRoute;
 use crate::routes::Tax;
+use crate::routes::WhatIf;
 use crate::services::appearance;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -330,12 +331,19 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 	let id = || entity_id.to_owned();
 	View()
 		.class("w-full gap-1")
-		.class(if receipts { "" } else { "min-[600px]:hidden" })
 		.child(calm::section_heading("Go to"))
 		.child(
 			View()
 				.role(Role::Navigation)
 				.aria_label("More screens")
+				.child(navigation_row(
+					navigation,
+					"What if I bought…",
+					WhatIf {
+						entity_id: id(),
+						kind: None,
+					},
+				))
 				.children(receipts.then(|| {
 					navigation_row(
 						navigation,

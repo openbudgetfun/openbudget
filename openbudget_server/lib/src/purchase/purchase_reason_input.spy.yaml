@@ -1,0 +1,9 @@
+### A reason the person gives for a purchase.
+class: PurchaseReasonInput
+fields:
+  topic: LifePreferenceTopic
+  label: String
+  ### What it is worth to them a month, when they can say.
+  monthlyValueMinor: int?
+  ### 0 to 5. Null takes their saved preference on the topic.
+  importance: int?

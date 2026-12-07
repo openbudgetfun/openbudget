@@ -1,0 +1,17 @@
+### Something the person told OpenBudget matters to them, so plans and the
+### Money guide can weigh decisions by it.
+class: LifePreference
+table: life_preference
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  topic: LifePreferenceTopic
+  ### The person's own words, at most 280 characters.
+  statement: String
+  ### 0 (not at all) to 5 (a lot).
+  importance: int
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  life_preference_entity_idx:
+    fields: entityId, topic

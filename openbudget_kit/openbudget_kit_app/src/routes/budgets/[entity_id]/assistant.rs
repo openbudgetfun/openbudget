@@ -903,6 +903,14 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&change.code,
 			));
 		}
+		Ok(AgentProposalPayload::RememberPreference(change)) => {
+			apply_label = "Remember this".to_owned();
+			rows = rows.child(change_row(
+				&format!("{} · {} of 5", change.topic.label(), change.importance),
+				"Not kept yet",
+				&change.statement,
+			));
+		}
 		Ok(AgentProposalPayload::SetTransactionTaxCategory(change)) => {
 			reason = change.reason.clone();
 			let after = match change.business_use_percent {

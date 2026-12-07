@@ -12,6 +12,7 @@ pub enum AgentProposalKind {
 	MoveMoney,
 	SetTransactionTaxCategory,
 	SetEnvelopeTaxCategory,
+	RememberPreference,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,16 @@ pub enum AgentProposalPayload {
 	MoveMoney(ProposalMoveMoney),
 	SetTransactionTaxCategory(ProposalTransactionTaxCategory),
 	SetEnvelopeTaxCategory(ProposalEnvelopeTaxCategory),
+	RememberPreference(ProposalRememberPreference),
+}
+
+/// Something the person said matters to them, to keep once they apply it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalRememberPreference {
+	pub topic: crate::LifePreferenceTopic,
+	pub statement: String,
+	pub importance: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -101,6 +112,9 @@ impl AgentProposal {
 			}
 			AgentProposalKind::SetEnvelopeTaxCategory => {
 				serde_json::from_str(payload).map(AgentProposalPayload::SetEnvelopeTaxCategory)
+			}
+			AgentProposalKind::RememberPreference => {
+				serde_json::from_str(payload).map(AgentProposalPayload::RememberPreference)
 			}
 		}
 		.map_err(|_| Error::InvalidPayload)
