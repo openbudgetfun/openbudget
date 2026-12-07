@@ -22,6 +22,7 @@ import '../billing/solana_billing_collector_future_call.dart' as _i6oeyfz6;
 import '../fx_rates/fx_backfill_future_call.dart' as _idsel8od;
 import '../fx_rates/fx_refresh_future_call.dart' as _i1ol5dhc;
 import '../invoices/invoice_reminder_future_call.dart' as _it965xr5;
+import '../notices/notice_reminder_future_call.dart' as _iealc5cw;
 import '../recurring_transactions/recurring_post_future_call.dart' as _ibpoas7h;
 import '../wallets/wallet_refresh_future_call.dart' as _i5v17gy5;
 import 'future_calls_generated_models/fx_backfill_future_call_fetch_model.dart'
@@ -78,6 +79,7 @@ class FutureCalls extends _is.FutureCallDispatch<_FutureCallRef> {
       'FxBackfillFetchFutureCall': FxBackfillFetchFutureCall(),
       'FxRefreshRefreshFutureCall': FxRefreshRefreshFutureCall(),
       'InvoiceReminderRemindFutureCall': InvoiceReminderRemindFutureCall(),
+      'NoticeReminderSendFutureCall': NoticeReminderSendFutureCall(),
       'RecurringPostPostDueFutureCall': RecurringPostPostDueFutureCall(),
       'WalletRefreshRefreshFutureCall': WalletRefreshRefreshFutureCall(),
     };
@@ -219,6 +221,10 @@ class _FutureCallRef {
     _invokeFutureCall,
   );
 
+  late final noticeReminder = _NoticeReminderFutureCallDispatcher(
+    _invokeFutureCall,
+  );
+
   late final recurringPost = _RecurringPostFutureCallDispatcher(
     _invokeFutureCall,
   );
@@ -302,6 +308,19 @@ class _InvoiceReminderFutureCallDispatcher {
   Future<void> remind() {
     return _invokeFutureCall(
       'InvoiceReminderRemindFutureCall',
+      null,
+    );
+  }
+}
+
+class _NoticeReminderFutureCallDispatcher {
+  _NoticeReminderFutureCallDispatcher(this._invokeFutureCall);
+
+  final _InvokeFutureCall _invokeFutureCall;
+
+  Future<void> send() {
+    return _invokeFutureCall(
+      'NoticeReminderSendFutureCall',
       null,
     );
   }
@@ -410,6 +429,18 @@ class InvoiceReminderRemindFutureCall extends _is.FutureCall
     _is.SerializableModel? object,
   ) async {
     await _it965xr5.InvoiceReminderFutureCall().remind(session);
+  }
+}
+
+/// Sends the day's reminders.
+class NoticeReminderSendFutureCall extends _is.FutureCall
+    implements _is.InvokableFutureCall {
+  @override
+  _ida.Future<void> invoke(
+    _is.Session session,
+    _is.SerializableModel? object,
+  ) async {
+    await _iealc5cw.NoticeReminderFutureCall().send(session);
   }
 }
 

@@ -137,6 +137,12 @@ import 'package:openbudget_server/src/generated/ledger/ledger_period_lock.dart'
     as _i1ns2ewu;
 import 'package:openbudget_server/src/generated/ledger/trial_balance_view.dart'
     as _iywmy3kt;
+import 'package:openbudget_server/src/generated/notices/fine_review_view.dart'
+    as _iep3rsgr;
+import 'package:openbudget_server/src/generated/notices/notice.dart'
+    as _ild31pb0;
+import 'package:openbudget_server/src/generated/notices/notice_draft.dart'
+    as _i7ubt0cv;
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
@@ -411,6 +417,8 @@ class TestEndpoints {
 
   late final _LedgerEndpoint ledger;
 
+  late final _NoticeEndpoint notice;
+
   late final _PayeeEndpoint payee;
 
   late final _PlaidEndpoint plaid;
@@ -525,6 +533,10 @@ class _InternalTestEndpoints extends TestEndpoints
       endpoints,
       serializationManager,
     );
+    notice = _NoticeEndpoint(
+      endpoints,
+      serializationManager,
+    );
     payee = _PayeeEndpoint(
       endpoints,
       serializationManager,
@@ -584,6 +596,8 @@ class _FutureCalls {
   late final fxRefresh = _FxRefreshFutureCall();
 
   late final invoiceReminder = _InvoiceReminderFutureCall();
+
+  late final noticeReminder = _NoticeReminderFutureCall();
 
   late final recurringPost = _RecurringPostFutureCall();
 
@@ -5370,6 +5384,188 @@ class _LedgerEndpoint {
   }
 }
 
+class _NoticeEndpoint {
+  _NoticeEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<List<_ild31pb0.Notice>> list(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId, {
+    bool? includeClosed,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'notice',
+            method: 'list',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'notice',
+          methodName: 'list',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'includeClosed': includeClosed,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_ild31pb0.Notice>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ild31pb0.Notice> create(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _i7ubt0cv.NoticeDraft draft,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'notice',
+            method: 'create',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'notice',
+          methodName: 'create',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'draft': draft,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ild31pb0.Notice>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ild31pb0.Notice> update(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue noticeId, {
+    _ifz8weqz.NoticeStatus? status,
+    int? paidMinor,
+    DateTime? paidOn,
+    bool? remindByEmail,
+    String? note,
+    bool? clearNote,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'notice',
+            method: 'update',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'notice',
+          methodName: 'update',
+          parameters: _ist.testObjectToJson({
+            'noticeId': noticeId,
+            'status': status,
+            'paidMinor': paidMinor,
+            'paidOn': paidOn,
+            'remindByEmail': remindByEmail,
+            'note': note,
+            'clearNote': clearNote,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ild31pb0.Notice>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ild31pb0.Notice> delete(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue noticeId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'notice',
+            method: 'delete',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'notice',
+          methodName: 'delete',
+          parameters: _ist.testObjectToJson({'noticeId': noticeId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ild31pb0.Notice>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iep3rsgr.FineReviewView> review(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId, {
+    int? months,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'notice',
+            method: 'review',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'notice',
+          methodName: 'review',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'months': months,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iep3rsgr.FineReviewView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
 class _PayeeEndpoint {
   _PayeeEndpoint(
     this._endpointDispatch,
@@ -8482,6 +8678,21 @@ class _InvoiceReminderFutureCall {
         (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild();
     try {
       await _iwv90kfd.InvoiceReminderRemindFutureCall().invoke(
+        _localUniqueSession,
+        null,
+      );
+    } finally {
+      await _localUniqueSession.close();
+    }
+  }
+}
+
+class _NoticeReminderFutureCall {
+  Future<void> send(_ist.TestSessionBuilder sessionBuilder) async {
+    var _localUniqueSession =
+        (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild();
+    try {
+      await _iwv90kfd.NoticeReminderSendFutureCall().invoke(
         _localUniqueSession,
         null,
       );

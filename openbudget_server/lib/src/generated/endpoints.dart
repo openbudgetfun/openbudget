@@ -36,6 +36,8 @@ import 'package:openbudget_server/src/generated/ledger/journal_draft_confirmatio
     as _iwy1q78z;
 import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
+import 'package:openbudget_server/src/generated/notices/notice_draft.dart'
+    as _i7ubt0cv;
 import 'package:openbudget_server/src/generated/purchase/car_plan_request.dart'
     as _i092g56w;
 import 'package:openbudget_server/src/generated/purchase/home_plan_request.dart'
@@ -91,6 +93,7 @@ import '../imagine/imagine_endpoint.dart' as _iu4kozhf;
 import '../institutions/institution_endpoint.dart' as _i9rhv37i;
 import '../invoices/invoice_endpoint.dart' as _iqyu1his;
 import '../ledger/ledger_endpoint.dart' as _ia4une1r;
+import '../notices/notice_endpoint.dart' as _i2crq0rm;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
 import '../purchase/purchase_endpoint.dart' as _iwjf3mdn;
@@ -233,6 +236,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'ledger',
+          null,
+        ),
+      'notice': _i2crq0rm.NoticeEndpoint()
+        ..initialize(
+          server,
+          'notice',
           null,
         ),
       'payee': _i5rb0bcw.PayeeEndpoint()
@@ -3914,6 +3923,160 @@ class Endpoints extends _is.EndpointDispatch {
                     params['entityId'],
                     before: params['before'],
                     limit: params['limit'],
+                  ),
+        ),
+      },
+    );
+    connectors['notice'] = _is.EndpointConnector(
+      name: 'notice',
+      endpoint: endpoints['notice']!,
+      methodConnectors: {
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'includeClosed': _is.ParameterDescription(
+              name: 'includeClosed',
+              type: _is.getType<bool?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['notice'] as _i2crq0rm.NoticeEndpoint).list(
+                session,
+                params['entityId'],
+                includeClosed: params['includeClosed'],
+              ),
+        ),
+        'create': _is.MethodConnector(
+          name: 'create',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'draft': _is.ParameterDescription(
+              name: 'draft',
+              type: _is.getType<_i7ubt0cv.NoticeDraft>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['notice'] as _i2crq0rm.NoticeEndpoint).create(
+                    session,
+                    params['entityId'],
+                    params['draft'],
+                  ),
+        ),
+        'update': _is.MethodConnector(
+          name: 'update',
+          params: {
+            'noticeId': _is.ParameterDescription(
+              name: 'noticeId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'status': _is.ParameterDescription(
+              name: 'status',
+              type: _is.getType<_ifz8weqz.NoticeStatus?>(),
+              nullable: true,
+            ),
+            'paidMinor': _is.ParameterDescription(
+              name: 'paidMinor',
+              type: _is.getType<int?>(),
+              nullable: true,
+            ),
+            'paidOn': _is.ParameterDescription(
+              name: 'paidOn',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
+            'remindByEmail': _is.ParameterDescription(
+              name: 'remindByEmail',
+              type: _is.getType<bool?>(),
+              nullable: true,
+            ),
+            'note': _is.ParameterDescription(
+              name: 'note',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'clearNote': _is.ParameterDescription(
+              name: 'clearNote',
+              type: _is.getType<bool?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['notice'] as _i2crq0rm.NoticeEndpoint).update(
+                    session,
+                    params['noticeId'],
+                    status: params['status'],
+                    paidMinor: params['paidMinor'],
+                    paidOn: params['paidOn'],
+                    remindByEmail: params['remindByEmail'],
+                    note: params['note'],
+                    clearNote: params['clearNote'],
+                  ),
+        ),
+        'delete': _is.MethodConnector(
+          name: 'delete',
+          params: {
+            'noticeId': _is.ParameterDescription(
+              name: 'noticeId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['notice'] as _i2crq0rm.NoticeEndpoint).delete(
+                    session,
+                    params['noticeId'],
+                  ),
+        ),
+        'review': _is.MethodConnector(
+          name: 'review',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'months': _is.ParameterDescription(
+              name: 'months',
+              type: _is.getType<int?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['notice'] as _i2crq0rm.NoticeEndpoint).review(
+                    session,
+                    params['entityId'],
+                    months: params['months'],
                   ),
         ),
       },
