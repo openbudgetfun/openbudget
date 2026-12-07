@@ -114,6 +114,13 @@ goal:
   - incomeIdeas:
   - answer:
   - setSector:
+imagine:
+  - start:
+  - future:
+  - takeHome:
+  - list:
+  - save:
+  - delete:
 institution:
   - list:
 invoice:

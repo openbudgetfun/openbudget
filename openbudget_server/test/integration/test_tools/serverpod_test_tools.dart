@@ -93,6 +93,18 @@ import 'package:openbudget_server/src/generated/goals/income_ideas_view.dart'
     as _iw98xago;
 import 'package:openbudget_server/src/generated/goals/life_goal_view.dart'
     as _il4qra11;
+import 'package:openbudget_server/src/generated/imagine/imagine_request.dart'
+    as _i8pkdm0w;
+import 'package:openbudget_server/src/generated/imagine/imagine_start_view.dart'
+    as _i0kszcwh;
+import 'package:openbudget_server/src/generated/imagine/imagine_work_kind.dart'
+    as _irod57nw;
+import 'package:openbudget_server/src/generated/imagine/imagined_future_view.dart'
+    as _iml42fiw;
+import 'package:openbudget_server/src/generated/imagine/imagined_scenario.dart'
+    as _id1312js;
+import 'package:openbudget_server/src/generated/imagine/take_home_view.dart'
+    as _ibwbass4;
 import 'package:openbudget_server/src/generated/institutions/institution.dart'
     as _izagyfe8;
 import 'package:openbudget_server/src/generated/invoices/contact.dart'
@@ -391,6 +403,8 @@ class TestEndpoints {
 
   late final _GoalEndpoint goal;
 
+  late final _ImagineEndpoint imagine;
+
   late final _InstitutionEndpoint institution;
 
   late final _InvoiceEndpoint invoice;
@@ -492,6 +506,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     goal = _GoalEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    imagine = _ImagineEndpoint(
       endpoints,
       serializationManager,
     );
@@ -3902,6 +3920,211 @@ class _GoalEndpoint {
           parameters: _ist.testObjectToJson({
             'entityId': entityId,
             'benchmarkId': benchmarkId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _ImagineEndpoint {
+  _ImagineEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_i0kszcwh.ImagineStartView> start(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'start',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'start',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_i0kszcwh.ImagineStartView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iml42fiw.ImaginedFutureView> future(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _i8pkdm0w.ImagineRequest request,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'future',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'future',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iml42fiw.ImaginedFutureView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ibwbass4.TakeHomeView> takeHome(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    int grossAnnualMinor, {
+    _irod57nw.ImagineWorkKind? work,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'takeHome',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'takeHome',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'grossAnnualMinor': grossAnnualMinor,
+            'work': work,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_ibwbass4.TakeHomeView>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_id1312js.ImaginedScenario>> list(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'list',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'list',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<List<_id1312js.ImaginedScenario>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_id1312js.ImaginedScenario> save(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _i8pkdm0w.ImagineRequest request, {
+    _is.UuidValue? id,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'save',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'save',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'request': request,
+            'id': id,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_id1312js.ImaginedScenario>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> delete(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    _is.UuidValue id,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'imagine',
+            method: 'delete',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'imagine',
+          methodName: 'delete',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'id': id,
           }),
           serializationManager: _serializationManager,
         );
