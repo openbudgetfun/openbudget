@@ -325,6 +325,45 @@ fn summary(accounts: &[LedgerAccount], report: &TrialBalance, wide: bool) -> Ele
 		}))
 }
 
+/// Where the costs went: each expense account's share of the costs, as one
+/// hand-drawn bar with its key, so the biggest cost shows at a glance.
+fn costs_chart(accounts: &[LedgerAccount], report: &TrialBalance) -> Option<Element> {
+	let mut costs: Vec<(String, i64)> = accounts
+		.iter()
+		.filter(|account| account.account_type == "expense")
+		.filter_map(|account| {
+			let minor = normal_balance("expense", row_of(report, account)?);
+			(minor > 0).then(|| (account.name.clone(), minor))
+		})
+		.collect();
+	if costs.is_empty() {
+		return None;
+	}
+	costs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+	let hues = crate::theme::category_hues(costs.iter().map(|(name, _)| name.as_str()));
+	let shares = costs
+		.into_iter()
+		.map(|(name, minor)| {
+			let hue = hues.get(&name).copied().unwrap_or_else(|| hue_for(&name));
+			crate::components::charts::Share::new(name, minor, hue)
+		})
+		.collect();
+	Some(
+		View()
+			.class("w-full gap-2")
+			.child(calm::section_heading("Where the costs went"))
+			.child(
+				crate::components::charts::ShareBar::new(
+					"books-costs",
+					"Costs by account",
+					report.currency_code.clone(),
+					shares,
+				)
+				.render(),
+			),
+	)
+}
+
 fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
 	report
 		.rows
@@ -1167,7 +1206,8 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 								.class(wider)
 								.child(calm::section_heading("Trial balance"))
 								.child(in_words)
-								.child(trial_table(report, &open)),
+								.child(trial_table(report, &open))
+								.children(costs_chart(accounts, report).map(|chart| chart.class("pt-6"))),
 						)
 						.child(
 							View()
