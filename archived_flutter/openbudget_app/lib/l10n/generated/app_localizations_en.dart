@@ -4773,6 +4773,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantProposalRememberPreference => 'Remember what matters';
 
   @override
+  String get assistantProposalSetGoal => 'Set a goal';
+
+  @override
   String get assistantProposalTransactionTax => 'Transaction tax category';
 
   @override

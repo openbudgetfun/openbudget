@@ -56,6 +56,7 @@ String assistantProposalKindLabel(
   AgentProposalKind.setEnvelopeTaxCategory => l10n.assistantProposalEnvelopeTax,
   AgentProposalKind.rememberPreference =>
     l10n.assistantProposalRememberPreference,
+  AgentProposalKind.setGoal => l10n.assistantProposalSetGoal,
 };
 
 /// The label for a resolved proposal.
