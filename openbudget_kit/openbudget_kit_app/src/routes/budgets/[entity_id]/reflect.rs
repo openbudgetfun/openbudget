@@ -1029,8 +1029,17 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 		(months > 1).then(|| format!("{} a month on average", amount(total / months, currency)))
 	};
 	let so_far = (report.period.last == budget.current && months == 1).then(|| "So far".to_owned());
-	let kept_state = MoneyState::of(kept.signum() as i64);
-	let kept_note = if kept < 0 {
+	// A month still running often spends before its pay arrives: below zero
+	// it reads as "so far", not as an overspend.
+	let running = so_far.is_some();
+	let kept_state = if running && kept < 0 {
+		MoneyState::NothingLeft
+	} else {
+		MoneyState::of(kept.signum() as i64)
+	};
+	let kept_note = if kept < 0 && running {
+		Some("So far, before the rest of the month's income".to_owned())
+	} else if kept < 0 {
 		Some("More went out than came in".to_owned())
 	} else {
 		(income > 0).then(|| format!("{} of income", percent(kept, income)))
@@ -1119,6 +1128,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 					"text",
 					match kept_state {
 						MoneyState::Overspent => OVERSPENT_PEN,
+						MoneyState::NothingLeft => INK,
 						_ => FUNDED_PEN,
 					},
 				)),

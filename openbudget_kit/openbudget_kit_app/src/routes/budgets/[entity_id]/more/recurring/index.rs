@@ -1685,11 +1685,13 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 						// Exact below a thousand, so £19.99 never reads as £20;
 						// past that a "k" says the figure is shortened.
 						let scale = 10_i128.pow(u32::from(openbudget_money::currency_decimals_for_code(currency)));
+						// Money out goes without a minus: its coral says so, and a
+						// minus is a place for the line to break.
 						let short = if net.abs() < 1_000 * scale {
-							let exact = openbudget_money::format_minor_total_for_code(net, currency);
+							let exact = openbudget_money::format_minor_total_for_code(net.abs(), currency);
 							exact.strip_suffix(".00").map(str::to_owned).unwrap_or(exact)
 						} else {
-							crate::components::charts::axis_label(net, currency)
+							crate::components::charts::axis_label(net.abs(), currency)
 						};
 						Text(if net > 0 { format!("+{short}") } else { short })
 							.class(FIGURES)
