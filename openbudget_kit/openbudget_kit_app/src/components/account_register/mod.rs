@@ -516,7 +516,7 @@ fn account_card(
 											&format!("font-semibold {}", tone_class("text", on)),
 										))
 										.child(
-											Text(format!("{kind} · {}", account.currency_code))
+											Text(kind.to_owned())
 												.class("text-[0.8125rem]")
 												.class(tone_class("text", on)),
 										),
