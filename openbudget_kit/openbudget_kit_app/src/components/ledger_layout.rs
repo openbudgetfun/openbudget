@@ -59,6 +59,21 @@ impl Form {
 		}
 	}
 
+	/// The panel's edge. A drawer along the right side of a wide screen is
+	/// ruled only where it meets the page, so no line runs round the
+	/// window's own edges; a card or a phone's sheet is outlined all round.
+	fn edge(self) -> Element {
+		let edge = View().test_id("sheet-edge").aria_hidden(true);
+		if matches!(self, Self::Full | Self::Wide) && crate::navigation::table_width() {
+			return edge
+				.class("absolute top-0 bottom-0 left-0 w-[2px]")
+				.class(tone_class("bg", BALLPOINT));
+		}
+		edge.class("absolute inset-0 border-2")
+			.class(self.corners())
+			.class(tone_class("border", BALLPOINT))
+	}
+
 	/// The panel's corners, which its edge follows.
 	fn corners(self) -> &'static str {
 		match self {
@@ -243,14 +258,7 @@ pub(crate) fn sheet(
 		})
 		// The panel's own edge, in the app's ink, as a sticker card's is:
 		// drawn first, under the content, so nothing inside moves for it.
-		.child(
-			View()
-				.test_id("sheet-edge")
-				.aria_hidden(true)
-				.class("absolute inset-0 border-2")
-				.class(form.corners())
-				.class(tone_class("border", BALLPOINT)),
-		)
+		.child(form.edge())
 		.children(header.map(docked_header))
 		.children(done)
 		.child(View().test_id(SHEET_NOTICE).class("shrink-0"))

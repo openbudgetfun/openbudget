@@ -1,0 +1,12 @@
+### The latest UK House Price Index figures for one region.
+class: HousePriceTrendView
+fields:
+  regionSlug: String
+  regionName: String
+  ### yyyy-mm of the figures.
+  month: String
+  averagePriceMinor: int
+  annualChangeBps: int
+  firstTimeBuyerAverageMinor: int?
+  sourceUrl: String
+  fetchedAt: DateTime

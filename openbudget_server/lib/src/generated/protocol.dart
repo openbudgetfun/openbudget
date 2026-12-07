@@ -59,6 +59,8 @@ import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
+import 'package:openbudget_server/src/generated/purchase/life_preference.dart'
+    as _iuwummlr;
 import 'package:openbudget_server/src/generated/receipts/document_link_view.dart'
     as _i3sluuic;
 import 'package:openbudget_server/src/generated/receipts/inbox_receipt.dart'
@@ -187,6 +189,28 @@ import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
+import 'purchase/car_finance_type.dart' as _i4nn7aei;
+import 'purchase/car_option_input.dart' as _izfz06qu;
+import 'purchase/car_option_view.dart' as _icz5q7ga;
+import 'purchase/car_plan_request.dart' as _i5ydv691;
+import 'purchase/car_plan_view.dart' as _il3cvcn4;
+import 'purchase/equity_point_view.dart' as _ixabveh2;
+import 'purchase/growth_case_view.dart' as _i979ko1h;
+import 'purchase/home_buyer_kind.dart' as _ioqywhyt;
+import 'purchase/home_plan_request.dart' as _i78n6aiq;
+import 'purchase/home_plan_view.dart' as _ij05ws5f;
+import 'purchase/house_price_trend_view.dart' as _i8gtg4qz;
+import 'purchase/life_preference.dart' as _iwqk2tdt;
+import 'purchase/life_preference_topic.dart' as _i5peq1ex;
+import 'purchase/mortgage_repayment.dart' as _iz099vkq;
+import 'purchase/plan_check_view.dart' as _imjs2tlg;
+import 'purchase/plan_cut_view.dart' as _icofyg6a;
+import 'purchase/plan_month_view.dart' as _i5ormlco;
+import 'purchase/plan_source_view.dart' as _iyfyb9wr;
+import 'purchase/purchase_reason_input.dart' as _i30oj5nz;
+import 'purchase/purchase_what_if_view.dart' as _ii8b7mab;
+import 'purchase/rent_buy_point_view.dart' as _iejetk6y;
+import 'purchase/weighed_reason_view.dart' as _itj5zk3r;
 import 'receipts/document_link.dart' as _ip5o2cwz;
 import 'receipts/document_link_view.dart' as _iuncjqc9;
 import 'receipts/document_reading.dart' as _ircl2kf6;
@@ -347,6 +371,28 @@ export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
+export 'purchase/car_finance_type.dart';
+export 'purchase/car_option_input.dart';
+export 'purchase/car_option_view.dart';
+export 'purchase/car_plan_request.dart';
+export 'purchase/car_plan_view.dart';
+export 'purchase/equity_point_view.dart';
+export 'purchase/growth_case_view.dart';
+export 'purchase/home_buyer_kind.dart';
+export 'purchase/home_plan_request.dart';
+export 'purchase/home_plan_view.dart';
+export 'purchase/house_price_trend_view.dart';
+export 'purchase/life_preference.dart';
+export 'purchase/life_preference_topic.dart';
+export 'purchase/mortgage_repayment.dart';
+export 'purchase/plan_check_view.dart';
+export 'purchase/plan_cut_view.dart';
+export 'purchase/plan_month_view.dart';
+export 'purchase/plan_source_view.dart';
+export 'purchase/purchase_reason_input.dart';
+export 'purchase/purchase_what_if_view.dart';
+export 'purchase/rent_buy_point_view.dart';
+export 'purchase/weighed_reason_view.dart';
 export 'receipts/document_link.dart';
 export 'receipts/document_link_view.dart';
 export 'receipts/document_reading.dart';
@@ -522,6 +568,28 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
+          _is.getType<_i4nn7aei.CarFinanceType>,
+          _is.getType<_izfz06qu.CarOptionInput>,
+          _is.getType<_icz5q7ga.CarOptionView>,
+          _is.getType<_i5ydv691.CarPlanRequest>,
+          _is.getType<_il3cvcn4.CarPlanView>,
+          _is.getType<_ixabveh2.EquityPointView>,
+          _is.getType<_i979ko1h.GrowthCaseView>,
+          _is.getType<_ioqywhyt.HomeBuyerType>,
+          _is.getType<_i78n6aiq.HomePlanRequest>,
+          _is.getType<_ij05ws5f.HomePlanView>,
+          _is.getType<_i8gtg4qz.HousePriceTrendView>,
+          _is.getType<_iwqk2tdt.LifePreference>,
+          _is.getType<_i5peq1ex.LifePreferenceTopic>,
+          _is.getType<_iz099vkq.MortgageRepayment>,
+          _is.getType<_imjs2tlg.PlanCheckView>,
+          _is.getType<_icofyg6a.PlanCutView>,
+          _is.getType<_i5ormlco.PlanMonthView>,
+          _is.getType<_iyfyb9wr.PlanSourceView>,
+          _is.getType<_i30oj5nz.PurchaseReasonInput>,
+          _is.getType<_ii8b7mab.PurchaseWhatIfView>,
+          _is.getType<_iejetk6y.RentBuyPointView>,
+          _is.getType<_itj5zk3r.WeighedReasonView>,
           _is.getType<_ip5o2cwz.DocumentLink>,
           _is.getType<_iuncjqc9.DocumentLinkView>,
           _is.getType<_ircl2kf6.DocumentReading>,
@@ -683,6 +751,28 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igdgld5u.MonthlyAllocation?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
+          _is.getType<_i4nn7aei.CarFinanceType?>,
+          _is.getType<_izfz06qu.CarOptionInput?>,
+          _is.getType<_icz5q7ga.CarOptionView?>,
+          _is.getType<_i5ydv691.CarPlanRequest?>,
+          _is.getType<_il3cvcn4.CarPlanView?>,
+          _is.getType<_ixabveh2.EquityPointView?>,
+          _is.getType<_i979ko1h.GrowthCaseView?>,
+          _is.getType<_ioqywhyt.HomeBuyerType?>,
+          _is.getType<_i78n6aiq.HomePlanRequest?>,
+          _is.getType<_ij05ws5f.HomePlanView?>,
+          _is.getType<_i8gtg4qz.HousePriceTrendView?>,
+          _is.getType<_iwqk2tdt.LifePreference?>,
+          _is.getType<_i5peq1ex.LifePreferenceTopic?>,
+          _is.getType<_iz099vkq.MortgageRepayment?>,
+          _is.getType<_imjs2tlg.PlanCheckView?>,
+          _is.getType<_icofyg6a.PlanCutView?>,
+          _is.getType<_i5ormlco.PlanMonthView?>,
+          _is.getType<_iyfyb9wr.PlanSourceView?>,
+          _is.getType<_i30oj5nz.PurchaseReasonInput?>,
+          _is.getType<_ii8b7mab.PurchaseWhatIfView?>,
+          _is.getType<_iejetk6y.RentBuyPointView?>,
+          _is.getType<_itj5zk3r.WeighedReasonView?>,
           _is.getType<_ip5o2cwz.DocumentLink?>,
           _is.getType<_iuncjqc9.DocumentLinkView?>,
           _is.getType<_ircl2kf6.DocumentReading?>,
@@ -762,8 +852,23 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i15udi7x.FxRateQuote>>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
-          _is.getType<List<_inylos9v.DocumentSuggestion>>,
+          _is.getType<List<int>>,
+          _is.getType<List<_izfz06qu.CarOptionInput>>,
+          _is.getType<List<_i30oj5nz.PurchaseReasonInput>>,
+          _is.getType<List<_i30oj5nz.PurchaseReasonInput>?>,
           _is.getType<List<String>?>,
+          _is.getType<List<_is.UuidValue>>,
+          _is.getType<List<_is.UuidValue>?>,
+          _is.getType<List<_icz5q7ga.CarOptionView>>,
+          _is.getType<List<_itj5zk3r.WeighedReasonView>>,
+          _is.getType<List<_iyfyb9wr.PlanSourceView>>,
+          _is.getType<List<_ixabveh2.EquityPointView>>,
+          _is.getType<List<_imjs2tlg.PlanCheckView>>,
+          _is.getType<List<_i979ko1h.GrowthCaseView>>,
+          _is.getType<List<_iejetk6y.RentBuyPointView>>,
+          _is.getType<List<_i5ormlco.PlanMonthView>>,
+          _is.getType<List<_icofyg6a.PlanCutView>>,
+          _is.getType<List<_inylos9v.DocumentSuggestion>>,
           _is.getType<List<_ifz8weqz.WalletNetwork>>,
           _is.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
           _is.getType<List<_ihwosu5p.NetWorthPoint>>,
@@ -811,6 +916,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ictk02ka.AuditEvent>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
+          _is.getType<List<_iuwummlr.LifePreference>>,
           _is.getType<List<_i3sluuic.DocumentLinkView>>,
           _is.getType<List<_ipwwe7l2.InboxReceipt>>,
           _is.getType<List<_izp0nooj.ReceiptSummary>>,
@@ -930,6 +1036,28 @@ class Protocol extends _is.DatabaseSerializationManager
           'MonthlyAllocation',
           'Payee',
           'PlaidConnection',
+          'CarFinanceType',
+          'CarOptionInput',
+          'CarOptionView',
+          'CarPlanRequest',
+          'CarPlanView',
+          'EquityPointView',
+          'GrowthCaseView',
+          'HomeBuyerType',
+          'HomePlanRequest',
+          'HomePlanView',
+          'HousePriceTrendView',
+          'LifePreference',
+          'LifePreferenceTopic',
+          'MortgageRepayment',
+          'PlanCheckView',
+          'PlanCutView',
+          'PlanMonthView',
+          'PlanSourceView',
+          'PurchaseReasonInput',
+          'PurchaseWhatIfView',
+          'RentBuyPointView',
+          'WeighedReasonView',
           'DocumentLink',
           'DocumentLinkView',
           'DocumentReading',
@@ -4432,6 +4560,91 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'life_preference',
+      dartName: 'LifePreference',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'topic',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:LifePreferenceTopic',
+        ),
+        _isp.ColumnDefinition(
+          name: 'statement',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'importance',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'life_preference_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'life_preference_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'topic',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'monthly_allocation',
       dartName: 'MonthlyAllocation',
       schema: 'public',
@@ -7060,6 +7273,72 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i1vmvtrm.PlaidConnection) {
       return _i1vmvtrm.PlaidConnection.fromJson(data) as T;
     }
+    if (t == _i4nn7aei.CarFinanceType) {
+      return _i4nn7aei.CarFinanceType.fromJson(data) as T;
+    }
+    if (t == _izfz06qu.CarOptionInput) {
+      return _izfz06qu.CarOptionInput.fromJson(data) as T;
+    }
+    if (t == _icz5q7ga.CarOptionView) {
+      return _icz5q7ga.CarOptionView.fromJson(data) as T;
+    }
+    if (t == _i5ydv691.CarPlanRequest) {
+      return _i5ydv691.CarPlanRequest.fromJson(data) as T;
+    }
+    if (t == _il3cvcn4.CarPlanView) {
+      return _il3cvcn4.CarPlanView.fromJson(data) as T;
+    }
+    if (t == _ixabveh2.EquityPointView) {
+      return _ixabveh2.EquityPointView.fromJson(data) as T;
+    }
+    if (t == _i979ko1h.GrowthCaseView) {
+      return _i979ko1h.GrowthCaseView.fromJson(data) as T;
+    }
+    if (t == _ioqywhyt.HomeBuyerType) {
+      return _ioqywhyt.HomeBuyerType.fromJson(data) as T;
+    }
+    if (t == _i78n6aiq.HomePlanRequest) {
+      return _i78n6aiq.HomePlanRequest.fromJson(data) as T;
+    }
+    if (t == _ij05ws5f.HomePlanView) {
+      return _ij05ws5f.HomePlanView.fromJson(data) as T;
+    }
+    if (t == _i8gtg4qz.HousePriceTrendView) {
+      return _i8gtg4qz.HousePriceTrendView.fromJson(data) as T;
+    }
+    if (t == _iwqk2tdt.LifePreference) {
+      return _iwqk2tdt.LifePreference.fromJson(data) as T;
+    }
+    if (t == _i5peq1ex.LifePreferenceTopic) {
+      return _i5peq1ex.LifePreferenceTopic.fromJson(data) as T;
+    }
+    if (t == _iz099vkq.MortgageRepayment) {
+      return _iz099vkq.MortgageRepayment.fromJson(data) as T;
+    }
+    if (t == _imjs2tlg.PlanCheckView) {
+      return _imjs2tlg.PlanCheckView.fromJson(data) as T;
+    }
+    if (t == _icofyg6a.PlanCutView) {
+      return _icofyg6a.PlanCutView.fromJson(data) as T;
+    }
+    if (t == _i5ormlco.PlanMonthView) {
+      return _i5ormlco.PlanMonthView.fromJson(data) as T;
+    }
+    if (t == _iyfyb9wr.PlanSourceView) {
+      return _iyfyb9wr.PlanSourceView.fromJson(data) as T;
+    }
+    if (t == _i30oj5nz.PurchaseReasonInput) {
+      return _i30oj5nz.PurchaseReasonInput.fromJson(data) as T;
+    }
+    if (t == _ii8b7mab.PurchaseWhatIfView) {
+      return _ii8b7mab.PurchaseWhatIfView.fromJson(data) as T;
+    }
+    if (t == _iejetk6y.RentBuyPointView) {
+      return _iejetk6y.RentBuyPointView.fromJson(data) as T;
+    }
+    if (t == _itj5zk3r.WeighedReasonView) {
+      return _itj5zk3r.WeighedReasonView.fromJson(data) as T;
+    }
     if (t == _ip5o2cwz.DocumentLink) {
       return _ip5o2cwz.DocumentLink.fromJson(data) as T;
     }
@@ -7667,6 +7946,97 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _i1vmvtrm.PlaidConnection.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_i4nn7aei.CarFinanceType?>()) {
+      return (data != null ? _i4nn7aei.CarFinanceType.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_izfz06qu.CarOptionInput?>()) {
+      return (data != null ? _izfz06qu.CarOptionInput.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_icz5q7ga.CarOptionView?>()) {
+      return (data != null ? _icz5q7ga.CarOptionView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i5ydv691.CarPlanRequest?>()) {
+      return (data != null ? _i5ydv691.CarPlanRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_il3cvcn4.CarPlanView?>()) {
+      return (data != null ? _il3cvcn4.CarPlanView.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ixabveh2.EquityPointView?>()) {
+      return (data != null ? _ixabveh2.EquityPointView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i979ko1h.GrowthCaseView?>()) {
+      return (data != null ? _i979ko1h.GrowthCaseView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ioqywhyt.HomeBuyerType?>()) {
+      return (data != null ? _ioqywhyt.HomeBuyerType.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i78n6aiq.HomePlanRequest?>()) {
+      return (data != null ? _i78n6aiq.HomePlanRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ij05ws5f.HomePlanView?>()) {
+      return (data != null ? _ij05ws5f.HomePlanView.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i8gtg4qz.HousePriceTrendView?>()) {
+      return (data != null
+              ? _i8gtg4qz.HousePriceTrendView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iwqk2tdt.LifePreference?>()) {
+      return (data != null ? _iwqk2tdt.LifePreference.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i5peq1ex.LifePreferenceTopic?>()) {
+      return (data != null
+              ? _i5peq1ex.LifePreferenceTopic.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iz099vkq.MortgageRepayment?>()) {
+      return (data != null ? _iz099vkq.MortgageRepayment.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_imjs2tlg.PlanCheckView?>()) {
+      return (data != null ? _imjs2tlg.PlanCheckView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_icofyg6a.PlanCutView?>()) {
+      return (data != null ? _icofyg6a.PlanCutView.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i5ormlco.PlanMonthView?>()) {
+      return (data != null ? _i5ormlco.PlanMonthView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iyfyb9wr.PlanSourceView?>()) {
+      return (data != null ? _iyfyb9wr.PlanSourceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i30oj5nz.PurchaseReasonInput?>()) {
+      return (data != null
+              ? _i30oj5nz.PurchaseReasonInput.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ii8b7mab.PurchaseWhatIfView?>()) {
+      return (data != null ? _ii8b7mab.PurchaseWhatIfView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iejetk6y.RentBuyPointView?>()) {
+      return (data != null ? _iejetk6y.RentBuyPointView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_itj5zk3r.WeighedReasonView?>()) {
+      return (data != null ? _itj5zk3r.WeighedReasonView.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_ip5o2cwz.DocumentLink?>()) {
       return (data != null ? _ip5o2cwz.DocumentLink.fromJson(data) : null) as T;
     }
@@ -8014,16 +8384,105 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
-    if (t == List<_inylos9v.DocumentSuggestion>) {
+    if (t == List<int>) {
+      return (data as List).map((e) => deserialize<int>(e)).toList() as T;
+    }
+    if (t == List<_izfz06qu.CarOptionInput>) {
       return (data as List)
-              .map((e) => deserialize<_inylos9v.DocumentSuggestion>(e))
+              .map((e) => deserialize<_izfz06qu.CarOptionInput>(e))
               .toList()
+          as T;
+    }
+    if (t == List<_i30oj5nz.PurchaseReasonInput>) {
+      return (data as List)
+              .map((e) => deserialize<_i30oj5nz.PurchaseReasonInput>(e))
+              .toList()
+          as T;
+    }
+    if (t == _is.getType<List<_i30oj5nz.PurchaseReasonInput>?>()) {
+      return (data != null
+              ? (data as List)
+                    .map((e) => deserialize<_i30oj5nz.PurchaseReasonInput>(e))
+                    .toList()
+              : null)
           as T;
     }
     if (t == _is.getType<List<String>?>()) {
       return (data != null
               ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
+          as T;
+    }
+    if (t == List<_is.UuidValue>) {
+      return (data as List).map((e) => deserialize<_is.UuidValue>(e)).toList()
+          as T;
+    }
+    if (t == _is.getType<List<_is.UuidValue>?>()) {
+      return (data != null
+              ? (data as List)
+                    .map((e) => deserialize<_is.UuidValue>(e))
+                    .toList()
+              : null)
+          as T;
+    }
+    if (t == List<_icz5q7ga.CarOptionView>) {
+      return (data as List)
+              .map((e) => deserialize<_icz5q7ga.CarOptionView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_itj5zk3r.WeighedReasonView>) {
+      return (data as List)
+              .map((e) => deserialize<_itj5zk3r.WeighedReasonView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iyfyb9wr.PlanSourceView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyfyb9wr.PlanSourceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ixabveh2.EquityPointView>) {
+      return (data as List)
+              .map((e) => deserialize<_ixabveh2.EquityPointView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_imjs2tlg.PlanCheckView>) {
+      return (data as List)
+              .map((e) => deserialize<_imjs2tlg.PlanCheckView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i979ko1h.GrowthCaseView>) {
+      return (data as List)
+              .map((e) => deserialize<_i979ko1h.GrowthCaseView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iejetk6y.RentBuyPointView>) {
+      return (data as List)
+              .map((e) => deserialize<_iejetk6y.RentBuyPointView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i5ormlco.PlanMonthView>) {
+      return (data as List)
+              .map((e) => deserialize<_i5ormlco.PlanMonthView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_icofyg6a.PlanCutView>) {
+      return (data as List)
+              .map((e) => deserialize<_icofyg6a.PlanCutView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_inylos9v.DocumentSuggestion>) {
+      return (data as List)
+              .map((e) => deserialize<_inylos9v.DocumentSuggestion>(e))
+              .toList()
           as T;
     }
     if (t == List<_ifz8weqz.WalletNetwork>) {
@@ -8307,6 +8766,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iuwummlr.LifePreference>) {
+      return (data as List)
+              .map((e) => deserialize<_iuwummlr.LifePreference>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i3sluuic.DocumentLinkView>) {
       return (data as List)
               .map((e) => deserialize<_i3sluuic.DocumentLinkView>(e))
@@ -8545,6 +9010,28 @@ class Protocol extends _is.DatabaseSerializationManager
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
+      _i4nn7aei.CarFinanceType => 'CarFinanceType',
+      _izfz06qu.CarOptionInput => 'CarOptionInput',
+      _icz5q7ga.CarOptionView => 'CarOptionView',
+      _i5ydv691.CarPlanRequest => 'CarPlanRequest',
+      _il3cvcn4.CarPlanView => 'CarPlanView',
+      _ixabveh2.EquityPointView => 'EquityPointView',
+      _i979ko1h.GrowthCaseView => 'GrowthCaseView',
+      _ioqywhyt.HomeBuyerType => 'HomeBuyerType',
+      _i78n6aiq.HomePlanRequest => 'HomePlanRequest',
+      _ij05ws5f.HomePlanView => 'HomePlanView',
+      _i8gtg4qz.HousePriceTrendView => 'HousePriceTrendView',
+      _iwqk2tdt.LifePreference => 'LifePreference',
+      _i5peq1ex.LifePreferenceTopic => 'LifePreferenceTopic',
+      _iz099vkq.MortgageRepayment => 'MortgageRepayment',
+      _imjs2tlg.PlanCheckView => 'PlanCheckView',
+      _icofyg6a.PlanCutView => 'PlanCutView',
+      _i5ormlco.PlanMonthView => 'PlanMonthView',
+      _iyfyb9wr.PlanSourceView => 'PlanSourceView',
+      _i30oj5nz.PurchaseReasonInput => 'PurchaseReasonInput',
+      _ii8b7mab.PurchaseWhatIfView => 'PurchaseWhatIfView',
+      _iejetk6y.RentBuyPointView => 'RentBuyPointView',
+      _itj5zk3r.WeighedReasonView => 'WeighedReasonView',
       _ip5o2cwz.DocumentLink => 'DocumentLink',
       _iuncjqc9.DocumentLinkView => 'DocumentLinkView',
       _ircl2kf6.DocumentReading => 'DocumentReading',
@@ -8811,6 +9298,50 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
         return 'PlaidConnection';
+      case _i4nn7aei.CarFinanceType():
+        return 'CarFinanceType';
+      case _izfz06qu.CarOptionInput():
+        return 'CarOptionInput';
+      case _icz5q7ga.CarOptionView():
+        return 'CarOptionView';
+      case _i5ydv691.CarPlanRequest():
+        return 'CarPlanRequest';
+      case _il3cvcn4.CarPlanView():
+        return 'CarPlanView';
+      case _ixabveh2.EquityPointView():
+        return 'EquityPointView';
+      case _i979ko1h.GrowthCaseView():
+        return 'GrowthCaseView';
+      case _ioqywhyt.HomeBuyerType():
+        return 'HomeBuyerType';
+      case _i78n6aiq.HomePlanRequest():
+        return 'HomePlanRequest';
+      case _ij05ws5f.HomePlanView():
+        return 'HomePlanView';
+      case _i8gtg4qz.HousePriceTrendView():
+        return 'HousePriceTrendView';
+      case _iwqk2tdt.LifePreference():
+        return 'LifePreference';
+      case _i5peq1ex.LifePreferenceTopic():
+        return 'LifePreferenceTopic';
+      case _iz099vkq.MortgageRepayment():
+        return 'MortgageRepayment';
+      case _imjs2tlg.PlanCheckView():
+        return 'PlanCheckView';
+      case _icofyg6a.PlanCutView():
+        return 'PlanCutView';
+      case _i5ormlco.PlanMonthView():
+        return 'PlanMonthView';
+      case _iyfyb9wr.PlanSourceView():
+        return 'PlanSourceView';
+      case _i30oj5nz.PurchaseReasonInput():
+        return 'PurchaseReasonInput';
+      case _ii8b7mab.PurchaseWhatIfView():
+        return 'PurchaseWhatIfView';
+      case _iejetk6y.RentBuyPointView():
+        return 'RentBuyPointView';
+      case _itj5zk3r.WeighedReasonView():
+        return 'WeighedReasonView';
       case _ip5o2cwz.DocumentLink():
         return 'DocumentLink';
       case _iuncjqc9.DocumentLinkView():
@@ -9265,6 +9796,72 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'PlaidConnection') {
       return deserialize<_i1vmvtrm.PlaidConnection>(data['data']);
     }
+    if (dataClassName == 'CarFinanceType') {
+      return deserialize<_i4nn7aei.CarFinanceType>(data['data']);
+    }
+    if (dataClassName == 'CarOptionInput') {
+      return deserialize<_izfz06qu.CarOptionInput>(data['data']);
+    }
+    if (dataClassName == 'CarOptionView') {
+      return deserialize<_icz5q7ga.CarOptionView>(data['data']);
+    }
+    if (dataClassName == 'CarPlanRequest') {
+      return deserialize<_i5ydv691.CarPlanRequest>(data['data']);
+    }
+    if (dataClassName == 'CarPlanView') {
+      return deserialize<_il3cvcn4.CarPlanView>(data['data']);
+    }
+    if (dataClassName == 'EquityPointView') {
+      return deserialize<_ixabveh2.EquityPointView>(data['data']);
+    }
+    if (dataClassName == 'GrowthCaseView') {
+      return deserialize<_i979ko1h.GrowthCaseView>(data['data']);
+    }
+    if (dataClassName == 'HomeBuyerType') {
+      return deserialize<_ioqywhyt.HomeBuyerType>(data['data']);
+    }
+    if (dataClassName == 'HomePlanRequest') {
+      return deserialize<_i78n6aiq.HomePlanRequest>(data['data']);
+    }
+    if (dataClassName == 'HomePlanView') {
+      return deserialize<_ij05ws5f.HomePlanView>(data['data']);
+    }
+    if (dataClassName == 'HousePriceTrendView') {
+      return deserialize<_i8gtg4qz.HousePriceTrendView>(data['data']);
+    }
+    if (dataClassName == 'LifePreference') {
+      return deserialize<_iwqk2tdt.LifePreference>(data['data']);
+    }
+    if (dataClassName == 'LifePreferenceTopic') {
+      return deserialize<_i5peq1ex.LifePreferenceTopic>(data['data']);
+    }
+    if (dataClassName == 'MortgageRepayment') {
+      return deserialize<_iz099vkq.MortgageRepayment>(data['data']);
+    }
+    if (dataClassName == 'PlanCheckView') {
+      return deserialize<_imjs2tlg.PlanCheckView>(data['data']);
+    }
+    if (dataClassName == 'PlanCutView') {
+      return deserialize<_icofyg6a.PlanCutView>(data['data']);
+    }
+    if (dataClassName == 'PlanMonthView') {
+      return deserialize<_i5ormlco.PlanMonthView>(data['data']);
+    }
+    if (dataClassName == 'PlanSourceView') {
+      return deserialize<_iyfyb9wr.PlanSourceView>(data['data']);
+    }
+    if (dataClassName == 'PurchaseReasonInput') {
+      return deserialize<_i30oj5nz.PurchaseReasonInput>(data['data']);
+    }
+    if (dataClassName == 'PurchaseWhatIfView') {
+      return deserialize<_ii8b7mab.PurchaseWhatIfView>(data['data']);
+    }
+    if (dataClassName == 'RentBuyPointView') {
+      return deserialize<_iejetk6y.RentBuyPointView>(data['data']);
+    }
+    if (dataClassName == 'WeighedReasonView') {
+      return deserialize<_itj5zk3r.WeighedReasonView>(data['data']);
+    }
     if (dataClassName == 'DocumentLink') {
       return deserialize<_ip5o2cwz.DocumentLink>(data['data']);
     }
@@ -9605,6 +10202,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ignezpci.Payee.t;
       case _i1vmvtrm.PlaidConnection:
         return _i1vmvtrm.PlaidConnection.t;
+      case _iwqk2tdt.LifePreference:
+        return _iwqk2tdt.LifePreference.t;
       case _ip5o2cwz.DocumentLink:
         return _ip5o2cwz.DocumentLink.t;
       case _it5m4ofp.ReceiptAttachment:

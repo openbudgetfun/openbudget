@@ -87,9 +87,9 @@ ALTER TABLE ONLY "document_link"
 -- MIGRATION VERSION FOR openbudget
 --
 INSERT INTO "serverpod_migrations" ("module", "version", "timestamp")
-    VALUES ('openbudget', '20261206123351986-scanned-documents', now())
+    VALUES ('openbudget', '20261207151502206-scanned-documents', now())
     ON CONFLICT ("module")
-    DO UPDATE SET "version" = '20261206123351986-scanned-documents', "timestamp" = now();
+    DO UPDATE SET "version" = '20261207151502206-scanned-documents', "timestamp" = now();
 
 --
 -- MIGRATION VERSION FOR serverpod

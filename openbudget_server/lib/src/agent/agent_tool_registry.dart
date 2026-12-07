@@ -8,6 +8,7 @@ import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
+import 'package:openbudget_server/src/purchase/purchase_agent_tools.dart';
 import 'package:openbudget_server/src/reports/net_worth_service.dart';
 import 'package:openbudget_server/src/reports/report_service.dart';
 import 'package:openbudget_server/src/tax/tax_service.dart';
@@ -313,6 +314,7 @@ class AgentToolRegistry {
       },
       required: ['entityId'],
     ),
+    ...PurchaseAgentTools.definitions(canPropose: canPropose),
     if (canPropose) ...[
       _tool(
         name: 'propose_move_money',
@@ -448,6 +450,13 @@ class AgentToolRegistry {
         context,
         args,
       ),
+      _ when PurchaseAgentTools.handles(name) => PurchaseAgentTools.call(
+        context.session,
+        userId: context.userId,
+        conversationId: context.conversationId,
+        name: name,
+        args: args,
+      ),
       _ => Future.value(_error('Unknown tool "$name".')),
     };
   }
@@ -456,7 +465,7 @@ class AgentToolRegistry {
     'propose_move_money' ||
     'propose_transaction_tax_category' ||
     'propose_envelope_tax_category' => true,
-    _ => false,
+    _ => PurchaseAgentTools.isPropose(name),
   };
 
   Future<String> _getAgentUiReference(

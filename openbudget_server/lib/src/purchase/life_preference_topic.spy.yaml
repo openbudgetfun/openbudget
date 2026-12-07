@@ -1,0 +1,12 @@
+### What a remembered preference is about.
+enum: LifePreferenceTopic
+serialized: byName
+values:
+  - home
+  - travel
+  - family
+  - work
+  - enjoyment
+  - security
+  - freedom
+  - other

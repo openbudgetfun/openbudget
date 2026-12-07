@@ -598,6 +598,22 @@ CREATE TABLE "ledger_period_lock" (
 CREATE UNIQUE INDEX "ledger_period_lock_entity_unique_idx" ON "ledger_period_lock" USING btree ("entityId");
 
 --
+-- Class LifePreference as table life_preference
+--
+CREATE TABLE "life_preference" (
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid_v7(),
+    "entityId" uuid NOT NULL,
+    "topic" text NOT NULL,
+    "statement" text NOT NULL,
+    "importance" bigint NOT NULL,
+    "createdAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes
+CREATE INDEX "life_preference_entity_idx" ON "life_preference" USING btree ("entityId", "topic");
+
+--
 -- Class MonthlyAllocation as table monthly_allocation
 --
 CREATE TABLE "monthly_allocation" (
@@ -1850,6 +1866,16 @@ ALTER TABLE ONLY "ledger_period_lock"
     ON UPDATE NO ACTION;
 
 --
+-- Foreign relations for "life_preference" table
+--
+ALTER TABLE ONLY "life_preference"
+    ADD CONSTRAINT "life_preference_fk_0"
+    FOREIGN KEY("entityId")
+    REFERENCES "entity"("id")
+    ON DELETE CASCADE
+    ON UPDATE NO ACTION;
+
+--
 -- Foreign relations for "monthly_allocation" table
 --
 ALTER TABLE ONLY "monthly_allocation"
@@ -2349,9 +2375,9 @@ ALTER TABLE ONLY "serverpod_auth_core_session"
 -- MIGRATION VERSION FOR openbudget
 --
 INSERT INTO "serverpod_migrations" ("module", "version", "timestamp")
-    VALUES ('openbudget', '20261206123351986-scanned-documents', now())
+    VALUES ('openbudget', '20261207151502206-scanned-documents', now())
     ON CONFLICT ("module")
-    DO UPDATE SET "version" = '20261206123351986-scanned-documents', "timestamp" = now();
+    DO UPDATE SET "version" = '20261207151502206-scanned-documents', "timestamp" = now();
 
 --
 -- MIGRATION VERSION FOR serverpod

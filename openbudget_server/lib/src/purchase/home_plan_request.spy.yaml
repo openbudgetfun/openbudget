@@ -1,0 +1,45 @@
+### A home and mortgage to plan. Amounts are in the entity's base currency
+### minor units; rates in basis points. Optional figures fall back to the
+### ledger (cash, income, spending) or to typical market rates.
+class: HomePlanRequest
+fields:
+  priceMinor: int
+  depositMinor: int
+  termMonths: int
+  ### The deal's rate. Null uses the typical rate for the deposit band.
+  initialRateBps: int?
+  ### How long the deal lasts, such as 24 or 60.
+  initialMonths: int
+  ### The rate after the deal. Null uses the initial rate plus 1.5 points.
+  reversionRateBps: int?
+  repayment: MortgageRepayment
+  interestOnlyMinor: int?
+  productFeeMinor: int?
+  feeAddedToLoan: bool?
+  monthlyOverpaymentMinor: int?
+  buyerType: HomeBuyerType
+  ### ISO 3166-2 region for property tax, such as GB-ENG. Null skips the tax.
+  taxRegion: String?
+  ### UK HPI region slug for the market trend, such as north-west or
+  ### manchester. Null skips the trend.
+  marketRegion: String?
+  ### Yearly growth to assume instead of the market trend.
+  growthBps: int?
+  legalFeesMinor: int?
+  surveyMinor: int?
+  brokerFeeMinor: int?
+  movingMinor: int?
+  ### Council tax, insurance, service charge and upkeep a month. Null uses
+  ### 1% of the price a year for upkeep only.
+  monthlyRunningCostsMinor: int?
+  ### Rent paid now. Null reads it from envelopes named like rent.
+  monthlyRentMinor: int?
+  ### Overrides for what the ledger says.
+  cashMinor: int?
+  monthlyTakeHomeMinor: int?
+  grossAnnualIncomeMinor: int?
+  ### Months to project, 12 to 120. Null is 60.
+  months: int?
+  ### Envelope ids to treat as essential or flexible, over the name guess.
+  essentialEnvelopeIds: List<UuidValue>?
+  flexibleEnvelopeIds: List<UuidValue>?

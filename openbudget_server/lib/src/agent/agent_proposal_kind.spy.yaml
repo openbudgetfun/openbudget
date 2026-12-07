@@ -5,3 +5,4 @@ values:
   - moveMoney
   - setTransactionTaxCategory
   - setEnvelopeTaxCategory
+  - rememberPreference

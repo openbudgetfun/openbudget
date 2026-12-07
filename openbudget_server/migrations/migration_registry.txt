@@ -15,4 +15,5 @@
 20261204090404272-receipt-image
 20261204112227561-receipt-storage
 20261204160910039-agent-oauth-connections
-20261206123351986-scanned-documents
+20261206110920990-life-preferences
+20261207151502206-scanned-documents
