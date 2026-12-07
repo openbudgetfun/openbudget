@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_access_token_service.dart';
-import 'package:openbudget_server/src/agent/mcp/agent_mcp_handler.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_gateway.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_guide.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_rate_limiter.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
@@ -63,7 +64,7 @@ Map<String, Object?> _result(AgentMcpResponse response) =>
 int _month(DateTime date) => date.year * 100 + date.month;
 
 void main() {
-  withServerpod('Given AgentMcpHandler', (sessionBuilder, endpoints) {
+  withServerpod('Given AgentMcpGateway', (sessionBuilder, endpoints) {
     late TestSessionBuilder authedSession;
     late UuidValue userId;
     late Session rawSession;
@@ -75,7 +76,6 @@ void main() {
       authedSession = user.session;
       userId = user.userId;
       rawSession = sessionBuilder.build();
-      rawSession.passwords.remove(AgentMcpHandler.allowedOriginsPassword);
       final created = await AgentAccessTokenService().create(
         rawSession,
         userId: userId,
@@ -97,11 +97,11 @@ void main() {
 
     Future<AgentMcpResponse> send(
       String body, {
-      AgentMcpHandler? handler,
+      AgentMcpGateway? handler,
       String? token,
       String? origin,
       String method = 'POST',
-    }) => (handler ?? AgentMcpHandler()).handle(
+    }) => (handler ?? AgentMcpGateway()).handle(
       rawSession,
       httpMethod: method,
       rawBody: body,
@@ -144,86 +144,54 @@ void main() {
       );
     }
 
-    group('when initializing', () {
-      test('then it negotiates a supported version', () async {
-        final response = await send(
-          _request(
-            'initialize',
-            params: {
-              'protocolVersion': '2025-03-26',
-              'capabilities': <String, Object?>{},
-              'clientInfo': {'name': 'test', 'version': '1.0.0'},
-            },
-          ),
-        );
+    group('when asked who is calling', () {
+      test('then it names the owner and the level', () async {
+        final readOnly = await createToken(canPropose: false);
+        final response = await send(_request('caller/get'), token: readOnly);
 
         expect(response.statusCode, 200);
         expect(response.headers['content-type'], 'application/json');
-        final result = _result(response);
-        expect(result['protocolVersion'], '2025-03-26');
-        expect(result['capabilities'], {
-          'tools': {'listChanged': false},
-          'prompts': {'listChanged': false},
-          'resources': {'listChanged': false, 'subscribe': false},
-        });
-        expect(result['serverInfo'], {
-          'name': 'openbudget',
-          'title': 'OpenBudget',
-          'version': AgentMcpHandler.serverVersion,
-          'websiteUrl': 'https://github.com/openbudgetfun/openbudget',
-        });
-        expect(result['instructions'], contains('guidance'));
-        expect(result['instructions'], contains('suggest changes'));
-        expect(result['instructions'], contains('search_knowledge'));
+        expect(response.headers['cache-control'], 'no-store');
+        final caller = _result(response);
+        expect(caller['userId'], userId.toString());
+        expect(caller['level'], 'read');
+        expect(caller['scopes'], ['openbudget.read']);
+        expect(caller['auth'], 'token');
+        expect(caller['clientName'], 'Reader');
+        expect(caller['grantId'], isA<String>());
+        expect(caller, isNot(contains('token')));
       });
 
-      test('then an unknown version falls back to the newest', () async {
-        final response = await send(
-          _request('initialize', params: {'protocolVersion': '2024-01-01'}),
+      test('then a full-control token carries every scope', () async {
+        final created = await AgentAccessTokenService().create(
+          rawSession,
+          userId: userId,
+          name: 'Full control',
+          canPropose: true,
+          canWrite: true,
         );
-
-        expect(_result(response)['protocolVersion'], '2025-11-25');
-      });
-
-      test('then every legacy version is echoed', () async {
-        for (final version in AgentMcpHandler.legacyProtocolVersions) {
-          final response = await send(
-            _request('initialize', params: {'protocolVersion': version}),
-          );
-          expect(_result(response)['protocolVersion'], version);
-        }
-      });
-    });
-
-    group('when receiving notifications', () {
-      test('then it answers 202 with an empty body', () async {
         final response = await send(
-          jsonEncode({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
+          _request('caller/get'),
+          token: created.token,
         );
-
-        expect(response.statusCode, 202);
-        expect(response.body, isEmpty);
+        final caller = _result(response);
+        expect(caller['level'], 'write');
+        expect(
+          caller['scopes'],
+          containsAll([
+            'openbudget.read',
+            'openbudget.propose',
+            'openbudget.write',
+          ]),
+        );
       });
     });
 
-    group('when pinging', () {
-      test('then it returns an empty result', () async {
-        final response = await send(_request('ping'));
-
-        expect(response.statusCode, 200);
-        expect(_result(response), isEmpty);
-      });
-    });
-
-    group('when listing tools', () {
-      test('then read-only tokens see only the read tools', () async {
-        final readOnly = await createToken(canPropose: false);
-        final response = await send(_request('tools/list'), token: readOnly);
-
-        final tools = _result(response)['tools']! as List<Object?>;
+    group('when listing tools for the catalog', () {
+      test('then read-only connections see only the read tools', () async {
+        final tools = AgentMcpGateway().toolsFor(AgentAccessLevel.read);
         final names = [
-          for (final tool in tools)
-            (tool! as Map<String, Object?>)['name']! as String,
+          for (final tool in tools) tool['name']! as String,
         ];
         expect(names, hasLength(31));
         expect(names, contains('list_accounts'));
@@ -253,19 +221,16 @@ void main() {
         expect(names, contains('get_income_ideas'));
         expect(names, isNot(contains('propose_set_goal')));
 
-        final first = tools.first! as Map<String, Object?>;
+        final first = tools.first;
         expect(first.keys, containsAll(['name', 'description', 'inputSchema']));
         expect(first.containsKey('function'), isFalse);
         expect(first['inputSchema'], isA<Map<String, Object?>>());
       });
 
-      test('then write tokens see the propose tools too', () async {
-        final response = await send(_request('tools/list'));
-
-        final tools = _result(response)['tools']! as List<Object?>;
+      test('then suggest connections see the propose tools too', () async {
+        final tools = AgentMcpGateway().toolsFor(AgentAccessLevel.propose);
         final names = [
-          for (final tool in tools)
-            (tool! as Map<String, Object?>)['name']! as String,
+          for (final tool in tools) tool['name']! as String,
         ];
         expect(names, hasLength(37));
         expect(names, contains('dismiss_proposal'));
@@ -543,10 +508,10 @@ void main() {
 
     group('when authenticating', () {
       test('then a missing header is 401 with a challenge', () async {
-        final response = await AgentMcpHandler().handle(
+        final response = await AgentMcpGateway().handle(
           rawSession,
           httpMethod: 'POST',
-          rawBody: _request('ping'),
+          rawBody: _request('caller/get'),
         );
 
         expect(response.statusCode, 401);
@@ -556,7 +521,7 @@ void main() {
 
       test('then an unknown or revoked token is 401', () async {
         final unknown = await send(
-          _request('ping'),
+          _request('caller/get'),
           token: AgentAccessTokenService.generateToken(),
         );
         expect(unknown.statusCode, 401);
@@ -575,7 +540,10 @@ void main() {
           id: created.view.id,
         );
 
-        final revoked = await send(_request('ping'), token: created.token);
+        final revoked = await send(
+          _request('caller/get'),
+          token: created.token,
+        );
         expect(revoked.statusCode, 401);
         expect(revoked.headers['www-authenticate'], contains('invalid_token'));
         expect(revoked.body, isNot(contains(created.token)));
@@ -583,41 +551,17 @@ void main() {
     });
 
     group('when the request comes from a browser', () {
-      test('then an allow-listed origin is accepted', () async {
-        rawSession.passwords[AgentMcpHandler.allowedOriginsPassword] =
-            'https://app.example.com, https://second.example.com';
-
+      test('then any origin is 403', () async {
         final response = await send(
-          _request('ping'),
-          origin: 'https://second.example.com',
-        );
-
-        expect(response.statusCode, 200);
-      });
-
-      test('then any other origin is 403', () async {
-        rawSession.passwords[AgentMcpHandler.allowedOriginsPassword] =
-            'https://app.example.com';
-
-        final response = await send(
-          _request('ping'),
-          origin: 'https://evil.example.com',
-        );
-
-        expect(response.statusCode, 403);
-      });
-
-      test('then an origin is refused when none are configured', () async {
-        final response = await send(
-          _request('ping'),
-          origin: 'https://app.example.com',
+          _request('caller/get'),
+          origin: 'https://app.openbudget.app',
         );
 
         expect(response.statusCode, 403);
       });
 
       test('then a request without an origin is allowed', () async {
-        final response = await send(_request('ping'));
+        final response = await send(_request('caller/get'));
 
         expect(response.statusCode, 200);
       });
@@ -626,7 +570,7 @@ void main() {
     group('when the request method is wrong', () {
       test('then GET and DELETE are 405', () async {
         for (final method in ['GET', 'DELETE']) {
-          final response = await send(_request('ping'), method: method);
+          final response = await send(_request('caller/get'), method: method);
 
           expect(response.statusCode, 405, reason: method);
           expect(response.headers['allow'], 'POST');
@@ -637,13 +581,13 @@ void main() {
     group('when a token is rate limited', () {
       test('then the fourth request in the window is 429', () async {
         final limiter = AgentMcpRateLimiter(limit: 3);
-        final limited = AgentMcpHandler(rateLimiter: limiter);
+        final limited = AgentMcpGateway(rateLimiter: limiter);
 
         for (var index = 0; index < 3; index++) {
-          final response = await send(_request('ping'), handler: limited);
+          final response = await send(_request('caller/get'), handler: limited);
           expect(response.statusCode, 200);
         }
-        final response = await send(_request('ping'), handler: limited);
+        final response = await send(_request('caller/get'), handler: limited);
 
         expect(response.statusCode, 429);
         expect(response.headers['retry-after'], '60');
@@ -661,10 +605,10 @@ void main() {
           name: 'Clock',
           canPropose: false,
         );
-        final clockHandler = AgentMcpHandler(tokens: service);
+        final clockHandler = AgentMcpGateway(tokens: service);
 
         await send(
-          _request('ping'),
+          _request('caller/get'),
           handler: clockHandler,
           token: created.token,
         );
@@ -676,7 +620,7 @@ void main() {
 
         now = now.add(const Duration(seconds: 30));
         await send(
-          _request('ping'),
+          _request('caller/get'),
           handler: clockHandler,
           token: created.token,
         );
@@ -686,7 +630,7 @@ void main() {
 
         now = now.add(const Duration(minutes: 2));
         await send(
-          _request('ping'),
+          _request('caller/get'),
           handler: clockHandler,
           token: created.token,
         );
@@ -725,113 +669,34 @@ void main() {
       return jsonDecode(text) as Map<String, Object?>;
     }
 
-    group('when a modern client calls statelessly', () {
-      Map<String, Object?> meta() => {
-        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-        'io.modelcontextprotocol/clientInfo': {'name': 'test', 'version': '1'},
-        'io.modelcontextprotocol/clientCapabilities': <String, Object?>{},
-      };
-
-      Future<AgentMcpResponse> modern(
-        String method, {
-        Map<String, Object?> params = const {},
-        Map<String, String>? headers,
-      }) => AgentMcpHandler().handle(
-        rawSession,
-        httpMethod: 'POST',
-        rawBody: _request(method, params: {...params, '_meta': meta()}),
-        authorization: 'Bearer $secret',
-        headers:
-            headers ??
-            {
-              'mcp-protocol-version': '2026-07-28',
-              'mcp-method': method,
-              if (params['name'] case final String name) 'mcp-name': name,
-              if (params['uri'] case final String uri) 'mcp-name': uri,
-            },
-      );
-
-      test('then server/discover lists versions and instructions', () async {
-        final response = await modern('server/discover');
-        expect(response.statusCode, 200);
-        final result = _result(response);
-        expect(result['resultType'], 'complete');
-        expect(result['supportedVersions'], contains('2026-07-28'));
-        expect(result['supportedVersions'], contains('2025-11-25'));
-        expect(result['instructions'], contains('list_entities'));
-      });
-
-      test('then tools/list works without initialize', () async {
-        final response = await modern('tools/list');
-        final tools = _result(response)['tools']! as List<Object?>;
-        final first = tools.first! as Map<String, Object?>;
-        expect(first['annotations'], isA<Map<String, Object?>>());
-        expect(first['title'], isA<String>());
-      });
-
-      test('then a header that disagrees with the body is refused', () async {
-        final response = await modern(
+    group('when the method is not part of the gateway', () {
+      test('then listing and protocol methods are not found', () async {
+        for (final method in [
+          'initialize',
+          'server/discover',
           'tools/list',
-          headers: {
-            'mcp-protocol-version': '2026-07-28',
-            'mcp-method': 'prompts/list',
-          },
+          'prompts/list',
+          'resources/list',
+          'ping',
+        ]) {
+          final response = await send(_request(method));
+          expect(_error(response)['code'], -32601, reason: method);
+        }
+      });
+
+      test('then a notification is invalid', () async {
+        final response = await send(
+          jsonEncode({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
         );
         expect(response.statusCode, 400);
-        expect(_error(response)['code'], -32020);
-      });
-
-      test('then a base64 Mcp-Name is decoded before comparing', () async {
-        final response = await modern(
-          'tools/call',
-          params: {'name': 'list_entities', 'arguments': <String, Object?>{}},
-          headers: {
-            'mcp-protocol-version': '2026-07-28',
-            'mcp-method': 'tools/call',
-            'mcp-name':
-                '=?base64?${base64.encode(utf8.encode('list_entities'))}?=',
-          },
-        );
-        expect(response.statusCode, 200);
-      });
-
-      test('then an unknown version lists the supported ones', () async {
-        final response = await AgentMcpHandler().handle(
-          rawSession,
-          httpMethod: 'POST',
-          rawBody: _request(
-            'tools/list',
-            params: {
-              '_meta': {
-                'io.modelcontextprotocol/protocolVersion': '1900-01-01',
-              },
-            },
-          ),
-          authorization: 'Bearer $secret',
-        );
-        expect(response.statusCode, 400);
-        final error = _error(response);
-        expect(error['code'], -32022);
-        expect(
-          (error['data']! as Map<String, Object?>)['supported'],
-          contains('2026-07-28'),
-        );
-      });
-
-      test('then an unknown method is 404', () async {
-        final response = await modern('tasks/get');
-        expect(response.statusCode, 404);
-        expect(_error(response)['code'], -32601);
+        expect(_error(response)['code'], -32600);
       });
     });
 
     group('when reading the Money guide', () {
       test('then the prompts are listed', () async {
-        final response = await send(_request('prompts/list'));
-        final prompts = _result(response)['prompts']! as List<Object?>;
         final names = [
-          for (final prompt in prompts)
-            (prompt! as Map<String, Object?>)['name'],
+          for (final prompt in AgentMcpGuide.prompts()) prompt['name'],
         ];
         expect(
           names,
@@ -888,9 +753,7 @@ void main() {
       });
 
       test('then knowledge cards are resources with sources', () async {
-        final list = await send(_request('resources/list'));
-        final resources = _result(list)['resources']! as List<Object?>;
-        final card = resources.cast<Map<String, Object?>>().firstWhere(
+        final card = AgentMcpGuide.resources().firstWhere(
           (r) => (r['uri']! as String).startsWith('openbudget://knowledge/'),
         );
         final read = await send(
@@ -1027,10 +890,7 @@ void main() {
       });
 
       test('then write tools are annotated for confirmation', () async {
-        final token = await createWriteToken();
-        final response = await send(_request('tools/list'), token: token);
-        final tools = (_result(response)['tools']! as List<Object?>)
-            .cast<Map<String, Object?>>();
+        final tools = AgentMcpGateway().toolsFor(AgentAccessLevel.write);
         final delete = tools.firstWhere(
           (t) => t['name'] == 'delete_transaction',
         );

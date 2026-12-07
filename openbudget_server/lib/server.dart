@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:openbudget_server/src/accounts/balance_verify_future_call.dart';
 import 'package:openbudget_server/src/agent/agent_usage_prune_future_call.dart';
-import 'package:openbudget_server/src/agent/mcp/agent_mcp_route.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_gateway_route.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_routes.dart';
 import 'package:openbudget_server/src/auth/apple_oauth_callback_route.dart';
 import 'package:openbudget_server/src/auth/email_sender.dart';
@@ -128,9 +128,13 @@ Future<void> run(List<String> args) async {
   pod.webServer.addRoute(StripeWebhookRoute(), '/webhooks/stripe');
   pod.webServer.addRoute(RevenueCatWebhookRoute(), '/webhooks/revenuecat');
 
-  // MCP server for outside AI apps, authorised by OAuth or personal access
-  // tokens, and the OAuth authorization server that signs them in.
-  pod.webServer.addRoute(AgentMcpRoute(), '/mcp');
+  // The data side of the MCP server for outside AI apps, which the Kit
+  // server serves at /mcp, and the OAuth authorization server that signs
+  // those apps in.
+  pod.webServer.addRoute(
+    AgentMcpGatewayRoute(),
+    AgentMcpGatewayRoute.mountPath,
+  );
   AgentOAuthRoute.addAll(pod.webServer);
 
   // Tax summary export downloads, authorised by a signed short-lived token.
