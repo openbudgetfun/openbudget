@@ -13,7 +13,7 @@ Research date: 5 November 2026. Tax years: UK 2025/26 and 2026/27; US, DE, NG ca
 
 Load this before you:
 
-- edit `openbudget_server/lib/src/agent/` and `openbudget_server/lib/src/money_guide/` (`money_guide_prompt.dart`, `agent_tool_registry.dart`, `agent_tax_reports.dart`, `agent_proposal_service.dart`, `mcp/agent_mcp_handler.dart`);
+- edit `openbudget_server/lib/src/agent/` and `openbudget_server/lib/src/money_guide/` (`money_guide_prompt.dart`, `agent_tool_registry.dart`, `agent_tax_reports.dart`, `agent_proposal_service.dart`, `mcp/agent_mcp_gateway.dart`);
 - add or change an opportunity in `openbudget_core/lib/src/tax/{gb,us,ng,de}/` (`gb_tax_rules.dart` `_individualOpportunities` and `_directorSplitOpportunity`, `us_tax_rules.dart`, `ng/ng_opportunities.dart`, `de/de_opportunities.dart`);
 - change `TaxOpportunity`, `TaxOpportunityView`, or how reports reach the assistant or an MCP client;
 - write copy, disclaimers, empty states or notifications that say "you could save".
@@ -50,7 +50,7 @@ Also load the matching country skill for the underlying rules (`uk-company-tax` 
 
 - Contract: `openbudget_core/lib/src/tax/tax_model.dart` (`TaxOpportunity`: id, title, explanation, source, `estimatedSavingMinor`, `deadline`) and `tax_rule_pack.dart` (`opportunities(input, report)`).
 - Packs: `gb/gb_tax_rules.dart`, `us/us_tax_rules.dart`, `ng/ng_opportunities.dart`, `de/de_opportunities.dart`. Rates in `*_rates.dart` or `*_tables.dart`.
-- Assistant: `openbudget_server/lib/src/money_guide/money_guide_prompt.dart` (static rules and entity brief), `agent_tool_registry.dart` (tools, propose tools), `agent_tax_reports.dart` (maps opportunities into `TaxOpportunityView`), `agent_proposal_service.dart` (apply and dismiss), `mcp/agent_mcp_handler.dart` (`instructions`), `agent_proposal*.spy.yaml` (proposal model).
+- Assistant: `openbudget_server/lib/src/money_guide/money_guide_prompt.dart` (static rules and entity brief), `agent_tool_registry.dart` (tools, propose tools), `agent_tax_reports.dart` (maps opportunities into `TaxOpportunityView`), `agent_proposal_service.dart` (apply and dismiss), `mcp/agent_mcp_gateway.dart` (`instructions`), `agent_proposal*.spy.yaml` (proposal model).
 - New guardrail code goes in `openbudget_core` as pure data and functions (opportunity grade, `announced` flag, perimeter class, disclaimer keys) so the server, app and MCP surface share one source. User-visible disclaimer strings go through `AppLocalizations`, with German text reviewed by a German speaker.
 
 ## Testing
