@@ -44,6 +44,8 @@ import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_consent_v
     as _ijo7stor;
 import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_decision.dart'
     as _ior6lyev;
+import 'package:openbudget_client/src/protocol/agent/views/agent_view_document.dart'
+    as _i0ep8o3w;
 import 'package:openbudget_client/src/protocol/audit/audit_event.dart'
     as _ioe147d0;
 import 'package:openbudget_client/src/protocol/billing/entitlement.dart'
@@ -683,6 +685,32 @@ class EndpointAgentOAuth extends _isc.EndpointRef {
       'id': id,
     },
   );
+}
+
+/// The interfaces outside AI apps wrote for the signed-in person, for the
+/// app's `/views/<id>` page.
+/// {@category Endpoint}
+class EndpointAgentView extends _isc.EndpointRef {
+  EndpointAgentView(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'agentView';
+
+  /// One of the person's views.
+  _ida.Future<_i0ep8o3w.AgentViewDocument> get(_isc.UuidValue viewId) =>
+      caller.callServerEndpoint<_i0ep8o3w.AgentViewDocument>(
+        'agentView',
+        'get',
+        {'viewId': viewId},
+      );
+
+  /// Deletes one of the person's views.
+  _ida.Future<void> delete(_isc.UuidValue viewId) =>
+      caller.callServerEndpoint<void>(
+        'agentView',
+        'delete',
+        {'viewId': viewId},
+      );
 }
 
 /// By extending [AppleIdpBaseEndpoint], the Apple identity provider endpoint
@@ -3666,6 +3694,7 @@ class Client extends _isc.ServerpodClientShared {
     agent = EndpointAgent(this);
     agentToken = EndpointAgentToken(this);
     agentOAuth = EndpointAgentOAuth(this);
+    agentView = EndpointAgentView(this);
     appleIdp = EndpointAppleIdp(this);
     emailIdp = EndpointEmailIdp(this);
     googleIdp = EndpointGoogleIdp(this);
@@ -3705,6 +3734,8 @@ class Client extends _isc.ServerpodClientShared {
   late final EndpointAgentToken agentToken;
 
   late final EndpointAgentOAuth agentOAuth;
+
+  late final EndpointAgentView agentView;
 
   late final EndpointAppleIdp appleIdp;
 
@@ -3772,6 +3803,7 @@ class Client extends _isc.ServerpodClientShared {
     'agent': agent,
     'agentToken': agentToken,
     'agentOAuth': agentOAuth,
+    'agentView': agentView,
     'appleIdp': appleIdp,
     'emailIdp': emailIdp,
     'googleIdp': googleIdp,

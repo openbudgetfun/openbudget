@@ -46,6 +46,8 @@ import 'package:openbudget_server/src/generated/agent/oauth/agent_oauth_consent_
     as _i9clo2kt;
 import 'package:openbudget_server/src/generated/agent/oauth/agent_oauth_decision.dart'
     as _ikm8nilj;
+import 'package:openbudget_server/src/generated/agent/views/agent_view_document.dart'
+    as _iyimvk5t;
 import 'package:openbudget_server/src/generated/audit/audit_event.dart'
     as _ictk02ka;
 import 'package:openbudget_server/src/generated/billing/entitlement.dart'
@@ -383,6 +385,8 @@ class TestEndpoints {
 
   late final _AgentOAuthEndpoint agentOAuth;
 
+  late final _AgentViewEndpoint agentView;
+
   late final _AppleIdpEndpoint appleIdp;
 
   late final _EmailIdpEndpoint emailIdp;
@@ -462,6 +466,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     agentOAuth = _AgentOAuthEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    agentView = _AgentViewEndpoint(
       endpoints,
       serializationManager,
     );
@@ -1704,6 +1712,75 @@ class _AgentOAuthEndpoint {
             'kind': kind,
             'id': id,
           }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _AgentViewEndpoint {
+  _AgentViewEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_iyimvk5t.AgentViewDocument> get(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue viewId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentView',
+            method: 'get',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentView',
+          methodName: 'get',
+          parameters: _ist.testObjectToJson({'viewId': viewId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<_iyimvk5t.AgentViewDocument>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<void> delete(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue viewId,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'agentView',
+            method: 'delete',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'agentView',
+          methodName: 'delete',
+          parameters: _ist.testObjectToJson({'viewId': viewId}),
           serializationManager: _serializationManager,
         );
         var _localReturnValue = await (_localCallContext.method.call(

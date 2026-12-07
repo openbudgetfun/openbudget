@@ -36,6 +36,9 @@ agentOAuth:
   - denyRequest:
   - listConnections:
   - disconnect:
+agentView:
+  - get:
+  - delete:
 appleIdp:
   - login:
   - hasAccount:
