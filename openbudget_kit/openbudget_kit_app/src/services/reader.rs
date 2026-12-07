@@ -270,6 +270,51 @@ pub(crate) async fn poll(session: &Session, entity_id: &str, job: Uuid) -> Step 
 	}
 }
 
+/// Why a saved view could not be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ViewProblem {
+	/// Not this person's, expired or deleted.
+	Missing,
+	SignedOut,
+	/// This build has no server to draw views, such as a native app.
+	NotOn,
+	Failed,
+}
+
+/// Draws the saved agent view `view` with the person's `inputs`. The answer
+/// holds its `title` and a `result` for the view's widget.
+pub(crate) async fn render_view(
+	session: &Session,
+	view: Uuid,
+	inputs: serde_json::Value,
+) -> Result<serde_json::Value, ViewProblem> {
+	let Some(client) = client() else {
+		return Err(ViewProblem::NotOn);
+	};
+	let client = Arc::new(client);
+	let inputs = Arc::new(inputs);
+	let answer = session
+		.request(move |_, token| {
+			let client = client.clone();
+			let inputs = inputs.clone();
+			async move { signed_in(client.render_view(&token, view, &inputs).await) }
+		})
+		.await;
+	match answer {
+		Ok(Ok(drawn)) => Ok(drawn),
+		Ok(Err(openbudget_reader_client::Error::Rejected { status: 404, .. })) => {
+			Err(ViewProblem::Missing)
+		}
+		Ok(Err(
+			openbudget_reader_client::Error::InvalidOrigin
+			| openbudget_reader_client::Error::InvalidResponse(404),
+		)) => Err(ViewProblem::NotOn),
+		Ok(Err(_)) => Err(ViewProblem::Failed),
+		Err(SessionError::SignedOut) => Err(ViewProblem::SignedOut),
+		Err(_) => Err(ViewProblem::Failed),
+	}
+}
+
 /// Hands an expired sign-in to the session, which renews it once and asks
 /// again, as it does for the budget's own calls.
 fn signed_in<T>(

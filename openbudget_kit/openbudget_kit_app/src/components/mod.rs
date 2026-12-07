@@ -32,4 +32,6 @@ pub(crate) mod plan_structure;
 pub(crate) mod plan_table;
 
 pub(crate) mod sketch;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(crate) mod view_host;
 pub(crate) mod widths;
