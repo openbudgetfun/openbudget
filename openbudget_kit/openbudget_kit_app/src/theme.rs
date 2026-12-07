@@ -95,8 +95,8 @@ pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
 /// stroke on the paper, the mist and the sidebar, and a wash that tints a
 /// surface while the ink on it stays readable. In dark a wash is a deep,
 /// saturated night of its hue (never the hue greyed down, which turns
-/// yellows and corals into mud); sun, which can only darken to brown, keeps
-/// the plain raised night. Small things (badges, monograms, ticks) take the
+/// yellows and corals into mud); sun takes a deep amber rather than a brown.
+/// Small things (badges, monograms, ticks) take the
 /// hue as a solid fill instead (see [`Hue::badge`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hue {
@@ -109,10 +109,6 @@ pub struct Hue {
 	/// text), and the pen itself on the night.
 	pub fill: Tone,
 }
-
-/// The one raised night every hue's wash takes in dark: a step above the
-/// mist, below the hover surface.
-const RAISED_NIGHT: u32 = 0x28_20_48;
 
 const fn hue(pen: (u32, u32), wash: (u32, u32), fill: u32) -> Hue {
 	Hue {
@@ -148,7 +144,7 @@ pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x
 /// Grape, the brand's own violet: looking back in Reflect.
 pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x2e_24_5c), 0x8b_6c_f6);
 /// Sun, from the coin in the mark: what repeats, and what money kept.
-pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, RAISED_NIGHT), 0xff_c8_3d);
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3f_2d_0c), 0xff_c8_3d);
 /// Sky: the Money Guide and anything it suggests.
 pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
@@ -248,8 +244,9 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	light: Rgba::new(0x2b, 0x1b, 0x5e, 82),
-	dark: Rgba::new(0x08, 0x05, 0x14, 150),
+	// A neutral dim, not a violet wash, so the page behind keeps its colours.
+	light: Rgba::new(0x1f, 0x1a, 0x2e, 89),
+	dark: Rgba::new(0x00, 0x00, 0x00, 140),
 };
 
 /// The face of a drawn button that cannot be pressed yet: a pale wash of

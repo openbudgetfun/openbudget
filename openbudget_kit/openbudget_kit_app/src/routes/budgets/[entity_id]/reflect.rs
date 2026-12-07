@@ -667,7 +667,178 @@ fn scribble(
 		.unwrap_or_default()
 }
 
-fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element {
+/// Spending added up day by day: this month so far against the whole of last
+/// month, for the month still running.
+#[derive(Clone, Debug, PartialEq)]
+struct Pace {
+	/// Running totals for this month, one per day so far.
+	this: Vec<i64>,
+	/// Running totals for every day of last month.
+	last: Vec<i64>,
+	/// Days in this month.
+	days: u32,
+}
+
+/// What a transaction spent from categories, in the budget's currency; zero
+/// for transfers and money in.
+fn spent_by(view: &TransactionView, currency: &str) -> i64 {
+	if view.transfer_peer.is_some() {
+		return 0;
+	}
+	view.lines
+		.iter()
+		.filter(|line| line.envelope_id.is_some())
+		.filter_map(|line| {
+			line.base_amount_minor.or_else(|| {
+				(view.account_currency_code == currency)
+					.then_some(line.amount_minor)
+					.flatten()
+			})
+		})
+		.filter(|minor| *minor < 0)
+		.map(i64::saturating_neg)
+		.fold(0, i64::saturating_add)
+}
+
+fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, today: NaiveDate) -> Pace {
+	let previous = current.checked_sub_months(Months::new(1)).unwrap_or(current);
+	let length = |first: NaiveDate| {
+		first
+			.checked_add_months(Months::new(1))
+			.and_then(|next| next.pred_opt())
+			.map_or(30, |end| end.day())
+	};
+	let mut this = vec![0_i64; length(current) as usize];
+	let mut last = vec![0_i64; length(previous) as usize];
+	for view in items {
+		let Some(day) = view
+			.transaction
+			.date
+			.get(..10)
+			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+		else {
+			continue;
+		};
+		let spent = spent_by(view, currency);
+		let slot = if day.year() == current.year() && day.month() == current.month() {
+			this.get_mut(day.day0() as usize)
+		} else if day.year() == previous.year() && day.month() == previous.month() {
+			last.get_mut(day.day0() as usize)
+		} else {
+			None
+		};
+		if let Some(slot) = slot {
+			*slot = slot.saturating_add(spent);
+		}
+	}
+	let running = |days: Vec<i64>| {
+		days.into_iter()
+			.scan(0_i64, |total, day| {
+				*total = total.saturating_add(day);
+				Some(*total)
+			})
+			.collect::<Vec<_>>()
+	};
+	let days = this.len() as u32;
+	let mut this = running(this);
+	let so_far = if today.year() == current.year() && today.month() == current.month() {
+		today.day() as usize
+	} else {
+		this.len()
+	};
+	this.truncate(so_far);
+	Pace {
+		this,
+		last: running(last),
+		days,
+	}
+}
+
+/// The running month's pace, read once from the register: this month's and
+/// last month's transactions. `None` until they arrive, or when they could
+/// not be read or run past one page.
+fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<Pace> {
+	let current = budget.current;
+	let scope = (session.generation(), entity_id.to_owned(), month_key(current));
+	let result = remember_keyed(&scope, || None::<Option<Pace>>);
+	let _started = remember_keyed(&scope, {
+		let session = session.clone();
+		let entity_id = entity_id.to_owned();
+		let currency = budget.currency.clone();
+		let zone = budget.time_zone.clone();
+		move || {
+			let previous = current.checked_sub_months(Months::new(1)).unwrap_or(current);
+			let end = current
+				.checked_add_months(Months::new(1))
+				.and_then(|next| next.pred_opt())
+				.unwrap_or(current);
+			let mut query = TransactionQuery::new(entity_id.clone());
+			query.from_date = Some(wire_day(previous));
+			query.to_date = Some(wire_day(end));
+			query.limit = 500;
+			tasks::spawn(async move {
+				let page = session
+					.request(move |client, token| {
+						let query = query.clone();
+						async move { client.list_transactions(&token, &query).await }
+					})
+					.await;
+				let today = crate::services::entity_today(&zone).unwrap_or(current);
+				let value = page.ok().filter(|page| page.next_cursor.is_none()).map(|page| {
+					pace_from(&page.items, &currency, current, today)
+				});
+				result.try_update(|state| *state = Some(value));
+			});
+			true
+		}
+	});
+	result.get().flatten()
+}
+
+/// This month's spending so far as a line against last month's, so the pace
+/// shows before the month ends.
+fn pace_chart(pace: &Pace, budget: &Budget) -> Element {
+	let currency = &budget.currency;
+	let month = budget.current.format("%B").to_string();
+	let previous = budget
+		.current
+		.checked_sub_months(Months::new(1))
+		.map(|date| date.format("%B").to_string())
+		.unwrap_or_default();
+	let so_far = pace.this.last().copied().unwrap_or(0);
+	let day = pace.this.len();
+	let then = pace
+		.last
+		.get(day.saturating_sub(1))
+		.copied()
+		.unwrap_or_else(|| pace.last.last().copied().unwrap_or(0));
+	let words = format!(
+		"{} spent by day {day} of {month}, against {} by the same day of {previous}.",
+		amount(so_far.into(), currency),
+		amount(then.into(), currency),
+	);
+	let length = (pace.days as usize).max(pace.last.len());
+	let labels = (1..=length).map(|day| day.to_string()).collect();
+	let mut this: Vec<Option<i64>> = pace.this.iter().copied().map(Some).collect();
+	this.resize(length, None);
+	let mut last: Vec<Option<i64>> = pace.last.iter().copied().map(Some).collect();
+	last.resize(length, None);
+	let mut chart = charts::LineChart::new("reflect-pace", words, currency.clone(), labels)
+		.series(charts::Series::sparse(previous.clone(), last, GRAPE).stroke(charts::Stroke::Dashed))
+		.series(charts::Series::sparse(format!("{month} so far"), this, CORAL).stroke(charts::Stroke::Area));
+	if day > 0 {
+		chart = chart.now(day - 1);
+	}
+	chart.render()
+}
+
+fn chart(
+	report: &Report,
+	budget: &Budget,
+	as_table: RwSignal<bool>,
+	session: &session::Session,
+	entity_id: &str,
+) -> Element {
 	let currency = &budget.currency;
 	let words = chart_words(report, budget);
 	let tabular = as_table.get();
@@ -680,10 +851,26 @@ fn chart(report: &Report, budget: &Budget, as_table: RwSignal<bool>) -> Element 
 		if tabular { Icon::Reflect } else { Icon::Books },
 	)
 	.on_press(move || as_table.set(!tabular));
+	// The month still running reads best as a pace: how fast the money is
+	// going against last month. Wide windows read it from the register.
+	let running = report.months.len() == 1 && report.period.last == budget.current;
+	let paced = (running && !tabular && navigation::table_width())
+		.then(|| pace(session, entity_id, budget))
+		.flatten();
 	let header = View()
 		.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
-		.child(calm::section_heading("Income and spending"))
+		.child(calm::section_heading(if paced.is_some() {
+			"Spending pace"
+		} else {
+			"Income and spending"
+		}))
 		.child(toggle);
+	if let Some(pace) = paced {
+		return View()
+			.class("min-w-0 gap-3")
+			.child(header)
+			.child(pace_chart(&pace, budget));
+	}
 
 	if tabular {
 		return View()
@@ -1999,7 +2186,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			} else {
 				"min-[1440px]:flex-1"
 			};
-			let chart = chart(report, budget, as_table);
+			let chart = chart(report, budget, as_table, &session, &route.entity_id);
 			let spending = categories(report, budget, route, navigation, show_all);
 			let months: Element = if wide {
 				month_table(report, budget, true)
@@ -2127,4 +2314,40 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		.children(foot)
 		.children(sheet)
 		.children(custom_sheet)
+}
+
+#[cfg(test)]
+mod pace_tests {
+	use super::*;
+
+	fn view(date: &str, lines: serde_json::Value, transfer: bool) -> TransactionView {
+		let mut value = serde_json::json!({
+			"transaction": {"id": date, "accountId": "a", "date": format!("{date}T00:00:00.000Z"), "amountMinor": -1},
+			"accountCurrencyCode": "GBP", "accountName": "Everyday",
+			"lines": lines,
+		});
+		if transfer {
+			value["transferPeer"] = serde_json::json!({"accountId": "b", "accountName": "Savings"});
+		}
+		serde_json::from_value(value).unwrap()
+	}
+
+	#[test]
+	fn pace_adds_up_spending_by_day_and_stops_at_today() {
+		let day = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+		let items = [
+			view("2026-12-02", serde_json::json!([{"amountMinor": -500, "envelopeId": "food"}]), false),
+			view("2026-12-02", serde_json::json!([{"amountMinor": -250, "envelopeId": "fun"}]), false),
+			// Money in, a transfer and money with no category are not spending.
+			view("2026-12-03", serde_json::json!([{"amountMinor": 9000}]), false),
+			view("2026-12-03", serde_json::json!([{"amountMinor": -700, "envelopeId": "food"}]), true),
+			view("2026-11-30", serde_json::json!([{"amountMinor": -100, "envelopeId": "food"}]), false),
+			view("2026-10-31", serde_json::json!([{"amountMinor": -999, "envelopeId": "food"}]), false),
+		];
+		let pace = pace_from(&items, "GBP", day("2026-12-01"), day("2026-12-04"));
+		assert_eq!(pace.this, vec![0, 750, 750, 750]);
+		assert_eq!(pace.days, 31);
+		assert_eq!(pace.last.len(), 30);
+		assert_eq!(pace.last.last(), Some(&100));
+	}
 }
