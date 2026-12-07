@@ -17,7 +17,8 @@ enum AgentProposalKind implements _is.SerializableModel {
   moveMoney,
   setTransactionTaxCategory,
   setEnvelopeTaxCategory,
-  rememberPreference;
+  rememberPreference,
+  setGoal;
 
   static AgentProposalKind fromJson(String name) {
     switch (name) {
@@ -29,6 +30,8 @@ enum AgentProposalKind implements _is.SerializableModel {
         return AgentProposalKind.setEnvelopeTaxCategory;
       case 'rememberPreference':
         return AgentProposalKind.rememberPreference;
+      case 'setGoal':
+        return AgentProposalKind.setGoal;
       default:
         throw ArgumentError(
           'Value "$name" cannot be converted to "AgentProposalKind"',

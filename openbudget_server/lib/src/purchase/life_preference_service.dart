@@ -78,6 +78,75 @@ abstract final class LifePreferenceService {
     );
   }
 
+  /// Importance at or above which a keyed answer reads as yes.
+  static const int yesImportance = 3;
+
+  /// Keeps the answer to one of OpenBudget's yes-or-no questions, replacing
+  /// any earlier answer under [questionKey]. A yes is kept at importance 4,
+  /// a no at 1, so plans and the guide read it like any other preference.
+  static Future<LifePreference> answer(
+    Session session,
+    UuidValue entityId, {
+    required String questionKey,
+    required LifePreferenceTopic topic,
+    required String statement,
+    required bool yes,
+  }) async {
+    final key = questionKey.trim();
+    if (key.isEmpty || key.length > 120) {
+      throw ValidationException(
+        message: 'questionKey must be 1 to 120 characters long.',
+      );
+    }
+    final existing = await LifePreference.db.findFirstRow(
+      session,
+      where: (t) => t.entityId.equals(entityId) & t.questionKey.equals(key),
+    );
+    final saved = await save(
+      session,
+      entityId,
+      topic: topic,
+      statement: statement,
+      importance: yes ? 4 : 1,
+      id: existing?.id,
+    );
+    if (saved.questionKey == key) return saved;
+    return LifePreference.db.updateRow(
+      session,
+      saved.copyWith(questionKey: key),
+    );
+  }
+
+  /// Every keyed answer of the entity as yes (true) or no (false), by key.
+  static Future<Map<String, bool>> answers(
+    Session session,
+    UuidValue entityId, {
+    String? prefix,
+  }) async {
+    final rows = await LifePreference.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId) & t.questionKey.notEquals(null),
+    );
+    return {
+      for (final row in rows)
+        if (prefix == null || row.questionKey!.startsWith(prefix))
+          row.questionKey!: row.importance >= yesImportance,
+    };
+  }
+
+  /// The keyed preferences of the entity whose key starts with [prefix].
+  static Future<List<LifePreference>> keyed(
+    Session session,
+    UuidValue entityId,
+    String prefix,
+  ) async => [
+    for (final row in await LifePreference.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId) & t.questionKey.notEquals(null),
+    ))
+      if (row.questionKey!.startsWith(prefix)) row,
+  ];
+
   static Future<void> delete(
     Session session,
     UuidValue entityId,

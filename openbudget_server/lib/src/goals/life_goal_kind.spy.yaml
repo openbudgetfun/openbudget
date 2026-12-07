@@ -1,0 +1,12 @@
+### What a life goal is for. Each built-in kind has a template in
+### openbudget_core's goals library.
+enum: LifeGoalKind
+serialized: byName
+values:
+  - travel
+  - invest
+  - savingsTarget
+  - homeForFamily
+  - firstHome
+  - emergencyFund
+  - custom

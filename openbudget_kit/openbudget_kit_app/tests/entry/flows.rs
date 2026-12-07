@@ -973,21 +973,16 @@ async fn wait_for_address(tester: &mut WidgetTester, navigation: &Navigation, hr
 	});
 }
 
-/// Waits until the new budget's Plan is open.
-async fn wait_for_plan(tester: &mut WidgetTester, navigation: &Navigation) {
+/// Setup ends on "Set a new goal", which offers the plan.
+async fn wait_for_goals(tester: &mut WidgetTester, navigation: &Navigation) {
 	tokio::time::timeout(Duration::from_secs(5), async {
-		while !navigation
-			.current()
-			.href()
-			.as_str()
-			.starts_with("/budgets/home/plan")
-		{
+		while navigation.current().href().as_str() != "/budgets/home/more/goals?welcome=1" {
 			tokio::time::sleep(Duration::from_millis(10)).await;
 			tester.pump();
 		}
 	})
 	.await
-	.unwrap_or_else(|_| panic!("Plan did not open from {}", navigation.current().href()));
+	.unwrap_or_else(|_| panic!("Goals did not open from {}", navigation.current().href()));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -996,7 +991,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 	bank["sortOrder"] = json!(0);
 	bank["createdAt"] = json!("now");
 	bank["updatedAt"] = json!("now");
-	// Only the creates are listed: the test ends as Plan opens, so Plan's own
+	// Only the creates are listed: the test ends as Goals opens, so its own
 	// reads find the fixture closed.
 	let (session, server) = fixture(vec![
 		login_request(),
@@ -1101,8 +1096,8 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			tester
 				.tap(&button("Create budget with 5 categories"))
 				.unwrap();
-			wait_for_plan(&mut tester, &navigation).await;
-			assert!(!navigation.back(), "setup is not a step back from Plan");
+			wait_for_goals(&mut tester, &navigation).await;
+			assert!(!navigation.back(), "setup is not a step back from Goals");
 		})
 		.await;
 
@@ -1188,7 +1183,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 			.await;
 			tester.get_by_text("5 of 6 categories made").unwrap();
 			tester.tap(&button("Create the rest")).unwrap();
-			wait_for_plan(&mut tester, &navigation).await;
+			wait_for_goals(&mut tester, &navigation).await;
 		})
 		.await;
 
