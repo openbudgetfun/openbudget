@@ -473,7 +473,7 @@ impl Ledger {
 			.child(
 				Heading(2, name)
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 			)
 			.child(
 				ledger_layout::icon_button("Close transaction", Icon::Close)
@@ -482,7 +482,7 @@ impl Ledger {
 		let mut detail = View()
 			.class("gap-3")
 			.child(detail_marker(
-				Text(amount).class(FIGURES).class("text-3xl"),
+				Text(amount).class(FIGURES).class("text-4xl"),
 				on_amount,
 				65,
 			))
@@ -500,23 +500,37 @@ impl Ledger {
 				detail_field(
 					"Category",
 					detail_marker(
-						Text(category).class("text-sm font-semibold"),
+						Text(category.clone()).class("text-sm font-semibold"),
 						BALLPOINT_MIST,
 						31,
 					),
 				)
 			}))
+			.children(
+				(category.is_empty() && row.transfer_peer.is_none() && transaction.amount_minor > 0)
+					.then(|| {
+						detail_field(
+							"Category",
+							detail_marker(
+								Text("Ready to assign").class("text-sm font-semibold"),
+								FUNDED_MARKER,
+								31,
+							),
+						)
+					}),
+			)
 			.child(detail_field(
 				"Memo",
-				Text(
-					transaction
-						.memo
-						.as_deref()
-						.filter(|memo| !memo.trim().is_empty())
-						.unwrap_or("No memo")
-						.to_owned(),
-				)
-				.class("text-sm"),
+				match transaction
+					.memo
+					.as_deref()
+					.filter(|memo| !memo.trim().is_empty())
+				{
+					Some(memo) => Text(memo.to_owned()).class("text-sm"),
+					None => Text("No memo")
+						.class("text-sm italic")
+						.class(tone_class("text", INK_3)),
+				},
 			))
 			.child(detail_field(
 				"Status",
@@ -605,7 +619,7 @@ impl Ledger {
 					),
 			)
 			.child(
-				calm::action("Select transaction")
+				ledger_layout::quiet_action("Select transaction", Icon::Check)
 					.class("min-[900px]:hidden")
 					.on_press({
 						let select = self.clone();
@@ -917,9 +931,9 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 					)
 					.child(payee.class(table::PAYEE))
 					.child(category.class(table::CATEGORY))
-					.child(memo.class(table::MEMO))
 					.child(outflow.class(table::MONEY))
 					.child(inflow.class(table::MONEY))
+					.child(memo.class("min-w-0 flex-[2]"))
 					.child(View().class(table::CLEARED)),
 			)
 			.child(buttons.class("px-4"))

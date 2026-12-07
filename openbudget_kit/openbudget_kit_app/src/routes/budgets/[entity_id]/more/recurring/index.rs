@@ -1370,8 +1370,15 @@ fn row(
 		link = link.class(tone_class("bg", SELECT));
 	}
 	let link = if wide {
+		// How often rides under the next date, which leaves the schedule's
+		// own name and account the room to be read whole.
+		let often = if when_text.is_empty() {
+			frequency_label(record.frequency).to_owned()
+		} else {
+			format!("{} · {}", frequency_label(record.frequency), when_text)
+		};
 		let next = View()
-			.class("w-32 shrink-0 gap-0.5")
+			.class("w-40 shrink-0 gap-0.5")
 			.child(
 				Text(if record.is_active {
 					full_day(schedule.next)
@@ -1380,17 +1387,12 @@ fn row(
 				})
 				.class("text-sm"),
 			)
-			.children((!when_text.is_empty()).then(|| {
-				Text(when_text.clone())
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_2))
-			}));
-		link.child(title)
 			.child(
-				Text(frequency_label(record.frequency))
-					.class("w-28 shrink-0 text-sm")
+				Text(often)
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_2)),
-			)
+			);
+		link.child(title)
 			.child(next)
 			.child(
 				View()
@@ -1505,8 +1507,7 @@ fn schedules(
 				.class("relative min-h-9 flex-row items-center gap-3 px-2")
 				.class(tone_class("bg", MIST))
 				.child(ledger_layout::column("Schedule", "min-w-0 flex-1", false))
-				.child(ledger_layout::column("How often", "w-28 shrink-0", false))
-				.child(ledger_layout::column("Next", "w-32 shrink-0", false))
+				.child(ledger_layout::column("Next", "w-40 shrink-0", false))
 				.child(ledger_layout::column("This month", "w-40 shrink-0", false))
 				.child(ledger_layout::column("Amount", "w-28 shrink-0", true))
 		});
@@ -1857,7 +1858,7 @@ fn detail(
 		.child(
 			Heading(2, label.clone())
 				.class(DISPLAY)
-				.class("min-w-0 shrink text-xl"),
+				.class("min-w-0 shrink").class(crate::theme::SHEET_TITLE),
 		)
 		.child(
 			icon_button(&format!("Close {label}"), Icon::Close).on_press({

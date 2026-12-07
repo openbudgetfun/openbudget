@@ -1264,12 +1264,6 @@ impl Entry {
 			.child(self.inline_payee())
 			.child(self.inline_category())
 			.child(
-				self.memo_field()
-					.class(table::MEMO)
-					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys(false)),
-			)
-			.child(
 				self.amount_field(false, "Spent")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
@@ -1280,6 +1274,13 @@ impl Entry {
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
+			)
+			.child(
+				self.memo_field()
+					// Under the Balance heading while a row is being written.
+					.class("min-w-0 flex-[2]")
+					.on(NativeEventSlot::Focus, hide_payee)
+					.on_key(self.inline_field_keys(false)),
 			)
 			.child(
 				View()

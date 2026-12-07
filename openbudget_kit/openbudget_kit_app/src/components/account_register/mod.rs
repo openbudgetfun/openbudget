@@ -158,9 +158,10 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|id| items.iter().find(|item| item.id.as_ref() == Some(id)));
 			let account = account.or_else(|| {
+				// A desktop opens on every account at once; a register waits for
+				// one to be chosen, unless a sheet needs an account to act on.
 				if route.initial_account_id.is_some()
-					|| !(wide
-						|| matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import")))
+					|| !matches!(route.sheet.as_deref(), Some("add" | "transfer" | "import"))
 				{
 					return None;
 				}
@@ -269,10 +270,15 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	} else {
 		calm::title_in("Accounts", crate::theme::MINT)
 	};
+	// On a desktop page the accounts are cards in a grid; in the phone list
+	// and the accounts sheet they are rows.
+	let grid = wide_register() && ctx.route.sheet.as_deref() != Some("accounts");
+	let mut cards = Vec::new();
 	let mut list = View().role(Role::List);
-	for account in accounts
+	for (index, account) in accounts
 		.iter()
 		.filter(|account| account.on_budget || account.closed_at.is_some())
+		.enumerate()
 	{
 		let Some(id) = &account.id else { continue };
 		let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
@@ -297,6 +303,18 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			.find(|c| c.is_alphanumeric())
 			.map(|c| c.to_uppercase().collect())
 			.unwrap_or_default();
+		if grid {
+			cards.push(account_card(
+				ctx,
+				account,
+				index,
+				destination,
+				settings,
+				&format!("{}{status}", calm::account_kind_name(&account.kind)),
+				overdrawn.filter(|_| account.kind != "creditCard"),
+			));
+			continue;
+		}
 		list = list.child(
 			View()
 				.class("flex-row items-center gap-1")
@@ -382,9 +400,22 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				),
 		)
 	});
+	if grid && !cards.is_empty() {
+		list = View()
+			.role(Role::List)
+			.class("flex-row flex-wrap gap-4")
+			.children(cards);
+	}
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
+	let total = total.map(|sticker| {
+		if grid {
+			View().class("flex-row").child(sticker.class("w-[17rem]"))
+		} else {
+			sticker
+		}
+	});
 	let wallets = wallets_section(ctx, accounts);
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
 	let dismiss = ctx.memory.clone();
@@ -416,6 +447,99 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			.child(list)
 			.child(wallets),
 	)
+}
+
+/// One account as a card on the desktop overview: its hue's sticker with
+/// the name, kind and balance, opening its register; its settings sit in
+/// the corner.
+fn account_card(
+	ctx: &Context,
+	account: &Account,
+	index: usize,
+	destination: Accounts,
+	settings: Accounts,
+	kind: &str,
+	overdrawn: Option<String>,
+) -> Element {
+	let hue = crate::theme::hue_for(&account.name);
+	let (badge, words) = hue.badge();
+	let on = crate::theme::OPENBUDGET.on(hue.wash);
+	let initial: String = account
+		.name
+		.chars()
+		.find(|c| c.is_alphanumeric())
+		.map(|c| c.to_uppercase().collect())
+		.unwrap_or_default();
+	let figure = budget_amount(account.balance_minor, &account.currency_code);
+	let nav = ctx.navigation.clone();
+	let settings_nav = ctx.navigation.clone();
+	let open = Pressable(account.name.clone());
+	let open = match overdrawn.clone() {
+		Some(description) => open.aria_description(description),
+		None => open,
+	};
+	View()
+		.role(Role::ListItem)
+		.test_id("accounts-card")
+		.class("relative w-[17rem]")
+		.child(
+			open.class("min-w-0")
+				.on_press(move || nav.navigate(destination.clone()))
+				.child(crate::components::sketch::sticker(
+					hue,
+					90 + index as i64 * 7,
+					View()
+						.class("gap-2 px-4 pt-3 pb-4")
+						.child(
+							View()
+								.class("flex-row items-center gap-2 pr-10")
+								.child(
+									View()
+										.aria_hidden(true)
+										.class(
+											"size-8 shrink-0 items-center justify-center rounded-2xl border-2",
+										)
+										.class(tone_class("bg", badge))
+										.class(tone_class("border", hue.pen))
+										.child(
+											Text(initial)
+												.class("text-sm font-bold")
+												.class(tone_class("text", words)),
+										),
+								)
+								.child(
+									View()
+										.class("min-w-0 flex-1")
+										.child(calm::one_line(
+											account.name.clone(),
+											calm::Line::Body,
+											&format!("font-semibold {}", tone_class("text", on)),
+										))
+										.child(
+											Text(format!("{kind} · {}", account.currency_code))
+												.class("text-[0.8125rem]")
+												.class(tone_class("text", on)),
+										),
+								),
+						)
+						.child(
+							Text(figure)
+								.class(FIGURES)
+								.class("text-3xl")
+								.class(crate::theme::LARGE_LEADING)
+								.class(tone_class(
+									"text",
+									if overdrawn.is_some() { OVERSPENT_PEN } else { on },
+								)),
+						),
+				)),
+		)
+		.child(
+			View().class("absolute top-1 right-3").child(
+				ledger_layout::icon_button(&format!("Settings for {}", account.name), Icon::More)
+					.on_press(move || settings_nav.navigate(settings.clone())),
+			),
+		)
 }
 
 /// The budget's watched wallets, apart from the accounts it spends from:
@@ -858,7 +982,7 @@ fn register_shortcuts(ctx: &Context) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center justify-between")
-				.child(calm::sheet_title("Keyboard shortcuts").class("text-2xl!"))
+				.child(calm::sheet_title("Keyboard shortcuts"))
 				.child(
 					ledger_layout::icon_button("Close keyboard shortcuts", Icon::Close)
 						.on_press(move || close.close_sheet()),

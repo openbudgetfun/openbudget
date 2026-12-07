@@ -293,7 +293,7 @@ fn picker(
 				}
 				let pick = pick.clone();
 				let description = format!(
-					"{} · {} now",
+					"{} · Balance {}",
 					choice.budget,
 					openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code)
 				);
@@ -647,6 +647,11 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 			}))
 			.children(rate)
+			.children(outcome(from, to, sent, if foreign {
+				received.or(estimated.map(|(minor, _)| minor))
+			} else {
+				sent
+			}, existing.is_some()))
 			.child(calm_forms::required_date_picker(calendar, "Date", day))
 			.children(leaves_plan.then(|| {
 				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
@@ -689,6 +694,53 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		ledger_layout::Form::Full,
 		ledger_layout::Parts::titled(body),
 		move || close.close_sheet(),
+	)
+}
+
+/// What each balance becomes: the account money leaves and the one it
+/// reaches, before and after. An edit already counts in both balances, so it
+/// shows none.
+fn outcome(
+	from: Option<&Account>,
+	to: Option<&Account>,
+	sent: Option<i64>,
+	arrives: Option<i64>,
+	editing: bool,
+) -> Option<Element> {
+	if editing {
+		return None;
+	}
+	let (from, to, sent) = (from?, to?, sent?);
+	let line = |account: &Account, change: Option<i64>, pen: leptoskit_skribble::Tone| {
+		View()
+			.class("flex-row flex-wrap items-center justify-between gap-x-3")
+			.child(Text(account.name.clone()).class("min-w-0 shrink text-sm font-semibold"))
+			.child(
+				Text(match change {
+					Some(change) => format!(
+						"{} → {}",
+						budget_amount(account.balance_minor, &account.currency_code),
+						budget_amount(
+							account.balance_minor.saturating_add(change),
+							&account.currency_code
+						)
+					),
+					None => budget_amount(account.balance_minor, &account.currency_code),
+				})
+				.class(FIGURES)
+				.class("text-sm")
+				.class(tone_class("text", pen)),
+			)
+	};
+	Some(
+		View()
+			.role(leptoskit::native::Role::Status)
+			.test_id("register-transfer-outcome")
+			.aria_label("After this transfer")
+			.class("gap-0.5 rounded-lg px-3 py-1.5")
+			.class(tone_class("bg", MIST))
+			.child(line(from, Some(-sent), OVERSPENT_PEN))
+			.child(line(to, arrives, FUNDED_PEN)),
 	)
 }
 

@@ -857,7 +857,8 @@ impl Money {
 			.child(
 				Heading(2, "Fill what's needed")
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					// A short preview: its title stays small so the page shows above it.
+					.class("min-w-0 flex-1 text-2xl leading-8"),
 			)
 			.child(
 				plan_inspector::close_button("Close Fill", move || cancel.close_sheet())

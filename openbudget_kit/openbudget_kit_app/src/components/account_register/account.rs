@@ -48,13 +48,13 @@ fn labeled(label: &str, field: Element) -> Element {
 /// Why the account's controls wait while it saves.
 const SAVING: &str = "Saving the account…";
 /// Why an account with money in it cannot close.
-const CLOSE_AT_ZERO: &str = "Bring this account’s balance to zero before closing it.";
+const CLOSE_AT_ZERO: &str = "Move the balance to zero first.";
 
-const KINDS: [(AccountKind, &str); 4] = [
-	(AccountKind::Checking, "Current account"),
-	(AccountKind::Savings, "Savings"),
-	(AccountKind::Cash, "Cash"),
-	(AccountKind::CreditCard, "Credit card"),
+const KINDS: [(AccountKind, &str, &str); 4] = [
+	(AccountKind::Checking, "Current account", "Everyday money you spend from"),
+	(AccountKind::Savings, "Savings", "Money set aside for later"),
+	(AccountKind::Cash, "Cash", "Notes and coins in your pocket"),
+	(AccountKind::CreditCard, "Credit card", "What you owe, paid off from your budget"),
 ];
 
 #[derive(Clone)]
@@ -374,12 +374,49 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					.class(tone_class("text", INK_2)),
 				);
 			let danger = crate::theme::CORAL;
+			let heading = if reopen {
+				"Reopen this account"
+			} else {
+				"Close this account"
+			};
+			let moving = ctx.clone();
+			let money = budget_amount(account.balance_minor, &account.currency_code);
+			let control = if can_close {
+				calm::action(label)
+					.class("self-start")
+					.class(tone_class("text", danger.pen))
+					.unavailable(busy.get().then_some(SAVING))
+					.on_press(move || {
+						run(
+							&flow,
+							Save::Close {
+								id: id.clone(),
+								reopen,
+							},
+							busy,
+							error,
+						)
+					})
+			} else {
+				// The way to close it is to move the money out first.
+				ledger_layout::quiet_action(&format!("Move the {money} out"), Icon::Transfer)
+					.class("self-start")
+					.unavailable(busy.get().then_some(SAVING))
+					.on_press(move || {
+						let route = crate::routes::Accounts {
+							txn: None,
+							..moving.route.clone()
+						}
+						.with_sheet("transfer");
+						moving.navigation.navigate(route);
+					})
+			};
 			closing = Some(
 				View()
 					.class("mt-4 gap-2 rounded-lg border-2 px-3 py-3")
 					.class(tone_class("border", danger.pen))
 					.child(
-						Text(label)
+						Text(heading)
 							.role(Role::Heading)
 							.class("text-base font-bold")
 							.class(tone_class("text", danger.pen)),
@@ -394,27 +431,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						})
 						.class("text-sm"),
 					)
-					.child(
-						calm::action(label)
-							.class("self-start")
-							.class(tone_class("text", danger.pen))
-							.unavailable(if busy.get() {
-								Some(SAVING)
-							} else {
-								(!can_close).then_some(CLOSE_AT_ZERO)
-							})
-							.on_press(move || {
-								run(
-									&flow,
-									Save::Close {
-										id: id.clone(),
-										reopen,
-									},
-									busy,
-									error,
-								)
-							}),
-					),
+					.child(control)
 			);
 			form = form.child(facts);
 		}
@@ -459,11 +476,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.child(
 				View()
 					.class("gap-1")
-					.child(Text("Account type").class("text-sm font-semibold"))
+					.child(Text("Account type").class("text-base font-semibold"))
 					.child(calm_forms::choice_group(
 						"Account type",
-						KINDS.map(|(kind, name)| {
-							calm_forms::choice(name, current.kind == kind)
+						KINDS.map(|(kind, name, detail)| {
+							calm_forms::choice_detail(name, detail, current.kind == kind)
 								.on_press(move || draft.update(|draft| draft.kind = kind))
 						}),
 					)),
@@ -479,6 +496,12 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.child(labeled(
 				"Opening balance",
 				field("Opening balance", &current.balance)
+					.placeholder(&format!(
+						"{}0.00",
+						openbudget_money::currency_for_code(&code)
+							.map(|currency| currency.symbol.to_string())
+							.unwrap_or_default()
+					))
 					.keyboard(calm_forms::amount_keyboard(&code))
 					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),

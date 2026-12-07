@@ -319,7 +319,7 @@ impl Structure {
 			.child(
 				Heading(2, title.clone())
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 			)
 			.child(plan_inspector::close_button("Close", move || {
 				close.close_sheet()

@@ -198,7 +198,7 @@ pub(crate) fn inspector(
 		.child(
 			Heading(2, row.envelope.name.clone())
 				.class(DISPLAY)
-				.class("min-w-0 flex-1 text-xl leading-7"),
+				.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 		)
 		.child(
 			icon_button("Category actions", Icon::More)

@@ -566,7 +566,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				} else {
 					"Import transactions"
 				})
-				.class("min-w-0 flex-1 text-2xl!"),
+				.class("min-w-0 flex-1"),
 			)
 			.child(
 				ledger_layout::icon_button("Close import", Icon::Close)
@@ -659,9 +659,9 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 								}))
 								.child(
 									Text(if crate::navigation::table_width() {
-										"Or drop it here, or paste it below."
+										"Or drop it anywhere on this sheet."
 									} else {
-										"Or paste it below."
+										"Most banks export CSV from their statements page."
 									})
 										.class("text-sm")
 										.class(tone_class("text", crate::theme::INK_2)),
@@ -670,21 +670,21 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				));
 			}
 			let source = csv.get();
-			body = body.child(
+			body = body.child(crate::components::sketch::sketch_editor(
 				TextArea()
 					.id("register-csv-source")
 					.aria_label("Paste CSV")
-					.placeholder("Paste a bank CSV")
+					.placeholder("Or paste a bank CSV here")
 					.value(source.clone())
-					.class("min-h-24 rounded-md border p-2 text-sm")
-					.class(tone_class("border", CONTROL))
+					.class("min-h-24! text-sm!")
 					.on_change(move |value| {
 						csv.set(value.to_owned());
 						columns.set(Vec::new());
 						error.set(String::new());
 						selecting_column.set(None);
 					}),
-			);
+				23,
+			));
 			if let Some(detected) = import_csv::detected_columns(&source) {
 				let overrides = columns.get();
 				let active = selecting_column.get();

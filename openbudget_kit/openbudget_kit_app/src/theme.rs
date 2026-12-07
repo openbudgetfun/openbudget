@@ -40,10 +40,10 @@ pub const LEADING: &str = "leading-tight";
 /// Page titles, a step smaller on phones narrower than 360 points.
 pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 
-/// Sheet titles: a page title's size, two steps smaller on phones narrower
-/// than 360 points, where the title shares a row with the sheet's close
-/// control.
-pub const SHEET_TITLE: &str = "text-4xl leading-snug max-[360px]:text-2xl";
+/// Sheet and side-panel titles: one size for every form, drawer and sheet,
+/// a step under a page title, and smaller again on phones narrower than 360
+/// points, where the title shares a row with the sheet's close control.
+pub const SHEET_TITLE: &str = "text-3xl leading-tight max-[360px]:text-2xl";
 
 /// Side margins for a page column, narrower on phones under 360 points.
 pub const GUTTER: &str = "px-6 max-[360px]:px-4";

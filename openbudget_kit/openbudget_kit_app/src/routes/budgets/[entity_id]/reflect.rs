@@ -1541,6 +1541,29 @@ fn moved(view: &TransactionView, category: Option<&str>, currency: &str) -> Opti
 		.or(view.transaction.base_amount_minor)
 }
 
+/// The three payees that took the most from the open category, largest
+/// first, with what each took.
+fn top_places(items: &[TransactionView], category: Option<&str>, currency: &str) -> Vec<(String, i64)> {
+	let mut totals: Vec<(String, i64)> = Vec::new();
+	for view in items {
+		let Some(minor) = moved(view, category, currency).filter(|minor| *minor < 0) else {
+			continue;
+		};
+		let name = view
+			.payee_name
+			.clone()
+			.or_else(|| view.transaction.description.clone())
+			.unwrap_or_else(|| "No payee".into());
+		match totals.iter_mut().find(|(seen, _)| *seen == name) {
+			Some((_, total)) => *total = total.saturating_add(minor.saturating_abs()),
+			None => totals.push((name, minor.saturating_abs())),
+		}
+	}
+	totals.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+	totals.truncate(3);
+	totals
+}
+
 /// What a transaction in another currency moved for the category open, in
 /// its account's own currency, shown under the converted figure.
 fn moved_in_account(
@@ -1584,7 +1607,7 @@ fn transactions(
 		.child(
 			Heading(2, category.name.clone())
 				.class(DISPLAY)
-				.class("min-w-0 shrink text-xl"),
+				.class("min-w-0 shrink").class(crate::theme::SHEET_TITLE),
 		)
 		.child(icon_button(&format!("Close {}", category.name), Icon::Close).on_press(close));
 
@@ -1631,13 +1654,33 @@ fn transactions(
 	});
 
 	let currency = &budget.currency;
-	let summary = Text(format!(
-		"{} in {}",
-		amount(category.spent, currency),
-		report.period.label()
-	))
-	.class("text-sm")
-	.class(tone_class("text", INK_2));
+	let hue = crate::theme::category_hues(report.names.iter().map(String::as_str))
+		.get(&category.name)
+		.copied()
+		.unwrap_or_else(|| hue_for(&category.name));
+	// The period's figure leads, on a sticker in the category's own hue.
+	let summary = crate::components::sketch::sticker(
+		hue,
+		41,
+		View()
+			.class("gap-0.5 px-4 py-3")
+			.aria_label(format!(
+				"{} in {}",
+				amount(category.spent, currency),
+				report.period.label()
+			))
+			.child(
+				Text(amount(category.spent, currency))
+					.class(FIGURES)
+					.class("text-3xl font-semibold")
+					.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+			)
+			.child(
+				Text(format!("spent in {}", report.period.label()))
+					.class("text-sm")
+					.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+			),
+	);
 	let list = match result.get() {
 		None => {
 			View()
@@ -1653,6 +1696,7 @@ fn transactions(
 			Text("No transactions in this period.").class("text-base")
 		}
 		Some(Ok(items)) => {
+			let places = top_places(&items, id.as_deref(), currency);
 			let more = (items.len() >= 100).then(|| {
 				Text("Showing the latest 100. The rest are in Accounts.")
 					.class("text-sm")
@@ -1660,6 +1704,33 @@ fn transactions(
 			});
 			View()
 				.class("gap-1")
+				.children((places.len() > 1).then(|| {
+					View()
+						.class("gap-1 pb-2")
+						.child(
+							Text("Where it went most")
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", INK_3)),
+						)
+						.child(View().class("flex-row flex-wrap gap-2").children(
+							places.iter().map(|(name, minor)| {
+								View()
+									.class("flex-row items-center gap-1 rounded-lg px-2 py-1")
+									.class(tone_class("bg", hue.wash))
+									.child(
+										Text(name.clone())
+											.class("text-sm font-semibold")
+											.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+									)
+									.child(
+										Text(amount((*minor).into(), currency))
+											.class(FIGURES)
+											.class("text-[0.8125rem]")
+											.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+									)
+							}),
+						))
+				}))
 				.child(
 					View()
 						.role(Role::List)
@@ -1676,9 +1747,20 @@ fn transactions(
 								.clone()
 								.or_else(|| view.transaction.description.clone())
 								.unwrap_or_else(|| "No payee".into());
-							let figure = moved(&view, id.as_deref(), currency)
+							let minor = moved(&view, id.as_deref(), currency);
+							let figure = minor
 								.map(|minor| amount(minor.into(), currency))
 								.unwrap_or_default();
+							// Spending reads as a plain figure here; money back is
+							// marked as such.
+							let shown = minor.map_or_else(String::new, |minor| {
+								if minor > 0 {
+									format!("+{}", amount(minor.into(), currency))
+								} else {
+									amount(minor.saturating_abs().into(), currency)
+								}
+							});
+							let back = minor.is_some_and(|minor| minor > 0);
 							let original = moved_in_account(&view, id.as_deref(), currency);
 							let target = Accounts {
 								initial_account_id: Some(view.transaction.account_id.clone()),
@@ -1704,7 +1786,13 @@ fn transactions(
 							};
 							let figure = View()
 								.class("shrink-0 items-end")
-								.child(Text(figure).class(FIGURES).class("text-sm"))
+								.child(Text(shown).class(FIGURES).class("text-sm").class(
+									if back {
+										tone_class("text", FUNDED_PEN)
+									} else {
+										String::new()
+									},
+								))
 								.children(original.map(|original| {
 									Text(original)
 										.class(FIGURES)
@@ -1722,7 +1810,7 @@ fn transactions(
 									.child(calm::row_rule(Rule::Light))
 									.child(
 										Text(day)
-											.class("w-12 shrink-0 text-sm")
+											.class("w-14 shrink-0 text-sm")
 											.class(tone_class("text", INK_2)),
 									)
 									.child(
