@@ -327,6 +327,15 @@ async fn a_failed_save_keeps_every_page_and_a_discard_returns_to_the_list() {
 			TEST_PAGES.with_borrow_mut(|pages| pages.push_back(Ok(vec![photo(10, 10)])));
 			tester.tap(&button("Scan pages")).unwrap();
 			appeared(&mut tester, &Finder::text("Page 1")).await;
+			// With every page removed there is nothing to save.
+			tester.tap(&button("Remove page 1")).unwrap();
+			gone(&mut tester, &Finder::text("Page 1")).await;
+			assert!(
+				tester
+					.query(&Finder::test_id("documents-save"))
+					.unwrap()
+					.is_none()
+			);
 			tester.tap(&button("Discard scan")).unwrap();
 			appeared(&mut tester, &button("Scan pages")).await;
 			assert!(tester.query(&Finder::text("Page 1")).unwrap().is_none());

@@ -826,13 +826,14 @@ fn scanner(screen: &Screen, scan: &ScanSheet) -> Element {
 				screen.edit_scan(|scan| scan.title = value);
 			})
 	};
-	let save = {
+	// No "Save 0 pages": the button appears with the first page.
+	let save = (count > 0).then(|| {
 		let screen = screen.clone();
 		SketchPrimary(En.documents_save(count as i64))
 			.test_id("documents-save")
-			.enabled(ready && count > 0)
+			.enabled(ready)
 			.on_press(move || screen.save_scan())
-	};
+	});
 	let discard = {
 		let screen = screen.clone();
 		calm::action(En.documents_discard())
@@ -870,7 +871,7 @@ fn scanner(screen: &Screen, scan: &ScanSheet) -> Element {
 		.child(
 			View()
 				.class("flex-row flex-wrap items-center gap-3")
-				.child(save)
+				.children(save)
 				.child(discard),
 		)
 }
