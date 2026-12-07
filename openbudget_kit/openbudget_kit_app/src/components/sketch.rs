@@ -116,9 +116,15 @@ const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
 	..OPENBUDGET
 };
 
+/// A field's frame filled with the page's paper, so a field reads as a well
+/// to write in on a coloured card as well as on the page.
+fn well(ink: Ink) -> Ink {
+	ink.filled(leptoskit_skribble::FillStyle::Solid, crate::theme::PAPER)
+}
+
 /// Frame the existing native field without changing its input behavior.
 pub fn sketch_input(field: Element) -> Element {
-	let ink = components::input(1, INPUT_THEME);
+	let ink = well(components::input(1, INPUT_THEME));
 	let key = (1, field_key(&field));
 	framed_field(
 		View().class("justify-center px-4"),
@@ -135,7 +141,7 @@ pub fn sketch_input(field: Element) -> Element {
 
 /// Draw the frame around a single-line editor with room for native insets.
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
-	let ink = components::input(seed, INPUT_THEME);
+	let ink = well(components::input(seed, INPUT_THEME));
 	let key = (seed, field_key(&field));
 	framed_field(
 		View().class("w-full px-4"),
@@ -196,11 +202,6 @@ pub fn HandButton(
 	)
 	.child(Text(label).class(LABEL))
 	.on_press(on_press);
-	let button = if disabled {
-		button.class("opacity-50")
-	} else {
-		button
-	};
 	match class {
 		Some(class) => button.class(class),
 		None => button,
@@ -256,3 +257,35 @@ mod tests {
 		assert!(!framed.props.draws_own_focus());
 	}
 }
+
+/// A sticker card: `content` on a hand-drawn rectangle washed in `hue`,
+/// outlined in the hue's pen, with a solid copy of it set a few points down
+/// and right behind, like a cut-paper card lifted off the page. It gives a
+/// surface depth without a shadow, which no host draws the same way.
+///
+/// `content` brings its own padding.
+pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	use leptoskit_skribble::FillStyle;
+	let canvas = Canvas::new(320.0, 120.0);
+	let shadow = Ink::outline(InkShape::Rectangle, canvas, seed + 1, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Solid, hue.fill);
+	let face = Ink::outline(InkShape::Rectangle, canvas, seed, OPENBUDGET)
+		.outlined(hue.pen)
+		.filled(FillStyle::Solid, hue.wash);
+	View()
+		.class("relative min-w-0 pb-[5px] pr-[5px]")
+		.child(
+			View()
+				.class("absolute top-[5px] left-[5px] right-0 bottom-0")
+				.aria_hidden(true)
+				.child(layer(&shadow.drawing())),
+		)
+		.child(
+			View()
+				.class("relative min-w-0")
+				.child(layer(&face.drawing()))
+				.child(content),
+		)
+}
+

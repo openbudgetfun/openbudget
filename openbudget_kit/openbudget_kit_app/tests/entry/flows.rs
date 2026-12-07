@@ -414,7 +414,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/tax",
-			"Studio · GB",
+			"Studio · United Kingdom",
 			Some("Back to More"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
@@ -435,7 +435,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/assistant",
-			"Ask about your money and return to earlier conversations.",
+			"Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.",
 			Some("Back to More"),
 			vec![
 				ok(
@@ -2413,7 +2413,7 @@ async fn plan_fill_previews_then_reports_the_exact_partial_result_and_reverses_i
 			tester.tap(&open).unwrap();
 			tester.get_by_text("£1,000.00 → £620.00").unwrap();
 			assert!(navigation.current().href().as_str().contains("sheet=fill"));
-			tester.tap(&button("Fill 2 · £380.00")).unwrap();
+			tester.tap(&button("Fill 2 categories · £380.00")).unwrap();
 			wait_for_text_count(
 				&mut tester,
 				"Saved £100.00 to Groceries. Not saved: £280.00 to Gifts. £900.00 ready to assign.",

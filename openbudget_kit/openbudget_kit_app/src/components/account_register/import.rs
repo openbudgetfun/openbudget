@@ -566,7 +566,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				} else {
 					"Import transactions"
 				})
-				.class("min-w-0 flex-1 text-2xl!"),
+				.class("min-w-0 flex-1"),
 			)
 			.child(
 				ledger_layout::icon_button("Close import", Icon::Close)
@@ -638,26 +638,53 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			);
 			#[cfg(target_arch = "wasm32")]
 			{
-				body = body.child(calm::action("Choose a CSV file").on_press(move || {
-					pick_file(csv, columns, error);
-				}));
+				body = body.child(crate::components::sketch::sticker(
+					crate::theme::SKY,
+					91,
+					View()
+						.class("flex-row items-center gap-4 px-4 py-4")
+						.child(
+							View()
+								.aria_hidden(true)
+								.class("size-12 shrink-0 items-center justify-center rounded-xl border-2")
+								.class(tone_class("border", crate::theme::SKY.pen))
+								.class(tone_class("bg", crate::theme::PAPER))
+								.child(Icon::Import.draw("size-7", crate::theme::SKY.pen)),
+						)
+						.child(
+							View()
+								.class("min-w-0 flex-1 items-start gap-1")
+								.child(calm::action("Choose a CSV file").on_press(move || {
+									pick_file(csv, columns, error);
+								}))
+								.child(
+									Text(if crate::navigation::table_width() {
+										"Or drop it anywhere on this sheet."
+									} else {
+										"Most banks export CSV from their statements page."
+									})
+										.class("text-sm")
+										.class(tone_class("text", crate::theme::INK_2)),
+								),
+						),
+				));
 			}
 			let source = csv.get();
-			body = body.child(
+			body = body.child(crate::components::sketch::sketch_editor(
 				TextArea()
 					.id("register-csv-source")
 					.aria_label("Paste CSV")
-					.placeholder("Paste a bank CSV")
+					.placeholder("Or paste a bank CSV here")
 					.value(source.clone())
-					.class("min-h-24 rounded-md border p-2 text-sm")
-					.class(tone_class("border", CONTROL))
+					.class("min-h-24! text-sm!")
 					.on_change(move |value| {
 						csv.set(value.to_owned());
 						columns.set(Vec::new());
 						error.set(String::new());
 						selecting_column.set(None);
 					}),
-			);
+				23,
+			));
 			if let Some(detected) = import_csv::detected_columns(&source) {
 				let overrides = columns.get();
 				let active = selecting_column.get();
@@ -716,7 +743,8 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			}
 			let currency = openbudget_money::currency_for_code(&ledger.account.currency_code);
 			let flow = ledger.clone();
-			let reason = if source.trim().is_empty() {
+			let has_source = !source.trim().is_empty();
+			let reason = if !has_source {
 				Some("Choose a CSV file or paste its contents.".into())
 			} else if currency.is_none() {
 				Some("This account currency is unavailable.".into())
@@ -759,7 +787,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 							let start = start_review.clone();
 							move || start()
 						}),
-					reason,
+					reason.filter(|_| has_source),
 				))
 				.on_key(move |key| {
 					if key.key == "Enter" && (key.ctrl || key.meta) {
@@ -989,40 +1017,41 @@ fn preview_table(
 					.contains(&line)
 					.then(|| "Could not check for duplicates. Your CSV is kept.".into())
 			});
-			let cells =
-				View()
-					.role(Role::Row)
-					.class("min-h-11 flex-row items-center gap-2")
-					.child(
-						Checkbox(review.includes(line))
-							.aria_label(format!("Include {name}, {date}, {money}"))
-							.on_toggle(move |included| {
-								phase.update(|state| {
-									if let Phase::Review(review) = state {
-										if included {
-											review.excluded.remove(&line);
-										} else {
-											review.excluded.insert(line);
-										}
+			let cells = View()
+				.role(Role::Row)
+				.class("min-h-11 flex-row items-center gap-2")
+				.child(
+					Checkbox(review.includes(line))
+						.aria_label(format!("Include {name}, {date}, {money}"))
+						.on_toggle(move |included| {
+							phase.update(|state| {
+								if let Phase::Review(review) = state {
+									if included {
+										review.excluded.remove(&line);
+									} else {
+										review.excluded.insert(line);
 									}
-								})
-							}),
-					)
-					.child(Text(date.clone()).class("text-xs"))
-					.child(
-						View()
-							.class("min-w-0 flex-1 gap-1")
-							.child(Text(name.clone()).class("text-sm"))
-							.children(raw.map(|raw| {
-								Text(raw).class("text-xs").class(tone_class("text", INK_3))
-							}))
-							.children(warning.map(|warning| {
-								Text(warning)
-									.class("text-xs")
-									.class(tone_class("text", INK_3))
-							})),
-					)
-					.child(Text(money).class(FIGURES).class("text-sm"));
+								}
+							})
+						}),
+				)
+				.child(Text(date.clone()).class("text-[0.8125rem]"))
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-1")
+						.child(Text(name.clone()).class("text-sm"))
+						.children(raw.map(|raw| {
+							Text(raw)
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_3))
+						}))
+						.children(warning.map(|warning| {
+							Text(warning)
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_3))
+						})),
+				)
+				.child(Text(money).class(FIGURES).class("text-sm"));
 			View()
 				.class("relative gap-1 pb-2")
 				.child(calm::row_rule(calm::Rule::Light))

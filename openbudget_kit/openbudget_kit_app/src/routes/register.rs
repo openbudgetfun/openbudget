@@ -251,11 +251,11 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(calm::back(navigation, "Home", Home))
 		.child(
 			View()
-				.class("flex-row items-center gap-3")
+				.class("flex-row items-center gap-3 md:flex-col md:items-start md:gap-3")
 				.child(brand_mark("size-9 md:size-12 lg:size-14"))
 				.child(
 					entry_title("Create an account")
-						.class("min-w-0 flex-1 text-3xl md:text-4xl lg:text-6xl")
+						.class("min-w-0 flex-1 text-3xl md:w-full md:text-4xl lg:text-5xl")
 						.class(LARGE_LEADING),
 				),
 		)

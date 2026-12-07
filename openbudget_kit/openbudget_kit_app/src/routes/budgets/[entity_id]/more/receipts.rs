@@ -706,18 +706,25 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 		);
 	}
 
-	let back = {
+	// The page above is "More" on a phone and "Settings" beside the sidebar,
+	// so the way back names whichever one is on show.
+	let back_to = |label: &str, class: &str| {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();
-		calm::back_action(En.receipt_inbox_more_label()).on_press(move || {
-			navigation::return_to(
-				&navigation,
-				More {
-					entity_id: entity_id.clone(),
-				},
-			)
-		})
+		calm::back_action(label)
+			.class(class.to_owned())
+			.on_press(move || {
+				navigation::return_to(
+					&navigation,
+					More {
+						entity_id: entity_id.clone(),
+					},
+				)
+			})
 	};
+	let back = View()
+		.child(back_to(En.receipt_inbox_more_label(), "min-[600px]:hidden"))
+		.child(back_to(En.documents_back_settings(), "max-[599px]:hidden"));
 	let list = View()
 		.role(Role::List)
 		.aria_label(En.receipt_inbox_title())
@@ -740,9 +747,30 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 			let screen = screen.clone();
 			Some(calm::action(En.receipt_inbox_more()).on_press(move || screen.load()))
 		}
-		Load::Idle if state.loaded && state.rows.is_empty() => {
-			Some(calm::empty(En.receipt_inbox_empty(), None))
-		}
+		Load::Idle if state.loaded && state.rows.is_empty() => Some(calm::empty_hero(
+			Icon::Camera,
+			crate::theme::MINT,
+			En.documents_empty_headline(),
+			En.receipt_inbox_empty(),
+			None,
+			&[
+				(
+					Icon::Camera,
+					En.documents_empty_scan(),
+					En.documents_empty_scan_line(),
+				),
+				(
+					Icon::Pen,
+					En.documents_empty_read(),
+					En.documents_empty_read_line(),
+				),
+				(
+					Icon::Search,
+					En.documents_empty_keep(),
+					En.documents_empty_keep_line(),
+				),
+			],
+		)),
 		Load::Idle => None,
 	};
 	ScrollView().class("h-full w-full shrink-0").child(
@@ -750,7 +778,10 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 			.class(GUTTER)
 			.class("gap-4")
 			.child(back.class("self-start"))
-			.child(calm::title(En.receipt_inbox_title()))
+			.child(calm::title_in(
+				En.receipt_inbox_title(),
+				crate::theme::GRAPE,
+			))
 			.children(writable.then(|| scan_actions(&screen)))
 			.children(
 				state

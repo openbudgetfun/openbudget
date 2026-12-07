@@ -492,7 +492,14 @@ fn assert_scroll_targets(
 		let panel = panel.expect("the journal editor sheet");
 		let panel_frame = surface.frame(panel).unwrap();
 		assert!(panel_frame.width <= 390.0 && panel_frame.height <= height);
-		let children = surface.children(panel);
+		// The panel's drawn edge sits under its content and is not part of
+		// its layout.
+		let children: Vec<_> = surface
+			.children(panel)
+			.iter()
+			.copied()
+			.filter(|&id| surface.props(id).test_id() != Some("sheet-edge"))
+			.collect();
 		let header = surface.frame(children[0]).unwrap();
 		let viewport = *children
 			.iter()

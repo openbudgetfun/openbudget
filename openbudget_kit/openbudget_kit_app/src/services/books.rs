@@ -234,6 +234,7 @@ mod tests {
 			status: status.to_owned(),
 			source: "manual".to_owned(),
 			reversal_of_journal_id: None,
+			base_total_minor: None,
 		}
 	}
 

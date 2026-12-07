@@ -4356,6 +4356,14 @@
       }
     }
   },
+  "documentsBackSettings": "Settings",
+  "documentsEmptyHeadline": "No documents yet",
+  "documentsEmptyScan": "Scan page by page",
+  "documentsEmptyScanLine": "Point the camera at each page, then save them together as one PDF.",
+  "documentsEmptyRead": "Read for you",
+  "documentsEmptyReadLine": "OpenBudget reads the supplier, date and total, and suggests what each belongs to.",
+  "documentsEmptyKeep": "Ready when needed",
+  "documentsEmptyKeepLine": "Open the original again for a return, a claim or your taxes.",
   "documentsLandscape": "Landscape",
   "documentsPortrait": "Portrait",
   "documentsTurn": "Turn page {number}",
@@ -4776,6 +4784,7 @@
   "jotRefusedSignedOut": "Sign in again to read this.",
   "jotRefusedFailed": "The read didn't finish.",
   "jotTryAgain": "Try again",
+  "jotTryTyping": "Try typing “coffee 4.50”, “go to March” or “cover my overspending”.",
   "jotReadReady": "Finished reading. Check what it found.",
   "jotReadRefused": "Couldn't read it.",
   "jotCheckIt": "Check it",

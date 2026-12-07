@@ -23,7 +23,7 @@ type Run = Box<dyn Fn() + Send + Sync>;
 
 /// One step of the coach.
 struct Step {
-	title: &'static str,
+	title: String,
 	how: &'static str,
 	done: bool,
 	action: Option<(&'static str, Run)>,
@@ -49,7 +49,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 		.and_then(|row| row.envelope.id.clone());
 	let steps = [
 		Step {
-			title: "Record your pay",
+			title: "Record your pay".into(),
 			how: "Add what came in, so there is money to give a job.",
 			done: has_money,
 			action: Some(("Add income", {
@@ -64,7 +64,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			})),
 		},
 		Step {
-			title: "Give every pound a job",
+			title: crate::components::envelope_demo::give_every_unit_a_job(&month.currency_code),
 			how: "Fill what's needed, or type an amount into a category's Assigned.",
 			done: assigned,
 			action: (!plan_money::fill_plan(month).is_empty()).then(|| {
@@ -76,7 +76,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			}),
 		},
 		Step {
-			title: "Plan for what's coming",
+			title: "Plan for what's coming".into(),
 			how: "Give a bill or a goal a target, so Fill knows what it needs.",
 			done: month.envelopes.iter().any(|row| row.goal.is_some()),
 			action: first_category.map(|id| {
@@ -140,7 +140,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			} else {
 				"to do"
 			};
-			let title = Text(step.title)
+			let title = Text(step.title.clone())
 				.aria_label(format!("Step {} of 3, {}, {state}", index + 1, step.title))
 				.class(if is_current {
 					"text-base leading-6 font-bold"

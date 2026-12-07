@@ -15,10 +15,13 @@ use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
+use crate::theme::CONTROL;
 use crate::theme::FIGURES;
 use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
+use crate::theme::PAPER;
 use crate::theme::SELECT;
+use crate::theme::TRANSPARENT;
 
 /// A ruled row whose value wraps under its label instead of colliding with it.
 const WRAPPING_ROW: &str = "min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 py-2";
@@ -159,6 +162,12 @@ impl Choice {
 		self.row = self.row.test_id(id);
 		self
 	}
+
+	/// Sizes the row within its group, such as a share of a wrapping row.
+	pub(crate) fn class(mut self, class: &str) -> Self {
+		self.row = self.row.class(class.to_owned());
+		self
+	}
 }
 
 /// An unboxed option which announces its selection.
@@ -200,7 +209,7 @@ pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Choice
 	});
 	radio_group(
 		label,
-		if inline { "flex-row gap-4" } else { "gap-0" },
+		if inline { "flex-row gap-4" } else { "gap-2" },
 		options,
 	)
 }
@@ -351,27 +360,35 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		.aria_checked(selected)
 		.class(BODY)
 		.class(tone_class("hover:bg", MIST_2))
-		.class(if selected {
-			tone_class("bg", SELECT)
-		} else {
-			String::new()
-		})
 		.child(choice_mark(selected, &focus));
 	let control = focus.control(control);
+	// An option with a detail is a small card, outlined in the ballpoint
+	// and lifted onto paper when chosen, so the choice shows on any
+	// surface; a short option is a rounded chip.
 	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
-			.class("min-h-11 flex-row items-start gap-2 py-2")
+			.class("min-h-11 flex-row items-start gap-2 rounded-xl border-2 px-3 py-2.5")
+			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
+			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
 			.child(
 				View()
 					.class("min-w-0 shrink grow gap-1")
-					.child(Text(label.to_owned()).class("text-base"))
+					.child(Text(label.to_owned()).class(if selected {
+						"text-base font-semibold"
+					} else {
+						"text-base"
+					}))
 					.child(Text(detail.to_owned()).class("text-sm")),
 			)
 	} else {
 		control
-			.class("min-h-11 flex-row items-center gap-2")
-			.child(Text(label.to_owned()))
+			// The chosen chip is lifted onto paper inside a ballpoint
+			// outline, which shows on a tinted card as well as on the page.
+			.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 pl-1 pr-3")
+			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
+			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
+			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
 	};
 	Choice {
 		row,
@@ -426,11 +443,11 @@ pub(crate) fn account_row(
 			// The name claims room before the amount does, so a two-word
 			// name stays on one line beside a short balance.
 			View()
-				.class("min-w-0 grow basis-[10rem] gap-0.5")
+				.class("min-w-0 grow basis-[8rem] gap-0.5")
 				.child(Text(label.to_owned()).class("font-semibold"))
 				.children(metadata.map(|text| {
 					Text(text)
-						.class("text-xs")
+						.class("text-[0.8125rem]")
 						.class(tone_class("text", crate::theme::INK_3))
 				})),
 		)

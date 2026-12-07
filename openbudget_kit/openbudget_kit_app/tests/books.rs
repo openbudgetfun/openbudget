@@ -90,7 +90,8 @@ fn overview_displays_totals_and_only_foreign_account_currency()
 	// Cash's debit, Sales' credit and both totals in the trial balance, then
 	// Cash's balance and the Assets group's balance in the chart.
 	assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 6);
-	assert!(tester.query_by_text("£0.00")?.is_none());
+	// An account nothing has touched reads as a quiet zero, not a gap.
+	assert!(!tester.find_all(&Finder::text("£0.00")).is_empty());
 	Ok(())
 }
 
