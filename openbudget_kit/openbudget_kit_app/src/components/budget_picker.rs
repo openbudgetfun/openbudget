@@ -78,7 +78,7 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::JournalBank(_)
 		| Route::JournalReceipt(_)
 		| Route::Receipts(_) => "books",
-		Route::More(_) | Route::InboxReceipts(_) => "more",
+		Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) => "more",
 		_ => return None,
 	})
 }

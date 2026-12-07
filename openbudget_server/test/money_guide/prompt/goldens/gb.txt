@@ -7,6 +7,15 @@ Perimeter: tax illustration. Reserved, so explain in general and signpost: Perso
 Signpost to: an authorised financial adviser or MoneyHelper.
 Disclaimer key: gb.
 Cards for GB (id: title):
+- gb-fees-card-late-payment: Credit card default fees are capped at £12 a time
+- gb-fees-complaints-ombudsman: A complaint about a fee goes to the firm first, then the ombudsman
+- gb-fees-overdraft-charges: Overdrafts carry one interest rate and no fixed fees since April 2020
+- gb-fines-council-pcn-challenge: Challenging a council PCN runs in three stages
+- gb-fines-council-pcn-timeline: Council penalty charge notices get cheaper early and dearer late
+- gb-fines-private-parking-charge: Private parking charges follow the operator's code, not council rules
+- gb-fines-private-parking-code-2026: The 2026 Private Parking Code adds grace periods and a £20 charge for slips
+- gb-fines-scotland-council-pcn: Scottish council PCNs halve within 14 days and rise by half after 28
+- gb-fines-speeding-notice: A speeding notice has a 28-day reply and a fixed penalty option
 - gb-home-deposit-bands-and-five-percent: Mortgage rates step down at each deposit band
 - gb-home-loan-to-income-limits: Lenders limit loans of 4.5 times income or more
 - gb-home-repayment-and-interest-only: Repayment mortgages clear the loan; interest-only mortgages do not

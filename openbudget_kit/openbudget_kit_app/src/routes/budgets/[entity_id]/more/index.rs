@@ -43,6 +43,7 @@ use crate::navigation;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
+use crate::routes::FinesAndFees;
 use crate::routes::Goals;
 use crate::routes::Imagine;
 use crate::routes::InboxReceipts;
@@ -357,6 +358,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						invoice: None,
 						view: None,
 					},
+				))
+				.child(navigation_row(
+					navigation,
+					En.notices_title(),
+					FinesAndFees { entity_id: id() },
 				))
 				.children(receipts.then(|| {
 					navigation_row(

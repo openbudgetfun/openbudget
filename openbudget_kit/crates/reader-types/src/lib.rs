@@ -117,6 +117,11 @@ pub enum Input {
 		data: String,
 		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
 		receipt_qr_codes: ReceiptCodes,
+		/// The back of a photographed letter, read with the front as one
+		/// document. Both pages are photos, and together they fit
+		/// [`MAX_FILE_BYTES`].
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		back: Option<Page>,
 	},
 	/// A receipt already kept in the budget's private inbox. The reader
 	/// fetches the scan itself; no receipt bytes cross the device bridge.
@@ -127,7 +132,40 @@ pub enum Input {
 	},
 }
 
+/// One more photographed page of the same document.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+	pub mime: MediaType,
+	pub data: String,
+}
+
 impl Input {
+	/// Encode the front and back photos of one letter. Both are PNG or
+	/// JPEG, and together they fit [`MAX_FILE_BYTES`].
+	pub fn letter(
+		front_mime: MediaType,
+		front: &[u8],
+		back_mime: MediaType,
+		back: &[u8],
+	) -> Result<Self, ProblemCode> {
+		if !front_mime.is_photo() || !back_mime.is_photo() {
+			return Err(ProblemCode::TypeMismatch);
+		}
+		if front.len() + back.len() > MAX_FILE_BYTES {
+			return Err(ProblemCode::InputTooLarge);
+		}
+		Ok(Self::File {
+			mime: front_mime,
+			data: STANDARD.encode(front),
+			receipt_qr_codes: ReceiptCodes::default(),
+			back: Some(Page {
+				mime: back_mime,
+				data: STANDARD.encode(back),
+			}),
+		})
+	}
+
 	/// Encode one source file without including its filename or local path.
 	pub fn file(mime: MediaType, bytes: &[u8]) -> Result<Self, ProblemCode> {
 		Self::file_with_receipt_codes(mime, bytes, ReceiptCodes::default())
@@ -149,6 +187,7 @@ impl Input {
 			mime,
 			data: STANDARD.encode(bytes),
 			receipt_qr_codes,
+			back: None,
 		})
 	}
 
@@ -178,6 +217,13 @@ pub enum MediaType {
 	Png,
 	#[serde(rename = "image/jpeg")]
 	Jpeg,
+}
+
+impl MediaType {
+	/// Whether this is a photo format: PNG or JPEG.
+	pub const fn is_photo(self) -> bool {
+		matches!(self, Self::Png | Self::Jpeg)
+	}
 }
 
 #[derive(Deserialize, Serialize)]

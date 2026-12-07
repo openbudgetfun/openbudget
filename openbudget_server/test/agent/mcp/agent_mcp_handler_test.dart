@@ -225,7 +225,7 @@ void main() {
           for (final tool in tools)
             (tool! as Map<String, Object?>)['name']! as String,
         ];
-        expect(names, hasLength(29));
+        expect(names, hasLength(31));
         expect(names, contains('list_accounts'));
         expect(names, isNot(contains('create_transaction')));
         expect(names, isNot(contains('compose_budget_view')));
@@ -241,6 +241,8 @@ void main() {
         expect(names, contains('get_spending_summary'));
         expect(names, contains('get_tax_calendar'));
         expect(names, contains('get_tax_summary'));
+        expect(names, contains('list_notices'));
+        expect(names, contains('review_fines_and_fees'));
         expect(names, isNot(contains('propose_move_money')));
         expect(names, isNot(contains('propose_transaction_tax_category')));
         expect(names, isNot(contains('propose_envelope_tax_category')));
@@ -265,7 +267,7 @@ void main() {
           for (final tool in tools)
             (tool! as Map<String, Object?>)['name']! as String,
         ];
-        expect(names, hasLength(35));
+        expect(names, hasLength(37));
         expect(names, contains('dismiss_proposal'));
         expect(names, contains('propose_remember_preference'));
         expect(names, contains('propose_set_goal'));

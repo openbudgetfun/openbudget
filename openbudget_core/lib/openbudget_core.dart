@@ -27,6 +27,8 @@ export 'src/logging/log_formatter.dart';
 export 'src/logging/ob_logger.dart';
 export 'src/money/minor_units.dart';
 export 'src/money/split.dart';
+export 'src/notices/fine_review.dart';
+export 'src/notices/notice_schedule.dart';
 export 'src/purchase/purchase.dart';
 export 'src/tax/de/de_profile.dart';
 export 'src/tax/de/de_tax_rules.dart';

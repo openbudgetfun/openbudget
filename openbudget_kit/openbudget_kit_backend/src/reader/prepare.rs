@@ -73,6 +73,8 @@ pub(super) enum Evidence {
 	Png {
 		bytes: Bytes,
 		receipt_qr_codes: ReceiptCodes,
+		/// The back of the same letter, prepared the same way.
+		back: Option<Bytes>,
 	},
 }
 
@@ -83,6 +85,58 @@ pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidenc
 			mime,
 			data,
 			receipt_qr_codes,
+			back: Some(back),
+		} => {
+			if !mime.is_photo() || !back.mime.is_photo() {
+				return Err(TypeMismatch);
+			}
+			if !receipt_qr_codes.is_empty() {
+				return Err(InvalidRequest);
+			}
+			if data.len() + back.data.len() > MAX_FILE_BYTES.div_ceil(3) * 4 + 4 {
+				return Err(InputTooLarge);
+			}
+			let back_mime = back.mime;
+			let (front, back) = tokio::task::spawn_blocking(move || {
+				Ok::<_, ProblemCode>((prepare_file(mime, data)?, prepare_file(back_mime, back.data)?))
+			})
+			.await
+			.map_err(|_| UnreadableDocument)??;
+			let (File::Binary(front), File::Binary(back)) = (front, back) else {
+				return Err(TypeMismatch);
+			};
+			if front.len() + back.len() > MAX_FILE_BYTES {
+				return Err(InputTooLarge);
+			}
+			let front_format = Format::from_media(mime).ok_or(TypeMismatch)?;
+			let back_format = Format::from_media(back_mime).ok_or(TypeMismatch)?;
+			let front =
+				read_in_worker(executable.clone(), front_format, &front, ReceiptCodes::default())
+					.await?;
+			let back = read_in_worker(executable, back_format, &back, ReceiptCodes::default()).await?;
+			match (front, back) {
+				(
+					Evidence::Png {
+						bytes,
+						receipt_qr_codes,
+						..
+					},
+					Evidence::Png { bytes: back, .. },
+				) => {
+					Ok(Evidence::Png {
+						bytes,
+						receipt_qr_codes,
+						back: Some(back),
+					})
+				}
+				_ => Err(UnreadableDocument),
+			}
+		}
+		Input::File {
+			mime,
+			data,
+			receipt_qr_codes,
+			back: None,
 		} => {
 			let file = tokio::task::spawn_blocking(move || prepare_file(mime, data))
 				.await
@@ -325,6 +379,7 @@ async fn read_in_worker(
 			Ok(Evidence::Png {
 				bytes: output.slice(1..),
 				receipt_qr_codes,
+				back: None,
 			})
 		}
 		Some((1, failure)) => Err(serde_json::from_slice(failure).map_err(|_| UnreadableDocument)?),

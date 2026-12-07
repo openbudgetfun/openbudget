@@ -22,6 +22,11 @@ import 'journal_source.dart' as _i7l4hts2;
 import 'journal_status.dart' as _ivhj1h0b;
 import 'ledger_account_type.dart' as _itr586k3;
 import 'ledger_system_role.dart' as _if8rpjam;
+import 'notice_action.dart' as _iqubembp;
+import 'notice_deadline.dart' as _i3ndi0sa;
+import 'notice_kind.dart' as _ichixobn;
+import 'notice_stage.dart' as _i55t8neg;
+import 'notice_status.dart' as _il3s477e;
 import 'recurrence_frequency.dart' as _ieaa5lpg;
 import 'wallet_network.dart' as _i6lhrrpg;
 export 'account_balance_source.dart';
@@ -33,6 +38,11 @@ export 'journal_source.dart';
 export 'journal_status.dart';
 export 'ledger_account_type.dart';
 export 'ledger_system_role.dart';
+export 'notice_action.dart';
+export 'notice_deadline.dart';
+export 'notice_kind.dart';
+export 'notice_stage.dart';
+export 'notice_status.dart';
 export 'recurrence_frequency.dart';
 export 'wallet_network.dart';
 
@@ -60,6 +70,11 @@ class Protocol extends _iss.SerializationManager
           _iss.getType<_ivhj1h0b.JournalStatus>,
           _iss.getType<_itr586k3.LedgerAccountType>,
           _iss.getType<_if8rpjam.LedgerSystemRole>,
+          _iss.getType<_iqubembp.NoticeAction>,
+          _iss.getType<_i3ndi0sa.NoticeDeadline>,
+          _iss.getType<_ichixobn.NoticeKind>,
+          _iss.getType<_i55t8neg.NoticeStage>,
+          _iss.getType<_il3s477e.NoticeStatus>,
           _iss.getType<_ieaa5lpg.RecurrenceFrequency>,
           _iss.getType<_i6lhrrpg.WalletNetwork>,
           _iss.getType<_iajlz9u3.AccountBalanceSource?>,
@@ -71,6 +86,11 @@ class Protocol extends _iss.SerializationManager
           _iss.getType<_ivhj1h0b.JournalStatus?>,
           _iss.getType<_itr586k3.LedgerAccountType?>,
           _iss.getType<_if8rpjam.LedgerSystemRole?>,
+          _iss.getType<_iqubembp.NoticeAction?>,
+          _iss.getType<_i3ndi0sa.NoticeDeadline?>,
+          _iss.getType<_ichixobn.NoticeKind?>,
+          _iss.getType<_i55t8neg.NoticeStage?>,
+          _iss.getType<_il3s477e.NoticeStatus?>,
           _iss.getType<_ieaa5lpg.RecurrenceFrequency?>,
           _iss.getType<_i6lhrrpg.WalletNetwork?>,
         ],
@@ -85,6 +105,11 @@ class Protocol extends _iss.SerializationManager
           'JournalStatus',
           'LedgerAccountType',
           'LedgerSystemRole',
+          'NoticeAction',
+          'NoticeDeadline',
+          'NoticeKind',
+          'NoticeStage',
+          'NoticeStatus',
           'RecurrenceFrequency',
           'WalletNetwork',
         ],
@@ -148,6 +173,21 @@ class Protocol extends _iss.SerializationManager
     if (t == _if8rpjam.LedgerSystemRole) {
       return _if8rpjam.LedgerSystemRole.fromJson(data) as T;
     }
+    if (t == _iqubembp.NoticeAction) {
+      return _iqubembp.NoticeAction.fromJson(data) as T;
+    }
+    if (t == _i3ndi0sa.NoticeDeadline) {
+      return _i3ndi0sa.NoticeDeadline.fromJson(data) as T;
+    }
+    if (t == _ichixobn.NoticeKind) {
+      return _ichixobn.NoticeKind.fromJson(data) as T;
+    }
+    if (t == _i55t8neg.NoticeStage) {
+      return _i55t8neg.NoticeStage.fromJson(data) as T;
+    }
+    if (t == _il3s477e.NoticeStatus) {
+      return _il3s477e.NoticeStatus.fromJson(data) as T;
+    }
     if (t == _ieaa5lpg.RecurrenceFrequency) {
       return _ieaa5lpg.RecurrenceFrequency.fromJson(data) as T;
     }
@@ -189,6 +229,22 @@ class Protocol extends _iss.SerializationManager
       return (data != null ? _if8rpjam.LedgerSystemRole.fromJson(data) : null)
           as T;
     }
+    if (t == _iss.getType<_iqubembp.NoticeAction?>()) {
+      return (data != null ? _iqubembp.NoticeAction.fromJson(data) : null) as T;
+    }
+    if (t == _iss.getType<_i3ndi0sa.NoticeDeadline?>()) {
+      return (data != null ? _i3ndi0sa.NoticeDeadline.fromJson(data) : null)
+          as T;
+    }
+    if (t == _iss.getType<_ichixobn.NoticeKind?>()) {
+      return (data != null ? _ichixobn.NoticeKind.fromJson(data) : null) as T;
+    }
+    if (t == _iss.getType<_i55t8neg.NoticeStage?>()) {
+      return (data != null ? _i55t8neg.NoticeStage.fromJson(data) : null) as T;
+    }
+    if (t == _iss.getType<_il3s477e.NoticeStatus?>()) {
+      return (data != null ? _il3s477e.NoticeStatus.fromJson(data) : null) as T;
+    }
     if (t == _iss.getType<_ieaa5lpg.RecurrenceFrequency?>()) {
       return (data != null
               ? _ieaa5lpg.RecurrenceFrequency.fromJson(data)
@@ -213,6 +269,11 @@ class Protocol extends _iss.SerializationManager
       _ivhj1h0b.JournalStatus => 'JournalStatus',
       _itr586k3.LedgerAccountType => 'LedgerAccountType',
       _if8rpjam.LedgerSystemRole => 'LedgerSystemRole',
+      _iqubembp.NoticeAction => 'NoticeAction',
+      _i3ndi0sa.NoticeDeadline => 'NoticeDeadline',
+      _ichixobn.NoticeKind => 'NoticeKind',
+      _i55t8neg.NoticeStage => 'NoticeStage',
+      _il3s477e.NoticeStatus => 'NoticeStatus',
       _ieaa5lpg.RecurrenceFrequency => 'RecurrenceFrequency',
       _i6lhrrpg.WalletNetwork => 'WalletNetwork',
       _ => null,
@@ -247,6 +308,16 @@ class Protocol extends _iss.SerializationManager
         return 'LedgerAccountType';
       case _if8rpjam.LedgerSystemRole():
         return 'LedgerSystemRole';
+      case _iqubembp.NoticeAction():
+        return 'NoticeAction';
+      case _i3ndi0sa.NoticeDeadline():
+        return 'NoticeDeadline';
+      case _ichixobn.NoticeKind():
+        return 'NoticeKind';
+      case _i55t8neg.NoticeStage():
+        return 'NoticeStage';
+      case _il3s477e.NoticeStatus():
+        return 'NoticeStatus';
       case _ieaa5lpg.RecurrenceFrequency():
         return 'RecurrenceFrequency';
       case _i6lhrrpg.WalletNetwork():
@@ -287,6 +358,21 @@ class Protocol extends _iss.SerializationManager
     }
     if (dataClassName == 'LedgerSystemRole') {
       return deserialize<_if8rpjam.LedgerSystemRole>(data['data']);
+    }
+    if (dataClassName == 'NoticeAction') {
+      return deserialize<_iqubembp.NoticeAction>(data['data']);
+    }
+    if (dataClassName == 'NoticeDeadline') {
+      return deserialize<_i3ndi0sa.NoticeDeadline>(data['data']);
+    }
+    if (dataClassName == 'NoticeKind') {
+      return deserialize<_ichixobn.NoticeKind>(data['data']);
+    }
+    if (dataClassName == 'NoticeStage') {
+      return deserialize<_i55t8neg.NoticeStage>(data['data']);
+    }
+    if (dataClassName == 'NoticeStatus') {
+      return deserialize<_il3s477e.NoticeStatus>(data['data']);
     }
     if (dataClassName == 'RecurrenceFrequency') {
       return deserialize<_ieaa5lpg.RecurrenceFrequency>(data['data']);

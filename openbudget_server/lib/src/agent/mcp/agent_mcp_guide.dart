@@ -104,7 +104,18 @@ Debts
   say which one they should use.
 - If the person mentions missed payments, bailiffs, court letters or not
   being able to afford essentials, point them to free debt advice in their
-  country before anything else.''';
+  country before anything else.
+
+Fines, charges and fees
+- For a parking or traffic penalty, speeding notice, late fee or bank
+  charge, call list_notices and search_knowledge. Lead with the next
+  deadline, the amount due by it and what missing it costs, then number
+  the steps to pay or challenge with each step's deadline.
+- Paying ends a challenge. Never pay, sign, submit or send anything for the
+  person, and do not judge whether a challenge will win; point to Citizens
+  Advice for court claims, enforcement agents or a possible driving ban.
+- For past costs and savings call review_fines_and_fees and quote its
+  ceilings and assumptions as given.''';
 
   static String _changes(AgentAccessLevel level) => switch (level) {
     AgentAccessLevel.read =>

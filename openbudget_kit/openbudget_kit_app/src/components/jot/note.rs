@@ -7,6 +7,7 @@
 //! is plain data, so every intent's states are tested without a screen.
 
 mod moving;
+mod notice;
 mod reading;
 
 use std::collections::BTreeSet;
@@ -30,8 +31,10 @@ use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::NoticeDraft;
 
 pub(crate) use self::moving::sources;
+pub(crate) use self::notice::draft_for as notice_draft;
 pub(crate) use self::reading::note as read_note;
 use crate::components::account_register::HandOver;
 use crate::components::ledger_icons::Icon;
@@ -192,6 +195,9 @@ pub(crate) enum Kind {
 	Working,
 	/// A statement's rows, read by the model, to check in the import review.
 	Review,
+	/// A fine, penalty or fee letter, read by the model: what is due, by
+	/// when, and what missing the date costs.
+	Notice,
 }
 
 impl Kind {
@@ -208,6 +214,7 @@ impl Kind {
 			Self::Consent => "consent",
 			Self::Working => "working",
 			Self::Review => "review",
+			Self::Notice => "penalty",
 		}
 	}
 }
@@ -288,6 +295,13 @@ pub(crate) enum Act {
 	ReadAgain,
 	/// Opens the import review with a statement's rows, as a CSV.
 	Review { csv: String, currency: &'static str },
+	/// Tracks a notice read from a letter again, after tracking it
+	/// automatically failed or was stopped.
+	TrackNotice(Box<NoticeDraft>),
+	/// Stops tracking the notice with this id.
+	Untrack(String),
+	/// Takes a photo of the letter's back and reads both pages again.
+	AddBack,
 	/// Closes Jot without doing anything.
 	Close,
 }
@@ -348,6 +362,10 @@ pub(crate) struct Note {
 	pub(crate) affected: Vec<Affected>,
 	/// Where a move's money comes from.
 	pub(crate) source: Option<Source>,
+	/// A fine or fee's prices from today on, by date.
+	pub(crate) prices: Vec<crate::services::notices::Price>,
+	/// What can follow when a fine or fee is left unpaid.
+	pub(crate) warning: Option<String>,
 	/// Lines under the sentence that explain, never more than two.
 	pub(crate) lines: Vec<String>,
 	pub(crate) answers: Vec<Button>,
@@ -366,6 +384,8 @@ impl Note {
 			consequence: None,
 			affected: Vec::new(),
 			source: None,
+			prices: Vec::new(),
+			warning: None,
 			lines: Vec::new(),
 			answers: Vec::new(),
 			rows: Vec::new(),

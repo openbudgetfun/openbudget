@@ -4995,5 +4995,283 @@
         "type": "String"
       }
     }
+  },
+  "jotTomorrow": "tomorrow",
+  "jotNoticeCouncilPcn": "Parking penalty from a council",
+  "jotNoticePrivateParking": "Parking charge from a company",
+  "jotNoticeSpeeding": "Speeding notice",
+  "jotNoticeFixedPenalty": "Fixed penalty",
+  "jotNoticeCourtFine": "Court fine",
+  "jotNoticeLateFee": "Late payment fee",
+  "jotNoticeOverdraft": "Overdraft charge",
+  "jotNoticeBankCharge": "Bank charge",
+  "jotNoticeOther": "Fine or fee",
+  "jotNoticePayReducedBy": "Pay {amount} by {date} to keep the reduced price.",
+  "@jotNoticePayReducedBy": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeActBy": "{action} by {date}.",
+  "@jotNoticeActBy": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeAsks": "It asks for {amount}.",
+  "@jotNoticeAsks": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeNoDates": "The letter's dates weren't clear. Tracking works them out from the date of the notice.",
+  "jotNoticeMissBefore": "Missing that date costs ",
+  "jotNoticeMissAfter": " more.",
+  "jotNoticeChallengeBy": "You can challenge it until {date}. Paying ends a challenge.",
+  "@jotNoticeChallengeBy": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeSection172": "Not naming the driver in time can mean 6 points and a fine of up to £1,000.",
+  "jotNoticeNeeds": "To track it, add the date of the notice and the amount, or ask the Money Guide.",
+  "jotNoticeFrom": "From {issuer}.",
+  "@jotNoticeFrom": {
+    "placeholders": {
+      "issuer": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeFromRef": "From {issuer}, reference {reference}.",
+  "@jotNoticeFromRef": {
+    "placeholders": {
+      "issuer": {
+        "type": "String"
+      },
+      "reference": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeTrack": "Track and remind me",
+  "jotNoticeAddBack": "Add the back",
+  "jotNoticeTrackFailed": "Couldn't track it. Try again.",
+  "noticeActionPayReduced": "Pay the reduced amount",
+  "noticeActionChallenge": "Challenge it",
+  "noticeActionAppeal": "Appeal",
+  "noticeActionNameDriver": "Name the driver",
+  "noticeActionRespond": "Reply",
+  "noticeActionComplain": "Complain",
+  "noticeActionOmbudsman": "Ask the ombudsman",
+  "noticeActionPay": "Pay it",
+  "noticesTitle": "Fines and fees",
+  "noticesIntro": "Letters with a deadline: what's due now, by when, and what missing the date costs. Email reminders come before each date.",
+  "noticesScan": "Scan a letter",
+  "noticesEmpty": "No letters tracked yet. Scan a parking, speeding or fee letter, front then back, to get its dates.",
+  "noticesLoading": "Loading your letters…",
+  "noticesLoadFailed": "Couldn't load your letters.",
+  "noticesDueUntil": "{amount} until {date}.",
+  "@noticesDueUntil": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesDue": "{amount} due.",
+  "@noticesDue": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesUpTo": "up to {amount}",
+  "@noticesUpTo": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesMiss": "Missing {date} costs {amount} more.",
+  "@noticesMiss": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesDeadline": "{action} by {date}",
+  "@noticesDeadline": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesDueToday": "today",
+  "noticesOneDay": "1 day left",
+  "noticesDaysLeft": "{days} days left",
+  "@noticesDaysLeft": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesFromLetter": "date from the letter",
+  "noticesWorkedOut": "date worked out from the rules, counted carefully",
+  "noticesReference": "Reference {reference}",
+  "@noticesReference": {
+    "placeholders": {
+      "reference": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesChallengedStatus": "Challenged. Keep the reminders on in case the challenge is turned down.",
+  "noticesStepsHeading": "What the letter says to do",
+  "noticesHowPayReduced": "Pay the reduced amount the way the letter says, using its reference, and keep the receipt. Paying ends any challenge.",
+  "noticesHowPay": "Pay the way the letter says, using its reference, and keep the receipt. Paying ends any challenge.",
+  "noticesHowChallenge": "Write to the sender before the date with why the charge is wrong and any photos, permits or receipts. Keep a copy.",
+  "noticesHowAppeal": "Appeal to the independent body the letter names before the date. Appeals there are free.",
+  "noticesHowNameDriver": "Fill in the form with the driver's details and send it back before the date, even if you weren't driving.",
+  "noticesHowRespond": "Reply before the date in the way the letter asks.",
+  "noticesHowComplain": "Complain to the firm in writing and keep its reply. It has 8 weeks to give a final answer.",
+  "noticesHowOmbudsman": "Take the complaint to the Financial Ombudsman Service. It's free, and you have 6 months from the firm's final reply.",
+  "noticesPaid": "I've paid {amount}",
+  "@noticesPaid": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesDone": "Done",
+  "noticesChallenged": "I've challenged it",
+  "noticesCancelled": "It was cancelled",
+  "noticesRemindOn": "Email reminders: on",
+  "noticesRemindOff": "Email reminders: off",
+  "noticesStop": "Stop tracking",
+  "noticesSaveFailed": "Couldn't save that. Try again.",
+  "noticesSavingsHeading": "What fines and fees cost",
+  "noticesSpent": "{amount} on fines and fees in the last {months} months.",
+  "@noticesSpent": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesCouldHaveKept": "Acting by the first date could have kept up to {amount}, about {monthly} a month.",
+  "@noticesCouldHaveKept": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "monthly": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesHasKept": "Letters tracked here have kept {amount}.",
+  "@noticesHasKept": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesNoneFound": "No fines or fees found in the last {months} months.",
+  "@noticesNoneFound": {
+    "placeholders": {
+      "months": {
+        "type": "String"
+      }
+    }
+  },
+  "noticesGuidance": "Guidance, not legal advice. Citizens Advice can help with a fine or fee for free.",
+  "jotNoticeBackFailed": "That photo can't be read with the front. Take a JPEG or PNG photo of the back; both pages together must be under 12 MB.",
+  "jotNoticeAsksOrReduced": "It asks for {full}, or {reduced} if paid early.",
+  "@jotNoticeAsksOrReduced": {
+    "placeholders": {
+      "full": {
+        "type": "String"
+      },
+      "reduced": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeTrackToDate": "Tracking works out the last day for each price from the date of the notice, and reminds you before it.",
+  "noticePriceUntil": "Until {date}",
+  "@noticePriceUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "noticePriceAfter": "After that",
+  "noticePriceNow": "now",
+  "noticePricesHeading": "What it costs, by date",
+  "noticeEscalationCouncilPcn": "Still unpaid after the full price, a charge certificate adds 50%, then the council can register the debt at court for £8 more and send enforcement agents.",
+  "noticeEscalationPrivate": "Still unpaid, it can go to debt collectors, who can add up to £70, and the company can take it to court.",
+  "noticeEscalationSpeeding": "Not returning the form in 28 days can mean 6 points and a fine of up to £1,000. A fixed penalty is usually £100 and 3 points; in court the fine can reach £1,000, or £2,500 on a motorway.",
+  "noticeEscalationFixedPenalty": "Not paid within 28 days, a fixed penalty usually goes up by 50%.",
+  "noticeEscalationCardFee": "A credit card late, over-limit or failed payment fee above £12 can be reclaimed.",
+  "noticeEscalationBankFee": "Since April 2020 overdrafts have one interest rate and no fixed fees. The bank has 8 weeks to answer a complaint, then the Financial Ombudsman is free.",
+  "jotNoticeTrackedLabel": "Tracked · {kind}",
+  "@jotNoticeTrackedLabel": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "jotNoticeTracking": "Tracking it and working out its dates…",
+  "jotNoticeNotTracked": "Couldn't track it automatically.",
+  "jotNoticeStopped": "Not tracked.",
+  "jotNoticeReminders": "Email reminders come before each date. The steps are on Fines and fees.",
+  "jotNoticeSeeSteps": "See the steps",
+  "jotNoticeStop": "Stop tracking",
+  "jotNoticePayBy": "Pay {amount} by {date} to keep that price.",
+  "@jotNoticePayBy": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
   }
 }
