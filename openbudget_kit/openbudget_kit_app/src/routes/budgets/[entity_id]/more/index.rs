@@ -44,6 +44,7 @@ use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
 use crate::routes::Goals;
+use crate::routes::Imagine;
 use crate::routes::InboxReceipts;
 use crate::routes::Invoices;
 use crate::routes::Login;
@@ -339,6 +340,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				.role(Role::Navigation)
 				.aria_label("More screens")
 				.child(navigation_row(navigation, "Goals", Goals::new(id())))
+				.child(navigation_row(navigation, "Imagine", Imagine::new(id())))
 				.child(navigation_row(
 					navigation,
 					"What if I bought…",

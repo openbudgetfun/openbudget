@@ -1,6 +1,7 @@
 ---
 openbudget_core: feat
 openbudget_server: feat
+openbudget_client: feat
 ---
 
 # Imagined futures
