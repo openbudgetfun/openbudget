@@ -38,7 +38,10 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
-	let mut backend = reader.router();
+	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps. Dart signs
+	// them in and runs the tools; see `openbudget_kit_backend::mcp`.
+	let mcp = openbudget_kit_backend::mcp::Mcp::from_env()?;
+	let mut backend = reader.router().merge(mcp.router());
 	// Serverpod hands invoice emails to this route; without a shared mail
 	// secret it is not mounted.
 	if let Some(mail) = InvoiceMail::from_env()? {
