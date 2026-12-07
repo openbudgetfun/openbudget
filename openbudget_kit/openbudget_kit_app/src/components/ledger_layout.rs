@@ -51,16 +51,43 @@ pub(crate) enum Form {
 }
 
 impl Form {
+	/// The panel's own size and corners, inside its [`frame`](Self::frame).
 	fn panel(self) -> &'static str {
 		match self {
-			Self::Fit => "max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[480px]",
-			Self::Full => {
-				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[420px] min-[900px]:rounded-none"
-			}
+			Self::Fit | Self::Dialog => "max-h-full min-h-0 min-w-0 w-full shrink rounded-2xl",
+			Self::Full | Self::Wide => "h-full min-w-0 w-full rounded-2xl min-[900px]:rounded-none",
+		}
+	}
+
+	/// The panel's corners, which its edge follows.
+	fn corners(self) -> &'static str {
+		match self {
+			Self::Fit | Self::Dialog => "rounded-2xl",
+			Self::Full | Self::Wide => "rounded-2xl min-[900px]:rounded-none",
+		}
+	}
+
+	/// The box the panel and its offset shadow share: the panel's size. The
+	/// shadow reaches past it, as a sticker card's does.
+	fn frame(self) -> &'static str {
+		match self {
+			Self::Fit => "relative min-w-0 max-h-full w-full max-w-[35rem] min-[900px]:w-[480px]",
+			Self::Dialog => "relative min-w-0 max-h-full w-full max-w-[35rem] min-[900px]:w-[440px]",
+			Self::Full => "relative min-w-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]",
 			Self::Wide => {
-				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[720px] min-[900px]:max-w-full min-[900px]:rounded-none"
+				"relative min-w-0 h-full w-full max-w-[35rem] min-[900px]:w-[720px] min-[900px]:max-w-full"
 			}
-			Self::Dialog => "max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[440px]",
+		}
+	}
+
+	/// The offset shadow behind a card in the middle of a wide screen, as a
+	/// sticker card has. Drawers on the edge and phone sheets have none.
+	fn shadow(self) -> Option<&'static str> {
+		match self {
+			Self::Fit | Self::Dialog if crate::navigation::table_width() => {
+				Some("absolute top-[6px] left-[6px] -right-[6px] -bottom-[6px] rounded-2xl")
+			}
+			_ => None,
 		}
 	}
 
@@ -214,6 +241,16 @@ pub(crate) fn sheet(
 			}
 			EventOutcome::Unhandled
 		})
+		// The panel's own edge, in the app's ink, as a sticker card's is:
+		// drawn first, under the content, so nothing inside moves for it.
+		.child(
+			View()
+				.test_id("sheet-edge")
+				.aria_hidden(true)
+				.class("absolute inset-0 border-2")
+				.class(form.corners())
+				.class(tone_class("border", BALLPOINT)),
+		)
 		.children(header.map(docked_header))
 		.children(done)
 		.child(View().test_id(SHEET_NOTICE).class("shrink-0"))
@@ -261,7 +298,7 @@ pub(crate) fn sheet(
 					.class(tone_class("bg", SCRIM))
 					.on_press(move || close()),
 			)
-			.child(panel.on_key(escape));
+			.child(framed(form, panel.on_key(escape)));
 	}
 	// A browser's modal hears Escape itself, even when focus has left the
 	// sheet's controls for the sheet, so its request to close steps back
@@ -273,7 +310,20 @@ pub(crate) fn sheet(
 		.class("p-0 border-0")
 		.class(form.placement())
 		.class(tone_class("bg", SCRIM))
-		.child(panel.on_key(escape))
+		.child(framed(form, panel.on_key(escape)))
+}
+
+/// The panel in its frame, over its offset shadow.
+fn framed(form: Form, panel: Element) -> Element {
+	View()
+		.class(form.frame())
+		.children(form.shadow().map(|shadow| {
+			View()
+				.aria_hidden(true)
+				.class(shadow)
+				.class(tone_class("bg", BALLPOINT))
+		}))
+		.child(panel)
 }
 
 /// Whether `element` is a sheet: a modal, or the modal dialog a native host

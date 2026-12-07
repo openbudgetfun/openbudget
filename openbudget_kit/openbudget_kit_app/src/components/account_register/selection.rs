@@ -447,7 +447,16 @@ impl Ledger {
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
 		let category = self.category_label(row);
 		let date = calm_forms::display_date(&transaction.date);
-		let amount = budget_amount(transaction.amount_minor, &row.account_currency_code);
+		// The direction is said in words and colour, not a minus sign.
+		let amount = budget_amount(
+			transaction.amount_minor.saturating_abs(),
+			&row.account_currency_code,
+		);
+		let direction = match transaction.amount_minor.signum() {
+			-1 => "Spent",
+			1 => "Received",
+			_ => "Nothing moved",
+		};
 		let on_amount = if transaction.amount_minor < 0 {
 			OVERSPENT_MARKER
 		} else if transaction.amount_minor > 0 {
@@ -481,6 +490,11 @@ impl Ledger {
 			);
 		let mut detail = View()
 			.class("gap-3")
+			.child(
+				Text(direction)
+					.class("text-sm font-semibold")
+					.class(tone_class("text", INK_2)),
+			)
 			.child(detail_marker(
 				Text(amount).class(FIGURES).class("text-4xl"),
 				on_amount,

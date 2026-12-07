@@ -199,6 +199,22 @@ const FREQUENCIES: [RecurrenceFrequency; 5] = [
 	RecurrenceFrequency::Daily,
 ];
 
+/// A schedule's amount as it is shown: no minus sign, since the column and
+/// its ink say which way the money goes; money coming in is marked "+".
+fn shown(schedule: &RecurringTransaction, account: Option<&Account>) -> String {
+	let figure = amount(schedule, account);
+	match figure.strip_prefix('-') {
+		Some(out) => out.to_owned(),
+		None if schedule.amount_minor > 0 => format!("+{figure}"),
+		None => figure,
+	}
+}
+
+/// The ink of a schedule's shown amount: green for money coming in.
+fn shown_ink(schedule: &RecurringTransaction) -> leptoskit_skribble::Tone {
+	if schedule.amount_minor > 0 { FUNDED_PEN } else { INK }
+}
+
 /// A schedule's amount in its account's currency.
 fn amount(schedule: &RecurringTransaction, account: Option<&Account>) -> String {
 	account.map_or_else(
@@ -1330,7 +1346,6 @@ fn row(
 	};
 	let account = snapshot.account(schedule);
 	let state = standing(snapshot, schedule);
-	let figure = amount(record, account);
 	let quiet = !record.is_active;
 	let target = Recurring {
 		id: Some(id),
@@ -1354,10 +1369,10 @@ fn row(
 			calm::Line::Small,
 			"",
 		));
-	let figure_text = Text(figure)
+	let figure_text = Text(shown(record, account))
 		.class(FIGURES)
 		.class("shrink-0 text-base")
-		.class(tone_class("text", if quiet { INK_3 } else { INK }));
+		.class(tone_class("text", if quiet { INK_3 } else { shown_ink(record) }));
 	let mut link = screen
 		.navigation
 		.link_replace(target, spoken(snapshot, schedule))
@@ -1789,7 +1804,12 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 								"",
 							))
 							.child(View().class("flex-1"))
-							.child(Text(figure).class(FIGURES).class("shrink-0 text-sm")),
+							.child(
+								Text(shown(&schedule.row, snapshot.account(schedule)))
+									.class(FIGURES)
+									.class("shrink-0 text-sm")
+									.class(tone_class("text", shown_ink(&schedule.row))),
+							),
 					)
 				}))
 		}
@@ -2002,10 +2022,11 @@ fn detail(
 			View()
 				.class("gap-1")
 				.child(
-					Text(amount(row, account))
+					Text(shown(row, account))
 						.class(FIGURES)
-						.class("text-2xl")
-						.class(LARGE_LEADING),
+						.class("text-3xl")
+						.class(LARGE_LEADING)
+						.class(tone_class("text", shown_ink(row))),
 				)
 				.child(
 					Text(direction)

@@ -332,17 +332,26 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						),
 				)
 				.child(
-					crate::components::calm_forms::account_row(
-						&account.name,
-						&crate::components::balances::account_figure(
+					{
+						// On a phone row the debt is said in the line under
+						// the name, so the amount keeps to one line.
+						let figure = crate::components::balances::account_figure(
 							&account.kind,
 							account.balance_minor,
 							&account.currency_code,
-						),
-						overdrawn,
-						Some(format!("{}{status}", account.currency_code)),
-						false,
-					)
+						);
+						let (amount, owes) = match figure.strip_suffix(" owed") {
+							Some(amount) => (amount.to_owned(), " · Owed on this card"),
+							None => (figure.clone(), ""),
+						};
+						crate::components::calm_forms::account_row(
+							&account.name,
+							&amount,
+							overdrawn,
+							Some(format!("{}{status}{owes}", account.currency_code)),
+							false,
+						)
+					}
 					.class("relative min-h-16 min-w-0 flex-1 px-2")
 					.on_press(move || {
 						if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
@@ -378,11 +387,53 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			open.len(),
 			if open.len() == 1 { "" } else { "s" }
 		);
+		// On a desktop page the sticker runs the page's width: the total,
+		// what is held and owed, and where the money sits.
+		let held: i64 = open.iter().map(|account| account.balance_minor.max(0)).sum();
+		let owed: i64 = open.iter().map(|account| account.balance_minor.min(0)).sum();
+		let spread = grid.then(|| {
+			let shares = open
+				.iter()
+				.filter(|account| account.balance_minor > 0)
+				.map(|account| {
+					crate::components::charts::Share::new(
+						account.name.clone(),
+						account.balance_minor,
+						crate::theme::hue_for(&account.name),
+					)
+				})
+				.collect();
+			View()
+				.class("min-w-0 flex-1 gap-2 pt-1")
+				.child(
+					Text(if owed < 0 {
+						format!(
+							"Held {} · Owed {}",
+							budget_amount(held, &code),
+							budget_amount(-owed, &code)
+						)
+					} else {
+						format!("Held {}", budget_amount(held, &code))
+					})
+					.class("text-sm font-semibold"),
+				)
+				.child(
+					crate::components::charts::ShareBar::new(
+						"accounts-spread",
+						"Where the money is held",
+						code.clone(),
+						shares,
+					)
+					.render(),
+				)
+		});
 		crate::components::sketch::sticker(
 			crate::theme::MINT,
 			73,
 			View()
-				.class("gap-1 px-4 py-3")
+				.class(if grid { "flex-row items-start gap-8 px-5 py-4" } else { "px-4 py-3" })
+				.child(View()
+				.class("gap-1")
 				.test_id("accounts-total")
 				.aria_label(format!("In your budget {}. {note}", calm::spoken_amount(&figure)))
 				.child(
@@ -402,7 +453,8 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						.aria_hidden(true)
 						.class("text-sm")
 						.class(tone_class("text", crate::theme::INK_2)),
-				),
+				))
+				.children(spread),
 		)
 	});
 	if grid && !cards.is_empty() {
@@ -416,7 +468,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	}
 	let total = total.map(|sticker| {
 		if grid {
-			View().class("flex-row").child(sticker.class("w-[17rem]"))
+			View().class("max-w-[54rem]").child(sticker)
 		} else {
 			sticker
 		}
@@ -532,16 +584,31 @@ fn account_card(
 										),
 								),
 						)
-						.child(
-							Text(figure)
-								.class(FIGURES)
-								.class("text-3xl")
-								.class(crate::theme::LARGE_LEADING)
-								.class(tone_class(
-									"text",
-									if overdrawn.is_some() { OVERSPENT_PEN } else { on },
-								)),
-						),
+						.child({
+							// "owed" is a caption under a card's figure, not
+							// part of the hero number.
+							let (amount, caption) = match figure.strip_suffix(" owed") {
+								Some(amount) => (amount.to_owned(), Some("owed on this card")),
+								None => (figure.clone(), None),
+							};
+							View()
+								.class("gap-0.5")
+								.child(
+									Text(amount)
+										.class(FIGURES)
+										.class("text-3xl")
+										.class(crate::theme::LARGE_LEADING)
+										.class(tone_class(
+											"text",
+											if overdrawn.is_some() { OVERSPENT_PEN } else { on },
+										)),
+								)
+								.children(caption.map(|caption| {
+									Text(caption)
+										.class("text-sm font-semibold")
+										.class(tone_class("text", on))
+								}))
+						}),
 				)),
 		)
 		.child(

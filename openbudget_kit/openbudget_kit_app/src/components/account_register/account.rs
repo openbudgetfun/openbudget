@@ -21,8 +21,6 @@ use crate::routes::Accounts;
 use crate::services::tasks;
 use crate::components::balances::budget_amount;
 use crate::theme::FIGURES;
-use crate::theme::INK_2;
-use crate::theme::MIST;
 use leptoskit_skribble::ink::tone_class;
 
 /// A field in this sheet: drawn in the same hand as the rest of the app's
