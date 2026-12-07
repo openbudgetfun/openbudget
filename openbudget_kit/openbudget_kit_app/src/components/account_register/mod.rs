@@ -341,7 +341,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							&account.currency_code,
 						);
 						let (amount, owes) = match figure.strip_suffix(" owed") {
-							Some(amount) => (amount.to_owned(), " · Owed on this card"),
+							Some(amount) => (amount.to_owned(), " · Owed"),
 							None => (figure.clone(), ""),
 						};
 						crate::components::calm_forms::account_row(
@@ -392,14 +392,25 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let held: i64 = open.iter().map(|account| account.balance_minor.max(0)).sum();
 		let owed: i64 = open.iter().map(|account| account.balance_minor.min(0)).sum();
 		let spread = grid.then(|| {
+			// What is owed takes its share too, in coral, so the bar shows
+			// everything the label names.
 			let shares = open
 				.iter()
-				.filter(|account| account.balance_minor > 0)
+				.filter(|account| account.balance_minor != 0)
 				.map(|account| {
+					let owes = account.balance_minor < 0;
 					crate::components::charts::Share::new(
-						account.name.clone(),
-						account.balance_minor,
-						crate::theme::hue_for(&account.name),
+						if owes {
+							format!("{} (owed)", account.name)
+						} else {
+							account.name.clone()
+						},
+						account.balance_minor.saturating_abs(),
+						if owes {
+							crate::theme::CORAL
+						} else {
+							crate::theme::hue_for(&account.name)
+						},
 					)
 				})
 				.collect();
@@ -420,7 +431,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				.child(
 					crate::components::charts::ShareBar::new(
 						"accounts-spread",
-						"Where the money is held",
+						"Held and owed, by account",
 						code.clone(),
 						shares,
 					)
@@ -588,11 +599,11 @@ fn account_card(
 							// "owed" is a caption under a card's figure, not
 							// part of the hero number.
 							let (amount, caption) = match figure.strip_suffix(" owed") {
-								Some(amount) => (amount.to_owned(), Some("owed on this card")),
+								Some(amount) => (amount.to_owned(), Some("owed")),
 								None => (figure.clone(), None),
 							};
 							View()
-								.class("gap-0.5")
+								.class("flex-row flex-wrap items-end gap-x-2")
 								.child(
 									Text(amount)
 										.class(FIGURES)
@@ -605,7 +616,7 @@ fn account_card(
 								)
 								.children(caption.map(|caption| {
 									Text(caption)
-										.class("text-sm font-semibold")
+										.class("pb-1 text-sm font-semibold")
 										.class(tone_class("text", on))
 								}))
 						}),
