@@ -6,6 +6,7 @@ import 'package:openbudget_server/src/budget/budget_month_service.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/goals/goal_agent_tools.dart';
+import 'package:openbudget_server/src/imagine/imagine_agent_tools.dart';
 import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
@@ -317,6 +318,7 @@ class AgentToolRegistry {
     ),
     ...PurchaseAgentTools.definitions(canPropose: canPropose),
     ...GoalAgentTools.definitions(canPropose: canPropose),
+    ...ImagineAgentTools.definitions(),
     if (canPropose) ...[
       _tool(
         name: 'propose_move_money',
@@ -463,6 +465,12 @@ class AgentToolRegistry {
         context.session,
         userId: context.userId,
         conversationId: context.conversationId,
+        name: name,
+        args: args,
+      ),
+      _ when ImagineAgentTools.handles(name) => ImagineAgentTools.call(
+        context.session,
+        userId: context.userId,
         name: name,
         args: args,
       ),

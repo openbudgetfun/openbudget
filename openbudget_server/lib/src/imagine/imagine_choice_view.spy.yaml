@@ -1,0 +1,12 @@
+### One choice of an idea's input and the figure it stands for.
+class: ImagineChoiceView
+fields:
+  id: String
+  label: String
+  ### The figure in the budget's currency, or null when it carries no money
+  ### or no exchange rate is known.
+  amountMinor: int?
+  ### The figure as the source gives it.
+  referenceMinor: int?
+  referenceCurrencyCode: String?
+  sourceId: String?

@@ -1,0 +1,11 @@
+### When a big cost could be met, and the pay it would take in time.
+class: BigCostOutcomeView
+fields:
+  label: String
+  amountMinor: int
+  targetMonths: int
+  ### Month today's money would meet it, or null within 100 years.
+  monthOnTodaysPath: int?
+  monthOnImaginedPath: int?
+  monthlySavingNeededMinor: int
+  grossAnnualNeededMinor: int

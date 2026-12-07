@@ -1,0 +1,7 @@
+### One deduction from pay, for a whole year.
+class: TakeHomeLineView
+fields:
+  label: String
+  ### tax or contribution.
+  kind: String
+  annualMinor: int
