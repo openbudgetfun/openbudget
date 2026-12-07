@@ -421,7 +421,7 @@ fn list(
 				};
 				View()
 					.aria_hidden(true)
-					.class("shrink-0 flex-row items-center gap-5")
+					.class("flex-row items-center gap-5")
 					.child(crate::components::charts::sparkline(&trend, hue, "Spending by month"))
 					.child(figure(
 						"TO ASSIGN",
@@ -441,10 +441,15 @@ fn list(
 			.test_id("budget-row")
 			.class("relative min-h-16 flex-row items-center gap-4 rounded-lg px-4 py-3")
 			.child(monogram_tile(&budget.name))
-			.child(name)
-			.children(glance);
+			.child(name);
 		let seed = 41 + budget.name.len() as i64;
-		let card = crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)));
+		// The figures take their own line under the name, so a half-width
+		// column never cuts them off.
+		let row = row
+			.class("flex-wrap")
+			.child(Icon::Right.draw("size-4", hue.pen))
+			.children(glance.map(|glance| glance.class("w-full pl-[3.75rem] justify-between")));
+		let card = crate::components::sketch::sticker(hue, seed, row);
 		if !wide {
 			return card;
 		}
