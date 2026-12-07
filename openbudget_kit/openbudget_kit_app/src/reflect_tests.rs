@@ -434,7 +434,7 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 			tester
 				.find(&Finder::aria_role(Role::Table, "Month by month"))
 				.unwrap();
-			tester.get_by_text("Ready to assign at month end").unwrap();
+			tester.get_by_text("Left to assign").unwrap();
 			tester.get_by_text("All figures in GBP").unwrap();
 			calm::assert_disabled_controls_say_why(&tester);
 		})

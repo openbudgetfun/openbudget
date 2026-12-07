@@ -207,6 +207,26 @@ pub fn category_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> std::colle
 	names.into_iter().map(str::to_owned).zip(dealt).collect()
 }
 
+/// The letters on a category's tile: its first letter, or its first two
+/// when another of `names` starts with the same letter, so Energy and
+/// Eating out read as "En" and "Ea" rather than two "E"s.
+pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+	let letters: Vec<char> = name.trim().chars().filter(|c| c.is_alphanumeric()).collect();
+	let Some(first) = letters.first().map(|c| c.to_lowercase().next().unwrap_or(*c)) else {
+		return String::new();
+	};
+	let shared = names.into_iter().filter(|other| other.trim() != name.trim()).any(|other| {
+		other.trim().chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next()) == Some(first)
+	});
+	let mut mark: String = letters[0].to_uppercase().collect();
+	if shared {
+		if let Some(second) = letters.get(1) {
+			mark.extend(second.to_lowercase());
+		}
+	}
+	mark
+}
+
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
@@ -437,7 +457,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
-		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.6}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.75}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]{{color:var(--budget-disabled-ink)!important}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=currentColor]){{color:var(--budget-disabled-fill)!important}}
 		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=none]){{color:var(--budget-disabled-ink)!important;opacity:.7}}
@@ -522,6 +542,15 @@ mod tests {
 
 	/// Every pair the ledger draws, measured with the WCAG formula in both
 	/// appearances: 4.5:1 for text, 3:1 for strokes, fills and focus rings.
+	#[test]
+	fn category_marks_add_a_letter_only_where_initials_meet() {
+		let names = ["Energy", "Eating out", "Groceries", "Bills"];
+		assert_eq!(category_mark("Energy", names), "En");
+		assert_eq!(category_mark("Eating out", names), "Ea");
+		assert_eq!(category_mark("Groceries", names), "G");
+		assert_eq!(category_mark("", names), "");
+	}
+
 	#[test]
 	fn ledger_colours_keep_readable_contrast_in_both_appearances() {
 		for appearance in Appearance::ALL {

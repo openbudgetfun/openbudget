@@ -455,7 +455,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 		.child(layer(&drawing))
 }
 
-fn row_name(name: &str, hue: crate::theme::Hue) -> Element {
+fn row_name(name: &str, hue: crate::theme::Hue, letters: String) -> Element {
 	let first = name.chars().next().unwrap_or_default();
 	let emoji = matches!(first, '\u{1f000}'..='\u{1faff}' | '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}');
 	let (mark, label) = if emoji {
@@ -464,7 +464,7 @@ fn row_name(name: &str, hue: crate::theme::Hue) -> Element {
 			|(icon, rest)| (icon.to_owned(), rest),
 		)
 	} else {
-		(first.to_uppercase().collect(), name)
+		(letters, name)
 	};
 	let slot = View()
 		.aria_hidden(true)
@@ -613,9 +613,10 @@ fn category(
 		.get(name.as_str())
 		.copied()
 		.unwrap_or_else(|| hue_for(name));
+	let letters = crate::theme::category_mark(name, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 	let selector = |class: &str, responsive: &str, desktop: bool| {
 		let Some(id) = id.clone() else {
-			return row_name(name, hue).class(class).class(responsive);
+			return row_name(name, hue, letters.clone()).class(class).class(responsive);
 		};
 		let selection = selection.clone();
 		let keys = selection.clone();
@@ -629,7 +630,7 @@ fn category(
 			.class("min-h-11 justify-center min-[900px]:min-h-9")
 			.tab_index(if tab { 0 } else { -1 })
 			.test_id(format!("plan-category-{id}"))
-			.child(row_name(name, hue));
+			.child(row_name(name, hue, letters.clone()));
 		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
 		} else if !tab {

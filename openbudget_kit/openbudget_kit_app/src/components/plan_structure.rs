@@ -408,6 +408,43 @@ impl Structure {
 			.on_key(move |key| command_enter(key, &*save))
 	}
 
+}
+
+/// A few common names to start from, each a chip that fills the field, for
+/// a new group or category; a rename keeps its own name.
+fn ideas(label: &str, initial: &str, draft: RwSignal<String>) -> Option<Element> {
+	let names: &[&str] = match label {
+		"Group name" if initial.is_empty() => &["Bills", "Everyday", "Saving", "Fun", "Holidays", "Kids"],
+		"Category name" if initial.is_empty() => &["Groceries", "Eating out", "Transport", "Gym", "Gifts", "Clothes"],
+		_ => return None,
+	};
+	Some(
+		View()
+			.class("gap-2")
+			.child(Text("Ideas").class("text-sm font-semibold"))
+			.child(
+				View()
+					.role(Role::Group)
+					.aria_label("Name ideas")
+					.class("flex-row flex-wrap gap-2")
+					.children(names.iter().map(|name| {
+						let (fill, words) = crate::theme::hue_for(name).badge();
+						let chosen = (*name).to_owned();
+						Pressable(format!("Use {name}"))
+							.class("min-h-11 items-center justify-center rounded-lg px-3")
+							.class(leptoskit_skribble::ink::tone_class("bg", fill))
+							.child(
+								Text((*name).to_owned())
+									.class("text-sm font-semibold")
+									.class(leptoskit_skribble::ink::tone_class("text", words)),
+							)
+							.on_press(move || draft.set(chosen.clone()))
+					})),
+			),
+	)
+}
+
+impl Structure {
 	fn group(&self, group: &Category) -> Element {
 		let Some(id) = group.id.as_deref() else {
 			return View();

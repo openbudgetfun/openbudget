@@ -371,6 +371,18 @@ fn bar_legend(row: &EnvelopeMonth, currency: &str) -> Element {
 			format!("Overspent by {}", budget_amount(-row.available_minor, currency)),
 		));
 	}
+	// Where the money on the bar came from, so "left" adds up.
+	if row.carryover_minor != 0 {
+		legend = legend.child(
+			Text(format!(
+				"{} carried in + {} assigned",
+				budget_amount(row.carryover_minor, currency),
+				budget_amount(row.allocated_minor, currency)
+			))
+			.class("w-full text-sm")
+			.class(tone_class("text", INK_2)),
+		);
+	}
 	legend = legend
 		.child(item(true, format!("{} spent", budget_amount(spent, currency))))
 		.child(item(
@@ -611,7 +623,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 		.children(rows.into_iter().map(|(id, label, available, state)| {
 			let go = go.clone();
 			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
-			let initial: String = label.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+			let initial = crate::theme::category_mark(&label, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 			Pressable(label.clone())
 				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
 				.class(tone_class("hover:bg", MIST_2))

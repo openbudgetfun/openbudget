@@ -355,7 +355,32 @@ fn list(
 			.child(name);
 		let hue = crate::theme::hue_for(&budget.name);
 		let seed = 41 + budget.name.len() as i64;
-		crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)))
+		let card = crate::components::sketch::sticker(hue, seed, row.child(Icon::Right.draw("size-4", hue.pen)));
+		if !wide {
+			return card;
+		}
+		// On a desk, a budget also offers its other screens, one tap away.
+		let mut places = vec![
+			("accounts", "Accounts", Icon::Accounts),
+			("reflect", "Reflect", Icon::Reflect),
+			("recurring", "Recurring", Icon::Recurring),
+		];
+		if books_available(&budget) {
+			places.push(("books", "Books", Icon::Books));
+		}
+		places.push(("taxes", "Taxes", Icon::Taxes));
+		let shortcuts = View()
+			.class("flex-row flex-wrap gap-x-1 gap-y-1 px-2")
+			.children(places.into_iter().map(|(section, label, icon)| {
+				navigation
+					.link(section_route(Some(section), &budget), format!("{label} for {}", budget.name))
+					.role(Role::Link)
+					.class("min-h-9 flex-row items-center gap-1.5 rounded-lg px-2")
+					.class(tone_class("hover:bg", crate::theme::MIST_2))
+					.child(icon.draw("size-4", hue.pen))
+					.child(Text(label).class("text-sm font-semibold"))
+			}));
+		View().class("gap-1").child(card).child(shortcuts)
 	});
 	View()
 		.class("w-full gap-1")

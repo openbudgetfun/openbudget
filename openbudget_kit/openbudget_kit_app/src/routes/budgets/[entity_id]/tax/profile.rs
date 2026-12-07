@@ -207,7 +207,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				)
 				.child(hinted(
 					"VAT",
-					Some("Registered with HMRC to charge VAT."),
+					Some("Yes if the business is registered with HMRC to charge VAT."),
 					[("Yes", true), ("No", false)].map(|(label, value)| {
 						calm_forms::choice(label, f.sales == value)
 							.aria_label(format!("VAT: {label}"))
@@ -216,7 +216,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				))
 				.child(hinted(
 					"Tax resident",
-					Some("Usually yes if you lived in the UK this tax year. HMRC’s residence test decides."),
+					Some("Usually yes if you lived in the UK this tax year; HMRC’s residence test decides."),
 					[
 						("Yes", Some(true)),
 						("No", Some(false)),
@@ -230,7 +230,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				))
 				.child(hinted(
 					"US person",
-					Some("A US citizen or green card holder, wherever you live."),
+					Some("Yes if you are a US citizen or green card holder, wherever you live."),
 					[
 						("Yes", Some(true)),
 						("No", Some(false)),
@@ -244,7 +244,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 				))
 				.child(hinted(
 					"Scottish taxpayer",
-					Some("You live in Scotland, so Scottish income tax bands apply."),
+					Some("Yes if you live in Scotland; Scottish income tax bands then apply."),
 					[("Yes", true), ("No", false)].map(|(label, value)| {
 						calm_forms::choice(label, f.scottish == value)
 							.aria_label(format!("Scottish taxpayer: {label}"))

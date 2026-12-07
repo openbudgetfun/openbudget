@@ -1170,7 +1170,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 		.child(header("Spending", true))
 		.child(header("Kept", true));
 	if full {
-		head = head.child(header("Ready to assign at month end", true));
+		head = head.child(header("Left to assign", true));
 	}
 
 	let rows = report.months.iter().rev().map(|month| {

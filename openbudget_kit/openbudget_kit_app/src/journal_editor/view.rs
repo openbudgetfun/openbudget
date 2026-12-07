@@ -995,8 +995,6 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 
 	let save = screen.clone();
 	let post = screen.clone();
-	// Disabled hand-drawn buttons are dimmed, as `HandButton` dims its own.
-	let dimmed = if reason.is_some() { "opacity-50" } else { "" };
 	View()
 		.class("gap-2")
 		.child(statement)
@@ -1006,7 +1004,6 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				.child(
 					View().class("min-w-36 flex-1 min-[900px]:flex-none").child(
 						SketchButton("Save draft")
-							.class(dimmed)
 							.unavailable(reason.clone())
 							.on_press(move || save.submit(false)),
 					),
@@ -1014,7 +1011,6 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				.child(
 					View().class("min-w-36 flex-1 min-[900px]:flex-none").child(
 						SketchPrimary("Post entry")
-							.class(dimmed)
 							.unavailable(reason.clone())
 							.on_press(move || post.confirm()),
 					),

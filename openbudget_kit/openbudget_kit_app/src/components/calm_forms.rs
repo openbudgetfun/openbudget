@@ -15,11 +15,11 @@ use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
+use crate::theme::CONTROL;
 use crate::theme::FIGURES;
 use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
 use crate::theme::PAPER;
-use crate::theme::RULE;
 use crate::theme::SELECT;
 use crate::theme::TRANSPARENT;
 
@@ -363,7 +363,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		control
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 rounded-xl border-2 px-3 py-2.5")
-			.class(tone_class("border", if selected { BALLPOINT } else { RULE }))
+			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
 			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
 			.child(
 				View()
@@ -380,7 +380,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			// The chosen chip is lifted onto paper inside a ballpoint
 			// outline, which shows on a tinted card as well as on the page.
 			.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 pl-1 pr-3")
-			.class(tone_class("border", if selected { BALLPOINT } else { RULE }))
+			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
 			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
 			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
 	};

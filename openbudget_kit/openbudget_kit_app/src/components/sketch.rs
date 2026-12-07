@@ -202,11 +202,6 @@ pub fn HandButton(
 	)
 	.child(Text(label).class(LABEL))
 	.on_press(on_press);
-	let button = if disabled {
-		button.class("opacity-50")
-	} else {
-		button
-	};
 	match class {
 		Some(class) => button.class(class),
 		None => button,
