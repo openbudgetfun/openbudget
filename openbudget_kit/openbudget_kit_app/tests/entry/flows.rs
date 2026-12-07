@@ -2413,7 +2413,7 @@ async fn plan_fill_previews_then_reports_the_exact_partial_result_and_reverses_i
 			tester.tap(&open).unwrap();
 			tester.get_by_text("£1,000.00 → £620.00").unwrap();
 			assert!(navigation.current().href().as_str().contains("sheet=fill"));
-			tester.tap(&button("Fill 2 · £380.00")).unwrap();
+			tester.tap(&button("Fill 2 categories · £380.00")).unwrap();
 			wait_for_text_count(
 				&mut tester,
 				"Saved £100.00 to Groceries. Not saved: £280.00 to Gifts. £900.00 ready to assign.",

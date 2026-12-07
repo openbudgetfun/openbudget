@@ -843,7 +843,19 @@ fn pace_chart(pace: &Pace, budget: &Budget) -> Element {
 		.series(charts::Series::sparse(previous.clone(), last, GRAPE).stroke(charts::Stroke::Dashed))
 		.series(charts::Series::sparse(format!("{month} so far"), this, CORAL).stroke(charts::Stroke::Area));
 	if day > 0 {
-		chart = chart.now(day - 1);
+		// Today, with how far ahead of or behind last month the spending is.
+		let gap = so_far.saturating_sub(then);
+		let label = match gap.signum() {
+			1 => format!("Today: {} more than last month", amount(gap.into(), currency)),
+			-1 => format!(
+				"Today: {} less than last month",
+				amount(gap.saturating_neg().into(), currency)
+			),
+			_ => "Today: level with last month".to_owned(),
+		};
+		chart = chart
+			.now(day - 1)
+			.marker(charts::Marker::new((day - 1) as f64, label, SUN));
 	}
 	chart.render()
 }

@@ -701,7 +701,7 @@ impl Shell<'_> {
 								.child(
 									Text(format!("{currency} subtotal"))
 										.class("text-[0.8125rem]")
-										.class(tone_class("text", INK_3)),
+										.class(tone_class("text", INK_2)),
 								)
 								.child(
 									Text(format_minor_total_for_code(subtotal, currency))
@@ -742,7 +742,7 @@ impl Shell<'_> {
 					.child(
 						Text("Outside budget")
 							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_3)),
+							.class(tone_class("text", INK_2)),
 					),
 			)
 			.children(wallets.map(|account| self.wallet_link(account)))

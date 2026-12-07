@@ -1682,7 +1682,15 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 					let net: i128 = counted.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
 					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
 					let total = (!counted.is_empty() && !currency.is_empty()).then(|| {
-						let short = crate::components::charts::axis_label(net, currency);
+						// Exact below a thousand, so £19.99 never reads as £20;
+						// past that a "k" says the figure is shortened.
+						let scale = 10_i128.pow(u32::from(openbudget_money::currency_decimals_for_code(currency)));
+						let short = if net.abs() < 1_000 * scale {
+							let exact = openbudget_money::format_minor_total_for_code(net, currency);
+							exact.strip_suffix(".00").map(str::to_owned).unwrap_or(exact)
+						} else {
+							crate::components::charts::axis_label(net, currency)
+						};
 						Text(if net > 0 { format!("+{short}") } else { short })
 							.class(FIGURES)
 							.class("text-[0.8125rem] leading-4 font-semibold")

@@ -873,7 +873,11 @@ impl Money {
 			.children((!skipped.is_empty()).then(|| Text(format!("Still short after Fill: {}.", skipped.join(", "))).class("text-sm")))
 			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))));
 		let footer =
-			sketch::SketchPrimary(format!("Fill {count} · {}", budget_amount(total, code)))
+			sketch::SketchPrimary(format!(
+				"Fill {count} {} · {}",
+				if count == 1 { "category" } else { "categories" },
+				budget_amount(total, code)
+			))
 				.on_press(apply.clone());
 		plan_inspector::sheet(
 			"Fill what's needed",

@@ -4,6 +4,7 @@ use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_money::currency_symbol_for_code;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::FxQuoteView;
 use openbudget_serverpod_client::TransactionView;
@@ -628,7 +629,10 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.child(labeled(
 				&sent_label,
 				field(&sent_label, &value.sent)
-					.placeholder("0.00")
+					.placeholder(&format!(
+						"{}0.00",
+						from_code.map(currency_symbol_for_code).unwrap_or_default()
+					))
 					.class(FIGURES)
 					.class("text-2xl! min-h-14! px-3!")
 					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))

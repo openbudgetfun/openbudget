@@ -1922,7 +1922,7 @@ mod tests {
 									"{case}: {footer:?} {panel:?}"
 								);
 								crate::components::calm::assert_disabled_controls_say_why(&tester);
-								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 · £1,035.00"))
+								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 categories · £1,035.00"))
 									.unwrap_or_else(|error| panic!("{case}: {error:?}"));
 								assert!(action.frame.y + action.frame.height <= height + 0.5, "{case}: Fill off screen");
 								if width < 900.0 && height > 600.0 {

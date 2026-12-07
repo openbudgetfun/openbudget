@@ -470,7 +470,15 @@ fn account_card(
 		.find(|c| c.is_alphanumeric())
 		.map(|c| c.to_uppercase().collect())
 		.unwrap_or_default();
-	let figure = budget_amount(account.balance_minor, &account.currency_code);
+	// What a card owes reads as a debt in words, not a minus sign.
+	let figure = if account.kind == "creditCard" && account.balance_minor < 0 {
+		format!(
+			"{} owed",
+			budget_amount(account.balance_minor.saturating_neg(), &account.currency_code)
+		)
+	} else {
+		budget_amount(account.balance_minor, &account.currency_code)
+	};
 	let nav = ctx.navigation.clone();
 	let settings_nav = ctx.navigation.clone();
 	let open = Pressable(account.name.clone());

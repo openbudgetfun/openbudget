@@ -309,9 +309,21 @@ pub(crate) fn inspector(
 					.children(move_money),
 			)
 			.child(
+				// On a phone the assignment is changed here: a labelled field,
+				// not a stray figure under the buttons.
 				View()
-					.class("gap-1 min-[900px]:hidden")
-					.child(Text("Assigned this month").class("text-base font-semibold"))
+					.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2 min-[900px]:hidden")
+					.class(tone_class("bg", crate::theme::MIST))
+					.child(
+						View()
+							.class("min-w-0 gap-0.5")
+							.child(Text("Assigned this month").class("text-base font-semibold"))
+							.child(
+								Text("Tap the amount to change it")
+									.class("text-[0.8125rem]")
+									.class(tone_class("text", crate::theme::INK_2)),
+							),
+					)
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
 			);
 	}
