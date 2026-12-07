@@ -1,0 +1,12 @@
+### The status an invoice list shows. Mirrors `InvoiceDisplayStatus` in
+### openbudget_core.
+enum: InvoiceDisplayState
+serialized: byName
+values:
+  - draft
+  - awaitingPayment
+  - sent
+  - partiallyPaid
+  - paid
+  - overdue
+  - voided

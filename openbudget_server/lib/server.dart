@@ -10,6 +10,8 @@ import 'package:openbudget_server/src/auth/idp_settings.dart';
 import 'package:openbudget_server/src/fx_rates/fx_service.dart';
 import 'package:openbudget_server/src/generated/serverpod.dart';
 import 'package:openbudget_server/src/institutions/institution_service.dart';
+import 'package:openbudget_server/src/invoices/invoice_reminder_future_call.dart';
+import 'package:openbudget_server/src/invoices/invoice_routes.dart';
 import 'package:openbudget_server/src/logging/server_logging.dart';
 import 'package:openbudget_server/src/recurring_transactions/recurring_post_future_call.dart';
 import 'package:openbudget_server/src/tax/export/tax_export_route.dart';
@@ -133,6 +135,10 @@ Future<void> run(List<String> args) async {
   // Tax summary export downloads, authorised by a signed short-lived token.
   pod.webServer.addRoute(TaxExportRoute(), '/tax/export/:token');
 
+  // Customers' private links to issued invoices, and logos for emails.
+  pod.webServer.addRoute(InvoiceLogoRoute(), '/invoices/logo/:token');
+  pod.webServer.addRoute(InvoicePdfRoute(), '/invoices/:token');
+
   if (appleIdpEnabled) {
     pod.webServer.addRoute(
       AppleOauthCallbackRoute(
@@ -239,6 +245,14 @@ Future<void> run(List<String> args) async {
       .every(RecurringPostFutureCall.interval)
       .recurringPost
       .postDue();
+
+  // Email customers their due invoice reminders once an hour.
+  await pod.futureCalls.cancel(InvoiceReminderFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: InvoiceReminderFutureCall.identifier)
+      .every(InvoiceReminderFutureCall.interval)
+      .invoiceReminder
+      .remind();
 
   // Refresh wallets hourly: due reads by plan, then revalue the rest.
   const walletRefreshIdentifier = 'wallet-refresh-hourly';

@@ -4634,5 +4634,366 @@
   "doorReadText": "That text isn't a bank CSV or a wallet address. OpenBudget can read it with AI and show you what it finds.",
   "doorReadStatement": "This looks like a bank statement. OpenBudget can read it with AI, or you can export a CSV from your bank.",
   "doorReadScreenshot": "This looks like a list of transactions. OpenBudget can read it with AI, or you can export a CSV from your bank.",
-  "planOnlyChanges": "Only the categories this move changes, until it is made or put away."
+  "planOnlyChanges": "Only the categories this move changes, until it is made or put away.",
+  "invoicesTitle": "Invoices",
+  "invoicesBackToMore": "More",
+  "invoicesBackToList": "Invoices",
+  "invoicesLoading": "Loading invoices…",
+  "invoicesLoadFailed": "Could not load invoices. Try again.",
+  "invoicesMissing": "This invoice is no longer here.",
+  "invoicesDetailsTitle": "Business details",
+  "invoicesNewTitle": "New invoice",
+  "invoicesDraftTitle": "Draft",
+  "invoicesStateDraft": "Draft",
+  "invoicesStateAwaiting": "Not sent",
+  "invoicesStateSent": "Sent",
+  "invoicesStatePartPaid": "Part paid",
+  "invoicesStatePaid": "Paid",
+  "invoicesStateOverdue": "Overdue",
+  "invoicesStateVoid": "Void",
+  "invoicesSetUpSentence": "Add your business name, address and how customers pay you. Every invoice and email uses them, with your logo and colour.",
+  "invoicesSetUp": "Set up invoices",
+  "invoicesNew": "New invoice",
+  "invoicesDetailsButton": "Business details and brand",
+  "invoicesOwedIn": "Owed to you ({currency})",
+  "@invoicesOwedIn": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesOverdueTotal": "Overdue",
+  "invoicesOwedHeading": "Owed to you",
+  "invoicesEmpty": "No invoices yet. Start one with New invoice.",
+  "invoicesAllHeading": "All invoices",
+  "invoicesNoCustomer": "No customer yet",
+  "invoicesRowLabel": "{number}, {customer}, {total}, {state}, due {due}",
+  "@invoicesRowLabel": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      },
+      "customer": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      },
+      "due": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesDueOn": "Due {date}",
+  "@invoicesDueOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesDetailsLead": "These print on every invoice and its email. Customers see your trading name, logo and colour.",
+  "invoicesBusinessHeading": "Business",
+  "invoicesTradingName": "Trading name",
+  "invoicesLegalName": "Legal name, if different",
+  "invoicesAddress": "Address",
+  "invoicesEmail": "Email for replies",
+  "invoicesPhone": "Phone",
+  "invoicesWebsite": "Website",
+  "invoicesCompanyNumber": "Company number",
+  "invoicesVatHeading": "VAT",
+  "invoicesVatRegistered": "Registered for VAT",
+  "invoicesVatNumber": "VAT number",
+  "invoicesDefaultVat": "VAT on new lines",
+  "invoicesPaymentHeading": "Getting paid",
+  "invoicesPaymentDetails": "How to pay you (bank details or a link)",
+  "invoicesRemindersDefault": "Remind customers before and after the due date",
+  "invoicesLogo": "Logo",
+  "invoicesLogoPreview": "Your logo",
+  "invoicesLogoHint": "A PNG or JPEG of up to 1 MB. It sits at the top of each invoice and email.",
+  "invoicesLogoChoose": "Choose a logo",
+  "invoicesLogoReplace": "Replace logo",
+  "invoicesLogoRemove": "Remove logo",
+  "invoicesLogoKind": "Choose a PNG or JPEG image for the logo.",
+  "invoicesLogoSize": "That image is over 1 MB. Choose a smaller one.",
+  "invoicesLogoSaving": "Saving logo…",
+  "invoicesLogoRemoving": "Removing logo…",
+  "invoicesBrandHeading": "Brand",
+  "invoicesColour": "Colour",
+  "invoicesColourNamed": "{name} colour",
+  "@invoicesColourNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesColourCode": "Colour code",
+  "invoicesFooter": "Footer",
+  "invoicesNumbersHeading": "Numbers",
+  "invoicesPrefix": "Number prefix",
+  "invoicesNextNumber": "Next number",
+  "invoicesNextPreview": "The next invoice will be {number}.",
+  "@invoicesNextPreview": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesSaveDetails": "Save details",
+  "invoicesVatExempt": "Exempt",
+  "invoicesVatNone": "No VAT",
+  "invoicesDue": "Due",
+  "invoicesOnReceipt": "On receipt",
+  "invoicesCustomerHeading": "Customer",
+  "invoicesNewCustomer": "Someone new",
+  "invoicesCustomerName": "Customer name",
+  "invoicesCustomerEmail": "Customer email",
+  "invoicesCustomerAddress": "Customer address",
+  "invoicesCustomerEmailIs": "Sends to {email}",
+  "@invoicesCustomerEmailIs": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesDatesHeading": "Dates",
+  "invoicesIssueDate": "Invoice date",
+  "invoicesReference": "Reference",
+  "invoicesCurrency": "Currency",
+  "invoicesLinesHeading": "Items",
+  "invoicesPricesIncludeVat": "Prices include VAT",
+  "invoicesAddLine": "Add an item",
+  "invoicesSubtotal": "Subtotal",
+  "invoicesVat": "VAT",
+  "invoicesTotal": "Total",
+  "invoicesNotes": "Notes for the customer",
+  "invoicesMissingHeading": "Before this can be issued",
+  "invoicesSaveAndIssue": "Save and issue",
+  "invoicesSaveDraft": "Save draft",
+  "invoicesDeleteDraft": "Delete draft",
+  "invoicesLineDescription": "Description, item {number}",
+  "@invoicesLineDescription": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineQuantity": "Quantity, item {number}",
+  "@invoicesLineQuantity": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLinePrice": "Price, item {number} ({currency})",
+  "@invoicesLinePrice": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      },
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineGroup": "Item {number}",
+  "@invoicesLineGroup": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineVat": "VAT, item {number}",
+  "@invoicesLineVat": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineRemove": "Remove item {number}",
+  "@invoicesLineRemove": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesAmountDue": "Amount due",
+  "invoicesVatAt": "VAT at {rate}",
+  "@invoicesVatAt": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesOpenPdf": "Open PDF",
+  "invoicesSend": "Email to customer",
+  "invoicesSendAgain": "Email again",
+  "invoicesMarkSent": "Mark as sent",
+  "invoicesRecordPayment": "Record a payment",
+  "invoicesReminders": "Send payment reminders",
+  "invoicesPaymentsHeading": "Payments",
+  "invoicesRemovePayment": "Remove payment of {amount} on {date}",
+  "@invoicesRemovePayment": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesHistoryHeading": "History",
+  "invoicesHistoryMarked": "Marked as sent on {date}",
+  "@invoicesHistoryMarked": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesHistoryReminder": "Reminder emailed to {email} on {date}",
+  "@invoicesHistoryReminder": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesHistoryEmailed": "Emailed to {email} on {date}",
+  "@invoicesHistoryEmailed": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesHistoryFailed": "Could not email {email} on {date}",
+  "@invoicesHistoryFailed": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesVoided": "This invoice is void. Its number stays used.",
+  "invoicesVoidedBecause": "This invoice is void: {reason}",
+  "@invoicesVoidedBecause": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesVoid": "Void invoice",
+  "invoicesCancel": "Cancel",
+  "invoicesSendTo": "Send to",
+  "invoicesSendMessage": "Message (optional)",
+  "invoicesSendExplained": "The email carries your logo and colour, the amount due and a link to invoice {number} as a PDF. Replies go to your email.",
+  "@invoicesSendExplained": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesSendNow": "Send email",
+  "invoicesPaymentAmountLabel": "Amount received ({currency})",
+  "@invoicesPaymentAmountLabel": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesPaidOn": "Received on",
+  "invoicesPaymentNote": "Note (optional)",
+  "invoicesSavePayment": "Save payment",
+  "invoicesVoidExplained": "Voiding cancels the invoice and marks its PDF void. Its number stays used, as tax rules expect. Use it when the invoice was a mistake.",
+  "invoicesVoidReason": "Why (optional)",
+  "invoicesVoidNow": "Void invoice",
+  "invoicesCheckDetails": "Some details need checking. Look at what this invoice still needs and try again.",
+  "invoicesNotAllowed": "You don't have permission to change invoices in this budget.",
+  "invoicesEmailFailed": "The email could not be sent. Check the address and try again.",
+  "invoicesTryAgain": "That didn't work. Try again.",
+  "invoicesSaving": "Saving…",
+  "invoicesIssuing": "Issuing…",
+  "invoicesDeleting": "Deleting…",
+  "invoicesSending": "Sending…",
+  "invoicesVoiding": "Voiding…",
+  "invoicesIssuedNotice": "Issued. Email it to the customer or open the PDF.",
+  "invoicesSavedNotice": "Draft saved.",
+  "invoicesSavedMissingNotice": "Draft saved. It needs a few details before it can be issued.",
+  "invoicesSentNotice": "Emailed to the customer.",
+  "invoicesMarkedSentNotice": "Marked as sent.",
+  "invoicesPaymentNotice": "Payment recorded.",
+  "invoicesVoidedNotice": "Invoice voided.",
+  "invoicesPaymentAmount": "Enter an amount above zero and no more than the amount due.",
+  "invoicesPdfFailed": "Could not open the PDF. Try again.",
+  "invoicesLineNeedsDescription": "Item {number} needs a description.",
+  "@invoicesLineNeedsDescription": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineBadQuantity": "Item {number}: enter a quantity such as 1 or 2.5.",
+  "@invoicesLineBadQuantity": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesLineBadPrice": "Item {number}: enter a price such as 120.00.",
+  "@invoicesLineBadPrice": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesNeedsTradingName": "Enter the name customers know the business by.",
+  "invoicesNeedsVatNumber": "Enter the VAT number, or untick Registered for VAT.",
+  "invoicesBadColour": "Choose a colour, or enter a six-digit colour code.",
+  "invoicesNextTooLow": "The next number must be {number} or more: lower ones are taken.",
+  "@invoicesNextTooLow": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "invoicesBadPrefix": "Keep the number prefix to 20 letters, digits or marks.",
+  "invoicesTermsDays": "{days} days",
+  "@invoicesTermsDays": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  }
 }

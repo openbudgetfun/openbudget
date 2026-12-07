@@ -1,0 +1,7 @@
+### The state stored on an invoice. Everything else is worked out.
+enum: InvoiceStatus
+serialized: byName
+values:
+  - draft
+  - issued
+  - voided

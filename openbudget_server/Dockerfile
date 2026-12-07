@@ -48,6 +48,8 @@ COPY --from=build /workspace/openbudget_server/build/cli/bundle/ ./
 COPY --from=build /workspace/openbudget_server/config/ config/
 COPY --from=build /workspace/openbudget_server/web/ web/
 COPY --from=build /workspace/openbudget_server/migrations/ migrations/
+# Fonts the invoice PDFs embed.
+COPY --from=build /workspace/openbudget_server/assets/ assets/
 
 # This file is required to enable the endpoint log filter in Insights.
 COPY --from=build /workspace/openbudget_server/lib/src/generated/protocol.yaml lib/src/generated/protocol.yaml

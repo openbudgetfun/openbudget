@@ -1,0 +1,6 @@
+### Whether OpenBudget wrote the invoice or it came from another tool.
+enum: InvoiceSource
+serialized: byName
+values:
+  - created
+  - imported

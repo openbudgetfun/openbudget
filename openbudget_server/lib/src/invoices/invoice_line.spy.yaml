@@ -1,0 +1,21 @@
+### One line of an invoice. Amounts are worked out by openbudget_core and
+### stored, so a reprint never changes a figure.
+class: InvoiceLine
+table: invoice_line
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  invoiceId: UuidValue, relation(parent=invoice, onDelete=Cascade)
+  position: int
+  description: String
+  ### Thousandths: 1500 is one and a half.
+  quantityThousandths: int
+  unitPriceMinor: int
+  discountBasisPoints: int, default=0
+  taxKind: InvoiceLineTaxKind, default=standard
+  taxRateBasisPoints: int, default=0
+  netMinor: int
+  taxMinor: int
+  grossMinor: int
+indexes:
+  invoice_line_invoice_position_idx:
+    fields: invoiceId, position
