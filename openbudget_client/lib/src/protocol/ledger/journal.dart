@@ -35,6 +35,7 @@ abstract class Journal
     this.postedBy,
     this.reversalOfJournalId,
     DateTime? createdAt,
+    this.baseTotalMinor,
   }) : reference = reference ?? '',
        status = status ?? _ifz8weqz.JournalStatus.draft,
        source = source ?? _ifz8weqz.JournalSource.manual,
@@ -54,6 +55,7 @@ abstract class Journal
     _isc.UuidValue? postedBy,
     _isc.UuidValue? reversalOfJournalId,
     DateTime? createdAt,
+    int? baseTotalMinor,
   }) = _JournalImpl;
 
   factory Journal.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -97,6 +99,7 @@ abstract class Journal
       createdAt: jsonSerialization['createdAt'] == null
           ? null
           : _isc.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
+      baseTotalMinor: jsonSerialization['baseTotalMinor'] as int?,
     );
   }
 
@@ -136,6 +139,10 @@ abstract class Journal
 
   DateTime createdAt;
 
+  /// The journal's size: the sum of its base-currency debits. Filled by
+  /// listJournals for the books' entry list; not stored.
+  int? baseTotalMinor;
+
   /// Returns a shallow copy of this [Journal]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -153,6 +160,7 @@ abstract class Journal
     _isc.UuidValue? postedBy = const _isc.$UndefinedUuidValue(),
     _isc.UuidValue? reversalOfJournalId = const _isc.$UndefinedUuidValue(),
     DateTime? createdAt,
+    int? baseTotalMinor,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -173,6 +181,7 @@ abstract class Journal
       if (reversalOfJournalId != null)
         'reversalOfJournalId': reversalOfJournalId?.toJson(),
       'createdAt': createdAt.toJson(),
+      if (baseTotalMinor != null) 'baseTotalMinor': baseTotalMinor,
     };
   }
 
@@ -195,6 +204,7 @@ abstract class Journal
       if (reversalOfJournalId != null)
         'reversalOfJournalId': reversalOfJournalId?.toJson(),
       'createdAt': createdAt.toJson(),
+      if (baseTotalMinor != null) 'baseTotalMinor': baseTotalMinor,
     };
   }
 
@@ -221,6 +231,7 @@ class _JournalImpl extends Journal {
     _isc.UuidValue? postedBy,
     _isc.UuidValue? reversalOfJournalId,
     DateTime? createdAt,
+    int? baseTotalMinor,
   }) : super._(
          id: id,
          entityId: entityId,
@@ -235,6 +246,7 @@ class _JournalImpl extends Journal {
          postedBy: postedBy,
          reversalOfJournalId: reversalOfJournalId,
          createdAt: createdAt,
+         baseTotalMinor: baseTotalMinor,
        );
 
   /// Returns a shallow copy of this [Journal]
@@ -255,6 +267,7 @@ class _JournalImpl extends Journal {
     _isc.UuidValue? postedBy = const _isc.$UndefinedUuidValue(),
     _isc.UuidValue? reversalOfJournalId = const _isc.$UndefinedUuidValue(),
     DateTime? createdAt,
+    Object? baseTotalMinor = _Undefined,
   }) {
     return Journal(
       id: id is _isc.UndefinedSentinel ? this.id : id,
@@ -276,6 +289,9 @@ class _JournalImpl extends Journal {
           ? this.reversalOfJournalId
           : reversalOfJournalId,
       createdAt: createdAt ?? this.createdAt,
+      baseTotalMinor: baseTotalMinor is int?
+          ? baseTotalMinor
+          : this.baseTotalMinor,
     );
   }
 }
