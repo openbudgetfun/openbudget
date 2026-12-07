@@ -1,0 +1,21 @@
+### What a notice deadline asks for. Actions due on the same day sort in
+### this order, so a challenge is listed before paying, which ends it.
+enum: NoticeAction
+serialized: byName
+values:
+  ### Pay the reduced (discounted) amount.
+  - payReduced
+  ### Challenge or appeal to the issuer, or make representations.
+  - challenge
+  ### Appeal to an independent tribunal or appeals service.
+  - appeal
+  ### Return a Section 172 notice naming the driver.
+  - nameDriver
+  ### Reply or respond in another way the notice sets out.
+  - respond
+  ### Complain to the business.
+  - complain
+  ### Take a complaint to an ombudsman.
+  - ombudsman
+  ### Pay the amount due.
+  - pay

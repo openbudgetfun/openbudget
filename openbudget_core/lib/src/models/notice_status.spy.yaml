@@ -1,0 +1,15 @@
+### Where a tracked notice stands. Only an open or challenged notice has
+### deadlines worth a reminder.
+enum: NoticeStatus
+serialized: byName
+values:
+  ### Nothing done yet.
+  - open
+  ### A challenge, representation, appeal or complaint is waiting.
+  - challenged
+  ### Paid; `paidMinor` holds the amount.
+  - paid
+  ### Cancelled or won on challenge, appeal or complaint.
+  - cancelled
+  ### Closed for another reason, such as being passed to someone else.
+  - closed

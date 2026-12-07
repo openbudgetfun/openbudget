@@ -42,6 +42,9 @@ void main() {
   final invoices = migrations.singleWhere(
     (m) => m.path.endsWith('-invoices'),
   );
+  final finesAndDeadlines = migrations.singleWhere(
+    (m) => m.path.endsWith('fines-and-deadlines'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -51,10 +54,10 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage, agent OAuth, life preferences, life goals, invoices and '
-    'imagined futures migrations, in order',
+    'receipt storage, agent OAuth, life preferences, life goals, invoices, '
+    'imagined futures and fines and deadlines migrations, in order',
     () {
-      expect(migrations, hasLength(15));
+      expect(migrations, hasLength(16));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -70,6 +73,7 @@ void main() {
       expect(migrations[12], lifeGoals);
       expect(migrations[13], invoices);
       expect(migrations[14], imaginedFutures);
+      expect(migrations[15], finesAndDeadlines);
     },
   );
 
@@ -95,6 +99,23 @@ void main() {
         'ON "invoice" USING btree ("entityId", "number");',
       ),
     );
+  });
+
+  test('the fines and deadlines migration only adds the notice table', () {
+    final migrationSql = File(
+      '${finesAndDeadlines.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, contains('CREATE TABLE "notice" ('));
+    expect(migrationSql, isNot(contains('DROP ')));
+    final notice = tableSql('notice');
+    for (final column in [
+      '"entityId" uuid NOT NULL',
+      '"kind" text NOT NULL',
+      "\"status\" text NOT NULL DEFAULT 'open'::text",
+      '"steps" json',
+    ]) {
+      expect(notice, contains(column));
+    }
   });
 
   test(

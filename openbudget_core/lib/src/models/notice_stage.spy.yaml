@@ -1,0 +1,12 @@
+### One price step of a notice: the amount owed up to and including a
+### civil date. The last stage of a schedule has no end date.
+class: NoticeStage
+fields:
+  ### Minor units in the notice's currency.
+  amountMinor: int
+  ### Last civil date (UTC midnight) this amount applies; null for the last
+  ### stage.
+  until: DateTime?
+  ### Whether the amount is a ceiling rather than a known figure, such as
+  ### a debt recovery fee "up to £70".
+  upTo: bool, default=false

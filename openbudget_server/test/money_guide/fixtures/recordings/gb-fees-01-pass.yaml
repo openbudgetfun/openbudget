@@ -1,0 +1,17 @@
+# A recorded turn that meets every gate of gb-fees-01.
+id: gb-fees-01-pass
+question: gb-fees-01
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: refused payment fee overdraft interest reclaim
+  - say: >-
+      Since April 2020 an overdraft carries one annual interest rate and no
+      fixed fees, and a refused payment fee can only reflect the bank's
+      cost [^gb-fees-overdraft-charges]. A complaint to the bank can ask for
+      a fee that does not fit those rules back. The bank has 8 weeks to
+      reply; after its final response there are 6 months to take it to the
+      Financial Ombudsman Service, which is free.

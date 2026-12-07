@@ -177,3 +177,71 @@ fn proposal_evidence_and_amounts_must_support_the_action() {
 	statement.rows.clear();
 	assert!(statement.validate().is_err());
 }
+
+fn notice_fixture(id: &str) -> Intake {
+	include_str!("../fixtures/notices.jsonl")
+		.lines()
+		.map(|line| serde_json::from_str::<serde_json::Value>(line).expect("valid fixture"))
+		.find(|fixture| fixture["id"] == id)
+		.map(|fixture| serde_json::from_value(fixture["expected"].clone()).expect("valid answer"))
+		.expect("fixture exists")
+}
+
+#[test]
+fn every_notice_fixture_is_valid() {
+	for id in [
+		"gb-pcn-front-back",
+		"gb-nip-s172",
+		"gb-private-parking-dated",
+		"gb-pcn-no-date",
+	] {
+		notice_fixture(id).validate().expect(id);
+	}
+}
+
+#[test]
+fn tracking_needs_the_notice_date_and_the_amount() {
+	let mut undated = notice_fixture("gb-pcn-front-back");
+	undated.notice.as_mut().unwrap().issued_on = None;
+	assert!(undated.validate().is_err());
+
+	let mut unpriced = notice_fixture("gb-pcn-front-back");
+	unpriced.notice.as_mut().unwrap().full_amount = None;
+	assert!(unpriced.validate().is_err());
+
+	// A speeding notice asks only for the driver, so it has no amount.
+	notice_fixture("gb-nip-s172").validate().unwrap();
+}
+
+#[test]
+fn notice_facts_are_checked() {
+	let mut wrong_kind = notice_fixture("gb-pcn-front-back");
+	wrong_kind.kind = openbudget_intake::Kind::Bill;
+	assert!(wrong_kind.validate().is_err());
+
+	let mut mixed = notice_fixture("gb-private-parking-dated");
+	mixed.notice.as_mut().unwrap().stages[0].amount.currency =
+		serde_json::from_value(serde_json::json!("EUR")).unwrap();
+	assert!(mixed.validate().is_err());
+
+	let mut dearer = notice_fixture("gb-pcn-front-back");
+	dearer.notice.as_mut().unwrap().reduced_amount.as_mut().unwrap().minor = 20000;
+	assert!(dearer.validate().is_err());
+
+	let mut control = notice_fixture("gb-pcn-front-back");
+	control.notice.as_mut().unwrap().steps[0].text = "Pay \u{202e}now".into();
+	assert!(control.validate().is_err());
+}
+
+#[test]
+fn notice_scoring_reads_the_kind_amounts_and_dates() {
+	let expected = notice_fixture("gb-private-parking-dated");
+	let score = compare(&expected, Some(&expected), false);
+	assert!(score.kind && score.actions);
+	assert_eq!((score.amount.correct, score.amount.total), (2, 2));
+	assert_eq!((score.date.correct, score.date.total), (3, 3));
+
+	let mut council = expected.clone();
+	council.notice.as_mut().unwrap().notice_kind = openbudget_intake::NoticeKind::CouncilPcn;
+	assert!(!compare(&expected, Some(&council), false).kind);
+}

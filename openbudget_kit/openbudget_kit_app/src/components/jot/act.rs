@@ -6,12 +6,14 @@ use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::BudgetMonth;
+use openbudget_serverpod_client::NoticeDraft;
 
 use super::Facts;
 use super::Jot;
 use super::Load;
 use super::ModelRead;
 use super::ReadState;
+use super::Tracked;
 use super::Request;
 use super::Toast;
 use super::Undo;
@@ -334,7 +336,125 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 			jot.read.set(None);
 			intake::review_statement(session, navigation, csv, currency, opener);
 		}
+		Act::TrackNotice(draft) => {
+			let serial = jot.read.with_untracked(|read| {
+				read.as_ref()
+					.filter(|read| read.generation == session.generation())
+					.map(|read| read.serial)
+			});
+			if let Some(serial) = serial {
+				auto_track(session, serial, *draft);
+			}
+		}
+		Act::Untrack(notice_id) => untrack(session, notice_id),
+		Act::AddBack => add_back(session, accounts),
 	}
+}
+
+/// Tracks the notice the read `serial` found, without a press: the server
+/// fills in the dates the letter leaves out, and the note shows them.
+fn auto_track(session: &Session, serial: u64, draft: NoticeDraft) {
+	let Some(entity_id) = session.jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.serial == serial && read.generation == session.generation())
+			.map(|read| read.entity_id.clone())
+	}) else {
+		return;
+	};
+	set_tracked(session, serial, Tracked::Tracking);
+	let session = session.clone();
+	tasks::spawn(async move {
+		let tracked = session
+			.request(|client, token| {
+				let (entity_id, draft) = (entity_id.clone(), draft.clone());
+				async move { client.create_notice(&token, &entity_id, &draft).await }
+			})
+			.await;
+		set_tracked(
+			&session,
+			serial,
+			match tracked {
+				Ok(notice) => Tracked::Done(Box::new(notice)),
+				Err(_) => Tracked::Failed,
+			},
+		);
+		session.jot.notices_revision.update(|revision| *revision += 1);
+	});
+}
+
+/// Stops tracking a notice the note tracked.
+fn untrack(session: &Session, notice_id: String) {
+	let Some(serial) = session.jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.generation == session.generation())
+			.map(|read| read.serial)
+	}) else {
+		return;
+	};
+	let session = session.clone();
+	tasks::spawn(async move {
+		let stopped = session
+			.request(|client, token| {
+				let notice_id = notice_id.clone();
+				async move { client.delete_notice(&token, &notice_id).await }
+			})
+			.await;
+		if stopped.is_ok() {
+			set_tracked(&session, serial, Tracked::Stopped);
+			session.jot.notices_revision.update(|revision| *revision += 1);
+		} else {
+			session
+				.jot
+				.change(|pad| pad.error = Some(En.jot_notice_track_failed().into()));
+		}
+	});
+}
+
+fn set_tracked(session: &Session, serial: u64, tracked: Tracked) {
+	if !current_read(session, serial) {
+		return;
+	}
+	session.jot.read.update(|read| {
+		if let Some(read) = read {
+			read.tracked = tracked;
+		}
+	});
+}
+
+/// Takes a photo of the letter's back and reads both pages again. The
+/// camera opens before this returns, as a browser requires.
+fn add_back(session: &Session, accounts: BudgetAccounts) {
+	let jot = session.jot.clone();
+	let Some(front) = jot.read.with_untracked(|read| {
+		read.as_ref()
+			.filter(|read| read.generation == session.generation() && read.material.takes_back())
+			.map(|read| read.material.clone())
+	}) else {
+		return;
+	};
+	let picked = intake::pick_source(intake::Source::Camera);
+	let session = session.clone();
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let picked = picked.await;
+		if session.generation() != generation {
+			return;
+		}
+		let back = match picked {
+			// Cancelling leaves the front's note as it was.
+			Ok(None) => return,
+			Ok(Some(Incoming::File(file))) => file.bytes.and_then(reader::photo),
+			Ok(Some(Incoming::Text(_))) | Err(_) => None,
+		};
+		match back.and_then(|back| front.with_back(back)) {
+			Some(letter) => begin_read(&session, accounts, letter),
+			None => {
+				session
+					.jot
+					.change(|pad| pad.error = Some(En.jot_notice_back_failed().into()));
+			}
+		}
+	});
 }
 
 /// Reads `material` with the model in the open pad's budget, after the
@@ -356,6 +476,7 @@ pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: 
 		entity_id,
 		serial,
 		material,
+		tracked: Tracked::No,
 		state: if has_receipt_codes {
 			ReadState::Asking
 		} else {
@@ -438,7 +559,17 @@ fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
 					step = reader::poll(&session, &read.entity_id, job).await;
 				}
 				Step::Read(intake) => {
-					return finish_read(&session, serial, ReadState::Read(intake));
+					// A fine or fee letter whose date and amount were read is
+					// tracked at once, so its dates and reminders need no press.
+					let draft = super::note::notice_draft(&intake, &currency);
+					if draft.is_some() {
+						set_tracked(&session, serial, Tracked::Tracking);
+					}
+					finish_read(&session, serial, ReadState::Read(intake));
+					if let Some(draft) = draft {
+						auto_track(&session, serial, draft);
+					}
+					return;
 				}
 				Step::Refused(refusal) => {
 					return finish_read(&session, serial, ReadState::Refused(refusal));

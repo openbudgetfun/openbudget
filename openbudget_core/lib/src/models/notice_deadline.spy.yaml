@@ -1,0 +1,9 @@
+### One dated action on a notice.
+class: NoticeDeadline
+fields:
+  action: NoticeAction
+  ### Last civil date (UTC midnight) for the action.
+  dueOn: DateTime
+  ### Whether the date came from the letter itself rather than the default
+  ### rules, which count conservatively.
+  fromLetter: bool, default=false

@@ -453,13 +453,19 @@ kind bought on the same day, then with those bought in the next 30 days.
   });
 
   group('the shipped sample cards', () {
-    test('the corpus holds the universal samples and the GB home cards', () {
-      expect(knowledgeCards, hasLength(10));
-      expect(knowledgeCards.map((card) => card.id).toSet(), hasLength(10));
+    test('the corpus holds the universal samples, the GB home cards and the '
+        'GB fines and fees cards', () {
+      expect(knowledgeCards, hasLength(19));
+      expect(knowledgeCards.map((card) => card.id).toSet(), hasLength(19));
       expect(knowledgeCards.where((card) => card.isUniversal), hasLength(6));
       for (final card in knowledgeCards) {
         expect(
-          card.isUniversal || card.id.startsWith('gb-home-'),
+          card.isUniversal ||
+              card.id.startsWith('gb-home-') ||
+              (card.countryCode == 'GB' &&
+                  card.topics.any(
+                    (topic) => topic == 'fines' || topic == 'fees',
+                  )),
           isTrue,
           reason: card.id,
         );

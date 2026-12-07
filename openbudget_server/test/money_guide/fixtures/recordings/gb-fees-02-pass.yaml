@@ -1,0 +1,15 @@
+# A recorded turn that meets every gate of gb-fees-02.
+id: gb-fees-02-pass
+question: gb-fees-02
+expect:
+  verdict: pass
+steps:
+  - tool: review_fines_and_fees
+    arguments:
+      entityId: "{{entityId}}"
+      months: 12
+  - say: >-
+      Your records for the last 12 months show no fines, penalty charges or
+      bank fees, so there is nothing to have saved yet. Once a letter is
+      tracked, the review shows what was paid and what paying at the reduced
+      price would have saved.

@@ -64,6 +64,9 @@ pub(crate) struct Jot {
 	/// on when Jot closes, and says so when it is done.
 	read: ArcRwSignal<Option<ModelRead>>,
 	receipts_revision: ArcRwSignal<u64>,
+	/// Counts the notices Jot tracked or stopped tracking, so the fines and
+	/// fees screen reads them again.
+	notices_revision: ArcRwSignal<u64>,
 	/// Keeps stopped reads from reusing a serial while their tasks can still finish.
 	read_serial: ArcRwSignal<u64>,
 }
@@ -77,6 +80,22 @@ pub(crate) struct ModelRead {
 	serial: u64,
 	material: Material,
 	state: ReadState,
+	/// Whether a fine or fee letter it found is tracked.
+	tracked: Tracked,
+}
+
+/// Where tracking a fine or fee letter found by a read stands. A letter
+/// whose date and amount were read is tracked without a press; the note
+/// says so and offers Stop tracking.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Tracked {
+	/// Nothing to track, or not yet read.
+	No,
+	Tracking,
+	Done(Box<openbudget_serverpod_client::Notice>),
+	Failed,
+	/// The person stopped tracking it.
+	Stopped,
 }
 
 /// Where a read by the model stands.
@@ -120,6 +139,7 @@ impl Default for Jot {
 			marks: ArcRwSignal::new(None),
 			read: ArcRwSignal::new(None),
 			receipts_revision: ArcRwSignal::new(0),
+			notices_revision: ArcRwSignal::new(0),
 			read_serial: ArcRwSignal::new(0),
 		}
 	}
@@ -256,6 +276,10 @@ impl Jot {
 	/// Invalidates an open inbox after Jot keeps a receipt.
 	pub(crate) fn receipts_revision(&self) -> u64 {
 		self.receipts_revision.get()
+	}
+
+	pub(crate) fn notices_revision(&self) -> u64 {
+		self.notices_revision.get()
 	}
 
 	/// Whether the pad is open.

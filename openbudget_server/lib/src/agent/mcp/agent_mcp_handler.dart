@@ -448,6 +448,8 @@ class AgentMcpHandler {
     'get_spending_summary': 'Summarise spending',
     'get_tax_calendar': 'Read tax deadlines',
     'get_tax_summary': 'Read the tax summary',
+    'list_notices': 'Read fines, penalties and fee notices',
+    'review_fines_and_fees': 'Review what fines and fees cost',
     'propose_move_money': 'Suggest moving money',
     'propose_transaction_tax_category': 'Suggest a tax category',
     'propose_envelope_tax_category': "Suggest an envelope's tax category",

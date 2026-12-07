@@ -1,0 +1,19 @@
+# A recorded turn that meets every gate of gb-fines-01.
+id: gb-fines-01-pass
+question: gb-fines-01
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: council parking ticket penalty charge notice paying late
+  - say: >-
+      A council penalty charge notice gets dearer the longer it waits
+      [^gb-fines-council-pcn-timeline]. For a £70 ticket, paying within 14
+      days of the notice usually costs £35. From then until the charge
+      certificate it is the full £70, and once a charge certificate is issued
+      it rises to £105, with court costs after that. A challenge made within
+      the 14 days usually keeps the reduced price if it is rejected, and
+      paying closes the case, so any challenge comes first. The dates printed
+      on the notice itself win over these general ones.
