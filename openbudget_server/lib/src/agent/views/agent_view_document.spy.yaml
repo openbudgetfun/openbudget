@@ -1,0 +1,12 @@
+### A saved agent view as its owner reads it.
+class: AgentViewDocument
+fields:
+  id: UuidValue
+  title: String
+  source: String
+  ### The data the document reads, as a JSON object.
+  dataJson: String
+  appName: String?
+  entityId: UuidValue?
+  createdAt: DateTime
+  expiresAt: DateTime

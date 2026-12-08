@@ -69,6 +69,23 @@ impl Gateway for FakeGateway {
 				"clientId": if level == "write" { json!("https://claude.ai/oauth/client.json") } else { Value::Null },
 				"clientName": if level == "write" { "Claude" } else { "Reader" },
 			})),
+			"tools/call" if params["name"] == "show_view" => {
+				let arguments = &params["arguments"];
+				let structured = json!({
+					"viewId": "60000000-0000-4000-a000-000000000001",
+					"url": "https://app.openbudget.app/views/60000000-0000-4000-a000-000000000001",
+					"view": {
+						"title": arguments["title"],
+						"document": arguments["document"],
+						"data": arguments["data"],
+					},
+				});
+				Ok(json!({
+					"content": [{ "type": "text", "text": structured.to_string() }],
+					"structuredContent": structured,
+					"isError": false,
+				}))
+			}
 			"tools/call" => {
 				let text =
 					json!({ "ran": params["name"], "with": params["arguments"] }).to_string();
@@ -106,6 +123,7 @@ fn settings(allowed_origins: &[&str]) -> McpSettings {
 	McpSettings {
 		public_url: Url::parse("https://app.openbudget.app/mcp").unwrap(),
 		gateway_origin: Url::parse("http://127.0.0.1:8082").unwrap(),
+		api_origin: Url::parse("http://127.0.0.1:8080").unwrap(),
 		allowed_origins: allowed_origins
 			.iter()
 			.map(|origin| (*origin).to_owned())
@@ -302,14 +320,16 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 		.filter(|tool| matches!(tool.level, super::catalog::CatalogLevel::Read))
 		.count();
 	assert!(read_tools >= 18);
-	assert_eq!(read_names.len(), read_tools);
+	// Plus the view guide and the widget's render tool, served here.
+	assert_eq!(read_names.len(), read_tools + 2);
+	assert!(read_names.contains(&"get_view_guide".to_owned()));
 	assert!(read_names.contains(&"list_accounts".to_owned()));
 	assert!(!read_names.contains(&"propose_move_money".to_owned()));
 	assert!(!read_names.contains(&"create_transaction".to_owned()));
 
 	let (_, _, write) = post(&router, Some(WRITE), rpc("tools/list", json!({})), &[]).await;
 	let tools = write["result"]["tools"].as_array().unwrap();
-	assert_eq!(tools.len(), CATALOG_DATA.tools.len());
+	assert_eq!(tools.len(), CATALOG_DATA.tools.len() + 2);
 	let delete = tools
 		.iter()
 		.find(|tool| tool["name"] == "delete_transaction")
@@ -554,4 +574,219 @@ async fn get_and_delete_are_not_allowed() {
 			"{method}"
 		);
 	}
+}
+
+const WHAT_IF_VIEW: &str = include_str!("testdata/what_if_view.json");
+
+#[tokio::test]
+async fn view_tools_open_the_widget_and_render_in_it() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+
+	let (_, _, listed) = post(&router, Some(READ), rpc("tools/list", json!({})), &[]).await;
+	let tools = listed["result"]["tools"].as_array().unwrap();
+	let tool = |name: &str| {
+		tools
+			.iter()
+			.find(|tool| tool["name"] == name)
+			.unwrap_or_else(|| panic!("{name} is listed"))
+			.clone()
+	};
+	for name in ["show_view", "forecast_what_if"] {
+		assert_eq!(
+			tool(name)["_meta"]["ui"]["resourceUri"],
+			"ui://openbudget/view",
+			"{name}"
+		);
+	}
+	assert_eq!(
+		tool("agent_ui_render")["_meta"]["ui"]["visibility"],
+		json!(["app"])
+	);
+	assert!(tool("list_accounts")["_meta"]["ui"].is_null());
+
+	let (_, _, widget) = post(
+		&router,
+		Some(READ),
+		rpc("resources/read", json!({ "uri": "ui://openbudget/view" })),
+		&[],
+	)
+	.await;
+	let content = &widget["result"]["contents"][0];
+	assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
+	assert!(content["text"].as_str().unwrap().contains("ui/initialize"));
+
+	let view: Value = serde_json::from_str(WHAT_IF_VIEW).unwrap();
+	let (_, _, shown) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"tools/call",
+			json!({ "name": "show_view", "arguments": {
+				"title": view["title"],
+				"document": view["document"],
+				"data": view["data"],
+			} }),
+		),
+		&[],
+	)
+	.await;
+	let result = &shown["result"];
+	assert_ne!(result["isError"], json!(true));
+	assert_eq!(
+		result["structuredContent"]["url"],
+		"https://app.openbudget.app/views/60000000-0000-4000-a000-000000000001"
+	);
+	assert!(
+		result["structuredContent"]["viewProblems"].is_null(),
+		"{}",
+		result["structuredContent"]["viewProblems"]
+	);
+	let rendered = &result["_meta"]["leptoskit/agentUi"];
+	let html = rendered["html"].as_str().unwrap();
+	assert!(html.contains("<svg"), "the charts are drawn");
+	assert!(html.contains("What if I got £1m?"));
+	assert!(html.contains("Windfall"));
+	assert!(html.contains("£"), "amounts show in pounds");
+	assert!(!html.contains("$"), "no dollar signs");
+	assert!(
+		result["content"][0]["text"]
+			.as_str()
+			.unwrap()
+			.contains("viewId")
+	);
+}
+
+const IMAGINE_VIEW: &str = include_str!("testdata/imagine_view.json");
+
+#[tokio::test]
+async fn an_imagined_future_renders_without_problems() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let view: Value = serde_json::from_str(IMAGINE_VIEW).unwrap();
+	let (_, _, shown) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"tools/call",
+			json!({ "name": "show_view", "arguments": {
+				"title": view["title"],
+				"document": view["document"],
+				"data": view["data"],
+			} }),
+		),
+		&[],
+	)
+	.await;
+	let result = &shown["result"];
+	assert!(
+		result["structuredContent"]["viewProblems"].is_null(),
+		"{}",
+		result["structuredContent"]["viewProblems"]
+	);
+	let html = result["_meta"]["leptoskit/agentUi"]["html"]
+		.as_str()
+		.unwrap();
+	assert!(html.contains("<svg"), "the paths are drawn");
+	assert!(html.contains("A deposit"), "the big cost is listed");
+	assert!(html.contains("Net worth after 5 years, imagined"));
+	assert!(html.contains("£"), "amounts show in pounds");
+	assert!(!html.contains("$"), "no dollar signs");
+}
+
+#[tokio::test]
+async fn a_broken_view_tells_the_model_what_to_fix() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let (_, _, shown) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"tools/call",
+			json!({ "name": "show_view", "arguments": {
+				"title": "Broken",
+				"document": "<Stat label=\"Spent\" value={missing + } />",
+			} }),
+		),
+		&[],
+	)
+	.await;
+	let result = &shown["result"];
+	assert!(result["structuredContent"]["viewProblems"].is_array());
+	assert!(
+		result["content"][0]["text"]
+			.as_str()
+			.unwrap()
+			.contains("The view has problems to fix")
+	);
+}
+
+#[tokio::test]
+async fn the_view_guide_teaches_the_language_and_the_money_rules() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let (_, _, guide) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"tools/call",
+			json!({ "name": "get_view_guide", "arguments": {} }),
+		),
+		&[],
+	)
+	.await;
+	let text = guide["result"]["content"][0]["text"].as_str().unwrap();
+	assert!(text.contains("<Chart>"));
+	assert!(text.contains("`symbol`"));
+	assert!(text.contains("## OpenBudget rules"));
+
+	let (_, _, resource) = post(
+		&router,
+		Some(READ),
+		rpc(
+			"resources/read",
+			json!({ "uri": "openbudget://guide/views" }),
+		),
+		&[],
+	)
+	.await;
+	assert_eq!(resource["result"]["contents"][0]["text"], text);
+
+	let (_, _, discover) = post(
+		&router,
+		Some(READ),
+		rpc("server/discover", json!({})),
+		&[("mcp-protocol-version", "2026-07-28")],
+	)
+	.await;
+	assert!(
+		discover["result"]["instructions"]
+			.as_str()
+			.unwrap()
+			.contains("get_view_guide")
+	);
+}
+
+#[tokio::test]
+async fn the_views_page_frame_is_served_for_the_app_only() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let response = router
+		.clone()
+		.oneshot(Request::get(super::FRAME_PATH).body(Body::empty()).unwrap())
+		.await
+		.unwrap();
+	assert_eq!(response.status(), StatusCode::OK);
+	let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
+		.to_str()
+		.unwrap()
+		.to_owned();
+	assert!(policy.contains("frame-ancestors 'self'"));
+	assert!(policy.contains("default-src 'none'"));
+
+	// Drawing a saved view needs the person's own sign-in.
+	let response = router
+		.oneshot(
+			Request::post("/api/views/v1/60000000-0000-4000-a000-000000000001/render")
+				.body(Body::from("{}"))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

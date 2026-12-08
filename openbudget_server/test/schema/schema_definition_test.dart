@@ -45,6 +45,9 @@ void main() {
   final finesAndDeadlines = migrations.singleWhere(
     (m) => m.path.endsWith('fines-and-deadlines'),
   );
+  final agentViews = migrations.singleWhere(
+    (m) => m.path.endsWith('agent-views'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -55,9 +58,10 @@ void main() {
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
-    'imagined futures and fines and deadlines migrations, in order',
+    'imagined futures, fines and deadlines and agent views migrations, in '
+    'order',
     () {
-      expect(migrations, hasLength(16));
+      expect(migrations, hasLength(17));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -74,6 +78,7 @@ void main() {
       expect(migrations[13], invoices);
       expect(migrations[14], imaginedFutures);
       expect(migrations[15], finesAndDeadlines);
+      expect(migrations[16], agentViews);
     },
   );
 
@@ -116,6 +121,15 @@ void main() {
     ]) {
       expect(notice, contains(column));
     }
+  });
+
+  test('the agent views migration only adds its table', () {
+    final migrationSql = File(
+      '${agentViews.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, contains('CREATE TABLE "agent_view"'));
+    expect(migrationSql, isNot(contains('DROP TABLE')));
+    expect(tableSql('agent_view'), contains('"expiresAt" timestamp'));
   });
 
   test(

@@ -8,6 +8,7 @@ import 'package:openbudget_server/src/agent/mcp/agent_mcp_rate_limiter.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_service.dart';
+import 'package:openbudget_server/src/agent/views/agent_view_tools.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
 
@@ -69,11 +70,13 @@ class AgentMcpGateway {
   AgentMcpGateway({
     this.registry = const AgentToolRegistry(),
     this.control = const AgentControlTools(),
+    AgentViewTools? views,
     AgentAccessTokenService? tokens,
     AgentOAuthService? oauth,
     AgentMcpRateLimiter? rateLimiter,
     DateTime Function()? clock,
-  }) : _tokens = tokens ?? AgentAccessTokenService(clock: clock),
+  }) : views = views ?? AgentViewTools(clock: clock),
+       _tokens = tokens ?? AgentAccessTokenService(clock: clock),
        _oauth = oauth ?? AgentOAuthService(clock: clock),
        _rateLimiter = rateLimiter ?? AgentMcpRateLimiter(clock: clock);
 
@@ -85,6 +88,9 @@ class AgentMcpGateway {
 
   final AgentToolRegistry registry;
   final AgentControlTools control;
+
+  /// Tools whose results the Kit server shows as views.
+  final AgentViewTools views;
   final AgentAccessTokenService _tokens;
   final AgentOAuthService _oauth;
   final AgentMcpRateLimiter _rateLimiter;
@@ -242,17 +248,26 @@ class AgentMcpGateway {
     }
   }
 
-  static Future<Map<String, Object?>> _callerView(
+  /// The AI app's name: the OAuth client's, or the token's label.
+  static Future<String?> _appName(
     Session session,
     AgentMcpCaller caller,
   ) async {
     final clientId = caller.clientId;
-    final clientName = clientId == null
+    return clientId == null
         ? caller.clientName
         : (await AgentOAuthClient.db.findFirstRow(
             session,
             where: (t) => t.clientId.equals(clientId),
           ))?.clientName;
+  }
+
+  static Future<Map<String, Object?>> _callerView(
+    Session session,
+    AgentMcpCaller caller,
+  ) async {
+    final clientId = caller.clientId;
+    final clientName = await _appName(session, caller);
     return {
       'userId': caller.userId.toString(),
       'level': caller.level.name,
@@ -276,15 +291,19 @@ class AgentMcpGateway {
         _registryTool(tool),
       for (final spec in AgentControlTools.specs)
         if (AgentOAuthService.covers(level, spec.level)) _specTool(spec),
+      for (final spec in AgentViewTools.specs)
+        if (AgentOAuthService.covers(level, spec.level)) _specTool(spec),
     ];
   }
 
   /// Every tool with the level it needs, for the Kit server's catalog.
+  /// Tools marked `view` return a `view` object the Kit server renders.
   List<Map<String, Object?>> catalogTools() => [
     for (final tool in toolsFor(AgentAccessLevel.write))
       {
         ...tool,
         'level': _levelOf(tool['name']! as String)!.name,
+        if (AgentViewTools.shows(tool['name']! as String)) 'view': true,
       },
   ];
 
@@ -390,9 +409,25 @@ class AgentMcpGateway {
       userId: caller.userId,
       canPropose: caller.level != AgentAccessLevel.read,
     );
-    final text = AgentControlTools.handles(toolName)
+    var text = AgentViewTools.handles(toolName)
+        ? await views.call(
+            context,
+            toolName,
+            arguments,
+            appName: await _appName(session, caller),
+          )
+        : AgentControlTools.handles(toolName)
         ? await control.call(context, toolName, arguments)
         : await registry.call(context, toolName, arguments);
+    if (AgentViewTools.decorates(toolName)) {
+      text = await views.decorate(
+        context,
+        toolName,
+        arguments,
+        text,
+        appName: await _appName(session, caller),
+      );
+    }
     final structured = _decodeObject(text);
     return _result(id, {
       'content': [
@@ -405,7 +440,7 @@ class AgentMcpGateway {
 
   /// The level a known tool needs, or null for an unknown name.
   AgentAccessLevel? _levelOf(String name) {
-    final spec = AgentControlTools.spec(name);
+    final spec = AgentControlTools.spec(name) ?? AgentViewTools.spec(name);
     if (spec != null) return spec.level;
     final all = registry.definitions(canPropose: true);
     for (final tool in all) {

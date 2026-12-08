@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use leptoskit_mcp::AgentUiViews;
 use leptoskit_mcp::CallToolResult;
 use leptoskit_mcp::DynamicPrompt;
 use leptoskit_mcp::DynamicResource;
@@ -69,6 +70,9 @@ pub(super) struct ToolEntry {
 	pub input_schema: Value,
 	pub annotations: Annotations,
 	pub level: CatalogLevel,
+	/// Whether the result carries a `view` to show in the widget.
+	#[serde(default)]
+	pub view: bool,
 }
 
 /// A tool's level as Dart names it.
@@ -156,14 +160,16 @@ fn failure(error: GatewayError) -> McpError {
 	}
 }
 
-/// Every Dart tool, forwarding `tools/call`.
-pub(super) fn tools(gateway: &Arc<dyn Gateway>) -> Vec<DynamicTool> {
+/// Every Dart tool, forwarding `tools/call`. Tools that return a view are
+/// linked to `widget`, which shows it.
+pub(super) fn tools(gateway: &Arc<dyn Gateway>, widget: &AgentUiViews) -> Vec<DynamicTool> {
 	CATALOG_DATA
 		.tools
 		.iter()
 		.map(|entry| {
 			let gateway = gateway.clone();
 			let name = entry.name.clone();
+			let shows = entry.view.then(|| widget.clone());
 			let mut tool = DynamicTool::new(
 				entry.name.clone(),
 				entry.description.clone(),
@@ -171,12 +177,19 @@ pub(super) fn tools(gateway: &Arc<dyn Gateway>) -> Vec<DynamicTool> {
 				move |cx, arguments| {
 					let gateway = gateway.clone();
 					let name = name.clone();
+					let shows = shows.clone();
 					async move {
 						let token = token(cx.caller())?;
 						let params = json!({ "name": name, "arguments": arguments });
 						match gateway.send(&token, "tools/call", params).await {
-							Ok(result) => serde_json::from_value::<CallToolResult>(result)
-								.map_err(|_| McpError::internal("the tool answered oddly")),
+							Ok(result) => {
+								let result = serde_json::from_value::<CallToolResult>(result)
+									.map_err(|_| McpError::internal("the tool answered oddly"))?;
+								Ok(match &shows {
+									Some(widget) => super::views::with_view(widget, result),
+									None => result,
+								})
+							}
 							// A tool that could not run is a tool error the
 							// model can explain, not a protocol failure.
 							Err(GatewayError::Unavailable) => Ok(CallToolResult::error(
@@ -189,6 +202,9 @@ pub(super) fn tools(gateway: &Arc<dyn Gateway>) -> Vec<DynamicTool> {
 			)
 			.title(entry.title.clone())
 			.scope(entry.level.access().as_str());
+			if entry.view {
+				tool = tool.ui(widget.uri());
+			}
 			tool.annotations.title = Some(entry.title.clone());
 			tool.annotations.read_only_hint = Some(entry.annotations.read_only_hint);
 			tool.annotations.destructive_hint = Some(entry.annotations.destructive_hint);

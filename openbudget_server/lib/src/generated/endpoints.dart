@@ -76,6 +76,7 @@ import '../accounts/account_endpoint.dart' as _izzfgwyn;
 import '../agent/agent_endpoint.dart' as _i6aufbii;
 import '../agent/agent_token_endpoint.dart' as _i3vp9qdi;
 import '../agent/oauth/agent_oauth_endpoint.dart' as _iwriaim1;
+import '../agent/views/agent_view_endpoint.dart' as _ivzv2wuy;
 import '../auth/apple_idp_endpoint.dart' as _ilq63su8;
 import '../auth/email_idp_endpoint.dart' as _iuc1hd5t;
 import '../auth/google_idp_endpoint.dart' as _i71axiz0;
@@ -134,6 +135,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'agentOAuth',
+          null,
+        ),
+      'agentView': _ivzv2wuy.AgentViewEndpoint()
+        ..initialize(
+          server,
+          'agentView',
           null,
         ),
       'appleIdp': _ilq63su8.AppleIdpEndpoint()
@@ -1121,6 +1128,50 @@ class Endpoints extends _is.EndpointDispatch {
                         params['kind'],
                         params['id'],
                       ),
+        ),
+      },
+    );
+    connectors['agentView'] = _is.EndpointConnector(
+      name: 'agentView',
+      endpoint: endpoints['agentView']!,
+      methodConnectors: {
+        'get': _is.MethodConnector(
+          name: 'get',
+          params: {
+            'viewId': _is.ParameterDescription(
+              name: 'viewId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['agentView'] as _ivzv2wuy.AgentViewEndpoint).get(
+                    session,
+                    params['viewId'],
+                  ),
+        ),
+        'delete': _is.MethodConnector(
+          name: 'delete',
+          params: {
+            'viewId': _is.ParameterDescription(
+              name: 'viewId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['agentView'] as _ivzv2wuy.AgentViewEndpoint)
+                  .delete(
+                    session,
+                    params['viewId'],
+                  ),
         ),
       },
     );

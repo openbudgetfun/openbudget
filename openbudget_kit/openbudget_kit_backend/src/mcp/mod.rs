@@ -22,7 +22,9 @@
 
 mod catalog;
 mod gateway;
+mod pages;
 mod verifier;
+mod views;
 
 #[cfg(test)]
 mod tests;
@@ -39,11 +41,15 @@ use tower::ServiceExt;
 pub use self::gateway::Gateway;
 pub use self::gateway::GatewayError;
 pub use self::gateway::HttpGateway;
+pub use self::pages::FRAME_PATH;
+pub use self::pages::RENDER_PATH;
 pub use self::verifier::Upstream;
 
 const PUBLIC_URL: &str = "OPENBUDGET_MCP_PUBLIC_URL";
 const GATEWAY_URL: &str = "OPENBUDGET_MCP_GATEWAY_URL";
 const ALLOWED_ORIGINS: &str = "OPENBUDGET_MCP_ALLOWED_ORIGINS";
+const API_URL: &str = "OPENBUDGET_API_URL";
+const DEFAULT_API_URL: &str = "https://api.openbudget.app";
 const DEFAULT_PUBLIC_URL: &str = "https://app.openbudget.app/mcp";
 const DEFAULT_GATEWAY_URL: &str = "https://app.openbudget.app";
 
@@ -82,6 +88,9 @@ pub struct McpSettings {
 	pub gateway_origin: Url,
 	/// Browser origins allowed to call `/mcp`.
 	pub allowed_origins: Vec<String>,
+	/// The Serverpod API, where the app's `/views/<id>` page reads views
+	/// with the person's own sign-in.
+	pub api_origin: Url,
 }
 
 impl McpSettings {
@@ -102,10 +111,13 @@ impl McpSettings {
 			.filter(|origin| !origin.is_empty())
 			.map(str::to_owned)
 			.collect();
+		let api_origin = Url::parse(&read(API_URL, DEFAULT_API_URL)?)
+			.map_err(|_| McpStartupError::InvalidConfiguration(API_URL))?;
 		Ok(Self {
 			public_url,
 			gateway_origin,
 			allowed_origins,
+			api_origin,
 		})
 	}
 
@@ -139,6 +151,7 @@ impl McpSettings {
 #[derive(Clone)]
 pub struct Mcp {
 	server: Server,
+	pages: pages::Pages,
 }
 
 impl Mcp {
@@ -153,6 +166,9 @@ impl Mcp {
 	/// Builds the server with any [`Gateway`], such as a test double.
 	pub fn new(settings: &McpSettings, gateway: Arc<dyn Gateway>) -> Result<Self, McpStartupError> {
 		let facts = &catalog::CATALOG_DATA.server;
+		let widget = views::widget();
+		let pages = pages::Pages::new(widget.clone(), &settings.api_origin)
+			.ok_or(McpStartupError::InvalidConfiguration(API_URL))?;
 		let mut builder = Server::builder()
 			.name(facts.name.clone())
 			.title(facts.title.clone())
@@ -171,7 +187,11 @@ impl Mcp {
 		for origin in &settings.allowed_origins {
 			builder = builder.allowed_origin(origin.clone());
 		}
-		for tool in catalog::tools(&gateway) {
+		builder = builder
+			.agent_ui(&widget)
+			.tool(views::guide_tool())
+			.resource(views::guide_resource());
+		for tool in catalog::tools(&gateway, &widget) {
 			builder = builder.tool(tool);
 		}
 		for prompt in catalog::prompts(&gateway) {
@@ -183,7 +203,7 @@ impl Mcp {
 		let server = builder
 			.build()
 			.map_err(|error| McpStartupError::Build(error.to_string()))?;
-		Ok(Self { server })
+		Ok(Self { server, pages })
 	}
 
 	/// The LeptosKit server, for tests and manifest export.
@@ -204,6 +224,7 @@ impl Mcp {
 		Router::new()
 			.route_service(self.server.path(), service.clone())
 			.route_service("/.well-known/mcp-connect.json", service)
+			.merge(self.pages.router())
 	}
 }
 
@@ -215,7 +236,12 @@ fn guide() -> Guide {
 	Guide::new("openbudget-money-guide")
 		.title("OpenBudget Money guide")
 		.description("How OpenBudget's Money guide reads and changes envelope budgets.")
-		.static_rules(instructions.shared.clone())
+		.static_rules(format!(
+			"{}\n- To show charts, figures or a what-if, read `get_view_guide` once, then call \
+			 `show_view`, or `forecast_what_if` for money coming in, going out or invested. \
+			 `imagine_future` draws its own view. Always give the person the view's link.",
+			instructions.shared
+		))
 		.level_instructions(|level: AccessLevel| match level {
 			AccessLevel::Read => format!("- {}", instructions.read),
 			AccessLevel::Propose => format!("- {}", instructions.propose),

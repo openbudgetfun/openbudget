@@ -48,6 +48,8 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_goals`                       | List envelope goals                   | Read only       | read            |
 | `list_recurring`                   | List scheduled transactions           | Read only       | read            |
 | `list_proposals`                   | List suggested changes                | Read only       | read            |
+| `show_view`                        | Show a view                           | Read only       | read            |
+| `forecast_what_if`                 | Forecast a what-if                    | Read only       | read            |
 | `propose_remember_preference`      | propose_remember_preference           | Suggest changes | write           |
 | `propose_set_goal`                 | propose_set_goal                      | Suggest changes | write           |
 | `propose_move_money`               | Suggest moving money                  | Suggest changes | write           |

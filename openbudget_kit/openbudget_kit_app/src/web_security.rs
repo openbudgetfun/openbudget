@@ -39,7 +39,7 @@ fn content_security_policy(api: &str, nonce: Option<&str>) -> HeaderValue {
 		"default-src 'none'; script-src {script}; style-src 'self'; \
 		 style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none'; \
 		 img-src 'self' data: blob:; font-src 'self'; connect-src {connect}; \
-		 frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+		 frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 	)
 	.parse()
 	.expect("validated CSP directives")
@@ -55,7 +55,7 @@ mod tests {
 		let header = header.to_str().unwrap();
 		assert_eq!(
 			header,
-			"default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'nonce-testNonce'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' http://127.0.0.1:18474; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+			"default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'nonce-testNonce'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' http://127.0.0.1:18474; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 		);
 		assert!(
 			content_security_policy("https://staging.example.invalid/service", None)

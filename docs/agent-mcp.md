@@ -36,11 +36,12 @@ In production the load balancer sends `/mcp` and
 `/.well-known/mcp-connect.json` to the app server, and `/oauth/*`,
 `/.well-known/oauth-*` and `/agent/v1/mcp-gateway` to the Serverpod web server.
 
-| App server variable              | Default                          | Purpose                                                                                 |
-| -------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------- |
-| `OPENBUDGET_MCP_PUBLIC_URL`      | `https://app.openbudget.app/mcp` | The exact MCP URL people paste into an app. Must equal Serverpod's `mcpPublicUrl`.      |
-| `OPENBUDGET_MCP_GATEWAY_URL`     | `https://app.openbudget.app`     | Where the app server reaches the Serverpod web server; a private address works as well. |
-| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                                 |
+| App server variable              | Default                          | Purpose                                                                                       |
+| -------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------- |
+| `OPENBUDGET_MCP_PUBLIC_URL`      | `https://app.openbudget.app/mcp` | The exact MCP URL people paste into an app. Must equal Serverpod's `mcpPublicUrl`.            |
+| `OPENBUDGET_MCP_GATEWAY_URL`     | `https://app.openbudget.app`     | Where the app server reaches the Serverpod web server; a private address works as well.       |
+| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                                       |
+| `OPENBUDGET_API_URL`             | `https://api.openbudget.app`     | The Serverpod API, where the `/views/<id>` page reads a saved view with the person's sign-in. |
 
 ## Access levels
 
@@ -226,6 +227,50 @@ annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
 Every tool checks ownership from the connection owner's user id, so a
 connection can only reach its owner's data. Tool results and credentials are
 never logged.
+
+## Views: charts, figures and what-ifs in the chat
+
+An AI app can show the person an interface instead of only text: headline
+figures, line, area, bar and donut charts, tables, cards, and what-ifs they
+explore with sliders and buttons. Views are written in the agent views
+language of LeptosKit's
+[`leptoskit_agent_ui`](https://github.com/leptoskit/leptoskit/tree/main/crates/leptoskit_agent_ui).
+
+| Tool               | Level | What it does                                                                                                                                                                                                                                                                        |
+| ------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_view_guide`   | read  | The language reference with OpenBudget's money rules (minor units, one currency, `symbol` on every money format). Also the resource `openbudget://guide/views`.                                                                                                                     |
+| `show_view`        | read  | Shows a view the app writes (`title`, `document`, `data`) and saves it.                                                                                                                                                                                                             |
+| `forecast_what_if` | read  | Forecasts cash and net worth month by month under up to four scenarios against carrying on as now: windfalls and big bills (`oneOff`), raises, bonuses and new costs (`monthly`), and investing (`invest`, `investMonthly`, with an assumed yearly return), with a ready-made view. |
+
+`imagine_future`, the imagination station's tool, also comes back with a saved
+view (`ImagineView`): take-home pay and net worth beside today's, the yearly
+paths, a month of the budget both ways and when any big cost could be met.
+
+How they are shown:
+
+- **In the chat.** `show_view`, `forecast_what_if` and `imagine_future` link
+  to the MCP Apps
+  widget `ui://openbudget/view` (`_meta.ui.resourceUri`). The app server
+  renders the document to HTML with `leptoskit_web`, because MCP Apps hosts do
+  not run WebAssembly, and sends it in the result's `_meta`, which hosts keep
+  out of the model's context. When the person moves a control, the widget
+  calls `agent_ui_render`, a tool only widgets see, and swaps in the new
+  drawing without asking the model. A button with `action="ask"` sends its
+  value to the chat as the person's next message. Claude, ChatGPT, Gemini
+  Enterprise and Grok show MCP Apps; other apps show the text.
+- **In OpenBudget.** Every view is saved for 90 days (`agent_view`, at most 200
+  per person) and the result's `url` opens it at `/views/<id>`. The page hosts
+  the same widget in a frame sandboxed to scripts only and asks the app server
+  to draw it (`POST /api/views/v1/<id>/render`) with the person's own sign-in,
+  which Serverpod checks (`agentView.get`), so a view only ever opens for its
+  owner. The widget page is `GET /api/views/v1/frame`.
+
+Problems in a document come back to the model in the tool's text and in
+`structuredContent.viewProblems`, and are not shown to the person. The what-if
+maths lives in `openbudget_core/lib/src/forecast/`: the baseline is the
+purchase planner's (today's cash and the average income and spending of the
+last three complete months), cash earns nothing, inflation is left out, and
+investment returns are the model's stated assumptions.
 
 ## Apply proposals in the app
 

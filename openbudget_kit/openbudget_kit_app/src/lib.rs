@@ -36,6 +36,8 @@ mod settings_tests;
 #[cfg(test)]
 mod tax_tests;
 #[cfg(test)]
+mod views_tests;
+#[cfg(test)]
 mod test_api;
 #[cfg(test)]
 mod wallet_tests;

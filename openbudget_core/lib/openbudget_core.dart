@@ -10,6 +10,7 @@ export 'src/constants/currencies.dart';
 export 'src/countries/country_display_name.dart';
 export 'src/countries/country_info.dart';
 export 'src/countries/tax_freshness.dart';
+export 'src/forecast/forecast.dart';
 export 'src/generated/protocol.dart';
 export 'src/goals/goals.dart';
 export 'src/guidance/guidance.dart';

@@ -129,6 +129,7 @@ import 'agent/oauth/agent_connection_view.dart' as _iv8rgh56;
 import 'agent/oauth/agent_oauth_consent_view.dart' as _iuu4nkml;
 import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
 import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
+import 'agent/views/agent_view_document.dart' as _i09068cv;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -353,6 +354,7 @@ export 'agent/oauth/agent_connection_view.dart';
 export 'agent/oauth/agent_oauth_consent_view.dart';
 export 'agent/oauth/agent_oauth_decision.dart';
 export 'agent/oauth/agent_oauth_registration.dart';
+export 'agent/views/agent_view_document.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -592,6 +594,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuu4nkml.AgentOAuthConsentView>,
           _isc.getType<_ij3qsi27.AgentOAuthDecision>,
           _isc.getType<_i0r4x05k.AgentOAuthRegistration>,
+          _isc.getType<_i09068cv.AgentViewDocument>,
           _isc.getType<_iqje9mi5.AuditAction>,
           _isc.getType<_ijhj7cd7.AuditEvent>,
           _isc.getType<_i2sn5a56.AuditSubject>,
@@ -816,6 +819,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuu4nkml.AgentOAuthConsentView?>,
           _isc.getType<_ij3qsi27.AgentOAuthDecision?>,
           _isc.getType<_i0r4x05k.AgentOAuthRegistration?>,
+          _isc.getType<_i09068cv.AgentViewDocument?>,
           _isc.getType<_iqje9mi5.AuditAction?>,
           _isc.getType<_ijhj7cd7.AuditEvent?>,
           _isc.getType<_i2sn5a56.AuditSubject?>,
@@ -1174,6 +1178,7 @@ class Protocol extends _isc.SerializationManager
           'AgentOAuthConsentView',
           'AgentOAuthDecision',
           'AgentOAuthRegistration',
+          'AgentViewDocument',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -1472,6 +1477,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i0r4x05k.AgentOAuthRegistration) {
       return _i0r4x05k.AgentOAuthRegistration.fromJson(data) as T;
+    }
+    if (t == _i09068cv.AgentViewDocument) {
+      return _i09068cv.AgentViewDocument.fromJson(data) as T;
     }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
@@ -2180,6 +2188,10 @@ class Protocol extends _isc.SerializationManager
       return (data != null
               ? _i0r4x05k.AgentOAuthRegistration.fromJson(data)
               : null)
+          as T;
+    }
+    if (t == _isc.getType<_i09068cv.AgentViewDocument?>()) {
+      return (data != null ? _i09068cv.AgentViewDocument.fromJson(data) : null)
           as T;
     }
     if (t == _isc.getType<_iqje9mi5.AuditAction?>()) {
@@ -3823,6 +3835,7 @@ class Protocol extends _isc.SerializationManager
       _iuu4nkml.AgentOAuthConsentView => 'AgentOAuthConsentView',
       _ij3qsi27.AgentOAuthDecision => 'AgentOAuthDecision',
       _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
+      _i09068cv.AgentViewDocument => 'AgentViewDocument',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -4091,6 +4104,8 @@ class Protocol extends _isc.SerializationManager
         return 'AgentOAuthDecision';
       case _i0r4x05k.AgentOAuthRegistration():
         return 'AgentOAuthRegistration';
+      case _i09068cv.AgentViewDocument():
+        return 'AgentViewDocument';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -4588,6 +4603,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'AgentOAuthRegistration') {
       return deserialize<_i0r4x05k.AgentOAuthRegistration>(data['data']);
+    }
+    if (dataClassName == 'AgentViewDocument') {
+      return deserialize<_i09068cv.AgentViewDocument>(data['data']);
     }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);

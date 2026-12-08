@@ -138,6 +138,8 @@ import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
 import 'agent/oauth/agent_oauth_grant.dart' as _ics6i9qq;
 import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
 import 'agent/oauth/agent_oauth_request.dart' as _ijin0210;
+import 'agent/views/agent_view.dart' as _iufeehk4;
+import 'agent/views/agent_view_document.dart' as _i09068cv;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -378,6 +380,8 @@ export 'agent/oauth/agent_oauth_decision.dart';
 export 'agent/oauth/agent_oauth_grant.dart';
 export 'agent/oauth/agent_oauth_registration.dart';
 export 'agent/oauth/agent_oauth_request.dart';
+export 'agent/views/agent_view.dart';
+export 'agent/views/agent_view_document.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -630,6 +634,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ics6i9qq.AgentOAuthGrant>,
           _is.getType<_i0r4x05k.AgentOAuthRegistration>,
           _is.getType<_ijin0210.AgentOAuthRequest>,
+          _is.getType<_iufeehk4.AgentView>,
+          _is.getType<_i09068cv.AgentViewDocument>,
           _is.getType<_iqje9mi5.AuditAction>,
           _is.getType<_ijhj7cd7.AuditEvent>,
           _is.getType<_i2sn5a56.AuditSubject>,
@@ -869,6 +875,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ics6i9qq.AgentOAuthGrant?>,
           _is.getType<_i0r4x05k.AgentOAuthRegistration?>,
           _is.getType<_ijin0210.AgentOAuthRequest?>,
+          _is.getType<_iufeehk4.AgentView?>,
+          _is.getType<_i09068cv.AgentViewDocument?>,
           _is.getType<_iqje9mi5.AuditAction?>,
           _is.getType<_ijhj7cd7.AuditEvent?>,
           _is.getType<_i2sn5a56.AuditSubject?>,
@@ -1243,6 +1251,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'AgentOAuthGrant',
           'AgentOAuthRegistration',
           'AgentOAuthRequest',
+          'AgentView',
+          'AgentViewDocument',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -2989,6 +2999,125 @@ class Protocol extends _is.DatabaseSerializationManager
           ],
           type: 'btree',
           isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'agent_view',
+      dartName: 'AgentView',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'title',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'source',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'dataJson',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'appName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_view_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_view_fk_1',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_view_user_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_view_expires_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
           isPrimary: false,
         ),
       ],
@@ -8745,6 +8874,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ijin0210.AgentOAuthRequest) {
       return _ijin0210.AgentOAuthRequest.fromJson(data) as T;
     }
+    if (t == _iufeehk4.AgentView) {
+      return _iufeehk4.AgentView.fromJson(data) as T;
+    }
+    if (t == _i09068cv.AgentViewDocument) {
+      return _i09068cv.AgentViewDocument.fromJson(data) as T;
+    }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
     }
@@ -9511,6 +9646,13 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ijin0210.AgentOAuthRequest?>()) {
       return (data != null ? _ijin0210.AgentOAuthRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iufeehk4.AgentView?>()) {
+      return (data != null ? _iufeehk4.AgentView.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i09068cv.AgentViewDocument?>()) {
+      return (data != null ? _i09068cv.AgentViewDocument.fromJson(data) : null)
           as T;
     }
     if (t == _is.getType<_iqje9mi5.AuditAction?>()) {
@@ -11194,6 +11336,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _ics6i9qq.AgentOAuthGrant => 'AgentOAuthGrant',
       _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
       _ijin0210.AgentOAuthRequest => 'AgentOAuthRequest',
+      _iufeehk4.AgentView => 'AgentView',
+      _i09068cv.AgentViewDocument => 'AgentViewDocument',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -11486,6 +11630,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AgentOAuthRegistration';
       case _ijin0210.AgentOAuthRequest():
         return 'AgentOAuthRequest';
+      case _iufeehk4.AgentView():
+        return 'AgentView';
+      case _i09068cv.AgentViewDocument():
+        return 'AgentViewDocument';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -12025,6 +12173,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'AgentOAuthRequest') {
       return deserialize<_ijin0210.AgentOAuthRequest>(data['data']);
+    }
+    if (dataClassName == 'AgentView') {
+      return deserialize<_iufeehk4.AgentView>(data['data']);
+    }
+    if (dataClassName == 'AgentViewDocument') {
+      return deserialize<_i09068cv.AgentViewDocument>(data['data']);
     }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);
@@ -12746,6 +12900,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ics6i9qq.AgentOAuthGrant.t;
       case _ijin0210.AgentOAuthRequest:
         return _ijin0210.AgentOAuthRequest.t;
+      case _iufeehk4.AgentView:
+        return _iufeehk4.AgentView.t;
       case _ijhj7cd7.AuditEvent:
         return _ijhj7cd7.AuditEvent.t;
       case _iq2w1sa5.Entitlement:

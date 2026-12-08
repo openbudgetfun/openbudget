@@ -1,0 +1,97 @@
+{
+  "title": "The raise",
+  "document": "# {title}\n\nYour imagined future beside carrying on as you are. Amounts in {currency}.\n\n<Row equal>\n\n<Stat label=\"Take-home a month, imagined\" value={takeHomeImagined} delta={takeHomeImagined - takeHomeToday} format=\"money\" symbol=\"£\" />\n<Stat label={worthLabel} value={worthImagined} delta={worthImagined - worthToday} format=\"money\" symbol=\"£\" />\n\n</Row>\n\n<Show when={yearCount > 0}>\n\n<Chart type=\"line\" title=\"Net worth\" labels={labels} format=\"money\" symbol=\"£\">\n  <Series name=\"As you are\" values={todayWorth} />\n  <Series name=\"Imagined\" values={imaginedWorth} />\n</Chart>\n\n<Chart type=\"line\" title=\"Cash\" labels={labels} format=\"money\" symbol=\"£\">\n  <Series name=\"As you are\" values={todayCash} />\n  <Series name=\"Imagined\" values={imaginedCash} />\n</Chart>\n\n</Show>\n\n<Show when={len(budget) > 0}>\n\n## A month of your budget\n\n<DataTable rows={budget} columns={[\"label\", \"today\", \"imagined\"]} headers={[\"\", \"Today\", \"Imagined\"]} money={[\"today\", \"imagined\"]} symbol=\"£\" />\n\n</Show>\n\n<Show when={len(costs) > 0}>\n\n## Big costs\n\n<DataTable rows={costs} columns={[\"label\", \"amount\", \"today\", \"imagined\", \"saving\"]} headers={[\"\", \"Cost\", \"As you are\", \"Imagined\", \"Saving a month to meet it\"]} money={[\"amount\", \"saving\"]} symbol=\"£\" />\n\n</Show>\n\n<Show when={runsOut > 0}>\n\n<Callout kind=\"warning\">\n\nIn this future, cash runs out in month {runsOut}.\n\n</Callout>\n\n</Show>\n\n<Callout kind=\"note\" title=\"How this is worked out\">\n\n{notes}\n\nTax is an estimate for one tax year, not a payslip. This is guidance, not financial advice.\n\n</Callout>\n",
+  "data": {
+    "title": "The raise",
+    "currency": "GBP",
+    "yearCount": 5,
+    "labels": [
+      "Now",
+      "Year 1",
+      "Year 2",
+      "Year 3",
+      "Year 4",
+      "Year 5"
+    ],
+    "todayWorth": [
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000
+    ],
+    "imaginedWorth": [
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000
+    ],
+    "todayCash": [
+      48000,
+      28000,
+      28000,
+      28000,
+      28000,
+      28000
+    ],
+    "imaginedCash": [
+      48000,
+      28000,
+      28000,
+      28000,
+      28000,
+      28000
+    ],
+    "takeHomeToday": 0,
+    "takeHomeImagined": 0,
+    "worthLabel": "Net worth after 5 years, imagined",
+    "worthToday": 48000,
+    "worthImagined": 48000,
+    "budget": [
+      {
+        "label": "Pay before tax",
+        "today": 0,
+        "imagined": 0
+      },
+      {
+        "label": "Income tax",
+        "today": 0,
+        "imagined": 0
+      },
+      {
+        "label": "National Insurance (Class 1)",
+        "today": 0,
+        "imagined": 0
+      },
+      {
+        "label": "Money in after tax",
+        "today": 0,
+        "imagined": 0
+      },
+      {
+        "label": "Saving for A deposit",
+        "today": 0,
+        "imagined": 0
+      },
+      {
+        "label": "Left over",
+        "today": 0,
+        "imagined": 0
+      }
+    ],
+    "costs": [
+      {
+        "label": "A deposit",
+        "amount": 20000,
+        "today": "In a month",
+        "imagined": "In a month",
+        "saving": 0
+      }
+    ],
+    "runsOut": 0,
+    "notes": "Cash is the balance of on-budget cash and bank accounts.\n\nIncome is the average money in over the last 3 complete months.\n\nSpending is the average of each envelope over the last 3 complete months. Bills and needs are guessed from envelope names.\n\nToday's pay before tax is worked back from the money that came in.\n\nA big cost is paid once cash covers it and still leaves three months of needs.\n\nSavings are kept flat: no growth or inflation.\n\nSpending is today's average; needs stay the same and wants change only as the future says.\n\nUses 2026/27 rates.\n\nOne earner with no pension, student loan or other income."
+  }
+}

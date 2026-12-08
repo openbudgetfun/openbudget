@@ -56,6 +56,9 @@ pub(crate) struct Fixture {
 	pub(crate) session: Session,
 	pub(crate) requests: mpsc::UnboundedReceiver<Request>,
 	pub(crate) server: tokio::task::JoinHandle<()>,
+	/// The stub server's origin, such as `http://127.0.0.1:1234/`, for the
+	/// app server's own routes.
+	pub(crate) origin: String,
 }
 
 impl Drop for Fixture {
@@ -75,7 +78,8 @@ impl Fixture {
 	/// A stub server and a session nobody has signed in to.
 	pub(crate) async fn signed_out() -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-		let url = format!("http://{}/api", listener.local_addr().unwrap());
+		let origin = format!("http://{}/", listener.local_addr().unwrap());
+		let url = format!("{origin}api");
 		let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
 		let (sender, requests) = mpsc::unbounded_channel();
 		let server = tokio::spawn(async move {
@@ -87,6 +91,7 @@ impl Fixture {
 			session,
 			requests,
 			server,
+			origin,
 		}
 	}
 
