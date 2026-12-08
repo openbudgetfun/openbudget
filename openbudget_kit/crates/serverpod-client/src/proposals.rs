@@ -12,6 +12,8 @@ pub enum AgentProposalKind {
 	MoveMoney,
 	SetTransactionTaxCategory,
 	SetEnvelopeTaxCategory,
+	RememberPreference,
+	SetGoal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +51,36 @@ pub enum AgentProposalPayload {
 	MoveMoney(ProposalMoveMoney),
 	SetTransactionTaxCategory(ProposalTransactionTaxCategory),
 	SetEnvelopeTaxCategory(ProposalEnvelopeTaxCategory),
+	RememberPreference(ProposalRememberPreference),
+	SetGoal(ProposalSetGoal),
+}
+
+/// Something the person said matters to them, to keep once they apply it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalRememberPreference {
+	pub topic: crate::LifePreferenceTopic,
+	pub statement: String,
+	pub importance: i32,
+}
+
+/// The stored shape of a goal proposal: the plan request it saves.
+#[derive(Deserialize)]
+struct SetGoalPayload {
+	request: ProposalSetGoal,
+}
+
+/// A life goal to save once the person applies it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalSetGoal {
+	pub kind: crate::LifeGoalKind,
+	#[serde(default)]
+	pub title: Option<String>,
+	#[serde(default)]
+	pub target_minor: Option<i64>,
+	#[serde(default)]
+	pub months: Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -102,6 +134,11 @@ impl AgentProposal {
 			AgentProposalKind::SetEnvelopeTaxCategory => {
 				serde_json::from_str(payload).map(AgentProposalPayload::SetEnvelopeTaxCategory)
 			}
+			AgentProposalKind::RememberPreference => {
+				serde_json::from_str(payload).map(AgentProposalPayload::RememberPreference)
+			}
+			AgentProposalKind::SetGoal => serde_json::from_str::<SetGoalPayload>(payload)
+				.map(|wrapped| AgentProposalPayload::SetGoal(wrapped.request)),
 		}
 		.map_err(|_| Error::InvalidPayload)
 	}
@@ -155,5 +192,28 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn reads_a_goal_proposal_from_its_request() {
+		let proposal: AgentProposal = serde_json::from_value(serde_json::json!({
+			"__className__": "AgentProposal",
+			"id": "p", "userId": "u", "entityId": "e", "kind": "setGoal",
+			"payloadJson": "{\"request\":{\"kind\":\"travel\",\"title\":\"See 10 countries\",\"answers\":{\"trips\":10},\"months\":12}}",
+			"summary": "Set the goal", "status": "pending",
+			"createdAt": "2026-12-06T00:00:00.000Z"
+		}))
+		.unwrap();
+		let Ok(AgentProposalPayload::SetGoal(goal)) = proposal.payload() else {
+			panic!("not a goal");
+		};
+		assert_eq!(goal.kind, crate::LifeGoalKind::Travel);
+		assert_eq!(goal.title.as_deref(), Some("See 10 countries"));
+		assert_eq!(goal.months, Some(12));
 	}
 }

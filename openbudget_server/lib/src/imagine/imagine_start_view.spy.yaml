@@ -1,0 +1,15 @@
+### Everything the imagine screen opens with.
+class: ImagineStartView
+fields:
+  currencyCode: String
+  countryCode: String
+  ### False when there are no tax rules for the country: figures are
+  ### before tax.
+  taxSupported: bool
+  ### Average money in a month over the last three complete months.
+  monthlyIncomeMinor: int
+  monthlySpendingMinor: int
+  cashMinor: int
+  ideas: List<ImagineIdeaView>
+  sources: List<ImagineSourceView>
+  disclaimerKey: String

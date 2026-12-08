@@ -45,8 +45,18 @@ pub mod budgets {
 		pub mod layout;
 		#[path = "more"]
 		pub mod more {
+			#[path = "fines.rs"]
+			pub mod fines;
+			#[path = "goals.rs"]
+			pub mod goals;
+			#[path = "imagine.rs"]
+			pub mod imagine;
+			#[path = "import.rs"]
+			pub mod import;
 			#[path = "index.rs"]
 			pub mod index;
+			#[path = "invoices.rs"]
+			pub mod invoices;
 			#[path = "receipts.rs"]
 			pub mod receipts;
 			#[path = "recurring"]
@@ -56,6 +66,8 @@ pub mod budgets {
 				#[path = "index.rs"]
 				pub mod index;
 			}
+			#[path = "what-if.rs"]
+			pub mod what_if;
 		}
 		#[path = "plan.rs"]
 		pub mod plan;
@@ -97,6 +109,11 @@ pub mod not_found;
 pub mod register;
 #[path = "routes/reset-password.rs"]
 pub mod reset_password;
+#[path = "routes/views"]
+pub mod views {
+	#[path = "[view_id].rs"]
+	pub mod view_id;
+}
 pub use budgets::entity_id::accounts::Accounts;
 pub use budgets::entity_id::assistant::Assistant;
 pub use budgets::entity_id::books::index::Books;
@@ -109,10 +126,16 @@ pub use budgets::entity_id::books::journals::new::manual::JournalManual;
 pub use budgets::entity_id::books::journals::new::receipt::JournalReceipt;
 pub use budgets::entity_id::books::receipts::Receipts;
 pub use budgets::entity_id::import::Import;
+pub use budgets::entity_id::more::fines::FinesAndFees;
+pub use budgets::entity_id::more::goals::Goals;
+pub use budgets::entity_id::more::imagine::Imagine;
+pub use budgets::entity_id::more::import::AppImport;
 pub use budgets::entity_id::more::index::More;
+pub use budgets::entity_id::more::invoices::Invoices;
 pub use budgets::entity_id::more::receipts::InboxReceipts;
 pub use budgets::entity_id::more::recurring::calendar::RecurringCalendar;
 pub use budgets::entity_id::more::recurring::index::Recurring;
+pub use budgets::entity_id::more::what_if::WhatIf;
 pub use budgets::entity_id::plan::Plan;
 pub use budgets::entity_id::reflect::Reflect;
 pub use budgets::entity_id::spending::Spending;
@@ -127,6 +150,7 @@ pub use join::Join;
 pub use login::Login;
 pub use register::Register;
 pub use reset_password::ResetPassword;
+pub use views::view_id::SavedView;
 /// Every route in the app, one variant per route file. Parse a URL with
 /// `Route::parse`, and write one with `href`, through
 /// `leptoskit_router::Routable`.
@@ -148,6 +172,8 @@ pub enum Route {
 	ResetPassword,
 	/// `/entities/create`
 	Create(Create),
+	/// `/views/:view_id`
+	SavedView(SavedView),
 	/// `/budgets/:entity_id/accounts`
 	Accounts(Accounts),
 	/// `/budgets/:entity_id/assistant`
@@ -172,10 +198,22 @@ pub enum Route {
 	Journals(Journals),
 	/// `/budgets/:entity_id/books/receipts`
 	Receipts(Receipts),
+	/// `/budgets/:entity_id/more/fines`
+	FinesAndFees(FinesAndFees),
+	/// `/budgets/:entity_id/more/goals`
+	Goals(Goals),
+	/// `/budgets/:entity_id/more/imagine`
+	Imagine(Imagine),
+	/// `/budgets/:entity_id/more/import`
+	AppImport(AppImport),
+	/// `/budgets/:entity_id/more/invoices`
+	Invoices(Invoices),
 	/// `/budgets/:entity_id/more/receipts`
 	InboxReceipts(InboxReceipts),
 	/// `/budgets/:entity_id/more/recurring`
 	Recurring(Recurring),
+	/// `/budgets/:entity_id/more/what-if`
+	WhatIf(WhatIf),
 	/// `/budgets/:entity_id/tax/profile`
 	TaxProfile(TaxProfile),
 	/// `/budgets/:entity_id/books/journals/new`
@@ -233,6 +271,11 @@ impl ::core::convert::From<ResetPassword> for Route {
 impl ::core::convert::From<Create> for Route {
 	fn from(route: Create) -> Self {
 		Self::Create(route)
+	}
+}
+impl ::core::convert::From<SavedView> for Route {
+	fn from(route: SavedView) -> Self {
+		Self::SavedView(route)
 	}
 }
 impl ::core::convert::From<Accounts> for Route {
@@ -295,6 +338,31 @@ impl ::core::convert::From<Receipts> for Route {
 		Self::Receipts(route)
 	}
 }
+impl ::core::convert::From<FinesAndFees> for Route {
+	fn from(route: FinesAndFees) -> Self {
+		Self::FinesAndFees(route)
+	}
+}
+impl ::core::convert::From<Goals> for Route {
+	fn from(route: Goals) -> Self {
+		Self::Goals(route)
+	}
+}
+impl ::core::convert::From<Imagine> for Route {
+	fn from(route: Imagine) -> Self {
+		Self::Imagine(route)
+	}
+}
+impl ::core::convert::From<AppImport> for Route {
+	fn from(route: AppImport) -> Self {
+		Self::AppImport(route)
+	}
+}
+impl ::core::convert::From<Invoices> for Route {
+	fn from(route: Invoices) -> Self {
+		Self::Invoices(route)
+	}
+}
 impl ::core::convert::From<InboxReceipts> for Route {
 	fn from(route: InboxReceipts) -> Self {
 		Self::InboxReceipts(route)
@@ -303,6 +371,11 @@ impl ::core::convert::From<InboxReceipts> for Route {
 impl ::core::convert::From<Recurring> for Route {
 	fn from(route: Recurring) -> Self {
 		Self::Recurring(route)
+	}
+}
+impl ::core::convert::From<WhatIf> for Route {
+	fn from(route: WhatIf) -> Self {
+		Self::WhatIf(route)
 	}
 }
 impl ::core::convert::From<TaxProfile> for Route {
@@ -345,6 +418,11 @@ impl ::core::convert::From<JournalEdit> for Route {
 		Self::JournalEdit(route)
 	}
 }
+const _: () = ::leptoskit_router::__private::require_field(
+	<SavedView as ::leptoskit_router::RouteParams>::FIELDS,
+	"view_id",
+	"`SavedView` needs a field named `view_id`",
+);
 const _: () = ::leptoskit_router::__private::require_field(
 	<Accounts as ::leptoskit_router::RouteParams>::FIELDS,
 	"entity_id",
@@ -406,6 +484,31 @@ const _: () = ::leptoskit_router::__private::require_field(
 	"`Receipts` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+	<FinesAndFees as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`FinesAndFees` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+	<Goals as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`Goals` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+	<Imagine as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`Imagine` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+	<AppImport as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`AppImport` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+	<Invoices as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`Invoices` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
 	<InboxReceipts as ::leptoskit_router::RouteParams>::FIELDS,
 	"entity_id",
 	"`InboxReceipts` needs a field named `entity_id`",
@@ -414,6 +517,11 @@ const _: () = ::leptoskit_router::__private::require_field(
 	<Recurring as ::leptoskit_router::RouteParams>::FIELDS,
 	"entity_id",
 	"`Recurring` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+	<WhatIf as ::leptoskit_router::RouteParams>::FIELDS,
+	"entity_id",
+	"`WhatIf` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
 	<TaxProfile as ::leptoskit_router::RouteParams>::FIELDS,
@@ -467,7 +575,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 31] = [
+const PATTERNS: [::leptoskit_router::Pattern; 38] = [
 	::leptoskit_router::Pattern::new(&[]),
 	::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("budgets")]),
 	::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("connect")]),
@@ -478,6 +586,10 @@ const PATTERNS: [::leptoskit_router::Pattern; 31] = [
 	::leptoskit_router::Pattern::new(&[
 		::leptoskit_router::Segment::Static("entities"),
 		::leptoskit_router::Segment::Static("create"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("views"),
+		::leptoskit_router::Segment::Param("view_id"),
 	]),
 	::leptoskit_router::Pattern::new(&[
 		::leptoskit_router::Segment::Static("budgets"),
@@ -545,6 +657,36 @@ const PATTERNS: [::leptoskit_router::Pattern; 31] = [
 		::leptoskit_router::Segment::Static("budgets"),
 		::leptoskit_router::Segment::Param("entity_id"),
 		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("fines"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("goals"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("imagine"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("import"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("invoices"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
 		::leptoskit_router::Segment::Static("receipts"),
 	]),
 	::leptoskit_router::Pattern::new(&[
@@ -552,6 +694,12 @@ const PATTERNS: [::leptoskit_router::Pattern; 31] = [
 		::leptoskit_router::Segment::Param("entity_id"),
 		::leptoskit_router::Segment::Static("more"),
 		::leptoskit_router::Segment::Static("recurring"),
+	]),
+	::leptoskit_router::Pattern::new(&[
+		::leptoskit_router::Segment::Static("budgets"),
+		::leptoskit_router::Segment::Param("entity_id"),
+		::leptoskit_router::Segment::Static("more"),
+		::leptoskit_router::Segment::Static("what-if"),
 	]),
 	::leptoskit_router::Pattern::new(&[
 		::leptoskit_router::Segment::Static("budgets"),
@@ -620,7 +768,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 31] = [
 const ROUTES: [(
 	::leptoskit_router::__private::Shape,
 	::leptoskit_router::__private::ReadRoute<Route>,
-); 31] = [
+); 38] = [
 	(
 		::leptoskit_router::__private::Shape::new(&[], &[]),
 		|_, _| ::core::option::Option::Some(Route::Home),
@@ -691,6 +839,20 @@ const ROUTES: [(
 			::leptoskit_router::__private::decode(captures, url)
 				.ok()
 				.map(Route::Create)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("views"),
+				::leptoskit_router::Segment::Param("view_id"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::SavedView)
 		},
 	),
 	(
@@ -881,6 +1043,86 @@ const ROUTES: [(
 				::leptoskit_router::Segment::Static("budgets"),
 				::leptoskit_router::Segment::Param("entity_id"),
 				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("fines"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::FinesAndFees)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("goals"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::Goals)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("imagine"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::Imagine)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("import"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::AppImport)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("invoices"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::Invoices)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
 				::leptoskit_router::Segment::Static("receipts"),
 			],
 			&[],
@@ -905,6 +1147,22 @@ const ROUTES: [(
 			::leptoskit_router::__private::decode(captures, url)
 				.ok()
 				.map(Route::Recurring)
+		},
+	),
+	(
+		::leptoskit_router::__private::Shape::new(
+			&[
+				::leptoskit_router::Segment::Static("budgets"),
+				::leptoskit_router::Segment::Param("entity_id"),
+				::leptoskit_router::Segment::Static("more"),
+				::leptoskit_router::Segment::Static("what-if"),
+			],
+			&[],
+		),
+		|captures, url| {
+			::leptoskit_router::__private::decode(captures, url)
+				.ok()
+				.map(Route::WhatIf)
 		},
 	),
 	(
@@ -1077,29 +1335,36 @@ impl ::leptoskit_router::Routable for Route {
 			Self::Register => PATTERNS[5].static_href(),
 			Self::ResetPassword => PATTERNS[6].static_href(),
 			Self::Create(route) => PATTERNS[7].href(route),
-			Self::Accounts(route) => PATTERNS[8].href(route),
-			Self::Assistant(route) => PATTERNS[9].href(route),
-			Self::Books(route) => PATTERNS[10].href(route),
-			Self::Import(route) => PATTERNS[11].href(route),
-			Self::More(route) => PATTERNS[12].href(route),
-			Self::Plan(route) => PATTERNS[13].href(route),
-			Self::Reflect(route) => PATTERNS[14].href(route),
-			Self::Spending(route) => PATTERNS[15].href(route),
-			Self::Tax(route) => PATTERNS[16].href(route),
-			Self::Transfer(route) => PATTERNS[17].href(route),
-			Self::Journals(route) => PATTERNS[18].href(route),
-			Self::Receipts(route) => PATTERNS[19].href(route),
-			Self::InboxReceipts(route) => PATTERNS[20].href(route),
-			Self::Recurring(route) => PATTERNS[21].href(route),
-			Self::TaxProfile(route) => PATTERNS[22].href(route),
-			Self::JournalNew(route) => PATTERNS[23].href(route),
-			Self::RecurringCalendar(route) => PATTERNS[24].href(route),
-			Self::JournalBank(route) => PATTERNS[25].href(route),
-			Self::JournalManual(route) => PATTERNS[26].href(route),
-			Self::JournalReceipt(route) => PATTERNS[27].href(route),
-			Self::JournalDetail(route) => PATTERNS[28].href(route),
-			Self::JournalEdit(route) => PATTERNS[29].href(route),
-			Self::NotFound(route) => PATTERNS[30].href(route),
+			Self::SavedView(route) => PATTERNS[8].href(route),
+			Self::Accounts(route) => PATTERNS[9].href(route),
+			Self::Assistant(route) => PATTERNS[10].href(route),
+			Self::Books(route) => PATTERNS[11].href(route),
+			Self::Import(route) => PATTERNS[12].href(route),
+			Self::More(route) => PATTERNS[13].href(route),
+			Self::Plan(route) => PATTERNS[14].href(route),
+			Self::Reflect(route) => PATTERNS[15].href(route),
+			Self::Spending(route) => PATTERNS[16].href(route),
+			Self::Tax(route) => PATTERNS[17].href(route),
+			Self::Transfer(route) => PATTERNS[18].href(route),
+			Self::Journals(route) => PATTERNS[19].href(route),
+			Self::Receipts(route) => PATTERNS[20].href(route),
+			Self::FinesAndFees(route) => PATTERNS[21].href(route),
+			Self::Goals(route) => PATTERNS[22].href(route),
+			Self::Imagine(route) => PATTERNS[23].href(route),
+			Self::AppImport(route) => PATTERNS[24].href(route),
+			Self::Invoices(route) => PATTERNS[25].href(route),
+			Self::InboxReceipts(route) => PATTERNS[26].href(route),
+			Self::Recurring(route) => PATTERNS[27].href(route),
+			Self::WhatIf(route) => PATTERNS[28].href(route),
+			Self::TaxProfile(route) => PATTERNS[29].href(route),
+			Self::JournalNew(route) => PATTERNS[30].href(route),
+			Self::RecurringCalendar(route) => PATTERNS[31].href(route),
+			Self::JournalBank(route) => PATTERNS[32].href(route),
+			Self::JournalManual(route) => PATTERNS[33].href(route),
+			Self::JournalReceipt(route) => PATTERNS[34].href(route),
+			Self::JournalDetail(route) => PATTERNS[35].href(route),
+			Self::JournalEdit(route) => PATTERNS[36].href(route),
+			Self::NotFound(route) => PATTERNS[37].href(route),
 		}
 	}
 }
@@ -1126,6 +1391,11 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
 		::leptoskit_router::Pattern::new(&[
 			::leptoskit_router::Segment::Static("entities"),
 			::leptoskit_router::Segment::Static("create")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("views"),
+			::leptoskit_router::Segment::Param("view_id")
 		])
 		.axum_path(),
 		::leptoskit_router::Pattern::new(&[
@@ -1206,6 +1476,41 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
 			::leptoskit_router::Segment::Static("budgets"),
 			::leptoskit_router::Segment::Param("entity_id"),
 			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("fines")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("goals")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("imagine")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("import")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("invoices")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
 			::leptoskit_router::Segment::Static("receipts")
 		])
 		.axum_path(),
@@ -1214,6 +1519,13 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
 			::leptoskit_router::Segment::Param("entity_id"),
 			::leptoskit_router::Segment::Static("more"),
 			::leptoskit_router::Segment::Static("recurring")
+		])
+		.axum_path(),
+		::leptoskit_router::Pattern::new(&[
+			::leptoskit_router::Segment::Static("budgets"),
+			::leptoskit_router::Segment::Param("entity_id"),
+			::leptoskit_router::Segment::Static("more"),
+			::leptoskit_router::Segment::Static("what-if")
 		])
 		.axum_path(),
 		::leptoskit_router::Pattern::new(&[
@@ -1347,6 +1659,14 @@ impl ::leptoskit_router::Render for Route {
 			Self::Create(route) => {
 				let view = ::leptoskit_router::__private::IntoView::into_view(
 					entities::create::Page(route, navigation),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::SavedView(_) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					views::view_id::Page(navigation),
 				);
 				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
 					::leptoskit_router::__private::Fragment::new().with(view),
@@ -1532,6 +1852,81 @@ impl ::leptoskit_router::Render for Route {
 					::leptoskit_router::__private::Fragment::new().with(view),
 				))
 			}
+			Self::FinesAndFees(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::fines::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::Goals(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::goals::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::Imagine(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::imagine::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::AppImport(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::import::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::Invoices(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::invoices::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
 			Self::InboxReceipts(route) => {
 				let view = ::leptoskit_router::__private::IntoView::into_view(
 					budgets::entity_id::more::receipts::Page(route, navigation),
@@ -1550,6 +1945,21 @@ impl ::leptoskit_router::Render for Route {
 			Self::Recurring(route) => {
 				let view = ::leptoskit_router::__private::IntoView::into_view(
 					budgets::entity_id::more::recurring::index::Page(route, navigation),
+				);
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::layout::Layout(
+						self,
+						navigation,
+						::leptoskit_router::__private::Fragment::new().with(view),
+					),
+				);
+				::leptoskit_router::__private::IntoView::into_view(layout::Layout(
+					::leptoskit_router::__private::Fragment::new().with(view),
+				))
+			}
+			Self::WhatIf(route) => {
+				let view = ::leptoskit_router::__private::IntoView::into_view(
+					budgets::entity_id::more::what_if::Page(route, navigation),
 				);
 				let view = ::leptoskit_router::__private::IntoView::into_view(
 					budgets::entity_id::layout::Layout(

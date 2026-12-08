@@ -1,0 +1,7 @@
+### A spending line that would give up money to make room.
+class: PlanCutView
+fields:
+  name: String
+  envelopeId: UuidValue?
+  monthlyMinor: int
+  cutMinor: int

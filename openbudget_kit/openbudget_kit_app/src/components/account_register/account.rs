@@ -10,8 +10,6 @@ use openbudget_serverpod_client::CreateAccount;
 use openbudget_serverpod_client::UpdateAccount;
 
 use super::Context;
-use super::entry::field;
-use super::entry::labeled;
 use super::table;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -21,17 +19,37 @@ use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Accounts;
 use crate::services::tasks;
+use crate::components::balances::budget_amount;
+use crate::theme::FIGURES;
+use leptoskit_skribble::ink::tone_class;
+
+/// A field in this sheet: drawn in the same hand as the rest of the app's
+/// forms, with an example in place of a repeated label.
+fn field(label: &str, value: &str) -> Element {
+	let example = match label {
+		"Account name" => "e.g. Joint current",
+		"Opening balance" => "0.00",
+		"Currency code" => "GBP",
+		other => other,
+	};
+	TextInput()
+		.aria_label(label.to_owned())
+		.value(value.to_owned())
+		.placeholder(example.to_owned())
+}
+
+fn labeled(label: &str, field: Element) -> Element {
+	crate::components::sketch::labeled_editor(label, field, 17 + label.len() as i64)
+}
 
 /// Why the account's controls wait while it saves.
 const SAVING: &str = "Saving the account…";
-/// Why an account with money in it cannot close.
-const CLOSE_AT_ZERO: &str = "Bring this account’s balance to zero before closing it.";
 
-const KINDS: [(AccountKind, &str); 4] = [
-	(AccountKind::Checking, "Checking"),
-	(AccountKind::Savings, "Savings"),
-	(AccountKind::Cash, "Cash"),
-	(AccountKind::CreditCard, "Credit card"),
+const KINDS: [(AccountKind, &str, &str); 4] = [
+	(AccountKind::Checking, "Current account", "Everyday money you spend from"),
+	(AccountKind::Savings, "Savings", "Money set aside for later"),
+	(AccountKind::Cash, "Cash", "Notes and coins in your pocket"),
+	(AccountKind::CreditCard, "Credit card", "What you owe, paid off from your budget"),
 ];
 
 #[derive(Clone)]
@@ -271,6 +289,26 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	let busy = remember_keyed(&scope, || false);
 	let error = remember_keyed(&scope, String::new);
 	let current = draft.get();
+	let calendar = crate::components::calendar::DatePicker::new(&scope);
+	if account.is_none() {
+		if let Some(picker) = calendar.render_optional(
+			"Choose opening date",
+			table::date(&current.day),
+			move |chosen| draft.update(|draft| draft.day = chosen.to_string()),
+		) {
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			crate::navigation::on_system_back(move || calendar.dismiss());
+			return ledger_layout::sheet(
+				"Choose opening date",
+				"register-account-date",
+				ledger_layout::Form::Fit,
+				ledger_layout::pane(picker),
+				move || {
+					calendar.dismiss();
+				},
+			);
+		}
+	}
 	let close = ctx.clone();
 	let close_button = close.clone();
 	let new_for_spending = ctx.route.sheet.as_deref() == Some("add");
@@ -301,6 +339,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		));
 	let action;
 	let reason;
+	let mut closing = None;
 	if let Some(account) = account {
 		action = account
 			.id
@@ -312,7 +351,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 					name: current.name.clone(),
 				}
 			});
-		reason = action.is_none().then(|| "Enter a new account name.".into());
+		// Renaming waits for a changed name; an untouched name says nothing.
+		reason = action
+			.is_none()
+			.then(|| "Enter a new account name.".into())
+			.filter(|_| current.name != account.name);
 		let reopen = account.closed_at.is_some();
 		let label = if reopen {
 			"Reopen account"
@@ -322,27 +365,111 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		if let Some(id) = account.id.clone() {
 			let flow = ctx.clone();
 			let can_close = reopen || account.balance_minor == 0;
-			form = form
-				.child(
-					calm::action(label)
-						.unavailable(if busy.get() {
-							Some(SAVING)
+			let kind = calm::account_kind_name(&account.kind);
+			// The account itself, in its own colour, as on the overview.
+			let hue = crate::theme::hue_for(&account.name);
+			let on = crate::theme::OPENBUDGET.on(hue.wash);
+			let facts = crate::components::sketch::sticker(
+				hue,
+				61,
+				View()
+					.class("gap-1 px-4 pt-3 pb-4")
+					.child(
+						Text(format!("{kind} · {}", account.currency_code))
+							.class("text-sm font-semibold")
+							.class(tone_class("text", on)),
+					)
+					.child(
+						Text(crate::components::balances::account_figure(
+							&account.kind,
+							account.balance_minor,
+							&account.currency_code,
+						))
+						.class(FIGURES)
+						.class("text-3xl font-bold")
+						.class(tone_class("text", on)),
+					)
+					.child(
+						Text(if account.on_budget {
+							"Spends from this budget"
 						} else {
-							(!can_close).then_some(CLOSE_AT_ZERO)
+							"Tracked outside the budget"
 						})
-						.on_press(move || {
-							run(
-								&flow,
-								Save::Close {
-									id: id.clone(),
-									reopen,
-								},
-								busy,
-								error,
-							)
-						}),
-				)
-				.children((!can_close).then(|| Text(CLOSE_AT_ZERO).class("text-sm")));
+						.class("text-sm")
+						.class(tone_class("text", on)),
+					),
+			);
+			let danger = crate::theme::CORAL;
+			let heading = if reopen {
+				"Reopen this account"
+			} else {
+				"Close this account"
+			};
+			let moving = ctx.clone();
+			let money = budget_amount(account.balance_minor.saturating_abs(), &account.currency_code);
+			let control = if can_close {
+				calm::action(label)
+					.class("self-start")
+					.class(tone_class("text", danger.pen))
+					.unavailable(busy.get().then_some(SAVING))
+					.on_press(move || {
+						run(
+							&flow,
+							Save::Close {
+								id: id.clone(),
+								reopen,
+							},
+							busy,
+							error,
+						)
+					})
+			} else {
+				// The way to close it is to move the money out first.
+				ledger_layout::quiet_action("Move the balance", Icon::Transfer)
+					.class("self-start")
+					.unavailable(busy.get().then_some(SAVING))
+					.on_press(move || {
+						let route = crate::routes::Accounts {
+							txn: None,
+							..moving.route.clone()
+						}
+						.with_sheet("transfer");
+						moving.navigation.navigate(route);
+					})
+			};
+			closing = Some(
+				View()
+					.class("mt-4 gap-2 rounded-lg border-2 px-3 py-3")
+					.class(tone_class("border", danger.pen))
+					.child(
+						Text(heading)
+							.role(Role::Heading)
+							.class("text-base font-bold")
+							.class(tone_class("text", danger.pen)),
+					)
+					.child(
+						Text(if reopen {
+							"Reopening puts this account back in your lists and lets you add to it again."
+								.to_owned()
+						} else if can_close {
+							"Closing keeps its history but hides it from your lists. You can reopen it later."
+								.to_owned()
+						} else {
+							// Why an account with money in it cannot close yet.
+							if account.balance_minor < 0 {
+								format!("To close {}, pay off the {money} it owes first.", account.name)
+							} else {
+								format!(
+									"To close {}, move its {money} to another account first.",
+									account.name
+								)
+							}
+						})
+						.class("text-sm"),
+					)
+					.child(control)
+			);
+			form = form.child(facts);
 		}
 	} else {
 		let code = openbudget_money::normalize_currency_code(&current.currency);
@@ -357,13 +484,13 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		};
 		let date = table::date(&current.day).map(table::wire_day);
 		reason = if current.name.trim().is_empty() {
-			Some("Enter an account name.".into())
+			Some("Name the account to save it.".into())
 		} else if openbudget_money::currency_for_code(&code).is_none() {
 			Some("Enter a supported currency code.".into())
 		} else if balance.is_none() {
 			Some("Enter a valid opening balance.".into())
 		} else if date.is_none() {
-			Some("Enter an opening date in YYYY-MM-DD format.".into())
+			Some("Choose an opening date.".into())
 		} else {
 			None
 		};
@@ -382,13 +509,18 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			None
 		};
 		form = form
-			.child(calm_forms::choice_group(
-				"Account type",
-				KINDS.map(|(kind, name)| {
-					calm_forms::choice(name, current.kind == kind)
-						.on_press(move || draft.update(|draft| draft.kind = kind))
-				}),
-			))
+			.child(
+				View()
+					.class("gap-1")
+					.child(Text("Account type").class("text-base font-semibold"))
+					.child(calm_forms::choice_group(
+						"Account type",
+						KINDS.map(|(kind, name, detail)| {
+							calm_forms::choice_detail(name, detail, current.kind == kind)
+								.on_press(move || draft.update(|draft| draft.kind = kind))
+						}),
+					)),
+			)
 			.child(labeled(
 				"Currency code",
 				field("Currency code", &current.currency)
@@ -400,17 +532,23 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.child(labeled(
 				"Opening balance",
 				field("Opening balance", &current.balance)
+					.placeholder(&format!(
+						"{}0.00",
+						openbudget_money::currency_for_code(&code)
+							.map(|currency| currency.symbol.to_string())
+							.unwrap_or_default()
+					))
 					.keyboard(calm_forms::amount_keyboard(&code))
 					.unavailable(busy.get().then_some(SAVING))
 					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
 			))
-			.child(labeled(
+			.child(calm_forms::required_date_picker(
+				calendar,
 				"Opening date",
-				field("Opening date", &current.day)
-					.unavailable(busy.get().then_some(SAVING))
-					.on_change(move |value| draft.update(|draft| draft.day = value.to_owned())),
+				table::date(&current.day),
 			));
 	}
+	let ready = action.is_some();
 	let ctx = ctx.clone();
 	let save = std::sync::Arc::new(move || {
 		if let Some(action) = action.clone() {
@@ -422,21 +560,27 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	} else {
 		reason
 	};
+	// An open account's only edit is its name, so Rename waits for one.
+	let renaming = account.is_none_or(|account| current.name != account.name);
+	let fit = account.is_some();
 	form = form
-		.child(calm::primary_with_reason(
-			SketchPrimary(if account.is_some() {
-				"Rename account"
-			} else {
-				"Save"
-			})
-			.enabled(reason.is_none())
-			.on_press({
-				let save = save.clone();
-				move || save()
-			}),
-			reason,
-		))
+		.children(renaming.then(|| {
+			calm::primary_with_reason(
+				SketchPrimary(if account.is_some() {
+					"Rename account"
+				} else {
+					"Save"
+				})
+				.enabled(reason.is_none() && ready)
+				.on_press({
+					let save = save.clone();
+					move || save()
+				}),
+				reason,
+			)
+		}))
 		.children((!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)))
+		.children(closing)
 		.on_key(move |key| {
 			if key.key == "Enter" && (key.meta || key.ctrl) {
 				save();
@@ -448,7 +592,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	ledger_layout::sheet(
 		heading,
 		"register-account-sheet",
-		ledger_layout::Form::Full,
+		if fit {
+			ledger_layout::Form::Fit
+		} else {
+			ledger_layout::Form::Full
+		},
 		ledger_layout::Parts::titled(form),
 		move || {
 			if !busy.get_untracked() {

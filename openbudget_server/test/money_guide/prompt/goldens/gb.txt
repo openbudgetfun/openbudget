@@ -3,12 +3,26 @@ Tax year now: 2026/27, 2026-04-06 to 2027-04-05.
 Jurisdiction: preview, rules gb-2026-r1.
 Sections: personal income tax preview; self-employment preview; company tax preview; VAT or sales tax preview; capital gains preview; digital assets universal; filing calendar preview; payroll universal.
 Profile: tax resident of GB not recorded; US person not recorded.
-Perimeter: tax illustration. Reserved, so explain in general and signpost: Personal recommendations on investments and pensions; Statements about what "people like you" do.
+Perimeter: tax illustration. Reserved, so explain in general and signpost: Personal recommendations on investments and pensions; Statements about what "people like you" do; Recommending a particular mortgage; Recommending a particular credit agreement.
 Signpost to: an authorised financial adviser or MoneyHelper.
 Disclaimer key: gb.
-Cards for GB: none.
+Cards for GB (id: title):
+- gb-fees-card-late-payment: Credit card default fees are capped at £12 a time
+- gb-fees-complaints-ombudsman: A complaint about a fee goes to the firm first, then the ombudsman
+- gb-fees-overdraft-charges: Overdrafts carry one interest rate and no fixed fees since April 2020
+- gb-fines-council-pcn-challenge: Challenging a council PCN runs in three stages
+- gb-fines-council-pcn-timeline: Council penalty charge notices get cheaper early and dearer late
+- gb-fines-private-parking-charge: Private parking charges follow the operator's code, not council rules
+- gb-fines-private-parking-code-2026: The 2026 Private Parking Code adds grace periods and a £20 charge for slips
+- gb-fines-scotland-council-pcn: Scottish council PCNs halve within 14 days and rise by half after 28
+- gb-fines-speeding-notice: A speeding notice has a 28-day reply and a fixed penalty option
+- gb-home-deposit-bands-and-five-percent: Mortgage rates step down at each deposit band
+- gb-home-loan-to-income-limits: Lenders limit loans of 4.5 times income or more
+- gb-home-repayment-and-interest-only: Repayment mortgages clear the loan; interest-only mortgages do not
+- gb-home-stamp-duty-england-ni: Stamp Duty Land Tax and first-time buyer relief in England and Northern Ireland
 Universal cards (id: title):
 - universal-budgeting-sinking-funds: Sinking funds spread the cost of known one-off expenses
 - universal-budgeting-zero-based-envelopes: Zero-based envelopes give every unit of income a job
+- universal-cars-car-finance-types: Car finance types and what each leaves owned
 - universal-crypto-crypto-tax-reporting: Tax offices exchange crypto-asset reports automatically from 2027
 - universal-money-what-aer-means: AER is the yearly savings rate with compounding included

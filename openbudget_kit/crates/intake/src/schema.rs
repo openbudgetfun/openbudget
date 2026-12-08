@@ -39,6 +39,9 @@ pub struct Intake {
 	/// A single question when a missing or ambiguous fact prevents a safe proposal.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub question: Option<String>,
+	/// A fine, penalty or fee letter's facts, for `penalty_notice`.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub notice: Option<Notice>,
 }
 
 #[derive(
@@ -55,6 +58,9 @@ pub enum Kind {
 	PaymentConfirmation,
 	WalletOrExchangeExport,
 	TaxNotice,
+	/// A parking, traffic or speeding penalty, a court fine, or a letter
+	/// charging a late, overdraft or returned payment fee.
+	PenaltyNotice,
 	NotFinancial,
 	Unsure,
 }
@@ -268,6 +274,8 @@ pub enum Change {
 		label: String,
 		account_kind: AccountKind,
 	},
+	/// Track the penalty notice's deadlines and remind the person.
+	TrackNotice {},
 	// An empty struct makes Serde enforce deny_unknown_fields on this variant.
 	Nothing {},
 }
@@ -296,6 +304,101 @@ pub enum AccountKind {
 	Card,
 	Wallet,
 }
+
+/// The facts of a fine, penalty or fee letter, as printed. Dates and
+/// amounts that are not printed are left out, never worked out.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Notice {
+	pub notice_kind: NoticeKind,
+	/// The PCN, notice or account reference.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reference: Option<String>,
+	/// The date of the notice, or the date it was issued or served.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub issued_on: Option<Date>,
+	/// The date of the parking, offence or charge.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub offence_on: Option<Date>,
+	/// The full amount before any reduction.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub full_amount: Option<Money>,
+	/// The reduced amount for paying early, when offered.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reduced_amount: Option<Money>,
+	/// Whether it came by post, such as from a camera, rather than being
+	/// put on the vehicle.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub by_post: bool,
+	/// Amounts with the last date each applies, as printed.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub stages: Vec<NoticeStage>,
+	/// Dated actions, as printed.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub deadlines: Vec<NoticeDeadline>,
+	/// The tribunal, appeals service or ombudsman named for an appeal.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub appeal_to: Option<String>,
+	/// How the letter says to pay, challenge or respond, one short step
+	/// each, in the letter's order, as plain text.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub steps: Vec<NoticeStep>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+	CouncilPcn,
+	PrivateParkingCharge,
+	SpeedingNotice,
+	FixedPenalty,
+	CourtFine,
+	LatePaymentFee,
+	OverdraftCharge,
+	BankCharge,
+	Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeAction {
+	PayReduced,
+	Challenge,
+	Appeal,
+	NameDriver,
+	Respond,
+	Complain,
+	Ombudsman,
+	Pay,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoticeStage {
+	pub amount: Money,
+	/// The last date this amount applies; absent for the last stage.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub until: Option<Date>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoticeDeadline {
+	pub action: NoticeAction,
+	pub due_on: Date,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoticeStep {
+	pub action: NoticeAction,
+	pub text: String,
+}
+
+const MAX_NOTICE_STEPS: usize = 8;
+const MAX_NOTICE_DATES: usize = 12;
+const MAX_REFERENCE_BYTES: usize = 64;
+const MAX_STEP_BYTES: usize = 240;
 
 const MAX_ACTIONS: usize = 16;
 const MAX_ROWS: usize = 1000;
@@ -398,6 +501,12 @@ impl Intake {
 				})) {
 			return Err("a category hint requires a valid name and a single-transaction proposal");
 		}
+		if let Some(notice) = &self.notice {
+			if self.kind != Kind::PenaltyNotice {
+				return Err("notice facts belong to a penalty_notice");
+			}
+			notice.validate()?;
+		}
 		for action in &self.actions {
 			self.validate_action(action)?;
 		}
@@ -446,7 +555,72 @@ impl Intake {
 			Change::AddAccountOrWallet { label, .. } if !review_text(label, MAX_LABEL_BYTES) => {
 				return Err("invalid account or wallet label");
 			}
+			Change::TrackNotice {} if !self.notice.as_ref().is_some_and(Notice::trackable) => {
+				return Err(
+					"track_notice needs notice facts with the notice date and, except for a \
+					 speeding notice, the full amount",
+				);
+			}
 			_ => {}
+		}
+		Ok(())
+	}
+}
+
+impl Notice {
+	/// Whether there is enough to track: the notice date and, except for a
+	/// speeding notice that asks only for the driver, the full amount.
+	pub fn trackable(&self) -> bool {
+		self.issued_on.is_some()
+			&& (self.full_amount.is_some() || self.notice_kind == NoticeKind::SpeedingNotice)
+	}
+
+	fn validate(&self) -> Result<(), &'static str> {
+		if self
+			.reference
+			.as_ref()
+			.is_some_and(|reference| !review_text(reference, MAX_REFERENCE_BYTES))
+			|| self
+				.appeal_to
+				.as_ref()
+				.is_some_and(|body| !review_text(body, MAX_LABEL_BYTES))
+		{
+			return Err("invalid notice reference or appeal body");
+		}
+		if self.stages.len() > MAX_NOTICE_DATES
+			|| self.deadlines.len() > MAX_NOTICE_DATES
+			|| self.steps.len() > MAX_NOTICE_STEPS
+		{
+			return Err("too many notice stages, deadlines or steps");
+		}
+		if self
+			.steps
+			.iter()
+			.any(|step| !review_text(&step.text, MAX_STEP_BYTES))
+		{
+			return Err("invalid notice step");
+		}
+		let currency = self
+			.full_amount
+			.or(self.reduced_amount)
+			.or(self.stages.first().map(|stage| stage.amount))
+			.map(|money| money.currency);
+		let amounts = self
+			.full_amount
+			.into_iter()
+			.chain(self.reduced_amount)
+			.chain(self.stages.iter().map(|stage| stage.amount));
+		if amounts
+			.clone()
+			.any(|money| money.minor < 0 || Some(money.currency) != currency)
+			|| !valid_money(amounts)
+		{
+			return Err("notice amounts must be nonnegative and in one currency");
+		}
+		if let (Some(full), Some(reduced)) = (self.full_amount, self.reduced_amount)
+			&& reduced.minor > full.minor
+		{
+			return Err("the reduced amount is more than the full amount");
 		}
 		Ok(())
 	}

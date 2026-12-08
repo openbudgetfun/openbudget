@@ -12,8 +12,16 @@ async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+hmac = "0.12"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# The MCP server and its agent UI views come from LeptosKit main. The app
+# itself stays on its pinned LeptosKit until it moves off Leptos onto
+# LeptosKit's own runtime.
+leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "644d691ed48cf75eac2110e045d96c539dab3be9" }
+leptoskit_email = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
+leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "644d691ed48cf75eac2110e045d96c539dab3be9", features = ["agent-ui", "server"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
@@ -21,8 +29,10 @@ openbudget-reader-types = { path = "../crates/reader-types" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "net", "rt", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 
@@ -31,10 +41,9 @@ rlimit = "0.11"
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
-hmac = "0.12"
 image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
-sha2 = "0.10"
+openbudget-scan = { path = "../crates/scan" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
 tower = { version = "0.5", features = ["util"] }

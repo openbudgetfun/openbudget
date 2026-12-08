@@ -2402,6 +2402,8 @@
   "assistantProposalEnvelopeTax": "Envelope tax category",
   "assistantProposalMoveMoney": "Move money",
   "assistantProposalPendingLabel": "Waiting for your call",
+  "assistantProposalRememberPreference": "Remember what matters",
+  "assistantProposalSetGoal": "Set a goal",
   "assistantProposalTransactionTax": "Transaction tax category",
   "assistantProposalsEmptyMessage": "When the Money guide suggests a move, it waits here for you to apply or dismiss it.",
   "assistantProposalsEmptyTitle": "Nothing waiting",

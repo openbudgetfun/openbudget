@@ -1,0 +1,12 @@
+### Ways to bring more money in, ranked by what the person enjoys, with
+### median pay for their country to compare against.
+class: IncomeIdeasView
+fields:
+  countryCode: String
+  ideas: List<IncomeIdeaView>
+  ### Empty outside the countries with figures (GB and US).
+  payBenchmarks: List<PayBenchmarkView>
+  ### The benchmark the person said they work in, if any.
+  sectorId: String?
+  sources: List<GoalSourceView>
+  disclaimerKey: String

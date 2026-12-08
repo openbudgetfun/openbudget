@@ -1,0 +1,24 @@
+### How far applying an import has got.
+class: DataImportProgress
+fields:
+  ### accounts, plan, transactions, transfers, allocations, documents,
+  ### finish or done.
+  phase: String
+  ### Records handled so far, out of total, across every phase.
+  done: int
+  total: int
+  accountsCreated: int
+  envelopesCreated: int
+  transactionsCreated: int
+  transfersCreated: int
+  allocationsCreated: int
+  goalsCreated: int
+  ### Records an earlier run already brought over.
+  skippedDuplicates: int
+  ### Customers and sales invoices handed to invoicing.
+  contactsCreated: int
+  invoicesCreated: int
+  ### Records that could not be written, each with its reason. At most 50.
+  errors: List<String>
+  ### Count of records that could not be written, including ones past 50.
+  errorCount: int

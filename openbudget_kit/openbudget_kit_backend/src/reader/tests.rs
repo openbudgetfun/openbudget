@@ -1799,6 +1799,7 @@ fn reader_accepts_only_bounded_jpeg_qr_metadata_and_sends_it_as_a_data_part() {
 			prepare::Evidence::Png {
 				bytes: Bytes::from_static(b"test png"),
 				receipt_qr_codes,
+				back: None,
 			},
 		)
 		.payload(None)
@@ -1937,6 +1938,55 @@ async fn kept_webp_reference_traverses_the_real_kit_worker() {
 	assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
 	let decoded = image::load_from_memory(&png).unwrap();
 	assert_eq!(decoded.dimensions(), (2, 2));
+}
+
+#[tokio::test]
+#[ignore = "requires the Kit binary built by the preceding SSR test job"]
+async fn kept_scan_reads_each_page_through_the_real_kit_worker() {
+	let executable = std::env::var_os("OPENBUDGET_TEST_READER_WORKER")
+		.map(PathBuf::from)
+		.expect("point OPENBUDGET_TEST_READER_WORKER at the compiled Kit web binary");
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+		executable,
+	)
+	.await;
+	*harness.kept.bytes.lock().unwrap() = super::prepare::tests::scanned_pdf(&[(60, 80), (80, 60)]);
+	let receipt = *harness.kept.receipt.lock().unwrap();
+	let submission = Submission {
+		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
+		context: context(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+	let calls = fake.requests.lock().unwrap();
+	let content = calls[0]["messages"][1]["content"].as_array().unwrap();
+	let context: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+	assert!(context["input"].as_str().unwrap().contains("in page order"));
+	let sizes: Vec<_> = content[1..3]
+		.iter()
+		.map(|part| {
+			let data = part["image_url"]["url"]
+				.as_str()
+				.unwrap()
+				.strip_prefix("data:image/png;base64,")
+				.unwrap();
+			image::load_from_memory(&STANDARD.decode(data).unwrap())
+				.unwrap()
+				.dimensions()
+		})
+		.collect();
+	assert_eq!(sizes, [(60, 80), (80, 60)]);
 }
 
 #[tokio::test]
@@ -2127,4 +2177,121 @@ async fn real_dart_meter_with_fake_provider() {
 	assert_eq!(run().await, Err(AllowanceExhausted));
 	assert_eq!(fake.requests.lock().unwrap().len(), 2);
 	println!("allowance exhausted; two fake provider calls completed");
+}
+
+#[test]
+fn a_letter_sends_its_front_then_its_back() {
+	let payload = Prompt::new(
+		&context(),
+		prepare::Evidence::Png {
+			bytes: Bytes::from_static(b"front png"),
+			receipt_qr_codes: Default::default(),
+			back: Some(Bytes::from_static(b"back png")),
+		},
+	)
+	.payload(None);
+	let parts = payload["messages"][1]["content"].as_array().unwrap();
+	assert_eq!(parts.len(), 3);
+	let context: Value = serde_json::from_str(parts[0]["text"].as_str().unwrap()).unwrap();
+	assert_eq!(context["input"], "document image, front then back of one letter");
+	let url = |index: usize| parts[index]["image_url"]["url"].as_str().unwrap().to_owned();
+	assert_eq!(
+		url(1),
+		format!("data:image/png;base64,{}", STANDARD.encode(b"front png"))
+	);
+	assert_eq!(
+		url(2),
+		format!("data:image/png;base64,{}", STANDARD.encode(b"back png"))
+	);
+}
+
+#[tokio::test]
+async fn a_letter_is_two_photos_without_receipt_codes_within_one_file_limit() {
+	let jpeg = [0xff, 0xd8, 0xff, 0xd9];
+	let letter = Input::letter(MediaType::Jpeg, &jpeg, MediaType::Png, b"\x89PNG\r\n\x1a\n")
+		.unwrap();
+	let wire = serde_json::to_value(&letter).unwrap();
+	assert_eq!(wire["back"]["mime"], "image/png");
+	assert!(
+		decode_submission(&serde_json::to_vec(&json!({"input": wire, "context": context()})).unwrap())
+			.is_ok()
+	);
+
+	assert!(matches!(
+		Input::letter(MediaType::Pdf, b"%PDF-", MediaType::Jpeg, &jpeg),
+		Err(TypeMismatch)
+	));
+	let half = vec![0_u8; openbudget_reader_types::MAX_FILE_BYTES / 2 + 1];
+	assert!(matches!(
+		Input::letter(MediaType::Jpeg, &half, MediaType::Jpeg, &half),
+		Err(InputTooLarge)
+	));
+
+	// The service checks the same rules on what arrives.
+	let pdf_back = Input::File {
+		mime: MediaType::Jpeg,
+		data: STANDARD.encode(jpeg),
+		receipt_qr_codes: ReceiptCodes::default(),
+		back: Some(openbudget_reader_types::Page {
+			mime: MediaType::Pdf,
+			data: STANDARD.encode(b"%PDF-1.4"),
+		}),
+	};
+	assert!(matches!(
+		prepare::prepare(pdf_back, PathBuf::new()).await,
+		Err(TypeMismatch)
+	));
+	let oversized = Input::File {
+		mime: MediaType::Jpeg,
+		data: STANDARD.encode(&half),
+		receipt_qr_codes: ReceiptCodes::default(),
+		back: Some(openbudget_reader_types::Page {
+			mime: MediaType::Jpeg,
+			data: STANDARD.encode(&half),
+		}),
+	};
+	assert!(matches!(
+		prepare::prepare(oversized, PathBuf::new()).await,
+		Err(InputTooLarge)
+	));
+}
+
+#[tokio::test]
+#[ignore = "requires the Kit binary built by the preceding SSR test job"]
+async fn a_letter_traverses_the_real_kit_worker_for_both_pages() {
+	let executable = std::env::var_os("OPENBUDGET_TEST_READER_WORKER")
+		.map(PathBuf::from)
+		.expect("point OPENBUDGET_TEST_READER_WORKER at the compiled Kit web binary");
+	let fake = Arc::new(Fake::default());
+	let harness = Harness::with_worker(
+		Arc::clone(&fake),
+		Arc::new(MemoryMeter::new(1000)),
+		JobLimits::default(),
+		executable,
+	)
+	.await;
+	let png = |shade: u8| {
+		let mut image = image::RgbImage::new(2, 1);
+		image.put_pixel(1, 0, image::Rgb([shade, shade, shade]));
+		let mut png = std::io::Cursor::new(Vec::new());
+		image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+		png.into_inner()
+	};
+	let submission = Submission {
+		context: context(),
+		input: Input::letter(MediaType::Png, &png(255), MediaType::Png, &png(128)).unwrap(),
+	};
+	let accepted: Accepted = decode(
+		harness.submit(USER, BUDGET, submission).await,
+		StatusCode::ACCEPTED,
+	)
+	.await;
+	assert!(matches!(
+		harness.terminal(accepted.job_id.unwrap()).await,
+		Progress::Complete { .. }
+	));
+	let calls = fake.requests.lock().unwrap();
+	assert_eq!(calls.len(), 1);
+	let parts = calls[0]["messages"][1]["content"].as_array().unwrap();
+	assert_eq!(parts.len(), 3);
 }

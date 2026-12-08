@@ -1,0 +1,9 @@
+### How a planned car is paid for.
+enum: CarFinanceType
+serialized: byName
+values:
+  - cash
+  - hirePurchase
+  - personalLoan
+  - pcp
+  - lease

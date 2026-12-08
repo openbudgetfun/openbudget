@@ -23,11 +23,21 @@ class ReceiptEndpoint extends Endpoint {
   );
 
   /// Keeps the verified original and returns the same receipt on a retry.
+  ///
+  /// [title] names it in Documents; [pageCount] records a PDF scan's pages.
   Future<InboxReceipt> keepInInbox(
     Session session,
     UuidValue entityId,
-    UuidValue receiptId,
-  ) => ReceiptService.keepInInbox(session, entityId, receiptId);
+    UuidValue receiptId, {
+    String? title,
+    int? pageCount,
+  }) => ReceiptService.keepInInbox(
+    session,
+    entityId,
+    receiptId,
+    title: title,
+    pageCount: pageCount,
+  );
 
   /// Lists up to 50 saved originals, newest kept first.
   Future<List<InboxReceipt>> listInbox(

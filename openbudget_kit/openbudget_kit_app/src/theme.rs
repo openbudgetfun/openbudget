@@ -40,10 +40,10 @@ pub const LEADING: &str = "leading-tight";
 /// Page titles, a step smaller on phones narrower than 360 points.
 pub const TITLE: &str = "text-4xl leading-snug max-[360px]:text-3xl";
 
-/// Sheet titles: a page title's size, two steps smaller on phones narrower
-/// than 360 points, where the title shares a row with the sheet's close
-/// control.
-pub const SHEET_TITLE: &str = "text-4xl leading-snug max-[360px]:text-2xl";
+/// Sheet and side-panel titles: one size for every form, drawer and sheet,
+/// a step under a page title, and smaller again on phones narrower than 360
+/// points, where the title shares a row with the sheet's close control.
+pub const SHEET_TITLE: &str = "text-3xl leading-tight max-[360px]:text-2xl";
 
 /// Side margins for a page column, narrower on phones under 360 points.
 pub const GUTTER: &str = "px-6 max-[360px]:px-4";
@@ -55,45 +55,211 @@ const fn tone(light: u32, dark: u32) -> Tone {
 	}
 }
 
-/// The page, table and inspector surface in each appearance. Dark paper
-/// carries a slight ink-blue cast, so the blue of the brand and the
-/// highlighters sit in the same room as the paper instead of floating on
-/// neutral grey.
-pub const PAPER: Tone = tone(0xff_ff_ff, 0x0f_12_1c);
+/// The page, table and inspector surface in each appearance: warm paper in
+/// light and a plum night in dark, so the hues and highlighters sit in a
+/// coloured room instead of floating on neutral white or grey.
+pub const PAPER: Tone = tone(0xff_fb_f3, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
-pub const MIST: Tone = tone(0xf6_f7_f9, 0x15_19_26);
+pub const MIST: Tone = tone(0xf5_f0_ff, 0x24_1d_40);
 /// Hover and pressed surfaces.
-pub const MIST_2: Tone = tone(0xee_f0_f4, 0x1c_21_31);
+pub const MIST_2: Tone = tone(0xec_e4_ff, 0x2f_27_52);
 /// Decorative hairlines between rows and regions.
-pub const RULE: Tone = tone(0xe3_e6_ec, 0x28_2e_3e);
+pub const RULE: Tone = tone(0xe6_df_f2, 0x3a_31_60);
 /// Input, chip and progress track boundaries.
-pub const CONTROL: Tone = tone(0x86_8a_98, 0x6e_74_86);
+pub const CONTROL: Tone = tone(0x7d_73_99, 0x8f_84_be);
 /// Main text and outlines.
-pub const INK: Tone = tone(0x15_13_1d, 0xf2_f2_f5);
+pub const INK: Tone = tone(0x1f_1a_2e, 0xf7_f2_ff);
 /// Secondary text.
-pub const INK_2: Tone = tone(0x4b_4d_5c, 0xbc_bf_cb);
+pub const INK_2: Tone = tone(0x46_3e_5e, 0xd3_ca_f0);
 /// Metadata, labels and placeholders.
-pub const INK_3: Tone = tone(0x64_67_76, 0x9e_a2_b1);
+pub const INK_3: Tone = tone(0x5f_56_77, 0xad_a2_d6);
 /// The brand: the fill of the one primary action on a screen and of the
-/// prominent Add tab. Blue in both appearances; in dark it is a saturated
-/// mid-blue that carries the paper-white label.
-pub const BRAND: Tone = tone(0x23_42_c8, 0x3a_57_e8);
-/// The blue ballpoint: your hand. Focus rings, selection marks, notes, and
+/// prominent Add tab. Violet in both appearances; in dark it is a light
+/// lavender that carries a night-coloured label.
+pub const BRAND: Tone = tone(0x5b_3f_e0, 0xa4_8b_ff);
+/// The violet ballpoint: your hand. Focus rings, selection marks, notes, and
 /// the icon of the current page. In dark it is lighter than [`BRAND`] so
 /// that it reads as a line on the paper.
-pub const BALLPOINT: Tone = tone(0x23_42_c8, 0x93_a6_ff);
-/// The blue swipe a hand leaves behind a label it marks: pale on white
+pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
+/// The violet swipe a hand leaves behind a label it marks: pale on white
 /// paper, bright with dark text on dark paper, like the status markers.
-pub const BALLPOINT_MIST: Tone = tone(0xd5_dd_ff, 0x9d_b0_ff);
-/// The selected row and the current navigation item: a visible blue tint.
-pub const SELECT: Tone = tone(0xeb_f0_ff, 0x1d_28_56);
+pub const BALLPOINT_MIST: Tone = tone(0xdd_d3_ff, 0xb7_a5_ff);
+/// The selected row and the current navigation item: a visible violet tint.
+pub const SELECT: Tone = tone(0xe9_e0_ff, 0x38_2c_66);
+/// The navigation's own paper: lavender in light, and in dark a night a
+/// step deeper than the page, so the sidebar and rail read as a separate
+/// region on both.
+pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
+
+/// One of the app's named colours: a pen that reads as text, icon or chart
+/// stroke on the paper, the mist and the sidebar, and a wash that tints a
+/// surface while the ink on it stays readable. In dark a wash is a deep,
+/// saturated night of its hue (never the hue greyed down, which turns
+/// yellows and corals into mud); sun takes a deep amber rather than a brown.
+/// Small things (badges, monograms, ticks) take the
+/// hue as a solid fill instead (see [`Hue::badge`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hue {
+	/// Strokes, icons, chart lines and coloured words.
+	pub pen: Tone,
+	/// The tint behind a selected item, a chip or a card that wears the hue.
+	pub wash: Tone,
+	/// A bright solid fill for bars, slices and swatches: the hue at full
+	/// strength on the light paper (where the pen is darkened to read as
+	/// text), and the pen itself on the night.
+	pub fill: Tone,
+}
+
+const fn hue(pen: (u32, u32), wash: (u32, u32), fill: u32) -> Hue {
+	Hue {
+		pen: tone(pen.0, pen.1),
+		wash: tone(wash.0, wash.1),
+		fill: tone(fill, pen.1),
+	}
+}
+
+impl Hue {
+	/// A small solid badge (a monogram, a category tile, a tick): the wash
+	/// with the pen's words on the light paper, and on the night the bright
+	/// hue itself with night-coloured words, so dark mode gets its colour
+	/// from small saturated things.
+	pub const fn badge(self) -> (Tone, Tone) {
+		(
+			Tone {
+				light: self.wash.light,
+				dark: self.fill.dark,
+			},
+			Tone {
+				light: self.pen.light,
+				dark: PAPER.dark,
+			},
+		)
+	}
+}
+
+/// Pink, from the envelope in the mark: the Plan.
+pub const PINK: Hue = hue((0xb8_1a_5c, 0xff_7a_b6), (0xff_dc_ea, 0x3a_1c_44), 0xff_5c_9e);
+/// Mint: money that came in and money with a job; the accounts.
+pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x2d_d4_a0);
+/// Grape, the brand's own violet: looking back in Reflect.
+pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x2e_24_5c), 0x8b_6c_f6);
+/// Sun, from the coin in the mark: what repeats, and what money kept.
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3f_2d_0c), 0xff_c8_3d);
+/// Sky: the Money Guide and anything it suggests.
+pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
+/// Coral: money going out, and the taxes.
+pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x3e_1e_36), 0xff_7a_59);
+/// Teal, from the mark's shadow: the books.
+pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x2c_c7_d1);
+/// Lime: a spare hue for a seventh group or chart series.
+pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
+
+/// Orange: a category hue, between sun and coral.
+pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x40_24_16), 0xff_93_2e);
+/// Magenta: a category hue, deeper and bluer than pink.
+pub const MAGENTA: Hue = hue((0x96_1e_a3, 0xf0_99_ff), (0xf7_dd_fa, 0x36_18_46), 0xd2_5b_e0);
+/// Indigo: a category hue, between sky and grape.
+pub const INDIGO: Hue = hue((0x33_46_c2, 0xa3_b0_ff), (0xdf_e4_ff, 0x1e_24_5e), 0x5b_6e_ff);
+/// Slate: a quiet category hue for a budget with many categories.
+pub const SLATE: Hue = hue((0x41_55_72, 0xb3_c6_e0), (0xe1_e8_f2, 0x22_2c_40), 0x7d_93_b5);
+
+/// The hues a budget's categories are dealt from: the eight section hues
+/// and four more, so a dozen categories never share a colour.
+pub const CATEGORY_HUES: [Hue; 12] = [
+	PINK, SKY, SUN, MINT, GRAPE, CORAL, TEAL, LIME, ORANGE, MAGENTA, INDIGO, SLATE,
+];
+
+/// The hues in the order categories, groups and chart series take them, so
+/// neighbours never share a colour.
+pub const HUES: [Hue; 8] = [PINK, SKY, SUN, MINT, GRAPE, CORAL, TEAL, LIME];
+
+/// The hue at `index`, wrapping round the eight.
+pub const fn hue_at(index: usize) -> Hue {
+	HUES[index % HUES.len()]
+}
+
+/// The hue a category wears wherever it appears (its tile on Plan, its bar
+/// in Reflect, its slice of a chart), chosen from its name so it stays the
+/// same on every screen and every device.
+pub fn hue_for(name: &str) -> Hue {
+	// FNV-1a: small, stable across builds and hosts.
+	let hash = name.trim().to_lowercase().bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+		(hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+	});
+	// Coral is the ink of money out and debt, so no account, category or
+	// budget wears it as its own colour: it would read as a warning.
+	match hue_at(hash as usize) {
+		hue if hue == CORAL => INDIGO,
+		hue => hue,
+	}
+}
+
+/// Hues for categories shown together in one chart or list: each keeps its
+/// own [`hue_for`] unless an earlier one already wears it, and then takes the
+/// next of the [`CATEGORY_HUES`] nobody nearby wears, so no two of any twelve
+/// in a row match.
+pub fn distinct_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Hue> {
+	let mut chosen: Vec<Hue> = Vec::new();
+	let all = &CATEGORY_HUES;
+	for name in names {
+		let recent = &chosen[chosen.len().saturating_sub(all.len() - 1)..];
+		let own = hue_for(name);
+		let start = all.iter().position(|hue| *hue == own).unwrap_or(0);
+		let hue = (0..all.len())
+			.map(|step| all[(start + step) % all.len()])
+			.find(|hue| !recent.contains(hue))
+			.unwrap_or(own);
+		chosen.push(hue);
+	}
+	chosen
+}
+
+/// The hue each of a budget's categories wears, dealt over all of them in
+/// name order with [`distinct_hues`], so a category keeps one colour on every
+/// screen while neighbours in a chart still differ.
+pub fn category_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> std::collections::BTreeMap<String, Hue> {
+	let mut names: Vec<&str> = names.into_iter().collect();
+	names.sort_unstable();
+	names.dedup();
+	let dealt = distinct_hues(names.iter().copied());
+	names.into_iter().map(str::to_owned).zip(dealt).collect()
+}
+
+/// The letters on a category's tile: its first letter, or its first two
+/// when another of `names` starts with the same letter, so Energy and
+/// Eating out read as "En" and "Ea" rather than two "E"s.
+pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+	let letters: Vec<char> = name.trim().chars().filter(|c| c.is_alphanumeric()).collect();
+	let Some(first) = letters.first().map(|c| c.to_lowercase().next().unwrap_or(*c)) else {
+		return String::new();
+	};
+	let shared = names.into_iter().filter(|other| other.trim() != name.trim()).any(|other| {
+		other.trim().chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next()) == Some(first)
+	});
+	let mut mark: String = letters[0].to_uppercase().collect();
+	if shared {
+		if let Some(second) = letters.get(1) {
+			mark.extend(second.to_lowercase());
+		}
+	}
+	mark
+}
+
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	light: Rgba::new(INK.light.red, INK.light.green, INK.light.blue, 97),
-	dark: Rgba::new(0, 0, 0, 140),
+	// A neutral dim, not a violet wash, so the page behind keeps its colours.
+	light: Rgba::new(0x1f, 0x1a, 0x2e, 89),
+	dark: Rgba::new(0x00, 0x00, 0x00, 140),
 };
+
+/// The face of a drawn button that cannot be pressed yet: a pale wash of
+/// the brand, so the button keeps its place and shape.
+pub const DISABLED_FILL: Tone = tone(0xe9_e3_f7, 0x2e_28_50);
+/// The label and outline of a drawn button that cannot be pressed yet,
+/// readable on [`DISABLED_FILL`].
+pub const DISABLED_INK: Tone = tone(0x5f_56_77, 0xb8_af_d8);
 
 /// The soft shadow under Jot's floating note, which lifts it off the page
 /// it floats over without a scrim.
@@ -110,27 +276,27 @@ pub const DROP_WASH: Tone = Tone {
 };
 
 /// The highlighter behind funded and available amounts.
-pub const FUNDED_MARKER: Tone = tone(0xb6_ed_b0, 0x86_db_8f);
+pub const FUNDED_MARKER: Tone = tone(0xa8_ef_cb, 0x5e_e6_b0);
 /// The pen for funded and available amounts, and the colour of money notes.
-pub const FUNDED_PEN: Tone = tone(0x12_81_3d, 0x5f_d3_7e);
+pub const FUNDED_PEN: Tone = tone(0x0b_7a_4b, 0x5e_e6_b0);
 /// The highlighter behind an amount that needs more money.
-pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_cf_8a, 0xff_c1_6e);
+pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_d8_6b, 0xff_d4_5c);
 /// The pen for an amount that needs more money.
-pub const NEEDS_MONEY_PEN: Tone = tone(0xb3_54_00, 0xff_ae_52);
+pub const NEEDS_MONEY_PEN: Tone = tone(0x8f_4c_00, 0xff_d4_5c);
 /// The highlighter behind an overspent amount.
-pub const OVERSPENT_MARKER: Tone = tone(0xff_b8_be, 0xff_9a_a4);
+pub const OVERSPENT_MARKER: Tone = tone(0xff_b3_b8, 0xff_8f_a0);
 /// The pen for an overspent amount and for a balance below zero.
-pub const OVERSPENT_PEN: Tone = tone(0xcc_1f_36, 0xff_7a_86);
+pub const OVERSPENT_PEN: Tone = tone(0xc4_2b_3b, 0xff_8f_a0);
 /// The highlighter behind an amount with nothing left, and the tint of an
 /// empty envelope.
-pub const NOTHING_LEFT_MARKER: Tone = tone(0xe7_e9_ee, 0x3a_3e_4a);
+pub const NOTHING_LEFT_MARKER: Tone = tone(0xec_e6_f5, 0x3e_35_66);
 /// The pen for an amount with nothing left.
 pub const NOTHING_LEFT_PEN: Tone = INK_3;
 
 /// The body of an open envelope on the welcome that is still waiting for
 /// money: paper in light, and clearly lighter than the ground in dark, so
 /// an empty envelope reads as open and inviting rather than disabled.
-pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x3a_43_60);
+pub const ENVELOPE_OPEN: Tone = tone(0xff_ff_ff, 0x4c_40_80);
 
 /// The one decorative exception: the lining and stamp of the welcome's three
 /// envelopes (Rent, Food, Fun), so they read as three different things. They
@@ -144,6 +310,26 @@ pub const CATEGORY_ACCENTS: [Tone; 3] = [
 	// Orchid.
 	tone(0xe5_8b_d9, 0xf0_8b_e6),
 ];
+
+/// Brand colours offered for invoices and their emails, named for the
+/// owner. They print on white paper, so each is dark enough for white text;
+/// the owner can type any other.
+pub const INVOICE_ACCENTS: [(&str, &str); 8] = [
+	("Teal", "#0F766E"),
+	("Blue", "#2342C8"),
+	("Grape", "#7C3AED"),
+	("Pink", "#BE185D"),
+	("Coral", "#C2410C"),
+	("Gold", "#A16207"),
+	("Green", "#15803D"),
+	("Charcoal", "#1F2937"),
+];
+
+/// An owner's brand colour, the same in both appearances: it is what the
+/// customer will see on paper.
+pub fn accent_tone(red: u8, green: u8, blue: u8) -> Tone {
+	Tone::fixed(Rgba::new(red, green, blue, 255))
+}
 
 /// The state of an amount of money, each with one colour in both
 /// appearances: green for money with a job, apricot for money a target still
@@ -271,39 +457,25 @@ pub fn paper_ground() -> String {
 pub(crate) fn budget_chrome_css() -> String {
 	// LeptosKit marks a control that draws its own focus with this attribute.
 	const DRAWN: &str = "[data-lk-focus-ring=drawn]";
-	let palette = |root: &str, focus: Rgba, gap: Rgba, placeholder: Rgba, shadow: Rgba| {
+	use leptoskit_skribble::colorway::Appearance;
+	let palette = |root: &str, appearance: Appearance| {
 		format!(
-			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{}}}",
-			focus.css_hex(),
-			gap.css_hex(),
-			placeholder.css_hex(),
-			shadow.css_hex(),
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{};--budget-disabled-fill:{};--budget-disabled-ink:{}}}",
+			BALLPOINT.get(appearance).css_hex(),
+			PAPER.get(appearance).css_hex(),
+			INK_3.get(appearance).css_hex(),
+			NOTE_SHADOW.get(appearance).css_hex(),
+			SCRIM.get(appearance).css_hex(),
+			DISABLED_FILL.get(appearance).css_hex(),
+			DISABLED_INK.get(appearance).css_hex(),
 		)
 	};
 	// The device's dark setting applies unless the person chose light in
 	// Settings, and a choice of dark applies whatever the device says, as
 	// LeptosKit's own `dark:` utilities do.
-	let light = palette(
-		":root",
-		BALLPOINT.light,
-		PAPER.light,
-		INK_3.light,
-		NOTE_SHADOW.light,
-	);
-	let device_dark = palette(
-		":root:not([data-lk-appearance=light])",
-		BALLPOINT.dark,
-		PAPER.dark,
-		INK_3.dark,
-		NOTE_SHADOW.dark,
-	);
-	let chosen_dark = palette(
-		":root[data-lk-appearance=dark]",
-		BALLPOINT.dark,
-		PAPER.dark,
-		INK_3.dark,
-		NOTE_SHADOW.dark,
-	);
+	let light = palette(":root", Appearance::Light);
+	let device_dark = palette(":root:not([data-lk-appearance=light])", Appearance::Dark);
+	let chosen_dark = palette(":root[data-lk-appearance=dark]", Appearance::Dark);
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible:not({DRAWN}),
@@ -316,9 +488,19 @@ pub(crate) fn budget_chrome_css() -> String {
 		 }}
 		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
+		 [data-testid=sheet-edge]{{z-index:1;pointer-events:none}}
+		 @media(min-width:600px){{[data-testid=jot-pad]:not(dialog){{left:50%!important;right:auto!important;top:12vh!important;width:min(600px,calc(100% - 2rem));transform:translateX(-50%)}}}}
+		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
+		 [data-lk-root] textarea{{resize:none}}
+		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
+		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.85}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]{{color:var(--budget-disabled-ink)!important}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=currentColor]){{color:var(--budget-disabled-fill)!important}}
+		 [data-lk-root] button{DRAWN}[aria-disabled=true]>div>span:has(path[fill=none]){{color:var(--budget-disabled-ink)!important;opacity:.7}}
 		 @supports(height:100dvh){{[data-testid=budget-shell]{{height:100dvh!important}}}}
 		 @keyframes plan-show{{from{{visibility:hidden}}to{{visibility:visible}}}}
 		 @keyframes plan-expire{{from{{visibility:visible}}to{{visibility:hidden}}}}
@@ -401,6 +583,15 @@ mod tests {
 	/// Every pair the ledger draws, measured with the WCAG formula in both
 	/// appearances: 4.5:1 for text, 3:1 for strokes, fills and focus rings.
 	#[test]
+	fn category_marks_add_a_letter_only_where_initials_meet() {
+		let names = ["Energy", "Eating out", "Groceries", "Bills"];
+		assert_eq!(category_mark("Energy", names), "En");
+		assert_eq!(category_mark("Eating out", names), "Ea");
+		assert_eq!(category_mark("Groceries", names), "G");
+		assert_eq!(category_mark("", names), "");
+	}
+
+	#[test]
 	fn ledger_colours_keep_readable_contrast_in_both_appearances() {
 		for appearance in Appearance::ALL {
 			let check = |name: &str, foreground: Tone, background: Tone, minimum| {
@@ -415,6 +606,7 @@ mod tests {
 				("mist", MIST),
 				("mist-2", MIST_2),
 				("select", SELECT),
+				("sidebar", SIDEBAR),
 			];
 			for (name, surface) in surfaces {
 				check(&format!("ink on {name}"), INK, surface, 4.5);
@@ -533,6 +725,50 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	/// Every hue's pen reads as text on the paper, the mist and the sidebar,
+	/// the ink reads on its wash, and the pen still shows on the wash it
+	/// sits on when a section is current.
+	#[test]
+	fn every_hue_reads_on_every_surface_in_both_appearances() {
+		for appearance in Appearance::ALL {
+			for (index, hue) in CATEGORY_HUES.iter().enumerate() {
+				let check = |name: &str, foreground: Tone, background: Tone, minimum| {
+					let ratio = foreground
+						.get(appearance)
+						.contrast(background.get(appearance));
+					assert!(ratio >= minimum, "{appearance:?} hue {index} {name}: {ratio:.2}:1");
+				};
+				for (name, surface) in [("paper", PAPER), ("mist", MIST), ("sidebar", SIDEBAR)] {
+					check(&format!("pen on {name}"), hue.pen, surface, 4.5);
+				}
+				check("ink on the wash", INK, hue.wash, 4.5);
+				check("pen on its wash", hue.pen, hue.wash, 3.0);
+				check("label on a pen fill", OPENBUDGET.on(hue.pen), hue.pen, 4.5);
+				let (badge, words) = hue.badge();
+				check("words on its badge", words, badge, 4.5);
+			}
+		}
+	}
+
+	#[test]
+	fn a_category_keeps_its_hue_and_neighbours_differ() {
+		assert_eq!(hue_for("Groceries"), hue_for(" groceries "));
+		let names = [
+			"Rent or mortgage", "Eating out", "Phone", "Groceries", "Transport", "Fun", "Gifts", "Travel",
+			"Council tax", "Energy", "Water", "Holidays",
+		];
+		let hues = distinct_hues(names);
+		for (index, hue) in hues.iter().enumerate() {
+			assert!(!hues[..index].contains(hue), "{} repeats a hue above it", names[index]);
+		}
+		let names = ["Rent", "Groceries", "Transport", "Eating out", "Holidays"];
+		let distinct: std::collections::BTreeSet<_> = names
+			.iter()
+			.map(|name| hue_for(name).pen.light.css_hex())
+			.collect();
+		assert!(distinct.len() >= 3, "{distinct:?}");
 	}
 
 	#[test]
@@ -657,6 +893,30 @@ mod source_tests {
 				rest = &rest[start + "text-[".len()..];
 				let value = rest.split(']').next().unwrap_or_default();
 				if value.ends_with("px") {
+					offenders.push(format!("{location}: {value}"));
+				}
+			}
+		}
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// The hand-drawn faces have a small x-height, and at 12 points their
+	/// strokes run together, so no text is drawn smaller than 13 points
+	/// (0.8125rem): labels, hints and table headings included.
+	#[test]
+	fn no_text_is_smaller_than_thirteen_points() {
+		let mut offenders = Vec::new();
+		for (location, line) in app_source() {
+			if line.contains(concat!("text-", "xs")) {
+				offenders.push(format!("{location}: 0.75rem"));
+			}
+			let mut rest = line.as_str();
+			while let Some(start) = rest.find("text-[") {
+				rest = &rest[start + "text-[".len()..];
+				let value = rest.split(']').next().unwrap_or_default();
+				if let Some(rem) = value.strip_suffix("rem")
+					&& rem.parse::<f32>().is_ok_and(|size| size < 0.8125)
+				{
 					offenders.push(format!("{location}: {value}"));
 				}
 			}
@@ -796,6 +1056,8 @@ mod source_tests {
 				assert!(palette.contains(&format!("--budget-{name}:{}", colour.css_hex())));
 			}
 			assert!(placeholder.contrast(gap) >= 4.5);
+			assert!(DISABLED_INK.get(appearance).contrast(DISABLED_FILL.get(appearance)) >= 4.5);
+			assert!(palette.contains(&format!("--budget-disabled-ink:{}", DISABLED_INK.get(appearance).css_hex())));
 			assert!(ring.contrast(gap) >= 3.0);
 			assert!(gap.contrast(BRAND.get(appearance)) >= 3.0);
 			for surface in [MIST, MIST_2, SELECT] {

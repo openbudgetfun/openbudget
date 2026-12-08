@@ -1,0 +1,6 @@
+### Whether VAT is rounded per line or once per rate on the invoice.
+enum: InvoiceTaxRoundingMethod
+serialized: byName
+values:
+  - perLine
+  - perInvoice

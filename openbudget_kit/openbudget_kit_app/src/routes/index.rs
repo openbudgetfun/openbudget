@@ -120,7 +120,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 			View()
 				.class(crate::theme::BODY)
 				.class(
-					"min-h-screen w-full items-center justify-center px-5 py-5 md:px-12 md:py-12",
+					"min-h-screen w-full items-center justify-center px-3 pt-1 pb-3 md:px-12 md:py-12",
 				)
 				.child(
 					View()
@@ -129,7 +129,21 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 						 md:items-center md:gap-x-12 md:gap-y-8 lg:gap-x-20",
 						)
 						.child(intro.class("w-full").class(intro_place))
-						.child(main.class("w-full").class(main_place))
+						.child(
+							// A form sits on a sticker card; the welcome's
+							// envelopes draw their own.
+							if actions.is_some() {
+								main
+							} else {
+								crate::components::sketch::sticker(
+									crate::theme::GRAPE,
+									81,
+									main.class("px-3 pt-5 pb-4 md:px-8 md:py-8"),
+								)
+							}
+							.class("w-full")
+							.class(main_place),
+						)
 						.children(actions.map(|actions| {
 							actions
 								.class("w-full")
@@ -137,6 +151,31 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 						})),
 				),
 		)
+}
+
+/// Three little envelopes beside a sign-in or sign-up form, each a sticker in
+/// its own hue: a reminder of what is waiting inside. Wide windows only.
+pub(crate) fn entry_doodle() -> Element {
+	let envelope = |hue: crate::theme::Hue, seed: i64, name: &str, state: &str| {
+		crate::components::sketch::sticker(
+			hue,
+			seed,
+			View()
+				.class("gap-0.5 px-3 py-2")
+				.child(Text(name.to_owned()).class("text-base font-bold"))
+				.child(
+					Text(state.to_owned())
+						.class("text-sm")
+						.class(leptoskit_skribble::ink::tone_class("text", hue.pen)),
+				),
+		)
+	};
+	View()
+		.class("hidden flex-row flex-wrap gap-3 pt-2 md:flex")
+		.aria_hidden(true)
+		.child(envelope(crate::theme::MINT, 91, "Rent", "Paid"))
+		.child(envelope(crate::theme::SUN, 93, "Holiday", "Saving up"))
+		.child(envelope(crate::theme::PINK, 95, "Fun", "Ready to spend"))
 }
 
 /// The mark and name that open the welcome.

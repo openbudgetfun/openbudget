@@ -3,7 +3,9 @@
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 mod commands;
 pub mod components;
+mod documents;
 mod journal_editor;
+mod invoices;
 mod navigation;
 mod receipt_entry;
 pub mod routes;
@@ -19,7 +21,15 @@ mod connect_tests;
 #[cfg(test)]
 mod entry_tests;
 #[cfg(test)]
+mod goals_tests;
+#[cfg(test)]
 mod guide_tests;
+#[cfg(test)]
+mod imagine_tests;
+#[cfg(test)]
+mod invoice_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]
@@ -31,9 +41,13 @@ mod settings_tests;
 #[cfg(test)]
 mod tax_tests;
 #[cfg(test)]
+mod views_tests;
+#[cfg(test)]
 mod test_api;
 #[cfg(test)]
 mod wallet_tests;
+#[cfg(test)]
+mod what_if_tests;
 
 #[cfg(feature = "extension")]
 mod extension;

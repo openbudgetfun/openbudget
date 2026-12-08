@@ -8,11 +8,8 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::WiredBox;
-use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::components;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::BudgetMonth;
@@ -350,7 +347,7 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 	.child(
 		Text(label)
 			.class(BODY)
-			.class("text-sm text-center font-bold max-[600px]:text-xs"),
+			.class("text-sm text-center font-bold max-[600px]:text-[0.8125rem]"),
 	)
 	.on_press(on_press)
 }
@@ -387,7 +384,12 @@ fn banner_explanation(month: &BudgetMonth, current: Option<i32>) -> String {
 		std::cmp::Ordering::Greater if current.is_some_and(|now| month.month > now) => {
 			"Ready to assign is shared with this month. Assigning ahead sets money aside.".into()
 		}
-		std::cmp::Ordering::Greater => "Ready to assign. Give every pound a job.".into(),
+		std::cmp::Ordering::Greater => {
+			format!(
+				"Ready to assign. {}.",
+				crate::components::envelope_demo::give_every_unit_a_job(currency)
+			)
+		}
 	}
 }
 
@@ -454,10 +456,10 @@ fn banner_panel(
 	actions: impl IntoIterator<Item = Element>,
 	stats: [(&str, i64); 3],
 ) -> Element {
-	let frame = components::boxed(51, FillStyle::None, None, OPENBUDGET);
-	View()
-		.class("relative shrink-0 px-2 py-2 min-[600px]:px-3 min-[900px]:px-5 min-[900px]:py-3")
-		.child(layer(&frame.drawing()))
+	// The month's money on a sticker card in the brand's violet: the one
+	// card on the page that lifts off it.
+	let content = View()
+		.class("relative px-3 py-3 min-[900px]:px-5 min-[900px]:py-4")
 		.child(
 			View()
 				.class(
@@ -501,13 +503,14 @@ fn banner_panel(
 						.children(stats.map(|(label, value)| {
 							View()
 								.class("gap-1")
-								.child(Text(label).class("text-xs"))
+								.child(Text(label).class("text-[0.8125rem]"))
 								.child(
 									Text(budget_amount(value, &month.currency_code)).class(FIGURES),
 								)
 						})),
 				),
-		)
+		);
+	sketch::sticker(crate::theme::GRAPE, 51, content).class("shrink-0")
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -809,7 +812,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 									View()
 										.class("rounded-[0.6875rem] border px-3 py-1")
 										.class(tone_class("border", CONTROL))
-										.child(Text("This month").class("text-xs font-semibold")),
+										.child(
+											Text("This month")
+												.class("text-[0.8125rem] font-semibold"),
+										),
 								)
 								.on_press(move || load_month(key))
 						}),
@@ -943,11 +949,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let add = selection.clone();
 			let add_opener = FocusRequest::new();
 			content = content
-				.child(
-					crate::components::ledger_icons::Icon::Plan
-						.draw("size-12", crate::theme::BALLPOINT),
-				)
-				.child(calm::empty(
+				.child(calm::empty_card(
+					crate::components::ledger_icons::Icon::Plan,
+					crate::theme::PINK,
 					"Add your first group to give your categories a place.",
 					Some(
 						sketch::SketchPrimary("Add a group")
@@ -1900,9 +1904,14 @@ mod tests {
 								assert!((bottom - height).abs() < 0.5, "{case}: {panel:?}");
 								assert!(panel.y >= 40.0 - 0.5, "{case}: top strip {panel:?}");
 							} else {
-								assert_eq!(panel.size.width, 420.0, "{case}: {panel:?}");
-								assert!((panel.x + 420.0 - width).abs() < 0.5, "{case}: {panel:?}");
-								assert_eq!((panel.y, panel.size.height), (0.0, height), "{case}");
+								// A fitted sheet is a card in the middle, as tall as
+								// its content.
+								assert_eq!(panel.size.width, 480.0, "{case}: {panel:?}");
+								assert!(
+									(panel.x - (width - 480.0) / 2.0).abs() < 0.5,
+									"{case}: centred {panel:?}"
+								);
+								assert!(panel.y > 0.0 && bottom < height, "{case}: {panel:?}");
 							}
 							if sheet == Some("fill") {
 								// The action is pinned to the sheet's bottom edge.
@@ -1913,7 +1922,7 @@ mod tests {
 									"{case}: {footer:?} {panel:?}"
 								);
 								crate::components::calm::assert_disabled_controls_say_why(&tester);
-								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 · £1,035.00"))
+								let action = tester.get(&Finder::aria_role(Role::Button, "Fill 2 categories · £1,035.00"))
 									.unwrap_or_else(|error| panic!("{case}: {error:?}"));
 								assert!(action.frame.y + action.frame.height <= height + 0.5, "{case}: Fill off screen");
 								if width < 900.0 && height > 600.0 {

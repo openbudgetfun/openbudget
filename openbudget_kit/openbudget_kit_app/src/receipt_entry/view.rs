@@ -111,7 +111,7 @@ pub(super) fn render(screen: &Screen) -> Element {
 				})
 				.class("gap-4")
 				.child(back)
-				.child(calm::title(title))
+				.child(calm::title_in(title, crate::theme::TEAL))
 				.child(layout),
 			)
 	})

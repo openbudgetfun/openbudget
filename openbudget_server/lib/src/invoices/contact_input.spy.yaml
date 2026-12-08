@@ -1,0 +1,14 @@
+### A new contact, or the whole of an existing one's details.
+class: ContactInput
+fields:
+  ### Null makes a new contact.
+  contactId: UuidValue?
+  name: String
+  email: String?
+  phone: String?
+  taxNumber: String?
+  addressLines: String?
+  city: String?
+  region: String?
+  postalCode: String?
+  countryCode: String?

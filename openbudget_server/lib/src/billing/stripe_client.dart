@@ -23,7 +23,6 @@ class StripeClient {
     required String successUrl,
     required String cancelUrl,
     String? customerId,
-    String? planId,
   }) async {
     final response = await _postForm(
       path: '/v1/checkout/sessions',
@@ -34,7 +33,6 @@ class StripeClient {
         'line_items[0][quantity]': '1',
         'client_reference_id': userId,
         'subscription_data[metadata][user_id]': userId,
-        'subscription_data[metadata][plan]': ?planId,
         'success_url': successUrl,
         'cancel_url': cancelUrl,
         'customer': ?customerId,

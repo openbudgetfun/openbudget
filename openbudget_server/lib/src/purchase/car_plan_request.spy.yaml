@@ -1,0 +1,25 @@
+### A car to plan, with each way of paying for it compared.
+class: CarPlanRequest
+fields:
+  options: List<CarOptionInput>
+  ### True for a used car, which skips the first-year drop in value.
+  used: bool
+  ### How long to keep the car, in months.
+  horizonMonths: int
+  insuranceMinor: int?
+  fuelMinor: int?
+  roadTaxMinor: int?
+  servicingMinor: int?
+  parkingMinor: int?
+  reasons: List<PurchaseReasonInput>?
+  ### What the same needs cost a month without a car.
+  alternativeMonthlyCostMinor: int?
+  ### Envelope names this car would end, such as "Taxis".
+  replacesEnvelopes: List<String>?
+  ### Which option the what-if follows, by index. Null is the first.
+  whatIfOption: int?
+  cashMinor: int?
+  monthlyTakeHomeMinor: int?
+  months: int?
+  essentialEnvelopeIds: List<UuidValue>?
+  flexibleEnvelopeIds: List<UuidValue>?

@@ -325,6 +325,19 @@ const _ngTable2025 = _NgTaxTable(
 
 const _ngTables = <int, _NgTaxTable>{2025: _ngTable2025, 2026: _ngTable2026};
 
+/// The personal income tax bands under the Nigeria Tax Act 2025 for the year
+/// of assessment starting in [startYear], or null before 2026, when the old
+/// regime with its consolidated relief allowance applied.
+///
+/// Years after the last stored table read that table: the NTA bands have no
+/// scheduled change.
+List<TaxBand>? ngNtaPersonalBandsFor(int startYear) {
+  if (startYear < 2026) return null;
+  final latest = _ngTables.keys.reduce((a, b) => a > b ? a : b);
+  final table = _ngTables[startYear > latest ? latest : startYear]!;
+  return table.regime == _NgRegime.nta ? table.bands : null;
+}
+
 /// The date the tables above were last checked against the gazetted texts
 /// and the cited secondary sources.
 final DateTime _ngRulesVerifiedOn = DateTime.utc(2026, 11, 5);

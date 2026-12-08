@@ -15,6 +15,7 @@ use openbudget_serverpod_client::SpamVerdict;
 use openbudget_serverpod_client::SyncStatus;
 use openbudget_serverpod_client::UpdateRecurring;
 use openbudget_serverpod_client::WalletNetwork;
+use openbudget_serverpod_client::document::Attach;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -106,6 +107,183 @@ async fn receipt_inbox_download_requires_a_private_storage_capability() {
 		)
 		.await;
 	}
+}
+
+#[tokio::test]
+async fn documents_keep_titles_and_pages_and_attach_through_the_document_endpoint() {
+	const SCAN: &str = r#"{"__className__":"InboxReceipt","id":"scan","fileName":"Scan.pdf","mimeType":"application/pdf","sizeBytes":4096,"keptAt":"2026-12-06T09:00:00.000Z","title":"Car insurance","pageCount":3,"linkCount":0}"#;
+	let (url, capture) = server(200, SCAN).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let kept = client
+		.keep_document("test-token", "home", "scan", Some("Car insurance"), Some(3))
+		.await
+		.unwrap();
+	assert_eq!(kept.name(), "Car insurance");
+	assert_eq!(kept.page_count, Some(3));
+	assert_eq!(kept.link_count, Some(0));
+	assert_receipt_request(
+		capture,
+		"keepInInbox",
+		json!({"entityId":"home","receiptId":"scan","title":"Car insurance","pageCount":3}),
+	)
+	.await;
+
+	// An older server's reply without the new fields still reads.
+	let (url, _) = server(200, INBOX_RECEIPT).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let plain = client
+		.keep_document("test-token", "home", "receipt", None, None)
+		.await
+		.unwrap();
+	assert_eq!(plain.name(), "lunch.png");
+	assert_eq!(plain.page_count, None);
+
+	const LINK: &str = r#"{"__className__":"DocumentLinkView","id":"link","documentId":"scan","transactionId":"tx","label":"Tesco","date":"2026-11-28T00:00:00.000Z","amountMinor":-2450,"currencyCode":"GBP","suggested":true}"#;
+	let (url, capture) = server(200, LINK).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let link = client
+		.link_document(
+			"test-token",
+			"home",
+			"scan",
+			Attach::Transaction("tx"),
+			true,
+		)
+		.await
+		.unwrap();
+	assert_eq!(link.transaction_id.as_deref(), Some("tx"));
+	assert_eq!(link.amount_minor, Some(-2450));
+	assert!(link.suggested);
+	assert_document_request(
+		capture,
+		"link",
+		json!({"entityId":"home","documentId":"scan","transactionId":"tx","suggested":true}),
+	)
+	.await;
+
+	let (url, capture) = server(200, LINK).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.link_document("test-token", "home", "scan", Attach::Account("card"), false)
+		.await
+		.unwrap();
+	assert_document_request(
+		capture,
+		"link",
+		json!({"entityId":"home","documentId":"scan","accountId":"card","suggested":false}),
+	)
+	.await;
+
+	let (url, capture) = server(200, &format!("[{LINK}]")).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.document_links("test-token", "home", "scan")
+			.await
+			.unwrap(),
+		[link]
+	);
+	assert_document_request(
+		capture,
+		"listLinks",
+		json!({"entityId":"home","documentId":"scan"}),
+	)
+	.await;
+
+	let (url, capture) = server(200, &format!("[{SCAN}]")).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let attached = client
+		.transaction_documents("test-token", "home", "tx")
+		.await
+		.unwrap();
+	assert_eq!(attached[0].id, "scan");
+	assert_document_request(
+		capture,
+		"listForTransaction",
+		json!({"entityId":"home","transactionId":"tx"}),
+	)
+	.await;
+
+	let (url, capture) = server(200, &format!("[{SCAN}]")).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.account_documents("test-token", "home", "card")
+		.await
+		.unwrap();
+	assert_document_request(
+		capture,
+		"listForAccount",
+		json!({"entityId":"home","accountId":"card"}),
+	)
+	.await;
+
+	const READING: &str = r#"{"__className__":"DocumentReading","supplier":"Tesco","date":"2026-11-29T00:00:00.000Z","totalMinor":2450,"currencyCode":"GBP","suggestions":[{"__className__":"DocumentSuggestion","transactionId":"tx","label":"Tesco","date":"2026-11-28T00:00:00.000Z","amountMinor":-2450,"currencyCode":"GBP","amountMatches":true,"daysApart":1,"nameMatches":true}]}"#;
+	let (url, capture) = server(200, READING).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let reading = client
+		.suggest_document_links("test-token", "home", "scan")
+		.await
+		.unwrap();
+	assert_eq!(reading.total_minor, Some(2450));
+	assert_eq!(reading.suggestions[0].days_apart, Some(1));
+	assert!(reading.suggestions[0].amount_matches);
+	assert_document_request(
+		capture,
+		"suggest",
+		json!({"entityId":"home","documentId":"scan"}),
+	)
+	.await;
+
+	let (url, capture) = server(200, SCAN).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.rename_document("test-token", "home", "scan", "Car insurance")
+		.await
+		.unwrap();
+	assert_document_request(
+		capture,
+		"rename",
+		json!({"entityId":"home","documentId":"scan","title":"Car insurance"}),
+	)
+	.await;
+
+	for (method, expected) in [
+		("unlink", json!({"entityId":"home","linkId":"link"})),
+		("delete", json!({"entityId":"home","documentId":"scan"})),
+	] {
+		let (url, capture) = server(200, "null").await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		if method == "unlink" {
+			client
+				.unlink_document("test-token", "home", "link")
+				.await
+				.unwrap();
+		} else {
+			client
+				.delete_document("test-token", "home", "scan")
+				.await
+				.unwrap();
+		}
+		assert_document_request(capture, method, expected).await;
+	}
+}
+
+async fn assert_document_request(
+	capture: tokio::task::JoinHandle<(String, Value)>,
+	method: &str,
+	expected: Value,
+) {
+	let (headers, body) = capture.await.unwrap();
+	assert!(
+		headers.starts_with(&format!("POST /api/document/{method} ")),
+		"{headers}"
+	);
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer test-token")
+	);
+	assert_eq!(body, expected);
 }
 
 async fn assert_receipt_request(

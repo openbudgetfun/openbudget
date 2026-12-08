@@ -1,0 +1,6 @@
+### A page a plan cites or signposts.
+class: PlanSourceView
+fields:
+  id: String
+  title: String
+  url: String

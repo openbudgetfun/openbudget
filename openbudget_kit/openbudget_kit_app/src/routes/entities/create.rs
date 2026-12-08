@@ -22,6 +22,7 @@ use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
 use crate::routes::Budgets;
+use crate::routes::Goals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
@@ -43,7 +44,7 @@ use crate::theme::*;
 
 /// Setup's address. Steps replace one another in history, so Back in the
 /// browser leaves setup rather than stepping through it, and a finished
-/// setup is never a step back from its new Plan.
+/// setup is never a step back from the goals it opens on.
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Create {
 	/// The step: `money` or `categories`; the first step when absent.
@@ -118,11 +119,14 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 		} else {
 			"Sign in to set up a budget."
 		};
-		return View()
-			.class("w-full max-w-md self-center gap-5 py-8")
-			.class(GUTTER)
-			.child(Text(sentence))
-			.child(
+		// A title says where this is, and Home is a way out, as on every
+		// signed-out page.
+		let back = calm::back(&navigation, "Home", crate::routes::Home);
+		return calm::page(
+			Some(back),
+			None,
+			"Set up your budget",
+			View().class("gap-5").child(Text(sentence)).child(
 				HandButton::builder()
 					.label("Sign in")
 					.theme(OPENBUDGET)
@@ -130,7 +134,9 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 					.class(BODY)
 					.on_press(move || navigation.navigate(Login))
 					.build(),
-			);
+			),
+		)
+		.class(GUTTER);
 	}
 
 	let generation = session.generation();
@@ -247,7 +253,8 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 		lead.replace(
 			"pound",
 			openbudget_money::currency_for_code(&draft.currency)
-				.map_or("pound", |currency| unit_word(currency.code)),
+				.and_then(|currency| crate::components::envelope_demo::unit_name(currency.code))
+				.unwrap_or("pound"),
 		)
 	} else {
 		lead.to_owned()
@@ -266,18 +273,65 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 				.class(LARGE_LEADING),
 		)
 		.child(Text(lead).class("text-base md:text-lg"))
+		.children((step == Step::Budget).then(|| preview(draft)))
 }
 
-/// The word for one unit of a currency, for the first-run sentence.
-fn unit_word(code: &str) -> &'static str {
-	match code {
-		"USD" | "CAD" | "AUD" | "NZD" | "HKD" | "SGD" => "dollar",
-		"EUR" => "euro",
-		"JPY" => "yen",
-		"NGN" => "naira",
-		"INR" => "rupee",
-		_ => "pound",
-	}
+/// The budget as it will look, drawn while it is named: its own colour,
+/// name, kind and currency. Wide windows only, beside the form.
+fn preview(draft: &SetupDraft) -> Element {
+	let name = Some(draft.name.trim())
+		.filter(|name| !name.is_empty())
+		.unwrap_or("Your budget");
+	let hue = crate::theme::hue_for(name);
+	let (badge, words) = hue.badge();
+	let on = crate::theme::OPENBUDGET.on(hue.wash);
+	let initial: String = name
+		.chars()
+		.find(|c| c.is_alphanumeric())
+		.map(|c| c.to_uppercase().collect())
+		.unwrap_or_default();
+	let currency = openbudget_money::currency_for_code(&draft.currency)
+		.map_or_else(|| draft.currency.clone(), |currency| currency.display_name.to_owned());
+	View()
+		.aria_hidden(true)
+		.test_id("setup-preview")
+		.class("hidden w-[20rem] pt-4 md:flex")
+		.child(crate::components::sketch::sticker(
+			hue,
+			44,
+			View()
+				.class("flex-row items-center gap-3 px-4 pt-4 pb-5")
+				.child(
+					View()
+						.class("size-12 shrink-0 items-center justify-center rounded-2xl border-2")
+						.class(tone_class("bg", badge))
+						.class(tone_class("border", hue.pen))
+						.child(
+							Text(initial)
+								.class("text-xl font-bold")
+								.class(tone_class("text", words)),
+						),
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(
+							calm::one_line(
+								name,
+								calm::Line::Body,
+								&format!("font-bold {}", tone_class("text", on)),
+							),
+						)
+						.child(
+							Text(format!(
+								"{} · {currency}",
+								crate::components::budget_picker::kind_name(draft.kind)
+							))
+							.class("text-sm")
+							.class(tone_class("text", on)),
+						),
+				),
+		))
 }
 
 /// Where the person is in setup: three named steps, the current one marked.
@@ -473,7 +527,9 @@ fn budget_step(
 		let currency = openbudget_money::currency_for_code(code)?;
 		let memory = memory.clone();
 		Some(
+			// Three to a row, so no code wraps on its own.
 			calm_forms::choice(code, draft.currency == code)
+				.class("basis-[30%] grow")
 				.aria_label(format!("{} ({code})", currency.display_name))
 				.on_press(move || memory.edit(|draft| draft.currency = code.to_owned())),
 		)
@@ -540,8 +596,14 @@ fn budget_step(
 			.children(problem_for(Field::Zone))
 	});
 
-	let back =
-		(!draft.first_run).then(|| calm::back(&context.navigation, "Budgets", Budgets::new()));
+	// Setting up a first budget has nowhere to go back to, so its way out is
+	// signing out: the wrong account, or not now.
+	let back = Some(if draft.first_run {
+		crate::components::budget_navigation::sign_out(&context.navigation, context.session.clone())
+			.test_id("setup-sign-out")
+	} else {
+		calm::back(&context.navigation, "Budgets", Budgets::new())
+	});
 	let body = View()
 		.class("gap-4 md:gap-5")
 		.child(name)
@@ -550,14 +612,14 @@ fn budget_step(
 			View()
 				.class("gap-1")
 				.child(label("Who is it for?"))
-				.child(calm_forms::radio_group("Who is it for?", "gap-0", kinds)),
+				.child(calm_forms::radio_group("Who is it for?", "gap-2", kinds)),
 		)
 		.child(
 			View()
 				.class("gap-1")
 				.child(label("Currency"))
 				.child(
-					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-5", currencies)
+					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-3 gap-y-2", currencies)
 						.test_id("setup-currencies"),
 				)
 				.children((!open).then(|| problem_for(Field::Currency)).flatten())
@@ -824,7 +886,7 @@ fn categories_step(
 			View()
 				.class("gap-1")
 				.child(label("Start from"))
-				.child(calm_forms::radio_group("Start from", "gap-0", starters)),
+				.child(calm_forms::radio_group("Start from", "gap-2", starters)),
 		)
 		.child(
 			View()
@@ -962,7 +1024,9 @@ fn start(session: &Session, memory: &SetupMemory, navigation: &Navigation) {
 		if let setup::Outcome::Done(entity_id) = outcome {
 			memory.finish();
 			if matches!(navigation.current(), crate::routes::Route::Create(_)) {
-				navigation.replace(Plan::new(entity_id));
+				// The last step: what the person wants their money to do,
+				// which they can skip straight to the plan.
+				navigation.replace(Goals::welcome(entity_id));
 			}
 		}
 	});

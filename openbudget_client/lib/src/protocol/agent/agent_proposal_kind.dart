@@ -16,7 +16,9 @@ import 'package:serverpod_client/serverpod_client.dart' as _isc;
 enum AgentProposalKind implements _isc.SerializableModel {
   moveMoney,
   setTransactionTaxCategory,
-  setEnvelopeTaxCategory;
+  setEnvelopeTaxCategory,
+  rememberPreference,
+  setGoal;
 
   static AgentProposalKind fromJson(String name) {
     switch (name) {
@@ -26,6 +28,10 @@ enum AgentProposalKind implements _isc.SerializableModel {
         return AgentProposalKind.setTransactionTaxCategory;
       case 'setEnvelopeTaxCategory':
         return AgentProposalKind.setEnvelopeTaxCategory;
+      case 'rememberPreference':
+        return AgentProposalKind.rememberPreference;
+      case 'setGoal':
+        return AgentProposalKind.setGoal;
       default:
         throw ArgumentError(
           'Value "$name" cannot be converted to "AgentProposalKind"',

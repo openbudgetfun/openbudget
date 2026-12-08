@@ -1,0 +1,18 @@
+### One account an import will create or reuse.
+class: DataImportAccountView
+fields:
+  name: String
+  kind: AccountKind
+  ### ISO 4217 code the account will hold.
+  currencyCode: String
+  onBudget: bool
+  ### Whether the other app had closed it. It is closed after the import
+  ### when its balance comes to zero.
+  closed: bool
+  ### Transactions and transfer legs on the account.
+  transactionCount: int
+  ### The balance the other app reported, when it reports one, to compare
+  ### with OpenBudget's after the import.
+  sourceBalanceMinor: int?
+  ### Whether an earlier run of the same import already made it.
+  alreadyImported: bool

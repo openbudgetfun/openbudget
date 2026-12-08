@@ -1,4 +1,3 @@
-import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/billing_secrets.dart';
 import 'package:openbudget_server/src/billing/entitlement_service.dart';
 import 'package:openbudget_server/src/billing/solana_billing_service.dart';
@@ -44,45 +43,6 @@ class BillingEndpoint extends Endpoint {
       successUrl: successUrl,
       cancelUrl: cancelUrl,
       customerId: customer?.customerId,
-    );
-  }
-
-  /// Creates a Stripe Checkout session for [planId] and returns its URL.
-  ///
-  /// [planId] is `openbudget_plus_monthly` or `openbudget_private_monthly`.
-  /// The plan travels as subscription metadata, so the webhook records it.
-  Future<String> createStripeCheckoutForPlan(
-    Session session,
-    String planId,
-    String successUrl,
-    String cancelUrl,
-  ) async {
-    if (!BillingPlan.ids.contains(planId)) {
-      throw ValidationException(message: 'Unknown plan: $planId');
-    }
-    final userId = _requireUserId(session);
-    final secretKey = BillingSecrets.require(
-      session,
-      BillingSecretKeys.stripeSecretKey,
-    );
-    final priceId = BillingSecrets.require(
-      session,
-      planId == BillingPlan.privateId
-          ? BillingSecretKeys.stripePrivatePriceId
-          : BillingSecretKeys.stripePriceId,
-    );
-    final customer = await StripeCustomer.db.findFirstRow(
-      session,
-      where: (t) => t.userId.equals(userId),
-    );
-    return _stripeClient.createCheckoutSession(
-      secretKey: secretKey,
-      priceId: priceId,
-      userId: userId.uuid,
-      successUrl: successUrl,
-      cancelUrl: cancelUrl,
-      customerId: customer?.customerId,
-      planId: planId,
     );
   }
 

@@ -3,16 +3,22 @@
 //! Credentials are owned by the caller: persist them securely, replace them after
 //! refresh, and remove them after logout. No credential is stored globally.
 
+pub mod document;
+pub mod invoice;
 pub mod ledger;
 pub mod receipt;
 
 mod accounts;
 mod agent_connections;
 mod budget_structure;
+mod data_import;
+mod goals;
+mod imagine;
 mod members;
+mod notices;
 mod payee;
-mod private_ai;
 mod proposals;
+mod purchase;
 mod recurring;
 mod register;
 mod wallet;
@@ -22,10 +28,14 @@ pub use accounts::*;
 pub use agent_connections::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
+pub use data_import::*;
+pub use goals::*;
+pub use imagine::*;
 pub use members::*;
+pub use notices::*;
 pub use payee::Payee;
-pub use private_ai::*;
 pub use proposals::*;
+pub use purchase::*;
 pub use recurring::*;
 pub use register::*;
 use serde::Deserialize;

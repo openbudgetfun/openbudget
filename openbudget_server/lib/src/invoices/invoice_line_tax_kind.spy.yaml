@@ -1,0 +1,9 @@
+### How an invoice line is taxed. Mirrors `InvoiceTaxKind` in openbudget_core.
+enum: InvoiceLineTaxKind
+serialized: byName
+values:
+  - standard
+  - zeroRated
+  - exempt
+  - reverseCharge
+  - noTax

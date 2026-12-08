@@ -30,11 +30,13 @@ pub(crate) const SHEET_NOTICE: &str = "sheet-notice";
 ///
 /// Below 900 points every sheet rises from the bottom edge, no wider than
 /// 35rem and centred, leaving a strip of the page showing above it; from 900
-/// it is a full-height sheet along the right edge.
+/// a fitted sheet is a card in the middle and the others are full-height
+/// sheets along the right edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Form {
 	/// As tall as its content, up to the height the screen leaves: details,
-	/// previews and short choices.
+	/// previews and short choices. From 900 points it is a card in the
+	/// middle of the screen rather than a mostly empty full-height sheet.
 	Fit,
 	/// As tall as the screen leaves: forms with text fields, which keep them
 	/// near the top, clear of a keyboard, and long lists.
@@ -49,18 +51,58 @@ pub(crate) enum Form {
 }
 
 impl Form {
+	/// The panel's own size and corners, inside its [`frame`](Self::frame).
 	fn panel(self) -> &'static str {
 		match self {
-			Self::Fit => {
-				"max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:h-full min-[900px]:w-[420px] min-[900px]:rounded-none"
-			}
-			Self::Full => {
-				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[420px] min-[900px]:rounded-none"
-			}
+			Self::Fit | Self::Dialog => "max-h-full min-h-0 min-w-0 w-full shrink rounded-2xl",
+			Self::Full | Self::Wide => "h-full min-w-0 w-full rounded-2xl min-[900px]:rounded-none",
+		}
+	}
+
+	/// The panel's edge. A drawer along the right side of a wide screen is
+	/// ruled only where it meets the page, so no line runs round the
+	/// window's own edges; a card or a phone's sheet is outlined all round.
+	fn edge(self) -> Element {
+		let edge = View().test_id("sheet-edge").aria_hidden(true);
+		if matches!(self, Self::Full | Self::Wide) && crate::navigation::table_width() {
+			return edge
+				.class("absolute top-0 bottom-0 left-0 w-[2px]")
+				.class(tone_class("bg", BALLPOINT));
+		}
+		edge.class("absolute inset-0 border-2")
+			.class(self.corners())
+			.class(tone_class("border", BALLPOINT))
+	}
+
+	/// The panel's corners, which its edge follows.
+	fn corners(self) -> &'static str {
+		match self {
+			Self::Fit | Self::Dialog => "rounded-2xl",
+			Self::Full | Self::Wide => "rounded-2xl min-[900px]:rounded-none",
+		}
+	}
+
+	/// The box the panel and its offset shadow share: the panel's size. The
+	/// shadow reaches past it, as a sticker card's does.
+	fn frame(self) -> &'static str {
+		match self {
+			Self::Fit => "relative min-w-0 max-h-full w-full max-w-[35rem] min-[900px]:w-[480px]",
+			Self::Dialog => "relative min-w-0 max-h-full w-full max-w-[35rem] min-[900px]:w-[440px]",
+			Self::Full => "relative min-w-0 h-full w-full max-w-[35rem] min-[900px]:w-[420px]",
 			Self::Wide => {
-				"h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[720px] min-[900px]:max-w-full min-[900px]:rounded-none"
+				"relative min-w-0 h-full w-full max-w-[35rem] min-[900px]:w-[720px] min-[900px]:max-w-full"
 			}
-			Self::Dialog => "max-h-full w-full max-w-[35rem] rounded-2xl min-[900px]:w-[440px]",
+		}
+	}
+
+	/// The offset shadow behind a card in the middle of a wide screen, as a
+	/// sticker card has. Drawers on the edge and phone sheets have none.
+	fn shadow(self) -> Option<&'static str> {
+		match self {
+			Self::Fit | Self::Dialog if crate::navigation::table_width() => {
+				Some("absolute top-[6px] left-[6px] -right-[6px] -bottom-[6px] rounded-2xl")
+			}
+			_ => None,
 		}
 	}
 
@@ -68,10 +110,10 @@ impl Form {
 	/// on the right edge, or in the middle for a dialog.
 	fn placement(self) -> &'static str {
 		match self {
-			Self::Dialog => {
+			Self::Dialog | Self::Fit => {
 				"justify-end items-center pt-safe-offset-10 min-[900px]:justify-center min-[900px]:p-6"
 			}
-			Self::Fit | Self::Full | Self::Wide => {
+			Self::Full | Self::Wide => {
 				"justify-end items-center pt-safe-offset-10 min-[900px]:items-end min-[900px]:pt-0"
 			}
 		}
@@ -170,9 +212,8 @@ pub(crate) fn sheet(
 	// sheet's body only shrinks: a growing one would fill the sheet's
 	// maximum height on native hosts.
 	let body = match form {
-		Form::Fit => body.class("min-[900px]:grow"),
 		Form::Full | Form::Wide => body.class("grow"),
-		Form::Dialog => body,
+		Form::Fit | Form::Dialog => body,
 	};
 	let close = std::sync::Arc::new(close);
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -215,6 +256,9 @@ pub(crate) fn sheet(
 			}
 			EventOutcome::Unhandled
 		})
+		// The panel's own edge, in the app's ink, as a sticker card's is:
+		// drawn first, under the content, so nothing inside moves for it.
+		.child(form.edge())
 		.children(header.map(docked_header))
 		.children(done)
 		.child(View().test_id(SHEET_NOTICE).class("shrink-0"))
@@ -262,7 +306,7 @@ pub(crate) fn sheet(
 					.class(tone_class("bg", SCRIM))
 					.on_press(move || close()),
 			)
-			.child(panel.on_key(escape));
+			.child(framed(form, panel.on_key(escape)));
 	}
 	// A browser's modal hears Escape itself, even when focus has left the
 	// sheet's controls for the sheet, so its request to close steps back
@@ -274,7 +318,20 @@ pub(crate) fn sheet(
 		.class("p-0 border-0")
 		.class(form.placement())
 		.class(tone_class("bg", SCRIM))
-		.child(panel.on_key(escape))
+		.child(framed(form, panel.on_key(escape)))
+}
+
+/// The panel in its frame, over its offset shadow.
+fn framed(form: Form, panel: Element) -> Element {
+	View()
+		.class(form.frame())
+		.children(form.shadow().map(|shadow| {
+			View()
+				.aria_hidden(true)
+				.class(shadow)
+				.class(tone_class("bg", BALLPOINT))
+		}))
+		.child(panel)
 }
 
 /// Whether `element` is a sheet: a modal, or the modal dialog a native host
@@ -363,7 +420,7 @@ pub(crate) fn column(label: &str, class: &str, right: bool) -> Element {
 		.role(Role::ColumnHeader)
 		.class(class)
 		.class(if right { "items-end pr-1" } else { "" })
-		.child(Text(label.to_owned()).class("text-xs font-bold"))
+		.child(Text(label.to_owned()).class("text-[0.8125rem] font-bold"))
 }
 
 pub(crate) fn chip(
@@ -384,7 +441,7 @@ pub(crate) fn chip(
 					if selected { BALLPOINT } else { CONTROL },
 				))
 				.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-				.child(Text(label.to_owned()).class("text-xs font-semibold"))
+				.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold"))
 				.children(badge),
 		)
 }

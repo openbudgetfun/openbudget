@@ -1,0 +1,32 @@
+### What a goal asks each month and where it could come from: the
+### person's own spending first, then more income.
+class: GoalPlanView
+fields:
+  currencyCode: String
+  kind: LifeGoalKind
+  title: String
+  targetMinor: int
+  savedMinor: int
+  months: int
+  targetDate: DateTime
+  growthBps: int
+  monthlyNeededMinor: int
+  ### Income less spending and debt payments today.
+  surplusNowMinor: int
+  gapMinor: int
+  adjustments: List<GoalAdjustmentView>
+  trimsMinor: int
+  incomeNeededMinor: int
+  monthsAtCurrentPace: int?
+  ### reached, onTrack, needsTrims or needsIncome.
+  pace: String
+  ### How the target was worked out.
+  workings: List<String>
+  ### Growth illustrations at 2%, 5% and 8% for investing goals.
+  illustrations: List<GoalIllustrationView>
+  spendingQuestions: List<SpendingQuestionView>
+  baselineNotes: List<String>
+  assumptions: List<String>
+  sources: List<GoalSourceView>
+  signposts: List<GoalSourceView>
+  disclaimerKey: String

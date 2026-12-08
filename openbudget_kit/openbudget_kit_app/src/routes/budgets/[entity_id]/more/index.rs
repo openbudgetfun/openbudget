@@ -26,7 +26,6 @@ use crate::components::ai_connections;
 use crate::components::people;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
-use crate::components::budget_navigation::receipt_inbox_available;
 use crate::components::budget_navigation::sign_out;
 use crate::components::budget_picker::kind_name;
 use crate::components::calm::Rule;
@@ -41,15 +40,21 @@ use crate::components::plan_inspector::PLAN_SHORTCUTS;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
+use crate::routes::AppImport;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
+use crate::routes::FinesAndFees;
+use crate::routes::Goals;
+use crate::routes::Imagine;
 use crate::routes::InboxReceipts;
+use crate::routes::Invoices;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
 use crate::routes::Route as AppRoute;
 use crate::routes::Tax;
+use crate::routes::WhatIf;
 use crate::services::appearance;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -113,6 +118,9 @@ struct Screen {
 	error: RwSignal<Option<(Part, String)>>,
 	toast: RwSignal<Option<Toast>>,
 	confirming: RwSignal<bool>,
+	/// Whether the currency choices are open; until then the currency reads
+	/// as a fact, since it rarely changes after the first transaction.
+	changing_currency: RwSignal<bool>,
 	shortcuts: RwSignal<bool>,
 }
 
@@ -328,12 +336,35 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 	let id = || entity_id.to_owned();
 	View()
 		.class("w-full gap-1")
-		.class(if receipts { "" } else { "min-[600px]:hidden" })
 		.child(calm::section_heading("Go to"))
 		.child(
 			View()
 				.role(Role::Navigation)
 				.aria_label("More screens")
+				.child(navigation_row(navigation, "Goals", Goals::new(id())))
+				.child(navigation_row(navigation, "Imagine", Imagine::new(id())))
+				.child(navigation_row(
+					navigation,
+					"What if I bought…",
+					WhatIf {
+						entity_id: id(),
+						kind: None,
+					},
+				))
+				.child(navigation_row(
+					navigation,
+					En.invoices_title(),
+					Invoices {
+						entity_id: id(),
+						invoice: None,
+						view: None,
+					},
+				))
+				.child(navigation_row(
+					navigation,
+					En.notices_title(),
+					FinesAndFees { entity_id: id() },
+				))
 				.children(receipts.then(|| {
 					navigation_row(
 						navigation,
@@ -435,6 +466,25 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			)
 		}));
 
+	// The currency reads as a fact until someone asks to change it.
+	let currency_part = if screen.changing_currency.get() {
+		currencies
+	} else {
+		let open = screen.clone();
+		let name = openbudget_money::currency_for_code(&entity.base_currency_code)
+			.map_or_else(
+				|| entity.base_currency_code.clone(),
+				|currency| format!("{} ({})", currency.display_name, currency.code),
+			);
+		View()
+			.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
+			.child(Text(name).class("text-lg font-semibold"))
+			.child(
+				calm::action("Change currency")
+					.unavailable(busy)
+					.on_press(move || open.changing_currency.set(true)),
+			)
+	};
 	let archive = if entity.archived_at.is_some() {
 		let screen = screen.clone();
 		View()
@@ -497,7 +547,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			View()
 				.class("gap-2")
 				.child(Text("Counts in").class("text-base font-semibold"))
-				.child(currencies)
+				.child(currency_part)
 				.child(
 					Text("Change it before the first transaction; after that it stays.")
 						.class("text-sm")
@@ -510,6 +560,13 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
 				.child(fact("Time zone", entity.time_zone.replace('_', " "))),
 		)
+		.child(navigation_row(
+			&screen.navigation,
+			En.data_import_title(),
+			AppImport {
+				entity_id: screen.route.entity_id.clone(),
+			},
+		))
 		.child(
 			View()
 				.class("gap-2")
@@ -641,6 +698,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		error: remember_keyed(&(key.clone(), "error"), || None),
 		toast: remember_keyed(&(key.clone(), "toast"), || None),
 		confirming: remember_keyed(&(key.clone(), "confirming"), || false),
+		changing_currency: remember_keyed(&(key.clone(), "changing-currency"), || false),
 		shortcuts: remember_keyed(&(key.clone(), "shortcuts"), || false),
 	};
 	{
@@ -655,7 +713,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		_ => (None, None),
 	};
 	let books = entity.as_ref().is_some_and(books_available);
-	let receipts = entity.as_ref().is_some_and(receipt_inbox_available);
+	// Every budget keeps documents, a business one too.
+	let receipts = entity.is_some();
 
 	let toast = screen.toast.get().map(|toast| {
 		let undo = toast.undo.clone().map(|undo| {
@@ -733,7 +792,17 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		calm::column("max-w-[60rem]")
 			.class("gap-6")
 			.class(GUTTER)
-			.child(calm::title("Settings"))
+			// The phone's tab bar reaches this page through More, and the
+			// pages it leads to go back to "More", so the title says More
+			// there; the sidebar and rail name it Settings.
+			.child(calm::title_in(
+				if crate::navigation::phone_width() {
+					"More"
+				} else {
+					"Settings"
+				},
+				crate::theme::GRAPE,
+			))
 			.children(toast)
 			.child(content),
 	);

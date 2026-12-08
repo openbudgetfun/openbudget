@@ -14,6 +14,7 @@ members = [
   "crates/money",
   "crates/reader-client",
   "crates/reader-types",
+  "crates/scan",
   "crates/serverpod-client",
   "ios",
   "linux",

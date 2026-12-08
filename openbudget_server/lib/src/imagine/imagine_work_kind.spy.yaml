@@ -1,0 +1,6 @@
+### How imagined pay is earned, which decides the contributions taken.
+enum: ImagineWorkKind
+serialized: byName
+values:
+  - employed
+  - selfEmployed

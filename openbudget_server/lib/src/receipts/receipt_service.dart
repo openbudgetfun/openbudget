@@ -148,8 +148,16 @@ abstract final class ReceiptService {
   static Future<InboxReceipt> keepInInbox(
     Session session,
     UuidValue entityId,
-    UuidValue receiptId,
-  ) async {
+    UuidValue receiptId, {
+    String? title,
+    int? pageCount,
+  }) async {
+    final name = documentTitle(title);
+    if (pageCount != null && (pageCount < 1 || pageCount > maxScanPages)) {
+      throw ValidationException(
+        message: 'A scan can have 1 to $maxScanPages pages.',
+      );
+    }
     final kept = await session.db.transaction((transaction) async {
       await _inboxEntity(session, entityId, transaction);
       final receipt = await _receipt(
@@ -163,10 +171,13 @@ abstract final class ReceiptService {
       if (receipt.inboxKeptAt != null) return receipt;
 
       _requirePending(receipt);
+      if (pageCount != null && receipt.mimeType != 'application/pdf') {
+        throw ValidationException(message: 'Only a PDF scan has pages.');
+      }
       final bytes = await _validatedBytes(session, receipt);
       return _storeDurable(
         session,
-        receipt,
+        receipt.copyWith(title: name, pageCount: pageCount),
         bytes,
         inboxKeptAt: DateTime.now().toUtc(),
         transaction: transaction,
@@ -174,7 +185,143 @@ abstract final class ReceiptService {
     });
 
     await _discardSupersededSource(session, kept);
-    return _inboxSummary(kept);
+    return _inboxSummary(kept, await _linkCounts(session, [kept.id!]));
+  }
+
+  /// The most pages one scan may keep. The Kit reader reads at most 20 pages,
+  /// and a 12 MB file holds about 40 phone-camera pages.
+  static const maxScanPages = 40;
+
+  /// A trimmed document title, or null to show the file name.
+  ///
+  /// Throws a [ValidationException] for a title that is too long or holds
+  /// control characters.
+  static String? documentTitle(String? title) {
+    final name = title?.trim();
+    if (name == null || name.isEmpty) return null;
+    if (name.length > 150 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(name)) {
+      throw ValidationException(
+        message: 'Use a title with 1 to 150 characters.',
+      );
+    }
+    return name;
+  }
+
+  /// Renames a kept document. An empty title shows its file name again.
+  static Future<InboxReceipt> renameDocument(
+    Session session,
+    UuidValue entityId,
+    UuidValue documentId,
+    String title,
+  ) async {
+    final name = documentTitle(title);
+    final renamed = await session.db.transaction((transaction) async {
+      await _inboxEntity(session, entityId, transaction);
+      final document = await _keptInboxReceipt(
+        session,
+        entityId,
+        documentId,
+        transaction: transaction,
+      );
+      return ReceiptAttachment.db.updateRow(
+        session,
+        document.copyWith(title: name),
+        transaction: transaction,
+      );
+    });
+    return _inboxSummary(renamed, await _linkCounts(session, [renamed.id!]));
+  }
+
+  /// Forgets a kept document: its row, its links and its stored bytes.
+  static Future<void> deleteDocument(
+    Session session,
+    UuidValue entityId,
+    UuidValue documentId,
+  ) async {
+    final document = await session.db.transaction((transaction) async {
+      await _inboxEntity(session, entityId, transaction);
+      final document = await _keptInboxReceipt(
+        session,
+        entityId,
+        documentId,
+        transaction: transaction,
+      );
+      await ReceiptAttachment.db.deleteRow(
+        session,
+        document,
+        transaction: transaction,
+      );
+      return document;
+    });
+    // Outside the transaction: a failed delete leaves an unreferenced object
+    // rather than a row that points at nothing.
+    for (final path in {_storedPath(document), _path(document)}) {
+      try {
+        await session.storage.deleteFile(storageId: _storage, path: path);
+      } on Object catch (error, stackTrace) {
+        session.log(
+          'Could not remove a deleted document.',
+          level: LogLevel.warning,
+          exception: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
+
+  /// The kept bytes of a document, checked against their framing.
+  static Future<(ReceiptAttachment, Uint8List)> keptDocumentBytes(
+    Session session,
+    UuidValue entityId,
+    UuidValue documentId,
+  ) async {
+    await _inboxEntity(session, entityId);
+    final document = await _keptInboxReceipt(session, entityId, documentId);
+    return (document, await _validatedBytes(session, document));
+  }
+
+  /// A kept document of [entityId], or a [NotFoundException].
+  static Future<ReceiptAttachment> keptDocument(
+    Session session,
+    UuidValue entityId,
+    UuidValue documentId, {
+    Transaction? transaction,
+  }) => _keptInboxReceipt(
+    session,
+    entityId,
+    documentId,
+    transaction: transaction,
+  );
+
+  /// [documents] as the client sees them, each with how many things it is
+  /// attached to.
+  static Future<List<InboxReceipt>> summaries(
+    Session session,
+    List<ReceiptAttachment> documents,
+  ) async {
+    final counts = await _linkCounts(
+      session,
+      [for (final document in documents) document.id!],
+    );
+    return [
+      for (final document in documents) _inboxSummary(document, counts),
+    ];
+  }
+
+  static Future<Map<UuidValue, int>> _linkCounts(
+    Session session,
+    List<UuidValue> ids,
+  ) async {
+    if (ids.isEmpty) return const {};
+    final links = await DocumentLink.db.find(
+      session,
+      where: (t) => t.documentId.inSet(ids.toSet()),
+    );
+    final counts = <UuidValue, int>{};
+    for (final link in links) {
+      counts.update(link.documentId, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return counts;
   }
 
   static Future<List<InboxReceipt>> listInbox(
@@ -204,7 +351,7 @@ abstract final class ReceiptService {
       limit: _inboxPageSize,
     );
 
-    return receipts.map(_inboxSummary).toList();
+    return summaries(session, receipts);
   }
 
   static Future<String> getInboxDownload(
@@ -495,6 +642,7 @@ abstract final class ReceiptService {
     Transaction? transaction,
     EntityPermission permission = EntityPermission.write,
   ]) async {
+    // Every budget keeps documents: a personal one and a business one alike.
     final entity = await EntityAccess.requireAccess(
       session,
       id,
@@ -502,10 +650,6 @@ abstract final class ReceiptService {
       transaction: transaction,
       lock: transaction != null,
     );
-
-    if (entity.kind != EntityKind.individual) {
-      throw ValidationException(message: 'Use a personal budget for receipts.');
-    }
 
     if (transaction != null && entity.archivedAt != null) {
       throw ValidationException(message: 'This entity is archived.');
@@ -515,12 +659,14 @@ abstract final class ReceiptService {
   static Future<ReceiptAttachment> _keptInboxReceipt(
     Session session,
     UuidValue entityId,
-    UuidValue receiptId,
-  ) async {
+    UuidValue receiptId, {
+    Transaction? transaction,
+  }) async {
     final receipt = await _receipt(
       session,
       entityId,
       receiptId,
+      transaction: transaction,
       inboxUpload: true,
     );
 
@@ -806,7 +952,10 @@ abstract final class ReceiptService {
     review: receipt.review,
   );
 
-  static InboxReceipt _inboxSummary(ReceiptAttachment receipt) => InboxReceipt(
+  static InboxReceipt _inboxSummary(
+    ReceiptAttachment receipt,
+    Map<UuidValue, int> linkCounts,
+  ) => InboxReceipt(
     id: receipt.id!,
     fileName: receipt.fileName,
     mimeType: receipt.mimeType,
@@ -814,6 +963,9 @@ abstract final class ReceiptService {
     keptAt: receipt.inboxKeptAt!,
     optimized: receipt.optimized,
     originalSizeBytes: receipt.originalSizeBytes,
+    title: receipt.title,
+    pageCount: receipt.pageCount,
+    linkCount: linkCounts[receipt.id] ?? 0,
   );
 
   static String _path(ReceiptAttachment receipt) =>

@@ -1,0 +1,290 @@
+//! Where a laid-out email goes: a signed webhook in the same shape as
+//! LeptosKit's `WebhookMailer`, so a receiver written for a LeptosKit app
+//! works unchanged, SMTP, or a log line during development.
+//!
+//! `leptoskit_auth` only exports its mailers together with a sign-in
+//! database, which this backend does not have, so the senders live here.
+
+use std::future::Future;
+use std::pin::Pin;
+#[cfg(test)]
+use std::sync::Mutex;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hmac::Hmac;
+use hmac::Mac;
+use lettre::AsyncSmtpTransport;
+use lettre::AsyncTransport;
+use lettre::Message;
+use lettre::Tokio1Executor;
+use lettre::message::Mailbox;
+use lettre::message::MultiPart;
+use sha2::Sha256;
+
+/// One email, ready to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mail {
+	pub to: String,
+	pub reply_to: Option<String>,
+	pub subject: String,
+	pub text: String,
+	pub html: String,
+}
+
+/// The email could not be sent. Never holds a URL or a password.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct SendError(String);
+
+pub type SendFuture<'a> = Pin<Box<dyn Future<Output = Result<(), SendError>> + Send + 'a>>;
+
+/// Sends an email somewhere.
+pub trait Sender: Send + Sync + 'static {
+	fn send(&self, mail: Mail) -> SendFuture<'_>;
+}
+
+/// Posts each email as JSON to a URL, signed the Standard Webhooks way:
+///
+/// ```text
+/// webhook-id: msg_…
+/// webhook-timestamp: 1767225600
+/// webhook-signature: v1,<base64 HMAC-SHA-256 of "{id}.{timestamp}.{body}">
+///
+/// {"type":"email","from":…,"to":…,"subject":…,"text":…,"html":…,"replyTo":…}
+/// ```
+///
+/// The body is LeptosKit's `WebhookMailer` body plus `replyTo`, so the
+/// customer's answer reaches the business rather than OpenBudget.
+pub struct WebhookSender {
+	client: reqwest::Client,
+	url: String,
+	key: Vec<u8>,
+	from: Option<String>,
+}
+
+impl WebhookSender {
+	/// `secret` is raw, or `whsec_` and its base64.
+	pub fn new(url: String, secret: &str, from: Option<String>) -> Option<Self> {
+		let key = match secret.strip_prefix("whsec_") {
+			Some(encoded) => STANDARD.decode(encoded).ok()?,
+			None => secret.as_bytes().to_vec(),
+		};
+		if key.is_empty() {
+			return None;
+		}
+		Some(Self {
+			client: reqwest::Client::new(),
+			url,
+			key,
+			from,
+		})
+	}
+
+	pub(crate) fn payload(&self, mail: &Mail) -> String {
+		serde_json::json!({
+			"type": "email",
+			"from": self.from,
+			"to": mail.to,
+			"replyTo": mail.reply_to,
+			"subject": mail.subject,
+			"text": mail.text,
+			"html": mail.html,
+		})
+		.to_string()
+	}
+
+	pub(crate) fn signature(&self, id: &str, timestamp: u64, body: &str) -> String {
+		let mut mac =
+			<Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("HMAC takes any key length");
+		mac.update(format!("{id}.{timestamp}.{body}").as_bytes());
+		format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes()))
+	}
+
+	async fn post(&self, mail: Mail) -> Result<(), SendError> {
+		let id = format!(
+			"msg_{}",
+			URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
+		);
+		let timestamp = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.map_or(0, |elapsed| elapsed.as_secs());
+		let body = self.payload(&mail);
+		let response = self
+			.client
+			.post(&self.url)
+			.header("content-type", "application/json")
+			.header("webhook-id", &id)
+			.header("webhook-timestamp", timestamp.to_string())
+			.header("webhook-signature", self.signature(&id, timestamp, &body))
+			.body(body)
+			.send()
+			.await
+			// The URL may hold credentials, so errors never include it.
+			.map_err(|error| SendError(format!("the webhook failed: {}", error.without_url())))?;
+		let status = response.status();
+		if status.is_success() {
+			Ok(())
+		} else {
+			Err(SendError(format!("the webhook answered {status}")))
+		}
+	}
+}
+
+impl Sender for WebhookSender {
+	fn send(&self, mail: Mail) -> SendFuture<'_> {
+		Box::pin(self.post(mail))
+	}
+}
+
+/// Sends over SMTP, with TLS: `smtps://user:password@host` or
+/// `smtp://user:password@host:587?tls=required`.
+pub struct SmtpSender {
+	transport: AsyncSmtpTransport<Tokio1Executor>,
+	from: Mailbox,
+}
+
+impl SmtpSender {
+	pub fn new(url: &str, from: &str) -> Option<Self> {
+		let transport = AsyncSmtpTransport::<Tokio1Executor>::from_url(url)
+			.ok()?
+			.build();
+		Some(Self {
+			transport,
+			from: from.parse().ok()?,
+		})
+	}
+
+	pub(crate) fn message(&self, mail: Mail) -> Result<Message, SendError> {
+		let to: Mailbox = mail
+			.to
+			.parse()
+			.map_err(|_| SendError("the recipient isn't an address".into()))?;
+		let mut builder = Message::builder()
+			.from(self.from.clone())
+			.to(to)
+			.subject(mail.subject);
+		if let Some(reply_to) = mail.reply_to {
+			let reply_to: Mailbox = reply_to
+				.parse()
+				.map_err(|_| SendError("the reply-to isn't an address".into()))?;
+			builder = builder.reply_to(reply_to);
+		}
+		builder
+			.multipart(MultiPart::alternative_plain_html(mail.text, mail.html))
+			.map_err(|error| SendError(error.to_string()))
+	}
+
+	async fn deliver(&self, mail: Mail) -> Result<(), SendError> {
+		let message = self.message(mail)?;
+		self.transport
+			.send(message)
+			.await
+			.map_err(|error| SendError(format!("the SMTP server refused: {error}")))?;
+		Ok(())
+	}
+}
+
+impl Sender for SmtpSender {
+	fn send(&self, mail: Mail) -> SendFuture<'_> {
+		Box::pin(self.deliver(mail))
+	}
+}
+
+/// Writes a line instead of sending, for development.
+#[derive(Debug, Default)]
+pub struct LogSender;
+
+impl Sender for LogSender {
+	fn send(&self, mail: Mail) -> SendFuture<'_> {
+		Box::pin(async move {
+			eprintln!(
+				"[invoice mail] would send {:?} to {}",
+				mail.subject, mail.to
+			);
+			Ok(())
+		})
+	}
+}
+
+/// Keeps every email in memory, for tests.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct Outbox(Mutex<Vec<Mail>>);
+
+#[cfg(test)]
+impl Outbox {
+	pub fn messages(&self) -> Vec<Mail> {
+		self.0.lock().expect("outbox lock").clone()
+	}
+}
+
+#[cfg(test)]
+impl Sender for Outbox {
+	fn send(&self, mail: Mail) -> SendFuture<'_> {
+		self.0.lock().expect("outbox lock").push(mail);
+		Box::pin(async { Ok(()) })
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn mail() -> Mail {
+		Mail {
+			to: "accounts@customer.example".into(),
+			reply_to: Some("hello@acme.example".into()),
+			subject: "Invoice INV-0001 from Acme Studio".into(),
+			text: "Plain".into(),
+			html: "<p>Rich</p>".into(),
+		}
+	}
+
+	#[test]
+	fn webhook_body_matches_leptoskit_and_adds_reply_to() {
+		let sender = WebhookSender::new(
+			"https://mail.example/hook".into(),
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+			Some("Acme <billing@acme.example>".into()),
+		)
+		.unwrap();
+		let body: serde_json::Value = serde_json::from_str(&sender.payload(&mail())).unwrap();
+
+		assert_eq!(body["type"], "email");
+		assert_eq!(body["from"], "Acme <billing@acme.example>");
+		assert_eq!(body["to"], "accounts@customer.example");
+		assert_eq!(body["replyTo"], "hello@acme.example");
+		assert_eq!(body["html"], "<p>Rich</p>");
+		assert_eq!(
+			sender.signature(
+				"msg_p5jXN8AQM9LWM0D4loKWxJek",
+				1_614_265_330,
+				r#"{"test": 2432232314}"#
+			),
+			"v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+		);
+	}
+
+	// The SMTP pool needs a runtime, even to be dropped.
+	#[tokio::test]
+	async fn smtp_message_sets_reply_to_and_both_parts() {
+		let sender =
+			SmtpSender::new("smtp://localhost:2525", "Acme <billing@acme.example>").unwrap();
+		let message = String::from_utf8(sender.message(mail()).unwrap().formatted()).unwrap();
+
+		assert!(message.contains("Reply-To: hello@acme.example"));
+		assert!(message.contains("multipart/alternative"));
+		assert!(message.contains("text/html"));
+	}
+
+	#[tokio::test]
+	async fn bad_settings_are_refused() {
+		assert!(WebhookSender::new("https://x.example".into(), "whsec_!!", None).is_none());
+		assert!(SmtpSender::new("not a url", "a@b.example").is_none());
+		assert!(SmtpSender::new("smtp://localhost", "not an address").is_none());
+	}
+}

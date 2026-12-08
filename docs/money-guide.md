@@ -580,7 +580,7 @@ M3 runs after C1 and C2 of milestone M2 ([`tax-jurisdictions.md` section 9.4](ta
   - a `guidance` block on every tax, knowledge and summary result;
   - `get_tax_report` returns the universal hint for entities without a pack;
   - the MCP `instructions` carry the short rules.
-- Files: `openbudget_server/lib/src/agent/agent_tool_registry.dart`, `openbudget_server/lib/src/agent/mcp/agent_mcp_handler.dart`, `openbudget_server/lib/src/money_guide/`, tests.
+- Files: `openbudget_server/lib/src/agent/agent_tool_registry.dart`, `openbudget_server/lib/src/agent/mcp/agent_mcp_gateway.dart`, `openbudget_kit/openbudget_kit_backend/src/mcp/`, `openbudget_server/lib/src/money_guide/`, tests.
 - Acceptance:
   - tool and MCP tests show cards, `citeAs` and the guidance block;
   - a cross-country search sets `crossBorder`;

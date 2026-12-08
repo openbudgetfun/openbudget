@@ -1,0 +1,19 @@
+### The app an import reads. Names match openbudget_core's MigrationSource.
+enum: DataImportSource
+serialized: byName
+values:
+  ### YNAB through its API with a personal access token.
+  - ynabApi
+  ### YNAB's "Export plan" files.
+  - ynabExport
+  - monarch
+  - copilot
+  ### Mint's transactions.csv, from before Mint closed in 2024.
+  - mint
+  - rocketMoney
+  - lunchMoney
+  - goodbudget
+  ### Xero's contacts, invoices and bills exports.
+  - xero
+  ### Any other app's transactions CSV, read by its column names.
+  - otherCsv

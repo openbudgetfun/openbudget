@@ -21,16 +21,13 @@ abstract class UserSettings
     this.id,
     required this.userId,
     required this.reportingCurrencyCode,
-    bool? privateGuide,
     DateTime? updatedAt,
-  }) : privateGuide = privateGuide ?? false,
-       updatedAt = updatedAt ?? DateTime.now();
+  }) : updatedAt = updatedAt ?? DateTime.now();
 
   factory UserSettings({
     _is.UuidValue? id,
     required _is.UuidValue userId,
     required String reportingCurrencyCode,
-    bool? privateGuide,
     DateTime? updatedAt,
   }) = _UserSettingsImpl;
 
@@ -42,9 +39,6 @@ abstract class UserSettings
       userId: _is.UuidValueJsonExtension.fromJson(jsonSerialization['userId']),
       reportingCurrencyCode:
           jsonSerialization['reportingCurrencyCode'] as String,
-      privateGuide: jsonSerialization['privateGuide'] == null
-          ? null
-          : _is.BoolJsonExtension.fromJson(jsonSerialization['privateGuide']),
       updatedAt: jsonSerialization['updatedAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['updatedAt']),
@@ -63,10 +57,6 @@ abstract class UserSettings
   /// ISO 4217 code that combined net worth and cross-entity totals use.
   String reportingCurrencyCode;
 
-  /// Privacy mode: the Money guide runs on the person's device against the
-  /// enclave, and the server refuses to run or store a guide conversation.
-  bool privateGuide;
-
   DateTime updatedAt;
 
   @override
@@ -79,7 +69,6 @@ abstract class UserSettings
     _is.UuidValue? id = const _is.$UndefinedUuidValue(),
     _is.UuidValue? userId,
     String? reportingCurrencyCode,
-    bool? privateGuide,
     DateTime? updatedAt,
   });
   @override
@@ -89,7 +78,6 @@ abstract class UserSettings
       if (id != null) 'id': id?.toJson(),
       'userId': userId.toJson(),
       'reportingCurrencyCode': reportingCurrencyCode,
-      'privateGuide': privateGuide,
       'updatedAt': updatedAt.toJson(),
     };
   }
@@ -101,7 +89,6 @@ abstract class UserSettings
       if (id != null) 'id': id?.toJson(),
       'userId': userId.toJson(),
       'reportingCurrencyCode': reportingCurrencyCode,
-      'privateGuide': privateGuide,
       'updatedAt': updatedAt.toJson(),
     };
   }
@@ -139,13 +126,11 @@ class _UserSettingsImpl extends UserSettings {
     _is.UuidValue? id,
     required _is.UuidValue userId,
     required String reportingCurrencyCode,
-    bool? privateGuide,
     DateTime? updatedAt,
   }) : super._(
          id: id,
          userId: userId,
          reportingCurrencyCode: reportingCurrencyCode,
-         privateGuide: privateGuide,
          updatedAt: updatedAt,
        );
 
@@ -157,7 +142,6 @@ class _UserSettingsImpl extends UserSettings {
     _is.UuidValue? id = const _is.$UndefinedUuidValue(),
     _is.UuidValue? userId,
     String? reportingCurrencyCode,
-    bool? privateGuide,
     DateTime? updatedAt,
   }) {
     return UserSettings(
@@ -165,7 +149,6 @@ class _UserSettingsImpl extends UserSettings {
       userId: userId ?? this.userId,
       reportingCurrencyCode:
           reportingCurrencyCode ?? this.reportingCurrencyCode,
-      privateGuide: privateGuide ?? this.privateGuide,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -186,11 +169,6 @@ class UserSettingsUpdateTable extends _is.UpdateTable<UserSettingsTable> {
         value,
       );
 
-  _is.ColumnValue<bool, bool> privateGuide(bool value) => _is.ColumnValue(
-    table.privateGuide,
-    value,
-  );
-
   _is.ColumnValue<DateTime, DateTime> updatedAt(DateTime value) =>
       _is.ColumnValue(
         table.updatedAt,
@@ -209,11 +187,6 @@ class UserSettingsTable extends _is.Table<_is.UuidValue?> {
       'reportingCurrencyCode',
       this,
     );
-    privateGuide = _is.ColumnBool(
-      'privateGuide',
-      this,
-      hasDefault: true,
-    );
     updatedAt = _is.ColumnDateTime(
       'updatedAt',
       this,
@@ -228,10 +201,6 @@ class UserSettingsTable extends _is.Table<_is.UuidValue?> {
   /// ISO 4217 code that combined net worth and cross-entity totals use.
   late final _is.ColumnString reportingCurrencyCode;
 
-  /// Privacy mode: the Money guide runs on the person's device against the
-  /// enclave, and the server refuses to run or store a guide conversation.
-  late final _is.ColumnBool privateGuide;
-
   late final _is.ColumnDateTime updatedAt;
 
   @override
@@ -239,7 +208,6 @@ class UserSettingsTable extends _is.Table<_is.UuidValue?> {
     id,
     userId,
     reportingCurrencyCode,
-    privateGuide,
     updatedAt,
   ];
 }

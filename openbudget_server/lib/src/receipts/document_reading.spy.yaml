@@ -1,0 +1,9 @@
+### What a suggestion pass read from a kept document, and what it suggests.
+class: DocumentReading
+fields:
+  supplier: String?
+  ### Calendar date read from the document, at UTC midnight.
+  date: DateTime?
+  totalMinor: int?
+  currencyCode: String?
+  suggestions: List<DocumentSuggestion>

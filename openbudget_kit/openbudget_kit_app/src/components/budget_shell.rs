@@ -91,9 +91,25 @@ impl Section {
 			| Route::JournalReceipt(_)
 			| Route::Receipts(_) => Self::Books,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
-			Route::More(_) | Route::InboxReceipts(_) => Self::More,
+			Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) | Route::AppImport(_) => Self::More,
 			_ => return None,
 		})
+	}
+
+	/// The section's colour: its icon in the navigation, the tint behind it
+	/// when it is current, and the sticker beside its page title.
+	pub(crate) const fn hue(self) -> Hue {
+		match self {
+			Self::Plan => PINK,
+			Self::Accounts => MINT,
+			Self::Add => GRAPE,
+			Self::Reflect => GRAPE,
+			Self::Recurring => SUN,
+			Self::Guide => SKY,
+			Self::Books => TEAL,
+			Self::Taxes => CORAL,
+			Self::More => GRAPE,
+		}
 	}
 
 	fn item(self, entity_id: &str) -> (Route, &'static str, Icon) {
@@ -279,7 +295,10 @@ impl Shell<'_> {
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
 		let ink = if selected { INK } else { INK_2 };
-		let icon_ink = if selected { BALLPOINT } else { INK_2 };
+		// Every section wears its own colour, so the navigation reads at a
+		// glance and each page has an identity.
+		let hue = section.hue();
+		let icon_ink = hue.pen;
 		let size = if mode == NavMode::Sidebar {
 			"size-5"
 		} else {
@@ -294,14 +313,14 @@ impl Shell<'_> {
 		if let Some(current) = current {
 			link = link
 				.aria_current(current)
-				.class(tone_class("bg", SELECT))
+				.class(tone_class("bg", hue.wash))
 				.class("rounded-lg");
 		}
 		// The current section is framed in the sidebar and rail, and that
 		// frame shows its focus; a tab, or a section not current, draws a
 		// frame only for focus.
 		link = if current.is_some() && mode != NavMode::Tab {
-			framed_link(link, BALLPOINT, None, 11, key)
+			framed_link(link, hue.pen, None, 11, key)
 		} else {
 			focus_framed(link, 11, key)
 		};
@@ -311,7 +330,7 @@ impl Shell<'_> {
 				.class(if mode == NavMode::Sidebar {
 					"text-sm"
 				} else {
-					"text-xs text-center leading-4"
+					"text-[0.8125rem] text-center leading-4"
 				})
 				.class(if selected {
 					"font-bold"
@@ -345,14 +364,32 @@ impl Shell<'_> {
 			// past the box without moving anything or reaching the bar's rule.
 			.child(
 				View()
-					.class("relative size-[22px] items-center justify-center")
+					// On the phone's tab bar Jot is the centrepiece: a bigger
+					// disc raised above its neighbours' icons, the label still
+					// on their baseline.
+					.class(if mode == NavMode::Tab {
+						"relative -top-3 size-[22px] items-center justify-center"
+					} else {
+						"relative size-[22px] items-center justify-center"
+					})
 					.test_id("jot-mark")
-					.child(View().class("absolute -inset-1").child(disc(
-						OPENBUDGET.ink(),
-						BRAND,
-						41,
-					)))
-					.child(Icon::Pen.draw("size-[16px]", OPENBUDGET.on(BRAND)))
+					.child(
+						View()
+							.class(if mode == NavMode::Tab {
+								"absolute -inset-3"
+							} else {
+								"absolute -inset-1"
+							})
+							.child(disc(OPENBUDGET.ink(), BRAND, 41)),
+					)
+					.child(Icon::Pen.draw(
+						if mode == NavMode::Tab {
+							"size-[20px]"
+						} else {
+							"size-[16px]"
+						},
+						OPENBUDGET.on(BRAND),
+					))
 					.children(has_draft.then(|| {
 						// A saved draft: a dot on the disc's rim, ringed in
 						// paper so it reads against the blue.
@@ -365,7 +402,7 @@ impl Shell<'_> {
 			)
 			.child(
 				Text(En.jot_name())
-					.class("text-xs text-center leading-4")
+					.class("text-[0.8125rem] text-center leading-4")
 					.class("font-bold"),
 			)
 			.on_press(move || jot::capture(&session, &navigation, opener));
@@ -399,7 +436,7 @@ impl Shell<'_> {
 				framed_link(
 					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
 						.class(tone_class("bg", PAPER)),
-					OPENBUDGET.ink(),
+					CONTROL,
 					None,
 					15,
 					(NavMode::Sidebar, name),
@@ -410,7 +447,7 @@ impl Shell<'_> {
 						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
 						.children(detail.map(|detail| {
 							Text(detail)
-								.class("text-xs")
+								.class("text-[0.8125rem]")
 								.class(tone_class("text", INK_3))
 						})),
 				)
@@ -553,7 +590,7 @@ impl Shell<'_> {
 			.class(SIDE)
 			.class(if collapsed { "" } else { self.rail_classes() })
 			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
-			.class(tone_class("bg", MIST))
+			.class(tone_class("bg", SIDEBAR))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
 			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
@@ -576,7 +613,7 @@ impl Shell<'_> {
 			.test_id("budget-sidebar")
 			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
 			.class(self.sidebar_classes())
-			.class(tone_class("bg", MIST))
+			.class(tone_class("bg", SIDEBAR))
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(
 				View()
@@ -607,7 +644,7 @@ impl Shell<'_> {
 
 	fn account_balances(&self) -> Element {
 		let header = Text("ACCOUNTS")
-			.class("px-2 text-xs font-bold tracking-wider")
+			.class("px-2 text-[0.8125rem] font-bold tracking-wider")
 			.class(tone_class("text", INK_3));
 		let list = View()
 			.test_id("budget-sidebar-accounts")
@@ -617,12 +654,12 @@ impl Shell<'_> {
 			AccountsState::Initial | AccountsState::Loading => {
 				list.child(
 					Text("Loading accounts…")
-						.class("px-2 text-xs")
+						.class("px-2 text-[0.8125rem]")
 						.role(Role::Status),
 				)
 			}
 			AccountsState::Failed => {
-				list.child(Text("Could not load accounts.").class("px-2 text-xs"))
+				list.child(Text("Could not load accounts.").class("px-2 text-[0.8125rem]"))
 			}
 			AccountsState::Ready(accounts) => {
 				let mut groups = BTreeMap::<&str, Vec<&Account>>::new();
@@ -646,7 +683,7 @@ impl Shell<'_> {
 						.class("gap-0.5")
 						.child(
 							Text(currency.to_owned())
-								.class("px-2 text-xs font-bold")
+								.class("px-2 text-[0.8125rem] font-bold")
 								.class(tone_class("text", INK_3)),
 						)
 						.children(
@@ -663,8 +700,8 @@ impl Shell<'_> {
 								.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 								.child(
 									Text(format!("{currency} subtotal"))
-										.class("text-xs")
-										.class(tone_class("text", INK_3)),
+										.class("text-[0.8125rem]")
+										.class(tone_class("text", INK_2)),
 								)
 								.child(
 									Text(format_minor_total_for_code(subtotal, currency))
@@ -699,13 +736,13 @@ impl Shell<'_> {
 					.class("flex-row items-center justify-between gap-2 px-2")
 					.child(
 						Text("WALLETS")
-							.class("text-xs font-bold tracking-wider")
+							.class("text-[0.8125rem] font-bold tracking-wider")
 							.class(tone_class("text", INK_3)),
 					)
 					.child(
 						Text("Outside budget")
-							.class("text-xs")
-							.class(tone_class("text", INK_3)),
+							.class("text-[0.8125rem]")
+							.class(tone_class("text", INK_2)),
 					),
 			)
 			.children(wallets.map(|account| self.wallet_link(account)))
@@ -770,7 +807,12 @@ impl Shell<'_> {
 	}
 
 	fn account_link(&self, account: &Account) -> Element {
-		let balance = format_minor_for_code(account.balance_minor, &account.currency_code);
+		let balance = crate::components::balances::owed_or(
+			&account.kind,
+			account.balance_minor,
+			&account.currency_code,
+			|minor, code| format_minor_for_code(minor, code),
+		);
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let link = crate::services::register::is_writable(account, self.entity_id);
@@ -832,14 +874,14 @@ impl Shell<'_> {
 		}
 		let settings = settings
 			.child(Icon::Settings.draw("size-4", INK_2))
-			.child(Text("Settings").class("text-xs font-semibold"));
+			.child(Text("Settings").class("text-[0.8125rem] font-semibold"));
 
 		let sign_out = on_sign_out(
 			focus_framed(
 				Pressable("Sign out")
 					.class(mode.classes())
 					.child(Icon::SignOut.draw("size-4", INK_2))
-					.child(Text("Sign out").class("text-xs font-semibold")),
+					.child(Text("Sign out").class("text-[0.8125rem] font-semibold")),
 				36,
 				(mode, "Sign out"),
 			),

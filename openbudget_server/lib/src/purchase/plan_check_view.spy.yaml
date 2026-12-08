@@ -1,0 +1,13 @@
+### One readiness condition and how far off it is.
+class: PlanCheckView
+fields:
+  ### cash-for-upfront, buffer-after-purchase, deposit-band, loan-to-income,
+  ### payment-share, surplus-after or stressed-surplus.
+  id: String
+  ### met, notMet or unknown.
+  status: String
+  ### Money in minor units; loan-to-income in hundredths of a multiple;
+  ### payment-share and deposit-band in basis points.
+  actual: int?
+  target: int
+  gapMinor: int?

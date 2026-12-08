@@ -19,12 +19,7 @@ enum AgentProvider implements _is.SerializableModel {
   zen,
 
   /// The user's own OpenAI-compatible provider, never metered.
-  byo,
-
-  /// A model inside a verified hardware enclave, reached through the
-  /// privacy relay. Metered against the included allowance at the cost the
-  /// enclave reports.
-  enclave;
+  byo;
 
   static AgentProvider fromJson(String name) {
     switch (name) {
@@ -32,8 +27,6 @@ enum AgentProvider implements _is.SerializableModel {
         return AgentProvider.zen;
       case 'byo':
         return AgentProvider.byo;
-      case 'enclave':
-        return AgentProvider.enclave;
       default:
         throw ArgumentError(
           'Value "$name" cannot be converted to "AgentProvider"',

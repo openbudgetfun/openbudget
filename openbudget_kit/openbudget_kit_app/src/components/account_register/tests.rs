@@ -62,7 +62,7 @@ async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
 		appeared(&mut tester, &Finder::text("Market rate: 27 Nov 2026")).await;
 		enter(&mut tester, "Amount sent · GBP", "20");
 		assert_eq!(tester.find(&Finder::label("Amount received · USD")).unwrap().props.value.as_deref(), Some("25.00"));
-			tap(&mut tester, "Transfer £20.00");
+			tap(&mut tester, "Transfer £20.00 to Dollars");
 		notice(&mut tester, "Transferred £20.00 to Dollars. Everyday has £100.00.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
 			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
@@ -166,6 +166,14 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					let mut result = account("bank", body["name"].as_str().unwrap(), "GBP");
 					result["__className__"] = json!("Account");
 					result["sortOrder"] = json!(0);
+					result["createdAt"] = json!(TRANSACTION_DATE);
+					result["updatedAt"] = json!(TRANSACTION_DATE);
+					result
+				}
+				"/account/create" => {
+					let mut result = account("new", body["name"].as_str().unwrap(), "GBP");
+					result["__className__"] = json!("Account");
+					result["sortOrder"] = json!(1);
 					result["createdAt"] = json!(TRANSACTION_DATE);
 					result["updatedAt"] = json!(TRANSACTION_DATE);
 					result
@@ -881,7 +889,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		assert_eq!(requests_for(&requests, "/fxRate/quote"), [json!({
 			"fromCurrencyCode":"GBP","toCurrencyCode":"USD","date":TRANSACTION_DATE,
 		})]);
-		tap(&mut tester, "Transfer £12.00");
+		tap(&mut tester, "Transfer £12.00 to Dollars");
 		notice(&mut tester, "Transferred £12.00 to Dollars. Everyday has £108.00.").await;
 		appeared(&mut tester, &button("Undo")).await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
@@ -1087,6 +1095,69 @@ async fn negative_working_balance_names_the_overdraft() {
 					"{figure}"
 				);
 			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_wide_transaction_pane_reads_the_spending_against_its_category() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			let transaction = Finder::test_id("register-row-first");
+			appeared(&mut tester, &transaction).await;
+			tester.tap(&transaction).unwrap();
+			appeared(&mut tester, &Finder::test_id("transaction-category-month")).await;
+			tester
+				.get_by_text("£20.00 left in December, after £0.00 spent of £20.00")
+				.unwrap();
+			tester.get_by_text("Groceries in December").unwrap();
+			// Another row in the same month reads nothing again.
+			let months = requests_for(&requests, "/budget/getMonth").len();
+			tester.tap(&Finder::test_id("register-row-second")).unwrap();
+			appeared(&mut tester, &Finder::test_id("transaction-category-month")).await;
+			assert_eq!(requests_for(&requests, "/budget/getMonth").len(), months);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_account_opens_on_a_date_from_the_calendar() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(
+				Accounts::new("budget").with_sheet("new-account"),
+				session,
+				1440.0,
+				900.0,
+			);
+			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
+			// Before a name, Save says what it needs rather than what is wrong.
+			tester.get_by_text("Name the account to save it.").unwrap();
+			enter(&mut tester, "Account name", "Holiday pot");
+			enter(&mut tester, "Currency code", "GBP");
+			crate::components::calendar::select_date_for_test(
+				&mut tester,
+				"Opening date",
+				crate::services::entity_today("UTC"),
+				chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+			);
+			tester.get_by_label("Opening date: 2 Dec 2026").unwrap();
+			tap(&mut tester, "Save");
+			tokio::time::timeout(Duration::from_secs(5), async {
+				while requests_for(&requests, "/account/create").is_empty() {
+					tokio::time::sleep(Duration::from_millis(5)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap();
+			let created = requests_for(&requests, "/account/create");
+			assert_eq!(created.len(), 1, "{created:?}");
+			assert_eq!(created[0]["openingDate"], json!(TRANSACTION_DATE), "{created:?}");
+			assert_eq!(created[0]["name"], json!("Holiday pot"));
 		})
 		.await;
 }
@@ -1505,7 +1576,7 @@ async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 			);
 			appeared(
 				&mut tester,
-				&Finder::text("Keep this original in your budget’s Receipts."),
+				&Finder::text("Keep this original in your budget’s Documents."),
 			)
 			.await;
 			tap(&mut tester, "Add it by hand");

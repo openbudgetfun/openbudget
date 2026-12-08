@@ -3906,16 +3906,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String taxRegistrationThresholdPeriod(String period) {
-    String _temp0 = intl.Intl.selectLogic(period, {
-      'annualTurnover': 'a year in turnover',
-      'rolling12Months': 'in turnover over any 12 months',
-      'calendarYear': 'in turnover in a calendar year',
-      'fourConsecutiveQuarters': 'in turnover over four quarters in a row',
-      'annualTurnoverGoodsOnly': 'a year in turnover from goods',
-      'annualTurnoverSmallBusinessExclusion':
-          'a year in turnover, with a small-business exclusion',
-      'other': 'in turnover',
-    });
+    String _temp0 = intl.Intl.selectLogic(
+      period,
+      {
+        'annualTurnover': 'a year in turnover',
+        'rolling12Months': 'in turnover over any 12 months',
+        'calendarYear': 'in turnover in a calendar year',
+        'fourConsecutiveQuarters': 'in turnover over four quarters in a row',
+        'annualTurnoverGoodsOnly': 'a year in turnover from goods',
+        'annualTurnoverSmallBusinessExclusion':
+            'a year in turnover, with a small-business exclusion',
+        'other': 'in turnover',
+      },
+    );
     return '$_temp0';
   }
 
@@ -4765,6 +4768,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get assistantProposalPendingLabel => 'Waiting for your call';
+
+  @override
+  String get assistantProposalRememberPreference => 'Remember what matters';
+
+  @override
+  String get assistantProposalSetGoal => 'Set a goal';
 
   @override
   String get assistantProposalTransactionTax => 'Transaction tax category';

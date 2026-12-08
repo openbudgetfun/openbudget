@@ -1,0 +1,56 @@
+### How an entity's invoices look and what they say about the business:
+### brand, contact and tax details, payment terms and the number series.
+###
+### One row per entity. Issuing locks this row `FOR UPDATE` to take the next
+### number, so two invoices issued at once never share or skip a number.
+class: InvoiceProfile
+table: invoice_profile
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  ### The name customers know the business by.
+  tradingName: String
+  ### The registered name, when it differs, such as "Acme Studio Ltd".
+  legalName: String?
+  ### Street lines, one per line, with town and postcode.
+  address: String?
+  email: String?
+  phone: String?
+  website: String?
+  ### Whether the business is registered for VAT or sales tax.
+  taxRegistered: bool, default=false
+  ### VAT registration number, printed on every invoice when registered.
+  taxNumber: String?
+  ### Companies House or other company registration number.
+  companyNumber: String?
+  ### Where customers pay: account name, sort code and number, IBAN.
+  paymentDetails: String?
+  ### Printed at the foot of every invoice.
+  footer: String?
+  ### The brand colour, `#RRGGBB`.
+  accentColor: String, default='#0F766E'
+  ### Private storage path of the logo, a PNG or JPEG.
+  logoPath: String?, scope=serverOnly
+  logoMimeType: String?
+  ### Random public name of the logo, used in emails. Changes with the logo.
+  logoToken: String?
+  ### Days from issue to the due date.
+  paymentTermsDays: int, default=30
+  ### Default tax rate for new lines, in basis points.
+  defaultTaxRateBasisPoints: int, default=0
+  taxRounding: InvoiceTaxRoundingMethod, default=perLine
+  ### Number series: prefix, counter width and the next counter.
+  numberPrefix: String, default='INV-'
+  numberWidth: int, default=4
+  nextNumber: int, default=1
+  ### Whether new invoices email the customer reminders.
+  remindersEnabled: bool, default=true
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  invoice_profile_entity_unique_idx:
+    fields: entityId
+    unique: true
+  invoice_profile_logo_token_unique_idx:
+    fields: logoToken
+    unique: true

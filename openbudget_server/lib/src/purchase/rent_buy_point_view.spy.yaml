@@ -1,0 +1,6 @@
+### Wealth after one year on the buying and renting paths.
+class: RentBuyPointView
+fields:
+  year: int
+  buyWealthMinor: int
+  rentWealthMinor: int

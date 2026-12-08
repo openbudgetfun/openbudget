@@ -1,0 +1,16 @@
+### One way of paying for a car, as the quote states it.
+class: CarOptionInput
+fields:
+  label: String
+  type: CarFinanceType
+  priceMinor: int
+  depositMinor: int?
+  aprBps: int?
+  termMonths: int?
+  ### A PCP's optional final payment.
+  finalPaymentMinor: int?
+  ### A lease's monthly rental.
+  monthlyRentalMinor: int?
+  feesMinor: int?
+  ### For a PCP: hand the car back instead of paying the final payment.
+  handBack: bool?

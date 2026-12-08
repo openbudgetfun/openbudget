@@ -12,6 +12,7 @@ Cards for KE: none.
 Universal cards (id: title):
 - universal-budgeting-sinking-funds: Sinking funds spread the cost of known one-off expenses
 - universal-budgeting-zero-based-envelopes: Zero-based envelopes give every unit of income a job
+- universal-cars-car-finance-types: Car finance types and what each leaves owned
 - universal-crypto-crypto-tax-reporting: Tax offices exchange crypto-asset reports automatically from 2027
 - universal-money-emergency-fund: An emergency fund holds three to six months of essential costs
 - universal-money-what-aer-means: AER is the yearly savings rate with compounding included

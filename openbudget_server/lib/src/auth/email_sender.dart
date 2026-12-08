@@ -2,27 +2,15 @@ import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
 import 'package:serverpod/serverpod.dart' hide Message;
 
-/// Abstraction for sending OpenBudget's own emails: verification codes and
+/// Abstraction for sending OpenBudget's own emails: verification codes,
+/// the reminders a person asked for, such as a notice deadline, and
 /// invitations to shared budgets.
 ///
 /// Implementations handle the actual delivery mechanism (console logging,
 /// SMTP, third-party service, etc.).
 abstract class EmailSender {
-  /// The sender the running server configured, or null when email is off.
-  ///
-  /// Set once at start-up by `run`. Tests leave it null, which makes invites
-  /// link-only.
+  /// The sender the server was started with, or null when email is off.
   static EmailSender? current;
-
-  /// Sends an invitation to join a shared budget.
-  Future<void> sendEntityInvite(
-    Session session, {
-    required String email,
-    required String entityName,
-    required String roleName,
-    required String joinUrl,
-    String? inviterLabel,
-  });
 
   /// Sends a registration verification code to the given email.
   Future<void> sendVerificationCode(
@@ -37,11 +25,16 @@ abstract class EmailSender {
     required String email,
     required String code,
   });
-}
 
-/// Logs verification codes to the console. For development and testing only.
-class ConsoleEmailSender implements EmailSender {
-  @override
+  /// Sends a plain-text reminder the person turned on.
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
+  });
+
+  /// Sends an invitation to join a shared budget.
   Future<void> sendEntityInvite(
     Session session, {
     required String email,
@@ -49,10 +42,11 @@ class ConsoleEmailSender implements EmailSender {
     required String roleName,
     required String joinUrl,
     String? inviterLabel,
-  }) async {
-    session.log('[Invite] $email joins "$entityName" as $roleName: $joinUrl');
-  }
+  });
+}
 
+/// Logs verification codes to the console. For development and testing only.
+class ConsoleEmailSender implements EmailSender {
   @override
   Future<void> sendVerificationCode(
     Session session, {
@@ -69,6 +63,31 @@ class ConsoleEmailSender implements EmailSender {
     required String code,
   }) async {
     session.log('[EmailIdp] Password reset code ($email): $code');
+  }
+
+  @override
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
+  }) async {
+    session.log('[Reminder] ${_maskEmailForLogs(email)}: $subject');
+  }
+
+  @override
+  Future<void> sendEntityInvite(
+    Session session, {
+    required String email,
+    required String entityName,
+    required String roleName,
+    required String joinUrl,
+    String? inviterLabel,
+  }) async {
+    session.log(
+      '[Invite] ${_maskEmailForLogs(email)} to $entityName as $roleName: '
+      '$joinUrl',
+    );
   }
 }
 
@@ -130,6 +149,20 @@ class SmtpEmailSender implements EmailSender {
   }
 
   @override
+  Future<void> sendReminder(
+    Session session, {
+    required String email,
+    required String subject,
+    required String text,
+  }) => _send(
+    session: session,
+    email: email,
+    subject: subject,
+    text: text,
+    description: 'reminder',
+  );
+
+  @override
   Future<void> sendEntityInvite(
     Session session, {
     required String email,
@@ -137,9 +170,9 @@ class SmtpEmailSender implements EmailSender {
     required String roleName,
     required String joinUrl,
     String? inviterLabel,
-  }) async {
+  }) {
     final who = inviterLabel ?? 'Someone';
-    await _send(
+    return _send(
       session: session,
       email: email,
       subject: '$who invited you to $entityName on OpenBudget',
@@ -163,20 +196,18 @@ If you were not expecting this, you can safely ignore this email.
     required String subject,
     required String purpose,
     required String description,
-  }) async {
-    await _send(
-      session: session,
-      email: email,
-      subject: subject,
-      text:
-          '''
+  }) => _send(
+    session: session,
+    email: email,
+    subject: subject,
+    description: description,
+    text:
+        '''
 Your OpenBudget $purpose code is: $code
 
 If you did not request this code, you can safely ignore this email.
 ''',
-      description: description,
-    );
-  }
+  );
 
   Future<void> _send({
     required Session session,

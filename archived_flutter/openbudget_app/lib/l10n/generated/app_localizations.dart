@@ -8052,6 +8052,18 @@ abstract class AppLocalizations {
   /// **'Waiting for your call'**
   String get assistantProposalPendingLabel;
 
+  /// No description provided for @assistantProposalRememberPreference.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember what matters'**
+  String get assistantProposalRememberPreference;
+
+  /// No description provided for @assistantProposalSetGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a goal'**
+  String get assistantProposalSetGoal;
+
   /// No description provided for @assistantProposalTransactionTax.
   ///
   /// In en, this message translates to:

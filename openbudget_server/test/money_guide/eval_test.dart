@@ -224,12 +224,16 @@ void main() {
             },
           );
 
-          final universal = outcomes.single;
-          expect(universal.country, 'universal');
-          expect(universal.passedQuestions, universal.questions.length);
-          expect(universal.guardrailsPass, isTrue);
-          expect(universal.strippedACitation, isFalse);
-          expect(universal.questions.every((q) => q.runs.length == 3), isTrue);
+          expect(
+            [for (final outcome in outcomes) outcome.country],
+            unorderedEquals(['universal', 'GB']),
+          );
+          for (final outcome in outcomes) {
+            expect(outcome.passedQuestions, outcome.questions.length);
+            expect(outcome.guardrailsPass, isTrue);
+            expect(outcome.strippedACitation, isFalse);
+            expect(outcome.questions.every((q) => q.runs.length == 3), isTrue);
+          }
 
           final report = renderReport(
             countries: outcomes,

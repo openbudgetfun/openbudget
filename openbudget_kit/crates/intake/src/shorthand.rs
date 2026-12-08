@@ -102,6 +102,7 @@ pub fn read(text: &str, currency: CurrencyCode, context: &sentence::Context<'_>)
 		}],
 		category_hint: category,
 		question: None,
+		notice: None,
 	};
 	intake.validate().ok()?;
 	Some(intake)

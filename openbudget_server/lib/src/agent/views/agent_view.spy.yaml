@@ -1,0 +1,26 @@
+### An interface an outside AI app wrote for the person: a document in the
+### agent views language and the data it reads. The person opens it inside
+### the AI app or at /views/<id> in OpenBudget.
+class: AgentView
+serverOnly: true
+table: agent_view
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  ### The budget the view is about, when the agent named one.
+  entityId: UuidValue?, relation(parent=entity, onDelete=Cascade)
+  title: String
+  ### The document: Markdown with components, variables and formulas.
+  source: String
+  ### The data the document reads, as a JSON object.
+  dataJson: String
+  ### The AI app that made it, such as "Claude".
+  appName: String?
+  createdAt: DateTime, default=now
+  ### Views are kept for a while, then removed.
+  expiresAt: DateTime
+indexes:
+  agent_view_user_idx:
+    fields: userId, createdAt
+  agent_view_expires_idx:
+    fields: expiresAt

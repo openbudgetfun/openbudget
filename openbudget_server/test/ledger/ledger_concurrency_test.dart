@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/accounts/account_service.dart';
 import 'package:openbudget_server/src/entities/entity_access.dart';
@@ -388,6 +390,7 @@ void main() {
         final poster = book.newSession();
 
         late Future<Journal> postFuture;
+        final outside = Zone.current;
         await locker.db.transaction((transaction) async {
           await EntityAccess.requireAccess(
             locker,
@@ -405,7 +408,13 @@ void main() {
             ),
             transaction: transaction,
           );
-          postFuture = book.endpoint.postJournal(poster, draft.id!);
+          // Start the post outside this transaction's zone. postgres keeps
+          // the enclosing connection in a zone snapshot, so a post that
+          // reaches its own transaction after this one commits could be
+          // handed the same pooled connection and fail as re-entrant.
+          postFuture = outside.run(
+            () => book.endpoint.postJournal(poster, draft.id!),
+          );
           await Future<void>.delayed(const Duration(milliseconds: 250));
         });
 

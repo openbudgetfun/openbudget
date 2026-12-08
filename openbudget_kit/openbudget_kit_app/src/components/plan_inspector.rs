@@ -58,6 +58,30 @@ pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static
 	icon_button(label, Icon::Close).on_press(close)
 }
 
+/// Which categories make up "Still needed", largest first: the same ones the
+/// Needs money filter shows and Fill would top up.
+fn needed_by(month: &BudgetMonth) -> Option<String> {
+	let mut short: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.goal_underfunded_minor > 0)
+		.map(|row| (row.envelope.name.clone(), row.goal_underfunded_minor))
+		.collect();
+	if short.is_empty() {
+		return None;
+	}
+	short.sort_by_key(|(_, minor)| std::cmp::Reverse(*minor));
+	let more = short.len().saturating_sub(3);
+	let mut words = short
+		.iter()
+		.take(3)
+		.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, &month.currency_code)))
+		.collect::<Vec<_>>()
+		.join(" · ");
+	if more > 0 {
+		words.push_str(&format!(" · {more} more"));
+	}
+	Some(words)
+}
+
 pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
 	let currency = &month.currency_code;
 	let need = plan_table::rows(month)
@@ -73,9 +97,68 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 		))
 		.child(calm::data_row(
 			"Still needed",
-			None,
+			needed_by(month).map(|words| {
+				Text(words)
+					.class("text-[0.8125rem]")
+					.class(tone_class("text", crate::theme::INK_2))
+			}),
 			&budget_amount(need, currency),
 		));
+	// Where this month's plan sends the money, largest first, each category
+	// in the hue it wears on every screen.
+	let mut assigned: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.allocated_minor > 0)
+		.map(|row| (row.envelope.name.clone(), row.allocated_minor))
+		.collect();
+	assigned.sort_by_key(|(_, minor)| std::cmp::Reverse(*minor));
+	if !assigned.is_empty() {
+		let total: i64 = assigned.iter().map(|(_, minor)| *minor).sum();
+		let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+		let mut shares: Vec<_> = assigned
+			.iter()
+			.take(5)
+			.map(|(name, minor)| {
+				crate::components::charts::Share::new(
+					name.clone(),
+					*minor,
+					hues.get(name).copied().unwrap_or_else(|| crate::theme::hue_for(name)),
+				)
+			})
+			.collect();
+		let rest: i64 = assigned.iter().skip(5).map(|(_, minor)| *minor).sum();
+		if rest > 0 {
+			shares.push(crate::components::charts::Share::new(
+				format!("{} more", assigned.len() - 5),
+				rest,
+				crate::theme::Hue {
+					pen: crate::theme::CONTROL,
+					wash: crate::theme::MIST_2,
+					fill: crate::theme::CONTROL,
+				},
+			));
+		}
+		details = details
+			.child(calm::rule(Rule::Light))
+			.child(Heading(3, "Where the plan sends it").class(DISPLAY).class("text-lg"))
+			.child(
+				crate::components::charts::ShareBar::new(
+					"plan-glance-shares",
+					format!(
+						"{} assigned this month, largest first: {}.",
+						budget_amount(total, currency),
+						assigned
+							.iter()
+							.take(5)
+							.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, currency)))
+							.collect::<Vec<_>>()
+							.join(", ")
+					),
+					currency.clone(),
+					shares,
+				)
+				.render(),
+			);
+	}
 	let overspent: Vec<_> = plan_table::rows(month)
 		.filter(|row| row.available_minor < 0)
 		.collect();
@@ -143,7 +226,7 @@ pub(crate) fn inspector(
 		.child(
 			Heading(2, row.envelope.name.clone())
 				.class(DISPLAY)
-				.class("min-w-0 flex-1 text-xl leading-7"),
+				.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 		)
 		.child(
 			icon_button("Category actions", Icon::More)
@@ -172,7 +255,7 @@ pub(crate) fn inspector(
 			View()
 				.class("rounded-[0.6875rem] border px-3 py-1")
 				.class(tone_class("border", CONTROL))
-				.child(Text(target_label).class("text-xs font-semibold")),
+				.child(Text(target_label).class("text-[0.8125rem] font-semibold")),
 		)
 		.on_press(move || target.open_sheet("target", target_id.as_deref()));
 	if let Some(goal) = &row.goal {
@@ -183,8 +266,9 @@ pub(crate) fn inspector(
 					.child(Heading(3, "Target").class(DISPLAY).class("text-lg"))
 					.child(target_control),
 			)
-			.child(Text(budget_amount(goal.amount_minor, currency)).class(FIGURES))
-			.child(plan_table::bar(row));
+			.child(Text(target_words(goal, currency)).class("text-base font-semibold"))
+			.child(plan_table::bar(row))
+			.child(bar_legend(row, currency));
 	} else {
 		details = details.child(target_control.class("self-start"));
 	}
@@ -225,9 +309,21 @@ pub(crate) fn inspector(
 					.children(move_money),
 			)
 			.child(
+				// On a phone the assignment is changed here: a labelled field,
+				// not a stray figure under the buttons.
 				View()
-					.class("gap-1 min-[900px]:hidden")
-					.child(Text("Assigned").class("text-sm"))
+					.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2 min-[900px]:hidden")
+					.class(tone_class("bg", crate::theme::MIST))
+					.child(
+						View()
+							.class("min-w-0 gap-0.5")
+							.child(Text("Assigned this month").class("text-base font-semibold"))
+							.child(
+								Text("Tap the amount to change it")
+									.class("text-[0.8125rem]")
+									.class(tone_class("text", crate::theme::INK_2)),
+							),
+					)
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
 			);
 	}
@@ -267,6 +363,83 @@ pub(crate) fn inspector(
 				}),
 		);
 	(Some(header), body)
+}
+
+/// The target in words: how much, and by when or how often.
+fn target_words(goal: &openbudget_serverpod_client::EnvelopeGoal, currency: &str) -> String {
+	use openbudget_serverpod_client::EnvelopeGoalKind;
+	let amount = budget_amount(goal.amount_minor, currency);
+	match goal.kind {
+		EnvelopeGoalKind::MonthlyFunding => format!("{amount} every month"),
+		EnvelopeGoalKind::TargetBalance => format!("Keep {amount} here"),
+		EnvelopeGoalKind::TargetByDate => {
+			let by = goal
+				.target_date
+				.as_deref()
+				.and_then(|date| chrono::NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok())
+				.map(|date| date.format(" by %-d %b %Y").to_string())
+				.unwrap_or_default();
+			format!("Save {amount}{by}")
+		}
+	}
+}
+
+/// What the bar above it shows, in words beside a swatch of each mark:
+/// solid for spent, hachure for what is still held, the empty track for
+/// what the target still needs.
+fn bar_legend(row: &EnvelopeMonth, currency: &str) -> Element {
+	let pen = plan_table::state(row).pen();
+	let swatch = |solid: bool| {
+		let mark = View().class("size-3 shrink-0 rounded-sm").aria_hidden(true);
+		if solid {
+			mark.class(tone_class("bg", pen))
+		} else {
+			mark.class("border-2").class(tone_class("border", pen))
+		}
+	};
+	let item = |solid: bool, words: String| {
+		View()
+			.class("flex-row items-center gap-1.5")
+			.child(swatch(solid))
+			.child(Text(words).class("text-sm"))
+	};
+	let spent = row.activity_minor.saturating_neg().max(0);
+	let mut legend = View().class("flex-row flex-wrap gap-x-4 gap-y-1");
+	if row.available_minor < 0 {
+		return legend.child(item(
+			true,
+			format!("Overspent by {}", budget_amount(-row.available_minor, currency)),
+		));
+	}
+	// Where the money on the bar came from, so "left" adds up.
+	if row.carryover_minor != 0 {
+		legend = legend.child(
+			Text(format!(
+				"{} carried in + {} assigned",
+				budget_amount(row.carryover_minor, currency),
+				budget_amount(row.allocated_minor, currency)
+			))
+			.class("w-full text-sm")
+			.class(tone_class("text", INK_2)),
+		);
+	}
+	legend = legend
+		.child(item(true, format!("{} spent", budget_amount(spent, currency))))
+		.child(item(
+			false,
+			format!("{} left", budget_amount(row.available_minor, currency)),
+		));
+	if row.goal_underfunded_minor > 0 {
+		legend = legend.child(
+			Text(format!(
+				"{} still needed",
+				budget_amount(row.goal_underfunded_minor, currency)
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_2)),
+		);
+	}
+	legend
 }
 
 fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
@@ -374,6 +547,21 @@ pub(crate) const PLAN_SHORTCUTS: [(&str, &str); 14] = [
 	("Close a sheet or cancel an edit", "Escape"),
 ];
 
+/// Keys written as drawn keycaps: each key or chord in its own cap.
+pub(crate) fn keycaps(keys: &str) -> Element {
+	let caps = keys
+		.split(", ")
+		.flat_map(|part| part.split(" or "))
+		.map(|key| {
+			View()
+				.class("min-w-7 items-center rounded-md border-2 px-1.5")
+				.class(tone_class("border", RULE))
+				.class(tone_class("bg", MIST))
+				.child(Text(key.to_owned()).class(FIGURES).class("text-[0.8125rem] leading-6"))
+		});
+	View().class("flex-row flex-wrap justify-end gap-1").children(caps)
+}
+
 pub(crate) fn shortcuts(selection: &Selection) -> Element {
 	let close = selection.clone();
 	let body = View()
@@ -388,12 +576,21 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 				)
 				.child(close_button("Close shortcuts", move || close.close_sheet())),
 		)
-		.children(PLAN_SHORTCUTS.map(|(label, keys)| {
+		.children((!crate::navigation::table_width()).then(|| {
+			Text("These keys work with a keyboard attached. On a touch screen, tap a category and use its buttons instead.")
+				.class("text-sm")
+				.class(tone_class("text", INK_2))
+		}))
+		// The rows sit ruled edge to edge, so every key fits a laptop
+		// screen without scrolling.
+		.child(View().children(PLAN_SHORTCUTS.map(|(label, keys)| {
 			View()
-				.class("gap-0.5")
-				.child(Text(label).class("text-sm font-semibold"))
-				.child(Text(keys).class(BODY).class("text-sm"))
-		}));
+				.class("relative min-h-11 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5")
+				.aria_label(format!("{label}: {keys}"))
+				.child(calm::row_rule(Rule::Light))
+				.child(Text(label).aria_hidden(true).class("min-w-0 shrink text-sm font-semibold"))
+				.child(keycaps(keys).aria_hidden(true))
+		})));
 	let close = selection.clone();
 	sheet(
 		"Plan keyboard shortcuts",
@@ -407,7 +604,14 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 	let matching = query.get().trim().to_lowercase();
 	let rows: Vec<_> = plan_table::rows(month)
 		.filter(|row| row.envelope.name.to_lowercase().contains(&matching))
-		.filter_map(|row| Some((row.envelope.id.as_ref()?.clone(), row.envelope.name.clone())))
+		.filter_map(|row| {
+			Some((
+				row.envelope.id.as_ref()?.clone(),
+				row.envelope.name.clone(),
+				row.available_minor,
+				plan_table::state(row),
+			))
+		})
 		.collect();
 	let go = {
 		let select = selection.clone();
@@ -422,13 +626,14 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			select.focus.request();
 		}
 	};
-	let first = rows.first().map(|(id, _)| id.clone());
+	let first = rows.first().map(|(id, ..)| id.clone());
+	let currency = month.currency_code.clone();
 	let follow = go.clone();
 	let field = crate::components::calm_forms::submits(
 		TextInput()
 			.id("plan-jump-query")
 			.aria_label("Find a category")
-			.class("min-h-11")
+			.placeholder("Type a category name")
 			.value(query.get())
 			.on_change(move |value| query.set(value.to_owned())),
 		move || {
@@ -437,6 +642,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			}
 		},
 	);
+	let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 	let close = selection.clone();
 	let content = View()
 		.class("gap-2")
@@ -450,10 +656,42 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				)
 				.child(close_button("Close search", move || close.close_sheet())),
 		)
-		.child(field)
-		.children(rows.into_iter().map(|(id, label)| {
+		.child(crate::components::sketch::sketch_input(field))
+		.child(
+			Text("Enter opens the first match.")
+				.class("text-sm")
+				.class(tone_class("text", INK_3)),
+		)
+		.children(rows.into_iter().map(|(id, label, available, state)| {
 			let go = go.clone();
-			calm::action(label).on_press(move || go(&id))
+			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
+			let initial = crate::theme::category_mark(&label, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+			Pressable(label.clone())
+				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
+				.class(tone_class("hover:bg", MIST_2))
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-7 shrink-0 items-center justify-center rounded-md")
+						.class(tone_class("bg", badge))
+						.child(
+							Text(initial)
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", words)),
+						),
+				)
+				.child(Text(label).class("min-w-0 flex-1 text-base"))
+				.child(
+					Text(budget_amount(available, &currency))
+						.class(FIGURES)
+						.class("text-sm")
+						.class(tone_class("text", match state {
+							MoneyState::Overspent => OVERSPENT_PEN,
+							MoneyState::NeedsMoney => NEEDS_MONEY_PEN,
+							_ => INK_2,
+						})),
+				)
+				.on_press(move || go(&id))
 		}));
 	let close = selection.clone();
 	tall_sheet(

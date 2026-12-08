@@ -96,7 +96,8 @@ async fn settings_says_what_the_budget_is_and_saves_a_rename_once_with_undo() {
 			tester
 				.find(&Finder::label("Time zone: Europe/London"))
 				.unwrap();
-			assert!(pressed(&tester, &currency("GBP")));
+			tester.find(&Finder::text("British Pound (GBP)")).unwrap();
+			absent(&tester, &currency("GBP"));
 			// Nothing to save until the name changes.
 			absent(&tester, &button("Save name"));
 
@@ -159,6 +160,9 @@ async fn the_currency_changes_at_once_and_a_refusal_says_why_beside_it() {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = ready(&mut api, 1440.0, household()).await;
 
+			// The currency reads as a fact until it is asked to change.
+			absent(&tester, &currency("EUR"));
+			tester.tap(&button("Change currency")).unwrap();
 			tester.tap(&currency("EUR")).unwrap();
 			api.entity(
 				"update",
@@ -366,7 +370,7 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 390.0, household()).await;
 			for name in [
-				"Receipts",
+				"Documents",
 				"Recurring",
 				"Money Guide",
 				"Taxes",
@@ -385,8 +389,8 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 1440.0, household()).await;
-			// Receipts stays in Settings on wide screens. The sidebar has Recurring.
-			tester.find(&link("Receipts")).unwrap();
+			// Documents stays in Settings on wide screens. The sidebar has Recurring.
+			tester.find(&link("Documents")).unwrap();
 			tester.tap(&link("Recurring")).unwrap();
 			assert_eq!(navigation.current(), Recurring::new("home").into());
 		})

@@ -731,7 +731,7 @@ fn message_view(
 			.class("max-w-[85%] gap-1 self-end items-end")
 			.child(
 				Text("You")
-					.class("text-xs font-semibold")
+					.class("text-[0.8125rem] font-semibold")
 					.class(tone_class("text", INK_2)),
 			)
 			.child(
@@ -746,7 +746,7 @@ fn message_view(
 		.class("w-full gap-2")
 		.child(
 			Text("Money Guide")
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
 		.child(Text(message.content).class("w-full text-base"));
@@ -903,6 +903,27 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&change.code,
 			));
 		}
+		Ok(AgentProposalPayload::SetGoal(change)) => {
+			apply_label = "Set this goal".to_owned();
+			let title = change.title.clone().unwrap_or_else(|| "A new goal".to_owned());
+			let when = change
+				.months
+				.map(|months| format!("in {months} months"))
+				.unwrap_or_else(|| "by its usual date".to_owned());
+			rows = rows.child(change_row(
+				&title,
+				"Not set yet",
+				&format!("Its own envelope under Goals, {when}"),
+			));
+		}
+		Ok(AgentProposalPayload::RememberPreference(change)) => {
+			apply_label = "Remember this".to_owned();
+			rows = rows.child(change_row(
+				&format!("{} · {} of 5", change.topic.label(), change.importance),
+				"Not kept yet",
+				&change.statement,
+			));
+		}
 		Ok(AgentProposalPayload::SetTransactionTaxCategory(change)) => {
 			reason = change.reason.clone();
 			let after = match change.business_use_percent {
@@ -944,13 +965,13 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 		.class(tone_class("bg", MIST))
 		.child(
 			Text("Suggested change · needs your yes")
-				.class("text-xs font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
 		.child(Text(proposal.summary.clone()).class("w-full text-base font-semibold"))
 		.children(caption.map(|caption| {
 			Text(caption)
-				.class("text-xs")
+				.class("text-[0.8125rem]")
 				.class(tone_class("text", INK_2))
 		}))
 		.child(rows)
@@ -1038,13 +1059,23 @@ fn limits() -> Element {
 				.class(DISPLAY)
 				.class("text-lg"),
 		)
-		.child(
-			Text("Move money or edit anything without you pressing a button.")
-				.class("w-full text-sm"),
-		)
-		.child(
-			Text("See your bank logins. It only reads what’s in OpenBudget.")
-				.class("w-full text-sm"),
+		.children(
+			[
+				"Move money or edit anything without you pressing a button.",
+				"See your bank logins. It only reads what’s in OpenBudget.",
+			]
+			.map(|line| {
+				// A cross, so the list never reads as things it can do.
+				View()
+					.class("w-full flex-row items-start gap-2")
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("pt-0.5")
+							.child(Icon::Close.draw("size-4", crate::theme::CORAL.pen)),
+					)
+					.child(Text(line).class("min-w-0 flex-1 text-sm"))
+			}),
 		)
 }
 
@@ -1120,13 +1151,18 @@ fn stream(
 			.role(Role::Group)
 			.aria_label("Suggested questions")
 			.class("w-full flex-row flex-wrap gap-2");
-		for question in SUGGESTED {
+		// Each starting question on a chip of its own colour, so the empty
+		// conversation feels like an invitation rather than a form.
+		for (index, question) in SUGGESTED.into_iter().enumerate() {
 			let page = page.clone();
+			let hue = [crate::theme::SKY, crate::theme::PINK, crate::theme::MINT, crate::theme::SUN]
+				[index % 4];
 			questions = questions.child(
 				Pressable(question)
 					.aria_description("Puts this question in the message box")
-					.class("min-h-11 justify-center rounded-[1.375rem] px-4 py-2")
-					.class(tone_class("bg", MIST))
+					.class("min-h-11 justify-center rounded-[1.375rem] border-2 px-4 py-2")
+					.class(tone_class("bg", hue.wash))
+					.class(tone_class("border", hue.pen))
 					.class(tone_class("hover:bg", SELECT))
 					.on_press(move || {
 						page.draft.set(question.to_owned());
@@ -1142,15 +1178,27 @@ fn stream(
 					})
 					.child(
 						Text(question)
-							.class("text-sm")
-							.class(tone_class("text", crate::theme::BALLPOINT)),
+							.class("text-sm font-semibold")
+							.class(tone_class("text", crate::theme::INK)),
 					),
 			);
 		}
 		view = view
 			.child(
-				Text("Ask about your money and return to earlier conversations.")
-					.class("w-full text-base"),
+				View()
+					.class("w-full flex-row items-start gap-3")
+					.child(crate::routes::index::brand_mark("size-14 mt-1"))
+					.child(
+						View().class("min-w-0 flex-1").child(crate::components::sketch::sticker(
+							crate::theme::SKY,
+							95,
+							View().class("gap-1 px-4 py-3").child(
+								Text("Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.")
+									.class("text-base")
+									.class(crate::theme::LARGE_LEADING),
+							),
+						)),
+					),
 			)
 			.child(questions);
 	}
@@ -1178,7 +1226,7 @@ fn stream(
 					.class("max-w-[85%] gap-1 self-end items-end")
 					.child(
 						Text("You")
-							.class("text-xs font-semibold")
+							.class("text-[0.8125rem] font-semibold")
 							.class(tone_class("text", INK_2)),
 					)
 					.child(
@@ -1233,7 +1281,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 				}))
 				.child(
 					View()
-						.class("w-full flex-row items-end gap-2")
+						.class("w-full flex-row items-stretch gap-2")
 						.child(
 							sketch_input(
 								TextArea()
@@ -1263,7 +1311,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 				.child(
 					Text(GUIDANCE)
 						.test_id("guide-guidance")
-						.class("w-full text-xs")
+						.class("w-full text-[0.8125rem]")
 						.class(tone_class("text", INK_2)),
 				),
 		)
@@ -1303,11 +1351,14 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let focus = FocusRequest::new();
 	let snapshot = state.get();
 
-	let title = Heading(1, "Money Guide")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Money Guide", FocusRequest::new()));
+	let title = calm::with_squiggle(
+		Heading(1, "Money Guide")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Money Guide", FocusRequest::new())),
+		crate::theme::SKY,
+	);
 	let new_page = page.clone();
 	let start = move || new_conversation(&new_page);
 	let open_title = snapshot
@@ -1398,12 +1449,9 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.class("relative h-full w-[17rem] shrink-0 gap-3 px-3 py-5")
 				.child(calm::column_rule(Rule::Light))
 				.child(
-					View().class("w-full gap-1 px-3").child(title).child(
-						Text("Guidance, not advice")
-							.class(BODY)
-							.class("text-sm")
-							.class(tone_class("text", INK_2)),
-					),
+					// The composer says "Guidance, not advice" once, where
+					// questions are asked.
+					View().class("w-full gap-1 px-3").child(title),
 				)
 				.child(
 					ledger_layout::quiet_action("New conversation", Icon::Add)
@@ -1412,7 +1460,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				)
 				.child(
 					Text("Earlier")
-						.class("px-3 text-xs font-semibold")
+						.class("px-3 text-[0.8125rem] font-semibold")
 						.class(tone_class("text", INK_2)),
 				)
 				.child(

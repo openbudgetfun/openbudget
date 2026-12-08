@@ -1,0 +1,24 @@
+### What a fine, penalty or fee notice is. Picks the default deadlines in
+### `defaultNoticeSchedule` and the reading of past payments in
+### `reviewFinesAndFees`, both in `openbudget_core`.
+enum: NoticeKind
+serialized: byName
+values:
+  ### A council penalty charge notice: parking, bus lane or moving traffic.
+  - councilPcn
+  ### A parking charge from a company on private land.
+  - privateParkingCharge
+  ### A Notice of Intended Prosecution with a Section 172 request.
+  - speedingNotice
+  ### A police fixed penalty notice.
+  - fixedPenalty
+  ### A fine set by a court.
+  - courtFine
+  ### A late, missed or returned payment fee from a lender or supplier.
+  - latePaymentFee
+  ### Overdraft interest or an overdraft charge.
+  - overdraftCharge
+  ### A refused, unpaid or returned payment fee from a bank.
+  - bankCharge
+  ### Anything else with a deadline and an amount.
+  - other

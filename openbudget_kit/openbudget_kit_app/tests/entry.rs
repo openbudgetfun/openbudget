@@ -36,7 +36,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 		assert_eq!(filled.kind, kind);
 		assert_eq!(filled.props.value.as_deref(), Some(value));
 		assert_eq!((empty.frame.height, filled.frame.height), (44.0, 44.0));
-		assert!(filled.frame.width > 300.0);
+		assert!(filled.frame.width > 300.0, "{:?}", filled.frame);
 	}
 
 	tester.resize(390.0, 400.0)?;
@@ -46,7 +46,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 		assert!(editor.y >= 0.0 && editor.y + editor.height <= 400.0);
 	}
 	let submit = tester.get_by_role(Role::Button, "Sign in")?.frame;
-	assert!(submit.height >= 44.0 && submit.y + submit.height <= 400.0);
+	assert!(submit.height >= 44.0 && submit.y + submit.height <= 400.0, "{submit:?}");
 	tester.resize(390.0, 844.0)?;
 
 	tester.tap(&Finder::aria_role(Role::Link, "Create an account"))?;

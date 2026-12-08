@@ -447,7 +447,16 @@ impl Ledger {
 		let status = transaction.status.unwrap_or(TransactionStatus::Uncleared);
 		let category = self.category_label(row);
 		let date = calm_forms::display_date(&transaction.date);
-		let amount = budget_amount(transaction.amount_minor, &row.account_currency_code);
+		// The direction is said in words and colour, not a minus sign.
+		let amount = budget_amount(
+			transaction.amount_minor.saturating_abs(),
+			&row.account_currency_code,
+		);
+		let direction = match transaction.amount_minor.signum() {
+			-1 => "Spent",
+			1 => "Received",
+			_ => "Nothing moved",
+		};
 		let on_amount = if transaction.amount_minor < 0 {
 			OVERSPENT_MARKER
 		} else if transaction.amount_minor > 0 {
@@ -473,7 +482,7 @@ impl Ledger {
 			.child(
 				Heading(2, name)
 					.class(DISPLAY)
-					.class("min-w-0 flex-1 text-xl leading-7"),
+					.class("min-w-0 flex-1").class(crate::theme::SHEET_TITLE),
 			)
 			.child(
 				ledger_layout::icon_button("Close transaction", Icon::Close)
@@ -481,8 +490,13 @@ impl Ledger {
 			);
 		let mut detail = View()
 			.class("gap-3")
+			.child(
+				Text(direction)
+					.class("text-sm font-semibold")
+					.class(tone_class("text", INK_2)),
+			)
 			.child(detail_marker(
-				Text(amount).class(FIGURES).class("text-3xl"),
+				Text(amount).class(FIGURES).class("text-4xl"),
 				on_amount,
 				65,
 			))
@@ -500,23 +514,38 @@ impl Ledger {
 				detail_field(
 					"Category",
 					detail_marker(
-						Text(category).class("text-sm font-semibold"),
+						Text(category.clone()).class("text-sm font-semibold"),
 						BALLPOINT_MIST,
 						31,
 					),
 				)
 			}))
+			.children(self.category_month(row))
+			.children(
+				(category.is_empty() && row.transfer_peer.is_none() && transaction.amount_minor > 0)
+					.then(|| {
+						detail_field(
+							"Category",
+							detail_marker(
+								Text("Ready to assign").class("text-sm font-semibold"),
+								FUNDED_MARKER,
+								31,
+							),
+						)
+					}),
+			)
 			.child(detail_field(
 				"Memo",
-				Text(
-					transaction
-						.memo
-						.as_deref()
-						.filter(|memo| !memo.trim().is_empty())
-						.unwrap_or("No memo")
-						.to_owned(),
-				)
-				.class("text-sm"),
+				match transaction
+					.memo
+					.as_deref()
+					.filter(|memo| !memo.trim().is_empty())
+				{
+					Some(memo) => Text(memo.to_owned()).class("text-sm"),
+					None => Text("No memo")
+						.class("text-sm italic")
+						.class(tone_class("text", INK_3)),
+				},
 			))
 			.child(detail_field(
 				"Status",
@@ -605,7 +634,7 @@ impl Ledger {
 					),
 			)
 			.child(
-				calm::action("Select transaction")
+				ledger_layout::quiet_action("Select transaction", Icon::Check)
 					.class("min-[900px]:hidden")
 					.on_press({
 						let select = self.clone();
@@ -625,7 +654,7 @@ impl Ledger {
 					.child(
 						calm::action("Delete")
 							.class("self-start")
-							.class(tone_class("text", INK_2))
+							.class(tone_class("text", OVERSPENT_PEN))
 							.unavailable(if self.busy() {
 								Some(WAIT_FOR_CHANGE)
 							} else {
@@ -645,12 +674,123 @@ impl Ledger {
 	}
 }
 
+impl Ledger {
+	/// How the spending's category stands in the transaction's month, on a
+	/// wide window where the pane has room: what was spent of what it had
+	/// and what is left, so a purchase is read against its plan. Read once
+	/// per category month; nothing shows until it arrives.
+	fn category_month(&self, row: &TransactionView) -> Option<Element> {
+		use chrono::Datelike;
+		if !crate::navigation::table_width()
+			|| row.transfer_peer.is_some()
+			|| row.transaction.amount_minor >= 0
+			|| row.lines.len() > 1
+		{
+			return None;
+		}
+		let envelope_id = row.lines.first()?.envelope_id.clone()?;
+		let day = table::date(&row.transaction.date)?;
+		let key = day.year() * 100 + day.month() as i32;
+		let entity = self.ctx.route.entity_id.clone();
+		let session = self.ctx.session.clone();
+		let month = remember_keyed(
+			&("category-month", session.generation(), &entity, key),
+			|| None::<openbudget_serverpod_client::BudgetMonth>,
+		);
+		let read_key = ("category-month-read", session.generation(), entity.clone(), key);
+		remember_keyed(
+			&read_key,
+			move || {
+				tasks::spawn(async move {
+					let read = session
+						.request(move |client, token| {
+							let entity = entity.clone();
+							async move { client.budget_month(&token, &entity, key).await }
+						})
+						.await;
+					if let Ok(read) = read {
+						let _ = month.try_set(Some(read));
+					}
+				});
+				true
+			},
+		);
+		let snapshot = month.get()?;
+		if snapshot.currency_code != row.account_currency_code {
+			return None;
+		}
+		let envelope = snapshot
+			.envelopes
+			.iter()
+			.find(|item| item.envelope.id.as_deref() == Some(envelope_id.as_str()))?;
+		let had = envelope.carryover_minor.saturating_add(envelope.allocated_minor);
+		let spent = envelope.activity_minor.saturating_neg().max(0);
+		let left = envelope.available_minor;
+		let currency = snapshot.currency_code.as_str();
+		let name = envelope.envelope.name.clone();
+		let hue = crate::theme::hue_for(&name);
+		let month_name = day.format("%B").to_string();
+		let words = if left < 0 {
+			format!(
+				"{} over in {month_name}, after {} spent of {}",
+				budget_amount(-left, currency),
+				budget_amount(spent, currency),
+				budget_amount(had.max(0), currency)
+			)
+		} else {
+			format!(
+				"{} left in {month_name}, after {} spent of {}",
+				budget_amount(left, currency),
+				budget_amount(spent, currency),
+				budget_amount(had.max(0), currency)
+			)
+		};
+		let mut shares = vec![crate::components::charts::Share::new(
+			"Spent",
+			spent,
+			hue,
+		)];
+		if left > 0 {
+			shares.push(crate::components::charts::Share::new(
+				"Left",
+				left,
+				crate::theme::MINT,
+			));
+		}
+		Some(
+			View()
+				.test_id("transaction-category-month")
+				.class("gap-2 pt-1")
+				.child(calm::rule(calm::Rule::Light))
+				.child(
+					Text(format!("{name} in {month_name}"))
+						.class("text-sm font-semibold")
+						.class(tone_class("text", INK_2)),
+				)
+				.child(
+					Text(words)
+						.class("text-sm")
+						.class(tone_class("text", if left < 0 { OVERSPENT_PEN } else { INK })),
+				)
+				.children((spent > 0 || left > 0).then(|| {
+					crate::components::charts::ShareBar::new(
+						"transaction-category-bar",
+						&format!("{name} in {month_name}"),
+						currency.to_owned(),
+						shares,
+					)
+					.render()
+				})),
+		)
+	}
+}
+
 fn detail_field(label: &str, value: Element) -> Element {
 	View()
 		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
 		.child(
 			Text(label.to_owned())
-				.class("w-16 text-xs")
+				.class("w-16 text-[0.8125rem]")
 				.class(tone_class("text", INK_3)),
 		)
 		.child(View().class("min-w-0 flex-1").child(value))
@@ -913,13 +1053,13 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 					.child(
 						Text(calm_forms::display_date(&txn.date))
 							.class(table::DATE)
-							.class("text-xs"),
+							.class("text-[0.8125rem]"),
 					)
 					.child(payee.class(table::PAYEE))
 					.child(category.class(table::CATEGORY))
-					.child(memo.class(table::MEMO))
 					.child(outflow.class(table::MONEY))
 					.child(inflow.class(table::MONEY))
+					.child(memo.class("min-w-0 flex-[2]"))
 					.child(View().class(table::CLEARED)),
 			)
 			.child(buttons.class("px-4"))

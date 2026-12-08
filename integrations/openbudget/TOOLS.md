@@ -15,50 +15,67 @@ The last column is the review class Meta's Muse connector review asks for.
 Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`, `openWorldHint`) and OAuth `securitySchemes`.
 
-| Tool                               | Title                              | Needs           | Class           |
-| ---------------------------------- | ---------------------------------- | --------------- | --------------- |
-| `list_entities`                    | List budgets                       | Read only       | read            |
-| `list_envelopes`                   | Read the envelope plan             | Read only       | read            |
-| `search_transactions`              | Search transactions                | Read only       | read            |
-| `get_tax_report`                   | Read the tax report                | Read only       | read            |
-| `list_tax_categories`              | List tax categories                | Read only       | read            |
-| `search_knowledge`                 | Search OpenBudget knowledge        | Read only       | read            |
-| `get_net_worth`                    | Read net worth                     | Read only       | read            |
-| `get_spending_summary`             | Summarise spending                 | Read only       | read            |
-| `get_tax_calendar`                 | Read tax deadlines                 | Read only       | read            |
-| `get_tax_summary`                  | Read the tax summary               | Read only       | read            |
-| `list_accounts`                    | List accounts                      | Read only       | read            |
-| `get_account`                      | Read an account                    | Read only       | read            |
-| `list_categories`                  | List categories and envelopes      | Read only       | read            |
-| `list_payees`                      | List payees                        | Read only       | read            |
-| `get_transaction`                  | Read a transaction                 | Read only       | read            |
-| `list_goals`                       | List envelope goals                | Read only       | read            |
-| `list_recurring`                   | List scheduled transactions        | Read only       | read            |
-| `list_proposals`                   | List suggested changes             | Read only       | read            |
-| `propose_move_money`               | Suggest moving money               | Suggest changes | write           |
-| `propose_transaction_tax_category` | Suggest a tax category             | Suggest changes | write           |
-| `propose_envelope_tax_category`    | Suggest an envelope's tax category | Suggest changes | write           |
-| `dismiss_proposal`                 | Dismiss a suggested change         | Suggest changes | write           |
-| `apply_proposal`                   | Apply a suggested change           | Full control    | write           |
-| `create_transaction`               | Add a transaction                  | Full control    | write           |
-| `update_transaction`               | Edit a transaction                 | Full control    | write           |
-| `delete_transaction`               | Delete a transaction               | Full control    | sensitive write |
-| `set_transaction_status`           | Mark transactions cleared          | Full control    | write           |
-| `create_transfer`                  | Move money between accounts        | Full control    | write           |
-| `create_account`                   | Add an account                     | Full control    | write           |
-| `update_account`                   | Edit an account                    | Full control    | write           |
-| `close_account`                    | Close an account                   | Full control    | write           |
-| `reopen_account`                   | Reopen an account                  | Full control    | write           |
-| `set_account_valuation`            | Record a valuation                 | Full control    | write           |
-| `create_category`                  | Add a category                     | Full control    | write           |
-| `create_envelope`                  | Add an envelope                    | Full control    | write           |
-| `update_envelope`                  | Edit an envelope                   | Full control    | write           |
-| `delete_envelope`                  | Delete an envelope                 | Full control    | sensitive write |
-| `assign_money`                     | Assign money to envelopes          | Full control    | write           |
-| `move_money`                       | Move money between envelopes       | Full control    | write           |
-| `set_envelope_goal`                | Set an envelope goal               | Full control    | write           |
-| `delete_envelope_goal`             | Remove an envelope goal            | Full control    | sensitive write |
-| `create_recurring`                 | Schedule a transaction             | Full control    | write           |
-| `delete_recurring`                 | Stop a scheduled transaction       | Full control    | sensitive write |
-| `set_transaction_tax_category`     | Code a transaction for tax         | Full control    | write           |
-| `set_envelope_tax_category`        | Set an envelope's tax category     | Full control    | write           |
+| Tool                               | Title                                 | Needs           | Class           |
+| ---------------------------------- | ------------------------------------- | --------------- | --------------- |
+| `list_entities`                    | List budgets                          | Read only       | read            |
+| `list_envelopes`                   | Read the envelope plan                | Read only       | read            |
+| `search_transactions`              | Search transactions                   | Read only       | read            |
+| `get_tax_report`                   | Read the tax report                   | Read only       | read            |
+| `list_tax_categories`              | List tax categories                   | Read only       | read            |
+| `search_knowledge`                 | Search OpenBudget knowledge           | Read only       | read            |
+| `get_net_worth`                    | Read net worth                        | Read only       | read            |
+| `get_spending_summary`             | Summarise spending                    | Read only       | read            |
+| `get_tax_calendar`                 | Read tax deadlines                    | Read only       | read            |
+| `list_notices`                     | Read fines, penalties and fee notices | Read only       | read            |
+| `review_fines_and_fees`            | Review what fines and fees cost       | Read only       | read            |
+| `get_tax_summary`                  | Read the tax summary                  | Read only       | read            |
+| `plan_home_purchase`               | plan_home_purchase                    | Read only       | read            |
+| `plan_car_purchase`                | plan_car_purchase                     | Read only       | read            |
+| `get_house_price_trend`            | get_house_price_trend                 | Read only       | read            |
+| `list_preferences`                 | list_preferences                      | Read only       | read            |
+| `list_goal_templates`              | list_goal_templates                   | Read only       | read            |
+| `plan_goal`                        | plan_goal                             | Read only       | read            |
+| `list_life_goals`                  | list_life_goals                       | Read only       | read            |
+| `get_income_ideas`                 | get_income_ideas                      | Read only       | read            |
+| `list_imagine_ideas`               | list_imagine_ideas                    | Read only       | read            |
+| `imagine_future`                   | imagine_future                        | Read only       | read            |
+| `estimate_take_home`               | estimate_take_home                    | Read only       | read            |
+| `list_accounts`                    | List accounts                         | Read only       | read            |
+| `get_account`                      | Read an account                       | Read only       | read            |
+| `list_categories`                  | List categories and envelopes         | Read only       | read            |
+| `list_payees`                      | List payees                           | Read only       | read            |
+| `get_transaction`                  | Read a transaction                    | Read only       | read            |
+| `list_goals`                       | List envelope goals                   | Read only       | read            |
+| `list_recurring`                   | List scheduled transactions           | Read only       | read            |
+| `list_proposals`                   | List suggested changes                | Read only       | read            |
+| `show_view`                        | Show a view                           | Read only       | read            |
+| `forecast_what_if`                 | Forecast a what-if                    | Read only       | read            |
+| `propose_remember_preference`      | propose_remember_preference           | Suggest changes | write           |
+| `propose_set_goal`                 | propose_set_goal                      | Suggest changes | write           |
+| `propose_move_money`               | Suggest moving money                  | Suggest changes | write           |
+| `propose_transaction_tax_category` | Suggest a tax category                | Suggest changes | write           |
+| `propose_envelope_tax_category`    | Suggest an envelope's tax category    | Suggest changes | write           |
+| `dismiss_proposal`                 | Dismiss a suggested change            | Suggest changes | write           |
+| `apply_proposal`                   | Apply a suggested change              | Full control    | write           |
+| `create_transaction`               | Add a transaction                     | Full control    | write           |
+| `update_transaction`               | Edit a transaction                    | Full control    | write           |
+| `delete_transaction`               | Delete a transaction                  | Full control    | sensitive write |
+| `set_transaction_status`           | Mark transactions cleared             | Full control    | write           |
+| `create_transfer`                  | Move money between accounts           | Full control    | write           |
+| `create_account`                   | Add an account                        | Full control    | write           |
+| `update_account`                   | Edit an account                       | Full control    | write           |
+| `close_account`                    | Close an account                      | Full control    | write           |
+| `reopen_account`                   | Reopen an account                     | Full control    | write           |
+| `set_account_valuation`            | Record a valuation                    | Full control    | write           |
+| `create_category`                  | Add a category                        | Full control    | write           |
+| `create_envelope`                  | Add an envelope                       | Full control    | write           |
+| `update_envelope`                  | Edit an envelope                      | Full control    | write           |
+| `delete_envelope`                  | Delete an envelope                    | Full control    | sensitive write |
+| `assign_money`                     | Assign money to envelopes             | Full control    | write           |
+| `move_money`                       | Move money between envelopes          | Full control    | write           |
+| `set_envelope_goal`                | Set an envelope goal                  | Full control    | write           |
+| `delete_envelope_goal`             | Remove an envelope goal               | Full control    | sensitive write |
+| `create_recurring`                 | Schedule a transaction                | Full control    | write           |
+| `delete_recurring`                 | Stop a scheduled transaction          | Full control    | sensitive write |
+| `set_transaction_tax_category`     | Code a transaction for tax            | Full control    | write           |
+| `set_envelope_tax_category`        | Set an envelope's tax category        | Full control    | write           |

@@ -18,6 +18,7 @@ dependencies:
   meta: ^1.19.0
   openbudget_core:
     path: ../openbudget_core
+  pdf: ^3.13.1
   serverpod: 4.1.0
   serverpod_auth_idp_server: 4.1.0
   solana_kit: ^0.11.1

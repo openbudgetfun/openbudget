@@ -30,11 +30,29 @@ void main() {
   final agentOAuth = migrations.singleWhere(
     (m) => m.path.endsWith('agent-oauth-connections'),
   );
+  final lifePreferences = migrations.singleWhere(
+    (m) => m.path.endsWith('life-preferences'),
+  );
+  final imaginedFutures = migrations.singleWhere(
+    (m) => m.path.endsWith('imagined-futures'),
+  );
+  final lifeGoals = migrations.singleWhere(
+    (m) => m.path.endsWith('life-goals'),
+  );
+  final invoices = migrations.singleWhere(
+    (m) => m.path.endsWith('-invoices'),
+  );
+  final finesAndDeadlines = migrations.singleWhere(
+    (m) => m.path.endsWith('fines-and-deadlines'),
+  );
+  final agentViews = migrations.singleWhere(
+    (m) => m.path.endsWith('agent-views'),
+  );
+  final scannedDocuments = migrations.singleWhere(
+    (m) => m.path.endsWith('scanned-documents'),
+  );
   final entityMembers = migrations.singleWhere(
     (m) => m.path.endsWith('entity-members'),
-  );
-  final privateAi = migrations.singleWhere(
-    (m) => m.path.endsWith('private-ai'),
   );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
@@ -45,10 +63,12 @@ void main() {
   test(
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
-    'receipt storage, agent OAuth, entity members and private AI '
+    'receipt storage, agent OAuth, life preferences, life goals, invoices, '
+    'imagined futures, fines and deadlines, agent views, scanned documents '
+    'data import and entity members '
     'migrations, in order',
     () {
-      expect(migrations, hasLength(13));
+      expect(migrations, hasLength(20));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -60,27 +80,106 @@ void main() {
       expect(migrations[8], receiptImage);
       expect(migrations[9], receiptStorage);
       expect(migrations[10], agentOAuth);
-      expect(migrations[11], entityMembers);
-      expect(migrations[12], privateAi);
+      expect(migrations[11], lifePreferences);
+      expect(migrations[12], lifeGoals);
+      expect(migrations[13], invoices);
+      expect(migrations[14], imaginedFutures);
+      expect(migrations[15], finesAndDeadlines);
+      expect(migrations[16], agentViews);
+      expect(migrations[17], scannedDocuments);
+      expect(migrations[18].path, endsWith('data-import'));
+      expect(migrations[19], entityMembers);
     },
   );
 
-  test('the private AI migration only adds two columns with safe defaults', () {
+  test(
+    'the scanned documents migration is additive and links cascade with '
+    'their document, transaction and account',
+    () {
+      final migrationSql = File(
+        '${scannedDocuments.path}/migration.sql',
+      ).readAsStringSync();
+      expect(migrationSql, isNot(contains('DROP ')));
+      expect(
+        migrationSql,
+        contains(
+          'ALTER TABLE "receipt_attachment" ADD COLUMN "read" boolean '
+          'NOT NULL DEFAULT false;',
+        ),
+      );
+      for (final column in ['"title" text', '"pageCount" bigint']) {
+        expect(tableSql('receipt_attachment'), contains(column));
+      }
+      final links = tableSql('document_link');
+      expect(links, contains('"documentId" uuid NOT NULL'));
+      expect(links, contains('"transactionId" uuid,'));
+      expect(links, contains('"accountId" uuid,'));
+      for (final target in [
+        'receipt_attachment',
+        'transaction',
+        'account',
+      ]) {
+        expect(
+          sql,
+          matches(
+            RegExp(
+              'ALTER TABLE ONLY "document_link"[^;]*REFERENCES "$target"'
+              r'\("id"\)[^;]*ON DELETE CASCADE',
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('the invoices migration only adds tables and keeps numbers unique', () {
     final migrationSql = File(
-      '${privateAi.path}/migration.sql',
+      '${invoices.path}/migration.sql',
     ).readAsStringSync();
     expect(migrationSql, isNot(contains('DROP ')));
+    for (final table in [
+      'contact',
+      'invoice',
+      'invoice_line',
+      'invoice_payment',
+      'invoice_delivery',
+      'invoice_profile',
+    ]) {
+      expect(sql, contains('CREATE TABLE "$table" ('));
+    }
     expect(
-      migrationSql,
-      contains('ALTER TABLE "entitlement" ADD COLUMN "planId" text;'),
-    );
-    expect(
-      migrationSql,
+      sql,
       contains(
-        'ALTER TABLE "user_settings" ADD COLUMN '
-        '"privateGuide" boolean NOT NULL DEFAULT false;',
+        'CREATE UNIQUE INDEX "invoice_entity_number_unique_idx" '
+        'ON "invoice" USING btree ("entityId", "number");',
       ),
     );
+  });
+
+  test('the fines and deadlines migration only adds the notice table', () {
+    final migrationSql = File(
+      '${finesAndDeadlines.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, contains('CREATE TABLE "notice" ('));
+    expect(migrationSql, isNot(contains('DROP ')));
+    final notice = tableSql('notice');
+    for (final column in [
+      '"entityId" uuid NOT NULL',
+      '"kind" text NOT NULL',
+      "\"status\" text NOT NULL DEFAULT 'open'::text",
+      '"steps" json',
+    ]) {
+      expect(notice, contains(column));
+    }
+  });
+
+  test('the agent views migration only adds its table', () {
+    final migrationSql = File(
+      '${agentViews.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, contains('CREATE TABLE "agent_view"'));
+    expect(migrationSql, isNot(contains('DROP TABLE')));
+    expect(tableSql('agent_view'), contains('"expiresAt" timestamp'));
   });
 
   test('the entity members migration only adds the two new tables', () {

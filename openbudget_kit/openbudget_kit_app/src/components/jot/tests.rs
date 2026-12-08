@@ -52,6 +52,7 @@ fn account(id: &str, name: &str, currency: &str, on_budget: bool) -> Account {
 		balance_minor: 0,
 		on_budget,
 		closed_at: None,
+		ledger_account_id: None,
 	}
 }
 
@@ -999,6 +1000,14 @@ mod screen {
 		download_gate: Option<Arc<tokio::sync::Semaphore>>,
 		/// Refuses the original as a missing or expired file once.
 		lose_download_reply: Arc<std::sync::atomic::AtomicBool>,
+		/// What kept documents are attached to, as the server lists them.
+		links: Arc<Mutex<Vec<Value>>>,
+		/// The server's reading of a document, or none to fail it.
+		reading: Arc<Mutex<Option<Value>>>,
+		/// The transactions a search finds.
+		found: Arc<Mutex<Vec<Value>>>,
+		/// The notices `/notice/list` answers with.
+		notices: Arc<Mutex<Vec<Value>>>,
 	}
 
 	impl ReceiptMock {
@@ -1021,6 +1030,11 @@ mod screen {
 				}
 				"/receipt/keepInInbox" => {
 					let mut file = self.staged.lock().unwrap().clone();
+					for field in ["title", "pageCount"] {
+						if !body[field].is_null() {
+							file[field] = body[field].clone();
+						}
+					}
 					if let Some(bytes) = self.kept_bytes.lock().unwrap().clone() {
 						// The durable scan the real inbox keeps is WebP.
 						file["mimeType"] = json!("image/webp");
@@ -1080,6 +1094,133 @@ mod screen {
 					)
 				}
 				"/receipt/discardInboxUpload" => ("200 OK", Value::Null),
+				"/document/listLinks" => ("200 OK", json!(*self.links.lock().unwrap())),
+				"/document/suggest" => {
+					match self.reading.lock().unwrap().clone() {
+						Some(reading) => ("200 OK", reading),
+						None => ("503 Service Unavailable", Value::Null),
+					}
+				}
+				"/document/link" => {
+					let mut links = self.links.lock().unwrap();
+					let transaction = body["transactionId"].as_str().unwrap_or_default();
+					let link = json!({
+						"id": format!("link-{}", links.len() + 1),
+						"documentId": body["documentId"],
+						"transactionId": transaction,
+						"label": format!("Transaction {transaction}"),
+						"date": "2026-11-28T00:00:00.000Z",
+						"amountMinor": -2450,
+						"currencyCode": "GBP",
+						"suggested": body["suggested"],
+					});
+					links.push(link.clone());
+					("200 OK", link)
+				}
+				"/document/unlink" => {
+					self.links
+						.lock()
+						.unwrap()
+						.retain(|link| link["id"] != body["linkId"]);
+					("200 OK", Value::Null)
+				}
+				"/document/rename" => {
+					let mut file = self.kept.lock().unwrap().clone().unwrap_or_default();
+					file["title"] = body["title"].clone();
+					("200 OK", file)
+				}
+				"/document/delete" => ("200 OK", Value::Null),
+				"/transaction/list" => (
+					"200 OK",
+					json!({"items": *self.found.lock().unwrap(), "nextCursor": null}),
+				),
+				"/notice/list" => ("200 OK", json!(*self.notices.lock().unwrap())),
+				"/notice/create" => {
+					let draft = &body["draft"];
+					// The same letter read again updates its notice.
+					let mut notices = self.notices.lock().unwrap();
+					if let Some(same) = notices
+						.iter_mut()
+						.find(|notice| notice["reference"] == draft["reference"])
+					{
+						same["stages"] = draft["stages"].clone();
+						same["deadlines"] = draft["deadlines"].clone();
+						return ("200 OK", same.clone());
+					}
+					drop(notices);
+					// The server fills the stages a letter leaves out; the
+					// fake does so for a reduced amount only.
+					let reduced = draft["reducedAmountMinor"].as_i64();
+					let stages = match (draft["stages"].as_array(), reduced) {
+						(Some(stages), Some(reduced)) if stages.is_empty() => {
+							let issued = chrono::NaiveDate::parse_from_str(
+								&draft["issuedOn"].as_str().unwrap()[..10],
+								"%Y-%m-%d",
+							)
+							.unwrap();
+							let day = |days| {
+								crate::services::notices::wire_date(
+									issued + chrono::Duration::days(days),
+								)
+							};
+							let full = draft["fullAmountMinor"].as_i64().unwrap();
+							json!([
+								{"amountMinor":reduced,"until":day(13)},
+								{"amountMinor":full,"until":day(27)},
+								{"amountMinor":full * 3 / 2}
+							])
+						}
+						_ => draft["stages"].clone(),
+					};
+					let notice = json!({
+						"id":"notice-1","entityId":body["entityId"],"kind":draft["kind"],
+						"status":"open","issuer":draft["issuer"],"reference":draft["reference"],
+						"currencyCode":draft["currencyCode"],
+						"fullAmountMinor":draft["fullAmountMinor"],"issuedOn":draft["issuedOn"],
+						"stages":stages,"deadlines":draft["deadlines"],
+						"steps":draft["steps"],"remindByEmail":draft["remindByEmail"]
+					});
+					self.notices.lock().unwrap().push(notice.clone());
+					("200 OK", notice)
+				}
+				"/notice/update" | "/notice/delete" => {
+					let mut notices = self.notices.lock().unwrap();
+					let Some(index) = notices
+						.iter()
+						.position(|notice| notice["id"] == body["noticeId"])
+					else {
+						return ("404 Not Found", Value::Null);
+					};
+					if path == "/notice/delete" {
+						return ("200 OK", notices.remove(index));
+					}
+					let notice = &mut notices[index];
+					if !body["status"].is_null() {
+						notice["status"] = body["status"].clone();
+					}
+					if !body["paidMinor"].is_null() {
+						notice["paidMinor"] = body["paidMinor"].clone();
+					}
+					if !body["remindByEmail"].is_null() {
+						notice["remindByEmail"] = body["remindByEmail"].clone();
+					}
+					let notice = notice.clone();
+					if matches!(notice["status"].as_str(), Some("paid" | "cancelled" | "closed")) {
+						notices.remove(index);
+					}
+					("200 OK", notice)
+				}
+				"/notice/review" => {
+					(
+						"200 OK",
+						json!({"from":"2025-12-07T00:00:00.000Z","to":"2026-12-06T00:00:00.000Z",
+							"months":body["months"],"currencies":[{"currencyCode":"GBP",
+							"spentMinor":24500,"couldHaveSavedUpToMinor":7000,"hasSavedMinor":4000,
+							"monthlyUpToMinor":583,"lines":[]}],
+							"assumptions":["Savings are ceilings."],
+							"disclaimerKey":"guidance.general"}),
+					)
+				}
 				_ => ("404 Not Found", Value::Null),
 			}
 		}
@@ -1227,6 +1368,9 @@ mod screen {
 							)
 						}
 						"/payee/list" => ("200 OK", json!([])),
+						"/transaction/list" if body["query"]["search"].is_string() => {
+							receipts.respond(&path, &body).await
+						}
 						"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
 						"/transaction/findDuplicates" => ("200 OK", json!([])),
 						"/transaction/create" => {
@@ -1785,7 +1929,7 @@ mod screen {
 				appeared(&mut tester, &button("Save receipt")).await;
 				assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
 				tester.tap(&button("Save receipt")).unwrap();
-				appeared(&mut tester, &Finder::text("Saved to Receipts · receipt.pdf")).await;
+				appeared(&mut tester, &Finder::text("Saved to Documents · receipt.pdf")).await;
 				assert_eq!(requests_for(&requests, "/receipt/beginInboxUpload"), [
 					json!({"entityId":HOME,"fileName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":pdf.len()})
 				]);
@@ -1793,7 +1937,7 @@ mod screen {
 				assert!(requests_for(&requests, "/transaction/create").is_empty());
 				tester.tap(&button("Close Jot")).unwrap();
 				navigation.navigate(crate::routes::More { entity_id: HOME.into() });
-				let receipts = Finder::aria_role(Role::Link, "Receipts");
+				let receipts = Finder::aria_role(Role::Link, "Documents");
 				appeared(&mut tester, &receipts).await;
 				tester.tap(&receipts).unwrap();
 				assert!(matches!(navigation.current(), Route::InboxReceipts(_)));
@@ -1851,14 +1995,14 @@ mod screen {
 		tester.tap(&button("Save receipt")).unwrap();
 		appeared(
 			&mut tester,
-			&Finder::text(format!("Saved to Receipts · {name}")),
+			&Finder::text(format!("Saved to Documents · {name}")),
 		)
 		.await;
 		tester.tap(&button("Close Jot")).unwrap();
 		navigation.navigate(crate::routes::More {
 			entity_id: HOME.into(),
 		});
-		let link = Finder::aria_role(Role::Link, "Receipts");
+		let link = Finder::aria_role(Role::Link, "Documents");
 		appeared(&mut tester, &link).await;
 		tester.tap(&link).unwrap();
 		(session, requests, navigation, tester)
@@ -2458,5 +2602,7 @@ mod screen {
 			.await;
 	}
 
+	mod documents;
+	mod fines;
 	mod reading;
 }

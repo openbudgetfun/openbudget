@@ -4,6 +4,7 @@ use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_money::currency_symbol_for_code;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::FxQuoteView;
 use openbudget_serverpod_client::TransactionView;
@@ -18,6 +19,7 @@ use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
 use crate::components::balances::budget_amount;
+use crate::components::balances::account_figure;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
@@ -292,7 +294,16 @@ fn picker(
 					return None;
 				}
 				let pick = pick.clone();
-				let description = format!("{} · {}", choice.budget, account.currency_code);
+				let description = format!(
+					"{} · Balance {}",
+					choice.budget,
+					crate::components::balances::owed_or(
+						&account.kind,
+						account.balance_minor,
+						&account.currency_code,
+						|minor, code| openbudget_money::format_minor_for_code(minor, code),
+					)
+				);
 				Some(
 					calm_forms::choice_detail(&account.name, &description, selected)
 						.test_id(format!("register-transfer-{label}-{id}"))
@@ -353,7 +364,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		);
 	}
 	let active = remember_keyed(&scope, || existing.is_none().then_some(Side::To));
-	let show_memo = remember_keyed(&scope, || !value.memo.is_empty());
 	let show_envelopes = remember_keyed(&scope, || false);
 	let from = accounts
 		.iter()
@@ -474,7 +484,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				format!(
 					" {} has {}.",
 					from.name,
-					budget_amount(from.balance_minor.saturating_sub(sent), code)
+					account_figure(&from.kind, from.balance_minor.saturating_sub(sent), code)
 				)
 			} else {
 				String::new()
@@ -531,10 +541,15 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		let submit_label = if existing.is_some() {
 			"Save transfer".into()
 		} else {
-			sent.zip(from_code).map_or_else(
-				|| "Transfer money".into(),
-				|(amount, code)| format!("Transfer {}", budget_amount(amount, code)),
-			)
+			// The button says the whole move, so it reads back what is about
+			// to happen: "Transfer £250.00 to Marcus savings".
+			match (sent.zip(from_code), to) {
+				(Some((amount, code)), Some(to)) => {
+					format!("Transfer {} to {}", budget_amount(amount, code), to.name)
+				}
+				(Some((amount, code)), None) => format!("Transfer {}", budget_amount(amount, code)),
+				(None, _) => "Transfer money".into(),
+			}
 		};
 		let rate = if foreign && value.received.is_some() {
 			sent.zip(received)
@@ -625,6 +640,12 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.child(labeled(
 				&sent_label,
 				field(&sent_label, &value.sent)
+					.placeholder(&format!(
+						"{}0.00",
+						from_code.map(currency_symbol_for_code).unwrap_or_default()
+					))
+					.class(FIGURES)
+					.class("text-2xl! min-h-14! px-3!")
 					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))
 					.on_change(move |text| draft.update(|draft| draft.sent = text.to_owned())),
 			))
@@ -641,6 +662,11 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 			}))
 			.children(rate)
+			.children(outcome(from, to, sent, if foreign {
+				received.or(estimated.map(|(minor, _)| minor))
+			} else {
+				sent
+			}, existing.is_some()))
 			.child(calm_forms::required_date_picker(calendar, "Date", day))
 			.children(leaves_plan.then(|| {
 				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
@@ -651,17 +677,12 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.filter(|_| leaves_plan && show_envelopes.get())
 					.map(|(from, day)| envelope_picker(ledger, from, day, draft)),
 			)
-			.child(
-				calm_forms::disclosure("Memo", show_memo.get())
-					.on_press(move || show_memo.set(!show_memo.get())),
-			)
-			.children(show_memo.get().then(|| {
-				labeled(
-					"Memo",
-					field("Memo", &value.memo)
-						.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
-				)
-			}))
+			.child(labeled(
+				"Memo",
+				field("Memo", &value.memo)
+					.placeholder("What's it for? (optional)")
+					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
+			))
 			.child(calm::primary_with_reason(
 				SketchPrimary(submit_label)
 					.enabled(reason.is_none())
@@ -669,7 +690,9 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 						let save = save.clone();
 						move || save()
 					}),
-				reason,
+				// An untouched form dims its button rather than opening
+				// with a complaint.
+				reason.filter(|_| !value.sent.is_empty()),
 			))
 			.on_key(move |key| {
 				if key.key == "Enter" && (key.meta || key.ctrl) {
@@ -686,6 +709,54 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 		ledger_layout::Form::Full,
 		ledger_layout::Parts::titled(body),
 		move || close.close_sheet(),
+	)
+}
+
+/// What each balance becomes: the account money leaves and the one it
+/// reaches, before and after. An edit already counts in both balances, so it
+/// shows none.
+fn outcome(
+	from: Option<&Account>,
+	to: Option<&Account>,
+	sent: Option<i64>,
+	arrives: Option<i64>,
+	editing: bool,
+) -> Option<Element> {
+	if editing {
+		return None;
+	}
+	let (from, to, sent) = (from?, to?, sent?);
+	let line = |account: &Account, change: Option<i64>, pen: leptoskit_skribble::Tone| {
+		View()
+			.class("flex-row flex-wrap items-center justify-between gap-x-3")
+			.child(Text(account.name.clone()).class("min-w-0 shrink text-sm font-semibold"))
+			.child(
+				Text(match change {
+					Some(change) => format!(
+						"{} → {}",
+						account_figure(&account.kind, account.balance_minor, &account.currency_code),
+						account_figure(
+							&account.kind,
+							account.balance_minor.saturating_add(change),
+							&account.currency_code
+						)
+					),
+					None => account_figure(&account.kind, account.balance_minor, &account.currency_code),
+				})
+				.class(FIGURES)
+				.class("text-sm")
+				.class(tone_class("text", pen)),
+			)
+	};
+	Some(
+		View()
+			.role(leptoskit::native::Role::Status)
+			.test_id("register-transfer-outcome")
+			.aria_label("After this transfer")
+			.class("gap-0.5 rounded-lg px-3 py-1.5")
+			.class(tone_class("bg", MIST))
+			.child(line(from, Some(-sent), OVERSPENT_PEN))
+			.child(line(to, arrives, FUNDED_PEN)),
 	)
 }
 

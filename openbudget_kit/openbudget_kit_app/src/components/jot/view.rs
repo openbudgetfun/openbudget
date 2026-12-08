@@ -172,7 +172,7 @@ fn kbd(key: &str) -> Element {
 		.class(tone_class("bg", PAPER))
 		.child(
 			Text(key.to_owned())
-				.class("text-xs leading-5")
+				.class("text-[0.8125rem] leading-5")
 				.class(tone_class("text", INK_3)),
 		)
 }
@@ -268,7 +268,15 @@ pub(crate) fn pad(
 		pad.reading && read.generation == pad.generation && read.entity_id == entity_id
 	});
 	let mut note = match &read {
-		Some(read) => note::read_note(&read.material, &read.state, &pad.edits, &budget),
+		Some(read) => {
+			note::read_note(
+				&read.material,
+				&read.state,
+				&read.tracked,
+				&pad.edits,
+				&budget,
+			)
+		}
 		None => note::note(&pad.text, &pad.edits, &budget),
 	};
 	jot.mark(note.marks().map(|(month, rows)| {
@@ -680,7 +688,7 @@ fn hints(note: &Note) -> Element {
 			.child(kbd(key))
 			.child(
 				Text(words.to_owned())
-					.class("text-xs")
+					.class("text-[0.8125rem]")
 					.class(tone_class("text", INK_3)),
 			)
 	};
@@ -716,6 +724,18 @@ fn body(
 		// A phone's keyboard has no Enter that picks a row.
 		let highlight = (!budget.phone).then_some(pad.highlight);
 		body = body.child(rows(note, highlight, run.clone()));
+	}
+	if note.kind == Kind::Suggestions && pad.text.trim().is_empty() {
+		// A blank note shows what it can read, so a first-timer has
+		// something to type.
+		body = body.child(
+			View()
+				.test_id("jot-try")
+				.class("mt-2 flex-row items-start gap-2 rounded-xl px-3 py-2.5")
+				.class(tone_class("bg", crate::theme::SKY.wash))
+				.child(Icon::Pen.draw("size-4 shrink-0 mt-0.5", crate::theme::SKY.pen))
+				.child(Text(En.jot_try_typing()).class("min-w-0 shrink text-sm")),
+		);
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
@@ -791,7 +811,7 @@ fn slip(
 		slip = slip.child(
 			Text(note.label.clone())
 				.test_id("jot-label")
-				.class("text-xs font-bold tracking-wide")
+				.class("text-[0.8125rem] font-bold tracking-wide")
 				.class(tone_class("text", INK_3)),
 		);
 	}
@@ -833,6 +853,17 @@ fn slip(
 				})),
 		);
 	}
+	if !note.prices.is_empty() {
+		slip = slip.child(prices(note));
+	}
+	if let Some(warning) = &note.warning {
+		slip = slip.child(
+			Text(warning.clone())
+				.test_id("jot-warning")
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		);
+	}
 	for (index, line) in note.lines.iter().enumerate() {
 		slip = slip.child(
 			Text(line.clone())
@@ -849,6 +880,25 @@ fn slip(
 		return slip;
 	}
 	slip.children(actions(pad, note, run))
+}
+
+/// A fine or fee's prices by date, the one today marked.
+fn prices(note: &Note) -> Element {
+	View()
+		.test_id("jot-prices")
+		.role(Role::List)
+		.aria_label(En.notice_prices_heading())
+		.class("gap-0.5")
+		.children(note.prices.iter().map(|price| {
+			let words = if price.now {
+				format!("{}: {} ({})", price.when, price.amount, En.notice_price_now())
+			} else {
+				format!("{}: {}", price.when, price.amount)
+			};
+			Text(words)
+				.role(Role::ListItem)
+				.class(if price.now { "text-sm font-bold" } else { "text-sm" })
+		}))
 }
 
 /// The sentence, word by word so it wraps, with each fact a blank: bold,

@@ -506,11 +506,14 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 
-	let title = Heading(1, "Taxes")
-		.class(DISPLAY)
-		.class("text-3xl")
-		.class(LARGE_LEADING)
-		.focus_on(calm::on_arrival("Taxes", FocusRequest::new()));
+	let title = calm::with_squiggle(
+		Heading(1, "Taxes")
+			.class(DISPLAY)
+			.class("text-3xl")
+			.class(LARGE_LEADING)
+			.focus_on(calm::on_arrival("Taxes", FocusRequest::new())),
+		crate::theme::CORAL,
+	);
 	let header = if wide {
 		View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
@@ -570,25 +573,92 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					)
 				}
 				State::Unsupported(entity) => {
+					let place = match entity.country_code.as_str() {
+						"GB" => None,
+						"US" => Some("the US".to_owned()),
+						"DE" => Some("Germany".to_owned()),
+						"NG" => Some("Nigeria".to_owned()),
+						other => Some(other.to_owned()),
+					};
+					let named = place.clone().unwrap_or_else(|| "the UK".to_owned());
+					let sentence = match place.clone() {
+						Some(place) => format!(
+							"Tax figures for {place} aren't here yet. OpenBudget works out UK tax for people and limited companies today, and more countries are on the way."
+						),
+						None => "Tax figures for sole traders aren't here yet. OpenBudget works out UK tax for people and limited companies today.".to_owned(),
+					};
+					let nav = navigation.clone();
+					let guide_entity = entity.id.clone().unwrap_or_default();
+					let ask = crate::components::sketch::SketchButton("Ask the Money Guide")
+						.class("max-w-xs")
+						.on_press(move || {
+							nav.navigate(crate::routes::Assistant {
+								entity_id: guide_entity.clone(),
+							})
+						});
+					let headline = match &place {
+						Some(place) => format!("Taxes for {place} are on the way"),
+						None => "Sole trader taxes are on the way".to_owned(),
+					};
 					View()
-						.class("w-full max-w-[36rem] gap-3")
-						.child(Text(format!("{} · {}", entity.name, entity.country_code)))
-						.child(Text(
-							"Tax preparation is available here for UK individual and company entities.",
+						.class("w-full gap-3")
+						.child(
+							Text(format!(
+								"{} is set up as a {} budget in {named}",
+								entity.name,
+								crate::components::budget_picker::kind_name(entity.kind).to_lowercase(),
+							))
+							.class("text-sm")
+							.class(tone_class("text", INK_2)),
+						)
+						.child(calm::empty_hero(
+							Icon::Taxes,
+							crate::theme::SKY,
+							&headline,
+							sentence,
+							Some(ask),
+							&[
+								(Icon::Guide, "Ask anything", "The Money Guide can explain allowances and deadlines in plain words."),
+								(Icon::Books, "Keep good records", "Categorised spending now makes any return easier later."),
+								(Icon::Reflect, "See the year", "Reflect already shows the year's income and spending."),
+							],
 						))
 				}
 				State::Missing(entity) => {
 					let nav = navigation.clone();
 					View()
-						.class("w-full max-w-[36rem] gap-3")
-						.child(Text(format!("{} · {}", entity.name, entity.country_code)).class("text-sm").class(tone_class("text", INK_2)))
-						.child(Heading(2, "Set up taxes").class(DISPLAY).class("text-2xl"))
-						.child(Text("Choose your country and how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."))
-						.child(calm::navigation_row("Set up taxes").on_press(move || {
-							nav.navigate(TaxProfile {
-								entity_id: entity_id.clone(),
-							})
-						}))
+						.class("w-full gap-3")
+						.child(Text(format!("{} · {}", entity.name, match entity.country_code.as_str() {
+							"GB" => "United Kingdom",
+							"US" => "United States",
+							"DE" => "Germany",
+							"NG" => "Nigeria",
+							other => other,
+						})).class("text-sm").class(tone_class("text", INK_2)))
+						.child(calm::empty_hero(
+							Icon::Taxes,
+							crate::theme::GRAPE,
+							"Set up taxes",
+							if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
+								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."
+							} else {
+								"Answer a few questions about how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."
+							},
+							Some(
+								crate::components::sketch::SketchPrimary("Start setup")
+									.class("max-w-xs")
+									.on_press(move || {
+										nav.navigate(TaxProfile {
+											entity_id: entity_id.clone(),
+										})
+									}),
+							),
+							&[
+								(Icon::Taxes, "Balance due", "What you owe for the year, kept up to date as money moves."),
+								(Icon::Books, "Line-by-line workings", "Every figure shows how it was worked out."),
+								(Icon::Alert, "Things to check", "Uncategorised spending and caveats, flagged before they matter."),
+							],
+						))
 				}
 				State::Ready(entity, report) => {
 					let money = openbudget_money::format_minor_for_code(
@@ -642,7 +712,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				View()
-					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:px-8 min-[900px]:py-6")
+					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:self-start min-[900px]:px-6 min-[900px]:py-8")
 					.child(header)
 					.child(body),
 			),

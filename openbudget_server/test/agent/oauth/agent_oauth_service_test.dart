@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
-import 'package:openbudget_server/src/agent/mcp/agent_mcp_handler.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_gateway.dart';
 import 'package:openbudget_server/src/agent/mcp/agent_mcp_response.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_config.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_service.dart';
@@ -797,32 +797,30 @@ void main() {
         );
       });
 
-      test('then a full-control token sees the write tools over MCP', () async {
+      test('then the gateway names a full-control caller', () async {
         final tokens = await connect(level: AgentAccessLevel.write);
-        final response = await AgentMcpHandler(oauth: service).handle(
+        final response = await AgentMcpGateway(oauth: service).handle(
           session,
           httpMethod: 'POST',
           rawBody: jsonEncode({
             'jsonrpc': '2.0',
             'id': 1,
-            'method': 'tools/list',
+            'method': 'caller/get',
           }),
           authorization: 'Bearer ${tokens['access_token']}',
         );
         expect(response.statusCode, 200);
-        final tools =
-            (_json(response)['result']! as Map<String, Object?>)['tools']!
-                as List<Object?>;
-        final names = [
-          for (final tool in tools) (tool! as Map<String, Object?>)['name'],
-        ];
-        expect(names, contains('create_transaction'));
-        expect(names, contains('apply_proposal'));
+        final caller = _json(response)['result']! as Map<String, Object?>;
+        expect(caller['userId'], userId.toString());
+        expect(caller['level'], 'write');
+        expect(caller['auth'], 'oauth');
+        expect(caller['clientName'], 'Claude');
+        expect(caller['scopes'], contains('openbudget.write'));
       });
 
       test('then a suggest connection gets a step-up challenge', () async {
         final tokens = await connect();
-        final response = await AgentMcpHandler(oauth: service).handle(
+        final response = await AgentMcpGateway(oauth: service).handle(
           session,
           httpMethod: 'POST',
           rawBody: jsonEncode({

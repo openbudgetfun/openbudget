@@ -36,6 +36,9 @@ agentOAuth:
   - denyRequest:
   - listConnections:
   - disconnect:
+agentView:
+  - get:
+  - delete:
 appleIdp:
   - login:
   - hasAccount:
@@ -57,7 +60,6 @@ jwtRefresh:
 billing:
   - getEntitlement:
   - createStripeCheckout:
-  - createStripeCheckoutForPlan:
   - createStripePortal:
   - getSolanaPlan:
   - solanaSubscriptionChallenge:
@@ -79,6 +81,16 @@ category:
   - update:
   - reorder:
   - delete:
+dataImport:
+  - start:
+  - addFilePart:
+  - preview:
+  - ynabPlans:
+  - previewYnab:
+  - applyStep:
+  - discard:
+  - get:
+  - list:
 entity:
   - create:
   - list:
@@ -106,8 +118,44 @@ fxRate:
   - latest:
   - refresh:
   - quote:
+goal:
+  - start:
+  - plan:
+  - list:
+  - save:
+  - delete:
+  - incomeIdeas:
+  - answer:
+  - setSector:
+imagine:
+  - start:
+  - future:
+  - takeHome:
+  - list:
+  - save:
+  - delete:
 institution:
   - list:
+invoice:
+  - profile:
+  - saveProfile:
+  - setLogo:
+  - clearLogo:
+  - contacts:
+  - saveContact:
+  - archiveContact:
+  - list:
+  - get:
+  - saveDraft:
+  - deleteDraft:
+  - issue:
+  - send:
+  - markSent:
+  - setReminders:
+  - recordPayment:
+  - removePayment:
+  - voidInvoice:
+  - expectedIncome:
 ledger:
   - enableLedger:
   - listAccounts:
@@ -135,6 +183,12 @@ member:
   - acceptInvite:
   - changeRole:
   - remove:
+notice:
+  - list:
+  - create:
+  - update:
+  - delete:
+  - review:
 payee:
   - create:
   - list:
@@ -150,11 +204,22 @@ plaid:
   - listConnections:
   - removeConnection:
   - importSandboxAccounts:
-privateAi:
-  - status:
-  - setEnabled:
-  - guide:
-  - runTool:
+purchase:
+  - planHome:
+  - planCar:
+  - housePriceTrend:
+  - listPreferences:
+  - savePreference:
+  - deletePreference:
+document:
+  - rename:
+  - delete:
+  - link:
+  - unlink:
+  - listLinks:
+  - listForTransaction:
+  - listForAccount:
+  - suggest:
 receipt:
   - beginInboxUpload:
   - keepInInbox:
