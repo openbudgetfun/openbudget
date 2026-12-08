@@ -27,7 +27,8 @@ abstract class DataImportProgress
     required this.allocationsCreated,
     required this.goalsCreated,
     required this.skippedDuplicates,
-    required this.documentsWaiting,
+    required this.contactsCreated,
+    required this.invoicesCreated,
     required this.errors,
     required this.errorCount,
   });
@@ -43,7 +44,8 @@ abstract class DataImportProgress
     required int allocationsCreated,
     required int goalsCreated,
     required int skippedDuplicates,
-    required int documentsWaiting,
+    required int contactsCreated,
+    required int invoicesCreated,
     required List<String> errors,
     required int errorCount,
   }) = _DataImportProgressImpl;
@@ -60,7 +62,8 @@ abstract class DataImportProgress
       allocationsCreated: jsonSerialization['allocationsCreated'] as int,
       goalsCreated: jsonSerialization['goalsCreated'] as int,
       skippedDuplicates: jsonSerialization['skippedDuplicates'] as int,
-      documentsWaiting: jsonSerialization['documentsWaiting'] as int,
+      contactsCreated: jsonSerialization['contactsCreated'] as int,
+      invoicesCreated: jsonSerialization['invoicesCreated'] as int,
       errors: _is0sbm8r.Protocol().deserialize<List<String>>(
         jsonSerialization['errors'],
       ),
@@ -92,8 +95,10 @@ abstract class DataImportProgress
   /// Records an earlier run already brought over.
   int skippedDuplicates;
 
-  /// Contacts and invoices kept on the import until invoicing can take them.
-  int documentsWaiting;
+  /// Customers and sales invoices handed to invoicing.
+  int contactsCreated;
+
+  int invoicesCreated;
 
   /// Records that could not be written, each with its reason. At most 50.
   List<String> errors;
@@ -115,7 +120,8 @@ abstract class DataImportProgress
     int? allocationsCreated,
     int? goalsCreated,
     int? skippedDuplicates,
-    int? documentsWaiting,
+    int? contactsCreated,
+    int? invoicesCreated,
     List<String>? errors,
     int? errorCount,
   });
@@ -133,7 +139,8 @@ abstract class DataImportProgress
       'allocationsCreated': allocationsCreated,
       'goalsCreated': goalsCreated,
       'skippedDuplicates': skippedDuplicates,
-      'documentsWaiting': documentsWaiting,
+      'contactsCreated': contactsCreated,
+      'invoicesCreated': invoicesCreated,
       'errors': errors.toJson(),
       'errorCount': errorCount,
     };
@@ -153,7 +160,8 @@ abstract class DataImportProgress
       'allocationsCreated': allocationsCreated,
       'goalsCreated': goalsCreated,
       'skippedDuplicates': skippedDuplicates,
-      'documentsWaiting': documentsWaiting,
+      'contactsCreated': contactsCreated,
+      'invoicesCreated': invoicesCreated,
       'errors': errors.toJson(),
       'errorCount': errorCount,
     };
@@ -177,7 +185,8 @@ class _DataImportProgressImpl extends DataImportProgress {
     required int allocationsCreated,
     required int goalsCreated,
     required int skippedDuplicates,
-    required int documentsWaiting,
+    required int contactsCreated,
+    required int invoicesCreated,
     required List<String> errors,
     required int errorCount,
   }) : super._(
@@ -191,7 +200,8 @@ class _DataImportProgressImpl extends DataImportProgress {
          allocationsCreated: allocationsCreated,
          goalsCreated: goalsCreated,
          skippedDuplicates: skippedDuplicates,
-         documentsWaiting: documentsWaiting,
+         contactsCreated: contactsCreated,
+         invoicesCreated: invoicesCreated,
          errors: errors,
          errorCount: errorCount,
        );
@@ -211,7 +221,8 @@ class _DataImportProgressImpl extends DataImportProgress {
     int? allocationsCreated,
     int? goalsCreated,
     int? skippedDuplicates,
-    int? documentsWaiting,
+    int? contactsCreated,
+    int? invoicesCreated,
     List<String>? errors,
     int? errorCount,
   }) {
@@ -226,7 +237,8 @@ class _DataImportProgressImpl extends DataImportProgress {
       allocationsCreated: allocationsCreated ?? this.allocationsCreated,
       goalsCreated: goalsCreated ?? this.goalsCreated,
       skippedDuplicates: skippedDuplicates ?? this.skippedDuplicates,
-      documentsWaiting: documentsWaiting ?? this.documentsWaiting,
+      contactsCreated: contactsCreated ?? this.contactsCreated,
+      invoicesCreated: invoicesCreated ?? this.invoicesCreated,
       errors: errors ?? this.errors.map((e0) => e0).toList(),
       errorCount: errorCount ?? this.errorCount,
     );
