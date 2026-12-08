@@ -868,7 +868,7 @@ impl Money {
 			.child(Text("Tops up each category short of its target, soonest due first. Nothing moves until you press Fill.").class("text-sm"))
 			.children(rows.iter().filter_map(|entry| {
 				let row = find_row(month, entry.to.as_deref()?)?;
-				Some(calm::data_row(&row.envelope.name, Some(Text(plan_table::status(row, code)).class("text-sm")), &budget_amount(entry.minor, code)))
+				Some(calm::data_row(&row.envelope.name, Some(Text(fill_reason(row, entry.minor, code)).class("text-sm")), &budget_amount(entry.minor, code)))
 			}))
 			.children((!skipped.is_empty()).then(|| Text(format!("Still short after Fill: {}.", skipped.join(", "))).class("text-sm")))
 			.child(calm::data_row("Ready to assign", None, &format!("{} → {}", budget_amount(ready, code), budget_amount(ready - total, code))));
@@ -979,6 +979,38 @@ pub(crate) fn parse_cell(
 		return before.checked_sub(parse_money_input(delta, decimals, false)?);
 	}
 	parse_money_input(text, decimals, false)
+}
+
+/// What Fill's amount does for one category, in its parts: the overspend
+/// it covers first, then what goes towards the target, so £40 for a
+/// category £9.09 overspent never reads as an unexplained figure.
+pub(crate) fn fill_reason(row: &EnvelopeMonth, minor: i64, code: &str) -> String {
+	let over = row.available_minor.saturating_neg().max(0);
+	let target = minor.saturating_sub(over).max(0);
+	let reaches = minor >= row.goal_underfunded_minor;
+	match (over > 0, target > 0) {
+		(true, true) if reaches => format!(
+			"Covers {} overspent, then {} to reach its target",
+			budget_amount(over, code),
+			budget_amount(target, code)
+		),
+		(true, true) => format!(
+			"Covers {} overspent, then {} towards its target",
+			budget_amount(over, code),
+			budget_amount(target, code)
+		),
+		(true, false) => format!(
+			"Covers {} of the {} overspent",
+			budget_amount(minor, code),
+			budget_amount(over, code)
+		),
+		_ if reaches => "Reaches this month's target".to_owned(),
+		_ => format!(
+			"{} of the {} it still needs",
+			budget_amount(minor, code),
+			budget_amount(row.goal_underfunded_minor, code)
+		),
+	}
 }
 
 pub(crate) fn fill_plan(month: &BudgetMonth) -> Vec<Transfer> {
@@ -1140,6 +1172,22 @@ mod tests {
 		);
 		assert_eq!(Transfer::for_assignment("food", 20_000, 20_000), None);
 		assert_eq!(Transfer::for_assignment("food", i64::MIN, i64::MAX), None);
+	}
+
+	#[test]
+	fn fill_says_what_its_amount_covers() {
+		let mut row = month().envelopes[0].clone();
+		row.available_minor = -909;
+		row.goal_underfunded_minor = 4_000;
+		assert_eq!(
+			super::fill_reason(&row, 4_000, "GBP"),
+			"Covers £9.09 overspent, then £30.91 to reach its target"
+		);
+		assert_eq!(super::fill_reason(&row, 500, "GBP"), "Covers £5.00 of the £9.09 overspent");
+		row.available_minor = 0;
+		row.goal_underfunded_minor = 10_000;
+		assert_eq!(super::fill_reason(&row, 10_000, "GBP"), "Reaches this month's target");
+		assert_eq!(super::fill_reason(&row, 2_500, "GBP"), "£25.00 of the £100.00 it still needs");
 	}
 
 	#[test]

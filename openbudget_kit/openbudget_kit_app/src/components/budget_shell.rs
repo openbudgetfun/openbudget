@@ -281,6 +281,15 @@ impl Shell<'_> {
 			) {
 			return (section == Section::More).then_some(Current::Location);
 		}
+		// Off the phone there is no Add tab: adding a transaction to an
+		// account still happens in Accounts, so Accounts stays marked.
+		if !phone
+			&& current == Section::Add
+			&& matches!(self.route, Route::Accounts(_))
+			&& section == Section::Accounts
+		{
+			return Some(Current::Location);
+		}
 		if section != current {
 			return None;
 		}
@@ -702,7 +711,7 @@ impl Shell<'_> {
 							View()
 								.test_id("budget-currency-subtotal")
 								.class(
-									"mt-0.5 flex-row items-center justify-between gap-2 px-2 py-1.5",
+									"mt-0.5 flex-row items-center justify-between gap-2 pl-2 pr-3 py-1.5",
 								)
 								.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 								.child(
@@ -786,7 +795,7 @@ impl Shell<'_> {
 			&format!("{}, watched wallet, {value}", account.name),
 		)
 		.class(tone_class("hover:bg", MIST_2))
-		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 px-2 py-1");
+		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 pl-2 pr-3 py-1");
 		if current {
 			item = framed_link(
 				item.aria_current(Current::Page)
@@ -838,7 +847,9 @@ impl Shell<'_> {
 		} else {
 			View()
 		}
-		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 px-2 py-1");
+		// A little more room on the right than the left, so the drawn frame
+		// round the open account never touches its balance.
+		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 pl-2 pr-3 py-1");
 		if current {
 			item = item
 				.aria_current(Current::Page)
