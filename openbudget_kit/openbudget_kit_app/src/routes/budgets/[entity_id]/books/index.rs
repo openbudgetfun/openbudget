@@ -1236,9 +1236,9 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			let in_words = Text(format!("All figures in {}", report.currency_code))
 				.class("text-sm")
 				.class(tone_class("text", INK_2));
-			// A phone opens straight onto the list; the figures are for the
-			// desk, where the tables leave room above them.
-			let glance = (wide && matches!(segment, Segment::TrialBalance | Segment::Chart))
+			// The four figures lead on every width: two by two on a phone,
+			// in a row on a desk.
+			let glance = matches!(segment, Segment::TrialBalance | Segment::Chart)
 				.then(|| {
 					// The sidebar has the bank accounts already; read them
 					// rather than asking again.
