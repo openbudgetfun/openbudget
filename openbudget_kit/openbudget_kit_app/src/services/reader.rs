@@ -30,6 +30,8 @@ pub(crate) enum Material {
 		mime: MediaType,
 		bytes: Arc<Vec<u8>>,
 		receipt_qr_codes: ReceiptCodes,
+		/// The back of a letter, read after the front as one document.
+		back: Option<Back>,
 	},
 	/// Only the receipt id and the QR values decoded from its original
 	/// capture cross the bridge; the durable scan stays in private storage.
@@ -39,7 +41,72 @@ pub(crate) enum Material {
 	},
 }
 
+/// The back of a letter: a second photo read with the front.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Back {
+	pub(crate) mime: MediaType,
+	pub(crate) bytes: Arc<Vec<u8>>,
+}
+
+/// A photo's bytes as a letter's back page: a JPEG or a PNG, by its first
+/// bytes, within one file's limit.
+pub(crate) fn photo(bytes: Arc<Vec<u8>>) -> Option<Back> {
+	if bytes.len() > openbudget_reader_client::MAX_FILE_BYTES {
+		return None;
+	}
+	let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+		MediaType::Png
+	} else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+		MediaType::Jpeg
+	} else {
+		return None;
+	};
+	Some(Back { mime, bytes })
+}
+
 impl Material {
+	/// Whether a back page can be added: a photo of one page, without a
+	/// back yet and without receipt codes.
+	pub(crate) fn takes_back(&self) -> bool {
+		matches!(
+			self,
+			Self::File {
+				mime,
+				receipt_qr_codes,
+				back: None,
+				..
+			} if mime.is_photo() && receipt_qr_codes.is_empty()
+		)
+	}
+
+	/// This photo with `back` read after it, when both are photos that fit
+	/// the reader's limit together.
+	pub(crate) fn with_back(&self, back: Back) -> Option<Self> {
+		let Self::File {
+			name,
+			mime,
+			bytes,
+			receipt_qr_codes,
+			back: None,
+		} = self
+		else {
+			return None;
+		};
+		if !self.takes_back()
+			|| !back.mime.is_photo()
+			|| bytes.len() + back.bytes.len() > openbudget_reader_client::MAX_FILE_BYTES
+		{
+			return None;
+		}
+		Some(Self::File {
+			name: name.clone(),
+			mime: *mime,
+			bytes: bytes.clone(),
+			receipt_qr_codes: receipt_qr_codes.clone(),
+			back: Some(back),
+		})
+	}
+
 	/// Whether this photo carries separately decoded QR values.
 	pub(crate) fn has_receipt_codes(&self) -> bool {
 		matches!(
@@ -203,6 +270,51 @@ pub(crate) async fn poll(session: &Session, entity_id: &str, job: Uuid) -> Step 
 	}
 }
 
+/// Why a saved view could not be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ViewProblem {
+	/// Not this person's, expired or deleted.
+	Missing,
+	SignedOut,
+	/// This build has no server to draw views, such as a native app.
+	NotOn,
+	Failed,
+}
+
+/// Draws the saved agent view `view` with the person's `inputs`. The answer
+/// holds its `title` and a `result` for the view's widget.
+pub(crate) async fn render_view(
+	session: &Session,
+	view: Uuid,
+	inputs: serde_json::Value,
+) -> Result<serde_json::Value, ViewProblem> {
+	let Some(client) = client() else {
+		return Err(ViewProblem::NotOn);
+	};
+	let client = Arc::new(client);
+	let inputs = Arc::new(inputs);
+	let answer = session
+		.request(move |_, token| {
+			let client = client.clone();
+			let inputs = inputs.clone();
+			async move { signed_in(client.render_view(&token, view, &inputs).await) }
+		})
+		.await;
+	match answer {
+		Ok(Ok(drawn)) => Ok(drawn),
+		Ok(Err(openbudget_reader_client::Error::Rejected { status: 404, .. })) => {
+			Err(ViewProblem::Missing)
+		}
+		Ok(Err(
+			openbudget_reader_client::Error::InvalidOrigin
+			| openbudget_reader_client::Error::InvalidResponse(404),
+		)) => Err(ViewProblem::NotOn),
+		Ok(Err(_)) => Err(ViewProblem::Failed),
+		Err(SessionError::SignedOut) => Err(ViewProblem::SignedOut),
+		Err(_) => Err(ViewProblem::Failed),
+	}
+}
+
 /// Hands an expired sign-in to the session, which renews it once and asks
 /// again, as it does for the budget's own calls.
 fn signed_in<T>(
@@ -251,7 +363,14 @@ fn submission(
 		Material::File {
 			mime,
 			bytes,
+			back: Some(back),
+			..
+		} => Input::letter(*mime, bytes, back.mime, &back.bytes).ok()?,
+		Material::File {
+			mime,
+			bytes,
 			receipt_qr_codes,
+			back: None,
 			..
 		} => Input::file_with_receipt_codes(*mime, bytes, receipt_qr_codes.clone()).ok()?,
 		Material::Receipt {
@@ -507,10 +626,68 @@ mod tests {
 			mime: MediaType::Pdf,
 			bytes: Arc::new(vec![0; openbudget_reader_client::MAX_FILE_BYTES + 1]),
 			receipt_qr_codes: ReceiptCodes::default(),
+			back: None,
 		};
 		assert!(submission(&large, &facts).is_none());
 		let text = submission(&Material::Text("lunch with Sam".into()), &facts).unwrap();
 		// Ids the reader could not check are left out rather than sent.
 		assert!(text.context.accounts.is_empty());
+	}
+
+	#[test]
+	fn a_letter_photo_takes_one_back_page_and_sends_both() {
+		let facts = Facts {
+			currency: "GBP",
+			today: NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+			accounts: Vec::new(),
+			categories: Vec::new(),
+		};
+		let front = Material::File {
+			name: "Letter.jpg".into(),
+			mime: MediaType::Jpeg,
+			bytes: Arc::new(vec![0xff, 0xd8, 0xff, 1]),
+			receipt_qr_codes: ReceiptCodes::default(),
+			back: None,
+		};
+		assert!(front.takes_back());
+		let back = photo(Arc::new(b"\x89PNG\r\n\x1a\n".to_vec())).unwrap();
+		assert_eq!(back.mime, MediaType::Png);
+		assert!(photo(Arc::new(b"%PDF-".to_vec())).is_none());
+		let letter = front.with_back(back.clone()).unwrap();
+		assert!(!letter.takes_back());
+		assert!(letter.with_back(back.clone()).is_none());
+		let wire = serde_json::to_value(&submission(&letter, &facts).unwrap().input).unwrap();
+		assert_eq!(wire["mime"], "image/jpeg");
+		assert_eq!(wire["back"]["mime"], "image/png");
+
+		// A PDF, or a photo whose codes were read as a receipt, takes no back.
+		let pdf = Material::File {
+			name: "Letter.pdf".into(),
+			mime: MediaType::Pdf,
+			bytes: Arc::new(b"%PDF-".to_vec()),
+			receipt_qr_codes: ReceiptCodes::default(),
+			back: None,
+		};
+		assert!(!pdf.takes_back());
+		assert!(pdf.with_back(back.clone()).is_none());
+		let receipt = Material::File {
+			name: "Receipt.jpg".into(),
+			mime: MediaType::Jpeg,
+			bytes: Arc::new(vec![0xff, 0xd8, 0xff]),
+			receipt_qr_codes: ReceiptCodes::new(vec!["Receipt".into()]).unwrap(),
+			back: None,
+		};
+		assert!(receipt.with_back(back).is_none());
+
+		// Together the pages stay within one file's limit.
+		let half = Arc::new(vec![0; openbudget_reader_client::MAX_FILE_BYTES / 2 + 1]);
+		let big = Material::File {
+			name: "Letter.jpg".into(),
+			mime: MediaType::Jpeg,
+			bytes: half.clone(),
+			receipt_qr_codes: ReceiptCodes::default(),
+			back: None,
+		};
+		assert!(big.with_back(Back { mime: MediaType::Jpeg, bytes: half }).is_none());
 	}
 }

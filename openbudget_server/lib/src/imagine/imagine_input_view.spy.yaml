@@ -1,0 +1,12 @@
+### One figure an idea asks for.
+class: ImagineInputView
+fields:
+  id: String
+  label: String
+  ### money, percent, count, months or choice.
+  kind: String
+  ### Money in base-currency minor units, percents in basis points, choices
+  ### as an index.
+  defaultValue: int
+  choices: List<ImagineChoiceView>
+  hint: String?

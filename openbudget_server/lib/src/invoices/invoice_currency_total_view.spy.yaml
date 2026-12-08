@@ -1,0 +1,10 @@
+### Money owed on an entity's invoices in one currency.
+class: InvoiceCurrencyTotalView
+fields:
+  currencyCode: String
+  ### Issued and not yet paid, late or not.
+  outstandingMinor: int
+  ### The part of outstanding past its due date.
+  overdueMinor: int
+  ### Written but not issued.
+  draftMinor: int

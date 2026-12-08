@@ -1,0 +1,7 @@
+### What a delivery was: the invoice, a reminder, or marked sent by hand.
+enum: InvoiceDeliveryKind
+serialized: byName
+values:
+  - invoice
+  - reminder
+  - markedSent

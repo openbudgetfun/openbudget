@@ -11,6 +11,7 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
+import 'dart:typed_data' as _idt;
 
 import 'package:http/http.dart' as _i85jenna;
 import 'package:openbudget_client/src/protocol/accounts/account.dart'
@@ -43,6 +44,8 @@ import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_consent_v
     as _ijo7stor;
 import 'package:openbudget_client/src/protocol/agent/oauth/agent_oauth_decision.dart'
     as _ior6lyev;
+import 'package:openbudget_client/src/protocol/agent/views/agent_view_document.dart'
+    as _i0ep8o3w;
 import 'package:openbudget_client/src/protocol/audit/audit_event.dart'
     as _ioe147d0;
 import 'package:openbudget_client/src/protocol/billing/entitlement.dart'
@@ -87,8 +90,36 @@ import 'package:openbudget_client/src/protocol/goals/income_ideas_view.dart'
     as _i42zdn8g;
 import 'package:openbudget_client/src/protocol/goals/life_goal_view.dart'
     as _i6hdi96r;
+import 'package:openbudget_client/src/protocol/imagine/imagine_request.dart'
+    as _ijrjn0ft;
+import 'package:openbudget_client/src/protocol/imagine/imagine_start_view.dart'
+    as _ii6r51h3;
+import 'package:openbudget_client/src/protocol/imagine/imagine_work_kind.dart'
+    as _ib807u10;
+import 'package:openbudget_client/src/protocol/imagine/imagined_future_view.dart'
+    as _i25z9b2r;
+import 'package:openbudget_client/src/protocol/imagine/imagined_scenario.dart'
+    as _igfm9eob;
+import 'package:openbudget_client/src/protocol/imagine/take_home_view.dart'
+    as _i2n0ak4f;
 import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
+import 'package:openbudget_client/src/protocol/invoices/contact.dart'
+    as _i6ur910i;
+import 'package:openbudget_client/src/protocol/invoices/contact_input.dart'
+    as _iirwh742;
+import 'package:openbudget_client/src/protocol/invoices/expected_invoice_income_view.dart'
+    as _i8vm59hk;
+import 'package:openbudget_client/src/protocol/invoices/invoice_draft_input.dart'
+    as _izoy13y7;
+import 'package:openbudget_client/src/protocol/invoices/invoice_list_view.dart'
+    as _ifu0fmnn;
+import 'package:openbudget_client/src/protocol/invoices/invoice_profile_input.dart'
+    as _i0d4ikli;
+import 'package:openbudget_client/src/protocol/invoices/invoice_profile_view.dart'
+    as _i2ckhhna;
+import 'package:openbudget_client/src/protocol/invoices/invoice_view.dart'
+    as _ickect0p;
 import 'package:openbudget_client/src/protocol/ledger/journal.dart'
     as _izuizaeu;
 import 'package:openbudget_client/src/protocol/ledger/journal_draft_confirmation.dart'
@@ -103,6 +134,12 @@ import 'package:openbudget_client/src/protocol/ledger/ledger_period_lock.dart'
     as _i10h3ni6;
 import 'package:openbudget_client/src/protocol/ledger/trial_balance_view.dart'
     as _i0gvlz5s;
+import 'package:openbudget_client/src/protocol/notices/fine_review_view.dart'
+    as _isa0k3ek;
+import 'package:openbudget_client/src/protocol/notices/notice.dart'
+    as _innzdb4x;
+import 'package:openbudget_client/src/protocol/notices/notice_draft.dart'
+    as _i4eoi7ka;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -652,6 +689,32 @@ class EndpointAgentOAuth extends _isc.EndpointRef {
       'id': id,
     },
   );
+}
+
+/// The interfaces outside AI apps wrote for the signed-in person, for the
+/// app's `/views/<id>` page.
+/// {@category Endpoint}
+class EndpointAgentView extends _isc.EndpointRef {
+  EndpointAgentView(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'agentView';
+
+  /// One of the person's views.
+  _ida.Future<_i0ep8o3w.AgentViewDocument> get(_isc.UuidValue viewId) =>
+      caller.callServerEndpoint<_i0ep8o3w.AgentViewDocument>(
+        'agentView',
+        'get',
+        {'viewId': viewId},
+      );
+
+  /// Deletes one of the person's views.
+  _ida.Future<void> delete(_isc.UuidValue viewId) =>
+      caller.callServerEndpoint<void>(
+        'agentView',
+        'delete',
+        {'viewId': viewId},
+      );
 }
 
 /// By extending [AppleIdpBaseEndpoint], the Apple identity provider endpoint
@@ -1652,6 +1715,90 @@ class EndpointGoal extends _isc.EndpointRef {
   );
 }
 
+/// Imagined futures: "What if I earned a million?", "What if I built my
+/// own house?" and the whole budget, tax and years each would mean.
+///
+/// Every method requires the caller to own the entity. Tax is an estimate
+/// with its assumptions; pay and cost figures are references with their
+/// sources, never advice.
+/// {@category Endpoint}
+class EndpointImagine extends _isc.EndpointRef {
+  EndpointImagine(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'imagine';
+
+  /// Every idea, with its choices in the budget's currency.
+  _ida.Future<_ii6r51h3.ImagineStartView> start(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_ii6r51h3.ImagineStartView>(
+        'imagine',
+        'start',
+        {'entityId': entityId},
+      );
+
+  /// Today's budget beside the future [request] imagines.
+  _ida.Future<_i25z9b2r.ImaginedFutureView> future(
+    _isc.UuidValue entityId,
+    _ijrjn0ft.ImagineRequest request,
+  ) => caller.callServerEndpoint<_i25z9b2r.ImaginedFutureView>(
+    'imagine',
+    'future',
+    {
+      'entityId': entityId,
+      'request': request,
+    },
+  );
+
+  /// Take-home pay on [grossAnnualMinor] a year in the budget's country.
+  _ida.Future<_i2n0ak4f.TakeHomeView> takeHome(
+    _isc.UuidValue entityId,
+    int grossAnnualMinor, {
+    _ib807u10.ImagineWorkKind? work,
+  }) => caller.callServerEndpoint<_i2n0ak4f.TakeHomeView>(
+    'imagine',
+    'takeHome',
+    {
+      'entityId': entityId,
+      'grossAnnualMinor': grossAnnualMinor,
+      'work': work,
+    },
+  );
+
+  _ida.Future<List<_igfm9eob.ImaginedScenario>> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_igfm9eob.ImaginedScenario>>(
+        'imagine',
+        'list',
+        {'entityId': entityId},
+      );
+
+  /// Keeps an imagined future to come back to, or changes [id].
+  _ida.Future<_igfm9eob.ImaginedScenario> save(
+    _isc.UuidValue entityId,
+    _ijrjn0ft.ImagineRequest request, {
+    _isc.UuidValue? id,
+  }) => caller.callServerEndpoint<_igfm9eob.ImaginedScenario>(
+    'imagine',
+    'save',
+    {
+      'entityId': entityId,
+      'request': request,
+      'id': id,
+    },
+  );
+
+  _ida.Future<void> delete(
+    _isc.UuidValue entityId,
+    _isc.UuidValue id,
+  ) => caller.callServerEndpoint<void>(
+    'imagine',
+    'delete',
+    {
+      'entityId': entityId,
+      'id': id,
+    },
+  );
+}
+
 /// API surface for institution catalog discovery.
 /// {@category Endpoint}
 class EndpointInstitution extends _isc.EndpointRef {
@@ -1667,6 +1814,225 @@ class EndpointInstitution extends _isc.EndpointRef {
         'list',
         {'locationCode': locationCode},
       );
+}
+
+/// Sales invoices: the business's details and brand, customers, drafts,
+/// issuing, email, payments and voiding.
+///
+/// Every method requires sign-in and delegates to [InvoiceService], which
+/// checks the caller owns the budget.
+/// {@category Endpoint}
+class EndpointInvoice extends _isc.EndpointRef {
+  EndpointInvoice(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'invoice';
+
+  /// The budget's invoice details, or unsaved defaults.
+  _ida.Future<_i2ckhhna.InvoiceProfileView> profile(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_i2ckhhna.InvoiceProfileView>(
+        'invoice',
+        'profile',
+        {'entityId': entityId},
+      );
+
+  /// Saves the budget's invoice details.
+  _ida.Future<_i2ckhhna.InvoiceProfileView> saveProfile(
+    _isc.UuidValue entityId,
+    _i0d4ikli.InvoiceProfileInput input,
+  ) => caller.callServerEndpoint<_i2ckhhna.InvoiceProfileView>(
+    'invoice',
+    'saveProfile',
+    {
+      'entityId': entityId,
+      'input': input,
+    },
+  );
+
+  /// Sets the logo, a PNG or JPEG of at most 1 MB.
+  _ida.Future<_i2ckhhna.InvoiceProfileView> setLogo(
+    _isc.UuidValue entityId,
+    _idt.ByteData bytes,
+  ) => caller.callServerEndpoint<_i2ckhhna.InvoiceProfileView>(
+    'invoice',
+    'setLogo',
+    {
+      'entityId': entityId,
+      'bytes': bytes,
+    },
+  );
+
+  /// Removes the logo.
+  _ida.Future<_i2ckhhna.InvoiceProfileView> clearLogo(
+    _isc.UuidValue entityId,
+  ) => caller.callServerEndpoint<_i2ckhhna.InvoiceProfileView>(
+    'invoice',
+    'clearLogo',
+    {'entityId': entityId},
+  );
+
+  /// The budget's customers.
+  _ida.Future<List<_i6ur910i.Contact>> contacts(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<List<_i6ur910i.Contact>>(
+        'invoice',
+        'contacts',
+        {'entityId': entityId},
+      );
+
+  /// Creates or updates a customer.
+  _ida.Future<_i6ur910i.Contact> saveContact(
+    _isc.UuidValue entityId,
+    _iirwh742.ContactInput input,
+  ) => caller.callServerEndpoint<_i6ur910i.Contact>(
+    'invoice',
+    'saveContact',
+    {
+      'entityId': entityId,
+      'input': input,
+    },
+  );
+
+  /// Hides a customer from pickers.
+  _ida.Future<void> archiveContact(_isc.UuidValue contactId) =>
+      caller.callServerEndpoint<void>(
+        'invoice',
+        'archiveContact',
+        {'contactId': contactId},
+      );
+
+  /// Every invoice, newest first, with what is owed per currency.
+  _ida.Future<_ifu0fmnn.InvoiceListView> list(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_ifu0fmnn.InvoiceListView>(
+        'invoice',
+        'list',
+        {'entityId': entityId},
+      );
+
+  /// One invoice.
+  _ida.Future<_ickect0p.InvoiceView> get(_isc.UuidValue invoiceId) =>
+      caller.callServerEndpoint<_ickect0p.InvoiceView>(
+        'invoice',
+        'get',
+        {'invoiceId': invoiceId},
+      );
+
+  /// Creates or replaces a draft.
+  _ida.Future<_ickect0p.InvoiceView> saveDraft(
+    _isc.UuidValue entityId,
+    _izoy13y7.InvoiceDraftInput input,
+  ) => caller.callServerEndpoint<_ickect0p.InvoiceView>(
+    'invoice',
+    'saveDraft',
+    {
+      'entityId': entityId,
+      'input': input,
+    },
+  );
+
+  /// Deletes a draft.
+  _ida.Future<void> deleteDraft(_isc.UuidValue invoiceId) =>
+      caller.callServerEndpoint<void>(
+        'invoice',
+        'deleteDraft',
+        {'invoiceId': invoiceId},
+      );
+
+  /// Numbers and fixes a draft and stores its PDF.
+  _ida.Future<_ickect0p.InvoiceView> issue(_isc.UuidValue invoiceId) =>
+      caller.callServerEndpoint<_ickect0p.InvoiceView>(
+        'invoice',
+        'issue',
+        {'invoiceId': invoiceId},
+      );
+
+  /// Emails the invoice to the customer, issuing a draft first.
+  _ida.Future<_ickect0p.InvoiceView> send(
+    _isc.UuidValue invoiceId, {
+    String? toEmail,
+    String? message,
+  }) => caller.callServerEndpoint<_ickect0p.InvoiceView>(
+    'invoice',
+    'send',
+    {
+      'invoiceId': invoiceId,
+      'toEmail': toEmail,
+      'message': message,
+    },
+  );
+
+  /// Records that the invoice was sent another way.
+  _ida.Future<_ickect0p.InvoiceView> markSent(_isc.UuidValue invoiceId) =>
+      caller.callServerEndpoint<_ickect0p.InvoiceView>(
+        'invoice',
+        'markSent',
+        {'invoiceId': invoiceId},
+      );
+
+  /// Turns reminders to the customer on or off.
+  _ida.Future<_ickect0p.InvoiceView> setReminders(
+    _isc.UuidValue invoiceId, {
+    required bool enabled,
+  }) => caller.callServerEndpoint<_ickect0p.InvoiceView>(
+    'invoice',
+    'setReminders',
+    {
+      'invoiceId': invoiceId,
+      'enabled': enabled,
+    },
+  );
+
+  /// Records money received against the invoice.
+  _ida.Future<_ickect0p.InvoiceView> recordPayment(
+    _isc.UuidValue invoiceId,
+    int amountMinor,
+    DateTime paidOn, {
+    _isc.UuidValue? transactionId,
+    String? note,
+  }) => caller.callServerEndpoint<_ickect0p.InvoiceView>(
+    'invoice',
+    'recordPayment',
+    {
+      'invoiceId': invoiceId,
+      'amountMinor': amountMinor,
+      'paidOn': paidOn,
+      'transactionId': transactionId,
+      'note': note,
+    },
+  );
+
+  /// Removes a payment.
+  _ida.Future<_ickect0p.InvoiceView> removePayment(_isc.UuidValue paymentId) =>
+      caller.callServerEndpoint<_ickect0p.InvoiceView>(
+        'invoice',
+        'removePayment',
+        {'paymentId': paymentId},
+      );
+
+  /// Cancels an issued invoice, keeping its number.
+  _ida.Future<_ickect0p.InvoiceView> voidInvoice(
+    _isc.UuidValue invoiceId, {
+    String? reason,
+  }) => caller.callServerEndpoint<_ickect0p.InvoiceView>(
+    'invoice',
+    'voidInvoice',
+    {
+      'invoiceId': invoiceId,
+      'reason': reason,
+    },
+  );
+
+  /// Money issued invoices are still expected to bring in, for forecasts.
+  _ida.Future<List<_i8vm59hk.ExpectedInvoiceIncomeView>> expectedIncome(
+    _isc.UuidValue entityId, {
+    DateTime? until,
+  }) => caller.callServerEndpoint<List<_i8vm59hk.ExpectedInvoiceIncomeView>>(
+    'invoice',
+    'expectedIncome',
+    {
+      'entityId': entityId,
+      'until': until,
+    },
+  );
 }
 
 /// API surface for an entity's double-entry books.
@@ -1913,6 +2279,89 @@ class EndpointLedger extends _isc.EndpointRef {
       'entityId': entityId,
       'before': before,
       'limit': limit,
+    },
+  );
+}
+
+/// Tracked fine, penalty and fee notices, and the review of what fines and
+/// fees cost. Every method requires sign-in and delegates to
+/// [NoticeService], which owns the entity boundary.
+/// {@category Endpoint}
+class EndpointNotice extends _isc.EndpointRef {
+  EndpointNotice(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'notice';
+
+  /// Open and challenged notices, soonest deadline first; with
+  /// [includeClosed], the paid, cancelled and closed ones after them.
+  _ida.Future<List<_innzdb4x.Notice>> list(
+    _isc.UuidValue entityId, {
+    bool? includeClosed,
+  }) => caller.callServerEndpoint<List<_innzdb4x.Notice>>(
+    'notice',
+    'list',
+    {
+      'entityId': entityId,
+      'includeClosed': includeClosed,
+    },
+  );
+
+  /// Tracks a notice and fills the deadlines its letter does not print.
+  _ida.Future<_innzdb4x.Notice> create(
+    _isc.UuidValue entityId,
+    _i4eoi7ka.NoticeDraft draft,
+  ) => caller.callServerEndpoint<_innzdb4x.Notice>(
+    'notice',
+    'create',
+    {
+      'entityId': entityId,
+      'draft': draft,
+    },
+  );
+
+  /// Records a challenge, payment, cancellation or reminder setting.
+  _ida.Future<_innzdb4x.Notice> update(
+    _isc.UuidValue noticeId, {
+    _ifz8weqz.NoticeStatus? status,
+    int? paidMinor,
+    DateTime? paidOn,
+    bool? remindByEmail,
+    String? note,
+    bool? clearNote,
+  }) => caller.callServerEndpoint<_innzdb4x.Notice>(
+    'notice',
+    'update',
+    {
+      'noticeId': noticeId,
+      'status': status,
+      'paidMinor': paidMinor,
+      'paidOn': paidOn,
+      'remindByEmail': remindByEmail,
+      'note': note,
+      'clearNote': clearNote,
+    },
+  );
+
+  /// Stops tracking a notice.
+  _ida.Future<_innzdb4x.Notice> delete(_isc.UuidValue noticeId) =>
+      caller.callServerEndpoint<_innzdb4x.Notice>(
+        'notice',
+        'delete',
+        {'noticeId': noticeId},
+      );
+
+  /// What fines and fees cost over the last [months] months (12 by
+  /// default), and what on-time action could have kept or did keep.
+  _ida.Future<_isa0k3ek.FineReviewView> review(
+    _isc.UuidValue entityId, {
+    int? months,
+  }) => caller.callServerEndpoint<_isa0k3ek.FineReviewView>(
+    'notice',
+    'review',
+    {
+      'entityId': entityId,
+      'months': months,
     },
   );
 }
@@ -3379,6 +3828,7 @@ class Client extends _isc.ServerpodClientShared {
     agent = EndpointAgent(this);
     agentToken = EndpointAgentToken(this);
     agentOAuth = EndpointAgentOAuth(this);
+    agentView = EndpointAgentView(this);
     appleIdp = EndpointAppleIdp(this);
     emailIdp = EndpointEmailIdp(this);
     googleIdp = EndpointGoogleIdp(this);
@@ -3392,8 +3842,11 @@ class Client extends _isc.ServerpodClientShared {
     envelope = EndpointEnvelope(this);
     fxRate = EndpointFxRate(this);
     goal = EndpointGoal(this);
+    imagine = EndpointImagine(this);
     institution = EndpointInstitution(this);
+    invoice = EndpointInvoice(this);
     ledger = EndpointLedger(this);
+    notice = EndpointNotice(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
     purchase = EndpointPurchase(this);
@@ -3416,6 +3869,8 @@ class Client extends _isc.ServerpodClientShared {
   late final EndpointAgentToken agentToken;
 
   late final EndpointAgentOAuth agentOAuth;
+
+  late final EndpointAgentView agentView;
 
   late final EndpointAppleIdp appleIdp;
 
@@ -3443,9 +3898,15 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointGoal goal;
 
+  late final EndpointImagine imagine;
+
   late final EndpointInstitution institution;
 
+  late final EndpointInvoice invoice;
+
   late final EndpointLedger ledger;
+
+  late final EndpointNotice notice;
 
   late final EndpointPayee payee;
 
@@ -3479,6 +3940,7 @@ class Client extends _isc.ServerpodClientShared {
     'agent': agent,
     'agentToken': agentToken,
     'agentOAuth': agentOAuth,
+    'agentView': agentView,
     'appleIdp': appleIdp,
     'emailIdp': emailIdp,
     'googleIdp': googleIdp,
@@ -3492,8 +3954,11 @@ class Client extends _isc.ServerpodClientShared {
     'envelope': envelope,
     'fxRate': fxRate,
     'goal': goal,
+    'imagine': imagine,
     'institution': institution,
+    'invoice': invoice,
     'ledger': ledger,
+    'notice': notice,
     'payee': payee,
     'plaid': plaid,
     'purchase': purchase,

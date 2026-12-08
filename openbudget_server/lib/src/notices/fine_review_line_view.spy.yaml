@@ -1,0 +1,10 @@
+### One kind of fine or fee in a review.
+class: FineReviewLineView
+fields:
+  kind: NoticeKind
+  count: int
+  spentMinor: int
+  ### Null when no saving can be worked out from the payments alone.
+  savingUpToMinor: int?
+  ### What savingUpToMinor assumes, in plain words.
+  assumption: String

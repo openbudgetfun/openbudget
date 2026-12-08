@@ -268,7 +268,15 @@ pub(crate) fn pad(
 		pad.reading && read.generation == pad.generation && read.entity_id == entity_id
 	});
 	let mut note = match &read {
-		Some(read) => note::read_note(&read.material, &read.state, &pad.edits, &budget),
+		Some(read) => {
+			note::read_note(
+				&read.material,
+				&read.state,
+				&read.tracked,
+				&pad.edits,
+				&budget,
+			)
+		}
 		None => note::note(&pad.text, &pad.edits, &budget),
 	};
 	jot.mark(note.marks().map(|(month, rows)| {
@@ -845,6 +853,17 @@ fn slip(
 				})),
 		);
 	}
+	if !note.prices.is_empty() {
+		slip = slip.child(prices(note));
+	}
+	if let Some(warning) = &note.warning {
+		slip = slip.child(
+			Text(warning.clone())
+				.test_id("jot-warning")
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		);
+	}
 	for (index, line) in note.lines.iter().enumerate() {
 		slip = slip.child(
 			Text(line.clone())
@@ -861,6 +880,25 @@ fn slip(
 		return slip;
 	}
 	slip.children(actions(pad, note, run))
+}
+
+/// A fine or fee's prices by date, the one today marked.
+fn prices(note: &Note) -> Element {
+	View()
+		.test_id("jot-prices")
+		.role(Role::List)
+		.aria_label(En.notice_prices_heading())
+		.class("gap-0.5")
+		.children(note.prices.iter().map(|price| {
+			let words = if price.now {
+				format!("{}: {} ({})", price.when, price.amount, En.notice_price_now())
+			} else {
+				format!("{}: {}", price.when, price.amount)
+			};
+			Text(words)
+				.role(Role::ListItem)
+				.class(if price.now { "text-sm font-bold" } else { "text-sm" })
+		}))
 }
 
 /// The sentence, word by word so it wraps, with each fact a blank: bold,

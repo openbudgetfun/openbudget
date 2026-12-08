@@ -47,8 +47,14 @@ import 'package:openbudget_client/src/protocol/envelopes/envelope.dart'
     as _i29jf3by;
 import 'package:openbudget_client/src/protocol/goals/life_goal_view.dart'
     as _i6hdi96r;
+import 'package:openbudget_client/src/protocol/imagine/imagined_scenario.dart'
+    as _igfm9eob;
 import 'package:openbudget_client/src/protocol/institutions/institution.dart'
     as _i6ysl1a4;
+import 'package:openbudget_client/src/protocol/invoices/contact.dart'
+    as _i6ur910i;
+import 'package:openbudget_client/src/protocol/invoices/expected_invoice_income_view.dart'
+    as _i8vm59hk;
 import 'package:openbudget_client/src/protocol/ledger/journal.dart'
     as _izuizaeu;
 import 'package:openbudget_client/src/protocol/ledger/journal_line.dart'
@@ -57,6 +63,8 @@ import 'package:openbudget_client/src/protocol/ledger/journal_line_input.dart'
     as _i3j8x5or;
 import 'package:openbudget_client/src/protocol/ledger/ledger_account.dart'
     as _ixq9t892;
+import 'package:openbudget_client/src/protocol/notices/notice.dart'
+    as _innzdb4x;
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
@@ -123,6 +131,7 @@ import 'agent/oauth/agent_connection_view.dart' as _iv8rgh56;
 import 'agent/oauth/agent_oauth_consent_view.dart' as _iuu4nkml;
 import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
 import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
+import 'agent/views/agent_view_document.dart' as _i09068cv;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -180,8 +189,47 @@ import 'goals/life_goal_kind.dart' as _igjfd3zu;
 import 'goals/life_goal_view.dart' as _i2pfdkbh;
 import 'goals/pay_benchmark_view.dart' as _i2mb1wlt;
 import 'goals/spending_question_view.dart' as _i1zxd9tk;
+import 'imagine/big_cost_outcome_view.dart' as _ij92xyhg;
+import 'imagine/imagine_change_kind.dart' as _idiirwo5;
+import 'imagine/imagine_choice_view.dart' as _ib3d4r3h;
+import 'imagine/imagine_idea_view.dart' as _iuz810ds;
+import 'imagine/imagine_input_view.dart' as _ihuj3vhi;
+import 'imagine/imagine_request.dart' as _i09en1d1;
+import 'imagine/imagine_source_view.dart' as _iyhanjym;
+import 'imagine/imagine_start_view.dart' as _i4xkrujn;
+import 'imagine/imagine_work_kind.dart' as _i8mm9rke;
+import 'imagine/imagined_budget_line_view.dart' as _il7d0tzo;
+import 'imagine/imagined_change_input.dart' as _izov5ds2;
+import 'imagine/imagined_future_view.dart' as _i4nrenbm;
+import 'imagine/imagined_scenario.dart' as _iq8v6nbp;
+import 'imagine/imagined_year_view.dart' as _ieh0yveh;
+import 'imagine/take_home_line_view.dart' as _ird5tc3p;
+import 'imagine/take_home_view.dart' as _ivnlubr4;
 import 'institutions/institution.dart' as _ikgmcjq7;
 import 'institutions/institution_location.dart' as _iclizrec;
+import 'invoices/contact.dart' as _irktx9wy;
+import 'invoices/contact_input.dart' as _ieo52hxk;
+import 'invoices/expected_invoice_income_view.dart' as _i90qtcko;
+import 'invoices/invoice.dart' as _ito1mt8v;
+import 'invoices/invoice_currency_total_view.dart' as _iboc36sz;
+import 'invoices/invoice_delivery.dart' as _icczakah;
+import 'invoices/invoice_delivery_kind.dart' as _iuovx7io;
+import 'invoices/invoice_display_state.dart' as _ifje9e7g;
+import 'invoices/invoice_draft_input.dart' as _ifpoms2i;
+import 'invoices/invoice_line.dart' as _ip0bsqst;
+import 'invoices/invoice_line_input.dart' as _i0iogayq;
+import 'invoices/invoice_line_tax_kind.dart' as _iiutgdz3;
+import 'invoices/invoice_list_item.dart' as _ihl8cxh6;
+import 'invoices/invoice_list_view.dart' as _izc8j32w;
+import 'invoices/invoice_payment.dart' as _inch4yaj;
+import 'invoices/invoice_profile.dart' as _iuf7ady8;
+import 'invoices/invoice_profile_input.dart' as _i4ohtbm3;
+import 'invoices/invoice_profile_view.dart' as _ieagfwzz;
+import 'invoices/invoice_source.dart' as _iis47blz;
+import 'invoices/invoice_status.dart' as _it9d6hm1;
+import 'invoices/invoice_tax_rounding_method.dart' as _ixlwp6px;
+import 'invoices/invoice_tax_summary_view.dart' as _isoresp1;
+import 'invoices/invoice_view.dart' as _ijzylexe;
 import 'ledger/journal.dart' as _iqqjzj2w;
 import 'ledger/journal_draft_confirmation.dart' as _ir2x9nup;
 import 'ledger/journal_line.dart' as _i6l0fo54;
@@ -191,6 +239,11 @@ import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
+import 'notices/fine_review_currency_view.dart' as _itjvsy9x;
+import 'notices/fine_review_line_view.dart' as _iyx840oh;
+import 'notices/fine_review_view.dart' as _imxwk3jt;
+import 'notices/notice.dart' as _is7ha23q;
+import 'notices/notice_draft.dart' as _i96lg6oj;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
 import 'purchase/car_finance_type.dart' as _i4nn7aei;
@@ -306,6 +359,7 @@ export 'agent/oauth/agent_connection_view.dart';
 export 'agent/oauth/agent_oauth_consent_view.dart';
 export 'agent/oauth/agent_oauth_decision.dart';
 export 'agent/oauth/agent_oauth_registration.dart';
+export 'agent/views/agent_view_document.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -363,8 +417,47 @@ export 'goals/life_goal_kind.dart';
 export 'goals/life_goal_view.dart';
 export 'goals/pay_benchmark_view.dart';
 export 'goals/spending_question_view.dart';
+export 'imagine/big_cost_outcome_view.dart';
+export 'imagine/imagine_change_kind.dart';
+export 'imagine/imagine_choice_view.dart';
+export 'imagine/imagine_idea_view.dart';
+export 'imagine/imagine_input_view.dart';
+export 'imagine/imagine_request.dart';
+export 'imagine/imagine_source_view.dart';
+export 'imagine/imagine_start_view.dart';
+export 'imagine/imagine_work_kind.dart';
+export 'imagine/imagined_budget_line_view.dart';
+export 'imagine/imagined_change_input.dart';
+export 'imagine/imagined_future_view.dart';
+export 'imagine/imagined_scenario.dart';
+export 'imagine/imagined_year_view.dart';
+export 'imagine/take_home_line_view.dart';
+export 'imagine/take_home_view.dart';
 export 'institutions/institution.dart';
 export 'institutions/institution_location.dart';
+export 'invoices/contact.dart';
+export 'invoices/contact_input.dart';
+export 'invoices/expected_invoice_income_view.dart';
+export 'invoices/invoice.dart';
+export 'invoices/invoice_currency_total_view.dart';
+export 'invoices/invoice_delivery.dart';
+export 'invoices/invoice_delivery_kind.dart';
+export 'invoices/invoice_display_state.dart';
+export 'invoices/invoice_draft_input.dart';
+export 'invoices/invoice_line.dart';
+export 'invoices/invoice_line_input.dart';
+export 'invoices/invoice_line_tax_kind.dart';
+export 'invoices/invoice_list_item.dart';
+export 'invoices/invoice_list_view.dart';
+export 'invoices/invoice_payment.dart';
+export 'invoices/invoice_profile.dart';
+export 'invoices/invoice_profile_input.dart';
+export 'invoices/invoice_profile_view.dart';
+export 'invoices/invoice_source.dart';
+export 'invoices/invoice_status.dart';
+export 'invoices/invoice_tax_rounding_method.dart';
+export 'invoices/invoice_tax_summary_view.dart';
+export 'invoices/invoice_view.dart';
 export 'ledger/journal.dart';
 export 'ledger/journal_draft_confirmation.dart';
 export 'ledger/journal_line.dart';
@@ -374,6 +467,11 @@ export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
+export 'notices/fine_review_currency_view.dart';
+export 'notices/fine_review_line_view.dart';
+export 'notices/fine_review_view.dart';
+export 'notices/notice.dart';
+export 'notices/notice_draft.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
 export 'purchase/car_finance_type.dart';
@@ -504,6 +602,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuu4nkml.AgentOAuthConsentView>,
           _isc.getType<_ij3qsi27.AgentOAuthDecision>,
           _isc.getType<_i0r4x05k.AgentOAuthRegistration>,
+          _isc.getType<_i09068cv.AgentViewDocument>,
           _isc.getType<_iqje9mi5.AuditAction>,
           _isc.getType<_ijhj7cd7.AuditEvent>,
           _isc.getType<_i2sn5a56.AuditSubject>,
@@ -561,8 +660,47 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i2pfdkbh.LifeGoalView>,
           _isc.getType<_i2mb1wlt.PayBenchmarkView>,
           _isc.getType<_i1zxd9tk.SpendingQuestionView>,
+          _isc.getType<_ij92xyhg.BigCostOutcomeView>,
+          _isc.getType<_idiirwo5.ImagineChangeKind>,
+          _isc.getType<_ib3d4r3h.ImagineChoiceView>,
+          _isc.getType<_iuz810ds.ImagineIdeaView>,
+          _isc.getType<_ihuj3vhi.ImagineInputView>,
+          _isc.getType<_i09en1d1.ImagineRequest>,
+          _isc.getType<_iyhanjym.ImagineSourceView>,
+          _isc.getType<_i4xkrujn.ImagineStartView>,
+          _isc.getType<_i8mm9rke.ImagineWorkKind>,
+          _isc.getType<_il7d0tzo.ImaginedBudgetLineView>,
+          _isc.getType<_izov5ds2.ImaginedChangeInput>,
+          _isc.getType<_i4nrenbm.ImaginedFutureView>,
+          _isc.getType<_iq8v6nbp.ImaginedScenario>,
+          _isc.getType<_ieh0yveh.ImaginedYearView>,
+          _isc.getType<_ird5tc3p.TakeHomeLineView>,
+          _isc.getType<_ivnlubr4.TakeHomeView>,
           _isc.getType<_ikgmcjq7.Institution>,
           _isc.getType<_iclizrec.InstitutionLocation>,
+          _isc.getType<_irktx9wy.Contact>,
+          _isc.getType<_ieo52hxk.ContactInput>,
+          _isc.getType<_i90qtcko.ExpectedInvoiceIncomeView>,
+          _isc.getType<_ito1mt8v.Invoice>,
+          _isc.getType<_iboc36sz.InvoiceCurrencyTotalView>,
+          _isc.getType<_icczakah.InvoiceDelivery>,
+          _isc.getType<_iuovx7io.InvoiceDeliveryKind>,
+          _isc.getType<_ifje9e7g.InvoiceDisplayState>,
+          _isc.getType<_ifpoms2i.InvoiceDraftInput>,
+          _isc.getType<_ip0bsqst.InvoiceLine>,
+          _isc.getType<_i0iogayq.InvoiceLineInput>,
+          _isc.getType<_iiutgdz3.InvoiceLineTaxKind>,
+          _isc.getType<_ihl8cxh6.InvoiceListItem>,
+          _isc.getType<_izc8j32w.InvoiceListView>,
+          _isc.getType<_inch4yaj.InvoicePayment>,
+          _isc.getType<_iuf7ady8.InvoiceProfile>,
+          _isc.getType<_i4ohtbm3.InvoiceProfileInput>,
+          _isc.getType<_ieagfwzz.InvoiceProfileView>,
+          _isc.getType<_iis47blz.InvoiceSource>,
+          _isc.getType<_it9d6hm1.InvoiceStatus>,
+          _isc.getType<_ixlwp6px.InvoiceTaxRoundingMethod>,
+          _isc.getType<_isoresp1.InvoiceTaxSummaryView>,
+          _isc.getType<_ijzylexe.InvoiceView>,
           _isc.getType<_iqqjzj2w.Journal>,
           _isc.getType<_ir2x9nup.JournalDraftConfirmation>,
           _isc.getType<_i6l0fo54.JournalLine>,
@@ -572,6 +710,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i5gsx3ds.TrialBalanceRowView>,
           _isc.getType<_i7q128aw.TrialBalanceView>,
           _isc.getType<_igdgld5u.MonthlyAllocation>,
+          _isc.getType<_itjvsy9x.FineReviewCurrencyView>,
+          _isc.getType<_iyx840oh.FineReviewLineView>,
+          _isc.getType<_imxwk3jt.FineReviewView>,
+          _isc.getType<_is7ha23q.Notice>,
+          _isc.getType<_i96lg6oj.NoticeDraft>,
           _isc.getType<_ignezpci.Payee>,
           _isc.getType<_i1vmvtrm.PlaidConnection>,
           _isc.getType<_i4nn7aei.CarFinanceType>,
@@ -687,6 +830,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iuu4nkml.AgentOAuthConsentView?>,
           _isc.getType<_ij3qsi27.AgentOAuthDecision?>,
           _isc.getType<_i0r4x05k.AgentOAuthRegistration?>,
+          _isc.getType<_i09068cv.AgentViewDocument?>,
           _isc.getType<_iqje9mi5.AuditAction?>,
           _isc.getType<_ijhj7cd7.AuditEvent?>,
           _isc.getType<_i2sn5a56.AuditSubject?>,
@@ -744,8 +888,47 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i2pfdkbh.LifeGoalView?>,
           _isc.getType<_i2mb1wlt.PayBenchmarkView?>,
           _isc.getType<_i1zxd9tk.SpendingQuestionView?>,
+          _isc.getType<_ij92xyhg.BigCostOutcomeView?>,
+          _isc.getType<_idiirwo5.ImagineChangeKind?>,
+          _isc.getType<_ib3d4r3h.ImagineChoiceView?>,
+          _isc.getType<_iuz810ds.ImagineIdeaView?>,
+          _isc.getType<_ihuj3vhi.ImagineInputView?>,
+          _isc.getType<_i09en1d1.ImagineRequest?>,
+          _isc.getType<_iyhanjym.ImagineSourceView?>,
+          _isc.getType<_i4xkrujn.ImagineStartView?>,
+          _isc.getType<_i8mm9rke.ImagineWorkKind?>,
+          _isc.getType<_il7d0tzo.ImaginedBudgetLineView?>,
+          _isc.getType<_izov5ds2.ImaginedChangeInput?>,
+          _isc.getType<_i4nrenbm.ImaginedFutureView?>,
+          _isc.getType<_iq8v6nbp.ImaginedScenario?>,
+          _isc.getType<_ieh0yveh.ImaginedYearView?>,
+          _isc.getType<_ird5tc3p.TakeHomeLineView?>,
+          _isc.getType<_ivnlubr4.TakeHomeView?>,
           _isc.getType<_ikgmcjq7.Institution?>,
           _isc.getType<_iclizrec.InstitutionLocation?>,
+          _isc.getType<_irktx9wy.Contact?>,
+          _isc.getType<_ieo52hxk.ContactInput?>,
+          _isc.getType<_i90qtcko.ExpectedInvoiceIncomeView?>,
+          _isc.getType<_ito1mt8v.Invoice?>,
+          _isc.getType<_iboc36sz.InvoiceCurrencyTotalView?>,
+          _isc.getType<_icczakah.InvoiceDelivery?>,
+          _isc.getType<_iuovx7io.InvoiceDeliveryKind?>,
+          _isc.getType<_ifje9e7g.InvoiceDisplayState?>,
+          _isc.getType<_ifpoms2i.InvoiceDraftInput?>,
+          _isc.getType<_ip0bsqst.InvoiceLine?>,
+          _isc.getType<_i0iogayq.InvoiceLineInput?>,
+          _isc.getType<_iiutgdz3.InvoiceLineTaxKind?>,
+          _isc.getType<_ihl8cxh6.InvoiceListItem?>,
+          _isc.getType<_izc8j32w.InvoiceListView?>,
+          _isc.getType<_inch4yaj.InvoicePayment?>,
+          _isc.getType<_iuf7ady8.InvoiceProfile?>,
+          _isc.getType<_i4ohtbm3.InvoiceProfileInput?>,
+          _isc.getType<_ieagfwzz.InvoiceProfileView?>,
+          _isc.getType<_iis47blz.InvoiceSource?>,
+          _isc.getType<_it9d6hm1.InvoiceStatus?>,
+          _isc.getType<_ixlwp6px.InvoiceTaxRoundingMethod?>,
+          _isc.getType<_isoresp1.InvoiceTaxSummaryView?>,
+          _isc.getType<_ijzylexe.InvoiceView?>,
           _isc.getType<_iqqjzj2w.Journal?>,
           _isc.getType<_ir2x9nup.JournalDraftConfirmation?>,
           _isc.getType<_i6l0fo54.JournalLine?>,
@@ -755,6 +938,11 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _isc.getType<_i7q128aw.TrialBalanceView?>,
           _isc.getType<_igdgld5u.MonthlyAllocation?>,
+          _isc.getType<_itjvsy9x.FineReviewCurrencyView?>,
+          _isc.getType<_iyx840oh.FineReviewLineView?>,
+          _isc.getType<_imxwk3jt.FineReviewView?>,
+          _isc.getType<_is7ha23q.Notice?>,
+          _isc.getType<_i96lg6oj.NoticeDraft?>,
           _isc.getType<_ignezpci.Payee?>,
           _isc.getType<_i1vmvtrm.PlaidConnection?>,
           _isc.getType<_i4nn7aei.CarFinanceType?>,
@@ -862,13 +1050,33 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iyudl84j.GoalInputView>>,
           _isc.getType<List<_ii4xxxef.IncomeIdeaView>>,
           _isc.getType<List<_i2mb1wlt.PayBenchmarkView>>,
+          _isc.getType<List<_ihuj3vhi.ImagineInputView>>,
+          _isc.getType<List<_ib3d4r3h.ImagineChoiceView>>,
+          _isc.getType<List<_izov5ds2.ImaginedChangeInput>>,
+          _isc.getType<List<_iuz810ds.ImagineIdeaView>>,
+          _isc.getType<List<_iyhanjym.ImagineSourceView>>,
+          _isc.getType<List<_il7d0tzo.ImaginedBudgetLineView>>,
+          _isc.getType<List<_ieh0yveh.ImaginedYearView>>,
+          _isc.getType<List<_ij92xyhg.BigCostOutcomeView>>,
+          _isc.getType<List<_ird5tc3p.TakeHomeLineView>>,
+          _isc.getType<List<_i0iogayq.InvoiceLineInput>>,
+          _isc.getType<List<_ihl8cxh6.InvoiceListItem>>,
+          _isc.getType<List<_iboc36sz.InvoiceCurrencyTotalView>>,
+          _isc.getType<List<_ip0bsqst.InvoiceLine>>,
+          _isc.getType<List<_inch4yaj.InvoicePayment>>,
+          _isc.getType<List<_icczakah.InvoiceDelivery>>,
+          _isc.getType<List<_isoresp1.InvoiceTaxSummaryView>>,
           _isc.getType<List<_id7zp91q.JournalLineInput>>,
           _isc.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
+          _isc.getType<List<_iyx840oh.FineReviewLineView>>,
+          _isc.getType<List<_itjvsy9x.FineReviewCurrencyView>>,
+          _isc.getType<List<_ifz8weqz.NoticeStage>>,
+          _isc.getType<List<_ifz8weqz.NoticeDeadline>>,
+          _isc.getType<List<String>?>,
           _isc.getType<List<int>>,
           _isc.getType<List<_izfz06qu.CarOptionInput>>,
           _isc.getType<List<_i30oj5nz.PurchaseReasonInput>>,
           _isc.getType<List<_i30oj5nz.PurchaseReasonInput>?>,
-          _isc.getType<List<String>?>,
           _isc.getType<List<_isc.UuidValue>>,
           _isc.getType<List<_isc.UuidValue>?>,
           _isc.getType<List<_icz5q7ga.CarOptionView>>,
@@ -921,12 +1129,16 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ibdhi9gv.EnvelopeGoal>>,
           _isc.getType<List<_i29jf3by.Envelope>>,
           _isc.getType<List<_i6hdi96r.LifeGoalView>>,
+          _isc.getType<List<_igfm9eob.ImaginedScenario>>,
           _isc.getType<List<_i6ysl1a4.Institution>>,
+          _isc.getType<List<_i6ur910i.Contact>>,
+          _isc.getType<List<_i8vm59hk.ExpectedInvoiceIncomeView>>,
           _isc.getType<List<_ixq9t892.LedgerAccount>>,
           _isc.getType<List<_i3j8x5or.JournalLineInput>>,
           _isc.getType<List<_izuizaeu.Journal>>,
           _isc.getType<List<_iwruw2s3.JournalLine>>,
           _isc.getType<List<_ioe147d0.AuditEvent>>,
+          _isc.getType<List<_innzdb4x.Notice>>,
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
           _isc.getType<List<_i9690etz.LifePreference>>,
@@ -982,6 +1194,7 @@ class Protocol extends _isc.SerializationManager
           'AgentOAuthConsentView',
           'AgentOAuthDecision',
           'AgentOAuthRegistration',
+          'AgentViewDocument',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -1039,8 +1252,47 @@ class Protocol extends _isc.SerializationManager
           'LifeGoalView',
           'PayBenchmarkView',
           'SpendingQuestionView',
+          'BigCostOutcomeView',
+          'ImagineChangeKind',
+          'ImagineChoiceView',
+          'ImagineIdeaView',
+          'ImagineInputView',
+          'ImagineRequest',
+          'ImagineSourceView',
+          'ImagineStartView',
+          'ImagineWorkKind',
+          'ImaginedBudgetLineView',
+          'ImaginedChangeInput',
+          'ImaginedFutureView',
+          'ImaginedScenario',
+          'ImaginedYearView',
+          'TakeHomeLineView',
+          'TakeHomeView',
           'Institution',
           'InstitutionLocation',
+          'Contact',
+          'ContactInput',
+          'ExpectedInvoiceIncomeView',
+          'Invoice',
+          'InvoiceCurrencyTotalView',
+          'InvoiceDelivery',
+          'InvoiceDeliveryKind',
+          'InvoiceDisplayState',
+          'InvoiceDraftInput',
+          'InvoiceLine',
+          'InvoiceLineInput',
+          'InvoiceLineTaxKind',
+          'InvoiceListItem',
+          'InvoiceListView',
+          'InvoicePayment',
+          'InvoiceProfile',
+          'InvoiceProfileInput',
+          'InvoiceProfileView',
+          'InvoiceSource',
+          'InvoiceStatus',
+          'InvoiceTaxRoundingMethod',
+          'InvoiceTaxSummaryView',
+          'InvoiceView',
           'Journal',
           'JournalDraftConfirmation',
           'JournalLine',
@@ -1050,6 +1302,11 @@ class Protocol extends _isc.SerializationManager
           'TrialBalanceRowView',
           'TrialBalanceView',
           'MonthlyAllocation',
+          'FineReviewCurrencyView',
+          'FineReviewLineView',
+          'FineReviewView',
+          'Notice',
+          'NoticeDraft',
           'Payee',
           'PlaidConnection',
           'CarFinanceType',
@@ -1240,6 +1497,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _i0r4x05k.AgentOAuthRegistration) {
       return _i0r4x05k.AgentOAuthRegistration.fromJson(data) as T;
     }
+    if (t == _i09068cv.AgentViewDocument) {
+      return _i09068cv.AgentViewDocument.fromJson(data) as T;
+    }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
     }
@@ -1411,11 +1671,128 @@ class Protocol extends _isc.SerializationManager
     if (t == _i1zxd9tk.SpendingQuestionView) {
       return _i1zxd9tk.SpendingQuestionView.fromJson(data) as T;
     }
+    if (t == _ij92xyhg.BigCostOutcomeView) {
+      return _ij92xyhg.BigCostOutcomeView.fromJson(data) as T;
+    }
+    if (t == _idiirwo5.ImagineChangeKind) {
+      return _idiirwo5.ImagineChangeKind.fromJson(data) as T;
+    }
+    if (t == _ib3d4r3h.ImagineChoiceView) {
+      return _ib3d4r3h.ImagineChoiceView.fromJson(data) as T;
+    }
+    if (t == _iuz810ds.ImagineIdeaView) {
+      return _iuz810ds.ImagineIdeaView.fromJson(data) as T;
+    }
+    if (t == _ihuj3vhi.ImagineInputView) {
+      return _ihuj3vhi.ImagineInputView.fromJson(data) as T;
+    }
+    if (t == _i09en1d1.ImagineRequest) {
+      return _i09en1d1.ImagineRequest.fromJson(data) as T;
+    }
+    if (t == _iyhanjym.ImagineSourceView) {
+      return _iyhanjym.ImagineSourceView.fromJson(data) as T;
+    }
+    if (t == _i4xkrujn.ImagineStartView) {
+      return _i4xkrujn.ImagineStartView.fromJson(data) as T;
+    }
+    if (t == _i8mm9rke.ImagineWorkKind) {
+      return _i8mm9rke.ImagineWorkKind.fromJson(data) as T;
+    }
+    if (t == _il7d0tzo.ImaginedBudgetLineView) {
+      return _il7d0tzo.ImaginedBudgetLineView.fromJson(data) as T;
+    }
+    if (t == _izov5ds2.ImaginedChangeInput) {
+      return _izov5ds2.ImaginedChangeInput.fromJson(data) as T;
+    }
+    if (t == _i4nrenbm.ImaginedFutureView) {
+      return _i4nrenbm.ImaginedFutureView.fromJson(data) as T;
+    }
+    if (t == _iq8v6nbp.ImaginedScenario) {
+      return _iq8v6nbp.ImaginedScenario.fromJson(data) as T;
+    }
+    if (t == _ieh0yveh.ImaginedYearView) {
+      return _ieh0yveh.ImaginedYearView.fromJson(data) as T;
+    }
+    if (t == _ird5tc3p.TakeHomeLineView) {
+      return _ird5tc3p.TakeHomeLineView.fromJson(data) as T;
+    }
+    if (t == _ivnlubr4.TakeHomeView) {
+      return _ivnlubr4.TakeHomeView.fromJson(data) as T;
+    }
     if (t == _ikgmcjq7.Institution) {
       return _ikgmcjq7.Institution.fromJson(data) as T;
     }
     if (t == _iclizrec.InstitutionLocation) {
       return _iclizrec.InstitutionLocation.fromJson(data) as T;
+    }
+    if (t == _irktx9wy.Contact) {
+      return _irktx9wy.Contact.fromJson(data) as T;
+    }
+    if (t == _ieo52hxk.ContactInput) {
+      return _ieo52hxk.ContactInput.fromJson(data) as T;
+    }
+    if (t == _i90qtcko.ExpectedInvoiceIncomeView) {
+      return _i90qtcko.ExpectedInvoiceIncomeView.fromJson(data) as T;
+    }
+    if (t == _ito1mt8v.Invoice) {
+      return _ito1mt8v.Invoice.fromJson(data) as T;
+    }
+    if (t == _iboc36sz.InvoiceCurrencyTotalView) {
+      return _iboc36sz.InvoiceCurrencyTotalView.fromJson(data) as T;
+    }
+    if (t == _icczakah.InvoiceDelivery) {
+      return _icczakah.InvoiceDelivery.fromJson(data) as T;
+    }
+    if (t == _iuovx7io.InvoiceDeliveryKind) {
+      return _iuovx7io.InvoiceDeliveryKind.fromJson(data) as T;
+    }
+    if (t == _ifje9e7g.InvoiceDisplayState) {
+      return _ifje9e7g.InvoiceDisplayState.fromJson(data) as T;
+    }
+    if (t == _ifpoms2i.InvoiceDraftInput) {
+      return _ifpoms2i.InvoiceDraftInput.fromJson(data) as T;
+    }
+    if (t == _ip0bsqst.InvoiceLine) {
+      return _ip0bsqst.InvoiceLine.fromJson(data) as T;
+    }
+    if (t == _i0iogayq.InvoiceLineInput) {
+      return _i0iogayq.InvoiceLineInput.fromJson(data) as T;
+    }
+    if (t == _iiutgdz3.InvoiceLineTaxKind) {
+      return _iiutgdz3.InvoiceLineTaxKind.fromJson(data) as T;
+    }
+    if (t == _ihl8cxh6.InvoiceListItem) {
+      return _ihl8cxh6.InvoiceListItem.fromJson(data) as T;
+    }
+    if (t == _izc8j32w.InvoiceListView) {
+      return _izc8j32w.InvoiceListView.fromJson(data) as T;
+    }
+    if (t == _inch4yaj.InvoicePayment) {
+      return _inch4yaj.InvoicePayment.fromJson(data) as T;
+    }
+    if (t == _iuf7ady8.InvoiceProfile) {
+      return _iuf7ady8.InvoiceProfile.fromJson(data) as T;
+    }
+    if (t == _i4ohtbm3.InvoiceProfileInput) {
+      return _i4ohtbm3.InvoiceProfileInput.fromJson(data) as T;
+    }
+    if (t == _ieagfwzz.InvoiceProfileView) {
+      return _ieagfwzz.InvoiceProfileView.fromJson(data) as T;
+    }
+    if (t == _iis47blz.InvoiceSource) {
+      return _iis47blz.InvoiceSource.fromJson(data) as T;
+    }
+    if (t == _it9d6hm1.InvoiceStatus) {
+      return _it9d6hm1.InvoiceStatus.fromJson(data) as T;
+    }
+    if (t == _ixlwp6px.InvoiceTaxRoundingMethod) {
+      return _ixlwp6px.InvoiceTaxRoundingMethod.fromJson(data) as T;
+    }
+    if (t == _isoresp1.InvoiceTaxSummaryView) {
+      return _isoresp1.InvoiceTaxSummaryView.fromJson(data) as T;
+    }
+    if (t == _ijzylexe.InvoiceView) {
+      return _ijzylexe.InvoiceView.fromJson(data) as T;
     }
     if (t == _iqqjzj2w.Journal) {
       return _iqqjzj2w.Journal.fromJson(data) as T;
@@ -1443,6 +1820,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
+    }
+    if (t == _itjvsy9x.FineReviewCurrencyView) {
+      return _itjvsy9x.FineReviewCurrencyView.fromJson(data) as T;
+    }
+    if (t == _iyx840oh.FineReviewLineView) {
+      return _iyx840oh.FineReviewLineView.fromJson(data) as T;
+    }
+    if (t == _imxwk3jt.FineReviewView) {
+      return _imxwk3jt.FineReviewView.fromJson(data) as T;
+    }
+    if (t == _is7ha23q.Notice) {
+      return _is7ha23q.Notice.fromJson(data) as T;
+    }
+    if (t == _i96lg6oj.NoticeDraft) {
+      return _i96lg6oj.NoticeDraft.fromJson(data) as T;
     }
     if (t == _ignezpci.Payee) {
       return _ignezpci.Payee.fromJson(data) as T;
@@ -1826,6 +2218,10 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_i09068cv.AgentViewDocument?>()) {
+      return (data != null ? _i09068cv.AgentViewDocument.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_iqje9mi5.AuditAction?>()) {
       return (data != null ? _iqje9mi5.AuditAction.fromJson(data) : null) as T;
     }
@@ -2064,6 +2460,73 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_ij92xyhg.BigCostOutcomeView?>()) {
+      return (data != null ? _ij92xyhg.BigCostOutcomeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_idiirwo5.ImagineChangeKind?>()) {
+      return (data != null ? _idiirwo5.ImagineChangeKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ib3d4r3h.ImagineChoiceView?>()) {
+      return (data != null ? _ib3d4r3h.ImagineChoiceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iuz810ds.ImagineIdeaView?>()) {
+      return (data != null ? _iuz810ds.ImagineIdeaView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ihuj3vhi.ImagineInputView?>()) {
+      return (data != null ? _ihuj3vhi.ImagineInputView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i09en1d1.ImagineRequest?>()) {
+      return (data != null ? _i09en1d1.ImagineRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iyhanjym.ImagineSourceView?>()) {
+      return (data != null ? _iyhanjym.ImagineSourceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i4xkrujn.ImagineStartView?>()) {
+      return (data != null ? _i4xkrujn.ImagineStartView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i8mm9rke.ImagineWorkKind?>()) {
+      return (data != null ? _i8mm9rke.ImagineWorkKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_il7d0tzo.ImaginedBudgetLineView?>()) {
+      return (data != null
+              ? _il7d0tzo.ImaginedBudgetLineView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_izov5ds2.ImaginedChangeInput?>()) {
+      return (data != null
+              ? _izov5ds2.ImaginedChangeInput.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i4nrenbm.ImaginedFutureView?>()) {
+      return (data != null ? _i4nrenbm.ImaginedFutureView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iq8v6nbp.ImaginedScenario?>()) {
+      return (data != null ? _iq8v6nbp.ImaginedScenario.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ieh0yveh.ImaginedYearView?>()) {
+      return (data != null ? _ieh0yveh.ImaginedYearView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ird5tc3p.TakeHomeLineView?>()) {
+      return (data != null ? _ird5tc3p.TakeHomeLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ivnlubr4.TakeHomeView?>()) {
+      return (data != null ? _ivnlubr4.TakeHomeView.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_ikgmcjq7.Institution?>()) {
       return (data != null ? _ikgmcjq7.Institution.fromJson(data) : null) as T;
     }
@@ -2072,6 +2535,107 @@ class Protocol extends _isc.SerializationManager
               ? _iclizrec.InstitutionLocation.fromJson(data)
               : null)
           as T;
+    }
+    if (t == _isc.getType<_irktx9wy.Contact?>()) {
+      return (data != null ? _irktx9wy.Contact.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ieo52hxk.ContactInput?>()) {
+      return (data != null ? _ieo52hxk.ContactInput.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i90qtcko.ExpectedInvoiceIncomeView?>()) {
+      return (data != null
+              ? _i90qtcko.ExpectedInvoiceIncomeView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ito1mt8v.Invoice?>()) {
+      return (data != null ? _ito1mt8v.Invoice.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_iboc36sz.InvoiceCurrencyTotalView?>()) {
+      return (data != null
+              ? _iboc36sz.InvoiceCurrencyTotalView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_icczakah.InvoiceDelivery?>()) {
+      return (data != null ? _icczakah.InvoiceDelivery.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iuovx7io.InvoiceDeliveryKind?>()) {
+      return (data != null
+              ? _iuovx7io.InvoiceDeliveryKind.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ifje9e7g.InvoiceDisplayState?>()) {
+      return (data != null
+              ? _ifje9e7g.InvoiceDisplayState.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ifpoms2i.InvoiceDraftInput?>()) {
+      return (data != null ? _ifpoms2i.InvoiceDraftInput.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ip0bsqst.InvoiceLine?>()) {
+      return (data != null ? _ip0bsqst.InvoiceLine.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i0iogayq.InvoiceLineInput?>()) {
+      return (data != null ? _i0iogayq.InvoiceLineInput.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iiutgdz3.InvoiceLineTaxKind?>()) {
+      return (data != null ? _iiutgdz3.InvoiceLineTaxKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ihl8cxh6.InvoiceListItem?>()) {
+      return (data != null ? _ihl8cxh6.InvoiceListItem.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_izc8j32w.InvoiceListView?>()) {
+      return (data != null ? _izc8j32w.InvoiceListView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_inch4yaj.InvoicePayment?>()) {
+      return (data != null ? _inch4yaj.InvoicePayment.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iuf7ady8.InvoiceProfile?>()) {
+      return (data != null ? _iuf7ady8.InvoiceProfile.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i4ohtbm3.InvoiceProfileInput?>()) {
+      return (data != null
+              ? _i4ohtbm3.InvoiceProfileInput.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ieagfwzz.InvoiceProfileView?>()) {
+      return (data != null ? _ieagfwzz.InvoiceProfileView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iis47blz.InvoiceSource?>()) {
+      return (data != null ? _iis47blz.InvoiceSource.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_it9d6hm1.InvoiceStatus?>()) {
+      return (data != null ? _it9d6hm1.InvoiceStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ixlwp6px.InvoiceTaxRoundingMethod?>()) {
+      return (data != null
+              ? _ixlwp6px.InvoiceTaxRoundingMethod.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_isoresp1.InvoiceTaxSummaryView?>()) {
+      return (data != null
+              ? _isoresp1.InvoiceTaxSummaryView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ijzylexe.InvoiceView?>()) {
+      return (data != null ? _ijzylexe.InvoiceView.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_iqqjzj2w.Journal?>()) {
       return (data != null ? _iqqjzj2w.Journal.fromJson(data) : null) as T;
@@ -2110,6 +2674,26 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_igdgld5u.MonthlyAllocation?>()) {
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
           as T;
+    }
+    if (t == _isc.getType<_itjvsy9x.FineReviewCurrencyView?>()) {
+      return (data != null
+              ? _itjvsy9x.FineReviewCurrencyView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_iyx840oh.FineReviewLineView?>()) {
+      return (data != null ? _iyx840oh.FineReviewLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_imxwk3jt.FineReviewView?>()) {
+      return (data != null ? _imxwk3jt.FineReviewView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_is7ha23q.Notice?>()) {
+      return (data != null ? _is7ha23q.Notice.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i96lg6oj.NoticeDraft?>()) {
+      return (data != null ? _i96lg6oj.NoticeDraft.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_ignezpci.Payee?>()) {
       return (data != null ? _ignezpci.Payee.fromJson(data) : null) as T;
@@ -2587,6 +3171,102 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ihuj3vhi.ImagineInputView>) {
+      return (data as List)
+              .map((e) => deserialize<_ihuj3vhi.ImagineInputView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ib3d4r3h.ImagineChoiceView>) {
+      return (data as List)
+              .map((e) => deserialize<_ib3d4r3h.ImagineChoiceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_izov5ds2.ImaginedChangeInput>) {
+      return (data as List)
+              .map((e) => deserialize<_izov5ds2.ImaginedChangeInput>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iuz810ds.ImagineIdeaView>) {
+      return (data as List)
+              .map((e) => deserialize<_iuz810ds.ImagineIdeaView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iyhanjym.ImagineSourceView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyhanjym.ImagineSourceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_il7d0tzo.ImaginedBudgetLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_il7d0tzo.ImaginedBudgetLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ieh0yveh.ImaginedYearView>) {
+      return (data as List)
+              .map((e) => deserialize<_ieh0yveh.ImaginedYearView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ij92xyhg.BigCostOutcomeView>) {
+      return (data as List)
+              .map((e) => deserialize<_ij92xyhg.BigCostOutcomeView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ird5tc3p.TakeHomeLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_ird5tc3p.TakeHomeLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0iogayq.InvoiceLineInput>) {
+      return (data as List)
+              .map((e) => deserialize<_i0iogayq.InvoiceLineInput>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ihl8cxh6.InvoiceListItem>) {
+      return (data as List)
+              .map((e) => deserialize<_ihl8cxh6.InvoiceListItem>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iboc36sz.InvoiceCurrencyTotalView>) {
+      return (data as List)
+              .map((e) => deserialize<_iboc36sz.InvoiceCurrencyTotalView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ip0bsqst.InvoiceLine>) {
+      return (data as List)
+              .map((e) => deserialize<_ip0bsqst.InvoiceLine>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_inch4yaj.InvoicePayment>) {
+      return (data as List)
+              .map((e) => deserialize<_inch4yaj.InvoicePayment>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_icczakah.InvoiceDelivery>) {
+      return (data as List)
+              .map((e) => deserialize<_icczakah.InvoiceDelivery>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_isoresp1.InvoiceTaxSummaryView>) {
+      return (data as List)
+              .map((e) => deserialize<_isoresp1.InvoiceTaxSummaryView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_id7zp91q.JournalLineInput>) {
       return (data as List)
               .map((e) => deserialize<_id7zp91q.JournalLineInput>(e))
@@ -2597,6 +3277,36 @@ class Protocol extends _isc.SerializationManager
       return (data as List)
               .map((e) => deserialize<_i5gsx3ds.TrialBalanceRowView>(e))
               .toList()
+          as T;
+    }
+    if (t == List<_iyx840oh.FineReviewLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyx840oh.FineReviewLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_itjvsy9x.FineReviewCurrencyView>) {
+      return (data as List)
+              .map((e) => deserialize<_itjvsy9x.FineReviewCurrencyView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeStage>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeStage>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeDeadline>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeDeadline>(e))
+              .toList()
+          as T;
+    }
+    if (t == _isc.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
           as T;
     }
     if (t == List<int>) {
@@ -2619,12 +3329,6 @@ class Protocol extends _isc.SerializationManager
               ? (data as List)
                     .map((e) => deserialize<_i30oj5nz.PurchaseReasonInput>(e))
                     .toList()
-              : null)
-          as T;
-    }
-    if (t == _isc.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
           as T;
     }
@@ -2941,9 +3645,27 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_igfm9eob.ImaginedScenario>) {
+      return (data as List)
+              .map((e) => deserialize<_igfm9eob.ImaginedScenario>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i6ysl1a4.Institution>) {
       return (data as List)
               .map((e) => deserialize<_i6ysl1a4.Institution>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i6ur910i.Contact>) {
+      return (data as List)
+              .map((e) => deserialize<_i6ur910i.Contact>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i8vm59hk.ExpectedInvoiceIncomeView>) {
+      return (data as List)
+              .map((e) => deserialize<_i8vm59hk.ExpectedInvoiceIncomeView>(e))
               .toList()
           as T;
     }
@@ -2974,6 +3696,12 @@ class Protocol extends _isc.SerializationManager
     if (t == List<_ioe147d0.AuditEvent>) {
       return (data as List)
               .map((e) => deserialize<_ioe147d0.AuditEvent>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_innzdb4x.Notice>) {
+      return (data as List)
+              .map((e) => deserialize<_innzdb4x.Notice>(e))
               .toList()
           as T;
     }
@@ -3159,6 +3887,7 @@ class Protocol extends _isc.SerializationManager
       _iuu4nkml.AgentOAuthConsentView => 'AgentOAuthConsentView',
       _ij3qsi27.AgentOAuthDecision => 'AgentOAuthDecision',
       _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
+      _i09068cv.AgentViewDocument => 'AgentViewDocument',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -3221,8 +3950,47 @@ class Protocol extends _isc.SerializationManager
       _i2pfdkbh.LifeGoalView => 'LifeGoalView',
       _i2mb1wlt.PayBenchmarkView => 'PayBenchmarkView',
       _i1zxd9tk.SpendingQuestionView => 'SpendingQuestionView',
+      _ij92xyhg.BigCostOutcomeView => 'BigCostOutcomeView',
+      _idiirwo5.ImagineChangeKind => 'ImagineChangeKind',
+      _ib3d4r3h.ImagineChoiceView => 'ImagineChoiceView',
+      _iuz810ds.ImagineIdeaView => 'ImagineIdeaView',
+      _ihuj3vhi.ImagineInputView => 'ImagineInputView',
+      _i09en1d1.ImagineRequest => 'ImagineRequest',
+      _iyhanjym.ImagineSourceView => 'ImagineSourceView',
+      _i4xkrujn.ImagineStartView => 'ImagineStartView',
+      _i8mm9rke.ImagineWorkKind => 'ImagineWorkKind',
+      _il7d0tzo.ImaginedBudgetLineView => 'ImaginedBudgetLineView',
+      _izov5ds2.ImaginedChangeInput => 'ImaginedChangeInput',
+      _i4nrenbm.ImaginedFutureView => 'ImaginedFutureView',
+      _iq8v6nbp.ImaginedScenario => 'ImaginedScenario',
+      _ieh0yveh.ImaginedYearView => 'ImaginedYearView',
+      _ird5tc3p.TakeHomeLineView => 'TakeHomeLineView',
+      _ivnlubr4.TakeHomeView => 'TakeHomeView',
       _ikgmcjq7.Institution => 'Institution',
       _iclizrec.InstitutionLocation => 'InstitutionLocation',
+      _irktx9wy.Contact => 'Contact',
+      _ieo52hxk.ContactInput => 'ContactInput',
+      _i90qtcko.ExpectedInvoiceIncomeView => 'ExpectedInvoiceIncomeView',
+      _ito1mt8v.Invoice => 'Invoice',
+      _iboc36sz.InvoiceCurrencyTotalView => 'InvoiceCurrencyTotalView',
+      _icczakah.InvoiceDelivery => 'InvoiceDelivery',
+      _iuovx7io.InvoiceDeliveryKind => 'InvoiceDeliveryKind',
+      _ifje9e7g.InvoiceDisplayState => 'InvoiceDisplayState',
+      _ifpoms2i.InvoiceDraftInput => 'InvoiceDraftInput',
+      _ip0bsqst.InvoiceLine => 'InvoiceLine',
+      _i0iogayq.InvoiceLineInput => 'InvoiceLineInput',
+      _iiutgdz3.InvoiceLineTaxKind => 'InvoiceLineTaxKind',
+      _ihl8cxh6.InvoiceListItem => 'InvoiceListItem',
+      _izc8j32w.InvoiceListView => 'InvoiceListView',
+      _inch4yaj.InvoicePayment => 'InvoicePayment',
+      _iuf7ady8.InvoiceProfile => 'InvoiceProfile',
+      _i4ohtbm3.InvoiceProfileInput => 'InvoiceProfileInput',
+      _ieagfwzz.InvoiceProfileView => 'InvoiceProfileView',
+      _iis47blz.InvoiceSource => 'InvoiceSource',
+      _it9d6hm1.InvoiceStatus => 'InvoiceStatus',
+      _ixlwp6px.InvoiceTaxRoundingMethod => 'InvoiceTaxRoundingMethod',
+      _isoresp1.InvoiceTaxSummaryView => 'InvoiceTaxSummaryView',
+      _ijzylexe.InvoiceView => 'InvoiceView',
       _iqqjzj2w.Journal => 'Journal',
       _ir2x9nup.JournalDraftConfirmation => 'JournalDraftConfirmation',
       _i6l0fo54.JournalLine => 'JournalLine',
@@ -3232,6 +4000,11 @@ class Protocol extends _isc.SerializationManager
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
+      _itjvsy9x.FineReviewCurrencyView => 'FineReviewCurrencyView',
+      _iyx840oh.FineReviewLineView => 'FineReviewLineView',
+      _imxwk3jt.FineReviewView => 'FineReviewView',
+      _is7ha23q.Notice => 'Notice',
+      _i96lg6oj.NoticeDraft => 'NoticeDraft',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
       _i4nn7aei.CarFinanceType => 'CarFinanceType',
@@ -3386,6 +4159,8 @@ class Protocol extends _isc.SerializationManager
         return 'AgentOAuthDecision';
       case _i0r4x05k.AgentOAuthRegistration():
         return 'AgentOAuthRegistration';
+      case _i09068cv.AgentViewDocument():
+        return 'AgentViewDocument';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -3500,10 +4275,88 @@ class Protocol extends _isc.SerializationManager
         return 'PayBenchmarkView';
       case _i1zxd9tk.SpendingQuestionView():
         return 'SpendingQuestionView';
+      case _ij92xyhg.BigCostOutcomeView():
+        return 'BigCostOutcomeView';
+      case _idiirwo5.ImagineChangeKind():
+        return 'ImagineChangeKind';
+      case _ib3d4r3h.ImagineChoiceView():
+        return 'ImagineChoiceView';
+      case _iuz810ds.ImagineIdeaView():
+        return 'ImagineIdeaView';
+      case _ihuj3vhi.ImagineInputView():
+        return 'ImagineInputView';
+      case _i09en1d1.ImagineRequest():
+        return 'ImagineRequest';
+      case _iyhanjym.ImagineSourceView():
+        return 'ImagineSourceView';
+      case _i4xkrujn.ImagineStartView():
+        return 'ImagineStartView';
+      case _i8mm9rke.ImagineWorkKind():
+        return 'ImagineWorkKind';
+      case _il7d0tzo.ImaginedBudgetLineView():
+        return 'ImaginedBudgetLineView';
+      case _izov5ds2.ImaginedChangeInput():
+        return 'ImaginedChangeInput';
+      case _i4nrenbm.ImaginedFutureView():
+        return 'ImaginedFutureView';
+      case _iq8v6nbp.ImaginedScenario():
+        return 'ImaginedScenario';
+      case _ieh0yveh.ImaginedYearView():
+        return 'ImaginedYearView';
+      case _ird5tc3p.TakeHomeLineView():
+        return 'TakeHomeLineView';
+      case _ivnlubr4.TakeHomeView():
+        return 'TakeHomeView';
       case _ikgmcjq7.Institution():
         return 'Institution';
       case _iclizrec.InstitutionLocation():
         return 'InstitutionLocation';
+      case _irktx9wy.Contact():
+        return 'Contact';
+      case _ieo52hxk.ContactInput():
+        return 'ContactInput';
+      case _i90qtcko.ExpectedInvoiceIncomeView():
+        return 'ExpectedInvoiceIncomeView';
+      case _ito1mt8v.Invoice():
+        return 'Invoice';
+      case _iboc36sz.InvoiceCurrencyTotalView():
+        return 'InvoiceCurrencyTotalView';
+      case _icczakah.InvoiceDelivery():
+        return 'InvoiceDelivery';
+      case _iuovx7io.InvoiceDeliveryKind():
+        return 'InvoiceDeliveryKind';
+      case _ifje9e7g.InvoiceDisplayState():
+        return 'InvoiceDisplayState';
+      case _ifpoms2i.InvoiceDraftInput():
+        return 'InvoiceDraftInput';
+      case _ip0bsqst.InvoiceLine():
+        return 'InvoiceLine';
+      case _i0iogayq.InvoiceLineInput():
+        return 'InvoiceLineInput';
+      case _iiutgdz3.InvoiceLineTaxKind():
+        return 'InvoiceLineTaxKind';
+      case _ihl8cxh6.InvoiceListItem():
+        return 'InvoiceListItem';
+      case _izc8j32w.InvoiceListView():
+        return 'InvoiceListView';
+      case _inch4yaj.InvoicePayment():
+        return 'InvoicePayment';
+      case _iuf7ady8.InvoiceProfile():
+        return 'InvoiceProfile';
+      case _i4ohtbm3.InvoiceProfileInput():
+        return 'InvoiceProfileInput';
+      case _ieagfwzz.InvoiceProfileView():
+        return 'InvoiceProfileView';
+      case _iis47blz.InvoiceSource():
+        return 'InvoiceSource';
+      case _it9d6hm1.InvoiceStatus():
+        return 'InvoiceStatus';
+      case _ixlwp6px.InvoiceTaxRoundingMethod():
+        return 'InvoiceTaxRoundingMethod';
+      case _isoresp1.InvoiceTaxSummaryView():
+        return 'InvoiceTaxSummaryView';
+      case _ijzylexe.InvoiceView():
+        return 'InvoiceView';
       case _iqqjzj2w.Journal():
         return 'Journal';
       case _ir2x9nup.JournalDraftConfirmation():
@@ -3522,6 +4375,16 @@ class Protocol extends _isc.SerializationManager
         return 'TrialBalanceView';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
+      case _itjvsy9x.FineReviewCurrencyView():
+        return 'FineReviewCurrencyView';
+      case _iyx840oh.FineReviewLineView():
+        return 'FineReviewLineView';
+      case _imxwk3jt.FineReviewView():
+        return 'FineReviewView';
+      case _is7ha23q.Notice():
+        return 'Notice';
+      case _i96lg6oj.NoticeDraft():
+        return 'NoticeDraft';
       case _ignezpci.Payee():
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
@@ -3802,6 +4665,9 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'AgentOAuthRegistration') {
       return deserialize<_i0r4x05k.AgentOAuthRegistration>(data['data']);
     }
+    if (dataClassName == 'AgentViewDocument') {
+      return deserialize<_i09068cv.AgentViewDocument>(data['data']);
+    }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);
     }
@@ -3983,11 +4849,128 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'SpendingQuestionView') {
       return deserialize<_i1zxd9tk.SpendingQuestionView>(data['data']);
     }
+    if (dataClassName == 'BigCostOutcomeView') {
+      return deserialize<_ij92xyhg.BigCostOutcomeView>(data['data']);
+    }
+    if (dataClassName == 'ImagineChangeKind') {
+      return deserialize<_idiirwo5.ImagineChangeKind>(data['data']);
+    }
+    if (dataClassName == 'ImagineChoiceView') {
+      return deserialize<_ib3d4r3h.ImagineChoiceView>(data['data']);
+    }
+    if (dataClassName == 'ImagineIdeaView') {
+      return deserialize<_iuz810ds.ImagineIdeaView>(data['data']);
+    }
+    if (dataClassName == 'ImagineInputView') {
+      return deserialize<_ihuj3vhi.ImagineInputView>(data['data']);
+    }
+    if (dataClassName == 'ImagineRequest') {
+      return deserialize<_i09en1d1.ImagineRequest>(data['data']);
+    }
+    if (dataClassName == 'ImagineSourceView') {
+      return deserialize<_iyhanjym.ImagineSourceView>(data['data']);
+    }
+    if (dataClassName == 'ImagineStartView') {
+      return deserialize<_i4xkrujn.ImagineStartView>(data['data']);
+    }
+    if (dataClassName == 'ImagineWorkKind') {
+      return deserialize<_i8mm9rke.ImagineWorkKind>(data['data']);
+    }
+    if (dataClassName == 'ImaginedBudgetLineView') {
+      return deserialize<_il7d0tzo.ImaginedBudgetLineView>(data['data']);
+    }
+    if (dataClassName == 'ImaginedChangeInput') {
+      return deserialize<_izov5ds2.ImaginedChangeInput>(data['data']);
+    }
+    if (dataClassName == 'ImaginedFutureView') {
+      return deserialize<_i4nrenbm.ImaginedFutureView>(data['data']);
+    }
+    if (dataClassName == 'ImaginedScenario') {
+      return deserialize<_iq8v6nbp.ImaginedScenario>(data['data']);
+    }
+    if (dataClassName == 'ImaginedYearView') {
+      return deserialize<_ieh0yveh.ImaginedYearView>(data['data']);
+    }
+    if (dataClassName == 'TakeHomeLineView') {
+      return deserialize<_ird5tc3p.TakeHomeLineView>(data['data']);
+    }
+    if (dataClassName == 'TakeHomeView') {
+      return deserialize<_ivnlubr4.TakeHomeView>(data['data']);
+    }
     if (dataClassName == 'Institution') {
       return deserialize<_ikgmcjq7.Institution>(data['data']);
     }
     if (dataClassName == 'InstitutionLocation') {
       return deserialize<_iclizrec.InstitutionLocation>(data['data']);
+    }
+    if (dataClassName == 'Contact') {
+      return deserialize<_irktx9wy.Contact>(data['data']);
+    }
+    if (dataClassName == 'ContactInput') {
+      return deserialize<_ieo52hxk.ContactInput>(data['data']);
+    }
+    if (dataClassName == 'ExpectedInvoiceIncomeView') {
+      return deserialize<_i90qtcko.ExpectedInvoiceIncomeView>(data['data']);
+    }
+    if (dataClassName == 'Invoice') {
+      return deserialize<_ito1mt8v.Invoice>(data['data']);
+    }
+    if (dataClassName == 'InvoiceCurrencyTotalView') {
+      return deserialize<_iboc36sz.InvoiceCurrencyTotalView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDelivery') {
+      return deserialize<_icczakah.InvoiceDelivery>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDeliveryKind') {
+      return deserialize<_iuovx7io.InvoiceDeliveryKind>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDisplayState') {
+      return deserialize<_ifje9e7g.InvoiceDisplayState>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDraftInput') {
+      return deserialize<_ifpoms2i.InvoiceDraftInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLine') {
+      return deserialize<_ip0bsqst.InvoiceLine>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLineInput') {
+      return deserialize<_i0iogayq.InvoiceLineInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLineTaxKind') {
+      return deserialize<_iiutgdz3.InvoiceLineTaxKind>(data['data']);
+    }
+    if (dataClassName == 'InvoiceListItem') {
+      return deserialize<_ihl8cxh6.InvoiceListItem>(data['data']);
+    }
+    if (dataClassName == 'InvoiceListView') {
+      return deserialize<_izc8j32w.InvoiceListView>(data['data']);
+    }
+    if (dataClassName == 'InvoicePayment') {
+      return deserialize<_inch4yaj.InvoicePayment>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfile') {
+      return deserialize<_iuf7ady8.InvoiceProfile>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfileInput') {
+      return deserialize<_i4ohtbm3.InvoiceProfileInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfileView') {
+      return deserialize<_ieagfwzz.InvoiceProfileView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceSource') {
+      return deserialize<_iis47blz.InvoiceSource>(data['data']);
+    }
+    if (dataClassName == 'InvoiceStatus') {
+      return deserialize<_it9d6hm1.InvoiceStatus>(data['data']);
+    }
+    if (dataClassName == 'InvoiceTaxRoundingMethod') {
+      return deserialize<_ixlwp6px.InvoiceTaxRoundingMethod>(data['data']);
+    }
+    if (dataClassName == 'InvoiceTaxSummaryView') {
+      return deserialize<_isoresp1.InvoiceTaxSummaryView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceView') {
+      return deserialize<_ijzylexe.InvoiceView>(data['data']);
     }
     if (dataClassName == 'Journal') {
       return deserialize<_iqqjzj2w.Journal>(data['data']);
@@ -4015,6 +4998,21 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);
+    }
+    if (dataClassName == 'FineReviewCurrencyView') {
+      return deserialize<_itjvsy9x.FineReviewCurrencyView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewLineView') {
+      return deserialize<_iyx840oh.FineReviewLineView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewView') {
+      return deserialize<_imxwk3jt.FineReviewView>(data['data']);
+    }
+    if (dataClassName == 'Notice') {
+      return deserialize<_is7ha23q.Notice>(data['data']);
+    }
+    if (dataClassName == 'NoticeDraft') {
+      return deserialize<_i96lg6oj.NoticeDraft>(data['data']);
     }
     if (dataClassName == 'Payee') {
       return deserialize<_ignezpci.Payee>(data['data']);

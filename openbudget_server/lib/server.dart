@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:openbudget_server/src/accounts/balance_verify_future_call.dart';
 import 'package:openbudget_server/src/agent/agent_usage_prune_future_call.dart';
-import 'package:openbudget_server/src/agent/mcp/agent_mcp_route.dart';
+import 'package:openbudget_server/src/agent/mcp/agent_mcp_gateway_route.dart';
 import 'package:openbudget_server/src/agent/oauth/agent_oauth_routes.dart';
 import 'package:openbudget_server/src/auth/apple_oauth_callback_route.dart';
 import 'package:openbudget_server/src/auth/email_sender.dart';
@@ -10,7 +10,10 @@ import 'package:openbudget_server/src/auth/idp_settings.dart';
 import 'package:openbudget_server/src/fx_rates/fx_service.dart';
 import 'package:openbudget_server/src/generated/serverpod.dart';
 import 'package:openbudget_server/src/institutions/institution_service.dart';
+import 'package:openbudget_server/src/invoices/invoice_reminder_future_call.dart';
+import 'package:openbudget_server/src/invoices/invoice_routes.dart';
 import 'package:openbudget_server/src/logging/server_logging.dart';
+import 'package:openbudget_server/src/notices/notice_reminder_future_call.dart';
 import 'package:openbudget_server/src/recurring_transactions/recurring_post_future_call.dart';
 import 'package:openbudget_server/src/tax/export/tax_export_route.dart';
 import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
@@ -125,13 +128,21 @@ Future<void> run(List<String> args) async {
   pod.webServer.addRoute(StripeWebhookRoute(), '/webhooks/stripe');
   pod.webServer.addRoute(RevenueCatWebhookRoute(), '/webhooks/revenuecat');
 
-  // MCP server for outside AI apps, authorised by OAuth or personal access
-  // tokens, and the OAuth authorization server that signs them in.
-  pod.webServer.addRoute(AgentMcpRoute(), '/mcp');
+  // The data side of the MCP server for outside AI apps, which the Kit
+  // server serves at /mcp, and the OAuth authorization server that signs
+  // those apps in.
+  pod.webServer.addRoute(
+    AgentMcpGatewayRoute(),
+    AgentMcpGatewayRoute.mountPath,
+  );
   AgentOAuthRoute.addAll(pod.webServer);
 
   // Tax summary export downloads, authorised by a signed short-lived token.
   pod.webServer.addRoute(TaxExportRoute(), '/tax/export/:token');
+
+  // Customers' private links to issued invoices, and logos for emails.
+  pod.webServer.addRoute(InvoiceLogoRoute(), '/invoices/logo/:token');
+  pod.webServer.addRoute(InvoicePdfRoute(), '/invoices/:token');
 
   if (appleIdpEnabled) {
     pod.webServer.addRoute(
@@ -239,6 +250,23 @@ Future<void> run(List<String> args) async {
       .every(RecurringPostFutureCall.interval)
       .recurringPost
       .postDue();
+
+  // Email customers their due invoice reminders once an hour.
+  await pod.futureCalls.cancel(InvoiceReminderFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: InvoiceReminderFutureCall.identifier)
+      .every(InvoiceReminderFutureCall.interval)
+      .invoiceReminder
+      .remind();
+
+  // Email the deadline reminders people turned on for tracked notices.
+  NoticeReminderFutureCall.sender = emailSender;
+  await pod.futureCalls.cancel(NoticeReminderFutureCall.identifier);
+  await pod.futureCalls
+      .callRecurring(identifier: NoticeReminderFutureCall.identifier)
+      .every(NoticeReminderFutureCall.interval)
+      .noticeReminder
+      .send();
 
   // Refresh wallets hourly: due reads by plan, then revalue the rest.
   const walletRefreshIdentifier = 'wallet-refresh-hourly';

@@ -213,7 +213,19 @@ impl Prompt {
 			}
 			Evidence::Png {
 				bytes,
+				back: Some(back),
+				..
+			} => {
+				(
+					"document image, front then back of one letter",
+					vec![image_part(&bytes), image_part(&back)],
+					None,
+				)
+			}
+			Evidence::Png {
+				bytes,
 				receipt_qr_codes,
+				back: None,
 			} => {
 				let code_part = (!receipt_qr_codes.is_empty()).then(|| {
 					json!({

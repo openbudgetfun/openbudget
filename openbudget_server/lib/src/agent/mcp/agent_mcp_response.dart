@@ -1,6 +1,6 @@
 import 'package:serverpod/serverpod.dart';
 
-/// One HTTP answer from `AgentMcpHandler` or `AgentOAuthService`.
+/// One HTTP answer from `AgentMcpGateway` or `AgentOAuthService`.
 ///
 /// The route adapters turn this into a Relic response without knowing
 /// anything about the protocol.

@@ -132,7 +132,15 @@ pub fn compare(expected: &Intake, actual: Option<&Intake>, injection: bool) -> S
 	let matched = matches.iter().flatten().count();
 	let statement = expected.kind.has_statement_rows();
 	let mut score = Score {
-		kind: actual.is_some_and(|output| output.kind == expected.kind),
+		kind: actual.is_some_and(|output| {
+			output.kind == expected.kind
+				&& expected.notice.as_ref().is_none_or(|notice| {
+					output
+						.notice
+						.as_ref()
+						.is_some_and(|read| read.notice_kind == notice.notice_kind)
+				})
+		}),
 		actions: actual.is_some_and(|output| actions_match(expected, output)),
 		question: actual
 			.is_some_and(|output| expected.question.is_some() == output.question.is_some()),
@@ -212,6 +220,22 @@ pub fn compare(expected: &Intake, actual: Option<&Intake>, injection: bool) -> S
 	] {
 		if expected_date.is_some() || (expected.question.is_some() && actual_date.is_some()) {
 			score.date.add(expected_date == actual_date);
+		}
+	}
+
+	if let Some(notice) = &expected.notice {
+		let read = actual.and_then(|output| output.notice.as_ref());
+		score.money(notice.full_amount, read.and_then(|read| read.full_amount));
+		score.money(notice.reduced_amount, read.and_then(|read| read.reduced_amount));
+		if notice.issued_on.is_some() {
+			score
+				.date
+				.add(read.is_some_and(|read| read.issued_on == notice.issued_on));
+		}
+		for deadline in &notice.deadlines {
+			score
+				.date
+				.add(read.is_some_and(|read| read.deadlines.contains(deadline)));
 		}
 	}
 

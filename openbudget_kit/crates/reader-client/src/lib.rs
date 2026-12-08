@@ -95,6 +95,56 @@ impl Client {
 			.await
 	}
 
+	/// Draws a saved agent view with the person's `inputs`, for the app's
+	/// `/views/<id>` page. The answer holds the view's `title` and a `result`
+	/// to hand to the view's widget as a tool result.
+	pub async fn render_view(
+		&self,
+		token: &str,
+		view: Uuid,
+		inputs: &serde_json::Value,
+	) -> Result<serde_json::Value, Error> {
+		let body = serde_json::to_vec(&serde_json::json!({ "inputs": inputs }))
+			.map_err(|_| Error::Transport)?;
+		let request = Request {
+			method: Method::Post,
+			url: self
+				.origin
+				.join(&format!("/api/views/v1/{view}/render"))
+				.map_err(|_| Error::InvalidOrigin)?
+				.to_string(),
+			headers: vec![
+				Header {
+					name: "authorization".into(),
+					value: format!("Bearer {token}").into_bytes(),
+				},
+				Header {
+					name: "content-type".into(),
+					value: b"application/json".to_vec(),
+				},
+			],
+			body,
+		};
+		let Response { status, body, .. } = self.execute(request).await?;
+		if body.len() > MAX_RESPONSE_BYTES {
+			return Err(Error::InvalidResponse(status));
+		}
+		if status == 200 {
+			return serde_json::from_slice(&body).map_err(|_| Error::InvalidResponse(status));
+		}
+		Err(Error::Rejected {
+			status,
+			problem: Problem {
+				code: match status {
+					401 => ProblemCode::AuthenticationRequired,
+					404 => ProblemCode::BudgetUnavailable,
+					_ => ProblemCode::ServiceUnavailable,
+				},
+				message: String::new(),
+			},
+		})
+	}
+
 	async fn request<T: DeserializeOwned>(
 		&self,
 		method: Method,

@@ -1,0 +1,22 @@
+### One thing that is different in an imagined future.
+class: ImaginedChangeInput
+fields:
+  kind: ImagineChangeKind
+  ### Short words for it, at most 80 characters.
+  label: String
+  ### Base-currency minor units: pay a year for salary, a month for
+  ### extraIncome and newCost, once for bigCost.
+  amountMinor: int
+  ### Basis points for raise and lifestyle; negative for less.
+  bps: int
+  ### Months from now before it starts.
+  startMonth: int
+  ### How long it lasts; null for good. For bigCost, the months within
+  ### which it is wanted.
+  months: int?
+  ### How a new salary is earned.
+  work: ImagineWorkKind
+  ### A new cost that is a need rather than a want.
+  essential: bool
+  ### A big cost that leaves something worth what it cost, such as a home.
+  keepsValue: bool

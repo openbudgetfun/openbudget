@@ -1,0 +1,11 @@
+### The invoice profile with a preview of the next number and the logo's
+### public address.
+class: InvoiceProfileView
+fields:
+  profile: InvoiceProfile
+  ### False until the owner saves the profile for the first time.
+  saved: bool
+  nextNumberPreview: String
+  ### The lowest next number the series may be set to.
+  lowestNextNumber: int
+  logoUrl: String?

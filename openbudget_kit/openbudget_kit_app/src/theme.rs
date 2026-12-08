@@ -311,6 +311,26 @@ pub const CATEGORY_ACCENTS: [Tone; 3] = [
 	tone(0xe5_8b_d9, 0xf0_8b_e6),
 ];
 
+/// Brand colours offered for invoices and their emails, named for the
+/// owner. They print on white paper, so each is dark enough for white text;
+/// the owner can type any other.
+pub const INVOICE_ACCENTS: [(&str, &str); 8] = [
+	("Teal", "#0F766E"),
+	("Blue", "#2342C8"),
+	("Grape", "#7C3AED"),
+	("Pink", "#BE185D"),
+	("Coral", "#C2410C"),
+	("Gold", "#A16207"),
+	("Green", "#15803D"),
+	("Charcoal", "#1F2937"),
+];
+
+/// An owner's brand colour, the same in both appearances: it is what the
+/// customer will see on paper.
+pub fn accent_tone(red: u8, green: u8, blue: u8) -> Tone {
+	Tone::fixed(Rgba::new(red, green, blue, 255))
+}
+
 /// The state of an amount of money, each with one colour in both
 /// appearances: green for money with a job, apricot for money a target still
 /// needs, red-pink for overspent, grey for nothing left.

@@ -7,6 +7,7 @@ pub(crate) mod appearance;
 pub(crate) mod books;
 pub(crate) mod import_csv;
 pub(crate) mod intake;
+pub(crate) mod notices;
 pub(crate) mod reader;
 pub(crate) mod register;
 

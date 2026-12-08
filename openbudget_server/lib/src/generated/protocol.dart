@@ -48,8 +48,14 @@ import 'package:openbudget_server/src/generated/envelopes/envelope.dart'
     as _igwnqatb;
 import 'package:openbudget_server/src/generated/goals/life_goal_view.dart'
     as _il4qra11;
+import 'package:openbudget_server/src/generated/imagine/imagined_scenario.dart'
+    as _id1312js;
 import 'package:openbudget_server/src/generated/institutions/institution.dart'
     as _izagyfe8;
+import 'package:openbudget_server/src/generated/invoices/contact.dart'
+    as _ikhzwrbf;
+import 'package:openbudget_server/src/generated/invoices/expected_invoice_income_view.dart'
+    as _ifao5zfc;
 import 'package:openbudget_server/src/generated/ledger/journal.dart'
     as _ixvlhhyv;
 import 'package:openbudget_server/src/generated/ledger/journal_line.dart'
@@ -58,6 +64,8 @@ import 'package:openbudget_server/src/generated/ledger/journal_line_input.dart'
     as _in0sxdux;
 import 'package:openbudget_server/src/generated/ledger/ledger_account.dart'
     as _iab1c098;
+import 'package:openbudget_server/src/generated/notices/notice.dart'
+    as _ild31pb0;
 import 'package:openbudget_server/src/generated/payees/payee.dart' as _i2xhh3nq;
 import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
@@ -132,6 +140,8 @@ import 'agent/oauth/agent_oauth_decision.dart' as _ij3qsi27;
 import 'agent/oauth/agent_oauth_grant.dart' as _ics6i9qq;
 import 'agent/oauth/agent_oauth_registration.dart' as _i0r4x05k;
 import 'agent/oauth/agent_oauth_request.dart' as _ijin0210;
+import 'agent/views/agent_view.dart' as _iufeehk4;
+import 'agent/views/agent_view_document.dart' as _i09068cv;
 import 'audit/audit_action.dart' as _iqje9mi5;
 import 'audit/audit_event.dart' as _ijhj7cd7;
 import 'audit/audit_subject.dart' as _i2sn5a56;
@@ -194,8 +204,47 @@ import 'goals/life_goal_kind.dart' as _igjfd3zu;
 import 'goals/life_goal_view.dart' as _i2pfdkbh;
 import 'goals/pay_benchmark_view.dart' as _i2mb1wlt;
 import 'goals/spending_question_view.dart' as _i1zxd9tk;
+import 'imagine/big_cost_outcome_view.dart' as _ij92xyhg;
+import 'imagine/imagine_change_kind.dart' as _idiirwo5;
+import 'imagine/imagine_choice_view.dart' as _ib3d4r3h;
+import 'imagine/imagine_idea_view.dart' as _iuz810ds;
+import 'imagine/imagine_input_view.dart' as _ihuj3vhi;
+import 'imagine/imagine_request.dart' as _i09en1d1;
+import 'imagine/imagine_source_view.dart' as _iyhanjym;
+import 'imagine/imagine_start_view.dart' as _i4xkrujn;
+import 'imagine/imagine_work_kind.dart' as _i8mm9rke;
+import 'imagine/imagined_budget_line_view.dart' as _il7d0tzo;
+import 'imagine/imagined_change_input.dart' as _izov5ds2;
+import 'imagine/imagined_future_view.dart' as _i4nrenbm;
+import 'imagine/imagined_scenario.dart' as _iq8v6nbp;
+import 'imagine/imagined_year_view.dart' as _ieh0yveh;
+import 'imagine/take_home_line_view.dart' as _ird5tc3p;
+import 'imagine/take_home_view.dart' as _ivnlubr4;
 import 'institutions/institution.dart' as _ikgmcjq7;
 import 'institutions/institution_location.dart' as _iclizrec;
+import 'invoices/contact.dart' as _irktx9wy;
+import 'invoices/contact_input.dart' as _ieo52hxk;
+import 'invoices/expected_invoice_income_view.dart' as _i90qtcko;
+import 'invoices/invoice.dart' as _ito1mt8v;
+import 'invoices/invoice_currency_total_view.dart' as _iboc36sz;
+import 'invoices/invoice_delivery.dart' as _icczakah;
+import 'invoices/invoice_delivery_kind.dart' as _iuovx7io;
+import 'invoices/invoice_display_state.dart' as _ifje9e7g;
+import 'invoices/invoice_draft_input.dart' as _ifpoms2i;
+import 'invoices/invoice_line.dart' as _ip0bsqst;
+import 'invoices/invoice_line_input.dart' as _i0iogayq;
+import 'invoices/invoice_line_tax_kind.dart' as _iiutgdz3;
+import 'invoices/invoice_list_item.dart' as _ihl8cxh6;
+import 'invoices/invoice_list_view.dart' as _izc8j32w;
+import 'invoices/invoice_payment.dart' as _inch4yaj;
+import 'invoices/invoice_profile.dart' as _iuf7ady8;
+import 'invoices/invoice_profile_input.dart' as _i4ohtbm3;
+import 'invoices/invoice_profile_view.dart' as _ieagfwzz;
+import 'invoices/invoice_source.dart' as _iis47blz;
+import 'invoices/invoice_status.dart' as _it9d6hm1;
+import 'invoices/invoice_tax_rounding_method.dart' as _ixlwp6px;
+import 'invoices/invoice_tax_summary_view.dart' as _isoresp1;
+import 'invoices/invoice_view.dart' as _ijzylexe;
 import 'ledger/journal.dart' as _iqqjzj2w;
 import 'ledger/journal_draft_confirmation.dart' as _ir2x9nup;
 import 'ledger/journal_line.dart' as _i6l0fo54;
@@ -205,6 +254,11 @@ import 'ledger/ledger_period_lock.dart' as _i7t4btg4;
 import 'ledger/trial_balance_row_view.dart' as _i5gsx3ds;
 import 'ledger/trial_balance_view.dart' as _i7q128aw;
 import 'monthly_allocations/monthly_allocation.dart' as _igdgld5u;
+import 'notices/fine_review_currency_view.dart' as _itjvsy9x;
+import 'notices/fine_review_line_view.dart' as _iyx840oh;
+import 'notices/fine_review_view.dart' as _imxwk3jt;
+import 'notices/notice.dart' as _is7ha23q;
+import 'notices/notice_draft.dart' as _i96lg6oj;
 import 'payees/payee.dart' as _ignezpci;
 import 'plaid/plaid_connection.dart' as _i1vmvtrm;
 import 'purchase/car_finance_type.dart' as _i4nn7aei;
@@ -332,6 +386,8 @@ export 'agent/oauth/agent_oauth_decision.dart';
 export 'agent/oauth/agent_oauth_grant.dart';
 export 'agent/oauth/agent_oauth_registration.dart';
 export 'agent/oauth/agent_oauth_request.dart';
+export 'agent/views/agent_view.dart';
+export 'agent/views/agent_view_document.dart';
 export 'audit/audit_action.dart';
 export 'audit/audit_event.dart';
 export 'audit/audit_subject.dart';
@@ -392,8 +448,47 @@ export 'goals/life_goal_kind.dart';
 export 'goals/life_goal_view.dart';
 export 'goals/pay_benchmark_view.dart';
 export 'goals/spending_question_view.dart';
+export 'imagine/big_cost_outcome_view.dart';
+export 'imagine/imagine_change_kind.dart';
+export 'imagine/imagine_choice_view.dart';
+export 'imagine/imagine_idea_view.dart';
+export 'imagine/imagine_input_view.dart';
+export 'imagine/imagine_request.dart';
+export 'imagine/imagine_source_view.dart';
+export 'imagine/imagine_start_view.dart';
+export 'imagine/imagine_work_kind.dart';
+export 'imagine/imagined_budget_line_view.dart';
+export 'imagine/imagined_change_input.dart';
+export 'imagine/imagined_future_view.dart';
+export 'imagine/imagined_scenario.dart';
+export 'imagine/imagined_year_view.dart';
+export 'imagine/take_home_line_view.dart';
+export 'imagine/take_home_view.dart';
 export 'institutions/institution.dart';
 export 'institutions/institution_location.dart';
+export 'invoices/contact.dart';
+export 'invoices/contact_input.dart';
+export 'invoices/expected_invoice_income_view.dart';
+export 'invoices/invoice.dart';
+export 'invoices/invoice_currency_total_view.dart';
+export 'invoices/invoice_delivery.dart';
+export 'invoices/invoice_delivery_kind.dart';
+export 'invoices/invoice_display_state.dart';
+export 'invoices/invoice_draft_input.dart';
+export 'invoices/invoice_line.dart';
+export 'invoices/invoice_line_input.dart';
+export 'invoices/invoice_line_tax_kind.dart';
+export 'invoices/invoice_list_item.dart';
+export 'invoices/invoice_list_view.dart';
+export 'invoices/invoice_payment.dart';
+export 'invoices/invoice_profile.dart';
+export 'invoices/invoice_profile_input.dart';
+export 'invoices/invoice_profile_view.dart';
+export 'invoices/invoice_source.dart';
+export 'invoices/invoice_status.dart';
+export 'invoices/invoice_tax_rounding_method.dart';
+export 'invoices/invoice_tax_summary_view.dart';
+export 'invoices/invoice_view.dart';
 export 'ledger/journal.dart';
 export 'ledger/journal_draft_confirmation.dart';
 export 'ledger/journal_line.dart';
@@ -403,6 +498,11 @@ export 'ledger/ledger_period_lock.dart';
 export 'ledger/trial_balance_row_view.dart';
 export 'ledger/trial_balance_view.dart';
 export 'monthly_allocations/monthly_allocation.dart';
+export 'notices/fine_review_currency_view.dart';
+export 'notices/fine_review_line_view.dart';
+export 'notices/fine_review_view.dart';
+export 'notices/notice.dart';
+export 'notices/notice_draft.dart';
 export 'payees/payee.dart';
 export 'plaid/plaid_connection.dart';
 export 'purchase/car_finance_type.dart';
@@ -544,6 +644,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ics6i9qq.AgentOAuthGrant>,
           _is.getType<_i0r4x05k.AgentOAuthRegistration>,
           _is.getType<_ijin0210.AgentOAuthRequest>,
+          _is.getType<_iufeehk4.AgentView>,
+          _is.getType<_i09068cv.AgentViewDocument>,
           _is.getType<_iqje9mi5.AuditAction>,
           _is.getType<_ijhj7cd7.AuditEvent>,
           _is.getType<_i2sn5a56.AuditSubject>,
@@ -605,8 +707,47 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2pfdkbh.LifeGoalView>,
           _is.getType<_i2mb1wlt.PayBenchmarkView>,
           _is.getType<_i1zxd9tk.SpendingQuestionView>,
+          _is.getType<_ij92xyhg.BigCostOutcomeView>,
+          _is.getType<_idiirwo5.ImagineChangeKind>,
+          _is.getType<_ib3d4r3h.ImagineChoiceView>,
+          _is.getType<_iuz810ds.ImagineIdeaView>,
+          _is.getType<_ihuj3vhi.ImagineInputView>,
+          _is.getType<_i09en1d1.ImagineRequest>,
+          _is.getType<_iyhanjym.ImagineSourceView>,
+          _is.getType<_i4xkrujn.ImagineStartView>,
+          _is.getType<_i8mm9rke.ImagineWorkKind>,
+          _is.getType<_il7d0tzo.ImaginedBudgetLineView>,
+          _is.getType<_izov5ds2.ImaginedChangeInput>,
+          _is.getType<_i4nrenbm.ImaginedFutureView>,
+          _is.getType<_iq8v6nbp.ImaginedScenario>,
+          _is.getType<_ieh0yveh.ImaginedYearView>,
+          _is.getType<_ird5tc3p.TakeHomeLineView>,
+          _is.getType<_ivnlubr4.TakeHomeView>,
           _is.getType<_ikgmcjq7.Institution>,
           _is.getType<_iclizrec.InstitutionLocation>,
+          _is.getType<_irktx9wy.Contact>,
+          _is.getType<_ieo52hxk.ContactInput>,
+          _is.getType<_i90qtcko.ExpectedInvoiceIncomeView>,
+          _is.getType<_ito1mt8v.Invoice>,
+          _is.getType<_iboc36sz.InvoiceCurrencyTotalView>,
+          _is.getType<_icczakah.InvoiceDelivery>,
+          _is.getType<_iuovx7io.InvoiceDeliveryKind>,
+          _is.getType<_ifje9e7g.InvoiceDisplayState>,
+          _is.getType<_ifpoms2i.InvoiceDraftInput>,
+          _is.getType<_ip0bsqst.InvoiceLine>,
+          _is.getType<_i0iogayq.InvoiceLineInput>,
+          _is.getType<_iiutgdz3.InvoiceLineTaxKind>,
+          _is.getType<_ihl8cxh6.InvoiceListItem>,
+          _is.getType<_izc8j32w.InvoiceListView>,
+          _is.getType<_inch4yaj.InvoicePayment>,
+          _is.getType<_iuf7ady8.InvoiceProfile>,
+          _is.getType<_i4ohtbm3.InvoiceProfileInput>,
+          _is.getType<_ieagfwzz.InvoiceProfileView>,
+          _is.getType<_iis47blz.InvoiceSource>,
+          _is.getType<_it9d6hm1.InvoiceStatus>,
+          _is.getType<_ixlwp6px.InvoiceTaxRoundingMethod>,
+          _is.getType<_isoresp1.InvoiceTaxSummaryView>,
+          _is.getType<_ijzylexe.InvoiceView>,
           _is.getType<_iqqjzj2w.Journal>,
           _is.getType<_ir2x9nup.JournalDraftConfirmation>,
           _is.getType<_i6l0fo54.JournalLine>,
@@ -616,6 +757,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i5gsx3ds.TrialBalanceRowView>,
           _is.getType<_i7q128aw.TrialBalanceView>,
           _is.getType<_igdgld5u.MonthlyAllocation>,
+          _is.getType<_itjvsy9x.FineReviewCurrencyView>,
+          _is.getType<_iyx840oh.FineReviewLineView>,
+          _is.getType<_imxwk3jt.FineReviewView>,
+          _is.getType<_is7ha23q.Notice>,
+          _is.getType<_i96lg6oj.NoticeDraft>,
           _is.getType<_ignezpci.Payee>,
           _is.getType<_i1vmvtrm.PlaidConnection>,
           _is.getType<_i4nn7aei.CarFinanceType>,
@@ -743,6 +889,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ics6i9qq.AgentOAuthGrant?>,
           _is.getType<_i0r4x05k.AgentOAuthRegistration?>,
           _is.getType<_ijin0210.AgentOAuthRequest?>,
+          _is.getType<_iufeehk4.AgentView?>,
+          _is.getType<_i09068cv.AgentViewDocument?>,
           _is.getType<_iqje9mi5.AuditAction?>,
           _is.getType<_ijhj7cd7.AuditEvent?>,
           _is.getType<_i2sn5a56.AuditSubject?>,
@@ -804,8 +952,47 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2pfdkbh.LifeGoalView?>,
           _is.getType<_i2mb1wlt.PayBenchmarkView?>,
           _is.getType<_i1zxd9tk.SpendingQuestionView?>,
+          _is.getType<_ij92xyhg.BigCostOutcomeView?>,
+          _is.getType<_idiirwo5.ImagineChangeKind?>,
+          _is.getType<_ib3d4r3h.ImagineChoiceView?>,
+          _is.getType<_iuz810ds.ImagineIdeaView?>,
+          _is.getType<_ihuj3vhi.ImagineInputView?>,
+          _is.getType<_i09en1d1.ImagineRequest?>,
+          _is.getType<_iyhanjym.ImagineSourceView?>,
+          _is.getType<_i4xkrujn.ImagineStartView?>,
+          _is.getType<_i8mm9rke.ImagineWorkKind?>,
+          _is.getType<_il7d0tzo.ImaginedBudgetLineView?>,
+          _is.getType<_izov5ds2.ImaginedChangeInput?>,
+          _is.getType<_i4nrenbm.ImaginedFutureView?>,
+          _is.getType<_iq8v6nbp.ImaginedScenario?>,
+          _is.getType<_ieh0yveh.ImaginedYearView?>,
+          _is.getType<_ird5tc3p.TakeHomeLineView?>,
+          _is.getType<_ivnlubr4.TakeHomeView?>,
           _is.getType<_ikgmcjq7.Institution?>,
           _is.getType<_iclizrec.InstitutionLocation?>,
+          _is.getType<_irktx9wy.Contact?>,
+          _is.getType<_ieo52hxk.ContactInput?>,
+          _is.getType<_i90qtcko.ExpectedInvoiceIncomeView?>,
+          _is.getType<_ito1mt8v.Invoice?>,
+          _is.getType<_iboc36sz.InvoiceCurrencyTotalView?>,
+          _is.getType<_icczakah.InvoiceDelivery?>,
+          _is.getType<_iuovx7io.InvoiceDeliveryKind?>,
+          _is.getType<_ifje9e7g.InvoiceDisplayState?>,
+          _is.getType<_ifpoms2i.InvoiceDraftInput?>,
+          _is.getType<_ip0bsqst.InvoiceLine?>,
+          _is.getType<_i0iogayq.InvoiceLineInput?>,
+          _is.getType<_iiutgdz3.InvoiceLineTaxKind?>,
+          _is.getType<_ihl8cxh6.InvoiceListItem?>,
+          _is.getType<_izc8j32w.InvoiceListView?>,
+          _is.getType<_inch4yaj.InvoicePayment?>,
+          _is.getType<_iuf7ady8.InvoiceProfile?>,
+          _is.getType<_i4ohtbm3.InvoiceProfileInput?>,
+          _is.getType<_ieagfwzz.InvoiceProfileView?>,
+          _is.getType<_iis47blz.InvoiceSource?>,
+          _is.getType<_it9d6hm1.InvoiceStatus?>,
+          _is.getType<_ixlwp6px.InvoiceTaxRoundingMethod?>,
+          _is.getType<_isoresp1.InvoiceTaxSummaryView?>,
+          _is.getType<_ijzylexe.InvoiceView?>,
           _is.getType<_iqqjzj2w.Journal?>,
           _is.getType<_ir2x9nup.JournalDraftConfirmation?>,
           _is.getType<_i6l0fo54.JournalLine?>,
@@ -815,6 +1002,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i5gsx3ds.TrialBalanceRowView?>,
           _is.getType<_i7q128aw.TrialBalanceView?>,
           _is.getType<_igdgld5u.MonthlyAllocation?>,
+          _is.getType<_itjvsy9x.FineReviewCurrencyView?>,
+          _is.getType<_iyx840oh.FineReviewLineView?>,
+          _is.getType<_imxwk3jt.FineReviewView?>,
+          _is.getType<_is7ha23q.Notice?>,
+          _is.getType<_i96lg6oj.NoticeDraft?>,
           _is.getType<_ignezpci.Payee?>,
           _is.getType<_i1vmvtrm.PlaidConnection?>,
           _is.getType<_i4nn7aei.CarFinanceType?>,
@@ -926,13 +1118,33 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_iyudl84j.GoalInputView>>,
           _is.getType<List<_ii4xxxef.IncomeIdeaView>>,
           _is.getType<List<_i2mb1wlt.PayBenchmarkView>>,
+          _is.getType<List<_ihuj3vhi.ImagineInputView>>,
+          _is.getType<List<_ib3d4r3h.ImagineChoiceView>>,
+          _is.getType<List<_izov5ds2.ImaginedChangeInput>>,
+          _is.getType<List<_iuz810ds.ImagineIdeaView>>,
+          _is.getType<List<_iyhanjym.ImagineSourceView>>,
+          _is.getType<List<_il7d0tzo.ImaginedBudgetLineView>>,
+          _is.getType<List<_ieh0yveh.ImaginedYearView>>,
+          _is.getType<List<_ij92xyhg.BigCostOutcomeView>>,
+          _is.getType<List<_ird5tc3p.TakeHomeLineView>>,
+          _is.getType<List<_i0iogayq.InvoiceLineInput>>,
+          _is.getType<List<_ihl8cxh6.InvoiceListItem>>,
+          _is.getType<List<_iboc36sz.InvoiceCurrencyTotalView>>,
+          _is.getType<List<_ip0bsqst.InvoiceLine>>,
+          _is.getType<List<_inch4yaj.InvoicePayment>>,
+          _is.getType<List<_icczakah.InvoiceDelivery>>,
+          _is.getType<List<_isoresp1.InvoiceTaxSummaryView>>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
+          _is.getType<List<_iyx840oh.FineReviewLineView>>,
+          _is.getType<List<_itjvsy9x.FineReviewCurrencyView>>,
+          _is.getType<List<_ifz8weqz.NoticeStage>>,
+          _is.getType<List<_ifz8weqz.NoticeDeadline>>,
+          _is.getType<List<String>?>,
           _is.getType<List<int>>,
           _is.getType<List<_izfz06qu.CarOptionInput>>,
           _is.getType<List<_i30oj5nz.PurchaseReasonInput>>,
           _is.getType<List<_i30oj5nz.PurchaseReasonInput>?>,
-          _is.getType<List<String>?>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<_is.UuidValue>?>,
           _is.getType<List<_icz5q7ga.CarOptionView>>,
@@ -985,12 +1197,16 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_iuyjld9f.EnvelopeGoal>>,
           _is.getType<List<_igwnqatb.Envelope>>,
           _is.getType<List<_il4qra11.LifeGoalView>>,
+          _is.getType<List<_id1312js.ImaginedScenario>>,
           _is.getType<List<_izagyfe8.Institution>>,
+          _is.getType<List<_ikhzwrbf.Contact>>,
+          _is.getType<List<_ifao5zfc.ExpectedInvoiceIncomeView>>,
           _is.getType<List<_iab1c098.LedgerAccount>>,
           _is.getType<List<_in0sxdux.JournalLineInput>>,
           _is.getType<List<_ixvlhhyv.Journal>>,
           _is.getType<List<_icjh3b69.JournalLine>>,
           _is.getType<List<_ictk02ka.AuditEvent>>,
+          _is.getType<List<_ild31pb0.Notice>>,
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
           _is.getType<List<_iuwummlr.LifePreference>>,
@@ -1055,6 +1271,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'AgentOAuthGrant',
           'AgentOAuthRegistration',
           'AgentOAuthRequest',
+          'AgentView',
+          'AgentViewDocument',
           'AuditAction',
           'AuditEvent',
           'AuditSubject',
@@ -1116,8 +1334,47 @@ class Protocol extends _is.DatabaseSerializationManager
           'LifeGoalView',
           'PayBenchmarkView',
           'SpendingQuestionView',
+          'BigCostOutcomeView',
+          'ImagineChangeKind',
+          'ImagineChoiceView',
+          'ImagineIdeaView',
+          'ImagineInputView',
+          'ImagineRequest',
+          'ImagineSourceView',
+          'ImagineStartView',
+          'ImagineWorkKind',
+          'ImaginedBudgetLineView',
+          'ImaginedChangeInput',
+          'ImaginedFutureView',
+          'ImaginedScenario',
+          'ImaginedYearView',
+          'TakeHomeLineView',
+          'TakeHomeView',
           'Institution',
           'InstitutionLocation',
+          'Contact',
+          'ContactInput',
+          'ExpectedInvoiceIncomeView',
+          'Invoice',
+          'InvoiceCurrencyTotalView',
+          'InvoiceDelivery',
+          'InvoiceDeliveryKind',
+          'InvoiceDisplayState',
+          'InvoiceDraftInput',
+          'InvoiceLine',
+          'InvoiceLineInput',
+          'InvoiceLineTaxKind',
+          'InvoiceListItem',
+          'InvoiceListView',
+          'InvoicePayment',
+          'InvoiceProfile',
+          'InvoiceProfileInput',
+          'InvoiceProfileView',
+          'InvoiceSource',
+          'InvoiceStatus',
+          'InvoiceTaxRoundingMethod',
+          'InvoiceTaxSummaryView',
+          'InvoiceView',
           'Journal',
           'JournalDraftConfirmation',
           'JournalLine',
@@ -1127,6 +1384,11 @@ class Protocol extends _is.DatabaseSerializationManager
           'TrialBalanceRowView',
           'TrialBalanceView',
           'MonthlyAllocation',
+          'FineReviewCurrencyView',
+          'FineReviewLineView',
+          'FineReviewView',
+          'Notice',
+          'NoticeDraft',
           'Payee',
           'PlaidConnection',
           'CarFinanceType',
@@ -2767,6 +3029,125 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'agent_view',
+      dartName: 'AgentView',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'title',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'source',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'dataJson',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'appName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_view_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'agent_view_fk_1',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'agent_view_user_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'agent_view_expires_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'asset_price',
       dartName: 'AssetPrice',
       schema: 'public',
@@ -3180,6 +3561,170 @@ class Protocol extends _is.DatabaseSerializationManager
           ],
           type: 'btree',
           isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'contact',
+      dartName: 'Contact',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'name',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'email',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'phone',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxNumber',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'addressLines',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'city',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'region',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'postalCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'countryCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'isCustomer',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'isSupplier',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'sourceId',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'archivedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'contact_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'contact_entity_name_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'name',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'contact_entity_source_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'sourceId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
           isPrimary: false,
         ),
       ],
@@ -3922,6 +4467,105 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'imagined_scenario',
+      dartName: 'ImaginedScenario',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'title',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'ideaId',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'requestJson',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'takeHomeMonthlyMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'leftOverMonthlyMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currencyCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'imagined_scenario_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'imagined_scenario_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'institution',
       dartName: 'Institution',
       schema: 'public',
@@ -4108,6 +4752,918 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'locationCode',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'invoice',
+      dartName: 'Invoice',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'contactId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'status',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceStatus',
+          columnDefault: '\'draft\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'number',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reference',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currencyCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issueDate',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'supplyDate',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'dueDate',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxInclusive',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxRounding',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceTaxRoundingMethod',
+          columnDefault: '\'perLine\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxRegistered',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'subtotalMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'totalMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxInTaxCurrencyMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxCurrencyRate',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxCurrencyRateDate',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'customerName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'customerEmail',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'customerAddress',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'customerTaxNumber',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'notes',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'supplierName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'supplierAddress',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'supplierTaxNumber',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'remindersEnabled',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'remindersSent',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastReminderAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'publicToken',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pdfPath',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pdfSha256',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'source',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceSource',
+          columnDefault: '\'created\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'sourceId',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issuedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'firstSentAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'voidedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'voidReason',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_fk_1',
+          columns: ['contactId'],
+          referenceTable: 'contact',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'invoice_entity_status_due_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'status',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'dueDate',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_entity_number_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'number',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_public_token_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'publicToken',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_entity_source_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'sourceId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_contact_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'contactId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'invoice_delivery',
+      dartName: 'InvoiceDelivery',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invoiceId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceDeliveryKind',
+        ),
+        _isp.ColumnDefinition(
+          name: 'toEmail',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'subject',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'succeeded',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+        ),
+        _isp.ColumnDefinition(
+          name: 'failure',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pdfSha256',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_delivery_fk_0',
+          columns: ['invoiceId'],
+          referenceTable: 'invoice',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'invoice_delivery_invoice_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'invoiceId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'invoice_line',
+      dartName: 'InvoiceLine',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invoiceId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'position',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'description',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'quantityThousandths',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'unitPriceMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'discountBasisPoints',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxKind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceLineTaxKind',
+          columnDefault: '\'standard\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxRateBasisPoints',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'netMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'grossMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_line_fk_0',
+          columns: ['invoiceId'],
+          referenceTable: 'invoice',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'invoice_line_invoice_position_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'invoiceId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'position',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'invoice_payment',
+      dartName: 'InvoicePayment',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invoiceId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'amountMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'transactionId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'note',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_payment_fk_0',
+          columns: ['invoiceId'],
+          referenceTable: 'invoice',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_payment_fk_1',
+          columns: ['transactionId'],
+          referenceTable: 'transaction',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.setNull,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'invoice_payment_invoice_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'invoiceId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_payment_transaction_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'transactionId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'invoice_profile',
+      dartName: 'InvoiceProfile',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tradingName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'legalName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'address',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'email',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'phone',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'website',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxRegistered',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxNumber',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'companyNumber',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paymentDetails',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'footer',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accentColor',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+          columnDefault: '\'#0F766E\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'logoPath',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'logoMimeType',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'logoToken',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paymentTermsDays',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '30',
+        ),
+        _isp.ColumnDefinition(
+          name: 'defaultTaxRateBasisPoints',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '0',
+        ),
+        _isp.ColumnDefinition(
+          name: 'taxRounding',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:InvoiceTaxRoundingMethod',
+          columnDefault: '\'perLine\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'numberPrefix',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+          columnDefault: '\'INV-\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'numberWidth',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '4',
+        ),
+        _isp.ColumnDefinition(
+          name: 'nextNumber',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+          columnDefault: '1',
+        ),
+        _isp.ColumnDefinition(
+          name: 'remindersEnabled',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'invoice_profile_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'invoice_profile_entity_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'invoice_profile_logo_token_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'logoToken',
             ),
           ],
           type: 'btree',
@@ -4985,6 +6541,177 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'month',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'notice',
+      dartName: 'Notice',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'openbudget_core:NoticeKind',
+        ),
+        _isp.ColumnDefinition(
+          name: 'status',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'openbudget_core:NoticeStatus',
+          columnDefault: '\'open\'',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issuer',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reference',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currencyCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fullAmountMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'issuedOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'offenceOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'stages',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<openbudget_core:NoticeStage>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'deadlines',
+          columnType: _isp.ColumnType.json,
+          isNullable: false,
+          dartType: 'List<openbudget_core:NoticeDeadline>',
+        ),
+        _isp.ColumnDefinition(
+          name: 'appealTo',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'steps',
+          columnType: _isp.ColumnType.json,
+          isNullable: true,
+          dartType: 'List<String>?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidMinor',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'paidOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'remindByEmail',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'true',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastRemindedOn',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'note',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'notice_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'notice_entity_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'status',
             ),
           ],
           type: 'btree',
@@ -7337,6 +9064,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ijin0210.AgentOAuthRequest) {
       return _ijin0210.AgentOAuthRequest.fromJson(data) as T;
     }
+    if (t == _iufeehk4.AgentView) {
+      return _iufeehk4.AgentView.fromJson(data) as T;
+    }
+    if (t == _i09068cv.AgentViewDocument) {
+      return _i09068cv.AgentViewDocument.fromJson(data) as T;
+    }
     if (t == _iqje9mi5.AuditAction) {
       return _iqje9mi5.AuditAction.fromJson(data) as T;
     }
@@ -7520,11 +9253,128 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i1zxd9tk.SpendingQuestionView) {
       return _i1zxd9tk.SpendingQuestionView.fromJson(data) as T;
     }
+    if (t == _ij92xyhg.BigCostOutcomeView) {
+      return _ij92xyhg.BigCostOutcomeView.fromJson(data) as T;
+    }
+    if (t == _idiirwo5.ImagineChangeKind) {
+      return _idiirwo5.ImagineChangeKind.fromJson(data) as T;
+    }
+    if (t == _ib3d4r3h.ImagineChoiceView) {
+      return _ib3d4r3h.ImagineChoiceView.fromJson(data) as T;
+    }
+    if (t == _iuz810ds.ImagineIdeaView) {
+      return _iuz810ds.ImagineIdeaView.fromJson(data) as T;
+    }
+    if (t == _ihuj3vhi.ImagineInputView) {
+      return _ihuj3vhi.ImagineInputView.fromJson(data) as T;
+    }
+    if (t == _i09en1d1.ImagineRequest) {
+      return _i09en1d1.ImagineRequest.fromJson(data) as T;
+    }
+    if (t == _iyhanjym.ImagineSourceView) {
+      return _iyhanjym.ImagineSourceView.fromJson(data) as T;
+    }
+    if (t == _i4xkrujn.ImagineStartView) {
+      return _i4xkrujn.ImagineStartView.fromJson(data) as T;
+    }
+    if (t == _i8mm9rke.ImagineWorkKind) {
+      return _i8mm9rke.ImagineWorkKind.fromJson(data) as T;
+    }
+    if (t == _il7d0tzo.ImaginedBudgetLineView) {
+      return _il7d0tzo.ImaginedBudgetLineView.fromJson(data) as T;
+    }
+    if (t == _izov5ds2.ImaginedChangeInput) {
+      return _izov5ds2.ImaginedChangeInput.fromJson(data) as T;
+    }
+    if (t == _i4nrenbm.ImaginedFutureView) {
+      return _i4nrenbm.ImaginedFutureView.fromJson(data) as T;
+    }
+    if (t == _iq8v6nbp.ImaginedScenario) {
+      return _iq8v6nbp.ImaginedScenario.fromJson(data) as T;
+    }
+    if (t == _ieh0yveh.ImaginedYearView) {
+      return _ieh0yveh.ImaginedYearView.fromJson(data) as T;
+    }
+    if (t == _ird5tc3p.TakeHomeLineView) {
+      return _ird5tc3p.TakeHomeLineView.fromJson(data) as T;
+    }
+    if (t == _ivnlubr4.TakeHomeView) {
+      return _ivnlubr4.TakeHomeView.fromJson(data) as T;
+    }
     if (t == _ikgmcjq7.Institution) {
       return _ikgmcjq7.Institution.fromJson(data) as T;
     }
     if (t == _iclizrec.InstitutionLocation) {
       return _iclizrec.InstitutionLocation.fromJson(data) as T;
+    }
+    if (t == _irktx9wy.Contact) {
+      return _irktx9wy.Contact.fromJson(data) as T;
+    }
+    if (t == _ieo52hxk.ContactInput) {
+      return _ieo52hxk.ContactInput.fromJson(data) as T;
+    }
+    if (t == _i90qtcko.ExpectedInvoiceIncomeView) {
+      return _i90qtcko.ExpectedInvoiceIncomeView.fromJson(data) as T;
+    }
+    if (t == _ito1mt8v.Invoice) {
+      return _ito1mt8v.Invoice.fromJson(data) as T;
+    }
+    if (t == _iboc36sz.InvoiceCurrencyTotalView) {
+      return _iboc36sz.InvoiceCurrencyTotalView.fromJson(data) as T;
+    }
+    if (t == _icczakah.InvoiceDelivery) {
+      return _icczakah.InvoiceDelivery.fromJson(data) as T;
+    }
+    if (t == _iuovx7io.InvoiceDeliveryKind) {
+      return _iuovx7io.InvoiceDeliveryKind.fromJson(data) as T;
+    }
+    if (t == _ifje9e7g.InvoiceDisplayState) {
+      return _ifje9e7g.InvoiceDisplayState.fromJson(data) as T;
+    }
+    if (t == _ifpoms2i.InvoiceDraftInput) {
+      return _ifpoms2i.InvoiceDraftInput.fromJson(data) as T;
+    }
+    if (t == _ip0bsqst.InvoiceLine) {
+      return _ip0bsqst.InvoiceLine.fromJson(data) as T;
+    }
+    if (t == _i0iogayq.InvoiceLineInput) {
+      return _i0iogayq.InvoiceLineInput.fromJson(data) as T;
+    }
+    if (t == _iiutgdz3.InvoiceLineTaxKind) {
+      return _iiutgdz3.InvoiceLineTaxKind.fromJson(data) as T;
+    }
+    if (t == _ihl8cxh6.InvoiceListItem) {
+      return _ihl8cxh6.InvoiceListItem.fromJson(data) as T;
+    }
+    if (t == _izc8j32w.InvoiceListView) {
+      return _izc8j32w.InvoiceListView.fromJson(data) as T;
+    }
+    if (t == _inch4yaj.InvoicePayment) {
+      return _inch4yaj.InvoicePayment.fromJson(data) as T;
+    }
+    if (t == _iuf7ady8.InvoiceProfile) {
+      return _iuf7ady8.InvoiceProfile.fromJson(data) as T;
+    }
+    if (t == _i4ohtbm3.InvoiceProfileInput) {
+      return _i4ohtbm3.InvoiceProfileInput.fromJson(data) as T;
+    }
+    if (t == _ieagfwzz.InvoiceProfileView) {
+      return _ieagfwzz.InvoiceProfileView.fromJson(data) as T;
+    }
+    if (t == _iis47blz.InvoiceSource) {
+      return _iis47blz.InvoiceSource.fromJson(data) as T;
+    }
+    if (t == _it9d6hm1.InvoiceStatus) {
+      return _it9d6hm1.InvoiceStatus.fromJson(data) as T;
+    }
+    if (t == _ixlwp6px.InvoiceTaxRoundingMethod) {
+      return _ixlwp6px.InvoiceTaxRoundingMethod.fromJson(data) as T;
+    }
+    if (t == _isoresp1.InvoiceTaxSummaryView) {
+      return _isoresp1.InvoiceTaxSummaryView.fromJson(data) as T;
+    }
+    if (t == _ijzylexe.InvoiceView) {
+      return _ijzylexe.InvoiceView.fromJson(data) as T;
     }
     if (t == _iqqjzj2w.Journal) {
       return _iqqjzj2w.Journal.fromJson(data) as T;
@@ -7552,6 +9402,21 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _igdgld5u.MonthlyAllocation) {
       return _igdgld5u.MonthlyAllocation.fromJson(data) as T;
+    }
+    if (t == _itjvsy9x.FineReviewCurrencyView) {
+      return _itjvsy9x.FineReviewCurrencyView.fromJson(data) as T;
+    }
+    if (t == _iyx840oh.FineReviewLineView) {
+      return _iyx840oh.FineReviewLineView.fromJson(data) as T;
+    }
+    if (t == _imxwk3jt.FineReviewView) {
+      return _imxwk3jt.FineReviewView.fromJson(data) as T;
+    }
+    if (t == _is7ha23q.Notice) {
+      return _is7ha23q.Notice.fromJson(data) as T;
+    }
+    if (t == _i96lg6oj.NoticeDraft) {
+      return _i96lg6oj.NoticeDraft.fromJson(data) as T;
     }
     if (t == _ignezpci.Payee) {
       return _ignezpci.Payee.fromJson(data) as T;
@@ -7985,6 +9850,13 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _ijin0210.AgentOAuthRequest.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_iufeehk4.AgentView?>()) {
+      return (data != null ? _iufeehk4.AgentView.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i09068cv.AgentViewDocument?>()) {
+      return (data != null ? _i09068cv.AgentViewDocument.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_iqje9mi5.AuditAction?>()) {
       return (data != null ? _iqje9mi5.AuditAction.fromJson(data) : null) as T;
     }
@@ -8242,6 +10114,73 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_ij92xyhg.BigCostOutcomeView?>()) {
+      return (data != null ? _ij92xyhg.BigCostOutcomeView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_idiirwo5.ImagineChangeKind?>()) {
+      return (data != null ? _idiirwo5.ImagineChangeKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ib3d4r3h.ImagineChoiceView?>()) {
+      return (data != null ? _ib3d4r3h.ImagineChoiceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iuz810ds.ImagineIdeaView?>()) {
+      return (data != null ? _iuz810ds.ImagineIdeaView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ihuj3vhi.ImagineInputView?>()) {
+      return (data != null ? _ihuj3vhi.ImagineInputView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i09en1d1.ImagineRequest?>()) {
+      return (data != null ? _i09en1d1.ImagineRequest.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iyhanjym.ImagineSourceView?>()) {
+      return (data != null ? _iyhanjym.ImagineSourceView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i4xkrujn.ImagineStartView?>()) {
+      return (data != null ? _i4xkrujn.ImagineStartView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i8mm9rke.ImagineWorkKind?>()) {
+      return (data != null ? _i8mm9rke.ImagineWorkKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_il7d0tzo.ImaginedBudgetLineView?>()) {
+      return (data != null
+              ? _il7d0tzo.ImaginedBudgetLineView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_izov5ds2.ImaginedChangeInput?>()) {
+      return (data != null
+              ? _izov5ds2.ImaginedChangeInput.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i4nrenbm.ImaginedFutureView?>()) {
+      return (data != null ? _i4nrenbm.ImaginedFutureView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iq8v6nbp.ImaginedScenario?>()) {
+      return (data != null ? _iq8v6nbp.ImaginedScenario.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ieh0yveh.ImaginedYearView?>()) {
+      return (data != null ? _ieh0yveh.ImaginedYearView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ird5tc3p.TakeHomeLineView?>()) {
+      return (data != null ? _ird5tc3p.TakeHomeLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ivnlubr4.TakeHomeView?>()) {
+      return (data != null ? _ivnlubr4.TakeHomeView.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_ikgmcjq7.Institution?>()) {
       return (data != null ? _ikgmcjq7.Institution.fromJson(data) : null) as T;
     }
@@ -8250,6 +10189,107 @@ class Protocol extends _is.DatabaseSerializationManager
               ? _iclizrec.InstitutionLocation.fromJson(data)
               : null)
           as T;
+    }
+    if (t == _is.getType<_irktx9wy.Contact?>()) {
+      return (data != null ? _irktx9wy.Contact.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ieo52hxk.ContactInput?>()) {
+      return (data != null ? _ieo52hxk.ContactInput.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i90qtcko.ExpectedInvoiceIncomeView?>()) {
+      return (data != null
+              ? _i90qtcko.ExpectedInvoiceIncomeView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ito1mt8v.Invoice?>()) {
+      return (data != null ? _ito1mt8v.Invoice.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iboc36sz.InvoiceCurrencyTotalView?>()) {
+      return (data != null
+              ? _iboc36sz.InvoiceCurrencyTotalView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_icczakah.InvoiceDelivery?>()) {
+      return (data != null ? _icczakah.InvoiceDelivery.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iuovx7io.InvoiceDeliveryKind?>()) {
+      return (data != null
+              ? _iuovx7io.InvoiceDeliveryKind.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ifje9e7g.InvoiceDisplayState?>()) {
+      return (data != null
+              ? _ifje9e7g.InvoiceDisplayState.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ifpoms2i.InvoiceDraftInput?>()) {
+      return (data != null ? _ifpoms2i.InvoiceDraftInput.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ip0bsqst.InvoiceLine?>()) {
+      return (data != null ? _ip0bsqst.InvoiceLine.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i0iogayq.InvoiceLineInput?>()) {
+      return (data != null ? _i0iogayq.InvoiceLineInput.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iiutgdz3.InvoiceLineTaxKind?>()) {
+      return (data != null ? _iiutgdz3.InvoiceLineTaxKind.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ihl8cxh6.InvoiceListItem?>()) {
+      return (data != null ? _ihl8cxh6.InvoiceListItem.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_izc8j32w.InvoiceListView?>()) {
+      return (data != null ? _izc8j32w.InvoiceListView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_inch4yaj.InvoicePayment?>()) {
+      return (data != null ? _inch4yaj.InvoicePayment.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iuf7ady8.InvoiceProfile?>()) {
+      return (data != null ? _iuf7ady8.InvoiceProfile.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_i4ohtbm3.InvoiceProfileInput?>()) {
+      return (data != null
+              ? _i4ohtbm3.InvoiceProfileInput.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ieagfwzz.InvoiceProfileView?>()) {
+      return (data != null ? _ieagfwzz.InvoiceProfileView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iis47blz.InvoiceSource?>()) {
+      return (data != null ? _iis47blz.InvoiceSource.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_it9d6hm1.InvoiceStatus?>()) {
+      return (data != null ? _it9d6hm1.InvoiceStatus.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ixlwp6px.InvoiceTaxRoundingMethod?>()) {
+      return (data != null
+              ? _ixlwp6px.InvoiceTaxRoundingMethod.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_isoresp1.InvoiceTaxSummaryView?>()) {
+      return (data != null
+              ? _isoresp1.InvoiceTaxSummaryView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ijzylexe.InvoiceView?>()) {
+      return (data != null ? _ijzylexe.InvoiceView.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_iqqjzj2w.Journal?>()) {
       return (data != null ? _iqqjzj2w.Journal.fromJson(data) : null) as T;
@@ -8288,6 +10328,26 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_igdgld5u.MonthlyAllocation?>()) {
       return (data != null ? _igdgld5u.MonthlyAllocation.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_itjvsy9x.FineReviewCurrencyView?>()) {
+      return (data != null
+              ? _itjvsy9x.FineReviewCurrencyView.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iyx840oh.FineReviewLineView?>()) {
+      return (data != null ? _iyx840oh.FineReviewLineView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_imxwk3jt.FineReviewView?>()) {
+      return (data != null ? _imxwk3jt.FineReviewView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_is7ha23q.Notice?>()) {
+      return (data != null ? _is7ha23q.Notice.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i96lg6oj.NoticeDraft?>()) {
+      return (data != null ? _i96lg6oj.NoticeDraft.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_ignezpci.Payee?>()) {
       return (data != null ? _ignezpci.Payee.fromJson(data) : null) as T;
@@ -8781,6 +10841,102 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ihuj3vhi.ImagineInputView>) {
+      return (data as List)
+              .map((e) => deserialize<_ihuj3vhi.ImagineInputView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ib3d4r3h.ImagineChoiceView>) {
+      return (data as List)
+              .map((e) => deserialize<_ib3d4r3h.ImagineChoiceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_izov5ds2.ImaginedChangeInput>) {
+      return (data as List)
+              .map((e) => deserialize<_izov5ds2.ImaginedChangeInput>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iuz810ds.ImagineIdeaView>) {
+      return (data as List)
+              .map((e) => deserialize<_iuz810ds.ImagineIdeaView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iyhanjym.ImagineSourceView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyhanjym.ImagineSourceView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_il7d0tzo.ImaginedBudgetLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_il7d0tzo.ImaginedBudgetLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ieh0yveh.ImaginedYearView>) {
+      return (data as List)
+              .map((e) => deserialize<_ieh0yveh.ImaginedYearView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ij92xyhg.BigCostOutcomeView>) {
+      return (data as List)
+              .map((e) => deserialize<_ij92xyhg.BigCostOutcomeView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ird5tc3p.TakeHomeLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_ird5tc3p.TakeHomeLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0iogayq.InvoiceLineInput>) {
+      return (data as List)
+              .map((e) => deserialize<_i0iogayq.InvoiceLineInput>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ihl8cxh6.InvoiceListItem>) {
+      return (data as List)
+              .map((e) => deserialize<_ihl8cxh6.InvoiceListItem>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iboc36sz.InvoiceCurrencyTotalView>) {
+      return (data as List)
+              .map((e) => deserialize<_iboc36sz.InvoiceCurrencyTotalView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ip0bsqst.InvoiceLine>) {
+      return (data as List)
+              .map((e) => deserialize<_ip0bsqst.InvoiceLine>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_inch4yaj.InvoicePayment>) {
+      return (data as List)
+              .map((e) => deserialize<_inch4yaj.InvoicePayment>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_icczakah.InvoiceDelivery>) {
+      return (data as List)
+              .map((e) => deserialize<_icczakah.InvoiceDelivery>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_isoresp1.InvoiceTaxSummaryView>) {
+      return (data as List)
+              .map((e) => deserialize<_isoresp1.InvoiceTaxSummaryView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_id7zp91q.JournalLineInput>) {
       return (data as List)
               .map((e) => deserialize<_id7zp91q.JournalLineInput>(e))
@@ -8791,6 +10947,36 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data as List)
               .map((e) => deserialize<_i5gsx3ds.TrialBalanceRowView>(e))
               .toList()
+          as T;
+    }
+    if (t == List<_iyx840oh.FineReviewLineView>) {
+      return (data as List)
+              .map((e) => deserialize<_iyx840oh.FineReviewLineView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_itjvsy9x.FineReviewCurrencyView>) {
+      return (data as List)
+              .map((e) => deserialize<_itjvsy9x.FineReviewCurrencyView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeStage>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeStage>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifz8weqz.NoticeDeadline>) {
+      return (data as List)
+              .map((e) => deserialize<_ifz8weqz.NoticeDeadline>(e))
+              .toList()
+          as T;
+    }
+    if (t == _is.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
           as T;
     }
     if (t == List<int>) {
@@ -8813,12 +10999,6 @@ class Protocol extends _is.DatabaseSerializationManager
               ? (data as List)
                     .map((e) => deserialize<_i30oj5nz.PurchaseReasonInput>(e))
                     .toList()
-              : null)
-          as T;
-    }
-    if (t == _is.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
           as T;
     }
@@ -9135,9 +11315,27 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_id1312js.ImaginedScenario>) {
+      return (data as List)
+              .map((e) => deserialize<_id1312js.ImaginedScenario>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_izagyfe8.Institution>) {
       return (data as List)
               .map((e) => deserialize<_izagyfe8.Institution>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ikhzwrbf.Contact>) {
+      return (data as List)
+              .map((e) => deserialize<_ikhzwrbf.Contact>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ifao5zfc.ExpectedInvoiceIncomeView>) {
+      return (data as List)
+              .map((e) => deserialize<_ifao5zfc.ExpectedInvoiceIncomeView>(e))
               .toList()
           as T;
     }
@@ -9168,6 +11366,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == List<_ictk02ka.AuditEvent>) {
       return (data as List)
               .map((e) => deserialize<_ictk02ka.AuditEvent>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_ild31pb0.Notice>) {
+      return (data as List)
+              .map((e) => deserialize<_ild31pb0.Notice>(e))
               .toList()
           as T;
     }
@@ -9361,6 +11565,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _ics6i9qq.AgentOAuthGrant => 'AgentOAuthGrant',
       _i0r4x05k.AgentOAuthRegistration => 'AgentOAuthRegistration',
       _ijin0210.AgentOAuthRequest => 'AgentOAuthRequest',
+      _iufeehk4.AgentView => 'AgentView',
+      _i09068cv.AgentViewDocument => 'AgentViewDocument',
       _iqje9mi5.AuditAction => 'AuditAction',
       _ijhj7cd7.AuditEvent => 'AuditEvent',
       _i2sn5a56.AuditSubject => 'AuditSubject',
@@ -9428,8 +11634,47 @@ class Protocol extends _is.DatabaseSerializationManager
       _i2pfdkbh.LifeGoalView => 'LifeGoalView',
       _i2mb1wlt.PayBenchmarkView => 'PayBenchmarkView',
       _i1zxd9tk.SpendingQuestionView => 'SpendingQuestionView',
+      _ij92xyhg.BigCostOutcomeView => 'BigCostOutcomeView',
+      _idiirwo5.ImagineChangeKind => 'ImagineChangeKind',
+      _ib3d4r3h.ImagineChoiceView => 'ImagineChoiceView',
+      _iuz810ds.ImagineIdeaView => 'ImagineIdeaView',
+      _ihuj3vhi.ImagineInputView => 'ImagineInputView',
+      _i09en1d1.ImagineRequest => 'ImagineRequest',
+      _iyhanjym.ImagineSourceView => 'ImagineSourceView',
+      _i4xkrujn.ImagineStartView => 'ImagineStartView',
+      _i8mm9rke.ImagineWorkKind => 'ImagineWorkKind',
+      _il7d0tzo.ImaginedBudgetLineView => 'ImaginedBudgetLineView',
+      _izov5ds2.ImaginedChangeInput => 'ImaginedChangeInput',
+      _i4nrenbm.ImaginedFutureView => 'ImaginedFutureView',
+      _iq8v6nbp.ImaginedScenario => 'ImaginedScenario',
+      _ieh0yveh.ImaginedYearView => 'ImaginedYearView',
+      _ird5tc3p.TakeHomeLineView => 'TakeHomeLineView',
+      _ivnlubr4.TakeHomeView => 'TakeHomeView',
       _ikgmcjq7.Institution => 'Institution',
       _iclizrec.InstitutionLocation => 'InstitutionLocation',
+      _irktx9wy.Contact => 'Contact',
+      _ieo52hxk.ContactInput => 'ContactInput',
+      _i90qtcko.ExpectedInvoiceIncomeView => 'ExpectedInvoiceIncomeView',
+      _ito1mt8v.Invoice => 'Invoice',
+      _iboc36sz.InvoiceCurrencyTotalView => 'InvoiceCurrencyTotalView',
+      _icczakah.InvoiceDelivery => 'InvoiceDelivery',
+      _iuovx7io.InvoiceDeliveryKind => 'InvoiceDeliveryKind',
+      _ifje9e7g.InvoiceDisplayState => 'InvoiceDisplayState',
+      _ifpoms2i.InvoiceDraftInput => 'InvoiceDraftInput',
+      _ip0bsqst.InvoiceLine => 'InvoiceLine',
+      _i0iogayq.InvoiceLineInput => 'InvoiceLineInput',
+      _iiutgdz3.InvoiceLineTaxKind => 'InvoiceLineTaxKind',
+      _ihl8cxh6.InvoiceListItem => 'InvoiceListItem',
+      _izc8j32w.InvoiceListView => 'InvoiceListView',
+      _inch4yaj.InvoicePayment => 'InvoicePayment',
+      _iuf7ady8.InvoiceProfile => 'InvoiceProfile',
+      _i4ohtbm3.InvoiceProfileInput => 'InvoiceProfileInput',
+      _ieagfwzz.InvoiceProfileView => 'InvoiceProfileView',
+      _iis47blz.InvoiceSource => 'InvoiceSource',
+      _it9d6hm1.InvoiceStatus => 'InvoiceStatus',
+      _ixlwp6px.InvoiceTaxRoundingMethod => 'InvoiceTaxRoundingMethod',
+      _isoresp1.InvoiceTaxSummaryView => 'InvoiceTaxSummaryView',
+      _ijzylexe.InvoiceView => 'InvoiceView',
       _iqqjzj2w.Journal => 'Journal',
       _ir2x9nup.JournalDraftConfirmation => 'JournalDraftConfirmation',
       _i6l0fo54.JournalLine => 'JournalLine',
@@ -9439,6 +11684,11 @@ class Protocol extends _is.DatabaseSerializationManager
       _i5gsx3ds.TrialBalanceRowView => 'TrialBalanceRowView',
       _i7q128aw.TrialBalanceView => 'TrialBalanceView',
       _igdgld5u.MonthlyAllocation => 'MonthlyAllocation',
+      _itjvsy9x.FineReviewCurrencyView => 'FineReviewCurrencyView',
+      _iyx840oh.FineReviewLineView => 'FineReviewLineView',
+      _imxwk3jt.FineReviewView => 'FineReviewView',
+      _is7ha23q.Notice => 'Notice',
+      _i96lg6oj.NoticeDraft => 'NoticeDraft',
       _ignezpci.Payee => 'Payee',
       _i1vmvtrm.PlaidConnection => 'PlaidConnection',
       _i4nn7aei.CarFinanceType => 'CarFinanceType',
@@ -9613,6 +11863,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AgentOAuthRegistration';
       case _ijin0210.AgentOAuthRequest():
         return 'AgentOAuthRequest';
+      case _iufeehk4.AgentView():
+        return 'AgentView';
+      case _i09068cv.AgentViewDocument():
+        return 'AgentViewDocument';
       case _iqje9mi5.AuditAction():
         return 'AuditAction';
       case _ijhj7cd7.AuditEvent():
@@ -9735,10 +11989,88 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'PayBenchmarkView';
       case _i1zxd9tk.SpendingQuestionView():
         return 'SpendingQuestionView';
+      case _ij92xyhg.BigCostOutcomeView():
+        return 'BigCostOutcomeView';
+      case _idiirwo5.ImagineChangeKind():
+        return 'ImagineChangeKind';
+      case _ib3d4r3h.ImagineChoiceView():
+        return 'ImagineChoiceView';
+      case _iuz810ds.ImagineIdeaView():
+        return 'ImagineIdeaView';
+      case _ihuj3vhi.ImagineInputView():
+        return 'ImagineInputView';
+      case _i09en1d1.ImagineRequest():
+        return 'ImagineRequest';
+      case _iyhanjym.ImagineSourceView():
+        return 'ImagineSourceView';
+      case _i4xkrujn.ImagineStartView():
+        return 'ImagineStartView';
+      case _i8mm9rke.ImagineWorkKind():
+        return 'ImagineWorkKind';
+      case _il7d0tzo.ImaginedBudgetLineView():
+        return 'ImaginedBudgetLineView';
+      case _izov5ds2.ImaginedChangeInput():
+        return 'ImaginedChangeInput';
+      case _i4nrenbm.ImaginedFutureView():
+        return 'ImaginedFutureView';
+      case _iq8v6nbp.ImaginedScenario():
+        return 'ImaginedScenario';
+      case _ieh0yveh.ImaginedYearView():
+        return 'ImaginedYearView';
+      case _ird5tc3p.TakeHomeLineView():
+        return 'TakeHomeLineView';
+      case _ivnlubr4.TakeHomeView():
+        return 'TakeHomeView';
       case _ikgmcjq7.Institution():
         return 'Institution';
       case _iclizrec.InstitutionLocation():
         return 'InstitutionLocation';
+      case _irktx9wy.Contact():
+        return 'Contact';
+      case _ieo52hxk.ContactInput():
+        return 'ContactInput';
+      case _i90qtcko.ExpectedInvoiceIncomeView():
+        return 'ExpectedInvoiceIncomeView';
+      case _ito1mt8v.Invoice():
+        return 'Invoice';
+      case _iboc36sz.InvoiceCurrencyTotalView():
+        return 'InvoiceCurrencyTotalView';
+      case _icczakah.InvoiceDelivery():
+        return 'InvoiceDelivery';
+      case _iuovx7io.InvoiceDeliveryKind():
+        return 'InvoiceDeliveryKind';
+      case _ifje9e7g.InvoiceDisplayState():
+        return 'InvoiceDisplayState';
+      case _ifpoms2i.InvoiceDraftInput():
+        return 'InvoiceDraftInput';
+      case _ip0bsqst.InvoiceLine():
+        return 'InvoiceLine';
+      case _i0iogayq.InvoiceLineInput():
+        return 'InvoiceLineInput';
+      case _iiutgdz3.InvoiceLineTaxKind():
+        return 'InvoiceLineTaxKind';
+      case _ihl8cxh6.InvoiceListItem():
+        return 'InvoiceListItem';
+      case _izc8j32w.InvoiceListView():
+        return 'InvoiceListView';
+      case _inch4yaj.InvoicePayment():
+        return 'InvoicePayment';
+      case _iuf7ady8.InvoiceProfile():
+        return 'InvoiceProfile';
+      case _i4ohtbm3.InvoiceProfileInput():
+        return 'InvoiceProfileInput';
+      case _ieagfwzz.InvoiceProfileView():
+        return 'InvoiceProfileView';
+      case _iis47blz.InvoiceSource():
+        return 'InvoiceSource';
+      case _it9d6hm1.InvoiceStatus():
+        return 'InvoiceStatus';
+      case _ixlwp6px.InvoiceTaxRoundingMethod():
+        return 'InvoiceTaxRoundingMethod';
+      case _isoresp1.InvoiceTaxSummaryView():
+        return 'InvoiceTaxSummaryView';
+      case _ijzylexe.InvoiceView():
+        return 'InvoiceView';
       case _iqqjzj2w.Journal():
         return 'Journal';
       case _ir2x9nup.JournalDraftConfirmation():
@@ -9757,6 +12089,16 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'TrialBalanceView';
       case _igdgld5u.MonthlyAllocation():
         return 'MonthlyAllocation';
+      case _itjvsy9x.FineReviewCurrencyView():
+        return 'FineReviewCurrencyView';
+      case _iyx840oh.FineReviewLineView():
+        return 'FineReviewLineView';
+      case _imxwk3jt.FineReviewView():
+        return 'FineReviewView';
+      case _is7ha23q.Notice():
+        return 'Notice';
+      case _i96lg6oj.NoticeDraft():
+        return 'NoticeDraft';
       case _ignezpci.Payee():
         return 'Payee';
       case _i1vmvtrm.PlaidConnection():
@@ -10073,6 +12415,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'AgentOAuthRequest') {
       return deserialize<_ijin0210.AgentOAuthRequest>(data['data']);
     }
+    if (dataClassName == 'AgentView') {
+      return deserialize<_iufeehk4.AgentView>(data['data']);
+    }
+    if (dataClassName == 'AgentViewDocument') {
+      return deserialize<_i09068cv.AgentViewDocument>(data['data']);
+    }
     if (dataClassName == 'AuditAction') {
       return deserialize<_iqje9mi5.AuditAction>(data['data']);
     }
@@ -10268,11 +12616,128 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'SpendingQuestionView') {
       return deserialize<_i1zxd9tk.SpendingQuestionView>(data['data']);
     }
+    if (dataClassName == 'BigCostOutcomeView') {
+      return deserialize<_ij92xyhg.BigCostOutcomeView>(data['data']);
+    }
+    if (dataClassName == 'ImagineChangeKind') {
+      return deserialize<_idiirwo5.ImagineChangeKind>(data['data']);
+    }
+    if (dataClassName == 'ImagineChoiceView') {
+      return deserialize<_ib3d4r3h.ImagineChoiceView>(data['data']);
+    }
+    if (dataClassName == 'ImagineIdeaView') {
+      return deserialize<_iuz810ds.ImagineIdeaView>(data['data']);
+    }
+    if (dataClassName == 'ImagineInputView') {
+      return deserialize<_ihuj3vhi.ImagineInputView>(data['data']);
+    }
+    if (dataClassName == 'ImagineRequest') {
+      return deserialize<_i09en1d1.ImagineRequest>(data['data']);
+    }
+    if (dataClassName == 'ImagineSourceView') {
+      return deserialize<_iyhanjym.ImagineSourceView>(data['data']);
+    }
+    if (dataClassName == 'ImagineStartView') {
+      return deserialize<_i4xkrujn.ImagineStartView>(data['data']);
+    }
+    if (dataClassName == 'ImagineWorkKind') {
+      return deserialize<_i8mm9rke.ImagineWorkKind>(data['data']);
+    }
+    if (dataClassName == 'ImaginedBudgetLineView') {
+      return deserialize<_il7d0tzo.ImaginedBudgetLineView>(data['data']);
+    }
+    if (dataClassName == 'ImaginedChangeInput') {
+      return deserialize<_izov5ds2.ImaginedChangeInput>(data['data']);
+    }
+    if (dataClassName == 'ImaginedFutureView') {
+      return deserialize<_i4nrenbm.ImaginedFutureView>(data['data']);
+    }
+    if (dataClassName == 'ImaginedScenario') {
+      return deserialize<_iq8v6nbp.ImaginedScenario>(data['data']);
+    }
+    if (dataClassName == 'ImaginedYearView') {
+      return deserialize<_ieh0yveh.ImaginedYearView>(data['data']);
+    }
+    if (dataClassName == 'TakeHomeLineView') {
+      return deserialize<_ird5tc3p.TakeHomeLineView>(data['data']);
+    }
+    if (dataClassName == 'TakeHomeView') {
+      return deserialize<_ivnlubr4.TakeHomeView>(data['data']);
+    }
     if (dataClassName == 'Institution') {
       return deserialize<_ikgmcjq7.Institution>(data['data']);
     }
     if (dataClassName == 'InstitutionLocation') {
       return deserialize<_iclizrec.InstitutionLocation>(data['data']);
+    }
+    if (dataClassName == 'Contact') {
+      return deserialize<_irktx9wy.Contact>(data['data']);
+    }
+    if (dataClassName == 'ContactInput') {
+      return deserialize<_ieo52hxk.ContactInput>(data['data']);
+    }
+    if (dataClassName == 'ExpectedInvoiceIncomeView') {
+      return deserialize<_i90qtcko.ExpectedInvoiceIncomeView>(data['data']);
+    }
+    if (dataClassName == 'Invoice') {
+      return deserialize<_ito1mt8v.Invoice>(data['data']);
+    }
+    if (dataClassName == 'InvoiceCurrencyTotalView') {
+      return deserialize<_iboc36sz.InvoiceCurrencyTotalView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDelivery') {
+      return deserialize<_icczakah.InvoiceDelivery>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDeliveryKind') {
+      return deserialize<_iuovx7io.InvoiceDeliveryKind>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDisplayState') {
+      return deserialize<_ifje9e7g.InvoiceDisplayState>(data['data']);
+    }
+    if (dataClassName == 'InvoiceDraftInput') {
+      return deserialize<_ifpoms2i.InvoiceDraftInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLine') {
+      return deserialize<_ip0bsqst.InvoiceLine>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLineInput') {
+      return deserialize<_i0iogayq.InvoiceLineInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceLineTaxKind') {
+      return deserialize<_iiutgdz3.InvoiceLineTaxKind>(data['data']);
+    }
+    if (dataClassName == 'InvoiceListItem') {
+      return deserialize<_ihl8cxh6.InvoiceListItem>(data['data']);
+    }
+    if (dataClassName == 'InvoiceListView') {
+      return deserialize<_izc8j32w.InvoiceListView>(data['data']);
+    }
+    if (dataClassName == 'InvoicePayment') {
+      return deserialize<_inch4yaj.InvoicePayment>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfile') {
+      return deserialize<_iuf7ady8.InvoiceProfile>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfileInput') {
+      return deserialize<_i4ohtbm3.InvoiceProfileInput>(data['data']);
+    }
+    if (dataClassName == 'InvoiceProfileView') {
+      return deserialize<_ieagfwzz.InvoiceProfileView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceSource') {
+      return deserialize<_iis47blz.InvoiceSource>(data['data']);
+    }
+    if (dataClassName == 'InvoiceStatus') {
+      return deserialize<_it9d6hm1.InvoiceStatus>(data['data']);
+    }
+    if (dataClassName == 'InvoiceTaxRoundingMethod') {
+      return deserialize<_ixlwp6px.InvoiceTaxRoundingMethod>(data['data']);
+    }
+    if (dataClassName == 'InvoiceTaxSummaryView') {
+      return deserialize<_isoresp1.InvoiceTaxSummaryView>(data['data']);
+    }
+    if (dataClassName == 'InvoiceView') {
+      return deserialize<_ijzylexe.InvoiceView>(data['data']);
     }
     if (dataClassName == 'Journal') {
       return deserialize<_iqqjzj2w.Journal>(data['data']);
@@ -10300,6 +12765,21 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'MonthlyAllocation') {
       return deserialize<_igdgld5u.MonthlyAllocation>(data['data']);
+    }
+    if (dataClassName == 'FineReviewCurrencyView') {
+      return deserialize<_itjvsy9x.FineReviewCurrencyView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewLineView') {
+      return deserialize<_iyx840oh.FineReviewLineView>(data['data']);
+    }
+    if (dataClassName == 'FineReviewView') {
+      return deserialize<_imxwk3jt.FineReviewView>(data['data']);
+    }
+    if (dataClassName == 'Notice') {
+      return deserialize<_is7ha23q.Notice>(data['data']);
+    }
+    if (dataClassName == 'NoticeDraft') {
+      return deserialize<_i96lg6oj.NoticeDraft>(data['data']);
     }
     if (dataClassName == 'Payee') {
       return deserialize<_ignezpci.Payee>(data['data']);
@@ -10673,6 +13153,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ics6i9qq.AgentOAuthGrant.t;
       case _ijin0210.AgentOAuthRequest:
         return _ijin0210.AgentOAuthRequest.t;
+      case _iufeehk4.AgentView:
+        return _iufeehk4.AgentView.t;
       case _ijhj7cd7.AuditEvent:
         return _ijhj7cd7.AuditEvent.t;
       case _iq2w1sa5.Entitlement:
@@ -10697,10 +13179,24 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i46rvf1t.FxRate.t;
       case _i629rbc4.LifeGoal:
         return _i629rbc4.LifeGoal.t;
+      case _iq8v6nbp.ImaginedScenario:
+        return _iq8v6nbp.ImaginedScenario.t;
       case _ikgmcjq7.Institution:
         return _ikgmcjq7.Institution.t;
       case _iclizrec.InstitutionLocation:
         return _iclizrec.InstitutionLocation.t;
+      case _irktx9wy.Contact:
+        return _irktx9wy.Contact.t;
+      case _ito1mt8v.Invoice:
+        return _ito1mt8v.Invoice.t;
+      case _icczakah.InvoiceDelivery:
+        return _icczakah.InvoiceDelivery.t;
+      case _ip0bsqst.InvoiceLine:
+        return _ip0bsqst.InvoiceLine.t;
+      case _inch4yaj.InvoicePayment:
+        return _inch4yaj.InvoicePayment.t;
+      case _iuf7ady8.InvoiceProfile:
+        return _iuf7ady8.InvoiceProfile.t;
       case _iqqjzj2w.Journal:
         return _iqqjzj2w.Journal.t;
       case _i6l0fo54.JournalLine:
@@ -10711,6 +13207,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i7t4btg4.LedgerPeriodLock.t;
       case _igdgld5u.MonthlyAllocation:
         return _igdgld5u.MonthlyAllocation.t;
+      case _is7ha23q.Notice:
+        return _is7ha23q.Notice.t;
       case _ignezpci.Payee:
         return _ignezpci.Payee.t;
       case _i1vmvtrm.PlaidConnection:

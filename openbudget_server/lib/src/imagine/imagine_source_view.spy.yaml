@@ -1,0 +1,9 @@
+### A page an imagined future's figures come from.
+class: ImagineSourceView
+fields:
+  id: String
+  title: String
+  url: String
+  ### primary or secondary.
+  grade: String
+  checkedOn: DateTime

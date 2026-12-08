@@ -1,0 +1,12 @@
+### What one imagined change does. Matches ImaginedChangeKind in
+### openbudget_core's imagine library.
+enum: ImagineChangeKind
+serialized: byName
+values:
+  - salary
+  - raise
+  - extraIncome
+  - pause
+  - newCost
+  - lifestyle
+  - bigCost

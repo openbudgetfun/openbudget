@@ -1006,6 +1006,8 @@ mod screen {
 		reading: Arc<Mutex<Option<Value>>>,
 		/// The transactions a search finds.
 		found: Arc<Mutex<Vec<Value>>>,
+		/// The notices `/notice/list` answers with.
+		notices: Arc<Mutex<Vec<Value>>>,
 	}
 
 	impl ReceiptMock {
@@ -1132,6 +1134,93 @@ mod screen {
 					"200 OK",
 					json!({"items": *self.found.lock().unwrap(), "nextCursor": null}),
 				),
+				"/notice/list" => ("200 OK", json!(*self.notices.lock().unwrap())),
+				"/notice/create" => {
+					let draft = &body["draft"];
+					// The same letter read again updates its notice.
+					let mut notices = self.notices.lock().unwrap();
+					if let Some(same) = notices
+						.iter_mut()
+						.find(|notice| notice["reference"] == draft["reference"])
+					{
+						same["stages"] = draft["stages"].clone();
+						same["deadlines"] = draft["deadlines"].clone();
+						return ("200 OK", same.clone());
+					}
+					drop(notices);
+					// The server fills the stages a letter leaves out; the
+					// fake does so for a reduced amount only.
+					let reduced = draft["reducedAmountMinor"].as_i64();
+					let stages = match (draft["stages"].as_array(), reduced) {
+						(Some(stages), Some(reduced)) if stages.is_empty() => {
+							let issued = chrono::NaiveDate::parse_from_str(
+								&draft["issuedOn"].as_str().unwrap()[..10],
+								"%Y-%m-%d",
+							)
+							.unwrap();
+							let day = |days| {
+								crate::services::notices::wire_date(
+									issued + chrono::Duration::days(days),
+								)
+							};
+							let full = draft["fullAmountMinor"].as_i64().unwrap();
+							json!([
+								{"amountMinor":reduced,"until":day(13)},
+								{"amountMinor":full,"until":day(27)},
+								{"amountMinor":full * 3 / 2}
+							])
+						}
+						_ => draft["stages"].clone(),
+					};
+					let notice = json!({
+						"id":"notice-1","entityId":body["entityId"],"kind":draft["kind"],
+						"status":"open","issuer":draft["issuer"],"reference":draft["reference"],
+						"currencyCode":draft["currencyCode"],
+						"fullAmountMinor":draft["fullAmountMinor"],"issuedOn":draft["issuedOn"],
+						"stages":stages,"deadlines":draft["deadlines"],
+						"steps":draft["steps"],"remindByEmail":draft["remindByEmail"]
+					});
+					self.notices.lock().unwrap().push(notice.clone());
+					("200 OK", notice)
+				}
+				"/notice/update" | "/notice/delete" => {
+					let mut notices = self.notices.lock().unwrap();
+					let Some(index) = notices
+						.iter()
+						.position(|notice| notice["id"] == body["noticeId"])
+					else {
+						return ("404 Not Found", Value::Null);
+					};
+					if path == "/notice/delete" {
+						return ("200 OK", notices.remove(index));
+					}
+					let notice = &mut notices[index];
+					if !body["status"].is_null() {
+						notice["status"] = body["status"].clone();
+					}
+					if !body["paidMinor"].is_null() {
+						notice["paidMinor"] = body["paidMinor"].clone();
+					}
+					if !body["remindByEmail"].is_null() {
+						notice["remindByEmail"] = body["remindByEmail"].clone();
+					}
+					let notice = notice.clone();
+					if matches!(notice["status"].as_str(), Some("paid" | "cancelled" | "closed")) {
+						notices.remove(index);
+					}
+					("200 OK", notice)
+				}
+				"/notice/review" => {
+					(
+						"200 OK",
+						json!({"from":"2025-12-07T00:00:00.000Z","to":"2026-12-06T00:00:00.000Z",
+							"months":body["months"],"currencies":[{"currencyCode":"GBP",
+							"spentMinor":24500,"couldHaveSavedUpToMinor":7000,"hasSavedMinor":4000,
+							"monthlyUpToMinor":583,"lines":[]}],
+							"assumptions":["Savings are ceilings."],
+							"disclaimerKey":"guidance.general"}),
+					)
+				}
 				_ => ("404 Not Found", Value::Null),
 			}
 		}
@@ -2514,5 +2603,6 @@ mod screen {
 	}
 
 	mod documents;
+	mod fines;
 	mod reading;
 }

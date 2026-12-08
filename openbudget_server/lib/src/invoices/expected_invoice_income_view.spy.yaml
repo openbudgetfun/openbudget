@@ -1,0 +1,11 @@
+### Money an issued invoice is still expected to bring in, for forecasts.
+class: ExpectedInvoiceIncomeView
+fields:
+  invoiceId: UuidValue
+  number: String?
+  customerName: String?
+  currencyCode: String
+  amountMinor: int
+  ### The due date, or today when the invoice is late.
+  expectedOn: DateTime
+  late: bool

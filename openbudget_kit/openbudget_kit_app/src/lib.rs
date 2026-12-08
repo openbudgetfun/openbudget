@@ -5,6 +5,7 @@ mod commands;
 pub mod components;
 mod documents;
 mod journal_editor;
+mod invoices;
 mod navigation;
 mod receipt_entry;
 pub mod routes;
@@ -24,6 +25,10 @@ mod goals_tests;
 #[cfg(test)]
 mod guide_tests;
 #[cfg(test)]
+mod imagine_tests;
+#[cfg(test)]
+mod invoice_tests;
+#[cfg(test)]
 mod recurring_tests;
 #[cfg(test)]
 mod reflect_tests;
@@ -31,6 +36,8 @@ mod reflect_tests;
 mod settings_tests;
 #[cfg(test)]
 mod tax_tests;
+#[cfg(test)]
+mod views_tests;
 #[cfg(test)]
 mod test_api;
 #[cfg(test)]

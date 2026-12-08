@@ -4,6 +4,7 @@
 //! refresh, and remove them after logout. No credential is stored globally.
 
 pub mod document;
+pub mod invoice;
 pub mod ledger;
 pub mod receipt;
 
@@ -11,6 +12,8 @@ mod accounts;
 mod agent_connections;
 mod budget_structure;
 mod goals;
+mod imagine;
+mod notices;
 mod payee;
 mod proposals;
 mod purchase;
@@ -24,6 +27,8 @@ pub use agent_connections::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
 pub use goals::*;
+pub use imagine::*;
+pub use notices::*;
 pub use payee::Payee;
 pub use proposals::*;
 pub use purchase::*;

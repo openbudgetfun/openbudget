@@ -42,8 +42,11 @@ use crate::navigation;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
+use crate::routes::FinesAndFees;
 use crate::routes::Goals;
+use crate::routes::Imagine;
 use crate::routes::InboxReceipts;
+use crate::routes::Invoices;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -337,6 +340,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				.role(Role::Navigation)
 				.aria_label("More screens")
 				.child(navigation_row(navigation, "Goals", Goals::new(id())))
+				.child(navigation_row(navigation, "Imagine", Imagine::new(id())))
 				.child(navigation_row(
 					navigation,
 					"What if I bought…",
@@ -344,6 +348,20 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						entity_id: id(),
 						kind: None,
 					},
+				))
+				.child(navigation_row(
+					navigation,
+					En.invoices_title(),
+					Invoices {
+						entity_id: id(),
+						invoice: None,
+						view: None,
+					},
+				))
+				.child(navigation_row(
+					navigation,
+					En.notices_title(),
+					FinesAndFees { entity_id: id() },
 				))
 				.children(receipts.then(|| {
 					navigation_row(

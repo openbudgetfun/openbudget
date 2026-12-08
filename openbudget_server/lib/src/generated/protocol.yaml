@@ -36,6 +36,9 @@ agentOAuth:
   - denyRequest:
   - listConnections:
   - disconnect:
+agentView:
+  - get:
+  - delete:
 appleIdp:
   - login:
   - hasAccount:
@@ -114,8 +117,35 @@ goal:
   - incomeIdeas:
   - answer:
   - setSector:
+imagine:
+  - start:
+  - future:
+  - takeHome:
+  - list:
+  - save:
+  - delete:
 institution:
   - list:
+invoice:
+  - profile:
+  - saveProfile:
+  - setLogo:
+  - clearLogo:
+  - contacts:
+  - saveContact:
+  - archiveContact:
+  - list:
+  - get:
+  - saveDraft:
+  - deleteDraft:
+  - issue:
+  - send:
+  - markSent:
+  - setReminders:
+  - recordPayment:
+  - removePayment:
+  - voidInvoice:
+  - expectedIncome:
 ledger:
   - enableLedger:
   - listAccounts:
@@ -134,6 +164,12 @@ ledger:
   - setLockDate:
   - trialBalance:
   - listAuditEvents:
+notice:
+  - list:
+  - create:
+  - update:
+  - delete:
+  - review:
 payee:
   - create:
   - list:

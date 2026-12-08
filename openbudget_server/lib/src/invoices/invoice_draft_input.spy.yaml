@@ -1,0 +1,19 @@
+### A new draft, or the whole of an existing draft's editable content.
+class: InvoiceDraftInput
+fields:
+  ### Null makes a new draft.
+  invoiceId: UuidValue?
+  contactId: UuidValue?
+  ### Defaults to the entity's base currency.
+  currencyCode: String?
+  ### Defaults to today in the entity's time zone.
+  issueDate: DateTime?
+  supplyDate: DateTime?
+  ### Defaults to the issue date plus the profile's payment terms.
+  dueDate: DateTime?
+  reference: String?
+  notes: String?
+  taxInclusive: bool, default=false
+  ### Defaults to the profile's setting.
+  remindersEnabled: bool?
+  lines: List<InvoiceLineInput>

@@ -1,0 +1,10 @@
+### One invoice line as typed.
+class: InvoiceLineInput
+fields:
+  description: String
+  ### Thousandths: 1500 is one and a half.
+  quantityThousandths: int
+  unitPriceMinor: int
+  discountBasisPoints: int, default=0
+  taxKind: InvoiceLineTaxKind, default=standard
+  taxRateBasisPoints: int, default=0
