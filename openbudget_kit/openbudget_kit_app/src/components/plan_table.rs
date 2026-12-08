@@ -793,6 +793,7 @@ fn category(
 			)
 		})
 	};
+	let settled = paid(row) && mark.is_none();
 	let mut content = View().role(Role::Row).aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
@@ -802,10 +803,19 @@ fn category(
 		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
 			.test_id("plan-phone-row-heading")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
+			.children(settled.then(|| {
+				// A paid bill says so on its one line: nothing is left to
+				// track, so it needs no bar under it.
+				View()
+					.class("shrink-0 flex-row items-center gap-1")
+					.test_id("plan-phone-paid")
+					.child(Icon::Check.draw("size-4", FUNDED_PEN))
+					.child(Text("Paid").class("text-sm font-bold").class(tone_class("text", FUNDED_PEN)))
+			}))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
 		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
-		.child(progress(row, currency, PROGRESS, mark))
+		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))

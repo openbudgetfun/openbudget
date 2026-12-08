@@ -1012,6 +1012,7 @@ fn figure(
 	note: Option<String>,
 	spoken: String,
 	trend: Option<Vec<i64>>,
+	open: bool,
 ) -> Element {
 	let content = View()
 		.class("min-w-0 gap-1 px-3 py-3")
@@ -1029,9 +1030,13 @@ fn figure(
 					trend
 						.filter(|values| values.len() >= 2)
 						.map(|values| {
-							charts::sparkline(&values, hue, &format!("{label} month by month"))
-								.aria_hidden(true)
-								.class("max-[599px]:hidden")
+							let words = format!("{label} month by month");
+							let line = if open {
+								charts::sparkline_open(&values, hue, &words)
+							} else {
+								charts::sparkline(&values, hue, &words)
+							};
+							line.aria_hidden(true).class("max-[599px]:hidden")
 						}),
 				),
 		)
@@ -1064,6 +1069,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	// A month still running often spends before its pay arrives: below zero
 	// it reads as "so far", not as an overspend.
 	let running = so_far.is_some();
+	// Beside full months, the one under way draws its last step dashed.
+	let open = months > 1 && report.period.last == budget.current;
 	let kept_state = if running && kept < 0 {
 		MoneyState::NothingLeft
 	} else {
@@ -1142,6 +1149,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			income_note.clone(),
 			spoken("Income", &income_text, &income_note),
 			trend(|month| month.income),
+			open,
 		),
 		figure(
 			"Spending",
@@ -1150,6 +1158,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			spent_note.clone(),
 			spoken("Spending", &spent_text, &spent_note),
 			trend(|month| month.spent),
+			open,
 		),
 		figure(
 			"Kept",
@@ -1167,6 +1176,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			kept_note.clone(),
 			spoken("Kept", &kept_text, &kept_note),
 			trend(MonthFigures::kept),
+			open,
 		),
 		figure(
 			"Net worth",
@@ -1179,6 +1189,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
 			None,
+			false,
 		),
 	];
 	let wide = navigation::table_width();
@@ -1494,7 +1505,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 				ready.child(
 					View()
 						.class("flex-row justify-end")
-						.child(calm::money_marker(
+						.child(calm::money_marker_unticked(
 							MoneyState::of(month.ready),
 							&amount(month.ready.into(), currency),
 							"text-sm",

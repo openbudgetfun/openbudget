@@ -2,6 +2,8 @@
 //! matters (Balance due), the notes that travel with every figure, and the
 //! ruled calculation behind it. All calculations are supplied by Serverpod;
 //! this screen only sets them out.
+use chrono::Datelike;
+use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -285,6 +287,84 @@ fn calculation(report: &Report, wide: bool) -> Element {
 
 /// How many entries the report could not place. Any at all is marked, since
 /// each one may change the figures.
+/// The next Self Assessment dates after `today`, soonest first: the
+/// online return and balancing payment on 31 January, the second payment
+/// on account on 31 July, and 5 October, the last day to tell HMRC you
+/// need to file for the first time. Dates from GOV.UK, as recorded in the
+/// uk-personal-tax skill.
+fn self_assessment_dates(today: NaiveDate) -> Vec<(NaiveDate, String)> {
+	let mut dates = Vec::new();
+	for year in today.year()..=today.year() + 1 {
+		// The tax year that ended on 5 April before each date.
+		let span = |end: i32| format!("{}/{:02}", end - 1, end % 100);
+		if let Some(day) = NaiveDate::from_ymd_opt(year, 1, 31) {
+			dates.push((
+				day,
+				format!(
+					"Online return and balancing payment for {}, and the first payment on account for {}",
+					span(year - 1),
+					span(year)
+				),
+			));
+		}
+		if let Some(day) = NaiveDate::from_ymd_opt(year, 7, 31) {
+			dates.push((day, format!("Second payment on account for {}", span(year))));
+		}
+		if let Some(day) = NaiveDate::from_ymd_opt(year, 10, 5) {
+			dates.push((
+				day,
+				format!("Last day to tell HMRC you need to file for {}, if it's your first return", span(year)),
+			));
+		}
+	}
+	dates.retain(|(day, _)| *day >= today);
+	dates.sort_by_key(|(day, _)| *day);
+	dates.truncate(3);
+	dates
+}
+
+/// The coming Self Assessment dates as three stickers, so a page that
+/// isn't set up yet still says something true about the person's year.
+fn key_dates(today: NaiveDate, beside: bool) -> Element {
+	let tiles = self_assessment_dates(today).into_iter().enumerate().map(|(index, (day, what))| {
+		let days = (day - today).num_days();
+		let when = match days {
+			0 => "Today".to_owned(),
+			1 => "Tomorrow".to_owned(),
+			n => format!("In {n} days"),
+		};
+		let hue = if index == 0 { crate::theme::CORAL } else { crate::theme::SUN };
+		let face = View()
+			.class("gap-1 px-4 py-3")
+			.aria_label(format!("{}, {}. {what}", day.format("%-d %B %Y"), when.to_lowercase()))
+			.child(
+				Text(day.format("%-d %b %Y").to_string())
+					.aria_hidden(true)
+					.class(FIGURES)
+					.class("text-xl font-bold"),
+			)
+			.child(
+				Text(when)
+					.aria_hidden(true)
+					.class("text-sm font-semibold")
+					.class(tone_class("text", hue.pen)),
+			)
+			.child(Text(what).aria_hidden(true).class("text-sm"));
+		View()
+			.class(if beside { "min-w-0 flex-1 basis-0" } else { "w-full" })
+			.child(crate::components::sketch::tall_sticker(hue, 301 + index as i64, face))
+	});
+	View()
+		.class("w-full max-w-[56rem] gap-2 pt-2")
+		.test_id("tax-key-dates")
+		.child(Text("Coming up, if you file Self Assessment").class("text-sm font-bold"))
+		.child(
+			View()
+				.class(if beside { "flex-row items-stretch gap-4" } else { "gap-3" })
+				.children(tiles),
+		)
+}
+
 fn uncategorised(count: i64) -> Element {
 	let text = Text(format!("Uncategorised entries: {count}")).class("min-w-0 shrink text-base");
 	if count == 0 {
@@ -628,7 +708,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						})).class("text-sm").class(tone_class("text", INK_2)))
 						.child(calm::empty_hero(
 							Icon::Taxes,
-							crate::theme::GRAPE,
+							crate::theme::CORAL,
 							"Set up taxes",
 							if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
 								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."
@@ -650,6 +730,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								(Icon::Alert, "Things to check", "Uncategorised spending and caveats, flagged before they matter."),
 							],
 						))
+						.children(
+							(entity.country_code == "GB"
+								&& !matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company))
+							.then(|| crate::services::entity_today(&entity.time_zone))
+							.flatten()
+							.map(|today| key_dates(today, beside)),
+						)
 				}
 				State::Ready(entity, report) => {
 					let money = openbudget_money::format_minor_for_code(
@@ -717,6 +804,20 @@ mod tests {
 	use leptoskit_testing::WidgetTester;
 
 	use super::*;
+
+	#[test]
+	fn self_assessment_dates_come_soonest_first_from_today() {
+		let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+		let dates = super::self_assessment_dates(today);
+		let days: Vec<_> = dates.iter().map(|(day, _)| day.to_string()).collect();
+		assert_eq!(days, ["2027-01-31", "2027-07-31", "2027-10-05"]);
+		assert!(dates[0].1.contains("2025/26"), "{}", dates[0].1);
+		assert!(dates[0].1.contains("first payment on account for 2026/27"));
+		assert!(dates[1].1.contains("2026/27"));
+		// On the day itself the date is still coming up.
+		let due = chrono::NaiveDate::from_ymd_opt(2027, 1, 31).unwrap();
+		assert_eq!(super::self_assessment_dates(due)[0].0, due);
+	}
 
 	#[test]
 	fn disclaimers_remain_visible_when_caveats_are_closed() {

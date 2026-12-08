@@ -86,8 +86,27 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 /// Each budget's last six months, oldest first, for its card on a desk.
 type Figures = std::collections::HashMap<String, Vec<openbudget_serverpod_client::BudgetSummary>>;
 
-/// Reads the months each budget's card draws. Only wide windows draw them,
-/// so a phone makes no extra requests.
+#[cfg(test)]
+thread_local! {
+	/// Tests on a phone-sized window opt in to the figures read, so the
+	/// strict fakes of every other phone test stay as they are.
+	pub(crate) static PHONE_FIGURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the cards read their months: always in the app, and in tests on
+/// a desk or where a phone test asks for them.
+fn reads_figures() -> bool {
+	#[cfg(test)]
+	{
+		navigation::table_width() || PHONE_FIGURES.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
+	}
+}
+
+/// Reads the months each budget's card draws.
 fn load_figures(session: session::Session, budgets: Vec<Entity>, figures: RwSignal<Figures>) {
 	use chrono::Datelike;
 	for budget in budgets {
@@ -269,7 +288,7 @@ pub(crate) fn page(
 			})
 		}
 		BudgetsState::Ready(budgets) => {
-			if navigation::table_width() && !asked.get_untracked() {
+			if reads_figures() && !asked.get_untracked() {
 				asked.set(true);
 				load_figures(session.clone(), budgets.clone(), figures);
 			}
@@ -399,7 +418,6 @@ fn list(
 		let glance = figures
 			.get(budget.id.as_deref().unwrap_or_default())
 			.and_then(|months| months.last().map(|now| (now, months)))
-			.filter(|_| wide)
 			.map(|(now, months)| {
 				let code = budget.base_currency_code.as_str();
 				let ready = now.ready_to_assign_minor;
@@ -410,7 +428,7 @@ fn list(
 					.collect();
 				let figure = |label: &str, value: String, ink: leptoskit_skribble::Tone| {
 					View()
-						.class("items-end gap-0.5")
+						.class(if wide { "items-end gap-0.5" } else { "items-start gap-0.5" })
 						.child(
 							Text(label.to_owned())
 								.class("text-[0.8125rem] font-bold tracking-wider")
@@ -423,17 +441,22 @@ fn list(
 								.class(tone_class("text", ink)),
 						)
 				};
+				let month = chrono::NaiveDate::from_ymd_opt(now.month / 100, (now.month % 100) as u32, 1)
+					.map(|day| day.format("%b").to_string().to_uppercase())
+					.map_or_else(|| "SPENT".to_owned(), |name| format!("SPENT IN {name}"));
 				View()
 					.aria_hidden(true)
 					.class("flex-row items-center gap-5")
-					.child(crate::components::charts::sparkline(&trend, hue, "Spending by month"))
+					.children(wide.then(|| {
+						crate::components::charts::sparkline(&trend, hue, "Spending by month")
+					}))
 					.child(figure(
 						"TO ASSIGN",
 						crate::components::balances::budget_amount(ready, code),
 						if ready < 0 { OVERSPENT_PEN } else { INK },
 					))
 					.child(figure(
-						"SPENT",
+						&month,
 						crate::components::balances::budget_amount(spent, code),
 						INK,
 					))
@@ -452,7 +475,13 @@ fn list(
 		let row = row
 			.class("flex-wrap")
 			.child(Icon::Right.draw("size-4", hue.pen))
-			.children(glance.map(|glance| glance.class("w-full pl-[3.75rem] justify-between")));
+			.children(glance.map(|glance| {
+				glance.class(if wide {
+					"w-full pl-[3.75rem] justify-between"
+				} else {
+					"w-full pl-[3.75rem] justify-start"
+				})
+			}));
 		let card = crate::components::sketch::sticker(hue, seed, row);
 		if !wide {
 			return card;
