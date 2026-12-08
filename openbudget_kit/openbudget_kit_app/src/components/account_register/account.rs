@@ -267,6 +267,61 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 	});
 }
 
+/// The new account as its card will look on the overview, drawn as the
+/// form fills in: its colour, name, kind and opening balance.
+fn preview(draft: &Draft, code: &str, balance: Option<i64>) -> Element {
+	let name = draft.name.trim();
+	let name = if name.is_empty() { "New account" } else { name };
+	let kind = KINDS
+		.iter()
+		.find(|(kind, ..)| *kind == draft.kind)
+		.map_or("Account", |(_, name, _)| *name);
+	let hue = crate::theme::hue_for(name);
+	let on = crate::theme::OPENBUDGET.on(hue.wash);
+	let figure = openbudget_money::currency_for_code(code)
+		.map(|_| openbudget_money::format_minor_for_code(balance.unwrap_or(0), code))
+		.unwrap_or_default();
+	View()
+		.class("gap-1 pt-1")
+		.test_id("register-account-preview")
+		.aria_label(format!("Preview: {name}, {kind}, {figure}"))
+		.child(
+			Text("How it will look")
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(tone_class("text", crate::theme::INK_2)),
+		)
+		.child(crate::components::sketch::sticker(
+			hue,
+			67,
+			View()
+				.aria_hidden(true)
+				.class("flex-row items-center gap-3 px-3 py-2")
+				.child(
+					Text(name.chars().next().unwrap_or('N').to_uppercase().to_string())
+						.class("size-8 shrink-0 rounded-[10px] border-2 text-center text-base font-bold leading-7")
+						.class(tone_class("border", hue.pen))
+						.class(tone_class("text", hue.pen)),
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1")
+						.child(
+							Text(name.to_owned())
+								.class("min-w-0 truncate text-base font-semibold")
+								.class(tone_class("text", on)),
+						)
+						.child(Text(kind.to_owned()).class("text-sm").class(tone_class("text", on))),
+				)
+				.child(
+					Text(figure)
+						.class(FIGURES)
+						.class("shrink-0 text-xl")
+						.class(tone_class("text", on)),
+				),
+		))
+}
+
 pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	let default_currency = ctx
 		.session
@@ -546,7 +601,8 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				calendar,
 				"Opening date",
 				table::date(&current.day),
-			));
+			))
+			.child(preview(&current, &code, balance));
 	}
 	let ready = action.is_some();
 	let ctx = ctx.clone();

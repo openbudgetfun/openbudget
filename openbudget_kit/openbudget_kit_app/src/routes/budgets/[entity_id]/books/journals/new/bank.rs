@@ -18,6 +18,7 @@ use crate::navigation::return_to;
 use crate::routes::Accounts;
 use crate::routes::Import;
 use crate::routes::JournalDetail;
+use crate::routes::JournalManual;
 use crate::routes::JournalNew;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -116,9 +117,14 @@ impl Screen {
 			match result {
 				Ok(accounts) if accounts.iter().all(|account| account.entity_id == entity) => {
 					screen.budget_accounts.publish(accounts.clone());
-					screen
-						.accounts
-						.set(Some(accounts.into_iter().filter(bank_register).collect()));
+					let bank: Vec<Account> = accounts.into_iter().filter(bank_register).collect();
+					// With one bank account there is nothing to choose: go
+					// straight to its transactions.
+					let only = (bank.len() == 1).then(|| bank[0].clone());
+					screen.accounts.set(Some(bank));
+					if let Some(only) = only {
+						screen.select_account(only);
+					}
 				}
 				_ => {
 					screen
@@ -444,23 +450,62 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 }
 
 fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
-	let mut body = View()
-		.class("gap-3")
-		.child(calm::section_heading(&account.name));
 	let rows = screen.rows.get();
 	let empty = rows.is_empty();
+	let balance = openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
+	let lead = if empty {
+		format!("{balance} at the bank.")
+	} else {
+		format!("{balance} at the bank. Pick a line that isn't in the books yet to book it.")
+	};
+	let mut body = View()
+		.class("gap-3")
+		.child(calm::section_heading(&account.name))
+		.child(
+			Text(lead)
+				.class("text-base")
+				.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+		);
 
 	if empty && !busy && screen.status.get().is_none() {
-		let navigation = screen.navigation.clone();
-		let route = Import {
+		let importer = screen.navigation.clone();
+		let import = Import {
 			entity_id: screen.route.entity_id.clone(),
 		};
-		body = body
-			.child(Text("This register has no imported bank transactions yet."))
+		let writer = screen.navigation.clone();
+		let manual = JournalManual {
+			entity_id: screen.route.entity_id.clone(),
+		};
+		let card = View()
+			.class("gap-3 p-4")
+			.child(Text("Nothing from the bank is waiting").class("text-lg font-semibold"))
 			.child(
-				calm::navigation_row("Import a bank CSV")
-					.on_press(move || navigation.navigate(route.clone())),
+				Text(
+					"Lines you import from this account's statement show up here, ready to book. \
+					 If the bank shows money the books don't, import the statement or enter it by hand.",
+				)
+				.class("text-base"),
+			)
+			.child(
+				View()
+					.class("flex-row flex-wrap gap-3")
+					.child(
+						SketchPrimary("Import a bank CSV")
+							.class("min-w-[12rem] flex-1")
+							.on_press(move || importer.navigate(import.clone())),
+					)
+					.child(
+						SketchButton("Enter it by hand")
+							.class("min-w-[12rem] flex-1")
+							.on_press(move || writer.navigate(manual.clone())),
+					),
 			);
+		body = body.child(
+			View().class("w-full max-w-[44rem]").child(
+				crate::components::sketch::sticker(theme::hue_for(&account.name), 211, card)
+					.test_id("bank-nothing-waiting"),
+			),
+		);
 	}
 
 	for row in rows {
@@ -629,7 +674,9 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 		back.status.set(None);
 		if back.review.get_untracked().is_some() {
 			back.review.set(None);
-		} else if back.account.get_untracked().is_some() {
+		} else if back.account.get_untracked().is_some()
+			&& back.accounts.get_untracked().is_some_and(|accounts| accounts.len() > 1)
+		{
 			back.account.set(None);
 		} else {
 			return_to(&back.navigation, parent.clone());

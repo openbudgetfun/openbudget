@@ -352,8 +352,7 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 				json!([{"entityId":"book", "id":"bank", "name":"Checking", "kind":"checking",
 					"currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":1200, "onBudget":true}]),
 			).await;
-			shown(&mut tester, "Choose a bank account").await;
-			press(&mut tester, "Checking");
+			// One bank account: its transactions come straight away.
 			reply(
 				fixture.ledger("listBankTransactions", json!({"entityId":"book", "accountId":"bank", "cursor":null})).await,
 				200,
