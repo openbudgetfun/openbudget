@@ -4302,13 +4302,13 @@
   "receiptScanSave": "Scan and save receipt",
   "receiptChooseSave": "Choose and save a receipt",
   "receiptSave": "Save receipt",
-  "receiptSaveOffer": "Keep this original in your budget’s Receipts.",
+  "receiptSaveOffer": "Keep this original in your budget’s Documents.",
   "receiptChoosing": "Opening the picker…",
   "receiptSaving": "Saving your receipt…",
   "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
   "receiptKeepFailed": "Could not confirm the receipt was saved. Try again to check the same receipt.",
   "receiptFileType": "Choose a JPEG, PNG or PDF receipt.",
-  "receiptSaved": "Saved to Receipts · {name}",
+  "receiptSaved": "Saved to Documents · {name}",
   "@receiptSaved": {
     "placeholders": {
       "name": {
@@ -4316,12 +4316,12 @@
       }
     }
   },
-  "receiptInboxTitle": "Receipts",
+  "receiptInboxTitle": "Documents",
   "receiptInboxMoreLabel": "More",
-  "receiptInboxLoading": "Loading receipts…",
-  "receiptInboxEmpty": "Your saved receipts will appear here.",
-  "receiptInboxLoadFailed": "Could not load receipts. Try again.",
-  "receiptInboxMore": "Load older receipts",
+  "receiptInboxLoading": "Loading documents…",
+  "receiptInboxEmpty": "Scan receipts, letters and contracts page by page, and keep them here as PDFs.",
+  "receiptInboxLoadFailed": "Could not load documents. Try again.",
+  "receiptInboxMore": "Load older documents",
   "receiptInboxOpen": "Open scan",
   "receiptInboxOpenNamed": "Open scan for {name}",
   "@receiptInboxOpenNamed": {
@@ -4333,6 +4333,165 @@
   },
   "receiptInboxOpening": "Opening scan…",
   "receiptInboxOpenFailed": "Could not open the scan. Try again.",
+  "documentsScanPages": "Scan pages",
+  "documentsChooseFile": "Choose a file",
+  "documentsScanTitle": "New scan",
+  "documentsScanHint": "Point your camera at the first page. Add every page you need, then save them together as one PDF.",
+  "documentsAddPage": "Add a page",
+  "documentsAddPhotos": "Add photos",
+  "documentsCapturing": "Waiting for the camera…",
+  "documentsPages": "{count, plural, =1{1 page} other{{count} pages}}",
+  "@documentsPages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsPageLabel": "Page {number}",
+  "@documentsPageLabel": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsBackSettings": "Settings",
+  "documentsEmptyHeadline": "No documents yet",
+  "documentsEmptyScan": "Scan page by page",
+  "documentsEmptyScanLine": "Point the camera at each page, then save them together as one PDF.",
+  "documentsEmptyRead": "Read for you",
+  "documentsEmptyReadLine": "OpenBudget reads the supplier, date and total, and suggests what each belongs to.",
+  "documentsEmptyKeep": "Ready when needed",
+  "documentsEmptyKeepLine": "Open the original again for a return, a claim or your taxes.",
+  "documentsLandscape": "Landscape",
+  "documentsPortrait": "Portrait",
+  "documentsTurn": "Turn page {number}",
+  "@documentsTurn": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsEarlier": "Move page {number} earlier",
+  "@documentsEarlier": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsLater": "Move page {number} later",
+  "@documentsLater": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsRetake": "Retake page {number}",
+  "@documentsRetake": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsRemovePage": "Remove page {number}",
+  "@documentsRemovePage": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsNameLabel": "Name (optional)",
+  "documentsSave": "{count, plural, =1{Save 1 page as a PDF} other{Save {count} pages as one PDF}}",
+  "@documentsSave": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsSaving": "Saving your scan…",
+  "documentsSaveFailed": "Could not save the scan. Your pages are still here: try again.",
+  "documentsDiscard": "Discard scan",
+  "documentsTooManyPages": "A scan can have up to 40 pages. Save this one and start another.",
+  "documentsTooLarge": "This scan is as large as one file can be. Save it and start another.",
+  "documentsCameraFailed": "Could not open the camera. Check camera access, or add photos instead.",
+  "documentsNotPhoto": "That file is not a photo that can be a page. Use the camera or choose a JPEG or PNG.",
+  "documentsCaptureFailed": "Could not open the camera. Check camera access, or add photos instead.",
+  "documentsSaved": "Saved {name}",
+  "@documentsSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "documentsAttachedCount": "{count, plural, =0{Not attached yet} =1{Attached to 1 item} other{Attached to {count} items}}",
+  "@documentsAttachedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsManage": "Attach",
+  "documentsManageNamed": "Attach or rename {name}",
+  "@documentsManageNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "documentsDone": "Done",
+  "documentsAttachedTo": "Attached to",
+  "documentsRemoveLink": "Remove",
+  "documentsRemoveLinkNamed": "Remove from {label}",
+  "@documentsRemoveLinkNamed": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "documentsSuggested": "Suggested",
+  "documentsSuggesting": "Looking for the transaction this belongs to…",
+  "documentsNoSuggestion": "No matching transaction found. Search for it below.",
+  "documentsSuggestFailed": "Could not look for matching transactions. Try again.",
+  "documentsAttach": "Attach",
+  "documentsAttachNamed": "Attach to {label}",
+  "@documentsAttachNamed": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "documentsSameAmount": "same amount",
+  "documentsSameName": "same name",
+  "documentsDaysApart": "{days, plural, =0{same day} =1{1 day apart} other{{days} days apart}}",
+  "@documentsDaysApart": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "documentsSearchLabel": "Find a transaction",
+  "documentsSearching": "Searching…",
+  "documentsSearchEmpty": "No transactions match.",
+  "documentsRename": "Rename",
+  "documentsSaveName": "Save name",
+  "documentsDelete": "Delete",
+  "documentsDeleteConfirm": "Delete this document and its attachments for good?",
+  "documentsDeleteYes": "Delete for good",
+  "documentsKeep": "Keep it",
+  "documentsActionFailed": "That did not work. Try again.",
   "jotLabelMove": "Move money",
   "jotCoverAll": "Cover {count} overspent categories from {source}: {total} in all.",
   "@jotCoverAll": {

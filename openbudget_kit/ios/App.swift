@@ -611,26 +611,49 @@ private struct WireReader {
     }
 }
 
+/// Method 0 takes one photo and method 1 opens the live receipt scanner.
+/// Methods 2 to 4 scan a document of several pages: 2 opens VisionKit's
+/// document camera and replies with the page count, 3 replies with one page's
+/// JPEG by index so no reply carries more than one page, and 4 forgets the
+/// pages.
 @MainActor
 private final class ReceiptCameraPlugin: NSObject, NativePlugin {
     let name = "receipt-camera"
-    let methods: [UInt32] = [0, 1]
+    let methods: [UInt32] = [0, 1, 2, 3, 4]
     private let context: NativePluginContext
     private var closed = false
     private var busy = false
     private var chooser: UIViewController?
     private var selection: CheckedContinuation<Data, Error>?
+    private var scanned: [UIImage] = []
+    private var pages: [Data] = []
 
     init(context: NativePluginContext) {
         self.context = context
     }
 
     func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
-        guard methods.contains(method), payload.count == 0 else { throw PluginError.invalidArgument }
+        guard methods.contains(method) else { throw PluginError.invalidArgument }
+        if method == 3 {
+            let request = payload.withUnsafeBytes { Data($0) }
+            guard request.count == 1, let index = request.first.map(Int.init), index < pages.count
+            else { throw PluginError.invalidArgument }
+            return pages[index]
+        }
+        guard payload.count == 0 else { throw PluginError.invalidArgument }
+        if method == 4 {
+            pages = []
+            return Data()
+        }
         guard !closed else { throw PluginError.cancelled }
         guard !busy else { throw PluginError.busy }
         let live = method == 1
-        if live {
+        let document = method == 2
+        if document {
+            pages = []
+            scanned = []
+            guard VNDocumentCameraViewController.isSupported else { throw PluginError.unavailable }
+        } else if live {
             #if targetEnvironment(simulator)
                 throw PluginError.unavailable
             #else
@@ -653,7 +676,11 @@ private final class ReceiptCameraPlugin: NSObject, NativePlugin {
         let owner = try context.requirePresentationOwner()
         guard owner.presentedViewController == nil else { throw PluginError.busy }
         let controller: UIViewController
-        if live {
+        if document {
+            let camera = VNDocumentCameraViewController()
+            camera.delegate = self
+            controller = camera
+        } else if live {
             guard DataScannerViewController.isAvailable else { throw PluginError.unavailable }
             controller = LiveReceiptCameraController { [weak self] camera, result in
                 self?.finish(result, from: camera)
@@ -679,12 +706,55 @@ private final class ReceiptCameraPlugin: NSObject, NativePlugin {
             }
         }
         guard !closed, !Task.isCancelled else { throw PluginError.cancelled }
-        return result
+        guard document else { return result }
+        let images = scanned
+        scanned = []
+        var kept: [Data] = []
+        for image in images.prefix(Self.maximumPages) {
+            guard let jpeg = Self.pageJPEG(image) else { throw PluginError.native }
+            kept.append(jpeg)
+            // Keep the app responsive while a long scan is encoded.
+            await Task.yield()
+            guard !closed, !Task.isCancelled else { throw PluginError.cancelled }
+        }
+        guard !kept.isEmpty else { throw PluginError.cancelled }
+        pages = kept
+        return Data([UInt8(kept.count)])
     }
 
     func close() {
         closed = true
+        pages = []
+        scanned = []
         finish(.failure(PluginError.cancelled))
+    }
+
+    /// The most pages one scan keeps, as in the app's `openbudget_scan::MAX_PAGES`.
+    private static let maximumPages = 40
+    /// Sharp enough to read, small enough for 40 pages in one PDF.
+    private static let pageLongSide: CGFloat = 1600
+
+    /// One upright page as a JPEG at most `pageLongSide` pixels on its long side.
+    private static func pageJPEG(_ image: UIImage) -> Data? {
+        let width = image.size.width * image.scale
+        let height = image.size.height * image.scale
+        let longSide = max(width, height)
+        guard longSide > 0 else { return nil }
+        let ratio = min(1, pageLongSide / longSide)
+        let target = CGSize(
+            width: max(1, (width * ratio).rounded()),
+            height: max(1, (height * ratio).rounded())
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let page = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        guard let bytes = page.jpegData(compressionQuality: 0.7),
+              bytes.count <= ReceiptScanImage.maximumJPEGSize
+        else { return nil }
+        return bytes
     }
 
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
@@ -727,6 +797,28 @@ private final class ReceiptCameraPlugin: NSObject, NativePlugin {
 
 extension ReceiptCameraPlugin: UIImagePickerControllerDelegate, UINavigationControllerDelegate {}
 extension ReceiptCameraPlugin: UIAdaptivePresentationControllerDelegate {}
+
+extension ReceiptCameraPlugin: @preconcurrency VNDocumentCameraViewControllerDelegate {
+    func documentCameraViewController(
+        _ controller: VNDocumentCameraViewController,
+        didFinishWith scan: VNDocumentCameraScan
+    ) {
+        // The camera has already found each page's edges and straightened it.
+        scanned = (0 ..< min(scan.pageCount, Self.maximumPages)).map { scan.imageOfPage(at: $0) }
+        finish(.success(Data()), from: controller)
+    }
+
+    func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+        finish(.failure(PluginError.cancelled), from: controller)
+    }
+
+    func documentCameraViewController(
+        _ controller: VNDocumentCameraViewController,
+        didFailWithError error: Error
+    ) {
+        finish(.failure(PluginError.native), from: controller)
+    }
+}
 
 @MainActor
 private final class LiveReceiptCameraController: UIViewController, DataScannerViewControllerDelegate {

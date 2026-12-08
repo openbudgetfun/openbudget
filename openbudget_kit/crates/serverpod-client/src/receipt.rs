@@ -48,7 +48,8 @@ pub struct ReceiptSummary {
 	pub review: Option<ReceiptReview>,
 }
 
-/// An original kept in a personal budget's receipt inbox.
+/// An original kept in a budget's Documents: a receipt photo, a letter or a
+/// multi-page scan.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxReceipt {
@@ -57,6 +58,26 @@ pub struct InboxReceipt {
 	pub mime_type: String,
 	pub size_bytes: usize,
 	pub kept_at: String,
+	/// The name the person gave it, shown instead of the file name.
+	#[serde(default)]
+	pub title: Option<String>,
+	/// Pages in a scanned PDF, when the scanner counted them.
+	#[serde(default)]
+	pub page_count: Option<u32>,
+	/// How many transactions and accounts it is attached to.
+	#[serde(default)]
+	pub link_count: Option<u32>,
+}
+
+impl InboxReceipt {
+	/// The title when there is one, otherwise the file name.
+	pub fn name(&self) -> &str {
+		self.title
+			.as_deref()
+			.map(str::trim)
+			.filter(|title| !title.is_empty())
+			.unwrap_or(&self.file_name)
+	}
 }
 
 #[derive(Clone, Copy)]

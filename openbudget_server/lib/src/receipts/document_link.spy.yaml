@@ -1,0 +1,23 @@
+### One kept document attached to one transaction or one account.
+###
+### Exactly one of transactionId and accountId is set. Deleting the document,
+### the transaction or the account deletes the link, never the other side.
+class: DocumentLink
+table: document_link
+serverOnly: true
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  documentId: UuidValue, relation(parent=receipt_attachment, onDelete=Cascade)
+  transactionId: UuidValue?, relation(parent=transaction, onDelete=Cascade)
+  accountId: UuidValue?, relation(parent=account, onDelete=Cascade)
+  ### True when the person accepted a suggestion rather than picking it.
+  suggested: bool, default=false
+  createdAt: DateTime, default=now
+indexes:
+  document_link_document_idx:
+    fields: documentId, createdAt
+  document_link_transaction_idx:
+    fields: transactionId
+  document_link_account_idx:
+    fields: accountId

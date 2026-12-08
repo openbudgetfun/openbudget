@@ -43,6 +43,7 @@ rlimit = "0.11"
 futures-util = { version = "0.3", default-features = false }
 image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-scan = { path = "../crates/scan" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
 tower = { version = "0.5", features = ["util"] }

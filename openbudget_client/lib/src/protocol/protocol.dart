@@ -70,6 +70,8 @@ import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
 import 'package:openbudget_client/src/protocol/purchase/life_preference.dart'
     as _i9690etz;
+import 'package:openbudget_client/src/protocol/receipts/document_link_view.dart'
+    as _iwyafo6x;
 import 'package:openbudget_client/src/protocol/receipts/inbox_receipt.dart'
     as _izsnwho8;
 import 'package:openbudget_client/src/protocol/receipts/receipt_summary.dart'
@@ -266,6 +268,9 @@ import 'purchase/purchase_reason_input.dart' as _i30oj5nz;
 import 'purchase/purchase_what_if_view.dart' as _ii8b7mab;
 import 'purchase/rent_buy_point_view.dart' as _iejetk6y;
 import 'purchase/weighed_reason_view.dart' as _itj5zk3r;
+import 'receipts/document_link_view.dart' as _iuncjqc9;
+import 'receipts/document_reading.dart' as _ircl2kf6;
+import 'receipts/document_suggestion.dart' as _inylos9v;
 import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
 import 'receipts/receipt_suggestions.dart' as _iumxv1y0;
@@ -491,6 +496,9 @@ export 'purchase/purchase_reason_input.dart';
 export 'purchase/purchase_what_if_view.dart';
 export 'purchase/rent_buy_point_view.dart';
 export 'purchase/weighed_reason_view.dart';
+export 'receipts/document_link_view.dart';
+export 'receipts/document_reading.dart';
+export 'receipts/document_suggestion.dart';
 export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_review.dart';
 export 'receipts/receipt_suggestions.dart';
@@ -731,6 +739,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ii8b7mab.PurchaseWhatIfView>,
           _isc.getType<_iejetk6y.RentBuyPointView>,
           _isc.getType<_itj5zk3r.WeighedReasonView>,
+          _isc.getType<_iuncjqc9.DocumentLinkView>,
+          _isc.getType<_ircl2kf6.DocumentReading>,
+          _isc.getType<_inylos9v.DocumentSuggestion>,
           _isc.getType<_i040jp58.InboxReceipt>,
           _isc.getType<_iuhpjei8.ReceiptReview>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions>,
@@ -956,6 +967,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ii8b7mab.PurchaseWhatIfView?>,
           _isc.getType<_iejetk6y.RentBuyPointView?>,
           _isc.getType<_itj5zk3r.WeighedReasonView?>,
+          _isc.getType<_iuncjqc9.DocumentLinkView?>,
+          _isc.getType<_ircl2kf6.DocumentReading?>,
+          _isc.getType<_inylos9v.DocumentSuggestion?>,
           _isc.getType<_i040jp58.InboxReceipt?>,
           _isc.getType<_iuhpjei8.ReceiptReview?>,
           _isc.getType<_iumxv1y0.ReceiptSuggestions?>,
@@ -1074,6 +1088,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iejetk6y.RentBuyPointView>>,
           _isc.getType<List<_i5ormlco.PlanMonthView>>,
           _isc.getType<List<_icofyg6a.PlanCutView>>,
+          _isc.getType<List<_inylos9v.DocumentSuggestion>>,
           _isc.getType<List<_ifz8weqz.WalletNetwork>>,
           _isc.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
           _isc.getType<List<_ihwosu5p.NetWorthPoint>>,
@@ -1127,6 +1142,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_iaf6ifsb.Payee>>,
           _isc.getType<List<_itydqisw.PlaidConnection>>,
           _isc.getType<List<_i9690etz.LifePreference>>,
+          _isc.getType<List<_iwyafo6x.DocumentLinkView>>,
           _isc.getType<List<_izsnwho8.InboxReceipt>>,
           _isc.getType<List<_i0b8nw8x.ReceiptSummary>>,
           _isc.getType<List<_i41tn6nr.RecurringTransaction>>,
@@ -1315,6 +1331,9 @@ class Protocol extends _isc.SerializationManager
           'PurchaseWhatIfView',
           'RentBuyPointView',
           'WeighedReasonView',
+          'DocumentLinkView',
+          'DocumentReading',
+          'DocumentSuggestion',
           'InboxReceipt',
           'ReceiptReview',
           'ReceiptSuggestions',
@@ -1888,6 +1907,15 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _itj5zk3r.WeighedReasonView) {
       return _itj5zk3r.WeighedReasonView.fromJson(data) as T;
+    }
+    if (t == _iuncjqc9.DocumentLinkView) {
+      return _iuncjqc9.DocumentLinkView.fromJson(data) as T;
+    }
+    if (t == _ircl2kf6.DocumentReading) {
+      return _ircl2kf6.DocumentReading.fromJson(data) as T;
+    }
+    if (t == _inylos9v.DocumentSuggestion) {
+      return _inylos9v.DocumentSuggestion.fromJson(data) as T;
     }
     if (t == _i040jp58.InboxReceipt) {
       return _i040jp58.InboxReceipt.fromJson(data) as T;
@@ -2765,6 +2793,18 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _itj5zk3r.WeighedReasonView.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_iuncjqc9.DocumentLinkView?>()) {
+      return (data != null ? _iuncjqc9.DocumentLinkView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ircl2kf6.DocumentReading?>()) {
+      return (data != null ? _ircl2kf6.DocumentReading.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_inylos9v.DocumentSuggestion?>()) {
+      return (data != null ? _inylos9v.DocumentSuggestion.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_i040jp58.InboxReceipt?>()) {
       return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
     }
@@ -3358,6 +3398,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_inylos9v.DocumentSuggestion>) {
+      return (data as List)
+              .map((e) => deserialize<_inylos9v.DocumentSuggestion>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_ifz8weqz.WalletNetwork>) {
       return (data as List)
               .map((e) => deserialize<_ifz8weqz.WalletNetwork>(e))
@@ -3675,6 +3721,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iwyafo6x.DocumentLinkView>) {
+      return (data as List)
+              .map((e) => deserialize<_iwyafo6x.DocumentLinkView>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_izsnwho8.InboxReceipt>) {
       return (data as List)
               .map((e) => deserialize<_izsnwho8.InboxReceipt>(e))
@@ -3977,6 +4029,9 @@ class Protocol extends _isc.SerializationManager
       _ii8b7mab.PurchaseWhatIfView => 'PurchaseWhatIfView',
       _iejetk6y.RentBuyPointView => 'RentBuyPointView',
       _itj5zk3r.WeighedReasonView => 'WeighedReasonView',
+      _iuncjqc9.DocumentLinkView => 'DocumentLinkView',
+      _ircl2kf6.DocumentReading => 'DocumentReading',
+      _inylos9v.DocumentSuggestion => 'DocumentSuggestion',
       _i040jp58.InboxReceipt => 'InboxReceipt',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
       _iumxv1y0.ReceiptSuggestions => 'ReceiptSuggestions',
@@ -4378,6 +4433,12 @@ class Protocol extends _isc.SerializationManager
         return 'RentBuyPointView';
       case _itj5zk3r.WeighedReasonView():
         return 'WeighedReasonView';
+      case _iuncjqc9.DocumentLinkView():
+        return 'DocumentLinkView';
+      case _ircl2kf6.DocumentReading():
+        return 'DocumentReading';
+      case _inylos9v.DocumentSuggestion():
+        return 'DocumentSuggestion';
       case _i040jp58.InboxReceipt():
         return 'InboxReceipt';
       case _iuhpjei8.ReceiptReview():
@@ -5024,6 +5085,15 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'WeighedReasonView') {
       return deserialize<_itj5zk3r.WeighedReasonView>(data['data']);
+    }
+    if (dataClassName == 'DocumentLinkView') {
+      return deserialize<_iuncjqc9.DocumentLinkView>(data['data']);
+    }
+    if (dataClassName == 'DocumentReading') {
+      return deserialize<_ircl2kf6.DocumentReading>(data['data']);
+    }
+    if (dataClassName == 'DocumentSuggestion') {
+      return deserialize<_inylos9v.DocumentSuggestion>(data['data']);
     }
     if (dataClassName == 'InboxReceipt') {
       return deserialize<_i040jp58.InboxReceipt>(data['data']);

@@ -26,6 +26,17 @@ fields:
   ### The uploaded photo's size before normalisation, when optimized is true.
   originalSizeBytes: int?
   review: ReceiptReview?
+  ### The name shown in Documents. Null shows [fileName].
+  title: String?
+  ### Pages in a scanned PDF, as the scanner counted them. Null for photos
+  ### and for files kept before multi-page scanning.
+  pageCount: int?
+  ### The date read from the document by the last suggestion pass, at UTC
+  ### midnight, so later suggestions need not read it again.
+  readDate: DateTime?
+  ### True once a suggestion pass has read this document, even when it found
+  ### nothing.
+  read: bool, default=false
   createdAt: DateTime, default=now
 indexes:
   receipt_attachment_journal_idx:

@@ -1,0 +1,19 @@
+### A transaction a kept document probably belongs to, and why.
+###
+### The person decides: nothing is attached until they accept it.
+class: DocumentSuggestion
+fields:
+  transactionId: UuidValue
+  ### The payee, description or account name.
+  label: String
+  date: DateTime
+  ### The transaction's signed amount in minor units of [currencyCode].
+  amountMinor: int
+  currencyCode: String
+  ### The total read from the document equals the transaction's amount.
+  amountMatches: bool
+  ### Days between the date read from the document and the transaction.
+  ### Null when no date was read.
+  daysApart: int?
+  ### The supplier read from the document appears in the payee or description.
+  nameMatches: bool

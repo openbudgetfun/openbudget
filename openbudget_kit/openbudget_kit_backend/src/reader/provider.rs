@@ -204,6 +204,13 @@ impl Prompt {
 					None,
 				)
 			}
+			Evidence::Pages(pages) => {
+				(
+					"document images, one per page of one scanned document, in page order",
+					pages.iter().map(|page| image_part(page)).collect(),
+					None,
+				)
+			}
 			Evidence::Png {
 				bytes,
 				back: Some(back),

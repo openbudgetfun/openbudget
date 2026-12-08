@@ -5057,6 +5057,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-scan"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "lopdf",
+]
+
+[[package]]
 name = "openbudget-serverpod-client"
 version = "0.1.0"
 dependencies = [
@@ -5122,6 +5130,7 @@ dependencies = [
  "openbudget-intake",
  "openbudget-money",
  "openbudget-reader-client",
+ "openbudget-scan",
  "openbudget-serverpod-client",
  "openbudget_messages",
  "reactive_graph",
@@ -5159,6 +5168,7 @@ dependencies = [
  "openbudget-money",
  "openbudget-reader-client",
  "openbudget-reader-types",
+ "openbudget-scan",
  "reqwest",
  "rlimit",
  "serde",

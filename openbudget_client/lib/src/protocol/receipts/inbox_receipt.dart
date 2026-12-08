@@ -12,7 +12,8 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 
-/// A saved receipt in a personal budget's private receipt inbox.
+/// A kept document (a receipt, a letter, a multi-page scan) in a budget's
+/// private Documents.
 abstract class InboxReceipt
     implements _isc.SerializableModel, _isc.ProtocolSerialization {
   InboxReceipt._({
@@ -23,6 +24,9 @@ abstract class InboxReceipt
     required this.keptAt,
     required this.optimized,
     this.originalSizeBytes,
+    this.title,
+    this.pageCount,
+    this.linkCount,
   });
 
   factory InboxReceipt({
@@ -33,6 +37,9 @@ abstract class InboxReceipt
     required DateTime keptAt,
     required bool optimized,
     int? originalSizeBytes,
+    String? title,
+    int? pageCount,
+    int? linkCount,
   }) = _InboxReceiptImpl;
 
   factory InboxReceipt.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -46,6 +53,9 @@ abstract class InboxReceipt
         jsonSerialization['optimized'],
       ),
       originalSizeBytes: jsonSerialization['originalSizeBytes'] as int?,
+      title: jsonSerialization['title'] as String?,
+      pageCount: jsonSerialization['pageCount'] as int?,
+      linkCount: jsonSerialization['linkCount'] as int?,
     );
   }
 
@@ -66,6 +76,15 @@ abstract class InboxReceipt
   /// The uploaded photo's size before normalisation, when optimized is true.
   int? originalSizeBytes;
 
+  /// The name to show. Null shows fileName.
+  String? title;
+
+  /// Pages in a scanned PDF, when the scanner counted them.
+  int? pageCount;
+
+  /// How many things this document is attached to.
+  int? linkCount;
+
   /// Returns a shallow copy of this [InboxReceipt]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -77,6 +96,9 @@ abstract class InboxReceipt
     DateTime? keptAt,
     bool? optimized,
     int? originalSizeBytes,
+    String? title,
+    int? pageCount,
+    int? linkCount,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -89,6 +111,9 @@ abstract class InboxReceipt
       'keptAt': keptAt.toJson(),
       'optimized': optimized,
       if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
+      if (title != null) 'title': title,
+      if (pageCount != null) 'pageCount': pageCount,
+      if (linkCount != null) 'linkCount': linkCount,
     };
   }
 
@@ -103,6 +128,9 @@ abstract class InboxReceipt
       'keptAt': keptAt.toJson(),
       'optimized': optimized,
       if (originalSizeBytes != null) 'originalSizeBytes': originalSizeBytes,
+      if (title != null) 'title': title,
+      if (pageCount != null) 'pageCount': pageCount,
+      if (linkCount != null) 'linkCount': linkCount,
     };
   }
 
@@ -123,6 +151,9 @@ class _InboxReceiptImpl extends InboxReceipt {
     required DateTime keptAt,
     required bool optimized,
     int? originalSizeBytes,
+    String? title,
+    int? pageCount,
+    int? linkCount,
   }) : super._(
          id: id,
          fileName: fileName,
@@ -131,6 +162,9 @@ class _InboxReceiptImpl extends InboxReceipt {
          keptAt: keptAt,
          optimized: optimized,
          originalSizeBytes: originalSizeBytes,
+         title: title,
+         pageCount: pageCount,
+         linkCount: linkCount,
        );
 
   /// Returns a shallow copy of this [InboxReceipt]
@@ -145,6 +179,9 @@ class _InboxReceiptImpl extends InboxReceipt {
     DateTime? keptAt,
     bool? optimized,
     Object? originalSizeBytes = _Undefined,
+    Object? title = _Undefined,
+    Object? pageCount = _Undefined,
+    Object? linkCount = _Undefined,
   }) {
     return InboxReceipt(
       id: id ?? this.id,
@@ -156,6 +193,9 @@ class _InboxReceiptImpl extends InboxReceipt {
       originalSizeBytes: originalSizeBytes is int?
           ? originalSizeBytes
           : this.originalSizeBytes,
+      title: title is String? ? title : this.title,
+      pageCount: pageCount is int? ? pageCount : this.pageCount,
+      linkCount: linkCount is int? ? linkCount : this.linkCount,
     );
   }
 }

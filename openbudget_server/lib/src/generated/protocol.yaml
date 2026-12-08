@@ -192,6 +192,15 @@ purchase:
   - listPreferences:
   - savePreference:
   - deletePreference:
+document:
+  - rename:
+  - delete:
+  - link:
+  - unlink:
+  - listLinks:
+  - listForTransaction:
+  - listForAccount:
+  - suggest:
 receipt:
   - beginInboxUpload:
   - keepInInbox:

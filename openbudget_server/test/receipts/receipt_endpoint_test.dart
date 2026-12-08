@@ -9,6 +9,8 @@ import 'package:openbudget_server/src/accounts/account_service.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/entities/entity_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/receipts/document_endpoint.dart';
+import 'package:openbudget_server/src/receipts/document_service.dart';
 import 'package:openbudget_server/src/receipts/receipt_endpoint.dart';
 import 'package:openbudget_server/src/receipts/receipt_extractor.dart';
 import 'package:openbudget_server/src/receipts/receipt_image.dart';
@@ -490,7 +492,7 @@ void main() {
     }
 
     test(
-      'rejects foreign owners, other entities and business budgets',
+      'rejects foreign owners and other entities, and keeps business documents',
       () async {
         final otherId = await createPersonal('Other owned budget');
         final stranger = await server.insertAuthUser();
@@ -534,15 +536,18 @@ void main() {
           endpoint.keepInInbox(book.session, otherId, id),
           throwsA(isA<NotFoundException>()),
         );
-        await expectLater(
-          endpoint.beginInboxUpload(
-            book.session,
-            entityId,
-            'Scan.pdf',
-            'application/pdf',
-            length,
-          ),
-          throwsA(isA<ValidationException>()),
+        // A business budget keeps documents too.
+        final business = await endpoint.beginInboxUpload(
+          book.session,
+          entityId,
+          'Scan.pdf',
+          'application/pdf',
+          length,
+        );
+        await endpoint.discardInboxUpload(
+          book.session,
+          entityId,
+          business.receiptId,
         );
         await expectLater(
           endpoint.listInbox(
@@ -1299,6 +1304,497 @@ void main() {
       ]);
     },
   );
+
+  group('documents', () {
+    final documents = DocumentEndpoint();
+    late UuidValue personalId;
+    late Account card;
+    late Account savings;
+
+    setUp(() async {
+      personalId = (await EntityService.create(
+        book.session,
+        'Personal budget',
+        EntityKind.individual,
+        'GB',
+        'GBP',
+        'Europe/London',
+      )).id!;
+      Future<Account> account(String name, String currency) =>
+          Account.db.insertRow(
+            server.session,
+            Account(
+              entityId: personalId,
+              name: name,
+              kind: AccountKind.checking,
+              currencyCode: currency,
+              balanceSource: AccountBalanceSource.transactions,
+            ),
+          );
+      card = await account('Everyday card', 'GBP');
+      savings = await account('Euro savings', 'EUR');
+    });
+    tearDown(() => DocumentService.debugReader = null);
+
+    Future<InboxReceipt> keep(
+      Uint8List bytes, {
+      String name = 'Scan.pdf',
+      String mime = 'application/pdf',
+      String? title,
+      int? pageCount,
+      UuidValue? entity,
+    }) async {
+      final owner = entity ?? personalId;
+      final pending = await endpoint.beginInboxUpload(
+        book.session,
+        owner,
+        name,
+        mime,
+        bytes.length,
+      );
+      final response = await _binary(
+        server,
+        _uploadUrl(pending),
+        bytes: bytes,
+      );
+      expect(response.status, HttpStatus.ok);
+      return endpoint.keepInInbox(
+        book.session,
+        owner,
+        pending.receiptId,
+        title: title,
+        pageCount: pageCount,
+      );
+    }
+
+    Future<Transaction> spend(
+      Account account,
+      int minor,
+      DateTime date, {
+      String description = '',
+      String? payee,
+    }) async {
+      final payeeId = payee == null
+          ? null
+          : (await Payee.db.insertRow(
+              server.session,
+              Payee(entityId: personalId, name: payee),
+            )).id;
+      return Transaction.db.insertRow(
+        server.session,
+        Transaction(
+          entityId: personalId,
+          accountId: account.id!,
+          date: date,
+          amountMinor: -minor,
+          baseAmountMinor: -minor,
+          fxRateDate: date,
+          description: description,
+          payeeId: payeeId,
+        ),
+      );
+    }
+
+    ReceiptExtraction reading({
+      String? supplier,
+      String? date,
+      String? currency,
+      int? total,
+    }) => ReceiptExtraction(
+      supplier: supplier,
+      date: date,
+      currencyCode: currency,
+      netMinor: null,
+      taxMinor: null,
+      totalMinor: total,
+      lines: const [],
+      rawText: '',
+    );
+
+    test(
+      'keeps a titled multi-page scan in a personal or business budget',
+      () async {
+        final scan = await keep(
+          _scannedPdf(),
+          title: '  Car insurance renewal  ',
+          pageCount: 3,
+        );
+        expect(scan.title, 'Car insurance renewal');
+        expect(scan.pageCount, 3);
+        expect(scan.linkCount, 0);
+        expect(
+          (await endpoint.listInbox(book.session, personalId)).single.toJson(),
+          scan.toJson(),
+        );
+
+        final business = await keep(_scannedPdf(), entity: entityId);
+        expect(business.title, isNull);
+        expect(
+          (await endpoint.listInbox(book.session, entityId)).single.id,
+          business.id,
+        );
+
+        final renamed = await documents.rename(
+          book.session,
+          personalId,
+          scan.id,
+          'Insurance 2027',
+        );
+        expect(renamed.title, 'Insurance 2027');
+        expect(
+          (await documents.rename(
+            book.session,
+            personalId,
+            scan.id,
+            ' ',
+          )).title,
+          isNull,
+        );
+      },
+    );
+
+    test('refuses pages on a photo, too many pages and long titles', () async {
+      await expectLater(
+        keep(_scannedPdf(), pageCount: 0),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        keep(_scannedPdf(), pageCount: ReceiptService.maxScanPages + 1),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        keep(_scannedPdf(), title: 'x' * 151),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        keep(
+          img.encodePng(_receiptImage()),
+          name: 'Photo.png',
+          mime: 'image/png',
+          pageCount: 1,
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+    });
+
+    test(
+      'attaches to transactions and accounts, once each, and detaches',
+      () async {
+        final scan = await keep(_scannedPdf(), title: 'Laptop invoice');
+        final bought = await spend(
+          card,
+          89900,
+          DateTime.utc(2026, 11, 20),
+          payee: 'Laptop Shop',
+        );
+
+        final link = await documents.link(
+          book.session,
+          personalId,
+          scan.id,
+          transactionId: bought.id,
+        );
+        expect(link.label, 'Laptop Shop');
+        expect(link.amountMinor, -89900);
+        expect(link.currencyCode, 'GBP');
+        expect(link.date, DateTime.utc(2026, 11, 20));
+        expect(link.suggested, isFalse);
+        final again = await documents.link(
+          book.session,
+          personalId,
+          scan.id,
+          transactionId: bought.id,
+          suggested: true,
+        );
+        expect(again.id, link.id);
+
+        final onAccount = await documents.link(
+          book.session,
+          personalId,
+          scan.id,
+          accountId: card.id,
+        );
+        expect(onAccount.label, 'Everyday card');
+        expect(
+          (await documents.listLinks(
+            book.session,
+            personalId,
+            scan.id,
+          )).map((link) => link.id),
+          [link.id, onAccount.id],
+        );
+        expect(
+          (await documents.listForTransaction(
+            book.session,
+            personalId,
+            bought.id!,
+          )).single.linkCount,
+          2,
+        );
+        expect(
+          (await documents.listForAccount(
+            book.session,
+            personalId,
+            card.id!,
+          )).single.id,
+          scan.id,
+        );
+
+        await expectLater(
+          documents.link(book.session, personalId, scan.id),
+          throwsA(isA<ValidationException>()),
+        );
+        await expectLater(
+          documents.link(
+            book.session,
+            personalId,
+            scan.id,
+            transactionId: bought.id,
+            accountId: card.id,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+
+        await documents.unlink(book.session, personalId, link.id);
+        expect(
+          await documents.listForTransaction(
+            book.session,
+            personalId,
+            bought.id!,
+          ),
+          isEmpty,
+        );
+
+        // Deleting the transaction's account removes the remaining link, not
+        // the document.
+        await Transaction.db.deleteRow(server.session, bought);
+        await Account.db.deleteRow(server.session, card);
+        expect(
+          await documents.listLinks(book.session, personalId, scan.id),
+          isEmpty,
+        );
+        expect(
+          (await endpoint.listInbox(book.session, personalId)).single.linkCount,
+          0,
+        );
+      },
+    );
+
+    test(
+      'keeps documents and links within their own budget and owner',
+      () async {
+        final scan = await keep(_scannedPdf());
+        final elsewhere = await Account.db.insertRow(
+          server.session,
+          Account(
+            entityId: entityId,
+            name: 'Business current',
+            kind: AccountKind.checking,
+            currencyCode: 'GBP',
+            balanceSource: AccountBalanceSource.transactions,
+          ),
+        );
+        await expectLater(
+          documents.link(
+            book.session,
+            personalId,
+            scan.id,
+            accountId: elsewhere.id,
+          ),
+          throwsA(isA<NotFoundException>()),
+        );
+        await expectLater(
+          documents.listLinks(book.session, entityId, scan.id),
+          throwsA(isA<NotFoundException>()),
+        );
+        final stranger = server.authenticatedSession(
+          await server.insertAuthUser(),
+        );
+        addTearDown(stranger.close);
+        await expectLater(
+          documents.listLinks(stranger, personalId, scan.id),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(
+          documents.suggest(stranger, personalId, scan.id),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(
+          documents.delete(stranger, personalId, scan.id),
+          throwsA(isA<ForbiddenException>()),
+        );
+      },
+    );
+
+    test(
+      'suggests the matching transaction once, and reuses the reading',
+      () async {
+        final scan = await keep(_scannedPdf(), title: 'Tesco shop');
+        final match = await spend(
+          card,
+          2450,
+          DateTime.utc(2026, 11, 28),
+          payee: 'TESCO STORES 2041',
+        );
+        // The same amount a week away ranks next: an exact amount says more
+        // than a name.
+        final sameAmount = await spend(
+          card,
+          2450,
+          DateTime.utc(2026, 11, 22),
+          description: 'Corner shop',
+        );
+        // The name the same day with another amount still counts, last.
+        final sameName = await spend(
+          card,
+          310,
+          DateTime.utc(2026, 11, 29),
+          description: 'Tesco Express',
+        );
+        // Not suggested: another currency, too far away, or a date alone.
+        await spend(savings, 2450, DateTime.utc(2026, 11, 29));
+        await spend(card, 2450, DateTime.utc(2026, 10, 2), payee: 'Tesco');
+        await spend(card, 999, DateTime.utc(2026, 11, 29));
+
+        var reads = 0;
+        DocumentService.debugReader =
+            (bytes, {required mimeType, baseCurrencyCode}) async {
+              reads++;
+              expect(mimeType, 'application/pdf');
+              expect(baseCurrencyCode, 'GBP');
+              return reading(
+                supplier: 'Tesco Stores Ltd',
+                date: '2026-11-29',
+                currency: 'GBP',
+                total: 2450,
+              );
+            };
+
+        final first = await documents.suggest(
+          book.session,
+          personalId,
+          scan.id,
+        );
+        expect(first.supplier, 'Tesco Stores Ltd');
+        expect(first.date, DateTime.utc(2026, 11, 29));
+        expect(first.totalMinor, 2450);
+        expect(first.currencyCode, 'GBP');
+        expect(first.suggestions.map((s) => s.transactionId), [
+          match.id,
+          sameAmount.id,
+          sameName.id,
+        ]);
+        final best = first.suggestions.first;
+        expect(best.amountMatches, isTrue);
+        expect(best.nameMatches, isTrue);
+        expect(best.daysApart, 1);
+        expect(best.label, 'TESCO STORES 2041');
+        expect(best.amountMinor, -2450);
+        expect(best.currencyCode, 'GBP');
+
+        await documents.link(
+          book.session,
+          personalId,
+          scan.id,
+          transactionId: match.id,
+          suggested: true,
+        );
+        final second = await documents.suggest(
+          book.session,
+          personalId,
+          scan.id,
+        );
+        expect(reads, 1);
+        expect(second.suggestions.map((s) => s.transactionId), [
+          sameAmount.id,
+          sameName.id,
+        ]);
+        final links = await documents.listLinks(
+          book.session,
+          personalId,
+          scan.id,
+        );
+        expect(links.single.suggested, isTrue);
+      },
+    );
+
+    test(
+      'a document that cannot be read suggests nothing and is not read again',
+      () async {
+        final scan = await keep(_scannedPdf());
+        await spend(card, 2450, DateTime.now().toUtc());
+        var reads = 0;
+        DocumentService.debugReader =
+            (bytes, {required mimeType, baseCurrencyCode}) async {
+              reads++;
+              throw const ReceiptExtractionException('unreadable');
+            };
+        final reading = await documents.suggest(
+          book.session,
+          personalId,
+          scan.id,
+        );
+        expect(reading.suggestions, isEmpty);
+        expect(reading.totalMinor, isNull);
+        await documents.suggest(book.session, personalId, scan.id);
+        expect(reads, 1);
+      },
+    );
+
+    test('an undated total looks back over recent spending', () async {
+      final scan = await keep(_scannedPdf());
+      final today = DateTime.now().toUtc();
+      final recent = await spend(
+        card,
+        1299,
+        DateTime.utc(today.year, today.month, today.day).subtract(
+          const Duration(days: 20),
+        ),
+      );
+      DocumentService.debugReader = (
+        bytes, {
+        required mimeType,
+        baseCurrencyCode,
+      }) async => reading(total: 1299);
+      final found = await documents.suggest(book.session, personalId, scan.id);
+      expect(found.suggestions.single.transactionId, recent.id);
+      expect(found.suggestions.single.daysApart, isNull);
+    });
+
+    test('deleting a document removes its file and its links', () async {
+      final scan = await keep(_scannedPdf());
+      await documents.link(
+        book.session,
+        personalId,
+        scan.id,
+        accountId: card.id,
+      );
+      final stored = (await ReceiptAttachment.db.findById(
+        server.session,
+        scan.id,
+      ))!;
+      await documents.delete(book.session, personalId, scan.id);
+      expect(await endpoint.listInbox(book.session, personalId), isEmpty);
+      expect(
+        await DocumentLink.db.count(
+          server.session,
+          where: (t) => t.documentId.equals(scan.id),
+        ),
+        0,
+      );
+      expect(
+        await server.session.storage.fileExists(
+          storageId: 'private',
+          path: 'receipts/$personalId/${stored.id}',
+        ),
+        isFalse,
+      );
+      await expectLater(
+        endpoint.getInboxDownload(book.session, personalId, scan.id),
+        throwsA(isA<NotFoundException>()),
+      );
+    });
+  });
 }
 
 String _uploadUrl(ReceiptUpload receipt) {

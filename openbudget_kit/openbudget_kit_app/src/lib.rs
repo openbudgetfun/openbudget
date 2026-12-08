@@ -3,6 +3,7 @@
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 mod commands;
 pub mod components;
+mod documents;
 mod journal_editor;
 mod invoices;
 mod navigation;

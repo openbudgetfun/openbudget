@@ -9,6 +9,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/receipt_camera_paths"/>
         </provider>
         <activity android:name=".ReceiptScanActivity" android:exported="false" android:theme="@style/ReceiptScanTheme" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"/>
+        <activity android:name=".DocumentScanActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"/>
         <activity android:name="com.openbudget.app.MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation" android:supportsPictureInPicture="true" android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

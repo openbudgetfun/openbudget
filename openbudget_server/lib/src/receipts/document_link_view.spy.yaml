@@ -1,0 +1,15 @@
+### What a document is attached to, with enough to name it in a list.
+class: DocumentLinkView
+fields:
+  id: UuidValue
+  documentId: UuidValue
+  transactionId: UuidValue?
+  accountId: UuidValue?
+  ### The payee, description or account name.
+  label: String
+  ### The transaction's calendar date, for a transaction link.
+  date: DateTime?
+  ### The transaction's signed amount in minor units of [currencyCode].
+  amountMinor: int?
+  currencyCode: String?
+  suggested: bool

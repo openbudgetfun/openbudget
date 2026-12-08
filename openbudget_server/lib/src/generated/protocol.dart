@@ -71,6 +71,8 @@ import 'package:openbudget_server/src/generated/plaid/plaid_connection.dart'
     as _iyqk0wcc;
 import 'package:openbudget_server/src/generated/purchase/life_preference.dart'
     as _iuwummlr;
+import 'package:openbudget_server/src/generated/receipts/document_link_view.dart'
+    as _i3sluuic;
 import 'package:openbudget_server/src/generated/receipts/inbox_receipt.dart'
     as _ipwwe7l2;
 import 'package:openbudget_server/src/generated/receipts/receipt_summary.dart'
@@ -281,6 +283,10 @@ import 'purchase/purchase_reason_input.dart' as _i30oj5nz;
 import 'purchase/purchase_what_if_view.dart' as _ii8b7mab;
 import 'purchase/rent_buy_point_view.dart' as _iejetk6y;
 import 'purchase/weighed_reason_view.dart' as _itj5zk3r;
+import 'receipts/document_link.dart' as _ip5o2cwz;
+import 'receipts/document_link_view.dart' as _iuncjqc9;
+import 'receipts/document_reading.dart' as _ircl2kf6;
+import 'receipts/document_suggestion.dart' as _inylos9v;
 import 'receipts/inbox_receipt.dart' as _i040jp58;
 import 'receipts/receipt_attachment.dart' as _it5m4ofp;
 import 'receipts/receipt_review.dart' as _iuhpjei8;
@@ -521,6 +527,10 @@ export 'purchase/purchase_reason_input.dart';
 export 'purchase/purchase_what_if_view.dart';
 export 'purchase/rent_buy_point_view.dart';
 export 'purchase/weighed_reason_view.dart';
+export 'receipts/document_link.dart';
+export 'receipts/document_link_view.dart';
+export 'receipts/document_reading.dart';
+export 'receipts/document_suggestion.dart';
 export 'receipts/inbox_receipt.dart';
 export 'receipts/receipt_attachment.dart';
 export 'receipts/receipt_review.dart';
@@ -776,6 +786,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ii8b7mab.PurchaseWhatIfView>,
           _is.getType<_iejetk6y.RentBuyPointView>,
           _is.getType<_itj5zk3r.WeighedReasonView>,
+          _is.getType<_ip5o2cwz.DocumentLink>,
+          _is.getType<_iuncjqc9.DocumentLinkView>,
+          _is.getType<_ircl2kf6.DocumentReading>,
+          _is.getType<_inylos9v.DocumentSuggestion>,
           _is.getType<_i040jp58.InboxReceipt>,
           _is.getType<_it5m4ofp.ReceiptAttachment>,
           _is.getType<_iuhpjei8.ReceiptReview>,
@@ -1017,6 +1031,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ii8b7mab.PurchaseWhatIfView?>,
           _is.getType<_iejetk6y.RentBuyPointView?>,
           _is.getType<_itj5zk3r.WeighedReasonView?>,
+          _is.getType<_ip5o2cwz.DocumentLink?>,
+          _is.getType<_iuncjqc9.DocumentLinkView?>,
+          _is.getType<_ircl2kf6.DocumentReading?>,
+          _is.getType<_inylos9v.DocumentSuggestion?>,
           _is.getType<_i040jp58.InboxReceipt?>,
           _is.getType<_it5m4ofp.ReceiptAttachment?>,
           _is.getType<_iuhpjei8.ReceiptReview?>,
@@ -1138,6 +1156,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_iejetk6y.RentBuyPointView>>,
           _is.getType<List<_i5ormlco.PlanMonthView>>,
           _is.getType<List<_icofyg6a.PlanCutView>>,
+          _is.getType<List<_inylos9v.DocumentSuggestion>>,
           _is.getType<List<_ifz8weqz.WalletNetwork>>,
           _is.getType<List<_id3mj5jh.CryptoBreakdownRow>>,
           _is.getType<List<_ihwosu5p.NetWorthPoint>>,
@@ -1191,6 +1210,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i2xhh3nq.Payee>>,
           _is.getType<List<_iyqk0wcc.PlaidConnection>>,
           _is.getType<List<_iuwummlr.LifePreference>>,
+          _is.getType<List<_i3sluuic.DocumentLinkView>>,
           _is.getType<List<_ipwwe7l2.InboxReceipt>>,
           _is.getType<List<_izp0nooj.ReceiptSummary>>,
           _is.getType<List<_i6lbncsb.RecurringTransaction>>,
@@ -1393,6 +1413,10 @@ class Protocol extends _is.DatabaseSerializationManager
           'PurchaseWhatIfView',
           'RentBuyPointView',
           'WeighedReasonView',
+          'DocumentLink',
+          'DocumentLinkView',
+          'DocumentReading',
+          'DocumentSuggestion',
           'InboxReceipt',
           'ReceiptAttachment',
           'ReceiptReview',
@@ -3701,6 +3725,147 @@ class Protocol extends _is.DatabaseSerializationManager
           ],
           type: 'btree',
           isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'document_link',
+      dartName: 'DocumentLink',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'documentId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'transactionId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'accountId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'suggested',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'document_link_fk_0',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'document_link_fk_1',
+          columns: ['documentId'],
+          referenceTable: 'receipt_attachment',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'document_link_fk_2',
+          columns: ['transactionId'],
+          referenceTable: 'transaction',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'document_link_fk_3',
+          columns: ['accountId'],
+          referenceTable: 'account',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'document_link_document_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'documentId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'document_link_transaction_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'transactionId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'document_link_account_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'accountId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
           isPrimary: false,
         ),
       ],
@@ -6847,6 +7012,31 @@ class Protocol extends _is.DatabaseSerializationManager
           dartType: 'protocol:ReceiptReview?',
         ),
         _isp.ColumnDefinition(
+          name: 'title',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pageCount',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'readDate',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'read',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+          columnDefault: 'false',
+        ),
+        _isp.ColumnDefinition(
           name: 'createdAt',
           columnType: _isp.ColumnType.timestampWithoutTimeZone,
           isNullable: false,
@@ -9300,6 +9490,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _itj5zk3r.WeighedReasonView) {
       return _itj5zk3r.WeighedReasonView.fromJson(data) as T;
     }
+    if (t == _ip5o2cwz.DocumentLink) {
+      return _ip5o2cwz.DocumentLink.fromJson(data) as T;
+    }
+    if (t == _iuncjqc9.DocumentLinkView) {
+      return _iuncjqc9.DocumentLinkView.fromJson(data) as T;
+    }
+    if (t == _ircl2kf6.DocumentReading) {
+      return _ircl2kf6.DocumentReading.fromJson(data) as T;
+    }
+    if (t == _inylos9v.DocumentSuggestion) {
+      return _inylos9v.DocumentSuggestion.fromJson(data) as T;
+    }
     if (t == _i040jp58.InboxReceipt) {
       return _i040jp58.InboxReceipt.fromJson(data) as T;
     }
@@ -10245,6 +10447,21 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _itj5zk3r.WeighedReasonView.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_ip5o2cwz.DocumentLink?>()) {
+      return (data != null ? _ip5o2cwz.DocumentLink.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iuncjqc9.DocumentLinkView?>()) {
+      return (data != null ? _iuncjqc9.DocumentLinkView.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ircl2kf6.DocumentReading?>()) {
+      return (data != null ? _ircl2kf6.DocumentReading.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_inylos9v.DocumentSuggestion?>()) {
+      return (data != null ? _inylos9v.DocumentSuggestion.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_i040jp58.InboxReceipt?>()) {
       return (data != null ? _i040jp58.InboxReceipt.fromJson(data) : null) as T;
     }
@@ -10851,6 +11068,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_inylos9v.DocumentSuggestion>) {
+      return (data as List)
+              .map((e) => deserialize<_inylos9v.DocumentSuggestion>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_ifz8weqz.WalletNetwork>) {
       return (data as List)
               .map((e) => deserialize<_ifz8weqz.WalletNetwork>(e))
@@ -11165,6 +11388,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == List<_iuwummlr.LifePreference>) {
       return (data as List)
               .map((e) => deserialize<_iuwummlr.LifePreference>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i3sluuic.DocumentLinkView>) {
+      return (data as List)
+              .map((e) => deserialize<_i3sluuic.DocumentLinkView>(e))
               .toList()
           as T;
     }
@@ -11484,6 +11713,10 @@ class Protocol extends _is.DatabaseSerializationManager
       _ii8b7mab.PurchaseWhatIfView => 'PurchaseWhatIfView',
       _iejetk6y.RentBuyPointView => 'RentBuyPointView',
       _itj5zk3r.WeighedReasonView => 'WeighedReasonView',
+      _ip5o2cwz.DocumentLink => 'DocumentLink',
+      _iuncjqc9.DocumentLinkView => 'DocumentLinkView',
+      _ircl2kf6.DocumentReading => 'DocumentReading',
+      _inylos9v.DocumentSuggestion => 'DocumentSuggestion',
       _i040jp58.InboxReceipt => 'InboxReceipt',
       _it5m4ofp.ReceiptAttachment => 'ReceiptAttachment',
       _iuhpjei8.ReceiptReview => 'ReceiptReview',
@@ -11914,6 +12147,14 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'RentBuyPointView';
       case _itj5zk3r.WeighedReasonView():
         return 'WeighedReasonView';
+      case _ip5o2cwz.DocumentLink():
+        return 'DocumentLink';
+      case _iuncjqc9.DocumentLinkView():
+        return 'DocumentLinkView';
+      case _ircl2kf6.DocumentReading():
+        return 'DocumentReading';
+      case _inylos9v.DocumentSuggestion():
+        return 'DocumentSuggestion';
       case _i040jp58.InboxReceipt():
         return 'InboxReceipt';
       case _it5m4ofp.ReceiptAttachment():
@@ -12612,6 +12853,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'WeighedReasonView') {
       return deserialize<_itj5zk3r.WeighedReasonView>(data['data']);
     }
+    if (dataClassName == 'DocumentLink') {
+      return deserialize<_ip5o2cwz.DocumentLink>(data['data']);
+    }
+    if (dataClassName == 'DocumentLinkView') {
+      return deserialize<_iuncjqc9.DocumentLinkView>(data['data']);
+    }
+    if (dataClassName == 'DocumentReading') {
+      return deserialize<_ircl2kf6.DocumentReading>(data['data']);
+    }
+    if (dataClassName == 'DocumentSuggestion') {
+      return deserialize<_inylos9v.DocumentSuggestion>(data['data']);
+    }
     if (dataClassName == 'InboxReceipt') {
       return deserialize<_i040jp58.InboxReceipt>(data['data']);
     }
@@ -12962,6 +13215,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i1vmvtrm.PlaidConnection.t;
       case _iwqk2tdt.LifePreference:
         return _iwqk2tdt.LifePreference.t;
+      case _ip5o2cwz.DocumentLink:
+        return _ip5o2cwz.DocumentLink.t;
       case _it5m4ofp.ReceiptAttachment:
         return _it5m4ofp.ReceiptAttachment.t;
       case _i9is7zb8.RecurringTransaction:

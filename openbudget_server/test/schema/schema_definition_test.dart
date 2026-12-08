@@ -48,6 +48,9 @@ void main() {
   final agentViews = migrations.singleWhere(
     (m) => m.path.endsWith('agent-views'),
   );
+  final scannedDocuments = migrations.singleWhere(
+    (m) => m.path.endsWith('scanned-documents'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -58,10 +61,10 @@ void main() {
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
-    'imagined futures, fines and deadlines and agent views migrations, in '
-    'order',
+    'imagined futures, fines and deadlines, agent views and scanned documents '
+    'migrations, in order',
     () {
-      expect(migrations, hasLength(17));
+      expect(migrations, hasLength(18));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -79,6 +82,47 @@ void main() {
       expect(migrations[14], imaginedFutures);
       expect(migrations[15], finesAndDeadlines);
       expect(migrations[16], agentViews);
+      expect(migrations[17], scannedDocuments);
+    },
+  );
+
+  test(
+    'the scanned documents migration is additive and links cascade with '
+    'their document, transaction and account',
+    () {
+      final migrationSql = File(
+        '${scannedDocuments.path}/migration.sql',
+      ).readAsStringSync();
+      expect(migrationSql, isNot(contains('DROP ')));
+      expect(
+        migrationSql,
+        contains(
+          'ALTER TABLE "receipt_attachment" ADD COLUMN "read" boolean '
+          'NOT NULL DEFAULT false;',
+        ),
+      );
+      for (final column in ['"title" text', '"pageCount" bigint']) {
+        expect(tableSql('receipt_attachment'), contains(column));
+      }
+      final links = tableSql('document_link');
+      expect(links, contains('"documentId" uuid NOT NULL'));
+      expect(links, contains('"transactionId" uuid,'));
+      expect(links, contains('"accountId" uuid,'));
+      for (final target in [
+        'receipt_attachment',
+        'transaction',
+        'account',
+      ]) {
+        expect(
+          sql,
+          matches(
+            RegExp(
+              'ALTER TABLE ONLY "document_link"[^;]*REFERENCES "$target"'
+              r'\("id"\)[^;]*ON DELETE CASCADE',
+            ),
+          ),
+        );
+      }
     },
   );
 
