@@ -140,7 +140,7 @@ fn answer(path: &str, body: &Value) -> Value {
 			json!([{
 				"entityId": "book", "id": "bank", "name": "Checking", "kind": "checking",
 				"currencyCode": "GBP", "balanceSource": "transactions", "balanceMinor": 120_000,
-				"onBudget": true
+				"onBudget": true, "ledgerAccountId": "cash"
 			}])
 		}
 		"ledger/getLockDate" => json!({"entityId": "book", "lockDate": "2026-10-31T00:00:00.000Z"}),
@@ -241,7 +241,8 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 		(
 			"Bank entry",
 			"/budgets/book/books/journals/new/bank",
-			Finder::text("Nothing from the bank is waiting"),
+			// The register is empty and the books hold what the bank does.
+			Finder::text("The books match the bank"),
 		),
 		(
 			"Receipt entry",

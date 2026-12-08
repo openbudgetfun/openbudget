@@ -701,7 +701,18 @@ async fn inline_entry_warns_then_keeps_a_refused_row_for_try_again() {
 			let (session, requests) = fixture(true).await;
 			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			let headings = |tester: &WidgetTester| -> Vec<f32> {
+				tester
+					.find_all(&Finder::text("Cleared"))
+					.iter()
+					.map(|found| found.frame.x)
+					.collect()
+			};
+			let before = headings(&tester);
 			tap(&mut tester, "Add transaction");
+			// Opening the add row moves no column: its memo and actions sit
+			// on a line of their own.
+			assert_eq!(headings(&tester), before);
 			// The row's actions stay on screen and clear of the last amount.
 			let received = tester.get(&Finder::label("Received")).unwrap().frame;
 			let save = tester.get(&button("Save")).unwrap().frame;

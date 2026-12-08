@@ -57,6 +57,9 @@ struct Screen {
 	review: RwSignal<Option<Review>>,
 	busy: RwSignal<bool>,
 	status: RwSignal<Option<&'static str>>,
+	/// What the bank holds beyond the books for the open account, read once
+	/// its register turns out to have nothing waiting.
+	gap: RwSignal<Option<i64>>,
 }
 
 impl Screen {
@@ -186,18 +189,71 @@ impl Screen {
 						row.transaction.id.is_some() && row.transaction.account_id == account_id
 					}) && (cursor.is_none() || page.next_cursor != cursor) =>
 				{
+					let nothing = !more && page.items.is_empty() && page.next_cursor.is_none();
 					if more {
 						screen.rows.update(|rows| rows.extend(page.items));
 					} else {
 						screen.rows.set(page.items);
 					}
 					screen.cursor.set(page.next_cursor);
+					if nothing {
+						screen.load_gap();
+					}
 				}
 				_ => {
 					screen
 						.status
 						.set(Some("Could not load imported transactions. Try again."))
 				}
+			}
+		});
+	}
+
+	/// Reads today's trial balance to say how much the bank holds that the
+	/// books don't, so an empty register never contradicts the "to book"
+	/// figure on Books.
+	fn load_gap(&self) {
+		let Some(account) = self.account.get_untracked() else {
+			return;
+		};
+		let Some(ledger) = account.ledger_account_id.clone() else {
+			return;
+		};
+		let entity = self.route.entity_id.clone();
+		let zone = self
+			.session
+			.budget_entity(&entity)
+			.map(|entity| entity.time_zone)
+			.unwrap_or_else(|| "UTC".to_owned());
+		let Some(today) = crate::services::entity_today(&zone) else {
+			return;
+		};
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let result = screen
+				.session
+				.request(|client, token| {
+					let entity = entity.clone();
+					async move {
+						client
+							.trial_balance(&token, &entity, &crate::services::books::wire_date(today))
+							.await
+					}
+				})
+				.await;
+			if !screen.is_current() {
+				return;
+			}
+			if let Ok(report) = result
+				&& report.entity_id == screen.route.entity_id
+				&& report.currency_code == account.currency_code
+			{
+				let booked = report
+					.rows
+					.iter()
+					.find(|row| row.ledger_account_id == ledger)
+					.map_or(0, |row| row.debit_minor - row.credit_minor);
+				let _ = screen.gap.try_set(Some(account.balance_minor - booked));
 			}
 		});
 	}
@@ -476,16 +532,33 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		let manual = JournalManual {
 			entity_id: screen.route.entity_id.clone(),
 		};
+		let money = |minor: i64| openbudget_money::format_minor_for_code(minor, &account.currency_code);
+		let (headline, words) = match screen.gap.get() {
+			Some(gap) if gap != 0 => (
+				if gap > 0 {
+					format!("{} at the bank isn't in the books yet", money(gap))
+				} else {
+					format!("The books show {} more than the bank", money(-gap))
+				},
+				format!(
+					"The bank holds {} and the books show {}. Import the statement to book each line, or enter the difference by hand.",
+					money(account.balance_minor),
+					money(account.balance_minor - gap)
+				),
+			),
+			Some(_) => (
+				"The books match the bank".to_owned(),
+				"Nothing is waiting to be booked. New lines you import from this account's statement show up here.".to_owned(),
+			),
+			None => (
+				"Nothing from the bank is waiting".to_owned(),
+				"Lines you import from this account's statement show up here, ready to book. If the bank shows money the books don't, import the statement or enter it by hand.".to_owned(),
+			),
+		};
 		let card = View()
-			.class("gap-3 p-4")
-			.child(Text("Nothing from the bank is waiting").class("text-lg font-semibold"))
-			.child(
-				Text(
-					"Lines you import from this account's statement show up here, ready to book. \
-					 If the bank shows money the books don't, import the statement or enter it by hand.",
-				)
-				.class("text-base"),
-			)
+			.class("gap-3 px-5 py-4")
+			.child(Text(headline).class("text-lg font-semibold"))
+			.child(Text(words).class("text-base"))
 			.child(
 				View()
 					.class("flex-row flex-wrap gap-3")
@@ -645,6 +718,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 		review: remember_keyed(&key, || None),
 		busy: remember_keyed(&key, || false),
 		status: remember_keyed(&key, || None),
+		gap: remember_keyed(&key, || None),
 	};
 	let init = screen.clone();
 	let _started = remember_keyed(&key, move || {

@@ -82,6 +82,16 @@ pub(crate) fn named_amount(minor: i64, code: &str) -> String {
 	}
 }
 
+/// Activity as the app shows it everywhere: spending as the plain figure,
+/// with no minus sign, and money coming back in marked "+".
+pub(crate) fn activity_amount(minor: i64, currency_code: &str) -> String {
+	if minor > 0 {
+		format!("+{}", budget_amount(minor, currency_code))
+	} else {
+		budget_amount(minor.saturating_neg(), currency_code)
+	}
+}
+
 fn envelope_row(row: &EnvelopeMonth, currency_code: &str) -> Element {
 	let available = budget_amount(row.available_minor, currency_code);
 	let details = [
