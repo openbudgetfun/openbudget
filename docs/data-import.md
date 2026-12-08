@@ -33,7 +33,7 @@ Amounts are read exactly (`parseAmountText`, never via `double`). Date order is 
 
 ## Invoices and contacts
 
-Xero contacts and sales invoices go to invoicing through `InvoiceImportService.importInvoices` in the import's `documents` phase. Invoicing keeps numbers, dates and amounts as Xero printed them, never emails or renumbers them, moves the next number past the highest one imported, and is idempotent on `sourceId`. Bundle lines are kept as stated, which is gross on a tax-inclusive invoice. Invoicing takes them net. Until invoicing is on `main`, they wait on the import (`documentsWaiting`).
+Xero contacts and sales invoices go to invoicing through `InvoiceImportService.importInvoices` in the import's `documents` phase. Invoicing keeps numbers, dates and amounts as Xero printed them, never emails or renumbers them, moves the next number past the highest one imported, and is idempotent on `sourceId`. Bundle lines are kept as stated, which is gross on a tax-inclusive invoice, and the hand-off turns them net, as invoicing expects. Supplier-only contacts, bills and credit notes are left out, and the import says how many.
 
 ## Not yet
 
