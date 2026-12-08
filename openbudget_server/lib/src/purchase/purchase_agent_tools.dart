@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:openbudget_server/src/agent/agent_access.dart';
+import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/purchase/house_price_service.dart';
 import 'package:openbudget_server/src/purchase/life_preference_service.dart';
@@ -331,7 +332,12 @@ abstract final class PurchaseAgentTools {
         );
         return jsonEncode(_compactWhatIf(view.toJson()));
       case rememberPreference:
-        final entity = await _entity(session, userId, args);
+        final entity = await _entity(
+          session,
+          userId,
+          args,
+          permission: EntityPermission.write,
+        );
         final topic = LifePreferenceTopic.values.asNameMap()[args['topic']];
         final statement = args['statement'];
         final importance = args['importance'];
@@ -376,8 +382,9 @@ abstract final class PurchaseAgentTools {
   static Future<Entity> _entity(
     Session session,
     UuidValue userId,
-    Map<String, Object?> args,
-  ) {
+    Map<String, Object?> args, {
+    EntityPermission permission = EntityPermission.read,
+  }) {
     final raw = args['entityId'];
     if (raw is! String) {
       throw ValidationException(message: 'entityId is required.');
@@ -388,7 +395,12 @@ abstract final class PurchaseAgentTools {
     } on FormatException {
       throw ValidationException(message: 'entityId is not a valid id.');
     }
-    return requireOwnedEntity(session, userId: userId, entityId: id);
+    return requireAgentEntity(
+      session,
+      userId: userId,
+      entityId: id,
+      permission: permission,
+    );
   }
 
   static Map<String, dynamic> _without(Map<String, Object?> args, String key) =>

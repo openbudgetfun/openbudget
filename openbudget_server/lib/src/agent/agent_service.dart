@@ -61,7 +61,7 @@ abstract final class AgentService {
     // Resolve before writing anything, so a missing plan or key leaves no
     // half-started conversation behind.
     await AgentProviderResolver.resolve(session, userId, preflight: true);
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       session,
       userId: userId,
       entityId: entityId,
@@ -387,7 +387,7 @@ abstract final class AgentService {
     required UuidValue entityId,
   }) async {
     final userId = requireAgentUserId(session);
-    await requireOwnedEntity(session, userId: userId, entityId: entityId);
+    await requireAgentEntity(session, userId: userId, entityId: entityId);
 
     return AgentConversation.db.find(
       session,

@@ -1,0 +1,9 @@
+### A new invitation with its one-time token, returned only to the person who
+### made it so they can share the link.
+class: EntityInviteCreated
+fields:
+  invite: EntityInviteView
+  ### The secret to put in the join link. Shown once.
+  token: String
+  ### True when an email was sent to the invited address.
+  emailSent: bool

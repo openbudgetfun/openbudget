@@ -51,6 +51,9 @@ void main() {
   final scannedDocuments = migrations.singleWhere(
     (m) => m.path.endsWith('scanned-documents'),
   );
+  final entityMembers = migrations.singleWhere(
+    (m) => m.path.endsWith('entity-members'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -61,11 +64,10 @@ void main() {
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
-    'imagined futures, fines and deadlines, agent views, scanned documents '
-    'and data import '
-    'migrations, in order',
+    'imagined futures, fines and deadlines, agent views, scanned documents, '
+    'data import and entity members migrations, in order',
     () {
-      expect(migrations, hasLength(19));
+      expect(migrations, hasLength(20));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -85,6 +87,7 @@ void main() {
       expect(migrations[16], agentViews);
       expect(migrations[17], scannedDocuments);
       expect(migrations[18].path, endsWith('data-import'));
+      expect(migrations[19], entityMembers);
     },
   );
 
@@ -176,6 +179,23 @@ void main() {
     expect(migrationSql, contains('CREATE TABLE "agent_view"'));
     expect(migrationSql, isNot(contains('DROP TABLE')));
     expect(tableSql('agent_view'), contains('"expiresAt" timestamp'));
+  });
+
+  test('the entity members migration only adds the two new tables', () {
+    final migrationSql = File(
+      '${entityMembers.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(migrationSql, isNot(contains('ALTER TABLE "entity" ')));
+    expect(tableSql('entity_member'), contains('"role" text NOT NULL'));
+    expect(tableSql('entity_invite'), contains('"tokenHash" text NOT NULL'));
+    expect(
+      sql,
+      contains(
+        'CREATE UNIQUE INDEX "entity_member_entity_user_unique_idx" ON '
+        '"entity_member" USING btree ("entityId", "userId");',
+      ),
+    );
   });
 
   test(

@@ -465,7 +465,7 @@ Changes
     } on Object {
       throw const FormatException('entityId must be an id.');
     }
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       session,
       userId: userId,
       entityId: id,

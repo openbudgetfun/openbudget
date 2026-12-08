@@ -30,10 +30,11 @@ abstract final class EntityService {
     Transaction tx,
   ) async {
     if (linkedId == null) return;
-    final linked = await EntityAccess.requireOwned(
+    final linked = await EntityAccess.requireAccess(
       session,
       linkedId,
       transaction: tx,
+      permission: EntityPermission.owner,
     );
     if (linked.kind != EntityKind.individual) {
       throw ValidationException(
@@ -92,17 +93,23 @@ abstract final class EntityService {
     return entity;
   }
 
-  /// Lists only the caller's entities in display order.
+  /// Lists the entities the caller owns or belongs to, in display order.
   static Future<List<Entity>> list(
     Session session, {
     bool includeArchived = false,
-  }) => Entity.db.find(
-    session,
-    where: (t) =>
-        t.ownerId.equals(EntityAccess.userId(session)) &
-        (includeArchived ? Constant.bool(true) : t.archivedAt.equals(null)),
-    orderByList: (t) => [t.sortOrder, t.id],
-  );
+  }) async {
+    final userId = EntityAccess.userId(session);
+    final shared = await EntityAccess.memberEntityIds(session, userId);
+    return Entity.db.find(
+      session,
+      where: (t) =>
+          (shared.isEmpty
+              ? t.ownerId.equals(userId)
+              : t.ownerId.equals(userId) | t.id.inSet(shared)) &
+          (includeArchived ? Constant.bool(true) : t.archivedAt.equals(null)),
+      orderByList: (t) => [t.sortOrder, t.id],
+    );
+  }
 
   /// Updates mutable fields while serializing with money writers.
   static Future<Entity> update(
@@ -119,11 +126,12 @@ abstract final class EntityService {
     int? sortOrder,
   }) async {
     final result = await session.db.transaction((tx) async {
-      final old = await EntityAccess.requireOwned(
+      final old = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
         lock: true,
+        permission: EntityPermission.owner,
       );
       final currency = baseCurrencyCode == null
           ? old.baseCurrencyCode
@@ -133,11 +141,12 @@ abstract final class EntityService {
         // child insert's foreign-key key-share check. Upgrade it before the
         // count so a transaction create either commits first and is counted,
         // or waits until this change commits.
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
           lockMode: LockMode.forUpdate,
+          permission: EntityPermission.owner,
         );
         final count = await session.db.unsafeQuery(
           'SELECT 1 FROM "transaction" WHERE "entityId" = @entityId LIMIT 1',
@@ -185,11 +194,12 @@ abstract final class EntityService {
     required bool archived,
   }) async {
     final result = await session.db.transaction((tx) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
         lock: true,
+        permission: EntityPermission.owner,
       );
       return Entity.db.updateRow(
         session,
@@ -211,11 +221,12 @@ abstract final class EntityService {
     String confirmName,
   ) async {
     await session.db.transaction((tx) async {
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
         lock: true,
+        permission: EntityPermission.owner,
       );
       if (confirmName != entity.name) {
         throw ValidationException(
@@ -234,7 +245,11 @@ abstract final class EntityService {
   /// base currency. Lines travel with their transaction so the document can
   /// be re-imported through the ordinary write path.
   static Future<String> exportData(Session session, UuidValue entityId) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.owner,
+    );
 
     final accounts = await Account.db.find(
       session,

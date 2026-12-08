@@ -59,7 +59,7 @@ abstract final class RecurringTransactionService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -119,7 +119,11 @@ abstract final class RecurringTransactionService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     return RecurringTransaction.db.find(
       session,
@@ -141,7 +145,11 @@ abstract final class RecurringTransactionService {
       throw NotFoundException(message: 'Recurring transaction not found');
     }
 
-    await EntityAccess.requireOwned(session, schedule.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      schedule.entityId,
+      permission: EntityPermission.read,
+    );
     return schedule;
   }
 
@@ -203,7 +211,7 @@ abstract final class RecurringTransactionService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -321,7 +329,7 @@ abstract final class RecurringTransactionService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -375,7 +383,7 @@ abstract final class RecurringTransactionService {
       }
 
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -481,7 +489,11 @@ abstract final class RecurringTransactionService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final today = EntityClock.today(entity);
 
     final rows = await session.db.unsafeQuery(
@@ -509,7 +521,7 @@ WHERE "entityId" = @entityId::uuid
     SystemEntityOwner? systemOwner,
   }) async {
     final entity = _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         entityId,
         systemOwner: systemOwner,
@@ -632,7 +644,7 @@ WHERE "entityId" = @entityId::uuid
     SystemEntityOwner? systemOwner,
   }) => TransactionWriter.inTransaction(session, (tx) async {
     final entity = _requireWritable(
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         schedule.entityId,
         transaction: tx,

@@ -489,3 +489,129 @@ async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
 		})
 		.await;
 }
+
+fn owner_and_viewer() -> Value {
+	json!([
+		{
+			"__className__": "EntityMemberView", "userId": "test-user", "role": "owner",
+			"label": "Ada", "isYou": true
+		},
+		{
+			"userId": "user-2", "role": "viewer", "label": "Sam", "isYou": false,
+			"joinedAt": "2026-12-05T10:00:00.000Z"
+		}
+	])
+}
+
+/// People are read only when their sheet opens; the owner invites with a
+/// role and gets a link that works once.
+#[tokio::test]
+async fn the_owner_invites_someone_and_gets_a_link() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("People and invites")).await;
+			api.expect("member/list", Some("test-token"), json!({"entityId": "home"}))
+				.await
+				.reply(owner_and_viewer());
+			api.expect(
+				"member/listInvites",
+				Some("test-token"),
+				json!({"entityId": "home"}),
+			)
+			.await
+			.reply(json!([]));
+			wait_for(&mut tester, "Ada (you)").await;
+			tester.find(&Finder::text("Sam")).unwrap();
+			tester.find(&button("Remove Sam")).unwrap();
+			absent(&tester, &button("Leave this budget"));
+
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Editor"))
+				.unwrap();
+			tester.pump();
+			press(&mut tester, &button("Create invite")).await;
+			api.expect(
+				"member/invite",
+				Some("test-token"),
+				json!({"entityId": "home", "role": "editor", "email": null}),
+			)
+			.await
+			.reply(json!({
+				"invite": {
+					"id": "invite-1", "entityId": "home", "role": "editor",
+					"expiresAt": "2026-12-13T10:00:00.000Z",
+					"createdAt": "2026-12-06T10:00:00.000Z"
+				},
+				"token": "obi_abc",
+				"emailSent": false
+			}));
+			api.expect("member/list", Some("test-token"), json!({"entityId": "home"}))
+				.await
+				.reply(owner_and_viewer());
+			api.expect(
+				"member/listInvites",
+				Some("test-token"),
+				json!({"entityId": "home"}),
+			)
+			.await
+			.reply(json!([{
+				"id": "invite-1", "entityId": "home", "role": "editor",
+				"expiresAt": "2026-12-13T10:00:00.000Z",
+				"createdAt": "2026-12-06T10:00:00.000Z"
+			}]));
+			wait_for(&mut tester, "https://openbudget.test/join?invite=obi_abc").await;
+			wait_for(&mut tester, "Editor, expires 13 Dec 2026").await;
+			tester
+				.find(&button("Cancel the invite for Anyone with the link"))
+				.unwrap();
+			api.quiet().await;
+			// Wider windows add the sidebar, which reads the accounts.
+			guard(&mut tester, "people");
+		})
+		.await;
+}
+
+/// Someone a budget was shared with sees who has access and can leave,
+/// but cannot invite or remove anyone.
+#[tokio::test]
+async fn a_viewer_sees_people_and_can_leave() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("People and invites")).await;
+			api.expect("member/list", Some("test-token"), json!({"entityId": "home"}))
+				.await
+				.reply(json!([
+					{"userId": "owner-1", "role": "owner", "label": "Ada", "isYou": false},
+					{"userId": "test-user", "role": "viewer", "label": "Sam", "isYou": true}
+				]));
+			wait_for(&mut tester, "Sam (you)").await;
+			absent(&tester, &button("Create invite"));
+			absent(&tester, &button("Remove Ada"));
+
+			press(&mut tester, &button("Leave this budget")).await;
+			api.expect(
+				"member/remove",
+				Some("test-token"),
+				json!({"entityId": "home", "userId": "test-user"}),
+			)
+			.await
+			.reply(Value::Null);
+			for _ in 0..50 {
+				tester.pump();
+				if navigation.current().href().as_str() == "/" {
+					break;
+				}
+				tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+			}
+			assert_eq!(navigation.current().href().as_str(), "/");
+		})
+		.await;
+}

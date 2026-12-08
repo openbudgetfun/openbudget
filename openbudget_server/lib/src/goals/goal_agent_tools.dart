@@ -302,6 +302,6 @@ abstract final class GoalAgentTools {
     } on FormatException {
       throw ValidationException(message: 'entityId is not a valid id.');
     }
-    return requireOwnedEntity(session, userId: userId, entityId: id);
+    return requireAgentEntity(session, userId: userId, entityId: id);
   }
 }

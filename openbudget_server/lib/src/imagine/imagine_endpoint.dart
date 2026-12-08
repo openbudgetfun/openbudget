@@ -15,7 +15,11 @@ class ImagineEndpoint extends Endpoint {
 
   /// Every idea, with its choices in the budget's currency.
   Future<ImagineStartView> start(Session session, UuidValue entityId) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return ImagineService.start(session, entity);
   }
 
@@ -25,7 +29,11 @@ class ImagineEndpoint extends Endpoint {
     UuidValue entityId,
     ImagineRequest request,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return ImagineService.imagine(session, entity, request);
   }
 
@@ -36,7 +44,11 @@ class ImagineEndpoint extends Endpoint {
     int grossAnnualMinor, {
     ImagineWorkKind? work,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return ImagineService.takeHome(
       entity,
       grossAnnualMinor,
@@ -48,7 +60,11 @@ class ImagineEndpoint extends Endpoint {
     Session session,
     UuidValue entityId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return ImagineService.list(session, entity);
   }
 
@@ -59,12 +75,12 @@ class ImagineEndpoint extends Endpoint {
     ImagineRequest request, {
     UuidValue? id,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     return ImagineService.save(session, entity, request, id: id);
   }
 
   Future<void> delete(Session session, UuidValue entityId, UuidValue id) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     await ImagineService.delete(session, entity, id);
   }
 }

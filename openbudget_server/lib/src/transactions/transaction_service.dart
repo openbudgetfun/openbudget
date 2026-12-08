@@ -125,7 +125,11 @@ abstract final class TransactionService {
     _requireCivilDate(query.toDate, 'toDate');
     final cursor = _decodeCursor(query.cursor);
 
-    await EntityAccess.requireOwned(session, query.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      query.entityId,
+      permission: EntityPermission.read,
+    );
     await _requireFilterReferences(session, query);
 
     final search = _likePattern(query.search);
@@ -180,7 +184,11 @@ abstract final class TransactionService {
     if (account == null) {
       throw NotFoundException(message: 'Account not found');
     }
-    await EntityAccess.requireOwned(session, account.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      account.entityId,
+      permission: EntityPermission.read,
+    );
 
     final rows = await model.Transaction.db.find(
       session,

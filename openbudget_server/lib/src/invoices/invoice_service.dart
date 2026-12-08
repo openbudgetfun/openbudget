@@ -36,7 +36,11 @@ abstract final class InvoiceService {
     Session session,
     UuidValue entityId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final saved = await _profileRow(session, entityId);
     return _profileView(
       session,
@@ -202,7 +206,11 @@ abstract final class InvoiceService {
     Session session,
     UuidValue entityId,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return Contact.db.find(
       session,
       where: (table) =>
@@ -298,7 +306,11 @@ abstract final class InvoiceService {
     Session session,
     UuidValue entityId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final today = EntityClock.today(entity);
     final rows = await Invoice.db.find(
       session,
@@ -365,7 +377,11 @@ abstract final class InvoiceService {
     UuidValue entityId, {
     DateTime? until,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final today = EntityClock.today(entity);
     final rows = await Invoice.db.find(
       session,
@@ -1534,10 +1550,11 @@ abstract final class InvoiceService {
             invoice.entityId,
             transaction: transaction,
           )
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             invoice.entityId,
             transaction: transaction,
+            permission: EntityPermission.books,
           );
     return (invoice, entity);
   }
@@ -1547,10 +1564,11 @@ abstract final class InvoiceService {
     UuidValue entityId, {
     Transaction? transaction,
   }) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       entityId,
       transaction: transaction,
+      permission: EntityPermission.books,
     );
     if (entity.archivedAt != null) {
       throw ValidationException(

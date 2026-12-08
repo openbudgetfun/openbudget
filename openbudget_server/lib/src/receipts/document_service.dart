@@ -538,7 +538,7 @@ abstract final class DocumentService {
     UuidValue entityId, [
     Transaction? transaction,
   ]) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       entityId,
       transaction: transaction,

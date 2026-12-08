@@ -23,6 +23,7 @@ use serde_json::json;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::ai_connections;
+use crate::components::people;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
 use crate::components::budget_navigation::sign_out;
@@ -761,6 +762,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	});
 
 	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
+	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 
 	let content = View()
 		.class("w-full gap-8")
@@ -773,7 +775,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 				.child(
 					View()
 						.class("min-w-0 gap-8 min-[1024px]:flex-1")
-						.child(this_budget),
+						.child(this_budget)
+						.child(people::section(people_open)),
 				)
 				.child(
 					View()
@@ -813,5 +816,10 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			ai_apps
 				.get()
 				.then(|| ai_connections::sheet(&session, ai_apps)),
+		)
+		.children(
+			people_open
+				.get()
+				.then(|| people::sheet(&session, navigation, &route.entity_id, people_open)),
 		)
 }

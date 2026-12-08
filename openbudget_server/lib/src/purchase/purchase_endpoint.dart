@@ -22,7 +22,11 @@ class PurchaseEndpoint extends Endpoint {
     UuidValue entityId,
     HomePlanRequest request,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return PurchasePlanService.planHome(session, entity, request);
   }
 
@@ -33,7 +37,11 @@ class PurchaseEndpoint extends Endpoint {
     UuidValue entityId,
     CarPlanRequest request,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return PurchasePlanService.planCar(session, entity, request);
   }
 
@@ -54,7 +62,11 @@ class PurchaseEndpoint extends Endpoint {
     Session session,
     UuidValue entityId,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return LifePreferenceService.list(session, entityId);
   }
 
@@ -67,7 +79,7 @@ class PurchaseEndpoint extends Endpoint {
     int importance, {
     UuidValue? id,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(session, entityId);
     return LifePreferenceService.save(
       session,
       entityId,
@@ -83,7 +95,7 @@ class PurchaseEndpoint extends Endpoint {
     UuidValue entityId,
     UuidValue id,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(session, entityId);
     await LifePreferenceService.delete(session, entityId, id);
   }
 }

@@ -34,7 +34,7 @@ abstract final class DataImportService {
     DataImportSource source,
   ) async {
     final userId = EntityAccess.userId(session);
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     _requireWritable(entity);
     final now = DateTime.now().toUtc();
     return DataImport.db.insertRow(
@@ -150,7 +150,7 @@ abstract final class DataImportService {
         record.status != DataImportStatus.previewed) {
       throw ValidationException(message: 'This import has already started');
     }
-    final entity = await EntityAccess.requireOwned(session, record.entityId);
+    final entity = await EntityAccess.requireAccess(session, record.entityId);
     final blobs = await DataImportBlob.db.find(
       session,
       where: (t) =>
@@ -221,7 +221,7 @@ abstract final class DataImportService {
         record.status != DataImportStatus.previewed) {
       throw ValidationException(message: 'This import has already started');
     }
-    final entity = await EntityAccess.requireOwned(session, record.entityId);
+    final entity = await EntityAccess.requireAccess(session, record.entityId);
     final Map<String, Object?> response;
     final MigrationBundle bundle;
     try {
@@ -299,7 +299,7 @@ abstract final class DataImportService {
     Session session,
     UuidValue entityId,
   ) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(session, entityId);
     return DataImport.db.find(
       session,
       where: (t) => t.entityId.equals(entityId),
@@ -565,7 +565,7 @@ abstract final class DataImportService {
   static Future<DataImport> _owned(Session session, UuidValue importId) async {
     final record = await DataImport.db.findById(session, importId);
     if (record == null) throw NotFoundException(message: 'Import not found');
-    await EntityAccess.requireOwned(session, record.entityId);
+    await EntityAccess.requireAccess(session, record.entityId);
     return record;
   }
 
@@ -580,7 +580,7 @@ abstract final class DataImportService {
       transaction: tx,
     );
     if (found == null) throw NotFoundException(message: 'Import not found');
-    await EntityAccess.requireOwned(session, found.entityId, transaction: tx);
+    await EntityAccess.requireAccess(session, found.entityId, transaction: tx);
     final record = await DataImport.db.findById(
       session,
       importId,

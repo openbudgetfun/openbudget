@@ -1,3 +1,4 @@
+import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
 
@@ -12,19 +13,22 @@ UuidValue requireAgentUserId(Session session) {
   return UuidValue.fromString(userIdentifier);
 }
 
-/// Loads an entity and checks it belongs to [userId].
+/// Loads an entity that [userId] may use with [permission].
 ///
-/// The agent checks ownership from the stored owner column rather than from
-/// `session.authenticated`, so a tool can also act for an explicit owner the
-/// registry context carries.
-Future<Entity> requireOwnedEntity(
+/// The agent checks the stored owner and membership rather than
+/// `session.authenticated`, so a tool can also act for an explicit user the
+/// registry context carries. A user without access sees "not found", so the
+/// agent never confirms that someone else's entity exists.
+Future<Entity> requireAgentEntity(
   Session session, {
   required UuidValue userId,
   required UuidValue entityId,
+  EntityPermission permission = EntityPermission.read,
 }) async {
   final entity = await Entity.db.findById(session, entityId);
-  if (entity == null || entity.ownerId != userId) {
-    throw NotFoundException(message: 'Entity not found');
-  }
+  if (entity == null) throw NotFoundException(message: 'Entity not found');
+  final role = await EntityAccess.roleOf(session, entity, userId);
+  if (role == null) throw NotFoundException(message: 'Entity not found');
+  if (!EntityRoles.grants(role, permission)) throw ForbiddenException();
   return entity;
 }

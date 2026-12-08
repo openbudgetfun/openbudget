@@ -141,10 +141,23 @@ ORDER BY "currencyCode", "rateDate" DESC''';
     return session.db.transaction(
       (transaction) async {
         _countStatement('entities');
+        _countStatement('memberships');
+        final memberships = await EntityMember.db.find(
+          session,
+          where: (table) => table.userId.equals(userId),
+          transaction: transaction,
+        );
+        final roleByEntity = {
+          for (final member in memberships) member.entityId: member.role,
+        };
+        final shared = roleByEntity.keys.toSet();
         final entities = await Entity.db.find(
           session,
           where: (table) =>
-              table.ownerId.equals(userId) & table.archivedAt.equals(null),
+              (shared.isEmpty
+                  ? table.ownerId.equals(userId)
+                  : table.ownerId.equals(userId) | table.id.inSet(shared)) &
+              table.archivedAt.equals(null),
           orderByList: (table) => [table.sortOrder, table.id],
           transaction: transaction,
         );
@@ -197,6 +210,7 @@ ORDER BY "currencyCode", "rateDate" DESC''';
         final pendingProposals = await _loadPendingProposals(
           session,
           entityIds,
+          userId,
           transaction: transaction,
         );
         final dueRecurring = await _loadDueRecurring(
@@ -236,6 +250,9 @@ ORDER BY "currencyCode", "rateDate" DESC''';
               uncategorizedCount: uncategorizedCounts[entity.id]!,
               pendingProposalCount: pendingProposals[entity.id] ?? 0,
               dueRecurringCount: dueRecurring[entity.id] ?? 0,
+              role: entity.ownerId == userId
+                  ? EntityRole.owner
+                  : roleByEntity[entity.id]!,
               now: now,
             ),
         ];
@@ -248,6 +265,7 @@ ORDER BY "currencyCode", "rateDate" DESC''';
 
   static EntitySummaryView _summaryFor({
     required Entity entity,
+    required EntityRole role,
     required int month,
     required DateTime today,
     required List<Account> accounts,
@@ -286,6 +304,7 @@ ORDER BY "currencyCode", "rateDate" DESC''';
       uncategorizedCount: uncategorizedCount,
       pendingProposalCount: pendingProposalCount,
       dueRecurringCount: dueRecurringCount,
+      role: role,
     );
   }
 
@@ -480,9 +499,12 @@ ORDER BY "currencyCode", "rateDate" DESC''';
     return counts;
   }
 
+  /// The caller's own pending proposals: in a shared entity each person's
+  /// guide keeps its suggestions to itself.
   static Future<Map<UuidValue, int>> _loadPendingProposals(
     Session session,
-    Set<UuidValue> entityIds, {
+    Set<UuidValue> entityIds,
+    UuidValue userId, {
     required Transaction transaction,
   }) async {
     _countStatement('proposals');
@@ -490,6 +512,7 @@ ORDER BY "currencyCode", "rateDate" DESC''';
       session,
       where: (table) =>
           table.entityId.inSet(entityIds) &
+          table.userId.equals(userId) &
           table.status.equals(AgentProposalStatus.pending),
       transaction: transaction,
     );

@@ -1,0 +1,9 @@
+### A pending invitation as admins see it. The token is never shown again.
+class: EntityInviteView
+fields:
+  id: UuidValue
+  entityId: UuidValue
+  email: String?
+  role: EntityRole
+  expiresAt: DateTime
+  createdAt: DateTime

@@ -15,7 +15,11 @@ class GoalEndpoint extends Endpoint {
 
   /// Every template and the goals the budget's spending points to.
   Future<GoalStartView> start(Session session, UuidValue entityId) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return GoalService.start(session, entity);
   }
 
@@ -26,12 +30,20 @@ class GoalEndpoint extends Endpoint {
     UuidValue entityId,
     GoalPlanRequest request,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return GoalService.plan(session, entity, request);
   }
 
   Future<List<LifeGoalView>> list(Session session, UuidValue entityId) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return GoalService.list(session, entity);
   }
 
@@ -42,13 +54,13 @@ class GoalEndpoint extends Endpoint {
     GoalPlanRequest request, {
     UuidValue? id,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     return GoalService.save(session, entity, request, id: id);
   }
 
   /// Forgets a goal. Its envelope and money stay.
   Future<void> delete(Session session, UuidValue entityId, UuidValue id) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     await GoalService.delete(session, entity, id);
   }
 
@@ -57,7 +69,11 @@ class GoalEndpoint extends Endpoint {
     Session session,
     UuidValue entityId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return GoalService.ideasFor(session, entity);
   }
 
@@ -68,7 +84,7 @@ class GoalEndpoint extends Endpoint {
     String questionKey, {
     required bool yes,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     return GoalService.answer(session, entity, questionKey, yes: yes);
   }
 
@@ -78,7 +94,7 @@ class GoalEndpoint extends Endpoint {
     UuidValue entityId,
     String? benchmarkId,
   ) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     await GoalService.setSector(session, entity, benchmarkId);
   }
 }

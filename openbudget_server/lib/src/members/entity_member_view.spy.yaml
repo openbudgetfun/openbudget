@@ -1,0 +1,11 @@
+### One person in an entity's people list, the owner included.
+class: EntityMemberView
+fields:
+  userId: UuidValue
+  role: EntityRole
+  ### A name or email to show, when the person's account has one.
+  label: String?
+  ### True for the signed-in caller's own row.
+  isYou: bool
+  ### When they joined. Null for the owner.
+  joinedAt: DateTime?

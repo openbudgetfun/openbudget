@@ -320,7 +320,7 @@ class AgentViewTools {
     final session = context.session;
     final entityId = _optionalUuid(args, 'entityId');
     if (entityId == null) throw const FormatException('entityId is required');
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       session,
       userId: context.userId,
       entityId: entityId,

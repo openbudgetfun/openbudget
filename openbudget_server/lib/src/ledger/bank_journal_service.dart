@@ -39,11 +39,12 @@ abstract final class BankJournalService {
     final result = await session.db.transaction((tx) async {
       // Match ledger mutation lock order, then lock the account and its row
       // in TransactionWriter's order so the movement cannot change or vanish.
-      final entity = await EntityAccess.requireOwned(
+      final entity = await EntityAccess.requireAccess(
         session,
         entityId,
         transaction: tx,
         lock: true,
+        permission: EntityPermission.books,
       );
       LedgerService._requireLedger(entity);
       final account = await _bankAccount(session, entityId, accountId, tx: tx);

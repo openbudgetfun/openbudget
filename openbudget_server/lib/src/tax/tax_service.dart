@@ -61,7 +61,11 @@ class TaxService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     _requireJurisdiction(entity);
 
     final record = await TaxProfileRecord.db.findFirstRow(
@@ -95,11 +99,12 @@ class TaxService {
 
     final saved = await session.db.transaction((tx) async {
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
           lock: true,
+          permission: EntityPermission.books,
         ),
       );
       _requireJurisdiction(entity);
@@ -142,7 +147,11 @@ class TaxService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final jurisdiction = TaxJurisdiction.fromCountryCode(entity.countryCode);
     if (jurisdiction == null) {
       return [
@@ -188,7 +197,11 @@ class TaxService {
       session,
       envelopeId: envelopeId,
     );
-    final entity = await EntityAccess.requireOwned(session, envelope.entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      envelope.entityId,
+      permission: EntityPermission.books,
+    );
     await _requireProfile(session, entity);
 
     final trimmed = code?.trim();
@@ -257,11 +270,12 @@ class TaxService {
       // key share an ordinary create takes on this row while it holds the
       // account. A stronger entity lock here would close a 40P01 cycle.
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discoveredHeader.entityId,
           transaction: tx,
           lock: true,
+          permission: EntityPermission.books,
         ),
       );
 
@@ -359,7 +373,11 @@ class TaxService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     final jurisdiction = TaxJurisdiction.fromCountryCode(entity.countryCode);
     if (jurisdiction == null) return const [];
 
@@ -404,10 +422,11 @@ class TaxService {
     try {
       return await session.db.transaction(
         (tx) async {
-          final entity = await EntityAccess.requireOwned(
+          final entity = await EntityAccess.requireAccess(
             session,
             entityId,
             transaction: tx,
+            permission: EntityPermission.read,
           );
           final jurisdiction = _requireJurisdiction(entity);
           final pack = _requirePack(jurisdiction);
@@ -856,10 +875,11 @@ class TaxService {
       );
     }
 
-    final linked = await EntityAccess.requireOwned(
+    final linked = await EntityAccess.requireAccess(
       session,
       linkedId,
       transaction: transaction,
+      permission: EntityPermission.owner,
     );
     if (linked.kind != EntityKind.individual) {
       throw ValidationException(

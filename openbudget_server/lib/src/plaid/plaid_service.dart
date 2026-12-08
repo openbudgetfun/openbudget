@@ -48,7 +48,7 @@ class PlaidService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(session, entityId);
     final credentials = _resolveCredentials(session);
     final userIdentifier = session.authenticated?.userIdentifier;
     if (userIdentifier == null || userIdentifier.trim().isEmpty) {
@@ -88,7 +88,7 @@ class PlaidService {
       throw ValidationException(message: 'Plaid public token is required.');
     }
 
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     final credentials = _resolveCredentials(session);
     final now = DateTime.now().toUtc();
 
@@ -231,7 +231,11 @@ class PlaidService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
     return PlaidConnection.db.find(
       session,
       where: (t) => t.entityId.equals(entityId),
@@ -332,7 +336,7 @@ class PlaidService {
     required UuidValue entityId,
     String? plaidInstitutionId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(session, entityId);
     final credentials = _resolveCredentials(session);
     final response = await _postJson(
       uri: credentials.baseUri.replace(path: '/sandbox/public_token/create'),
@@ -369,7 +373,7 @@ class PlaidService {
     if (connection == null) {
       throw NotFoundException(message: 'Plaid connection not found.');
     }
-    await EntityAccess.requireOwned(session, connection.entityId);
+    await EntityAccess.requireAccess(session, connection.entityId);
     return connection;
   }
 

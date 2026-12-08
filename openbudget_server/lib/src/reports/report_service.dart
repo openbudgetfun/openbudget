@@ -142,10 +142,11 @@ ORDER BY t."date", t.id, l."sortOrder", l.id''';
     return session.db.transaction(
       (transaction) async {
         _countStatement('entity');
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: transaction,
+          permission: EntityPermission.read,
         );
 
         _countStatement('spending');
@@ -219,10 +220,11 @@ ORDER BY t."date", t.id, l."sortOrder", l.id''';
       session.db.transaction(
         (transaction) async {
           _countStatement('entity');
-          final entity = await EntityAccess.requireOwned(
+          final entity = await EntityAccess.requireAccess(
             session,
             entityId,
             transaction: transaction,
+            permission: EntityPermission.read,
           );
           final today = EntityClock.today(entity, now: FxService.utcNow());
 

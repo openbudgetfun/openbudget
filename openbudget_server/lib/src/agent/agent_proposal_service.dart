@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/budget/budget_service.dart';
+import 'package:openbudget_server/src/entities/entity_access.dart';
 import 'package:openbudget_server/src/entities/entity_realtime_notifier.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/goals/goal_service.dart';
@@ -23,7 +24,7 @@ abstract final class AgentProposalService {
     required bool pendingOnly,
   }) async {
     final userId = requireAgentUserId(session);
-    await requireOwnedEntity(session, userId: userId, entityId: entityId);
+    await requireAgentEntity(session, userId: userId, entityId: entityId);
 
     return AgentProposal.db.find(
       session,
@@ -234,10 +235,11 @@ abstract final class AgentProposalService {
     Map<String, Object?> payload,
   ) async {
     final userId = requireAgentUserId(session);
-    final entity = await requireOwnedEntity(
+    final entity = await requireAgentEntity(
       session,
       userId: userId,
       entityId: proposal.entityId,
+      permission: EntityPermission.write,
     );
     final request = payload['request'];
     if (request is! Map<String, dynamic>) {

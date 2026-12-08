@@ -44,7 +44,11 @@ class TaxExportService {
     required UuidValue entityId,
     int? startYear,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.books,
+    );
     final year =
         startYear ??
         await TaxSummaryService.defaultStartYear(session, entityId);

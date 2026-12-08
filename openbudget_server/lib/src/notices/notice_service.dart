@@ -63,10 +63,11 @@ abstract final class NoticeService {
     bool includeClosed = false,
     SystemEntityOwner? systemOwner,
   }) async {
-    await EntityAccess.requireOwned(
+    await EntityAccess.requireAccess(
       session,
       entityId,
       systemOwner: systemOwner,
+      permission: EntityPermission.read,
     );
     final rows = await Notice.db.find(
       session,
@@ -87,7 +88,7 @@ abstract final class NoticeService {
     required UuidValue entityId,
     required NoticeDraft draft,
   }) async {
-    final entity = await EntityAccess.requireOwned(session, entityId);
+    final entity = await EntityAccess.requireAccess(session, entityId);
     if (entity.archivedAt != null) {
       throw ValidationException(
         message: 'An archived entity rejects new notices',
@@ -289,7 +290,7 @@ abstract final class NoticeService {
         message: 'months must be between 1 and $maxReviewMonths',
       );
     }
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       entityId,
       systemOwner: systemOwner,
@@ -399,7 +400,7 @@ abstract final class NoticeService {
   ) async {
     final notice = await Notice.db.findById(session, noticeId);
     if (notice == null) throw NotFoundException(message: 'Notice not found');
-    await EntityAccess.requireOwned(session, notice.entityId);
+    await EntityAccess.requireAccess(session, notice.entityId);
     return notice;
   }
 

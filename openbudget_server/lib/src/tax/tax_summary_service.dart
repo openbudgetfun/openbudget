@@ -190,11 +190,12 @@ class TaxSummaryService {
     try {
       return await session.db.transaction(
         (tx) async {
-          final entity = await EntityAccess.requireOwned(
+          final entity = await EntityAccess.requireAccess(
             session,
             entityId,
             transaction: tx,
             systemOwner: systemOwner,
+            permission: EntityPermission.read,
           );
           final jurisdiction = TaxJurisdiction.fromCountryCode(
             entity.countryCode,
@@ -300,10 +301,11 @@ class TaxSummaryService {
   /// the default through this instead of guessing the rule twice.
   static Future<int> defaultStartYear(Session session, UuidValue entityId) =>
       session.db.transaction((tx) async {
-        final entity = await EntityAccess.requireOwned(
+        final entity = await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
+          permission: EntityPermission.read,
         );
         return currentStartYearFor(entity);
       });

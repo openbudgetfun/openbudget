@@ -135,10 +135,11 @@ abstract final class TransactionWriter {
     if (row == null) {
       throw NotFoundException(message: 'Transaction not found');
     }
-    await EntityAccess.requireOwned(
+    await EntityAccess.requireAccess(
       session,
       row.entityId,
       transaction: transaction,
+      permission: EntityPermission.read,
     );
     return _view(session, row, transaction: transaction);
   }
@@ -501,7 +502,7 @@ abstract final class TransactionWriter {
       if (peer == null) {
         throw NotFoundException(message: 'Transfer leg not found');
       }
-      await EntityAccess.requireOwned(
+      await EntityAccess.requireAccess(
         session,
         peer.entityId,
         transaction: transaction,
@@ -566,7 +567,7 @@ abstract final class TransactionWriter {
       );
     }
 
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       source.entityId,
       transaction: transaction,
@@ -935,7 +936,7 @@ abstract final class TransactionWriter {
     _requireSafeMinor(statementBalanceMinor, 'statementBalanceMinor');
 
     final account = await _lockAccount(session, accountId, tx);
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       account.entityId,
       transaction: tx,
@@ -1228,11 +1229,20 @@ RETURNING date''',
       transaction: tx,
     );
     final entityById = {for (final entity in entities) entity.id!: entity};
-    final owner = EntityAccess.userId(session);
+    final caller = EntityAccess.userId(session);
+    final roles = await EntityAccess.rolesFor(
+      session,
+      caller,
+      entities,
+      transaction: tx,
+    );
     for (final entityId in entityIds) {
-      final entity = entityById[entityId];
-      if (entity == null || entity.ownerId != owner) {
+      final role = roles[entityId];
+      if (entityById[entityId] == null || role == null) {
         throw NotFoundException(message: 'Transaction not found');
+      }
+      if (!EntityRoles.grants(role, EntityPermission.write)) {
+        throw ForbiddenException();
       }
     }
 
@@ -1319,7 +1329,7 @@ RETURNING date''',
     SystemEntityOwner? systemOwner,
   ) async {
     final account = await _lockAccount(session, input.accountId, tx);
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       account.entityId,
       transaction: tx,
@@ -1403,7 +1413,7 @@ RETURNING date''',
     if (discovered == null) {
       throw NotFoundException(message: 'Transaction not found');
     }
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       discovered.entityId,
       transaction: tx,
@@ -1435,7 +1445,7 @@ RETURNING date''',
     final newAccount = accounts[input.accountId]!;
     _requireTransactionAccount(oldAccount);
     _requireTransactionAccount(newAccount);
-    await EntityAccess.requireOwned(
+    await EntityAccess.requireAccess(
       session,
       newAccount.entityId,
       transaction: tx,
@@ -1617,7 +1627,7 @@ RETURNING date''',
     if (discovered == null) {
       throw NotFoundException(message: 'Transaction not found');
     }
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       discovered.entityId,
       transaction: tx,
@@ -1745,14 +1755,14 @@ RETURNING date''',
     }, tx);
     final fromAccount = accounts[input.fromAccountId]!;
     final toAccount = accounts[input.toAccountId]!;
-    final fromEntity = await EntityAccess.requireOwned(
+    final fromEntity = await EntityAccess.requireAccess(
       session,
       fromAccount.entityId,
       transaction: tx,
     );
     final toEntity = fromAccount.entityId == toAccount.entityId
         ? fromEntity
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             toAccount.entityId,
             transaction: tx,
@@ -1978,14 +1988,14 @@ RETURNING date''',
 
     final fromAccount = accounts[from.accountId]!;
     final toAccount = accounts[to.accountId]!;
-    final fromEntity = await EntityAccess.requireOwned(
+    final fromEntity = await EntityAccess.requireAccess(
       session,
       from.entityId,
       transaction: transaction,
     );
     final toEntity = to.entityId == from.entityId
         ? fromEntity
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             to.entityId,
             transaction: transaction,
@@ -2161,14 +2171,14 @@ RETURNING date''',
     final oldToAccount = accounts[oldTo.accountId]!;
     final newFromAccount = accounts[input.fromAccountId]!;
     final newToAccount = accounts[input.toAccountId]!;
-    final oldFromEntity = await EntityAccess.requireOwned(
+    final oldFromEntity = await EntityAccess.requireAccess(
       session,
       oldFrom.entityId,
       transaction: tx,
     );
     final oldToEntity = oldTo.entityId == oldFrom.entityId
         ? oldFromEntity
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             oldTo.entityId,
             transaction: tx,
@@ -2186,14 +2196,14 @@ RETURNING date''',
     }
     final newFromEntity = newFromAccount.entityId == oldFromAccount.entityId
         ? oldFromEntity
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             newFromAccount.entityId,
             transaction: tx,
           );
     final newToEntity = newToAccount.entityId == oldToAccount.entityId
         ? oldToEntity
-        : await EntityAccess.requireOwned(
+        : await EntityAccess.requireAccess(
             session,
             newToAccount.entityId,
             transaction: tx,
@@ -2943,7 +2953,7 @@ RETURNING date''',
 
     final entities = <UuidValue, Entity>{};
     for (final row in lockedRows.values) {
-      entities[row.entityId] = await EntityAccess.requireOwned(
+      entities[row.entityId] = await EntityAccess.requireAccess(
         session,
         row.entityId,
         transaction: tx,
@@ -3797,7 +3807,7 @@ ORDER BY 1, 2''',
     _ChangeOutbox outbox,
   ) async {
     final account = await _lockAccount(session, accountId, tx);
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       account.entityId,
       transaction: tx,

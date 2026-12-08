@@ -1,0 +1,19 @@
+### A person other than the owner who belongs to an entity, with a role.
+class: EntityMember
+table: entity_member
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  ### Never `owner`: the owner is `entity.ownerId`.
+  role: EntityRole
+  ### Who invited them, kept for the people list.
+  invitedById: UuidValue?, relation(parent=serverpod_auth_core_user, onDelete=SetNull)
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  entity_member_entity_user_unique_idx:
+    fields: entityId, userId
+    unique: true
+  entity_member_user_idx:
+    fields: userId

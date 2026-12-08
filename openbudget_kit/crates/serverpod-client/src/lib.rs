@@ -14,6 +14,7 @@ mod budget_structure;
 mod data_import;
 mod goals;
 mod imagine;
+mod members;
 mod notices;
 mod payee;
 mod proposals;
@@ -30,6 +31,7 @@ pub use budget_structure::UpdateEnvelope;
 pub use data_import::*;
 pub use goals::*;
 pub use imagine::*;
+pub use members::*;
 pub use notices::*;
 pub use payee::Payee;
 pub use proposals::*;
@@ -153,6 +155,10 @@ pub struct Entity {
 pub struct EntitySummary {
 	pub entity: Entity,
 	pub month: i32,
+	/// The caller's role. Missing from servers that predate sharing, where
+	/// every listed budget is the caller's own.
+	#[serde(default)]
+	pub role: Option<EntityRole>,
 }
 
 #[derive(Debug, Serialize)]

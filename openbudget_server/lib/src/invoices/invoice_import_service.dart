@@ -220,11 +220,12 @@ abstract final class InvoiceImportService {
     List<ImportedInvoice> invoices,
     Transaction transaction,
   ) async {
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       entityId,
       transaction: transaction,
       lock: true,
+      permission: EntityPermission.books,
     );
     if (entity.archivedAt != null) {
       throw ValidationException(

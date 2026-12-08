@@ -1,0 +1,19 @@
+### What a person may do in an entity they belong to.
+###
+### The owner is the entity's `ownerId` and is never stored as a member row.
+enum: EntityRole
+serialized: byName
+values:
+  ### Holds the entity: everything an admin can do, plus deleting it,
+  ### changing its base currency, exporting it and managing admins.
+  - owner
+  ### Moves money, keeps the books and manages editors, accountants and
+  ### viewers.
+  - admin
+  ### Moves money and edits the plan.
+  - editor
+  ### Reads everything and keeps the books and tax records, but never moves
+  ### envelope money.
+  - accountant
+  ### Reads everything and changes nothing.
+  - viewer

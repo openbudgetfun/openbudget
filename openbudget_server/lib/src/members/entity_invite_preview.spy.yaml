@@ -1,0 +1,11 @@
+### What a signed-in person sees before accepting an invitation.
+class: EntityInvitePreview
+fields:
+  entityName: String
+  entityKind: EntityKind
+  role: EntityRole
+  ### The inviter's name or email, when known.
+  invitedBy: String?
+  expiresAt: DateTime
+  ### True when the caller already belongs to the entity.
+  alreadyMember: bool

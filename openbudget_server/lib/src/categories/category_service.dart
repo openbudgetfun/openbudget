@@ -24,7 +24,7 @@ abstract final class CategoryService {
 
     final category = await session.db.transaction((tx) async {
       final entity = _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
@@ -53,7 +53,11 @@ abstract final class CategoryService {
     Session session, {
     required UuidValue entityId,
   }) async {
-    await EntityAccess.requireOwned(session, entityId);
+    await EntityAccess.requireAccess(
+      session,
+      entityId,
+      permission: EntityPermission.read,
+    );
 
     return Category.db.find(
       session,
@@ -72,7 +76,11 @@ abstract final class CategoryService {
       throw NotFoundException(message: 'Category not found');
     }
 
-    await EntityAccess.requireOwned(session, category.entityId);
+    await EntityAccess.requireAccess(
+      session,
+      category.entityId,
+      permission: EntityPermission.read,
+    );
     return category;
   }
 
@@ -96,7 +104,7 @@ abstract final class CategoryService {
       }
 
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,
@@ -144,7 +152,7 @@ abstract final class CategoryService {
 
     final categories = await session.db.transaction((tx) async {
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           entityId,
           transaction: tx,
@@ -206,7 +214,7 @@ abstract final class CategoryService {
       }
 
       _requireWritable(
-        await EntityAccess.requireOwned(
+        await EntityAccess.requireAccess(
           session,
           discovered.entityId,
           transaction: tx,

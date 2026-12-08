@@ -99,7 +99,7 @@ abstract final class DataImportApplier {
       case DataImportStatus.discarded:
         throw ValidationException(message: 'This import was discarded');
     }
-    final entity = await EntityAccess.requireOwned(
+    final entity = await EntityAccess.requireAccess(
       session,
       record.entityId,
       transaction: tx,

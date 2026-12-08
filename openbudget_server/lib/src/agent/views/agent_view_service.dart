@@ -54,7 +54,7 @@ class AgentViewService {
       );
     }
     if (entityId != null) {
-      await requireOwnedEntity(session, userId: userId, entityId: entityId);
+      await requireAgentEntity(session, userId: userId, entityId: entityId);
     }
 
     final now = _clock().toUtc();
