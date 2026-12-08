@@ -209,6 +209,10 @@ void main() {
 
       late Future<Journal> save;
       late Future<void> rejected;
+      // The racing requests start outside this transaction's zone, as in the
+      // period-lock test below: one started inside could be handed this
+      // transaction's pooled connection and fail as re-entrant.
+      final outside = Zone.current;
       await book.session.db.transaction((transaction) async {
         // Put the writer first in PostgreSQL's lock queue with both requests
         // in flight before releasing the entity lock.
@@ -218,18 +222,26 @@ void main() {
           transaction: transaction,
           lock: true,
         );
-        save = book.endpoint.saveDraftJournal(
-          writer,
-          entityId,
-          date,
-          replacement,
-          journalId: journalId,
-          reference: reviewed.reference,
-          narration: reviewed.narration,
+        save = outside.run(
+          () => book.endpoint.saveDraftJournal(
+            writer,
+            entityId,
+            date,
+            replacement,
+            journalId: journalId,
+            reference: reviewed.reference,
+            narration: reviewed.narration,
+          ),
         );
         await _expectWaitingLedgerRequests(server, 1);
         rejected = expectLater(
-          book.endpoint.postReviewedJournal(reviewer, journalId, reviewed),
+          outside.run(
+            () => book.endpoint.postReviewedJournal(
+              reviewer,
+              journalId,
+              reviewed,
+            ),
+          ),
           throwsA(isA<JournalDraftChangedException>()),
         );
         await _expectWaitingLedgerRequests(server, 2);

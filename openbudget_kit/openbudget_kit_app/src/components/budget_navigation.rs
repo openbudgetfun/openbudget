@@ -88,6 +88,8 @@ pub(crate) fn navigation_row(
 		Route::Books(_) => Some((Icon::Books, crate::theme::TEAL)),
 		Route::Budgets(_) => Some((Icon::Plan, crate::theme::PINK)),
 		Route::InboxReceipts(_) => Some((Icon::Paperclip, crate::theme::MINT)),
+		Route::Goals(_) => Some((Icon::Check, crate::theme::LIME)),
+		Route::WhatIf(_) => Some((Icon::Help, crate::theme::ORANGE)),
 		_ => None,
 	};
 	navigation

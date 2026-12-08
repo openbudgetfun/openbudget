@@ -199,7 +199,7 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 		(
 			"Books: trial balance",
 			"/budgets/book/books",
-			Finder::text("Totals"),
+			Finder::test_id("books-summary"),
 		),
 		(
 			"Books: chart of accounts",

@@ -407,28 +407,49 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let held: i64 = open.iter().map(|account| account.balance_minor.max(0)).sum();
 		let owed: i64 = open.iter().map(|account| account.balance_minor.min(0)).sum();
 		let spread = grid.then(|| {
-			// What is owed takes its share too, in coral, so the bar shows
-			// everything the label names.
+			// What is held is one bar, its shares adding up to the held
+			// total; what is owed is listed under it, each card in its own
+			// colour, so no percentage mixes the two.
 			let shares = open
 				.iter()
-				.filter(|account| account.balance_minor != 0)
+				.filter(|account| account.balance_minor > 0)
 				.map(|account| {
-					let owes = account.balance_minor < 0;
 					crate::components::charts::Share::new(
-						if owes {
-							format!("{} (owed)", account.name)
-						} else {
-							account.name.clone()
-						},
-						account.balance_minor.saturating_abs(),
-						if owes {
-							crate::theme::CORAL
-						} else {
-							crate::theme::hue_for(&account.name)
-						},
+						account.name.clone(),
+						account.balance_minor,
+						crate::theme::hue_for(&account.name),
 					)
 				})
 				.collect();
+			let debts = open.iter().filter(|account| account.balance_minor < 0).map(|account| {
+				let hue = crate::theme::hue_for(&account.name);
+				View()
+					.class("min-h-9 flex-row items-center gap-2")
+					.aria_label(format!(
+						"{} owes {}",
+						account.name,
+						budget_amount(account.balance_minor.saturating_abs(), &code)
+					))
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("size-3 shrink-0 rounded-[3px] border-2")
+							.class(tone_class("border", hue.pen)),
+					)
+					.child(
+						Text(format!("{} · owed", account.name))
+							.aria_hidden(true)
+							.class("min-w-0 flex-1 truncate text-sm"),
+					)
+					.child(
+						Text(budget_amount(account.balance_minor.saturating_abs(), &code))
+							.aria_hidden(true)
+							.class(crate::theme::FIGURES)
+							.class("text-sm")
+							.class(tone_class("text", OVERSPENT_PEN)),
+					)
+					.child(View().aria_hidden(true).class("w-10"))
+			});
 			View()
 				.class("min-w-0 flex-1 gap-2 pt-1")
 				.child(
@@ -446,12 +467,18 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				.child(
 					crate::components::charts::ShareBar::new(
 						"accounts-spread",
-						"Held and owed, by account",
+						"Held, by account",
 						code.clone(),
 						shares,
 					)
 					.render(),
 				)
+				.children((owed < 0).then(|| {
+					View()
+						.class("gap-0 pt-1")
+						.child(calm::rule(calm::Rule::Light))
+						.children(debts)
+				}))
 		});
 		crate::components::sketch::sticker(
 			crate::theme::MINT,

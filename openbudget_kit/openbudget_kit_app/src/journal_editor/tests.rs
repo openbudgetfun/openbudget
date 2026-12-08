@@ -860,9 +860,12 @@ async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
 					"onBudget":true, "ledgerAccountId":"cash"}]),
 			)
 			.await;
-			shown(&mut tester, "Plus £835.00 at the bank, not booked yet").await;
+			shown(&mut tester, "£835.00 to book").await;
+			tester
+				.find(&Finder::label("Holds £11,895.00. Plus £835.00 at the bank, not booked yet"))
+				.unwrap();
 			fixture.quiet().await;
-			press(&mut tester, "Book bank lines");
+			press(&mut tester, "£835.00 to book");
 			assert_eq!(navigation.current().href().as_str(), BANK);
 		})
 		.await;
@@ -902,7 +905,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			let args = |date| json!({"entityId":"book", "asOf":wire_date(date)});
 			reply(fixture.ledger("trialBalance", args(today)).await, 200, trial(today, 12345)).await;
 			shown(&mut tester, "Totals").await;
-			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 7);
 			assert!(tester.find(&Finder::label("Trial balance date")).is_err());
 			let label = |date: NaiveDate| format!("As of {}", date.format("%-d %b %Y"));
 			let current = label(today);
@@ -919,7 +922,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			press(&mut tester, "Cancel");
 			press(&mut tester, &current);
 			press(&mut tester, &format!("Use {}", today.format("%-d %b %Y")));
-			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 7);
 			fixture.quiet().await;
 
 			let previous = today.pred_opt().unwrap();
@@ -930,9 +933,9 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			press(&mut tester, &previous.format("%A, %-d %B %Y").to_string());
 			press(&mut tester, &format!("Use {}", previous.format("%-d %b %Y")));
 			shown(&mut tester, "Loading trial balance…").await;
-			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 4);
+			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 7);
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
-			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 4 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
+			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 7 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
 			tester.find(&button(&label(previous))).unwrap();
 			// Books is a report page now: the title scrolls with the report,
 			// and the views sit in a bar under the thumb, above the tabs.
