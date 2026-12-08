@@ -11,7 +11,7 @@ import 'package:openbudget_server/src/agent/oauth/agent_oauth_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
 
-/// Who is calling the MCP server and what they may do.
+/// Who is calling through the MCP gateway and what they may do.
 class AgentMcpCaller {
   const AgentMcpCaller({
     required this.userId,
@@ -19,6 +19,8 @@ class AgentMcpCaller {
     required this.key,
     required this.authId,
     required this.viaOAuth,
+    this.clientId,
+    this.clientName,
   });
 
   final UuidValue userId;
@@ -32,23 +34,39 @@ class AgentMcpCaller {
 
   /// Whether the caller signed in with OAuth rather than a personal token.
   final bool viaOAuth;
+
+  /// The OAuth client id, when the caller signed in with OAuth.
+  final String? clientId;
+
+  /// The personal access token's name. OAuth callers look the app's name
+  /// up from [clientId] when it is needed.
+  final String? clientName;
 }
 
-/// The MCP Streamable HTTP protocol for OpenBudget.
+/// The data side of OpenBudget's MCP server.
 ///
-/// The handler is dual-era. A request whose params carry
-/// `_meta["io.modelcontextprotocol/protocolVersion"]` is served statelessly
-/// under revision 2026-07-28, with its headers checked against the body. An
-/// `initialize` request selects the legacy revisions (2025-11-25 back to
-/// 2024-11-05). The server keeps no session either way, so both eras are
-/// served by the same code on any instance.
+/// The MCP protocol itself (`/mcp`: versions, discovery, tool lists, scope
+/// checks, browser origins and MCP Apps) is served by the Kit server with
+/// LeptosKit's `leptoskit_mcp`. That server forwards each request's bearer
+/// token here, to `POST /agent/v1/mcp-gateway`, for the four things only
+/// Dart can do:
 ///
-/// Requests authenticate with an OAuth access token (`oba_`) from
-/// [AgentOAuthService] or a personal access token (`obk_`) from
-/// [AgentAccessTokenService]. Tool calls run with the owner's identity, so
-/// they see exactly the data the person sees in the app and nothing else.
-class AgentMcpHandler {
-  AgentMcpHandler({
+/// - `caller/get`: check an OAuth access token (`oba_`) or personal access
+///   token (`obk_`) and say whose it is and which level it carries.
+/// - `tools/call`, `prompts/get` and `resources/read`: run one tool, prompt
+///   or resource read as the token's owner.
+///
+/// Requests and answers use JSON-RPC 2.0 shapes so results pass through to
+/// the MCP client unchanged. The token is checked again on every request and
+/// tools stay limited to the token's level, so the Kit server cannot widen
+/// what a connection may do. The gateway talks to servers, not browsers: a
+/// request with an `Origin` header is refused.
+///
+/// Tool, prompt and resource lists are not served here. `toolsFor`,
+/// [AgentMcpGuide.prompts] and [AgentMcpGuide.resources] are written into
+/// the Kit server's catalog by `tool/generate_integrations.dart`.
+class AgentMcpGateway {
+  AgentMcpGateway({
     this.registry = const AgentToolRegistry(),
     this.control = const AgentControlTools(),
     AgentAccessTokenService? tokens,
@@ -62,31 +80,8 @@ class AgentMcpHandler {
   static const String serverName = 'openbudget';
   static const String serverTitle = 'OpenBudget';
   static const String serverVersion = '2.0.0';
-
-  /// The stateless revision, served from per-request metadata.
-  static const String modernProtocolVersion = '2026-07-28';
-
-  /// The default for an `initialize` that asks for an unknown version.
-  static const String defaultProtocolVersion = '2025-11-25';
-
-  /// Revisions served through `initialize`.
-  static const List<String> legacyProtocolVersions = [
-    '2025-11-25',
-    '2025-06-18',
-    '2025-03-26',
-    '2024-11-05',
-  ];
-
-  static const List<String> supportedProtocolVersions = [
-    modernProtocolVersion,
-    ...legacyProtocolVersions,
-  ];
-
-  static const String _metaVersion = 'io.modelcontextprotocol/protocolVersion';
-  static const String _metaServerInfo = 'io.modelcontextprotocol/serverInfo';
-
-  /// The password holding the comma-separated origins allowed to call `/mcp`.
-  static const String allowedOriginsPassword = 'mcpAllowedOrigins';
+  static const String websiteUrl =
+      'https://github.com/openbudgetfun/openbudget';
 
   final AgentToolRegistry registry;
   final AgentControlTools control;
@@ -94,7 +89,7 @@ class AgentMcpHandler {
   final AgentOAuthService _oauth;
   final AgentMcpRateLimiter _rateLimiter;
 
-  /// Handles one MCP request.
+  /// Handles one gateway request.
   ///
   /// [headers] holds the request headers keyed by lower-case name;
   /// [authorization] and [origin] override the matching entries. Tokens,
@@ -107,7 +102,6 @@ class AgentMcpHandler {
     String? origin,
     Map<String, String> headers = const {},
   }) async {
-    final config = AgentOAuthConfig.of(session);
     if (httpMethod.toUpperCase() != 'POST') {
       return _error(
         405,
@@ -118,10 +112,11 @@ class AgentMcpHandler {
       );
     }
 
-    if (!_originAllowed(session, origin ?? headers['origin'])) {
+    if ((origin ?? headers['origin']) != null) {
       return _error(403, null, -32600, 'Origin not allowed');
     }
 
+    final config = AgentOAuthConfig.of(session);
     final bearer = authorization ?? headers['authorization'];
     final caller = await _authenticate(session, config, bearer);
     if (caller == null) {
@@ -172,7 +167,7 @@ class AgentMcpHandler {
         authId: caller.authId,
       ),
     );
-    return _dispatch(session, config, caller, decoded, headers);
+    return _dispatch(session, config, caller, decoded);
   }
 
   Future<AgentMcpCaller?> _authenticate(
@@ -192,6 +187,7 @@ class AgentMcpHandler {
         key: caller.grant.id!,
         authId: 'agent-oauth-grant:${caller.grant.id}',
         viaOAuth: true,
+        clientId: caller.grant.clientId,
       );
     }
     final token = await _tokens.authenticate(session, authorization);
@@ -206,6 +202,7 @@ class AgentMcpHandler {
       key: token.id!,
       authId: 'agent-access-token:${token.id}',
       viaOAuth: false,
+      clientName: token.name,
     );
   }
 
@@ -214,167 +211,64 @@ class AgentMcpHandler {
     AgentOAuthConfig? config,
     AgentMcpCaller caller,
     Map<String, Object?> request,
-    Map<String, String> headers,
   ) async {
     final id = request['id'];
     final method = request['method'];
-    final isNotification = !request.containsKey('id');
-    final validId = id == null || id is String || id is num;
+    final validId = id is String || id is num;
     if (request['jsonrpc'] != '2.0' ||
         method is! String ||
         method.isEmpty ||
-        (!isNotification && !validId)) {
-      return _error(400, isNotification ? null : id, -32600, 'Invalid Request');
+        !validId) {
+      return _error(400, validId ? id : null, -32600, 'Invalid Request');
     }
-
-    // Notifications never receive a response body.
-    if (isNotification) return const AgentMcpResponse(statusCode: 202);
 
     final params = request['params'];
     if (params != null && params is! Map<String, Object?>) {
       return _error(200, id, -32602, 'Invalid params');
     }
     final values = (params as Map<String, Object?>?) ?? const {};
-    final meta = values['_meta'];
-    final requested = meta is Map<String, Object?> ? meta[_metaVersion] : null;
-    final modern = requested != null;
-
-    if (modern) {
-      if (requested != modernProtocolVersion) {
-        return _error(
-          400,
-          id,
-          -32022,
-          'Unsupported protocol version',
-          data: {
-            'supported': supportedProtocolVersions,
-            'requested': requested,
-          },
-        );
-      }
-      final mismatch = _headerMismatch(method, values, headers);
-      if (mismatch != null) return _error(400, id, -32020, mismatch);
-    }
-
-    Map<String, Object?> done(Map<String, Object?> result) =>
-        modern ? {'resultType': 'complete', ...result} : result;
 
     switch (method) {
-      case 'initialize':
-        return _initialize(id, values, caller);
-      case 'server/discover':
-        return _result(id, done(_discover(caller)));
-      case 'ping':
-        return _result(id, done(const {}));
-      case 'tools/list':
-        return _result(id, done({'tools': _tools(caller)}));
+      case 'caller/get':
+        return _result(id, await _callerView(session, caller));
       case 'tools/call':
-        return _callTool(session, config, caller, id, values, done);
-      case 'prompts/list':
-        return _result(id, done({'prompts': AgentMcpGuide.prompts()}));
+        return _callTool(session, config, caller, id, values);
       case 'prompts/get':
-        return _getPrompt(session, caller, id, values, done);
-      case 'resources/list':
-        return _result(id, done({'resources': AgentMcpGuide.resources()}));
-      case 'resources/templates/list':
-        return _result(
-          id,
-          done({'resourceTemplates': AgentMcpGuide.resourceTemplates()}),
-        );
+        return _getPrompt(session, caller, id, values);
       case 'resources/read':
-        return _readResource(session, caller, id, values, done);
+        return _readResource(session, caller, id, values);
       default:
-        return _error(modern ? 404 : 200, id, -32601, 'Method not found');
+        return _error(200, id, -32601, 'Method not found');
     }
   }
 
-  /// The 2026-07-28 header checks: the version, method and name headers
-  /// must be present and agree with the body.
-  static String? _headerMismatch(
-    String method,
-    Map<String, Object?> params,
-    Map<String, String> headers,
-  ) {
-    if (headers['mcp-protocol-version'] != modernProtocolVersion) {
-      return 'Header mismatch: MCP-Protocol-Version must be $modernProtocolVersion';
-    }
-    if (headers['mcp-method'] != method) {
-      return 'Header mismatch: Mcp-Method must match the body method';
-    }
-    final source = switch (method) {
-      'tools/call' || 'prompts/get' => params['name'],
-      'resources/read' => params['uri'],
-      _ => null,
-    };
-    if (source != null) {
-      final header = _decodeHeader(headers['mcp-name']);
-      if (header != source) {
-        return 'Header mismatch: Mcp-Name must match the body';
-      }
-    }
-    return null;
-  }
-
-  static String? _decodeHeader(String? value) {
-    if (value == null) return null;
-    final match = RegExp(r'^=\?base64\?(.*)\?=$').firstMatch(value);
-    if (match == null) return value;
-    try {
-      return utf8.decode(base64.decode(match.group(1)!));
-    } on FormatException {
-      return null;
-    }
-  }
-
-  Map<String, Object?> _capabilities() => {
-    'tools': {'listChanged': false},
-    'prompts': {'listChanged': false},
-    'resources': {'listChanged': false, 'subscribe': false},
-  };
-
-  Map<String, Object?> _serverInfo() => {
-    'name': serverName,
-    'title': serverTitle,
-    'version': serverVersion,
-    'websiteUrl': 'https://github.com/openbudgetfun/openbudget',
-  };
-
-  Map<String, Object?> _discover(AgentMcpCaller caller) => {
-    'supportedVersions': supportedProtocolVersions,
-    'capabilities': _capabilities(),
-    '_meta': {_metaServerInfo: _serverInfo()},
-    'instructions': AgentMcpGuide.instructions(caller.level),
-  };
-
-  AgentMcpResponse _initialize(
-    Object? id,
-    Map<String, Object?> values,
+  static Future<Map<String, Object?>> _callerView(
+    Session session,
     AgentMcpCaller caller,
-  ) {
-    final requested = values['protocolVersion'];
-    final version =
-        requested is String && legacyProtocolVersions.contains(requested)
-        ? requested
-        : defaultProtocolVersion;
-    return _result(id, {
-      'protocolVersion': version,
-      'capabilities': _capabilities(),
-      'serverInfo': _serverInfo(),
-      'instructions': AgentMcpGuide.instructions(caller.level),
-    });
+  ) async {
+    final clientId = caller.clientId;
+    final clientName = clientId == null
+        ? caller.clientName
+        : (await AgentOAuthClient.db.findFirstRow(
+            session,
+            where: (t) => t.clientId.equals(clientId),
+          ))?.clientName;
+    return {
+      'userId': caller.userId.toString(),
+      'level': caller.level.name,
+      'scopes': AgentOAuthService.scopeFor(caller.level).split(' '),
+      'grantId': caller.key.toString(),
+      'auth': caller.viaOAuth ? 'oauth' : 'token',
+      'clientId': ?clientId,
+      'clientName': ?clientName,
+    };
   }
 
   // Tools ------------------------------------------------------------------
 
-  /// Every tool the caller may use, with annotations.
-  ///
-  /// A connection only sees tools within its access level, so a model never
-  /// plans a change it cannot make.
-  List<Map<String, Object?>> _tools(AgentMcpCaller caller) =>
-      toolsFor(caller.level);
-
-  /// Every tool a connection at [level] sees, as `tools/list` returns them.
-  /// The plugin packages' tool tables are generated from this.
+  /// Every tool a connection at [level] may call, as MCP `tools/list`
+  /// entries. The Kit server's catalog and the plugin packages' tool tables
+  /// are generated from this.
   List<Map<String, Object?>> toolsFor(AgentAccessLevel level) {
     final canPropose = level != AgentAccessLevel.read;
     return [
@@ -385,8 +279,17 @@ class AgentMcpHandler {
     ];
   }
 
+  /// Every tool with the level it needs, for the Kit server's catalog.
+  List<Map<String, Object?>> catalogTools() => [
+    for (final tool in toolsFor(AgentAccessLevel.write))
+      {
+        ...tool,
+        'level': _levelOf(tool['name']! as String)!.name,
+      },
+  ];
+
   Set<String> _toolNames(AgentMcpCaller caller) => {
-    for (final tool in _tools(caller)) tool['name']! as String,
+    for (final tool in toolsFor(caller.level)) tool['name']! as String,
   };
 
   static Map<String, Object?> _registryTool(Map<String, Object?> tool) {
@@ -461,7 +364,6 @@ class AgentMcpHandler {
     AgentMcpCaller caller,
     Object? id,
     Map<String, Object?> values,
-    Map<String, Object?> Function(Map<String, Object?>) done,
   ) async {
     final name = values['name'];
     if (name is! String || name.trim().isEmpty) {
@@ -478,10 +380,7 @@ class AgentMcpHandler {
     if (!_toolNames(caller).contains(toolName)) {
       final needed = _levelOf(toolName);
       if (needed != null) {
-        return _result(
-          id,
-          done(_needsAccess(config, caller, toolName, needed)),
-        );
+        return _result(id, _needsAccess(config, caller, toolName, needed));
       }
       return _error(200, id, -32602, 'Unknown tool "$toolName"');
     }
@@ -495,16 +394,13 @@ class AgentMcpHandler {
         ? await control.call(context, toolName, arguments)
         : await registry.call(context, toolName, arguments);
     final structured = _decodeObject(text);
-    return _result(
-      id,
-      done({
-        'content': [
-          {'type': 'text', 'text': text},
-        ],
-        'structuredContent': ?structured,
-        'isError': structured == null || structured.containsKey('error'),
-      }),
-    );
+    return _result(id, {
+      'content': [
+        {'type': 'text', 'text': text},
+      ],
+      'structuredContent': ?structured,
+      'isError': structured == null || structured.containsKey('error'),
+    });
   }
 
   /// The level a known tool needs, or null for an unknown name.
@@ -569,7 +465,6 @@ class AgentMcpHandler {
     AgentMcpCaller caller,
     Object? id,
     Map<String, Object?> values,
-    Map<String, Object?> Function(Map<String, Object?>) done,
   ) async {
     final name = values['name'];
     final rawArguments = values['arguments'];
@@ -594,7 +489,7 @@ class AgentMcpHandler {
       if (prompt == null) {
         return _error(200, id, -32602, 'Unknown prompt "$name"');
       }
-      return _result(id, done(prompt));
+      return _result(id, prompt);
     } on FormatException catch (error) {
       return _error(200, id, -32602, error.message);
     } on NotFoundException catch (error) {
@@ -607,7 +502,6 @@ class AgentMcpHandler {
     AgentMcpCaller caller,
     Object? id,
     Map<String, Object?> values,
-    Map<String, Object?> Function(Map<String, Object?>) done,
   ) async {
     final uri = values['uri'];
     if (uri is! String) return _error(200, id, -32602, 'Invalid params');
@@ -627,7 +521,7 @@ class AgentMcpHandler {
           data: {'uri': uri},
         );
       }
-      return _result(id, done(resource));
+      return _result(id, resource);
     } on FormatException {
       return _error(200, id, -32002, 'Resource not found', data: {'uri': uri});
     } on NotFoundException {
@@ -646,22 +540,14 @@ class AgentMcpHandler {
     }
   }
 
-  static bool _originAllowed(Session session, String? origin) {
-    if (origin == null) return true;
-    final configured = session.passwords[allowedOriginsPassword];
-    if (configured == null) return false;
-    final allowed = configured
-        .split(',')
-        .map((entry) => entry.trim())
-        .where((entry) => entry.isNotEmpty);
-    return allowed.contains(origin.trim());
-  }
-
   static AgentMcpResponse _result(Object? id, Object? result) =>
       AgentMcpResponse(
         statusCode: 200,
         body: jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
-        headers: const {'content-type': 'application/json'},
+        headers: const {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+        },
       );
 
   static AgentMcpResponse _error(
@@ -678,6 +564,10 @@ class AgentMcpHandler {
       'id': id,
       'error': {'code': code, 'message': message, 'data': ?data},
     }),
-    headers: {'content-type': 'application/json', ...headers},
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      ...headers,
+    },
   );
 }

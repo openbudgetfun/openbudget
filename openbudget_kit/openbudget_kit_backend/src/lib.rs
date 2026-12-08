@@ -1,9 +1,10 @@
-//! Services the Kit web binary mounts: the read-only intake reader and the
-//! invoice mail route.
+//! Services the Kit web binary mounts beside the app: the read-only intake
+//! reader, the invoice mail route and the MCP server for outside AI apps.
 
 #![forbid(unsafe_code)]
 
 mod mail;
+pub mod mcp;
 mod reader;
 
 pub use mail::INVOICE_MAIL_PATH;

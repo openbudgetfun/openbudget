@@ -630,7 +630,7 @@ dependencies = [
  "maybe-owned",
  "rustix",
  "rustix-linux-procfs",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "winx",
 ]
 
@@ -1439,7 +1439,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2402,7 +2402,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
@@ -3074,16 +3074,16 @@ dependencies = [
  "leptoskit_android",
  "leptoskit_apm",
  "leptoskit_appkit",
- "leptoskit_auth",
+ "leptoskit_auth 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_axum",
  "leptoskit_bridge",
  "leptoskit_codepush",
- "leptoskit_config",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_devtools",
  "leptoskit_extension",
  "leptoskit_form",
  "leptoskit_gtk",
- "leptoskit_idp",
+ "leptoskit_idp 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_l10n",
  "leptoskit_macros",
  "leptoskit_native",
@@ -3093,10 +3093,10 @@ dependencies = [
  "leptoskit_plugin_home_widgets",
  "leptoskit_plugin_live_activities",
  "leptoskit_plugin_updater",
- "leptoskit_query",
- "leptoskit_reactive",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_reactive 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_rive",
- "leptoskit_rpc",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_tui",
  "leptoskit_uikit",
  "leptoskit_wasm",
@@ -3117,7 +3117,7 @@ dependencies = [
  "half",
  "js-sys",
  "leptoskit_bridge",
- "leptoskit_log",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "log",
  "png 0.17.16",
  "pollster",
@@ -3221,15 +3221,15 @@ dependencies = [
  "js-sys",
  "leptos",
  "leptoskit_bridge",
- "leptoskit_config",
- "leptoskit_db",
- "leptoskit_email",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_email 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_plugin_http",
  "leptoskit_plugin_passkeys",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_web_auth",
- "leptoskit_query",
- "leptoskit_rpc",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "qrcode",
  "send_wrapper",
  "serde",
@@ -3247,6 +3247,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_auth"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "aes-gcm-siv",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "hmac 0.12.1",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_email 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "webauthn-rs-proto",
+]
+
+[[package]]
 name = "leptoskit_axum"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
@@ -3256,7 +3282,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "leptoskit_codepush",
- "leptoskit_config",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "serde_json",
  "subtle",
  "thiserror 2.0.21",
@@ -3273,7 +3299,7 @@ dependencies = [
  "bytes",
  "futures",
  "gloo-events",
- "leptoskit_log",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "log",
  "thiserror 2.0.21",
  "tokio-util",
@@ -3289,7 +3315,7 @@ dependencies = [
  "leptoskit_appkit",
  "leptoskit_bridge",
  "leptoskit_codepush",
- "leptoskit_log",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_native",
  "leptoskit_uikit",
  "leptoskit_wasm",
@@ -3343,14 +3369,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_config"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "semver",
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
+ "toml_edit",
+ "url",
+]
+
+[[package]]
 name = "leptoskit_db"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
 dependencies = [
  "chrono",
  "inventory",
- "leptoskit_db_macros",
- "leptoskit_db_schema",
+ "leptoskit_db_macros 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_db_schema 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "leptoskit_db"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "chrono",
+ "inventory",
+ "leptoskit_db_macros 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_db_schema 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
  "regex",
  "schemars",
  "serde",
@@ -3376,9 +3433,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_db_macros"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "convert_case 0.11.0",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "leptoskit_db_schema"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leptoskit_db_schema"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
 dependencies = [
  "serde",
  "serde_json",
@@ -3398,9 +3481,9 @@ dependencies = [
  "leptoskit_devtools_protocol",
  "leptoskit_native",
  "leptoskit_plugin_devtools",
- "leptoskit_query",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_router",
- "leptoskit_rpc",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "reactive_graph",
  "serde",
  "serde_json",
@@ -3423,6 +3506,14 @@ dependencies = [
 name = "leptoskit_email"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
+dependencies = [
+ "markdown",
+]
+
+[[package]]
+name = "leptoskit_email"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
 dependencies = [
  "markdown",
 ]
@@ -3475,11 +3566,11 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "leptos",
- "leptoskit_auth",
- "leptoskit_config",
- "leptoskit_db",
- "leptoskit_query",
- "leptoskit_rpc",
+ "leptoskit_auth 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "p256",
  "ring",
  "serde",
@@ -3488,6 +3579,34 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "thiserror 2.0.21",
+ "tower",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "leptoskit_idp"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "leptoskit_auth 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "p256",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
  "tower",
  "url",
  "uuid",
@@ -3533,9 +3652,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_log"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "cc",
+ "leptoskit_reactive 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "log",
+]
+
+[[package]]
 name = "leptoskit_macros"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "leptoskit_mcp"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "inventory",
+ "leptoskit_auth 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_idp 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_mcp_macros",
+ "leptoskit_rpc 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "parking_lot",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tower",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "leptoskit_mcp_macros"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3552,7 +3725,7 @@ dependencies = [
  "leptoskit_3d",
  "leptoskit_animation",
  "leptoskit_devtools_protocol",
- "leptoskit_log",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_plugin_linking",
  "leptoskit_rive",
  "leptoskit_yoga",
@@ -3570,7 +3743,7 @@ name = "leptoskit_plugin"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
 dependencies = [
- "leptoskit_config",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3820,11 +3993,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_query"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "futures",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_reactive 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "leptoskit_reactive"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
 dependencies = [
  "parking_lot",
+]
+
+[[package]]
+name = "leptoskit_reactive"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "parking_lot",
+ "tokio",
 ]
 
 [[package]]
@@ -3898,16 +4094,16 @@ dependencies = [
  "inventory",
  "leptos",
  "leptoskit_bridge",
- "leptoskit_config",
- "leptoskit_db",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_devtools_protocol",
  "leptoskit_plugin_crypto",
  "leptoskit_plugin_http",
  "leptoskit_plugin_store",
  "leptoskit_plugin_websocket",
- "leptoskit_query",
- "leptoskit_rpc_codegen",
- "leptoskit_rpc_macros",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_rpc_codegen 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_rpc_macros 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "reqwest",
  "schemars",
  "send_wrapper",
@@ -3923,6 +4119,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_rpc"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "futures",
+ "hmac 0.12.1",
+ "http",
+ "inventory",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_db 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_query 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_reactive 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_rpc_codegen 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_rpc_macros 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac)",
+ "leptoskit_wire",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "leptoskit_rpc_codegen"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
@@ -3934,9 +4161,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_rpc_codegen"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "indexmap",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "leptoskit_rpc_macros"
 version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
+dependencies = [
+ "convert_case 0.11.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "leptoskit_rpc_macros"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro2",
@@ -3999,7 +4249,7 @@ version = "0.4.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c#0a322165561e26e3a34843b6bf711ebd26edfa4c"
 dependencies = [
  "leptoskit_bridge",
- "leptoskit_log",
+ "leptoskit_log 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_native",
  "leptoskit_rive",
  "leptoskit_yoga",
@@ -4022,6 +4272,17 @@ dependencies = [
  "leptoskit_yoga",
  "windows 0.61.3",
  "windows-core 0.61.2",
+]
+
+[[package]]
+name = "leptoskit_wire"
+version = "0.4.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=14f44e1fd49e4a80a0a243c02b38a96e328ac0ac#14f44e1fd49e4a80a0a243c02b38a96e328ac0ac"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -4413,7 +4674,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4802,7 +5063,8 @@ dependencies = [
  "http-body-util",
  "image",
  "image-webp",
- "leptoskit_email",
+ "leptoskit_email 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
+ "leptoskit_mcp",
  "lettre",
  "lopdf",
  "openbudget-intake",
@@ -4885,7 +5147,7 @@ version = "0.1.0"
 dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
- "leptoskit_config",
+ "leptoskit_config 0.4.0 (git+https://github.com/leptoskit/leptoskit?rev=0a322165561e26e3a34843b6bf711ebd26edfa4c)",
  "leptoskit_plugin_http",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
@@ -5399,7 +5661,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5848,7 +6110,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6413,7 +6675,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -6590,7 +6852,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6738,6 +7000,18 @@ checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
  "tokio",
+]
+
+[[package]]
+name = "tokio-stream"
+version = "0.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
+dependencies = [
+ "futures-core",
+ "pin-project-lite",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -7073,7 +7347,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7831,7 +8105,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

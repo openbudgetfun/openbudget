@@ -495,7 +495,7 @@ void main() {
         containsAll([
           'list_goal_templates',
           'plan_goal',
-          'list_goals',
+          'list_life_goals',
           'get_income_ideas',
           'propose_set_goal',
         ]),
@@ -566,7 +566,7 @@ void main() {
       expect(goals.single.goal.envelopeId, isNotNull);
 
       final listed = jsonDecode(
-        await registry.call(context, 'list_goals', {
+        await registry.call(context, 'list_life_goals', {
           'entityId': entity.id.toString(),
         }),
       ) as Map<String, Object?>;
