@@ -18,7 +18,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 leptoskit_email = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c" }
 # Model Context Protocol server from LeptosKit main. The app itself stays on
 # its pinned LeptosKit until it moves off Leptos onto LeptosKit's own runtime.
-leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "94648b5120df53fc3e395d12cc3976d7d8f89f46", features = ["server"] }
+leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "14f44e1fd49e4a80a0a243c02b38a96e328ac0ac", features = ["server"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }
