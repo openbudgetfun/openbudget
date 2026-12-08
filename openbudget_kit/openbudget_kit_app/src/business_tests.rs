@@ -148,6 +148,8 @@ fn answer(path: &str, body: &Value) -> Value {
 		"ledger/listJournals" if body["cursor"].is_null() => journals(),
 		"ledger/listJournals" => json!([]),
 		"ledger/listJournalLines" => lines(journal),
+		// The one bank account opens straight on its transactions.
+		"ledger/listBankTransactions" => json!({"items": []}),
 		"ledger/trialBalance" => trial(&body["asOf"]),
 		"receipt/listForJournal" => receipts(journal),
 		"tax/getProfile" => json!({"entityId": "book", "profileJson": "{}"}),
@@ -239,7 +241,7 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 		(
 			"Bank entry",
 			"/budgets/book/books/journals/new/bank",
-			Finder::text("Choose a bank account"),
+			Finder::text("Nothing from the bank is waiting"),
 		),
 		(
 			"Receipt entry",

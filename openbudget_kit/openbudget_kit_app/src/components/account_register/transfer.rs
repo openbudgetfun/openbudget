@@ -14,8 +14,6 @@ use openbudget_serverpod_client::TransferReceipt;
 use super::changes::Change;
 use super::changes::Mutation;
 use super::entry::amount;
-use super::entry::field;
-use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
 use crate::components::balances::budget_amount;
@@ -637,22 +635,32 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					})
 				},
 			))
-			.child(labeled(
+			.children(outcome(from, to, sent, if foreign {
+				received.or(estimated.map(|(minor, _)| minor))
+			} else {
+				sent
+			}, existing.is_some()))
+			.child(sketch_field(
 				&sent_label,
-				field(&sent_label, &value.sent)
-					.placeholder(&format!(
+				41,
+				TextInput()
+					.value(value.sent.clone())
+					.placeholder(format!(
 						"{}0.00",
 						from_code.map(currency_symbol_for_code).unwrap_or_default()
 					))
 					.class(FIGURES)
-					.class("text-2xl! min-h-14! px-3!")
+					.class("text-2xl")
 					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))
 					.on_change(move |text| draft.update(|draft| draft.sent = text.to_owned())),
 			))
 			.children(foreign.then(|| {
-				labeled(
+				sketch_field(
 					&received_label,
-					field(&received_label, &received_text)
+					43,
+					TextInput()
+						.value(received_text.clone())
+						.placeholder(received_label.clone())
 						.keyboard(calm_forms::amount_keyboard(to_code.unwrap_or_default()))
 						.on_change(move |text| {
 							draft.update(|draft| {
@@ -662,11 +670,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 			}))
 			.children(rate)
-			.children(outcome(from, to, sent, if foreign {
-				received.or(estimated.map(|(minor, _)| minor))
-			} else {
-				sent
-			}, existing.is_some()))
 			.child(calm_forms::required_date_picker(calendar, "Date", day))
 			.children(leaves_plan.then(|| {
 				calm_forms::disclosure("Choose an envelope (optional)", show_envelopes.get())
@@ -677,9 +680,11 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.filter(|_| leaves_plan && show_envelopes.get())
 					.map(|(from, day)| envelope_picker(ledger, from, day, draft)),
 			)
-			.child(labeled(
+			.child(sketch_field(
 				"Memo",
-				field("Memo", &value.memo)
+				47,
+				TextInput()
+					.value(value.memo.clone())
 					.placeholder("What's it for? (optional)")
 					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
 			))
@@ -712,9 +717,10 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	)
 }
 
-/// What each balance becomes: the account money leaves and the one it
-/// reaches, before and after. An edit already counts in both balances, so it
-/// shows none.
+/// The two accounts side by side, each on a sticker in its own colour with
+/// an arrow between them: what each holds now and, once an amount is typed,
+/// what it will hold after. An edit already counts in both balances, so it
+/// shows them as they are.
 fn outcome(
 	from: Option<&Account>,
 	to: Option<&Account>,
@@ -722,41 +728,55 @@ fn outcome(
 	arrives: Option<i64>,
 	editing: bool,
 ) -> Option<Element> {
-	if editing {
-		return None;
-	}
-	let (from, to, sent) = (from?, to?, sent?);
-	let line = |account: &Account, change: Option<i64>, pen: leptoskit_skribble::Tone| {
-		View()
-			.class("flex-row flex-wrap items-center justify-between gap-x-3")
-			.child(Text(account.name.clone()).class("min-w-0 shrink text-sm font-semibold"))
-			.child(
-				Text(match change {
-					Some(change) => format!(
-						"{} → {}",
-						account_figure(&account.kind, account.balance_minor, &account.currency_code),
-						account_figure(
-							&account.kind,
-							account.balance_minor.saturating_add(change),
-							&account.currency_code
-						)
-					),
-					None => account_figure(&account.kind, account.balance_minor, &account.currency_code),
-				})
-				.class(FIGURES)
-				.class("text-sm")
-				.class(tone_class("text", pen)),
+	let (from, to) = (from?, to?);
+	let (sent, arrives) = if editing { (None, None) } else { (sent, arrives) };
+	let side = |caption: &str, account: &Account, change: Option<i64>, pen, seed| {
+		let now = account_figure(&account.kind, account.balance_minor, &account.currency_code);
+		let after = change.map(|change| {
+			account_figure(
+				&account.kind,
+				account.balance_minor.saturating_add(change),
+				&account.currency_code,
 			)
+		});
+		crate::components::sketch::sticker(
+			crate::theme::hue_for(&account.name),
+			seed,
+			// One line each: the name, then what it will hold, in the
+			// pen of the way money moves, or what it holds now.
+			View()
+				.class("min-w-0 flex-row items-center gap-2 px-3 py-1.5")
+				.aria_label(match &after {
+					Some(after) => format!("{caption} {}: {now} becomes {after}", account.name),
+					None => format!("{caption} {}: {now}", account.name),
+				})
+				.child(
+					Text(account.name.clone())
+						.aria_hidden(true)
+						.class("min-w-0 flex-1 truncate text-sm font-semibold"),
+				)
+				.child(
+					Text(after.clone().unwrap_or_else(|| now.clone()))
+						.aria_hidden(true)
+						.class(FIGURES)
+						.class("shrink-0 text-base")
+						.class(tone_class("text", if after.is_some() { pen } else { INK })),
+				),
+		)
+		.class("min-w-0 flex-1 basis-0")
 	};
 	Some(
 		View()
 			.role(leptoskit::native::Role::Status)
 			.test_id("register-transfer-outcome")
-			.aria_label("After this transfer")
-			.class("gap-0.5 rounded-lg px-3 py-1.5")
-			.class(tone_class("bg", MIST))
-			.child(line(from, Some(-sent), OVERSPENT_PEN))
-			.child(line(to, arrives, FUNDED_PEN)),
+			.aria_label(match sent {
+				Some(_) => "After this transfer".to_owned(),
+				None => format!("From {} to {}", from.name, to.name),
+			})
+			.class("flex-row items-center gap-2")
+			.child(side("From", from, sent.map(|sent| -sent), OVERSPENT_PEN, 141))
+			.child(Icon::ArrowRight.draw("size-5 shrink-0", INK_2))
+			.child(side("To", to, arrives, FUNDED_PEN, 143)),
 	)
 }
 
@@ -798,4 +818,10 @@ fn implied_rate(sent: i64, from: &str, received: i64, to: &str) -> String {
 		.trim_end_matches('0')
 		.trim_end_matches('.')
 		.to_owned()
+}
+
+/// A field drawn like every other form's: the label above and the
+/// hand-drawn box around the input, the same as Add account.
+fn sketch_field(label: &str, seed: i64, input: Element) -> Element {
+	crate::components::sketch::labeled_editor(label, input, seed)
 }
