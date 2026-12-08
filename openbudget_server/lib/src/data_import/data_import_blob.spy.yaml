@@ -1,0 +1,17 @@
+### A piece of an import's working data: an uploaded file's part, base64
+### encoded, or the read bundle as JSON. Deleted when the import finishes or
+### is discarded. Never returned to clients.
+class: DataImportBlob
+table: data_import_blob
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  dataImportId: UuidValue, relation(parent=data_import, onDelete=Cascade)
+  ### The file name, or `bundle` for the read bundle.
+  name: String
+  partIndex: int
+  content: String
+  createdAt: DateTime, default=now
+indexes:
+  data_import_blob_part_unique_idx:
+    fields: dataImportId, name, partIndex
+    unique: true

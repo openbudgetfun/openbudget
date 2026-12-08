@@ -1,0 +1,17 @@
+### Where an import stands.
+enum: DataImportStatus
+serialized: byName
+values:
+  ### Files are arriving; nothing has been read.
+  - collecting
+  ### Read and summarised; nothing has been written to the budget.
+  - previewed
+  ### Being written in steps. Each step commits on its own, so a stopped
+  ### import continues where it left off.
+  - applying
+  ### Everything that could be written was written.
+  - applied
+  ### A step failed; the error says why. Applying again retries.
+  - failed
+  ### Thrown away before it was applied. Its files are gone.
+  - discarded
