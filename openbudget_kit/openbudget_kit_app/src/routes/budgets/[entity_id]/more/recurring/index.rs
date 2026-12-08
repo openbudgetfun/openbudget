@@ -205,14 +205,23 @@ fn shown(schedule: &RecurringTransaction, account: Option<&Account>) -> String {
 	let figure = amount(schedule, account);
 	match figure.strip_prefix('-') {
 		Some(out) => out.to_owned(),
+		// Money moved into savings stays in the household: no "+".
+		None if tops_up(schedule) => figure,
 		None if schedule.amount_minor > 0 => format!("+{figure}"),
 		None => figure,
 	}
 }
 
-/// The ink of a schedule's shown amount: green for money coming in.
+/// The ink of a schedule's shown amount: green for money coming in, and
+/// the sky blue of money kept for a top-up into savings, as on the calendar.
 fn shown_ink(schedule: &RecurringTransaction) -> leptoskit_skribble::Tone {
-	if schedule.amount_minor > 0 { FUNDED_PEN } else { INK }
+	if tops_up(schedule) {
+		crate::theme::SKY.pen
+	} else if schedule.amount_minor > 0 {
+		FUNDED_PEN
+	} else {
+		INK
+	}
 }
 
 /// A schedule's amount in its account's currency.
@@ -338,7 +347,7 @@ impl Standing {
 		match self {
 			Self::Due => "Due".into(),
 			Self::Funded => "Funded".into(),
-			Self::Needs(short) => format!("{short} short"),
+			Self::Needs(short) => format!("Needs {short}"),
 			Self::Uncategorised => "Pick a category".into(),
 			Self::Income => "Income".into(),
 			Self::Unknown(words) => words.clone(),
@@ -355,7 +364,7 @@ impl Standing {
 			Self::Needs(short) => {
 				calm::money_marker(
 					MoneyState::NeedsMoney,
-					&format!("{short} short"),
+					&format!("Needs {short}"),
 					"text-sm",
 					"size-3.5",
 					seed,
@@ -1461,6 +1470,23 @@ enum Filter {
 
 /// Money a schedule moves into one of the budget's own categories, such as a
 /// monthly top-up of savings: neither income to assign nor spending.
+/// A day's total on the calendar: exact below a thousand, whole units
+/// below ten thousand (£1,960, never "£2.0k" for a salary), then the short
+/// form with a "k".
+fn day_figure(minor: i128, currency: &str) -> String {
+	let scale = 10_i128.pow(u32::from(openbudget_money::currency_decimals_for_code(currency)));
+	if minor.abs() < 1_000 * scale || minor.abs() >= 10_000 * scale {
+		return crate::components::charts::short_figure(minor, currency);
+	}
+	let whole = (minor.abs() + scale / 2) / scale * scale;
+	let exact = openbudget_money::format_minor_total_for_code(whole, currency);
+	let trimmed = match exact.rfind('.') {
+		Some(dot) => exact[..dot].to_owned(),
+		None => exact,
+	};
+	if minor < 0 { format!("-{trimmed}") } else { trimmed }
+}
+
 fn tops_up(row: &RecurringTransaction) -> bool {
 	row.amount_minor > 0 && row.envelope_id.is_some()
 }
@@ -1716,17 +1742,19 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 						.sum();
 					let total = (!currency.is_empty() && (!counted.is_empty() || moved > 0)).then(|| {
 						// Exact below a thousand, so £19.99 never reads as £20;
-						// past that one decimal and a "k", the same on every day.
+						// whole pounds below ten thousand, then a "k".
 						// Money out goes without a minus: its coral says so, and a
 						// minus is a place for the line to break.
 						let (figure, sign, hue) = if counted.is_empty() {
 							(moved, "", crate::theme::SKY.pen)
 						} else if net > 0 {
-							(net, "+", crate::theme::MINT.pen)
+							// No "+" either: in a day this narrow it would break onto
+							// a line of its own, and the mint already says "in".
+							(net, "", crate::theme::MINT.pen)
 						} else {
 							(net.abs(), "", crate::theme::CORAL.pen)
 						};
-						let short = crate::components::charts::short_figure(figure, currency);
+						let short = day_figure(figure, currency);
 						Text(format!("{sign}{short}"))
 							.class(FIGURES)
 							.class("text-[0.8125rem] leading-4 font-semibold")
@@ -2895,4 +2923,15 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 				.children(docked),
 		)
 		.children(sheets)
+}
+
+#[cfg(test)]
+mod day_figure_tests {
+	#[test]
+	fn a_calendar_day_shows_whole_pounds_below_ten_thousand() {
+		assert_eq!(super::day_figure(1_999, "GBP"), "£19.99");
+		assert_eq!(super::day_figure(196_000, "GBP"), "£1,960");
+		assert_eq!(super::day_figure(284_443, "GBP"), "£2,844");
+		assert_eq!(super::day_figure(1_250_000, "GBP"), "£12.5k");
+	}
 }

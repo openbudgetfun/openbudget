@@ -275,10 +275,12 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 		let select = selection.clone();
 		let label = format!("{} ({count})", choice.label());
 		let selected = choice == active;
+		// A filter with nothing in it goes grey: a coloured "0" reads as
+		// a warning that isn't there.
 		let badge = match choice {
-			Filter::Needs => MoneyState::NeedsMoney.marker(),
-			Filter::Overspent => MoneyState::Overspent.marker(),
-			Filter::All | Filter::Available => MIST_2,
+			Filter::Needs if count > 0 => MoneyState::NeedsMoney.marker(),
+			Filter::Overspent if count > 0 => MoneyState::Overspent.marker(),
+			_ => MIST_2,
 		};
 		chip(
 			choice.label(),
@@ -329,6 +331,21 @@ fn figure(minor: i64, currency: &str) -> Element {
 		&format!("text-end pr-1 {FIGURES}"),
 	)
 	.class("items-end")
+}
+
+/// A category's activity without a minus sign: spending is the plain
+/// figure, and money coming back in, such as a refund, is "+" in green.
+fn activity_figure(minor: i64, currency: &str) -> Element {
+	if minor > 0 {
+		calm::one_line(
+			format!("+{}", budget_amount(minor, currency)),
+			Line::Body,
+			&format!("text-end pr-1 {FIGURES} {}", tone_class("text", FUNDED_PEN)),
+		)
+		.class("items-end")
+	} else {
+		figure(minor.saturating_neg(), currency)
+	}
 }
 
 fn cell(class: &str, value: Option<Element>) -> Element {
@@ -818,7 +835,7 @@ fn category(
 		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(figure(row.activity_minor, currency))).class(DESKTOP))
+		.child(cell(MONEY_COLUMN, Some(activity_figure(row.activity_minor, currency))).class(DESKTOP))
 		.child(cell(MONEY_COLUMN, Some(
 			View().class("w-full flex-row items-center justify-end").child(category_marker())
 		)).class(DESKTOP));
@@ -1024,7 +1041,7 @@ pub(crate) fn table(
 						.child(
 							cell(
 								MONEY_COLUMN,
-								Some(figure(sum(|row| row.activity_minor), currency)),
+								Some(activity_figure(sum(|row| row.activity_minor), currency)),
 							)
 							.class(DESKTOP),
 						)

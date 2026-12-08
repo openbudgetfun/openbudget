@@ -1327,7 +1327,9 @@ mod tests {
 				assert_eq!(tester.query_all_by_text("Daily spending").len(), 1);
 				tester.resize(1024.0, 844.0).unwrap();
 				assert_eq!(tester.query_all_by_text("£0.14").len(), 2);
-				assert_eq!(tester.query_all_by_text("-£0.25").len(), 2);
+				// Activity carries no minus sign: spending is the plain figure.
+				assert_eq!(tester.query_all_by_text("£0.25").len(), 2);
+				assert!(tester.query_all_by_text("-£0.25").is_empty());
 
 				tester.resize(320.0, 800.0).unwrap();
 				let total = tester
