@@ -442,9 +442,34 @@ pub(crate) fn money_marker(
 	icon_size: &str,
 	seed: i64,
 ) -> Element {
+	marker_with(state, figure, size, icon_size, seed, true)
+}
+
+/// A money figure on its state's highlighter with no tick: money that is
+/// there but has no job yet, such as Ready to assign above zero. The tick
+/// means "done", which money still waiting to be given a job is not.
+pub(crate) fn money_marker_unticked(
+	state: MoneyState,
+	figure: &str,
+	size: &str,
+	icon_size: &str,
+	seed: i64,
+) -> Element {
+	marker_with(state, figure, size, icon_size, seed, false)
+}
+
+fn marker_with(
+	state: MoneyState,
+	figure: &str,
+	size: &str,
+	icon_size: &str,
+	seed: i64,
+	tick: bool,
+) -> Element {
 	let ink = OPENBUDGET.on(state.marker());
 	let icon = match state {
-		MoneyState::Funded => Some(Icon::Check),
+		MoneyState::Funded if tick => Some(Icon::Check),
+		MoneyState::Funded => None,
 		MoneyState::NeedsMoney => Some(Icon::Up),
 		MoneyState::Overspent => Some(Icon::Alert),
 		MoneyState::NothingLeft => None,

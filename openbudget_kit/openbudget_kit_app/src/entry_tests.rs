@@ -673,3 +673,38 @@ async fn every_entry_screen_keeps_one_primary_and_fits_at_every_width() {
 		})
 		.await;
 }
+
+// ── Your budgets ─────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn a_phone_budget_card_says_what_is_left_to_assign_and_spent_this_month() {
+	LocalSet::new()
+		.run_until(async {
+			crate::components::budget_picker::PHONE_FIGURES.with(|reads| reads.set(true));
+			let mut api = Fixture::new().await;
+			let (mut tester, _navigation) = entry(&api, crate::routes::Budgets::new()).await;
+			let mut company = household();
+			company["id"] = json!("prints");
+			company["name"] = json!("Prints Ltd");
+			company["kind"] = json!("company");
+			api.wanted("entity/list")
+				.await
+				.reply(json!([household(), company]));
+			wait_for_widget(&mut tester, &Finder::text("Household")).await;
+			for _ in 0..2 {
+				let request = api.wanted("report/monthSummaries").await;
+				let month = request.body["toMonth"].as_i64().unwrap_or(202612);
+				request.reply(json!([{
+					"month": month, "incomeMinor": 0, "uncategorizedMinor": 0,
+					"fxDifferenceMinor": 0, "allocatedMinor": 0, "activityMinor": -12_500,
+					"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0,
+					"readyToAssignMinor": 4_000, "availableMinor": 0
+				}]));
+			}
+			wait_for_widget(&mut tester, &Finder::text("TO ASSIGN")).await;
+			assert_eq!(tester.find_all(&Finder::text("£125.00")).len(), 2);
+			assert_eq!(tester.find_all(&Finder::text("£40.00")).len(), 2);
+			crate::components::budget_picker::PHONE_FIGURES.with(|reads| reads.set(false));
+		})
+		.await;
+}

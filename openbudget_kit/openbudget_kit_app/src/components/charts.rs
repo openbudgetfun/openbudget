@@ -293,6 +293,28 @@ fn grid(scale: &Scale, (width, height): (f64, f64), seed: i64) -> Vec<InkPath> {
 	paths
 }
 
+/// Dashes short enough to show on a sparkline's last step.
+fn short_dashes(points: &[(f64, f64)]) -> Vec<Shape> {
+	let mut shapes = Vec::new();
+	for pair in points.windows(2) {
+		let ((x1, y1), (x2, y2)) = (pair[0], pair[1]);
+		let length = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
+		let mut at = 0.0;
+		while at < length {
+			let end = (at + 4.0).min(length);
+			let point = |distance: f64| {
+				(
+					x1 + (x2 - x1) * distance / length,
+					y1 + (y2 - y1) * distance / length,
+				)
+			};
+			shapes.push(Shape::linear_path(vec![point(at), point(end)]));
+			at += 7.0;
+		}
+	}
+	shapes
+}
+
 /// Short dashes along a polyline, for a projection.
 fn dashes(points: &[(f64, f64)]) -> Vec<Shape> {
 	const DASH: f64 = 9.0;
@@ -1143,6 +1165,25 @@ impl ShareBar {
 /// A small line with a dot on its last point, for a row or a stat tile: the
 /// shape of a trend, without axes.
 pub(crate) fn sparkline(values: &[i64], hue: Hue, words: &str) -> Element {
+	sparkline_drawn(values, hue, words, false)
+}
+
+/// A sparkline whose last point is a period still under way: the last
+/// step is dashed and its dot left open, so a month that has only just
+/// started never reads as a sudden fall.
+pub(crate) fn sparkline_open(values: &[i64], hue: Hue, words: &str) -> Element {
+	sparkline_drawn(values, hue, words, true)
+}
+
+fn sparkline_drawn(values: &[i64], hue: Hue, words: &str, open: bool) -> Element {
+	View()
+		.class("relative h-8 w-[7.5rem] min-w-0 max-w-[55%] shrink")
+		.role(Role::Img)
+		.aria_label(words.to_owned())
+		.child(layer(&sparkline_drawing(values, hue, open)))
+}
+
+fn sparkline_drawing(values: &[i64], hue: Hue, open: bool) -> InkDrawing {
 	let size = (120.0, 32.0);
 	let mut drawing = InkDrawing::new(size.0, size.1, InkScaling::Stretch);
 	if values.len() >= 2 {
@@ -1163,28 +1204,34 @@ pub(crate) fn sparkline(values: &[i64], hue: Hue, words: &str) -> Element {
 			})
 			.collect();
 		let last = points[points.len() - 1];
-		drawing.paths.extend(scribble(
-			size,
-			vec![Shape::linear_path(points)],
-			hue.pen,
-			None,
-			2.0,
-			401,
-		));
+		let (settled, tail) = if open {
+			(&points[..points.len() - 1], Some(&points[points.len() - 2..]))
+		} else {
+			(&points[..], None)
+		};
+		if settled.len() >= 2 {
+			drawing.paths.extend(scribble(
+				size,
+				vec![Shape::linear_path(settled.to_vec())],
+				hue.pen,
+				None,
+				2.0,
+				401,
+			));
+		}
+		if let Some(tail) = tail {
+			drawing.paths.extend(scribble(size, short_dashes(tail), hue.pen, None, 2.0, 403));
+		}
 		drawing.paths.extend(scribble(
 			size,
 			vec![Shape::circle(last.0, last.1, 5.0)],
 			hue.pen,
-			Some((FillStyle::Solid, hue.pen)),
+			(!open).then_some((FillStyle::Solid, hue.pen)),
 			1.0,
 			402,
 		));
 	}
-	View()
-		.class("relative h-8 w-[7.5rem] min-w-0 max-w-[55%] shrink")
-		.role(Role::Img)
-		.aria_label(words.to_owned())
-		.child(layer(&drawing))
+	drawing
 }
 
 /// One stage of a [`StageStrip`]: what is owed until a date, or from the
@@ -1355,6 +1402,15 @@ mod tests {
 			leptoskit_testing::WidgetTester::new(move || chart(true).render(), 1280.0, 800.0).unwrap();
 		use leptoskit_testing::Queries as _;
 		tester.get_by_text("Still under way").unwrap();
+	}
+
+	#[test]
+	fn a_sparkline_under_way_dashes_its_last_step() {
+		let values = [300, 320, 310, 80];
+		let closed = super::sparkline_drawing(&values, MINT, false).paths.len();
+		let open = super::sparkline_drawing(&values, MINT, true).paths.len();
+		// The last step breaks into dashes, so it draws more strokes.
+		assert!(open > closed, "open {open} closed {closed}");
 	}
 
 	#[test]

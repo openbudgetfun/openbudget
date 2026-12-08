@@ -303,7 +303,7 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 			} else {
 				"plan-ready-long"
 			})
-			.child(calm::money_marker(
+			.child(calm::money_marker_unticked(
 				MoneyState::of(minor),
 				&amount,
 				match digits {
@@ -1545,6 +1545,9 @@ mod tests {
 					"envelopes": [{
 						"envelope": {"id":"food","entityId":"id","categoryId":"c","name":"Groceries and household supplies","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 						"carryoverMinor":0,"allocatedMinor":0,"activityMinor":-600,"availableMinor":39_400,"goalUnderfundedMinor":0
+					}, {
+						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-125_000,"availableMinor":0,"goalUnderfundedMinor":0
 					}]
 				}),
 			],
@@ -1578,7 +1581,8 @@ mod tests {
 				wait_for(&mut tester, "Groceries and household supplies").await;
 				for width in [320.0, 360.0, 390.0, 430.0] {
 					tester.resize(width, 2000.0).unwrap();
-					let frame = |id: &str| tester.get(&Finder::test_id(id)).unwrap().frame;
+					// The first row's parts: Groceries comes before Rent.
+					let frame = |id: &str| tester.find_all(&Finder::test_id(id))[0].frame;
 					let row = frame("plan-row-food");
 					let heading = frame("plan-phone-row-heading");
 					let marker = frame("plan-phone-available");
@@ -1595,6 +1599,15 @@ mod tests {
 							<= 0.5,
 						"{width}"
 					);
+				}
+				// A paid bill takes one line: "Paid" beside its name, and no
+				// bar under it.
+				for width in [320.0, 430.0] {
+					tester.resize(width, 2000.0).unwrap();
+					let row = tester.get(&Finder::test_id("plan-row-rent")).unwrap().frame;
+					let paid = tester.get(&Finder::test_id("plan-phone-paid")).unwrap().frame;
+					assert!(paid.x + paid.width <= row.x + row.width + 0.5, "{width}");
+					assert!(row.height <= 64.0, "a paid row is {} tall at {width}", row.height);
 				}
 				tester.resize(320.0, 2000.0).unwrap();
 
