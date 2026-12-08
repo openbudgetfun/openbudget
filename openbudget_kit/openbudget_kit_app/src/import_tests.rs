@@ -93,7 +93,7 @@ fn progress(phase: &str, done: i64, total: i64) -> Value {
 		"phase": phase, "done": done, "total": total,
 		"accountsCreated": 2, "envelopesCreated": 5, "transactionsCreated": 3,
 		"transfersCreated": 1, "allocationsCreated": 4, "goalsCreated": 1,
-		"skippedDuplicates": 0, "documentsWaiting": 0, "errors": [], "errorCount": 0,
+		"skippedDuplicates": 0, "contactsCreated": 0, "invoicesCreated": 0, "errors": [], "errorCount": 0,
 	})
 }
 

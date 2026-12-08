@@ -1139,8 +1139,12 @@ fn done(screen: &Screen, state: &State) -> Element {
 				progress.skipped_duplicates,
 			))
 			.children(count_row(
-				En.data_import_waiting().to_owned(),
-				progress.documents_waiting,
+				En.data_import_customers_label().to_owned(),
+				progress.contacts_created,
+			))
+			.children(count_row(
+				En.data_import_invoices_label().to_owned(),
+				progress.invoices_created,
 			))
 	});
 	let errors = progress

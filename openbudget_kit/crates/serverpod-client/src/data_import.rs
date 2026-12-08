@@ -120,7 +120,8 @@ pub struct DataImportProgress {
 	pub allocations_created: i64,
 	pub goals_created: i64,
 	pub skipped_duplicates: i64,
-	pub documents_waiting: i64,
+	pub contacts_created: i64,
+	pub invoices_created: i64,
 	pub errors: Vec<String>,
 	pub error_count: i64,
 }

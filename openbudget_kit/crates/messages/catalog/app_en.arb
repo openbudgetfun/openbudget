@@ -5450,7 +5450,7 @@
   "dataImportGoodbudget": "Goodbudget",
   "dataImportGoodbudgetHint": "Export your transaction history as a CSV from Goodbudget. Envelopes come over as envelopes.",
   "dataImportXero": "Xero",
-  "dataImportXeroHint": "Export your contacts and sales invoices as CSV files from Xero. OpenBudget keeps them ready for invoicing.",
+  "dataImportXeroHint": "Export your contacts and sales invoices as CSV files from Xero. Your customers and sales invoices go to Invoices, with their numbers and dates kept.",
   "dataImportOther": "Another app",
   "dataImportOtherHint": "Emma, Snoop, Quicken or any app that exports transactions with dates, payees and amounts as a CSV.",
   "dataImportCsvHint": "Export your transactions as a CSV from {app}, then choose it here.",
@@ -5568,7 +5568,7 @@
   "dataImportTransactionsAdded": "Transactions added",
   "dataImportTransfersAdded": "Transfers added",
   "dataImportSkipped": "Already here, skipped",
-  "dataImportWaiting": "Kept for invoicing",
+  "dataImportCustomersLabel": "Customers",
   "dataImportErrorsHeading": "{count, plural, =1{1 record couldn't be brought over} other{{count} records couldn't be brought over}}",
   "@dataImportErrorsHeading": {
     "placeholders": {
