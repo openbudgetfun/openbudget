@@ -520,6 +520,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		list = calm::empty("No accounts yet.", None);
 	}
 	let wallets = wallets_section(ctx, accounts);
+	let trend = grid.then(|| net_worth_trend(ctx)).flatten();
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
 	let dismiss = ctx.memory.clone();
 	let notice = (!notice.is_empty()).then(|| {
@@ -548,7 +549,120 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			.children(notice)
 			.children(total)
 			.child(list)
+			.children(trend)
 			.child(wallets),
+	)
+}
+
+#[cfg(test)]
+thread_local! {
+	/// Whether tests that mount the desktop overview answer the net worth
+	/// read. Off by default, so the many overview tests need not reply to it.
+	pub(crate) static READS_NET_WORTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_net_worth() -> bool {
+	#[cfg(test)]
+	return READS_NET_WORTH.get();
+	#[cfg(not(test))]
+	true
+}
+
+/// The budget's net worth at the end of each of the last twelve months, as
+/// a line under the account cards on a desktop window: where the money has
+/// been heading, not only where it is. Read once per sign-in and budget.
+fn net_worth_trend(ctx: &Context) -> Option<Element> {
+	use chrono::Datelike;
+	if !reads_net_worth() {
+		return None;
+	}
+	let entity = ctx.route.entity_id.clone();
+	let session = ctx.session.clone();
+	let zone = session
+		.budget_entity(&entity)
+		.map(|entity| entity.time_zone)
+		.unwrap_or_else(|| "UTC".to_owned());
+	let today = crate::services::entity_today(&zone)?;
+	let first = today.with_day(1)?;
+	let from = (0..11).try_fold(first, |month, _| {
+		(month - chrono::Duration::days(1)).with_day(1)
+	})?;
+	let history = remember_keyed(
+		&("net-worth", session.generation(), &entity),
+		|| None::<openbudget_serverpod_client::NetWorthHistory>,
+	);
+	let read_key = ("net-worth-read", session.generation(), entity.clone());
+	remember_keyed(&read_key, move || {
+		tasks::spawn(async move {
+			let (from, to) = (from.to_string(), today.to_string());
+			let read = session
+				.request(move |client, token| {
+					let (entity, from, to) = (entity.clone(), from.clone(), to.clone());
+					async move { client.report_net_worth_history(&token, &entity, &from, &to).await }
+				})
+				.await;
+			if let Ok(read) = read {
+				let _ = history.try_set(Some(read));
+			}
+		});
+		true
+	});
+	let history = history.get()?;
+	// Months before the first account held anything are left out, rather
+	// than drawn as a flat line at nothing the budget never had.
+	let first = history
+		.points
+		.iter()
+		.position(|point| point.assets_minor != 0 || point.liabilities_minor != 0)?;
+	let points = &history.points[first..];
+	if points.len() < 2 {
+		return None;
+	}
+	let currency = history.currency_code.clone();
+	let labels: Vec<String> = points
+		.iter()
+		.map(|point| {
+			chrono::NaiveDate::parse_from_str(point.date.get(..10).unwrap_or(""), "%Y-%m-%d")
+				.map(|date| date.format("%b").to_string())
+				.unwrap_or_default()
+		})
+		.collect();
+	let values: Vec<i64> = points.iter().map(|point| point.net_worth_minor).collect();
+	let (start, end) = (values[0], values[values.len() - 1]);
+	let change = end.saturating_sub(start);
+	let words = format!(
+		"Net worth was {} at the end of {} and is {} today, {} {} since then.",
+		budget_amount(start, &currency),
+		labels[0],
+		budget_amount(end, &currency),
+		if change < 0 { "down" } else { "up" },
+		budget_amount(change.saturating_abs(), &currency),
+	);
+	let incomplete = points.iter().any(|point| !point.is_complete);
+	let last = values.len() - 1;
+	Some(
+		View()
+			.class("min-w-0 gap-2")
+			.test_id("accounts-net-worth")
+			.child(calm::section_heading(&if first == 0 {
+				"Net worth, last 12 months".to_owned()
+			} else {
+				format!("Net worth since {}", labels[0])
+			}))
+			.child(
+				crate::components::charts::LineChart::new("net-worth-trend", words, currency, labels)
+					.series(
+						crate::components::charts::Series::new("Net worth", values, crate::theme::MINT)
+							.stroke(crate::components::charts::Stroke::Area),
+					)
+					.now(last)
+					.render(),
+			)
+			.children(incomplete.then(|| {
+				Text("Some balances had no exchange rate for a date and are left out there.")
+					.class("text-sm")
+					.class(tone_class("text", INK_2))
+			})),
 	)
 }
 
