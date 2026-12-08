@@ -750,6 +750,9 @@ pub(crate) struct BarChart {
 	pub currency: String,
 	pub x_labels: Vec<String>,
 	pub now: Option<usize>,
+	/// A position still filling up, such as the month under way: its bars
+	/// are drawn as dashed outlines, so they never pass for a finished one.
+	pub unfinished: Option<usize>,
 	pub bars: Vec<Bars>,
 	pub arrangement: Arrangement,
 	/// Positions to flag, with what the flag means in the key.
@@ -771,6 +774,7 @@ impl BarChart {
 			currency: currency.into(),
 			x_labels,
 			now: None,
+			unfinished: None,
 			bars: Vec::new(),
 			arrangement: Arrangement::Grouped,
 			flagged: Vec::new(),
@@ -791,6 +795,13 @@ impl BarChart {
 
 	pub(crate) fn now(mut self, index: usize) -> Self {
 		self.now = Some(index);
+		self
+	}
+
+	/// Draws the bars at `index` as dashed outlines: a period still under
+	/// way, whose figures will still grow.
+	pub(crate) fn unfinished(mut self, index: usize) -> Self {
+		self.unfinished = Some(index);
 		self
 	}
 
@@ -851,6 +862,7 @@ impl BarChart {
 		let mut tops = vec![(zero, zero); count];
 		for (set, bars) in self.bars.iter().enumerate() {
 			let mut shapes = Vec::new();
+			let mut open = Vec::new();
 			for (at, value) in bars.values.iter().enumerate().take(count) {
 				let value = i128::from(*value);
 				if value == 0 {
@@ -877,9 +889,21 @@ impl BarChart {
 				};
 				let (top, bottom) = (from.min(to), from.max(to));
 				if bottom - top > 0.5 {
-					shapes.push(Shape::rectangle(x, top, bar, bottom - top));
+					if self.unfinished == Some(at) {
+						open.extend(dashes(&[
+							(x, bottom),
+							(x, top),
+							(x + bar, top),
+							(x + bar, bottom),
+						]));
+					} else {
+						shapes.push(Shape::rectangle(x, top, bar, bottom - top));
+					}
 				}
 			}
+			drawing
+				.paths
+				.extend(scribble(size, open, bars.hue.pen, None, 1.8, 221 + set as i64 * 2));
 			// A solid bar takes the bright fill under a pen outline; a
 			// hatched one draws its lines in the pen, which reads on paper.
 			let fill = if bars.fill == FillStyle::Solid {
@@ -937,6 +961,9 @@ impl BarChart {
 			.iter()
 			.map(|bars| key(&bars.label, bars.hue, KeyMark::Fill(bars.fill)))
 			.collect();
+		if self.unfinished.is_some_and(|at| at < self.x_labels.len()) {
+			entries.push(key("Still under way", crate::theme::SLATE, KeyMark::Dashed));
+		}
 		if let Some(label) = self.flag_label.as_deref().filter(|_| !self.flagged.is_empty()) {
 			entries.push(
 				View()
@@ -1297,6 +1324,25 @@ mod tests {
 		assert_eq!(runs.len(), 2);
 		assert_eq!(runs[0].len(), 2);
 		assert_eq!(runs[1].len(), 1);
+	}
+
+	#[test]
+	fn a_period_under_way_is_drawn_open_and_named_in_the_key() {
+		let labels = vec!["Nov".to_owned(), "Dec so far".to_owned()];
+		let chart = move |unfinished: bool| {
+			let chart = BarChart::new("chart", "words", "GBP", labels.clone())
+				.bars(Bars::new("A", vec![300, 100], MINT, FillStyle::Hachure));
+			if unfinished { chart.unfinished(1) } else { chart }
+		};
+		// The open month is a few dashes rather than one filled rectangle,
+		// so it draws more strokes than the closed one.
+		let closed = chart(false).drawing((400.0, 200.0)).paths.len();
+		let open = chart(true).drawing((400.0, 200.0)).paths.len();
+		assert_ne!(open, closed);
+		let tester =
+			leptoskit_testing::WidgetTester::new(move || chart(true).render(), 1280.0, 800.0).unwrap();
+		use leptoskit_testing::Queries as _;
+		tester.get_by_text("Still under way").unwrap();
 	}
 
 	#[test]

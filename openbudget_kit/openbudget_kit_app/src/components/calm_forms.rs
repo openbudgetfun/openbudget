@@ -19,7 +19,6 @@ use crate::theme::CONTROL;
 use crate::theme::FIGURES;
 use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
-use crate::theme::PAPER;
 use crate::theme::SELECT;
 use crate::theme::TRANSPARENT;
 
@@ -363,14 +362,15 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		.child(choice_mark(selected, &focus));
 	let control = focus.control(control);
 	// An option with a detail is a small card, outlined in the ballpoint
-	// and lifted onto paper when chosen, so the choice shows on any
-	// surface; a short option is a rounded chip.
+	// and tinted violet when chosen, so the choice shows on any surface; a
+	// short option is a rounded chip. The chosen one is always the coloured
+	// one: a white chosen chip among tinted ones read as the odd one out.
 	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 rounded-xl border-2 px-3 py-2.5")
 			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
-			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
+			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
 			.child(
 				View()
 					.class("min-w-0 shrink grow gap-1")
@@ -383,11 +383,11 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			)
 	} else {
 		control
-			// The chosen chip is lifted onto paper inside a ballpoint
-			// outline, which shows on a tinted card as well as on the page.
+			// The chosen chip is tinted inside a ballpoint outline, which
+			// shows on a tinted card as well as on the page.
 			.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 pl-1 pr-3")
 			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
-			.class(tone_class("bg", if selected { PAPER } else { TRANSPARENT }))
+			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
 			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
 	};
 	Choice {

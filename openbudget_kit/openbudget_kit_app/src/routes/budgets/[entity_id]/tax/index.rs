@@ -2,7 +2,6 @@
 //! matters (Balance due), the notes that travel with every figure, and the
 //! ruled calculation behind it. All calculations are supplied by Serverpod;
 //! this screen only sets them out.
-use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -26,7 +25,6 @@ use crate::services::session;
 use crate::services::tasks;
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
-use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::INK;
 use crate::theme::INK_2;
@@ -506,14 +504,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 
-	let title = calm::with_squiggle(
-		Heading(1, "Taxes")
-			.class(DISPLAY)
-			.class("text-3xl")
-			.class(LARGE_LEADING)
-			.focus_on(calm::on_arrival("Taxes", FocusRequest::new())),
-		crate::theme::CORAL,
-	);
+	let title = calm::title_in("Taxes", crate::theme::CORAL);
 	let header = if wide {
 		View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
@@ -526,14 +517,14 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			)
 	} else {
 		View()
-			.class("w-full gap-2")
-			.child(back_to_more(navigation, &route.entity_id))
-			.child(
+			.class("w-full gap-3")
+			.child(calm::page_head(
+				Some(back_to_more(navigation, &route.entity_id)),
 				View()
 					.class("w-full flex-row items-center justify-between gap-3")
 					.child(title)
 					.child(profile),
-			)
+			))
 			.child(year_bar)
 	};
 
@@ -711,8 +702,8 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		.class(tone_class("bg", PAPER))
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
-				View()
-					.class("w-full max-w-[72rem] gap-6 self-center px-4 py-4 min-[600px]:px-5 min-[900px]:self-start min-[900px]:px-6 min-[900px]:py-8")
+				calm::column("max-w-[72rem]")
+					.class("gap-6")
 					.child(header)
 					.child(body),
 			),

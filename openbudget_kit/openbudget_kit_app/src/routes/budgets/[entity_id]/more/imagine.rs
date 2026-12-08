@@ -702,17 +702,16 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 	ScrollView().class("h-full w-full shrink-0").child(
 		calm::column("max-w-[52rem]")
 			.class("gap-6 pb-12")
-			.child(
-				calm::back(
+			.child(calm::page_head(
+				Some(calm::back(
 					navigation,
 					"More",
 					More {
 						entity_id: route.entity_id.clone(),
 					},
-				)
-				.class("self-start"),
-			)
-			.child(calm::title("Imagine"))
+				)),
+				calm::title("Imagine"),
+			))
 			.child(
 				Text("Try on a different future. See the tax, the whole month and the years ahead it would mean, next to today.")
 					.class("text-base")

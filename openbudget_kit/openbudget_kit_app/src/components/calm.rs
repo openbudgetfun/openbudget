@@ -308,6 +308,17 @@ pub(crate) fn sheet_title(text: &str) -> Element {
 	)
 }
 
+/// The top of every page: the way back, when there is one, then the title
+/// with its squiggle. Every page draws it the same way, so the back link
+/// and the title sit at the same height and the same distance apart on
+/// Settings, Taxes, Receipts and the pages under them.
+pub(crate) fn page_head(back: Option<Element>, title: Element) -> Element {
+	View()
+		.class("w-full items-start gap-2")
+		.children(back)
+		.child(title)
+}
+
 /// A scrollable page with the standard width, spacing and title.
 pub(crate) fn page(
 	back: Option<Element>,
@@ -318,9 +329,8 @@ pub(crate) fn page(
 	ScrollView().class("h-screen w-full shrink-0").child(
 		column("max-w-md")
 			.class("gap-4")
-			.children(back)
 			.children(eyebrow.map(|label| Text(label.to_owned()).class("text-base")))
-			.child(self::title(title))
+			.child(page_head(back, self::title(title)))
 			.child(content),
 	)
 }

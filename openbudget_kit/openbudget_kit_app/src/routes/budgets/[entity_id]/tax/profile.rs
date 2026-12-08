@@ -598,14 +598,16 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				calm::column("max-w-[36rem]")
 					.class("gap-4")
-					.child(calm::back(
-						navigation,
-						"Taxes",
-						Tax {
-							entity_id: route.entity_id.clone(),
-						},
+					.child(calm::page_head(
+						Some(calm::back(
+							navigation,
+							"Taxes",
+							Tax {
+								entity_id: route.entity_id.clone(),
+							},
+						)),
+						calm::title_in("Tax profile", crate::theme::CORAL),
 					))
-					.child(calm::title_in("Tax profile", crate::theme::CORAL))
 					.child(
 						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
 							.class("text-sm")
