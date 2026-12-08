@@ -14,6 +14,7 @@ import 'package:openbudget_server/src/invoices/invoice_reminder_future_call.dart
 import 'package:openbudget_server/src/invoices/invoice_routes.dart';
 import 'package:openbudget_server/src/logging/server_logging.dart';
 import 'package:openbudget_server/src/notices/notice_reminder_future_call.dart';
+import 'package:openbudget_server/src/private_ai/private_ai_route.dart';
 import 'package:openbudget_server/src/recurring_transactions/recurring_post_future_call.dart';
 import 'package:openbudget_server/src/tax/export/tax_export_route.dart';
 import 'package:openbudget_server/src/wallets/wallet_refresh_future_call.dart';
@@ -137,6 +138,10 @@ Future<void> run(List<String> args) async {
     AgentMcpGatewayRoute.mountPath,
   );
   AgentOAuthRoute.addAll(pod.webServer);
+
+  // Privacy mode: forwards sealed model requests from the person's device to
+  // an attested enclave, adding the provider key and metering the allowance.
+  PrivateAiRoute.addAll(pod.webServer);
 
   // Tax summary export downloads, authorised by a signed short-lived token.
   pod.webServer.addRoute(TaxExportRoute(), '/tax/export/:token');

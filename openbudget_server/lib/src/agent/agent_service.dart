@@ -12,6 +12,7 @@ import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/money_guide/citation_resolver.dart';
 import 'package:openbudget_server/src/money_guide/context_budget.dart';
 import 'package:openbudget_server/src/money_guide/money_guide_prompt.dart';
+import 'package:openbudget_server/src/settings/user_settings_service.dart';
 import 'package:openbudget_server/src/tax/tax_service.dart';
 import 'package:openbudget_server/src/tax/tax_summary_service.dart';
 import 'package:serverpod/serverpod.dart';
@@ -50,6 +51,15 @@ abstract final class AgentService {
     UuidValue? conversationId,
   }) async* {
     final userId = requireAgentUserId(session);
+    // In privacy mode the conversation must never reach the server: the
+    // device runs the guide against the enclave instead.
+    if ((await UserSettingsService.get(session)).privateGuide) {
+      throw ValidationException(
+        message:
+            'Privacy mode is on, so the guide runs on your device. '
+            'Turn privacy mode off to use the standard guide.',
+      );
+    }
     final trimmed = message.trim();
     if (trimmed.isEmpty) {
       throw ValidationException(message: 'Message must not be empty.');

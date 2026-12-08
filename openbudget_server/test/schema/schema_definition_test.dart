@@ -54,6 +54,9 @@ void main() {
   final entityMembers = migrations.singleWhere(
     (m) => m.path.endsWith('entity-members'),
   );
+  final privateAi = migrations.singleWhere(
+    (m) => m.path.endsWith('private-ai'),
+  );
   final tables = RegExp(r'CREATE TABLE "([^\"]+)" \(([\s\S]*?)\n\);')
       .allMatches(sql)
       .where((m) => !m[1]!.startsWith('serverpod_'))
@@ -65,9 +68,9 @@ void main() {
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
     'imagined futures, fines and deadlines, agent views, scanned documents, '
-    'data import and entity members migrations, in order',
+    'data import, entity members and private AI migrations, in order',
     () {
-      expect(migrations, hasLength(20));
+      expect(migrations, hasLength(21));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -88,6 +91,7 @@ void main() {
       expect(migrations[17], scannedDocuments);
       expect(migrations[18].path, endsWith('data-import'));
       expect(migrations[19], entityMembers);
+      expect(migrations[20], privateAi);
     },
   );
 
@@ -179,6 +183,24 @@ void main() {
     expect(migrationSql, contains('CREATE TABLE "agent_view"'));
     expect(migrationSql, isNot(contains('DROP TABLE')));
     expect(tableSql('agent_view'), contains('"expiresAt" timestamp'));
+  });
+
+  test('the private AI migration only adds two columns with safe defaults', () {
+    final migrationSql = File(
+      '${privateAi.path}/migration.sql',
+    ).readAsStringSync();
+    expect(migrationSql, isNot(contains('DROP ')));
+    expect(
+      migrationSql,
+      contains('ALTER TABLE "entitlement" ADD COLUMN "planId" text;'),
+    );
+    expect(
+      migrationSql,
+      contains(
+        'ALTER TABLE "user_settings" ADD COLUMN '
+        '"privateGuide" boolean NOT NULL DEFAULT false;',
+      ),
+    );
   });
 
   test('the entity members migration only adds the two new tables', () {

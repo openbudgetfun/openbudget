@@ -19,13 +19,16 @@ abstract class UserSettings
     this.id,
     required this.userId,
     required this.reportingCurrencyCode,
+    bool? privateGuide,
     DateTime? updatedAt,
-  }) : updatedAt = updatedAt ?? DateTime.now();
+  }) : privateGuide = privateGuide ?? false,
+       updatedAt = updatedAt ?? DateTime.now();
 
   factory UserSettings({
     _isc.UuidValue? id,
     required _isc.UuidValue userId,
     required String reportingCurrencyCode,
+    bool? privateGuide,
     DateTime? updatedAt,
   }) = _UserSettingsImpl;
 
@@ -37,6 +40,9 @@ abstract class UserSettings
       userId: _isc.UuidValueJsonExtension.fromJson(jsonSerialization['userId']),
       reportingCurrencyCode:
           jsonSerialization['reportingCurrencyCode'] as String,
+      privateGuide: jsonSerialization['privateGuide'] == null
+          ? null
+          : _isc.BoolJsonExtension.fromJson(jsonSerialization['privateGuide']),
       updatedAt: jsonSerialization['updatedAt'] == null
           ? null
           : _isc.DateTimeJsonExtension.fromJson(jsonSerialization['updatedAt']),
@@ -53,6 +59,10 @@ abstract class UserSettings
   /// ISO 4217 code that combined net worth and cross-entity totals use.
   String reportingCurrencyCode;
 
+  /// Privacy mode: the Money guide runs on the person's device against the
+  /// enclave, and the server refuses to run or store a guide conversation.
+  bool privateGuide;
+
   DateTime updatedAt;
 
   /// Returns a shallow copy of this [UserSettings]
@@ -62,6 +72,7 @@ abstract class UserSettings
     _isc.UuidValue? id = const _isc.$UndefinedUuidValue(),
     _isc.UuidValue? userId,
     String? reportingCurrencyCode,
+    bool? privateGuide,
     DateTime? updatedAt,
   });
   @override
@@ -71,6 +82,7 @@ abstract class UserSettings
       if (id != null) 'id': id?.toJson(),
       'userId': userId.toJson(),
       'reportingCurrencyCode': reportingCurrencyCode,
+      'privateGuide': privateGuide,
       'updatedAt': updatedAt.toJson(),
     };
   }
@@ -82,6 +94,7 @@ abstract class UserSettings
       if (id != null) 'id': id?.toJson(),
       'userId': userId.toJson(),
       'reportingCurrencyCode': reportingCurrencyCode,
+      'privateGuide': privateGuide,
       'updatedAt': updatedAt.toJson(),
     };
   }
@@ -97,11 +110,13 @@ class _UserSettingsImpl extends UserSettings {
     _isc.UuidValue? id,
     required _isc.UuidValue userId,
     required String reportingCurrencyCode,
+    bool? privateGuide,
     DateTime? updatedAt,
   }) : super._(
          id: id,
          userId: userId,
          reportingCurrencyCode: reportingCurrencyCode,
+         privateGuide: privateGuide,
          updatedAt: updatedAt,
        );
 
@@ -113,6 +128,7 @@ class _UserSettingsImpl extends UserSettings {
     _isc.UuidValue? id = const _isc.$UndefinedUuidValue(),
     _isc.UuidValue? userId,
     String? reportingCurrencyCode,
+    bool? privateGuide,
     DateTime? updatedAt,
   }) {
     return UserSettings(
@@ -120,6 +136,7 @@ class _UserSettingsImpl extends UserSettings {
       userId: userId ?? this.userId,
       reportingCurrencyCode:
           reportingCurrencyCode ?? this.reportingCurrencyCode,
+      privateGuide: privateGuide ?? this.privateGuide,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }

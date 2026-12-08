@@ -7,3 +7,7 @@ values:
   - zen
   ### The user's own OpenAI-compatible provider, never metered.
   - byo
+  ### A model inside a verified hardware enclave, reached through the
+  ### privacy relay. Metered against the included allowance at the cost the
+  ### enclave reports.
+  - enclave

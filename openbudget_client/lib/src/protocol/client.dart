@@ -159,6 +159,10 @@ import 'package:openbudget_client/src/protocol/notices/notice_draft.dart'
 import 'package:openbudget_client/src/protocol/payees/payee.dart' as _iaf6ifsb;
 import 'package:openbudget_client/src/protocol/plaid/plaid_connection.dart'
     as _itydqisw;
+import 'package:openbudget_client/src/protocol/private_ai/private_ai_status.dart'
+    as _iorq1f1u;
+import 'package:openbudget_client/src/protocol/private_ai/private_guide.dart'
+    as _ircd3n1p;
 import 'package:openbudget_client/src/protocol/purchase/car_plan_request.dart'
     as _ir3wliuu;
 import 'package:openbudget_client/src/protocol/purchase/car_plan_view.dart'
@@ -1042,6 +1046,24 @@ class EndpointBilling extends _isc.EndpointRef {
     'billing',
     'createStripeCheckout',
     {
+      'successUrl': successUrl,
+      'cancelUrl': cancelUrl,
+    },
+  );
+
+  /// Creates a Stripe Checkout session for [planId] and returns its URL.
+  ///
+  /// [planId] is `openbudget_plus_monthly` or `openbudget_private_monthly`.
+  /// The plan travels as subscription metadata, so the webhook records it.
+  _ida.Future<String> createStripeCheckoutForPlan(
+    String planId,
+    String successUrl,
+    String cancelUrl,
+  ) => caller.callServerEndpoint<String>(
+    'billing',
+    'createStripeCheckoutForPlan',
+    {
+      'planId': planId,
       'successUrl': successUrl,
       'cancelUrl': cancelUrl,
     },
@@ -2770,6 +2792,54 @@ class EndpointPlaid extends _isc.EndpointRef {
   );
 }
 
+/// Privacy mode for the Money guide. See [PrivateAiService].
+/// {@category Endpoint}
+class EndpointPrivateAi extends _isc.EndpointRef {
+  EndpointPrivateAi(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'privateAi';
+
+  /// Whether privacy mode is available, paid for and on.
+  _ida.Future<_iorq1f1u.PrivateAiStatus> status() =>
+      caller.callServerEndpoint<_iorq1f1u.PrivateAiStatus>(
+        'privateAi',
+        'status',
+        {},
+      );
+
+  /// Turns privacy mode on or off.
+  _ida.Future<_iorq1f1u.PrivateAiStatus> setEnabled({required bool enabled}) =>
+      caller.callServerEndpoint<_iorq1f1u.PrivateAiStatus>(
+        'privateAi',
+        'setEnabled',
+        {'enabled': enabled},
+      );
+
+  /// The guide's rules, brief and tools, for a device to run it itself.
+  _ida.Future<_ircd3n1p.PrivateGuide> guide(_isc.UuidValue entityId) =>
+      caller.callServerEndpoint<_ircd3n1p.PrivateGuide>(
+        'privateAi',
+        'guide',
+        {'entityId': entityId},
+      );
+
+  /// Runs one tool the model asked for and returns its JSON result.
+  _ida.Future<String> runTool(
+    _isc.UuidValue entityId,
+    String name,
+    String argumentsJson,
+  ) => caller.callServerEndpoint<String>(
+    'privateAi',
+    'runTool',
+    {
+      'entityId': entityId,
+      'name': name,
+      'argumentsJson': argumentsJson,
+    },
+  );
+}
+
 /// Plans for big purchases and the preferences that weigh them.
 ///
 /// Every plan is an illustration from the entity's own figures: it compares
@@ -4089,6 +4159,7 @@ class Client extends _isc.ServerpodClientShared {
     notice = EndpointNotice(this);
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
+    privateAi = EndpointPrivateAi(this);
     purchase = EndpointPurchase(this);
     document = EndpointDocument(this);
     receipt = EndpointReceipt(this);
@@ -4156,6 +4227,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointPlaid plaid;
 
+  late final EndpointPrivateAi privateAi;
+
   late final EndpointPurchase purchase;
 
   late final EndpointDocument document;
@@ -4207,6 +4280,7 @@ class Client extends _isc.ServerpodClientShared {
     'notice': notice,
     'payee': payee,
     'plaid': plaid,
+    'privateAi': privateAi,
     'purchase': purchase,
     'document': document,
     'receipt': receipt,

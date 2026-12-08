@@ -1,4 +1,5 @@
 import 'package:openbudget_server/src/billing/billing_json.dart';
+import 'package:openbudget_server/src/billing/billing_plan.dart';
 import 'package:openbudget_server/src/billing/billing_subscription_update.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart' show UuidValue;
@@ -37,8 +38,13 @@ abstract final class StripeSubscriptionParser {
       status: status,
       currentPeriodStart: periodStart,
       currentPeriodEnd: periodEnd,
+      planId: _plan(asJsonString(metadata?['plan'])),
     );
   }
+
+  /// The checkout's `plan` metadata when it names a known plan.
+  static String? _plan(String? value) =>
+      value != null && BillingPlan.ids.contains(value) ? value : null;
 
   /// Maps a Stripe subscription status to an entitlement status.
   ///

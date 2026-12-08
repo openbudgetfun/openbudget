@@ -27,6 +27,7 @@ abstract class Entitlement
     required this.source,
     required this.externalId,
     required this.status,
+    this.planId,
     required this.currentPeriodStart,
     required this.currentPeriodEnd,
     DateTime? createdAt,
@@ -40,6 +41,7 @@ abstract class Entitlement
     required _i34ejbb7.EntitlementSource source,
     required String externalId,
     required _iudzg4q8.EntitlementStatus status,
+    String? planId,
     required DateTime currentPeriodStart,
     required DateTime currentPeriodEnd,
     DateTime? createdAt,
@@ -59,6 +61,7 @@ abstract class Entitlement
       status: _iudzg4q8.EntitlementStatus.fromJson(
         (jsonSerialization['status'] as String),
       ),
+      planId: jsonSerialization['planId'] as String?,
       currentPeriodStart: _isc.DateTimeJsonExtension.fromJson(
         jsonSerialization['currentPeriodStart'],
       ),
@@ -89,6 +92,10 @@ abstract class Entitlement
 
   _iudzg4q8.EntitlementStatus status;
 
+  /// The plan paid for, such as `openbudget_private_monthly`. Null for rows
+  /// written before plans had ids, which are OpenBudget Plus.
+  String? planId;
+
   DateTime currentPeriodStart;
 
   DateTime currentPeriodEnd;
@@ -106,6 +113,7 @@ abstract class Entitlement
     _i34ejbb7.EntitlementSource? source,
     String? externalId,
     _iudzg4q8.EntitlementStatus? status,
+    String? planId,
     DateTime? currentPeriodStart,
     DateTime? currentPeriodEnd,
     DateTime? createdAt,
@@ -120,6 +128,7 @@ abstract class Entitlement
       'source': source.toJson(),
       'externalId': externalId,
       'status': status.toJson(),
+      if (planId != null) 'planId': planId,
       'currentPeriodStart': currentPeriodStart.toJson(),
       'currentPeriodEnd': currentPeriodEnd.toJson(),
       'createdAt': createdAt.toJson(),
@@ -136,6 +145,7 @@ abstract class Entitlement
       'source': source.toJson(),
       'externalId': externalId,
       'status': status.toJson(),
+      if (planId != null) 'planId': planId,
       'currentPeriodStart': currentPeriodStart.toJson(),
       'currentPeriodEnd': currentPeriodEnd.toJson(),
       'createdAt': createdAt.toJson(),
@@ -149,6 +159,8 @@ abstract class Entitlement
   }
 }
 
+class _Undefined {}
+
 class _EntitlementImpl extends Entitlement {
   _EntitlementImpl({
     _isc.UuidValue? id,
@@ -156,6 +168,7 @@ class _EntitlementImpl extends Entitlement {
     required _i34ejbb7.EntitlementSource source,
     required String externalId,
     required _iudzg4q8.EntitlementStatus status,
+    String? planId,
     required DateTime currentPeriodStart,
     required DateTime currentPeriodEnd,
     DateTime? createdAt,
@@ -166,6 +179,7 @@ class _EntitlementImpl extends Entitlement {
          source: source,
          externalId: externalId,
          status: status,
+         planId: planId,
          currentPeriodStart: currentPeriodStart,
          currentPeriodEnd: currentPeriodEnd,
          createdAt: createdAt,
@@ -182,6 +196,7 @@ class _EntitlementImpl extends Entitlement {
     _i34ejbb7.EntitlementSource? source,
     String? externalId,
     _iudzg4q8.EntitlementStatus? status,
+    Object? planId = _Undefined,
     DateTime? currentPeriodStart,
     DateTime? currentPeriodEnd,
     DateTime? createdAt,
@@ -193,6 +208,7 @@ class _EntitlementImpl extends Entitlement {
       source: source ?? this.source,
       externalId: externalId ?? this.externalId,
       status: status ?? this.status,
+      planId: planId is String? ? planId : this.planId,
       currentPeriodStart: currentPeriodStart ?? this.currentPeriodStart,
       currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
       createdAt: createdAt ?? this.createdAt,
