@@ -627,3 +627,171 @@ async fn the_composer_and_its_guidance_stay_pinned_at_every_width() {
 		})
 		.await;
 }
+
+/// Opens Money Guide for someone with privacy mode on.
+async fn ready_private(api: &mut Fixture) -> (WidgetTester, Navigation) {
+	let (mut tester, navigation) = mount(
+		api.session.clone(),
+		Assistant {
+			entity_id: "studio".into(),
+		},
+	);
+	api.guide("entity/list", json!({"includeArchived": null}))
+		.await
+		.reply(json!([studio()]));
+	api.guide("agent/listConversations", json!({"entityId": "studio"}))
+		.await
+		.reply(json!([{"id": "c1", "entityId": "studio", "title": "Holiday money"}]));
+	api.suggestions(false).await;
+	api.guide("privateAi/status", json!({}))
+		.await
+		.reply(json!({
+			"__className__": "PrivateAiStatus",
+			"available": true, "entitled": true, "enabled": true,
+			"defaultModel": "deepseek-v4-1-flash", "models": ["deepseek-v4-1-flash"],
+			"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
+			"relayPath": "/private-ai", "enclaveHost": "tinfoil.sh"
+		}));
+	wait_for(&mut tester, "What’s overspent?").await;
+	(tester, navigation)
+}
+
+fn private_guide() -> Value {
+	json!({
+		"__className__": "PrivateGuide",
+		"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
+		"toolsJson": json!([{"type": "function", "function": {"name": "get_budget_month"}}]).to_string(),
+		"canPropose": true,
+		"model": "deepseek-v4-1-flash"
+	})
+}
+
+/// In privacy mode the question goes to the sealed guide on this device:
+/// OpenBudget runs the tool the guide asks for, but never receives the
+/// question or the answer, and the conversation lives only in the page.
+#[tokio::test]
+async fn privacy_mode_asks_the_sealed_guide_and_keeps_the_conversation_here() {
+	use crate::services::private_ai::TestBridge;
+	LocalSet::new()
+		.run_until(async {
+			let bridge = TestBridge::default().install();
+			bridge.replies.borrow_mut().extend([
+				TestBridge::calls("call-1", "get_budget_month", json!({"month": 202612})),
+				TestBridge::says("Groceries has £20 left [^made-up]."),
+			]);
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready_private(&mut api).await;
+			resize(&mut tester, 390.0, 2000.0);
+			tester
+				.find(&Finder::text(
+					"Privacy mode is on. Questions are sealed on this device, and this conversation is kept only in this page.",
+				))
+				.unwrap();
+
+			tester.tap(&button("What’s overspent?")).unwrap();
+			tester.pump();
+			tester.tap(&button("Send")).unwrap();
+			api.guide("privateAi/guide", json!({"entityId": "studio"}))
+				.await
+				.reply(private_guide());
+			api.guide(
+				"privateAi/runTool",
+				json!({
+					"entityId": "studio", "name": "get_budget_month",
+					"argumentsJson": "{\"month\":202612}"
+				}),
+			)
+			.await
+			.reply(json!("{\"month\":202612,\"envelopes\":[]}"));
+			wait_for(&mut tester, "Groceries has £20 left.").await;
+			tester.find(&Finder::text("Private conversation")).unwrap();
+			api.quiet().await;
+
+			let sent = bridge.sent.borrow().clone();
+			assert_eq!(sent.len(), 2);
+			let (token, model, first) = &sent[0];
+			assert_eq!(token, "test-token");
+			assert_eq!(model, "deepseek-v4-1-flash");
+			assert_eq!(first["stream"], false);
+			assert_eq!(first["max_tokens"], 8192);
+			assert_eq!(first["messages"][0]["role"], "system");
+			assert_eq!(first["messages"][1]["content"], "What’s overspent?");
+			let second = &sent[1].2["messages"];
+			assert_eq!(second[2]["tool_calls"][0]["id"], "call-1");
+			assert_eq!(second[3]["role"], "tool");
+			assert_eq!(second[3]["tool_call_id"], "call-1");
+
+			// The next question carries the conversation so far, without
+			// asking OpenBudget for the guide again.
+			bridge
+				.replies
+				.borrow_mut()
+				.push_back(TestBridge::says("Nothing else is overspent."));
+			tester
+				.enter_text(&Finder::label("Message Money Guide"), "Anything else?")
+				.unwrap();
+			tester.tap(&button("Send")).unwrap();
+			wait_for(&mut tester, "Nothing else is overspent.").await;
+			let third = bridge.sent.borrow()[2].2["messages"].clone();
+			assert_eq!(third[1]["content"], "What’s overspent?");
+			assert_eq!(third[3]["role"], "tool");
+			assert_eq!(third[4]["content"], "Groceries has £20 left.");
+			assert_eq!(third[5]["content"], "Anything else?");
+			api.quiet().await;
+
+			// A new conversation forgets this one.
+			tester.tap(&button("New conversation")).unwrap();
+			tester.pump();
+			absent(&tester, &Finder::text("Nothing else is overspent."));
+			bridge
+				.replies
+				.borrow_mut()
+				.push_back(TestBridge::says("Hello again."));
+			tester
+				.enter_text(&Finder::label("Message Money Guide"), "Hi")
+				.unwrap();
+			tester.tap(&button("Send")).unwrap();
+			wait_for(&mut tester, "Hello again.").await;
+			let fresh = bridge.sent.borrow()[3].2["messages"].clone();
+			assert_eq!(fresh.as_array().unwrap().len(), 2);
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A refused question hands the words back, says why, and sends nothing to
+/// the usual guide.
+#[tokio::test]
+async fn a_refused_private_question_comes_back_to_ask_again() {
+	use crate::services::private_ai::TestBridge;
+	LocalSet::new()
+		.run_until(async {
+			let bridge = TestBridge::default().install();
+			bridge.replies.borrow_mut().push_back(Ok((
+				429,
+				json!({"error": "allowance_exhausted"}).to_string(),
+			)));
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready_private(&mut api).await;
+			resize(&mut tester, 390.0, 2000.0);
+			tester
+				.enter_text(&Finder::label("Message Money Guide"), "How much is left?")
+				.unwrap();
+			tester.tap(&button("Send")).unwrap();
+			api.guide("privateAi/guide", json!({"entityId": "studio"}))
+				.await
+				.reply(private_guide());
+			wait_for(&mut tester, "This month's AI allowance is used up.").await;
+			assert_eq!(
+				tester
+					.find(&Finder::label("Message Money Guide"))
+					.unwrap()
+					.props
+					.value
+					.as_deref(),
+				Some("How much is left?")
+			);
+			api.quiet().await;
+		})
+		.await;
+}

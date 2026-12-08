@@ -615,3 +615,122 @@ async fn a_viewer_sees_people_and_can_leave() {
 		})
 		.await;
 }
+
+fn private_status(entitled: bool, enabled: bool) -> Value {
+	json!({
+		"__className__": "PrivateAiStatus",
+		"available": true, "entitled": entitled, "enabled": enabled,
+		"defaultModel": "deepseek-v4-1-flash", "models": ["deepseek-v4-1-flash"],
+		"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
+		"relayPath": "/private-ai", "enclaveHost": "tinfoil.sh"
+	})
+}
+
+/// Privacy mode is read only when its sheet opens. Turning it on checks the
+/// enclave from this device first, then says what was verified.
+#[tokio::test]
+async fn privacy_mode_checks_the_enclave_before_it_turns_on() {
+	use crate::services::private_ai::TestBridge;
+	LocalSet::new()
+		.run_until(async {
+			let bridge = TestBridge::default().install();
+			*bridge.verify.borrow_mut() = Some(TestBridge::verified());
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("Privacy mode")).await;
+			api.expect("privateAi/status", Some("test-token"), json!({}))
+				.await
+				.reply(private_status(true, false));
+			wait_for(&mut tester, "Privacy mode is off.").await;
+			tester
+				.find(&Finder::text("Your questions and the guide's answers."))
+				.unwrap();
+			tester
+				.find(&Finder::text("Web search is off in privacy mode."))
+				.unwrap();
+
+			press(&mut tester, &button("Turn on privacy mode")).await;
+			api.expect(
+				"privateAi/setEnabled",
+				Some("test-token"),
+				json!({"enabled": true}),
+			)
+			.await
+			.reply(private_status(true, true));
+			wait_for(
+				&mut tester,
+				"Privacy mode is on. New Money Guide questions are sealed on this device.",
+			)
+			.await;
+			tester
+				.find(&Finder::text("Verified on this device: router.inf6.tinfoil.sh"))
+				.unwrap();
+
+			press(&mut tester, &button("Turn off privacy mode")).await;
+			api.expect(
+				"privateAi/setEnabled",
+				Some("test-token"),
+				json!({"enabled": false}),
+			)
+			.await
+			.reply(private_status(true, false));
+			wait_for(&mut tester, "Privacy mode is off.").await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Without the plan there is nothing to turn on.
+#[tokio::test]
+async fn privacy_mode_needs_the_plan() {
+	use crate::services::private_ai::TestBridge;
+	LocalSet::new()
+		.run_until(async {
+			TestBridge::default().install();
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("Privacy mode")).await;
+			api.expect("privateAi/status", Some("test-token"), json!({}))
+				.await
+				.reply(private_status(false, false));
+			wait_for(&mut tester, "Privacy mode comes with the Private plan.").await;
+			absent(&tester, &button("Turn on privacy mode"));
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// An enclave this device could not verify is never trusted: privacy mode
+/// stays off and says why.
+#[tokio::test]
+async fn privacy_mode_stays_off_when_the_enclave_cannot_be_verified() {
+	use crate::services::private_ai::BridgeError;
+	use crate::services::private_ai::TestBridge;
+	LocalSet::new()
+		.run_until(async {
+			let bridge = TestBridge::default().install();
+			*bridge.verify.borrow_mut() = Some(Err(BridgeError::Unverified));
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			api.quiet().await;
+
+			press(&mut tester, &button("Privacy mode")).await;
+			api.expect("privateAi/status", Some("test-token"), json!({}))
+				.await
+				.reply(private_status(true, false));
+			wait_for(&mut tester, "Privacy mode is off.").await;
+			press(&mut tester, &button("Turn on privacy mode")).await;
+			wait_for(
+				&mut tester,
+				"Could not verify the private enclave, so nothing was sent. Try again in a moment.",
+			)
+			.await;
+			tester.find(&Finder::text("Privacy mode is off.")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}

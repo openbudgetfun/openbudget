@@ -18,13 +18,21 @@ The ledger is still OpenBudget's data: privacy mode does not encrypt the budget.
 ## How a turn runs
 
 1. The device loads `privateAi.guide(entityId)`: the guide's rules, the entity brief and the tool definitions.
-2. The device fetches `<origin>/private-ai/attestation` and verifies it. The bundle is signed by the hardware vendor and checked against the code published in the provider's transparency log, so the relay passing it along cannot forge it.
+2. The device fetches `<origin>/private-ai/attestation` and verifies it. `<origin>` is the web app's own: the Kit server forwards `/private-ai/*` to Serverpod's web server. The bundle is signed by the hardware vendor and checked against the code published in the provider's transparency log, so the relay passing it along cannot forge it.
 3. The device seals the chat request to the verified enclave key (EHBP: HPKE X25519, HKDF-SHA256, AES-256-GCM) and posts it to `<origin>/private-ai/v1/chat/completions` with `Authorization: Bearer <session>`, `Ehbp-Encapsulated-Key`, `X-Tinfoil-Enclave-Url`, `X-Tinfoil-Model` and optionally `X-Tinfoil-Max-Output-Tokens`. It must send `stream: false`.
 4. The relay checks the person, the plan, the model, the enclave host and that the body is sealed. It holds allowance for the most the request can cost, adds the provider key, forces one completion and an output cap of 8,192 tokens, asks for usage metrics, and forwards the bytes.
 5. The enclave answers with a sealed body and `Ehbp-Response-Nonce`. The relay reads `X-Tinfoil-Usage-Metrics`, charges the reported cost as an `enclave` usage record, and passes the sealed body back.
 6. When the model asks for a tool, the device calls `privateAi.runTool(entityId, name, argumentsJson)` and sends the result in the next sealed request.
 
 While the mode is on, `agent.chat` refuses, so a guide conversation can never be stored on the server by mistake.
+
+## In the app
+
+- **The bridge.** `openbudget_kit/assets/private-ai/tinfoil-bridge-1.4.0.js` is Tinfoil's browser SDK (`tinfoil@1.4.0`, only its `SecureClient` and what that needs), bundled with `openbudget_kit/tools/private-ai/build.sh` from the exact versions in that folder's `package-lock.json`. The app imports it from its own origin the first time privacy mode is used, so the content security policy stays `script-src 'self'`. Its licences are listed beside it in `LICENSES.md`. To upgrade, bump `tinfoil` in `tools/private-ai/package.json`, run `npm install` and the script, and change `BRIDGE` in `openbudget_kit_app/src/services/private_ai.rs`.
+- **The relay through the app.** The Kit server forwards `POST /private-ai/v1/chat/completions`, `POST /private-ai/v1/audio/transcriptions` and `GET /private-ai/attestation` to Serverpod (`openbudget_kit_backend::PrivateAiRelay`). It passes only the headers the relay reads, caps bodies at Serverpod's limits, drops cookies and refuses a request it already forwarded (508), so a deployment that points it back at itself fails once instead of looping. `OPENBUDGET_PRIVATE_AI_URL` names Serverpod's web server; without it the relay uses `OPENBUDGET_MCP_GATEWAY_URL`, then `https://app.openbudget.app`.
+- **Settings → Privacy mode.** Reads `privateAi.status` when opened, lists what stays private and what OpenBudget still sees, and turns the mode on only after `SecureClient.ready()` verified the enclave on this device. It shows the enclave and the code fingerprint the hardware reported.
+- **The Money guide.** When the status says the mode is on, a question reads `privateAi.guide` once, then loops on the device: up to six sealed calls, each tool through `privateAi.runTool`, at most three views. Citation keys that no tool offered are removed, as the server's resolver does, and the sources of the rest are shown. The conversation lives in the page's memory: starting a new conversation or opening another one forgets it. A refused or failed question hands the words back.
+- **Where it works.** The web app over HTTPS. Native builds and the browser extension say privacy mode works in the web app for now; `http://` pages cannot pass the SDK's HTTPS check for the attestation bundle.
 
 ## Metering
 
@@ -42,4 +50,4 @@ While the mode is on, `agent.chat` refuses, so a guide conversation can never be
 
 ## Limits of the web app
 
-On the web, the code that verifies the enclave and seals requests is served by OpenBudget. Someone who controls the web server could serve code that skips the check. Native apps, whose code is signed and reviewed by the stores, close that gap. Publishing a hash of the web verifier bundle would narrow it on the web; that is not built yet. Say this in the help text rather than promising more than the design gives.
+On the web, the code that verifies the enclave and seals requests is served by OpenBudget. Someone who controls the web server could serve code that skips the check. Native apps, whose code is signed and reviewed by the stores, close that gap once they can seal requests (not built yet). The bridge is a pinned, reproducible build of Tinfoil's published package, so anyone can rebuild it and compare; publishing its hash where people can check it would narrow the gap further and is not built yet. Say this in the help text rather than promising more than the design gives.
