@@ -542,7 +542,10 @@ fn monthly_chart(
 			format!("since {}", labels[0])
 		},
 		match short {
-			0 => " Every full month brought in at least what it cost.".to_owned(),
+			0 if figures[..figures.len() - 1].iter().all(|(income, costs)| income > costs) => {
+				" Every full month made a profit.".to_owned()
+			}
+			0 => " No full month cost more than it brought in.".to_owned(),
 			1 => " One full month cost more than it brought in.".to_owned(),
 			count => format!(" {count} full months cost more than they brought in."),
 		}

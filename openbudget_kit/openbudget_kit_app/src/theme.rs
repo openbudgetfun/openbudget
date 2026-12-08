@@ -82,9 +82,9 @@ pub const BRAND: Tone = tone(0x5b_3f_e0, 0xa4_8b_ff);
 /// that it reads as a line on the paper.
 pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
 /// The ink a primary button's sticker shadow is drawn in, a few pixels
-/// below and right of the button: near-black ink on light paper, a deep
-/// violet on dark paper, where black would vanish.
-pub const PRIMARY_SHADOW: Tone = tone(0x1f_1a_2e, 0x6a_4f_e8);
+/// below and right of the button: near-black ink on light paper, a bright
+/// violet on dark paper, where black would vanish into the night.
+pub const PRIMARY_SHADOW: Tone = tone(0x1f_1a_2e, 0x7c_5c_ff);
 /// The violet swipe a hand leaves behind a label it marks: pale on white
 /// paper, bright with dark text on dark paper, like the status markers.
 pub const BALLPOINT_MIST: Tone = tone(0xdd_d3_ff, 0xb7_a5_ff);
@@ -493,6 +493,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
 		 [data-testid=sheet-edge]{{z-index:1;pointer-events:none}}
+		 [data-testid=primary-shadow]:is([aria-disabled=true] *,:has(+ [aria-disabled=true])){{display:none}}
 		 @media(min-width:600px){{[data-testid=jot-pad]:not(dialog){{left:50%!important;right:auto!important;top:12vh!important;width:min(600px,calc(100% - 2rem));transform:translateX(-50%)}}}}
 		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}

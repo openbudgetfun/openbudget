@@ -207,14 +207,18 @@ pub(crate) fn page(
 
 	let new_budget = {
 		let navigation = navigation.clone();
-		HandButton::builder()
-			.label("New budget")
-			.theme(OPENBUDGET)
-			.variant(leptoskit_skribble::ButtonVariant::Secondary)
-			.class(format!("{BODY} min-h-11 md:px-8"))
-			.on_press(move || navigation.navigate(Create::new()))
-			.build()
-			.test_id("primary-action")
+		// The page's one action, filled and lifted like every other.
+		crate::components::sketch::lifted(
+			HandButton::builder()
+				.label("New budget")
+				.theme(OPENBUDGET)
+				.variant(leptoskit_skribble::ButtonVariant::Primary)
+				.class(format!("{BODY} min-h-11 md:px-8"))
+				.on_press(move || navigation.navigate(Create::new()))
+				.build()
+				.test_id("primary-action"),
+			"",
+		)
 	};
 	let header = View()
 		.class("w-full flex-row flex-wrap items-end justify-between gap-x-6 gap-y-3")
