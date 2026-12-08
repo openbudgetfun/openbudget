@@ -64,9 +64,8 @@ void main() {
     'the schema reset, multichain, journal order, citations, preview window, '
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
-    'imagined futures, fines and deadlines, agent views, scanned documents '
-    'data import and entity members '
-    'migrations, in order',
+    'imagined futures, fines and deadlines, agent views, scanned documents, '
+    'data import and entity members migrations, in order',
     () {
       expect(migrations, hasLength(20));
       expect(migrations[0].path, endsWith('schema-reset'));
