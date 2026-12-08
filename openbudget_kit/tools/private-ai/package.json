@@ -1,0 +1,10 @@
+{
+  "name": "openbudget-private-ai-bridge",
+  "private": true,
+  "description": "Builds the pinned Tinfoil browser bridge that privacy mode loads.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "tinfoil": "1.4.0"
+  }
+}

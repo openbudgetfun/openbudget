@@ -42,6 +42,7 @@ In production the load balancer sends `/mcp` and
 | `OPENBUDGET_MCP_GATEWAY_URL`     | `https://app.openbudget.app`     | Where the app server reaches the Serverpod web server; a private address works as well.       |
 | `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                                       |
 | `OPENBUDGET_API_URL`             | `https://api.openbudget.app`     | The Serverpod API, where the `/views/<id>` page reads a saved view with the person's sign-in. |
+| `OPENBUDGET_PRIVATE_AI_URL`      | the gateway URL                  | Where `/private-ai/*` (privacy mode's relay) is forwarded; see `docs/privacy-mode.md`.        |
 
 ## Access levels
 

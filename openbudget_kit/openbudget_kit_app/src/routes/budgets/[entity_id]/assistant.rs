@@ -20,6 +20,8 @@ use openbudget_serverpod_client::AgentProposalPayload;
 use openbudget_serverpod_client::AgentProposalStatus;
 use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::Error;
+use openbudget_serverpod_client::PrivateAiStatus;
+use openbudget_serverpod_client::PrivateGuide;
 use serde_json::Value;
 
 use crate::components::assistant_view;
@@ -36,6 +38,7 @@ use crate::components::sketch::sketch_input;
 use crate::navigation;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::services::private_ai;
 use crate::services::session;
 use crate::services::session::SessionError;
 use crate::services::tasks;
@@ -65,6 +68,12 @@ const SUGGESTED: [&str; 4] = [
 	"How much is ready to assign?",
 ];
 
+/// The conversation privacy mode keeps in this page, never on OpenBudget.
+const DEVICE: &str = "on-device";
+
+/// Said under the composer while privacy mode is on.
+const PRIVATE_NOTE: &str = "Privacy mode is on. Questions are sealed on this device, and this conversation is kept only in this page.";
+
 const OFFLINE: &str =
 	"Could not reach OpenBudget. Check your connection, then refresh conversations.";
 
@@ -77,6 +86,18 @@ struct Undo {
 	to: String,
 	amount_minor: i64,
 	from_name: String,
+}
+
+/// Privacy mode, for a person who has it on.
+#[derive(Clone)]
+struct Private {
+	status: PrivateAiStatus,
+	/// Read on the first question.
+	guide: Option<PrivateGuide>,
+	/// The device conversation, in the chat completions shape.
+	history: Vec<Value>,
+	/// Numbers the device conversation's messages.
+	count: u64,
 }
 
 #[derive(Clone, Default)]
@@ -108,6 +129,8 @@ struct State {
 	notice: String,
 	undo: Option<Undo>,
 	undoing: bool,
+	/// Set while privacy mode is on: questions go to the sealed guide.
+	private: Option<Private>,
 }
 
 /// Everything a request needs to find its way back to the page.
@@ -197,6 +220,17 @@ fn refresh(page: Guide) {
 		} else {
 			None
 		};
+		// Privacy mode decides where questions go. Without an answer they
+		// go to the usual guide, which refuses while privacy mode is on.
+		let private = if conversations.is_ok() && private_ai::reads_status() {
+			session
+				.request(|client, token| async move { client.private_ai_status(&token).await })
+				.await
+				.ok()
+				.filter(|status| status.enabled)
+		} else {
+			None
+		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;
 		}
@@ -215,6 +249,16 @@ fn refresh(page: Guide) {
 					if let Some((listed, months)) = proposals {
 						store_proposals(s, &entity, listed, months);
 					}
+					s.private = match (private, s.private.take()) {
+						(Some(status), Some(kept)) => Some(Private { status, ..kept }),
+						(Some(status), None) => Some(Private {
+							status,
+							guide: None,
+							history: Vec::new(),
+							count: 0,
+						}),
+						(None, _) => None,
+					};
 				}
 				_ => {
 					s.currency = None;
@@ -246,6 +290,7 @@ fn open(page: Guide, conversation: String) {
 		s.listing = false;
 		s.selected = Some(conversation.clone());
 		s.messages.clear();
+		forget_device_conversation(s);
 		s.status = "Loading messages…".into();
 	});
 	let generation = page.state.get_untracked().generation;
@@ -343,6 +388,10 @@ fn transmit(page: Guide, message: String) {
 	let Some(s) = page.snapshot() else {
 		return;
 	};
+	if s.private.is_some() {
+		transmit_private(page, message);
+		return;
+	}
 	let selected = s.selected;
 	page.state.update(|s| {
 		s.generation += 1;
@@ -391,6 +440,127 @@ fn transmit(page: Guide, message: String) {
 					s.draft_version += 1;
 					s.uncertain = true;
 					s.status = "Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into();
+				});
+			}
+		}
+	});
+}
+
+/// Forgets the device conversation: privacy mode keeps it only while it is
+/// open.
+fn forget_device_conversation(s: &mut State) {
+	if let Some(private) = &mut s.private {
+		private.history.clear();
+	}
+}
+
+/// Asks the sealed guide on this device. Nothing about the question reaches
+/// OpenBudget except the tools the guide runs, so a failed question is
+/// simply handed back to ask again.
+fn transmit_private(page: Guide, message: String) {
+	let Some(s) = page.snapshot() else {
+		return;
+	};
+	let Some(private) = s.private else {
+		return;
+	};
+	page.state.update(|s| {
+		s.generation += 1;
+		s.busy = true;
+		s.pending = Some(message.clone());
+		s.status.clear();
+		if s.selected.as_deref() != Some(DEVICE) {
+			s.selected = Some(DEVICE.into());
+			s.messages.clear();
+			forget_device_conversation(s);
+		}
+	});
+	let generation = page.state.get_untracked().generation;
+	let account_generation = page.session.generation();
+	let mut history = if s.selected.as_deref() == Some(DEVICE) {
+		private.history.clone()
+	} else {
+		Vec::new()
+	};
+	tasks::spawn(async move {
+		let session = page.session.clone();
+		let guide = match private.guide.clone() {
+			Some(guide) => Ok(guide),
+			None => {
+				let id = page.entity.clone();
+				session
+					.request(move |client, token| {
+						let id = id.clone();
+						async move { client.private_guide(&token, &id).await }
+					})
+					.await
+			}
+		};
+		let result = match &guide {
+			Ok(guide) => private_ai::ask(
+				&session,
+				&page.entity,
+				&private.status,
+				guide,
+				&mut history,
+				&message,
+			)
+			.await
+			.map_err(|problem| problem.message()),
+			Err(error) if offline(error) => Err(OFFLINE.to_owned()),
+			Err(_) => Err("Could not start the private guide. Check privacy mode in Settings.".to_owned()),
+		};
+		if session.generation() != account_generation || !page.current(generation) {
+			return;
+		}
+		match result {
+			Ok(reply) => {
+				page.state.try_update(|s| {
+					s.busy = false;
+					s.pending = None;
+					let Some(private) = &mut s.private else {
+						return;
+					};
+					private.guide = guide.ok();
+					private.history = history;
+					private.count += 2;
+					let number = private.count;
+					s.messages.push(AgentMessage {
+						id: Some(format!("{DEVICE}-{}", number - 1)),
+						conversation_id: DEVICE.into(),
+						role: "user".into(),
+						content: message,
+						views_json: None,
+						citations_json: None,
+						touches_tax_or_investment: false,
+					});
+					s.messages.push(AgentMessage {
+						id: Some(format!("{DEVICE}-{number}")),
+						conversation_id: DEVICE.into(),
+						role: "assistant".into(),
+						content: reply.content,
+						views_json: (!reply.views.is_empty())
+							.then(|| Value::Array(reply.views).to_string()),
+						citations_json: (!reply.citations.is_empty())
+							.then(|| Value::Array(reply.citations).to_string()),
+						touches_tax_or_investment: reply.touches_tax_or_investment,
+					});
+				});
+				if reply.proposed {
+					load_proposals(page);
+				}
+			}
+			Err(problem) => {
+				// Nothing was kept anywhere, so the words go back to ask again.
+				page.draft.try_set(message);
+				page.state.try_update(|s| {
+					s.busy = false;
+					s.pending = None;
+					s.draft_version += 1;
+					s.status = problem;
+					if let (Some(private), Ok(guide)) = (&mut s.private, guide) {
+						private.guide = Some(guide);
+					}
 				});
 			}
 		}
@@ -1122,6 +1292,7 @@ fn new_conversation(page: &Guide) {
 	page.state.update(|s| {
 		s.generation += 1;
 		s.selected = None;
+		forget_device_conversation(s);
 		s.listing = false;
 		s.messages.clear();
 		s.pending = None;
@@ -1308,6 +1479,12 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 								.on_press(move || send(send_page.clone())),
 						),
 				)
+				.children(snapshot.private.is_some().then(|| {
+					Text(PRIVATE_NOTE)
+						.test_id("guide-private")
+						.class("w-full text-[0.8125rem] font-semibold")
+						.class(tone_class("text", crate::theme::INK))
+				}))
 				.child(
 					Text(GUIDANCE)
 						.test_id("guide-guidance")
@@ -1370,7 +1547,16 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.iter()
 				.find(|item| item.id.as_ref() == Some(id))
 		})
-		.map_or_else(|| "New conversation".to_owned(), |item| item.title.clone());
+		.map_or_else(
+			|| {
+				if snapshot.selected.as_deref() == Some(DEVICE) {
+					"Private conversation".to_owned()
+				} else {
+					"New conversation".to_owned()
+				}
+			},
+			|item| item.title.clone(),
+		);
 
 	let main_content = if !wide && snapshot.listing {
 		conversation_list(&page, &snapshot)

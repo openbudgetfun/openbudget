@@ -41,7 +41,13 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps. Dart signs
 	// them in and runs the tools; see `openbudget_kit_backend::mcp`.
 	let mcp = openbudget_kit_backend::mcp::Mcp::from_env()?;
-	let mut backend = reader.router().merge(mcp.router());
+	// Privacy mode's sealed requests reach Serverpod through the app's own
+	// address; see `openbudget_kit_backend::PrivateAiRelay`.
+	let private_ai = openbudget_kit_backend::PrivateAiRelay::from_env()?;
+	let mut backend = reader
+		.router()
+		.merge(mcp.router())
+		.merge(private_ai.router());
 	// Serverpod hands invoice emails to this route; without a shared mail
 	// secret it is not mounted.
 	if let Some(mail) = InvoiceMail::from_env()? {
