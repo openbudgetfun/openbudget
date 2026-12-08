@@ -55,15 +55,19 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 }
 
 /// The offset shadow behind a primary button: a filled hand-drawn rectangle
-/// three pixels below and right of it.
+/// four pixels below and right of it.
 pub(crate) fn primary_shadow() -> Element {
 	use leptoskit_skribble::FillStyle;
 	let shadow = Ink::outline(InkShape::Rectangle, Canvas::new(240.0, 48.0), 7, OPENBUDGET)
 		.outlined(crate::theme::PRIMARY_SHADOW)
 		.filled(FillStyle::Solid, crate::theme::PRIMARY_SHADOW);
+	// A disabled button lies flat on the page: the theme's style sheet hides
+	// this shadow under any control marked disabled, so only an action that
+	// can be taken looks lifted.
 	View()
-		.class("absolute top-[3px] left-[3px] -right-[3px] -bottom-[3px]")
+		.class("absolute top-[4px] left-[4px] -right-[4px] -bottom-[4px]")
 		.aria_hidden(true)
+		.test_id("primary-shadow")
 		.child(layer(&shadow.drawing()))
 }
 

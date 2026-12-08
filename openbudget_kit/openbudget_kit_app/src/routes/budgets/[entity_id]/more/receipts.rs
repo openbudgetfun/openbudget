@@ -801,11 +801,13 @@ fn scan_actions(screen: &Screen) -> Element {
 		.class("flex-row flex-wrap items-center gap-3")
 		.children(capture::has_camera().then(|| {
 			SketchPrimary(En.documents_scan_pages())
+				.class("max-w-[14rem]")
 				.test_id("documents-scan")
 				.on_press(move || scan.capture(Source::Camera, None))
 		}))
 		.child(
 			SketchButton(En.documents_add_photos())
+				.class("max-w-[14rem]")
 				.test_id("documents-photos")
 				.on_press(move || photos.capture(Source::Photos, None)),
 		)

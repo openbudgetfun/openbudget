@@ -314,7 +314,7 @@ pub(crate) fn sheet_title(text: &str) -> Element {
 /// Settings, Taxes, Receipts and the pages under them.
 pub(crate) fn page_head(back: Option<Element>, title: Element) -> Element {
 	View()
-		.class("w-full items-start gap-2")
+		.class("w-full items-start gap-4")
 		.children(back)
 		.child(title)
 }

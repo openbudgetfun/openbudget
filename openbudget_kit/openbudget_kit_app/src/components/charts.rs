@@ -261,6 +261,9 @@ pub(crate) fn scribble(
 		.unwrap_or_default()
 }
 
+/// The shortest bar drawn for an amount other than zero, in points.
+const MIN_BAR: f64 = 4.0;
+
 /// The x centre of slot `index` of `count` across `width`.
 fn slot_centre(index: f64, count: usize, width: f64) -> f64 {
 	let slot = width / count.max(1) as f64;
@@ -887,7 +890,16 @@ impl BarChart {
 						(centre - bar / 2.0, base, end)
 					}
 				};
-				let (top, bottom) = (from.min(to), from.max(to));
+				let (mut top, mut bottom) = (from.min(to), from.max(to));
+				// A small amount beside large ones still shows as a bar a
+				// hand could have drawn, not a sliver on the axis.
+				if self.arrangement == Arrangement::Grouped && bottom - top < MIN_BAR {
+					if value > 0 {
+						top = bottom - MIN_BAR;
+					} else {
+						bottom = top + MIN_BAR;
+					}
+				}
 				if bottom - top > 0.5 {
 					if self.unfinished == Some(at) {
 						open.extend(dashes(&[
