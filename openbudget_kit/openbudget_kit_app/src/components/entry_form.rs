@@ -217,13 +217,15 @@ pub(crate) fn primary(
 	busy: bool,
 	press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	HandButton::builder()
-		.label(if busy { busy_label } else { label })
-		.theme(OPENBUDGET)
-		.disabled(busy)
-		.class("w-full")
-		.on_press(press)
-		.build()
+	crate::components::sketch::lifted(
+		HandButton::builder()
+			.label(if busy { busy_label } else { label })
+			.theme(OPENBUDGET)
+			.disabled(busy)
+			.on_press(press)
+			.build(),
+		"w-full",
+	)
 }
 
 /// Where signing in leads.

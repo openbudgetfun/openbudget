@@ -634,8 +634,7 @@ pub fn Page(route: &Goals, navigation: &Navigation) -> Element {
 		calm::column("max-w-[48rem]")
 			.class(GUTTER)
 			.class("gap-6 pb-12")
-			.children(back)
-			.child(calm::title("Goals"))
+			.child(calm::page_head(back, calm::title("Goals")))
 			.children(welcome)
 			.child(
 				Text("Pick something you want your money to do. OpenBudget works out what it takes each month from your own spending, and where the money could come from.")

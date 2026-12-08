@@ -656,8 +656,10 @@ pub fn Page(route: &AppImport, navigation: &Navigation) -> Element {
 		calm::column("max-w-[44rem]")
 			.class(GUTTER)
 			.class("gap-4")
-			.child(back.class("self-start"))
-			.child(calm::title(&En.data_import_title().to_owned()))
+			.child(calm::page_head(
+				Some(back),
+				calm::title(&En.data_import_title().to_owned()),
+			))
 			.child(body),
 	)
 }

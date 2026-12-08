@@ -266,8 +266,7 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 		calm::column("max-w-[44rem]")
 			.class(GUTTER)
 			.class("gap-4")
-			.child(back.class("self-start"))
-			.child(calm::title(En.notices_title()))
+			.child(calm::page_head(Some(back), calm::title(En.notices_title())))
 			.child(Text(En.notices_intro()).class("text-base"))
 			.child(
 				View()

@@ -90,6 +90,9 @@ pub(crate) fn navigation_row(
 		Route::InboxReceipts(_) => Some((Icon::Paperclip, crate::theme::MINT)),
 		Route::Goals(_) => Some((Icon::Check, crate::theme::LIME)),
 		Route::WhatIf(_) => Some((Icon::Help, crate::theme::ORANGE)),
+		Route::Imagine(_) => Some((Icon::ArrowRight, crate::theme::GRAPE)),
+		Route::Invoices(_) => Some((Icon::Books, crate::theme::INDIGO)),
+		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
 		_ => None,
 	};
 	navigation

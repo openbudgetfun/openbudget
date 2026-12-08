@@ -222,16 +222,17 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let actions = View()
 		.class("gap-1")
 		.child(
-			HandButton::builder()
-				.label("Create account")
-				.theme(OPENBUDGET)
-				.variant(ButtonVariant::Primary)
-				.class(format!(
-					"{BODY} min-h-11 w-full md:w-auto md:self-start md:px-10"
-				))
-				.on_press(move || to_register.navigate(Register))
-				.build()
-				.test_id("primary-action"),
+			crate::components::sketch::lifted(
+				HandButton::builder()
+					.label("Create account")
+					.theme(OPENBUDGET)
+					.variant(ButtonVariant::Primary)
+					.class(format!("{BODY} min-h-11 md:px-10"))
+					.on_press(move || to_register.navigate(Register))
+					.build()
+					.test_id("primary-action"),
+				"w-full md:w-auto md:self-start",
+			),
 		)
 		.child(
 			onward("I already have an account")

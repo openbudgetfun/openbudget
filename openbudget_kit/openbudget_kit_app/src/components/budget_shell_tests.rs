@@ -542,3 +542,23 @@ fn a_page_header_takes_the_hairline_over_its_own_scroll_region() {
 	let line = tester.get(&page_rule).unwrap().frame;
 	assert_eq!(line.y + line.height, header.y + header.height);
 }
+
+#[test]
+fn every_page_under_settings_keeps_settings_marked() {
+	use crate::routes::Goals;
+	for route in [
+		Route::Goals(Goals {
+			entity_id: "studio".into(),
+			kind: None,
+			welcome: None,
+		}),
+		Route::InboxReceipts(crate::routes::InboxReceipts {
+			entity_id: "studio".into(),
+		}),
+	] {
+		assert!(
+			Section::current(&route) == Some(Section::More),
+			"{route:?}"
+		);
+	}
+}

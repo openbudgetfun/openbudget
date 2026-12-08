@@ -684,8 +684,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		calm::column("max-w-[48rem]")
 			.class(GUTTER)
 			.class("gap-6 pb-12")
-			.child(back.class("self-start"))
-			.child(calm::title("What if I bought…"))
+			.child(calm::page_head(Some(back), calm::title("What if I bought…")))
 			.child(
 				Text("See what a home or a car would do to your month and the years ahead, worked out from your own accounts and spending.")
 					.class("text-base")

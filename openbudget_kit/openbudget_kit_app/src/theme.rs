@@ -81,6 +81,10 @@ pub const BRAND: Tone = tone(0x5b_3f_e0, 0xa4_8b_ff);
 /// the icon of the current page. In dark it is lighter than [`BRAND`] so
 /// that it reads as a line on the paper.
 pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
+/// The ink a primary button's sticker shadow is drawn in, a few pixels
+/// below and right of the button: near-black ink on light paper, a deep
+/// violet on dark paper, where black would vanish.
+pub const PRIMARY_SHADOW: Tone = tone(0x1f_1a_2e, 0x6a_4f_e8);
 /// The violet swipe a hand leaves behind a label it marks: pale on white
 /// paper, bright with dark text on dark paper, like the status markers.
 pub const BALLPOINT_MIST: Tone = tone(0xdd_d3_ff, 0xb7_a5_ff);

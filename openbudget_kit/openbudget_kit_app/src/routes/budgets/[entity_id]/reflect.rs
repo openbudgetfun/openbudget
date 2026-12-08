@@ -992,6 +992,11 @@ fn chart(
 	);
 	if let Some(index) = report.months.iter().position(|month| month.date == current) {
 		bars = bars.now(index);
+		// Beside full months, the one under way is an outline still being
+		// filled in, not a bar to compare like for like.
+		if report.months.len() > 1 {
+			bars = bars.unfinished(index);
+		}
 	}
 	View()
 		.class("min-w-0 gap-3")

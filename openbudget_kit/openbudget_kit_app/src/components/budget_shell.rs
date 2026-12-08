@@ -91,7 +91,14 @@ impl Section {
 			| Route::JournalReceipt(_)
 			| Route::Receipts(_) => Self::Books,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
-			Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) | Route::AppImport(_) => Self::More,
+			Route::More(_)
+			| Route::InboxReceipts(_)
+			| Route::FinesAndFees(_)
+			| Route::AppImport(_)
+			| Route::Goals(_)
+			| Route::WhatIf(_)
+			| Route::Imagine(_)
+			| Route::Invoices(_) => Self::More,
 			_ => return None,
 		})
 	}
@@ -856,12 +863,18 @@ impl Shell<'_> {
 
 	fn footer(&self, mode: NavMode, collapsed: bool) -> Element {
 		let (more, ..) = Section::More.item(self.entity_id);
-		let current = self.route == &more;
+		// Settings stays marked on every page it leads to, such as Goals or
+		// Documents, so the sidebar always says where the person is.
+		let current = if self.route == &more {
+			Some(Current::Page)
+		} else {
+			(Section::current(self.route) == Some(Section::More)).then_some(Current::Location)
+		};
 		let mut settings = navigation_link(self.navigation, more, "Settings").class(mode.classes());
-		if current {
+		if let Some(current) = current {
 			settings = framed_link(
 				settings
-					.aria_current(Current::Page)
+					.aria_current(current)
 					.class(tone_class("bg", SELECT))
 					.class("rounded-lg"),
 				BALLPOINT,

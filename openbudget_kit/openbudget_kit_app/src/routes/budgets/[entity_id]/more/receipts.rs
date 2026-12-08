@@ -777,10 +777,9 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 		calm::column("max-w-[44rem]")
 			.class(GUTTER)
 			.class("gap-4")
-			.child(back.class("self-start"))
-			.child(calm::title_in(
-				En.receipt_inbox_title(),
-				crate::theme::GRAPE,
+			.child(calm::page_head(
+				Some(back),
+				calm::title_in(En.receipt_inbox_title(), crate::theme::GRAPE),
 			))
 			.children(writable.then(|| scan_actions(&screen)))
 			.children(

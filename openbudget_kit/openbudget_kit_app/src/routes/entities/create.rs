@@ -433,14 +433,17 @@ fn actions(primary: Element, back: Option<Element>, extra: Option<Element>) -> E
 }
 
 fn primary(label: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element {
-	HandButton::builder()
-		.label(label)
-		.theme(OPENBUDGET)
-		.variant(ButtonVariant::Primary)
-		.class(format!("{BODY} min-h-11 md:px-10"))
-		.on_press(on_press)
-		.build()
-		.test_id("primary-action")
+	crate::components::sketch::lifted(
+		HandButton::builder()
+			.label(label)
+			.theme(OPENBUDGET)
+			.variant(ButtonVariant::Primary)
+			.class(format!("{BODY} min-h-11 md:px-10"))
+			.on_press(on_press)
+			.build()
+			.test_id("primary-action"),
+		"",
+	)
 }
 
 fn budget_step(

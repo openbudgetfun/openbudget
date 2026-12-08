@@ -38,16 +38,44 @@ pub fn SketchPrimary(label: impl Into<String>) -> Element {
 
 fn button(label: String, variant: ButtonVariant) -> Element {
 	let ink = components::button(variant, 1, OPENBUDGET);
-	drawn_control(
-		Pressable(label.clone())
-			.class("w-full items-center justify-center min-h-11 px-5 py-3")
-			.class(BODY)
-			.class(tone_class("text", ink.content_tone())),
-		&ink,
-		FocusIndicator::WhileFocusVisible,
-		&label,
-	)
-	.child(Text(label).class(LABEL))
+	let pressable = Pressable(label.clone())
+		.class("w-full items-center justify-center min-h-11 px-5 py-3")
+		.class(BODY)
+		.class(tone_class("text", ink.content_tone()));
+	// The primary action sits on the page like a sticker, with the same
+	// offset shadow as the cards. It is the control's first child, so the
+	// button's own frame covers all of it but the edge that peeks out.
+	let pressable = if matches!(variant, ButtonVariant::Primary) {
+		pressable.child(primary_shadow())
+	} else {
+		pressable
+	};
+	drawn_control(pressable, &ink, FocusIndicator::WhileFocusVisible, &label)
+		.child(Text(label).class(LABEL))
+}
+
+/// The offset shadow behind a primary button: a filled hand-drawn rectangle
+/// three pixels below and right of it.
+pub(crate) fn primary_shadow() -> Element {
+	use leptoskit_skribble::FillStyle;
+	let shadow = Ink::outline(InkShape::Rectangle, Canvas::new(240.0, 48.0), 7, OPENBUDGET)
+		.outlined(crate::theme::PRIMARY_SHADOW)
+		.filled(FillStyle::Solid, crate::theme::PRIMARY_SHADOW);
+	View()
+		.class("absolute top-[3px] left-[3px] -right-[3px] -bottom-[3px]")
+		.aria_hidden(true)
+		.child(layer(&shadow.drawing()))
+}
+
+/// `button`, an upstream hand-drawn primary button, lifted like a sticker
+/// with [`primary_shadow`] behind it. `layout` is the button's own sizing
+/// and placement, which the lifted wrapper takes over.
+pub(crate) fn lifted(button: Element, layout: &str) -> Element {
+	View()
+		.class("relative")
+		.class(layout)
+		.child(primary_shadow())
+		.child(button.class("relative w-full"))
 }
 
 /// `control` framed by `ink`, with its focus drawn by hand: the frame's
