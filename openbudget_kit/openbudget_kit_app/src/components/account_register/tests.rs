@@ -236,6 +236,18 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				"/payee/list" => json!([{"id":"market","entityId":"budget","name":"Corner Fresh"}]),
 				"/payee/lastUsedEnvelopeId" => json!("food"),
 				"/budget/getMonth" => month(),
+				// Nothing held in the first month, then two months of money.
+				"/report/netWorthHistory" => json!({
+					"__className__": "NetWorthHistoryView", "currencyCode": "GBP", "granularity": "month",
+					"points": [
+						{"date": "2025-12-31T00:00:00.000Z", "assetsMinor": 0, "liabilitiesMinor": 0,
+							"netWorthMinor": 0, "isComplete": true},
+						{"date": "2026-01-31T00:00:00.000Z", "assetsMinor": 100000, "liabilitiesMinor": 0,
+							"netWorthMinor": 100000, "isComplete": true},
+						{"date": "2026-02-14T00:00:00.000Z", "assetsMinor": 150000, "liabilitiesMinor": -20000,
+							"netWorthMinor": 130000, "isComplete": true}
+					]
+				}),
 				"/transaction/create" => {
 					creates += 1;
 					if reject_first_create && creates == 1 {
@@ -1649,6 +1661,28 @@ async fn files_that_cannot_be_read_stay_out_of_the_budget() {
 				assert!(requests_for(&requests, write).is_empty(), "{write}");
 			}
 			assert_eq!(nav.current(), Route::Accounts(path()));
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_desktop_overview_draws_net_worth_from_the_first_month_with_money() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			super::READS_NET_WORTH.set(true);
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(Accounts::new("budget"), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
+			super::READS_NET_WORTH.set(false);
+			// The empty month before any money is left out of the line.
+			tester.get_by_text("Net worth since Jan").unwrap();
+			tester
+				.get_by_text("Net worth was £1,000.00 at the end of Jan and is £1,300.00 today, up £300.00 since then.")
+				.unwrap();
+			let read = requests_for(&requests, "/report/netWorthHistory");
+			assert_eq!(read.len(), 1);
+			assert_eq!(read[0]["granularity"], json!("month"));
+			assert_eq!(read[0]["entityIds"], json!(["budget"]));
 		})
 		.await;
 }

@@ -414,6 +414,178 @@ fn costs_chart(accounts: &[LedgerAccount], report: &TrialBalance) -> Option<Elem
 	)
 }
 
+#[cfg(test)]
+thread_local! {
+	/// Whether a test answers the twelve month-end reads behind the monthly
+	/// chart. Off by default, so the many Books tests need not reply to them.
+	pub(crate) static READS_MONTHS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_months() -> bool {
+	#[cfg(test)]
+	return READS_MONTHS.get();
+	#[cfg(not(test))]
+	true
+}
+
+/// The last day of each of the twelve months up to `today`, oldest first,
+/// with `today` as the last, and the month-end before the first: thirteen
+/// dates whose trial balances differ by one month's income and costs.
+fn month_ends(today: NaiveDate) -> Vec<NaiveDate> {
+	use chrono::Datelike;
+	let mut ends = vec![today];
+	let mut month = today.with_day(1).unwrap_or(today);
+	for _ in 0..12 {
+		let end = month - chrono::Duration::days(1);
+		ends.push(end);
+		month = end.with_day(1).unwrap_or(end);
+	}
+	ends.reverse();
+	ends
+}
+
+/// Income and costs in a trial balance, each by its normal balance.
+fn income_and_costs(report: &TrialBalance) -> (i64, i64) {
+	report.rows.iter().fold((0, 0), |(income, costs), row| {
+		match row.account_type.as_str() {
+			"income" => (income + normal_balance("income", row), costs),
+			"expense" => (income, costs + normal_balance("expense", row)),
+			_ => (income, costs),
+		}
+	})
+}
+
+/// Each month's income and costs from trial balances at consecutive
+/// month-ends: a posted entry stays in the books, so one month's figures
+/// are the difference between its end and the end before it.
+fn monthly_figures(reports: &[TrialBalance]) -> Vec<(i64, i64)> {
+	reports
+		.windows(2)
+		.map(|pair| {
+			let (before, after) = (income_and_costs(&pair[0]), income_and_costs(&pair[1]));
+			(after.0 - before.0, after.1 - before.1)
+		})
+		.collect()
+}
+
+/// Income against costs for each of the last twelve months, as paired bars
+/// with a flag on any month that cost more than it brought in, so the books
+/// show the business's rhythm and not only one date's totals. Read once per
+/// sign-in, budget and day, on a desktop window.
+fn monthly_chart(
+	screen: &Screen,
+	entity_id: &str,
+	today: NaiveDate,
+	currency: &str,
+) -> Option<Element> {
+	if !reads_months() {
+		return None;
+	}
+	let session = screen.session.clone();
+	let entity = entity_id.to_owned();
+	let months = remember_keyed(
+		&("books-months", session.generation(), &entity, today),
+		|| None::<Vec<(i64, i64)>>,
+	);
+	let read_key = ("books-months-read", session.generation(), entity.clone(), today);
+	remember_keyed(&read_key, move || {
+		tasks::spawn(async move {
+			let read = session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move {
+						let reads = month_ends(today).into_iter().map(|date| {
+							let (client, token, entity) = (client.clone(), token.clone(), entity.clone());
+							async move { client.trial_balance(&token, &entity, &wire_date(date)).await }
+						});
+						futures::future::try_join_all(reads).await
+					}
+				})
+				.await;
+			if let Ok(reports) = read {
+				let _ = months.try_set(Some(monthly_figures(&reports)));
+			}
+		});
+		true
+	});
+	let all = months.get()?;
+	// Months before the first entry are left out, rather than drawn as a
+	// row of empty slots the business never had.
+	let first = all
+		.iter()
+		.position(|(income, costs)| *income != 0 || *costs != 0)?;
+	let figures = &all[first..];
+	let ends = month_ends(today);
+	let labels: Vec<String> = ends[1 + first..]
+		.iter()
+		.map(|date| {
+			if *date == today {
+				format!("{} so far", date.format("%b"))
+			} else {
+				date.format("%b").to_string()
+			}
+		})
+		.collect();
+	let income: i64 = figures.iter().map(|(income, _)| income).sum();
+	let costs: i64 = figures.iter().map(|(_, costs)| costs).sum();
+	let short = figures[..figures.len() - 1]
+		.iter()
+		.filter(|(income, costs)| costs > income)
+		.count();
+	let words = format!(
+		"{} came in and {} went on costs {}.{}",
+		amount(income, currency),
+		amount(costs, currency),
+		if first == 0 {
+			"over the last twelve months".to_owned()
+		} else {
+			format!("since {}", labels[0])
+		},
+		match short {
+			0 => " Every full month brought in at least what it cost.".to_owned(),
+			1 => " One full month cost more than it brought in.".to_owned(),
+			count => format!(" {count} full months cost more than they brought in."),
+		}
+	);
+	let last = figures.len() - 1;
+	let labels_first = labels[0].clone();
+	let chart = crate::components::charts::BarChart::new("books-months", words, currency.to_owned(), labels)
+		.bars(crate::components::charts::Bars::new(
+			"Income",
+			figures.iter().map(|(income, _)| *income).collect(),
+			MINT,
+			leptoskit_skribble::FillStyle::Hachure,
+		))
+		.bars(crate::components::charts::Bars::new(
+			"Costs",
+			figures.iter().map(|(_, costs)| *costs).collect(),
+			CORAL,
+			leptoskit_skribble::FillStyle::CrossHatch,
+		))
+		.flag(
+			figures[..last]
+				.iter()
+				.enumerate()
+				.filter(|(_, (income, costs))| costs > income)
+				.map(|(index, _)| index)
+				.collect(),
+			"Cost more than came in",
+		)
+		.now(last)
+		.unfinished(last);
+	Some(
+		View()
+			.class("w-full gap-2")
+			.test_id("books-months")
+			.child(calm::section_heading(&if first == 0 {
+				"Income and costs, last 12 months".to_owned()
+			} else {
+				format!("Income and costs since {}", labels_first)
+			}))
+			.child(chart.render()),
+	)
+}
+
 fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
 	report
 		.rows
@@ -1334,7 +1506,14 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				}
 				(Segment::Entries | Segment::Receipts, _) => View(),
 			};
-			View().class("w-full gap-6").children(glance).child(tables)
+			let months = (wide && segment == Segment::TrialBalance && snapshot.date == snapshot.today)
+				.then(|| monthly_chart(&screen, &route.entity_id, snapshot.today, &report.currency_code))
+				.flatten();
+			View()
+				.class("w-full gap-6")
+				.children(glance)
+				.children(months)
+				.child(tables)
 		}
 	};
 
@@ -1426,6 +1605,30 @@ mod tests {
 			total_debit_minor: totals.0,
 			total_credit_minor: totals.1,
 		}
+	}
+
+	#[test]
+	fn month_ends_run_a_year_up_to_today() {
+		let today = NaiveDate::from_ymd_opt(2026, 3, 14).unwrap();
+		let ends = month_ends(today);
+		assert_eq!(ends.len(), 13);
+		// The end of March 2025 opens April, the first of twelve months.
+		assert_eq!(ends[0], NaiveDate::from_ymd_opt(2025, 3, 31).unwrap());
+		assert_eq!(ends[1], NaiveDate::from_ymd_opt(2025, 4, 30).unwrap());
+		assert_eq!(ends[11], NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+		assert_eq!(ends[12], today);
+	}
+
+	#[test]
+	fn a_month_is_the_difference_between_two_month_ends() {
+		let books = |sales: i64, rent: i64| {
+			let mut report = report(&[(0, sales), (rent, 0)], (rent, sales));
+			report.rows[0].account_type = "income".into();
+			report.rows[1].account_type = "expense".into();
+			report
+		};
+		let figures = monthly_figures(&[books(1_000, 200), books(2_500, 900), books(2_500, 1_400)]);
+		assert_eq!(figures, vec![(1_500, 700), (0, 500)]);
 	}
 
 	#[test]

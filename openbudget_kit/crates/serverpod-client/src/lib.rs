@@ -284,6 +284,27 @@ pub enum ReportGrouping {
 	Payee,
 }
 
+/// Net worth on one date, in the reporting currency.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorthPoint {
+	/// The last day of the period, or today for the last point.
+	pub date: String,
+	pub assets_minor: i64,
+	pub liabilities_minor: i64,
+	pub net_worth_minor: i64,
+	/// False when a balance had no rate to convert it, so it was left out.
+	pub is_complete: bool,
+}
+
+/// Net worth at the end of each period in a range.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorthHistory {
+	pub currency_code: String,
+	pub points: Vec<NetWorthPoint>,
+}
+
 /// One group of spending and inflows in the entity's base minor units.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -770,6 +791,30 @@ impl Client {
 			&serde_json::json!({
 				"entityId": entity_id, "fromMonth": from_month, "toMonth": to_month,
 				"grouping": grouping, "byMonth": by_month
+			}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Reads one budget's net worth at the end of each month from `from` to
+	/// `to` (both `yyyy-mm-dd`), with `to` itself as the last point when it
+	/// falls inside a month.
+	pub async fn report_net_worth_history(
+		&self,
+		token: &str,
+		entity_id: &str,
+		from: &str,
+		to: &str,
+	) -> Result<NetWorthHistory, Error> {
+		self.call(
+			"report",
+			"netWorthHistory",
+			&serde_json::json!({
+				"fromDate": format!("{from}T00:00:00.000Z"),
+				"toDate": format!("{to}T00:00:00.000Z"),
+				"granularity": "month",
+				"entityIds": [entity_id]
 			}),
 			Some(token),
 		)
