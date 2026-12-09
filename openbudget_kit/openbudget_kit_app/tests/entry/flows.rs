@@ -572,7 +572,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/books/journals/new",
-			"Start with a receipt.",
+			"A photo or PDF, read for you.",
 			Some("Back to Book entries"),
 			vec![],
 		),

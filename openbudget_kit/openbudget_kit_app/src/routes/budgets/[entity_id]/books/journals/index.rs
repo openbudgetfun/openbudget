@@ -77,7 +77,8 @@ fn books_currency(entity_id: &str) -> Option<String> {
 		.map(|entity| entity.base_currency_code)
 }
 
-/// A draft is marked; a posted entry, the usual state, is not.
+/// A draft wears the sun pill of something still to do; a posted entry,
+/// the usual state, gets a quiet tick.
 pub(crate) fn status_tag(journal: &Journal) -> Element {
 	let draft = journal.status == "draft";
 	let label = if journal.reversal_of_journal_id.is_some() {
@@ -85,18 +86,44 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 	} else {
 		display_kind(&journal.status).to_owned()
 	};
-	let tag = View()
-		.class("self-start rounded-[0.5625rem] px-2 py-0.5")
+	if draft {
+		let (wash, words) = SUN.badge();
+		return View()
+			.class("self-start rounded-[0.5625rem] border px-2 py-0.5")
+			.class(tone_class("bg", wash))
+			.class(tone_class("border", SUN.pen))
+			.child(
+				Text(label)
+					.class("text-[0.8125rem] font-semibold")
+					.class(tone_class("text", words)),
+			);
+	}
+	View()
+		.class("self-start flex-row items-center gap-1 py-0.5")
+		.child(crate::components::ledger_icons::Icon::Check.draw("size-3.5", FUNDED_PEN))
 		.child(
 			Text(label)
-				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", if draft { INK } else { INK_3 })),
-		);
-	if draft {
-		tag.class("border").class(tone_class("border", BALLPOINT))
-	} else {
-		tag
+				.class("text-[0.8125rem]")
+				.class(tone_class("text", INK_2)),
+		)
+}
+
+/// Where an entry's money went and came from, in the accounts its lines
+/// use: "Professional fees ← Starling business". Empty when the server did
+/// not say.
+fn accounts_line(journal: &Journal) -> Option<(String, String)> {
+	let debits = journal.debit_account_names.as_deref().unwrap_or_default();
+	let credits = journal.credit_account_names.as_deref().unwrap_or_default();
+	if debits.is_empty() && credits.is_empty() {
+		return None;
 	}
+	let to = debits.join(", ");
+	let from = credits.join(", ");
+	Some(match (to.is_empty(), from.is_empty()) {
+		(false, false) => (format!("{to} ← {from}"), format!("{to} from {from}")),
+		(false, true) => (to.clone(), to),
+		_ => (format!("← {from}"), format!("from {from}")),
+	})
 }
 
 /// The entries as a phone lists them: the note, then the date and status,
@@ -118,10 +145,13 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 		let title = title(&journal);
 		let reference = journal.reference.trim().to_owned();
 		let status = display_kind(&journal.status);
+		let draft = journal.status == "draft";
 		let figure = size(&journal, currency.as_deref());
+		let accounts = accounts_line(&journal);
 		let phrase = [
 			title.clone(),
 			figure.clone().unwrap_or_default(),
+			accounts.as_ref().map(|(_, spoken)| spoken.clone()).unwrap_or_default(),
 			date.clone(),
 			status.to_owned(),
 			reference.clone(),
@@ -140,9 +170,13 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 						View()
 							.class("min-w-0 flex-1 gap-1")
 							.child(Text(title).class("text-base"))
+							.children(accounts.map(|(shown, _)| {
+								calm::one_line(shown, calm::Line::Small, "")
+									.class(tone_class("text", INK_2))
+							}))
 							.child(
 								Text(
-									[date, status.to_owned(), reference]
+									[date, if draft { String::new() } else { status.to_owned() }, reference]
 										.into_iter()
 										.filter(|part| !part.is_empty())
 										.collect::<Vec<_>>()
@@ -153,11 +187,16 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 							),
 					)
 					// The amount where a phone's eye lands, on the right.
-					.children(figure.map(|figure| {
-						Text(figure)
-							.class(FIGURES)
-							.class("shrink-0 text-base font-semibold")
-					}))
+					.child(
+						View()
+							.class("shrink-0 items-end gap-1")
+							.children(figure.map(|figure| {
+								Text(figure)
+									.class(FIGURES)
+									.class("text-base font-semibold")
+							}))
+							.children(draft.then(|| status_tag(&journal))),
+					)
 					.child(crate::components::calm::chevron())
 					.on_press(move || {
 						nav.navigate(JournalDetail {
@@ -195,6 +234,7 @@ pub(crate) fn register_table(
 			"min-w-0 flex-1",
 			false,
 		))
+		.child(ledger_layout::column("Accounts", "min-w-0 flex-1", false))
 		.child(ledger_layout::column("Amount", "w-32", true))
 		.child(ledger_layout::column("Status", "w-28", false));
 	let currency = books_currency(entity_id);
@@ -238,6 +278,16 @@ pub(crate) fn register_table(
 					.child(calm::one_line(title(journal), calm::Line::Body, "")),
 			))
 			.child(cell(
+				"min-w-0 flex-1",
+				accounts_line(journal).map_or_else(
+					|| View(),
+					|(shown, _)| {
+						calm::one_line(shown, calm::Line::Small, "")
+							.class(tone_class("text", INK_2))
+					},
+				),
+			))
+			.child(cell(
 				"w-32 items-end pr-1",
 				Text(size(journal, currency.as_deref()).unwrap_or_default())
 					.class(FIGURES)
@@ -246,6 +296,9 @@ pub(crate) fn register_table(
 			.child(cell("w-28", status_tag(journal)));
 		Some(if selected {
 			row.class(tone_class("bg", SELECT))
+		} else if journal.status == "draft" {
+			// The one row still to act on, lightly in the draft's sun.
+			row.class(tone_class("bg", SUN.wash))
 		} else {
 			row
 		})
@@ -590,5 +643,35 @@ mod tests {
 			field.x + field.width <= frame.x + frame.width - 12.0,
 			"{field:?} in {frame:?}"
 		);
+	}
+}
+
+#[cfg(test)]
+mod accounts_tests {
+	use super::*;
+
+	fn journal(debits: &[&str], credits: &[&str]) -> Journal {
+		serde_json::from_value(serde_json::json!({
+			"id": "j", "entityId": "e", "date": "2026-12-01T00:00:00.000Z", "reference": "",
+			"status": "posted", "source": "manual",
+			"debitAccountNames": debits, "creditAccountNames": credits,
+		}))
+		.unwrap()
+	}
+
+	#[test]
+	fn an_entry_says_where_its_money_went_and_came_from() {
+		assert_eq!(
+			accounts_line(&journal(&["Professional fees"], &["Starling business"])),
+			Some((
+				"Professional fees ← Starling business".to_owned(),
+				"Professional fees from Starling business".to_owned()
+			))
+		);
+		assert_eq!(
+			accounts_line(&journal(&["Rent", "VAT"], &["Bank"])).map(|(shown, _)| shown),
+			Some("Rent, VAT ← Bank".to_owned())
+		);
+		assert_eq!(accounts_line(&journal(&[], &[])), None);
 	}
 }

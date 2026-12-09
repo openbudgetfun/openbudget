@@ -33,32 +33,37 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 	let open_bank = navigation.clone();
 	let open_manual = navigation.clone();
 	let open_receipt = navigation.clone();
+	// Three sources, three hues, side by side where there is room.
+	let card = |choice: Element| View().class("min-w-0 min-[900px]:flex-1").child(choice);
 	let body = View()
-		.class("gap-2")
-		.child(calm::choice_card(
+		.class("w-full gap-2 min-[900px]:flex-row min-[900px]:items-stretch min-[900px]:gap-4")
+		.child(card(calm::choice_card_in(
+			crate::theme::SKY,
 			Icon::Accounts,
 			"Choose a bank transaction",
-			"Start with a bank transaction.",
+			"Book a line from the bank.",
 			None,
 			true,
 			move || open_bank.navigate(bank.clone()),
-		))
-		.child(calm::choice_card(
+		)))
+		.child(card(calm::choice_card_in(
+			crate::theme::MINT,
 			Icon::Camera,
 			"Add a receipt",
-			"Start with a receipt.",
+			"A photo or PDF, read for you.",
 			None,
 			true,
 			move || open_receipt.navigate(receipt.clone()),
-		))
-		.child(calm::choice_card(
+		)))
+		.child(card(calm::choice_card_in(
+			crate::theme::GRAPE,
 			Icon::Pen,
 			"Enter manually",
-			"Write the lines yourself.",
+			"Write each line yourself.",
 			None,
 			true,
 			move || open_manual.navigate(manual.clone()),
-		));
+		)));
 
 	calm::page(
 		Some(calm::back(navigation, "Book entries", journals)),

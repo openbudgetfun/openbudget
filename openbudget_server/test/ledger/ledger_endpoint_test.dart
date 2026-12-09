@@ -921,6 +921,9 @@ void main() {
         };
         expect(sizes[small.id], 12500);
         expect(sizes[large.id], 40000);
+        final entry = listed.singleWhere((journal) => journal.id == large.id);
+        expect(entry.debitAccountNames, [bank.name]);
+        expect(entry.creditAccountNames, [equity.name]);
       });
 
       test('then a draft deletes and posted journals never do', () async {

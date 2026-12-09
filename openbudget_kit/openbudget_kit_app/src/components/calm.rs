@@ -759,16 +759,40 @@ pub(crate) fn choice_card(
 	enabled: bool,
 	press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let hue = crate::theme::hue_for(name);
+	choice_card_in(crate::theme::hue_for(name), icon, name, detail, figure, enabled, press)
+}
+
+/// A choice card in a chosen hue, for a set of choices that must each look
+/// different.
+pub(crate) fn choice_card_in(
+	hue: crate::theme::Hue,
+	icon: Icon,
+	name: &str,
+	detail: &str,
+	figure: Option<String>,
+	enabled: bool,
+	press: impl Fn() + Send + Sync + 'static,
+) -> Element {
 	let (wash, pen) = hue.badge();
+	// The card's face is already the light wash, so on paper the icon tile
+	// is paper ringed in the hue's pen, or it would vanish into the card.
+	let tile = leptoskit_skribble::Tone {
+		light: crate::theme::PAPER.light,
+		dark: wash.dark,
+	};
+	let ring = leptoskit_skribble::Tone {
+		light: hue.pen.light,
+		dark: wash.dark,
+	};
 	let row = Pressable(name.to_owned())
 		.enabled(enabled)
 		.on_press(press)
 		.class("relative min-h-14 w-full flex-row items-center gap-3 px-3 py-2")
 		.child(
 			View()
-				.class("size-9 shrink-0 items-center justify-center rounded-lg")
-				.class(tone_class("bg", wash))
+				.class("size-9 shrink-0 items-center justify-center rounded-lg border")
+				.class(tone_class("bg", tile))
+				.class(tone_class("border", ring))
 				.aria_hidden(true)
 				.child(icon.draw("size-5", pen).test_id("plan-button-icon")),
 		)
