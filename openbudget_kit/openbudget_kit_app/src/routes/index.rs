@@ -119,9 +119,11 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 		.child(
 			View()
 				.class(crate::theme::BODY)
-				.class(
-					"min-h-screen w-full items-center justify-start px-3 pt-1 pb-3 md:justify-center md:px-12 md:py-12",
-				)
+				.class("min-h-screen w-full items-center px-3 pb-3 md:justify-center md:px-12 md:py-12")
+				// A form starts at the top of a phone, under its back link, so
+				// the keyboard leaves its button in view; the welcome, which
+				// has no back link, keeps its breathing room and its centre.
+				.class(if actions.is_some() { "justify-center pt-6" } else { "justify-start pt-1" })
 				.child(
 					View()
 						.class(
@@ -194,7 +196,8 @@ pub(crate) fn step_ribbon(number: usize, names: [&str; 3]) -> Element {
 				.child(
 					Text((*name).to_owned())
 						.class("text-sm")
-						.class(if step == number { "font-bold" } else { "" })
+						// A phone has room for the current step's name only.
+						.class(if step == number { "font-bold" } else { "max-[599px]:hidden" })
 						.class(tone_class("text", if step == number { crate::theme::INK } else { crate::theme::INK_2 })),
 				),
 		);
