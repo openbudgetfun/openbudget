@@ -7,7 +7,6 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::AuthSuccess;
@@ -38,8 +37,6 @@ use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::FIGURES;
-use crate::theme::INK_2;
-use crate::theme::LARGE_LEADING;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Register;
@@ -251,19 +248,15 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(calm::back(navigation, "Home", Home))
 		.child(
 			View()
-				.class("flex-row items-center gap-3 md:flex-col md:items-start md:gap-3")
+				.class("flex-row items-center gap-3")
 				.child(brand_mark("size-9 md:size-12 lg:size-14"))
 				.child(
 					entry_title("Create an account")
-						.class("min-w-0 flex-1 text-3xl md:w-full md:text-4xl lg:text-5xl")
-						.class(LARGE_LEADING),
+						.class("min-w-0 flex-1 text-3xl md:text-4xl lg:text-5xl")
+						.class(crate::theme::LEADING),
 				),
 		)
-		.child(
-			Text(format!("Step {number} of 3"))
-				.class("text-sm font-semibold")
-				.class(tone_class("text", INK_2)),
-		)
+		.child(crate::routes::index::step_ribbon(number, ["Your email", "The code", "A password"]))
 		.child(Text(format!("{hint}.")).class("text-base md:text-lg lg:text-xl"));
 
 	let main = match step {

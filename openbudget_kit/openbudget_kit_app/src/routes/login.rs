@@ -89,7 +89,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 		.child(sign_in_form(navigation, &session, state, after))
 		.child(
 			View()
-				.class("gap-1 md:flex-row md:flex-wrap md:gap-x-6")
+				.class("gap-1")
 				.child(
 					onward("Forgot your password?")
 						.role(Role::Link)

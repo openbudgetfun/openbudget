@@ -229,6 +229,7 @@ async fn registration_says_where_the_code_went_and_can_send_another() {
 			let mut api = Fixture::signed_out().await;
 			let (mut tester, _) = entry(&api, Register).await;
 			tester.get_by_text("Step 1 of 3").unwrap();
+			tester.get(&Finder::label("Step 1 of 3: Your email")).unwrap();
 			tester.tap(&button("Send a code")).unwrap();
 			tester.find(&alert("Enter your email address.")).unwrap();
 			api.quiet().await;
@@ -244,6 +245,7 @@ async fn registration_says_where_the_code_went_and_can_send_another() {
 			)
 			.await;
 			tester.get_by_text("Step 2 of 3").unwrap();
+			tester.get(&Finder::label("Step 2 of 3: The code")).unwrap();
 			let code = tester.find(&Finder::label("Verification code")).unwrap();
 			assert_eq!(
 				code.props.aria.as_ref().unwrap().description.as_deref(),
