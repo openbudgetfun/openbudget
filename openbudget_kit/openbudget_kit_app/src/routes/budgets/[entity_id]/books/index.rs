@@ -267,7 +267,7 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 /// them: bank lines nobody has booked yet. Only accounts in the books'
 /// currency count, and only against today's trial balance, because a bank
 /// balance is always today's. Zero when everything is booked.
-fn unbooked(bank: &[Account], report: &TrialBalance) -> i64 {
+pub(crate) fn unbooked(bank: &[Account], report: &TrialBalance) -> i64 {
 	bank.iter()
 		.filter(|account| {
 			account.closed_at.is_none() && account.currency_code == report.currency_code
