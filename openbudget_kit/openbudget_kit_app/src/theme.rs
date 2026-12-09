@@ -281,6 +281,9 @@ pub const DROP_WASH: Tone = Tone {
 
 /// The highlighter behind funded and available amounts.
 pub const FUNDED_MARKER: Tone = tone(0xa8_ef_cb, 0x5e_e6_b0);
+/// The highlighter behind money that is there but has no job yet, such as
+/// Ready to assign above zero: the coin's yellow, never the mint of "done".
+pub const WAITING_MARKER: Tone = SUN.fill;
 /// The pen for funded and available amounts, and the colour of money notes.
 pub const FUNDED_PEN: Tone = tone(0x0b_7a_4b, 0x5e_e6_b0);
 /// The highlighter behind an amount that needs more money.

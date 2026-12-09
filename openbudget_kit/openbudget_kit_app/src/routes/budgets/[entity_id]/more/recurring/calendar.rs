@@ -62,6 +62,14 @@ impl Schedule {
 		self.dates(self.next, last).take(count).collect()
 	}
 
+	/// The date it last landed on, one step before its next, if it already
+	/// existed then: the server posted it on that date.
+	pub(super) fn last_posted(&self) -> Option<NaiveDate> {
+		let last = Cadence::from(self.row.frequency).back(self.next)?;
+		let made = DateTime::parse_from_rfc3339(self.row.created_at.as_deref()?).ok()?;
+		(made.date_naive() <= last).then_some(last)
+	}
+
 	/// Whether its end date has passed, so it has finished rather than
 	/// been paused.
 	pub(super) fn ended(&self) -> bool {
@@ -98,6 +106,13 @@ impl From<RecurrenceFrequency> for Cadence {
 }
 
 impl Cadence {
+	fn back(self, date: NaiveDate) -> Option<NaiveDate> {
+		match self {
+			Self::Days(days) => date.checked_sub_days(Days::new(days)),
+			Self::Months(months) => date.checked_sub_months(Months::new(months)),
+		}
+	}
+
 	fn advance(self, date: NaiveDate) -> Option<NaiveDate> {
 		match self {
 			Self::Days(days) => date.checked_add_days(Days::new(days)),

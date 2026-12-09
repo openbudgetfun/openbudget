@@ -276,6 +276,9 @@ enum Standing {
 	Funded,
 	/// Its category is short by this much this month.
 	Needs(String),
+	/// It already came out this month, on this date, and lands next month.
+	Paid(NaiveDate),
+
 	Income,
 	/// Money out with no category: nothing sets money aside for it.
 	Uncategorised,
@@ -330,7 +333,18 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 		.and_then(|first| first.checked_add_months(Months::new(1)))
 		.and_then(|next| next.pred_opt())
 		.unwrap_or(snapshot.today);
-	let landings = schedule.dates(snapshot.today, month_end).count().max(1) as i64;
+	let landings = schedule.dates(snapshot.today, month_end).count() as i64;
+	let month_start = snapshot.today.with_day(1).unwrap_or(snapshot.today);
+	if landings == 0
+		&& let Some(paid) = schedule.last_posted()
+		&& paid >= month_start
+		&& paid <= snapshot.today
+	{
+		// This month's has come out and the next is next month's: asking
+		// this month's money for it again would count the bill twice.
+		return Standing::Paid(paid);
+	}
+	let landings = landings.max(1);
 	let need = row.amount_minor.saturating_neg().saturating_mul(landings);
 	if envelope.available_minor >= need {
 		Standing::Funded
@@ -348,6 +362,7 @@ impl Standing {
 			Self::Due => "Due".into(),
 			Self::Funded => "Funded".into(),
 			Self::Needs(short) => format!("Needs {short}"),
+			Self::Paid(date) => format!("Paid {}", day(*date)),
 			Self::Uncategorised => "Pick a category".into(),
 			Self::Income => "Income".into(),
 			Self::Unknown(words) => words.clone(),
@@ -369,6 +384,9 @@ impl Standing {
 					"size-3.5",
 					seed,
 				)
+			}
+			Self::Paid(_) => {
+				calm::money_marker(MoneyState::Funded, &self.words(), "text-sm", "size-3.5", seed)
 			}
 			Self::Due => {
 				View()
@@ -1606,6 +1624,22 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 			days[date.day0() as usize].push(schedule);
 		}
 	}
+	// What already came out this month stays on its day, ticked, so the
+	// month's bills do not vanish from the calendar once they are paid.
+	let mut paid: Vec<Vec<&Schedule>> = vec![Vec::new(); last.day() as usize];
+	for schedule in snapshot
+		.schedules
+		.iter()
+		.filter(|schedule| schedule.row.is_active)
+	{
+		if let Some(date) = schedule.last_posted()
+			&& date >= month
+			&& date <= last
+			&& date <= snapshot.today
+		{
+			paid[date.day0() as usize].push(schedule);
+		}
+	}
 	let step = |by: i32| {
 		let target = if by < 0 {
 			month.checked_sub_months(Months::new(1))
@@ -1704,9 +1738,18 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							)
 						})
 						.collect::<Vec<_>>();
-					let label = match names.len() {
-						0 => format!("{}, nothing scheduled", date.format("%A %-d %B")),
-						_ => format!("{}: {}", date.format("%A %-d %B"), names.join(", ")),
+					let settled = &paid[index as usize];
+					let paid_names = settled
+						.iter()
+						.map(|schedule| format!("{} paid", name(&schedule.row)))
+						.collect::<Vec<_>>();
+					let label = match (names.len(), paid_names.len()) {
+						(0, 0) => format!("{}, nothing scheduled", date.format("%A %-d %B")),
+						_ => format!(
+							"{}: {}",
+							date.format("%A %-d %B"),
+							names.into_iter().chain(paid_names).collect::<Vec<_>>().join(", ")
+						),
 					};
 					let today = date == snapshot.today;
 					let selected = chosen == Some(date);
@@ -1761,8 +1804,12 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							.class(tone_class("text", hue))
 					});
 					let past = date < snapshot.today;
-					let more = (landing.len() > 3).then(|| {
-						Text(format!("+{}", landing.len() - 3))
+					let ticks = settled
+						.iter()
+						.take(3usize.saturating_sub(landing.len()))
+						.map(|_| Icon::Check.draw("size-3", INK_3));
+					let more = (landing.len() + settled.len() > 3).then(|| {
+						Text(format!("+{}", landing.len() + settled.len() - 3))
 							.class("text-[0.8125rem] leading-4")
 							.class(tone_class("text", INK_2))
 					});
@@ -1789,6 +1836,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 								.aria_hidden(true)
 								.class("flex-row flex-wrap items-center justify-center gap-0.5")
 								.children(marks)
+								.children(ticks)
 								.children(more),
 						)
 						.children(total.map(|total| total.aria_hidden(true)))
@@ -1810,17 +1858,18 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		}
 		Some(date) => {
 			let landing = &days[date.day0() as usize];
+			let settled = &paid[date.day0() as usize];
 			View()
 				.class("gap-1")
 				.child(
 					Heading(3, date.format("%A %-d %B").to_string()).class("text-base font-bold"),
 				)
-				.children(landing.is_empty().then(|| {
+				.children((landing.is_empty() && settled.is_empty()).then(|| {
 					Text("Nothing lands on this day.")
 						.class("text-sm")
 						.class(tone_class("text", INK_2))
 				}))
-				.children(landing.iter().filter_map(|schedule| {
+				.children(landing.iter().map(|schedule| (schedule, false)).chain(settled.iter().map(|schedule| (schedule, true))).filter_map(|(schedule, done)| {
 					let id = schedule.row.id.clone()?;
 					let figure = amount(&schedule.row, snapshot.account(schedule));
 					Some(
@@ -1833,9 +1882,10 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 									..route.clone()
 								},
 								format!(
-									"{}, {}",
+									"{}, {}{}",
 									name(&schedule.row),
-									calm::spoken_amount(&figure)
+									calm::spoken_amount(&figure),
+									if done { ", paid" } else { "" }
 								),
 							)
 							.role(Role::Link)
@@ -1848,6 +1898,12 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 								"",
 							))
 							.child(View().class("flex-1"))
+							.children(done.then(|| {
+								View()
+									.class("shrink-0 flex-row items-center gap-1")
+									.child(Icon::Check.draw("size-3.5", INK_3))
+									.child(Text("Paid").class("text-sm").class(tone_class("text", INK_2)))
+							}))
 							.child(
 								Text(shown(&schedule.row, snapshot.account(schedule)))
 									.class(FIGURES)
@@ -1861,7 +1917,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 	// What the month's schedules take and bring, as two chips over the grid.
 	let totals = snapshot.month.as_ref().map(|budget| {
 		let currency = budget.currency_code.as_str();
-		let (out, inward) = days.iter().flatten().filter(|schedule| !tops_up(&schedule.row)).fold((0_i64, 0_i64), |(out, inward), schedule| {
+		let (out, inward) = days.iter().chain(paid.iter()).flatten().filter(|schedule| !tops_up(&schedule.row)).fold((0_i64, 0_i64), |(out, inward), schedule| {
 			let minor = schedule.row.amount_minor;
 			if minor < 0 { (out.saturating_add(-minor), inward) } else { (out, inward.saturating_add(minor)) }
 		});
