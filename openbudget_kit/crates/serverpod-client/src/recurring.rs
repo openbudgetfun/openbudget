@@ -34,6 +34,9 @@ pub struct RecurringTransaction {
 	pub memo: Option<String>,
 	pub end_date: Option<String>,
 	pub is_active: bool,
+	/// When the schedule was made, so a date before it was never posted.
+	#[serde(default)]
+	pub created_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

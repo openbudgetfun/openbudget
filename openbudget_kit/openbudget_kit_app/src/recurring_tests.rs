@@ -437,6 +437,50 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 }
 
 #[tokio::test]
+async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			// Rent came out today and next lands a month on, so its category
+			// is spent: this month's money must not be asked for it again.
+			let paid = today();
+			let next = paid.checked_add_months(Months::new(1)).unwrap();
+			let mut rent = Household::full().row("rent");
+			rent["nextDate"] = json!(wire(next));
+			rent["createdAt"] = json!("2026-01-01T09:30:00.000Z");
+			let mut household = Household::full().with("rent", Some(rent));
+			household.month = month(vec![
+				envelope("rent", "🏠 Rent", 0),
+				envelope("bills", "Phone and internet", 1_000),
+				envelope("travel", "Travel", 5_000),
+			]);
+			let (mut tester, _) =
+				ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
+			let back = next.checked_sub_months(Months::new(1)).unwrap();
+			let words = format!("Paid {}", day(back));
+			assert_eq!(tester.query_all_by_text(&words).len(), 1);
+			assert!(tester.query_all_by_text("Needs £900.00").is_empty());
+			// The calendar keeps it on the day it came out, ticked.
+			tester
+				.find(&Finder::label(format!("{}: Rent paid", back.format("%A %-d %B"))))
+				.unwrap();
+			// Without its creation date nothing says it was posted, so the
+			// next charge is still weighed against this month's money.
+			let mut fresh = household.row("rent");
+			fresh["createdAt"] = json!(wire(next));
+			let fresh = household.clone().with("rent", Some(fresh));
+			drop(tester);
+			api.quiet().await;
+			let mut api = Fixture::new().await;
+			let (tester, _) = ready(&mut api, Recurring::new("home"), 1440.0, &fresh).await;
+			assert_eq!(tester.query_all_by_text("Needs £900.00").len(), 1);
+			assert!(tester.query_all_by_text(&words).is_empty());
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn adding_what_is_due_is_sent_once_and_a_lost_reply_waits_for_a_fresh_read() {
 	LocalSet::new()
 		.run_until(async {

@@ -466,7 +466,13 @@ fn marker_with(
 	seed: i64,
 	tick: bool,
 ) -> Element {
-	let ink = OPENBUDGET.on(state.marker());
+	// Mint means done, so money still waiting for a job wears the coin's
+	// yellow instead.
+	let marker = match state {
+		MoneyState::Funded if !tick => crate::theme::WAITING_MARKER,
+		_ => state.marker(),
+	};
+	let ink = OPENBUDGET.on(marker);
 	let icon = match state {
 		MoneyState::Funded if tick => Some(Icon::Check),
 		MoneyState::Funded => None,
@@ -477,7 +483,7 @@ fn marker_with(
 	WiredHighlight::builder()
 		.theme(OPENBUDGET)
 		.kind(HighlightKind::Marker)
-		.color(state.marker())
+		.color(marker)
 		.seed(seed)
 		.children(
 			Fragment::new().with(

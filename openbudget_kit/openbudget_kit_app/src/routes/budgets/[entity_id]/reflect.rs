@@ -1299,6 +1299,12 @@ fn categories(
 			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
 			.collect::<Vec<_>>()
 	};
+	let largest = report
+		.categories
+		.iter()
+		.map(|category| category.spent)
+		.max()
+		.unwrap_or_default();
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);
@@ -1313,10 +1319,11 @@ fn categories(
 			cat: Some(category.key().to_owned()),
 			..route.clone()
 		};
-		// Each bar is the category's true share of the spending, the same
-		// number written beside it.
+		// Bars are measured against the largest category, so the top one
+		// fills its track and the rest read against it; the share of all
+		// spending is the number written beside each.
 		let bar = share_bar(
-			category.spent as f64 / total.max(1) as f64,
+			category.spent as f64 / largest.max(1) as f64,
 			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
 		);
