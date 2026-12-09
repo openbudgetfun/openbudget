@@ -539,6 +539,10 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
+		 @media(max-width:899px){{
+		   [data-testid=register-filters]{{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}}
+		   [data-testid=register-filters] > *{{flex-shrink:0}}
+		 }}
 		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
 		 [data-testid=register-cell-text]{{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 		 @media(min-width:900px){{
