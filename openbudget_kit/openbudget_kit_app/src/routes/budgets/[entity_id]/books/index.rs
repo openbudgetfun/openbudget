@@ -322,7 +322,12 @@ fn summary(
 				"Everything the business owns".to_owned()
 			},
 		),
-		("Owes", CORAL, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned()),
+		// Owing nothing is good news, so it is not drawn in a warning hue.
+		if owed == 0 {
+			("Owes", LIME, amount(0, currency), "All paid up, nothing waiting".to_owned())
+		} else {
+			("Owes", ORANGE, amount(owed, currency), "Bills, tax and loans not paid yet".to_owned())
+		},
 		("Income", SKY, amount(income, currency), "Sales and other income".to_owned()),
 		(
 			if profit < 0 { "Loss" } else { "Profit" },
@@ -426,6 +431,12 @@ fn reads_months() -> bool {
 	return READS_MONTHS.get();
 	#[cfg(not(test))]
 	true
+}
+
+/// Whether Books reads the budget's bank accounts itself, for the money
+/// still to book. Tests leave it to the sidebar's fake, which they answer.
+fn reads_bank() -> bool {
+	cfg!(not(test))
 }
 
 /// The last day of each of the twelve months up to `today`, oldest first,
@@ -762,6 +773,8 @@ struct Open {
 	navigation: Navigation,
 	route: Books,
 	account: Option<String>,
+	/// Whether the chart of accounts lists the accounts at nothing too.
+	unused: RwSignal<bool>,
 }
 
 fn cell(class: &str, right: bool, text: String, style: &str) -> Element {
@@ -877,6 +890,12 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		.child(ledger_layout::column("Code", "w-16", false))
 		.child(ledger_layout::column("Account", "min-w-0 flex-1", false))
 		.child(ledger_layout::column("Balance", "w-32", true));
+	let show_unused = open.unused.get();
+	let hidden = accounts
+		.iter()
+		.filter(|account| unused(report, account))
+		.filter(|account| account.id.is_some() && account.id != open.account)
+		.count();
 	let mut table = View()
 		.role(Role::Table)
 		.aria_label("Chart of accounts")
@@ -902,7 +921,9 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		// strongest figure in the group.
 		let hue = match group.kind {
 			"asset" => MINT,
-			"liability" => CORAL,
+			// Owing is normal for a business: amber, keeping red for a
+			// problem.
+			"liability" => ORANGE,
 			"equity" => GRAPE,
 			"income" => SKY,
 			"expense" => SUN,
@@ -923,19 +944,25 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 								.class(tone_class("text", hue.pen)),
 						),
 				)
-				.child(cell(
-					"w-32",
-					true,
-					amount(group.balance.unwrap_or(0), currency),
-					FIGURES,
-				))
-				.class("font-bold"),
+				.child({
+					let total = group.balance.unwrap_or(0);
+					// A zero total reads as quietly as a zero row.
+					let style = if total == 0 {
+						format!("{FIGURES} {}", tone_class("text", INK_3))
+					} else {
+						format!("{FIGURES} font-bold")
+					};
+					cell("w-32", true, amount(total, currency), &style)
+				}),
 		);
 		for account in group.accounts {
 			let Some(id) = account.id.clone() else {
 				continue;
 			};
 			let selected = open.account.as_deref() == Some(id.as_str());
+			if !show_unused && !selected && unused(report, account) {
+				continue;
+			}
 			let name = open
 				.navigation
 				.link_replace(
@@ -1025,6 +1052,28 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 			claims,
 			true,
 		))
+		.children((hidden > 0).then(|| {
+			let unused = open.unused;
+			let label = match (show_unused, hidden) {
+				(true, _) => "Hide accounts at nothing".to_owned(),
+				(false, 1) => "Show 1 account at nothing".to_owned(),
+				(false, count) => format!("Show {count} accounts at nothing"),
+			};
+			View()
+				.class("items-start pt-1")
+				.child(
+					calm::action(label)
+						.test_id("books-chart-unused")
+						.class(tone_class("text", INK_2))
+						.on_press(move || unused.update(|shown| *shown = !*shown)),
+				)
+		}))
+}
+
+/// An account nothing has moved by the report's date: no row, or a row
+/// that nets to nothing.
+fn unused(report: &TrialBalance, account: &LedgerAccount) -> bool {
+	row_of(report, account).is_none_or(|row| normal_balance(&account.account_type, row) == 0)
 }
 
 /// One account's details: what it is and where it stood on the date.
@@ -1403,6 +1452,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		navigation: navigation.clone(),
 		route: route.clone(),
 		account: route.account.clone(),
+		unused: remember_keyed(&(key.clone(), "unused"), || false),
 	};
 	let tools = snapshot
 		.as_ref()
@@ -1438,6 +1488,11 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					// The sidebar has the bank accounts already; read them
 					// rather than asking again.
 					let bank = BudgetAccounts::for_budget(&screen.session, &route.entity_id);
+					// A phone has no sidebar to read them, so ask here; the
+					// read is shared, so a desk asks only once.
+					if reads_bank() {
+						bank.ensure(&screen.session, navigation, &route.entity_id);
+					}
 					let gap = match bank.state() {
 						AccountsState::Ready(bank) if snapshot.date == snapshot.today => {
 							unbooked(&bank, report)
@@ -1681,6 +1736,74 @@ mod tests {
 			Verdict::TotalsDisagree
 		);
 		assert_eq!(verdict(&report(&[], (0, 0))), Verdict::Balanced);
+	}
+
+	fn ledger(id: &str, code: &str, name: &str, kind: &str) -> LedgerAccount {
+		LedgerAccount {
+			id: Some(id.into()),
+			entity_id: "e".into(),
+			code: code.into(),
+			name: name.into(),
+			account_type: kind.into(),
+			system_role: None,
+			currency_code: Some("GBP".into()),
+			archived_at: None,
+		}
+	}
+
+	#[test]
+	fn the_chart_keeps_accounts_at_nothing_out_of_the_way_until_asked() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::Queries;
+		use leptoskit_testing::WidgetTester;
+		let accounts = vec![
+			ledger("0", "1000", "Bank", "asset"),
+			ledger("1", "1100", "Petty cash", "asset"),
+			ledger("2", "2200", "VAT", "liability"),
+			ledger("3", "3000", "Capital", "equity"),
+		];
+		// Rows "0" and "3" carry the money; "1" nets to nothing and "2" has
+		// no row at all.
+		let mut books = report(&[(50_000, 0), (1_000, 1_000)], (51_000, 1_000));
+		books.rows.push(TrialBalanceRow {
+			ledger_account_id: "3".into(),
+			account_code: "3000".into(),
+			account_name: "Capital".into(),
+			account_type: "equity".into(),
+			system_role: None,
+			debit_minor: 0,
+			credit_minor: 50_000,
+			net_minor: -50_000,
+		});
+		assert!(!unused(&books, &accounts[0]));
+		assert!(unused(&books, &accounts[1]));
+		assert!(unused(&books, &accounts[2]));
+		let shown = RwSignal::new(false);
+		let mut tester = WidgetTester::new(
+			move || {
+				let route = Books::new("e");
+				let open = Open {
+					navigation: Navigation::new(crate::routes::Route::Books(route.clone())),
+					route,
+					account: None,
+					unused: shown,
+				};
+				chart_table(&accounts, &books, &open)
+			},
+			1200.0,
+			1600.0,
+		)
+		.unwrap();
+		tester.get_by_text("Bank").unwrap();
+		tester.get_by_text("Capital").unwrap();
+		assert!(tester.query_by_text("Petty cash").unwrap().is_none());
+		assert!(tester.query_by_text("VAT").unwrap().is_none());
+		// The Liabilities band stays, its zero as quiet as a zero row.
+		tester.get_by_text("Liabilities").unwrap();
+		tester.tap(&Finder::text("Show 2 accounts at nothing")).unwrap();
+		tester.get_by_text("Petty cash").unwrap();
+		tester.get_by_text("VAT").unwrap();
+		tester.get_by_text("Hide accounts at nothing").unwrap();
 	}
 
 	fn bank(ledger: Option<&str>, balance: i64, currency: &str, closed: bool) -> Account {
