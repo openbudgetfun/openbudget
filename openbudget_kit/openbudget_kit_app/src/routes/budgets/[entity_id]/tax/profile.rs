@@ -606,7 +606,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 								entity_id: route.entity_id.clone(),
 							},
 						)),
-						calm::title_in("Tax profile", crate::theme::CORAL),
+						calm::title_in("Tax profile", crate::theme::ORANGE),
 					))
 					.child(
 						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")

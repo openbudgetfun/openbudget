@@ -63,7 +63,7 @@ pub(crate) fn title(journal: &Journal) -> String {
 
 /// An entry's size, the sum of its debits in the budget's currency, where
 /// the server sent it and the currency is known.
-fn size(journal: &Journal, currency: Option<&str>) -> Option<String> {
+pub(crate) fn size(journal: &Journal, currency: Option<&str>) -> Option<String> {
 	Some(crate::components::balances::budget_amount(
 		journal.base_total_minor?,
 		currency?,
@@ -71,7 +71,7 @@ fn size(journal: &Journal, currency: Option<&str>) -> Option<String> {
 }
 
 /// The budget's own currency, which every entry's size is counted in.
-fn books_currency(entity_id: &str) -> Option<String> {
+pub(crate) fn books_currency(entity_id: &str) -> Option<String> {
 	session::current()?
 		.budget_entity(entity_id)
 		.map(|entity| entity.base_currency_code)

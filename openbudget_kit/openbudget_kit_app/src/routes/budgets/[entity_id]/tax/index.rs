@@ -333,7 +333,7 @@ fn key_dates(today: NaiveDate, beside: bool) -> Element {
 			1 => "Tomorrow".to_owned(),
 			n => format!("In {n} days"),
 		};
-		let hue = if index == 0 { crate::theme::CORAL } else { crate::theme::SUN };
+		let hue = if index == 0 { crate::theme::ORANGE } else { crate::theme::SUN };
 		let face = View()
 			.class("gap-1 px-4 py-3")
 			.aria_label(format!("{}, {}. {what}", day.format("%-d %B %Y"), when.to_lowercase()))
@@ -584,7 +584,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 
-	let title = calm::title_in("Taxes", crate::theme::CORAL);
+	let title = calm::title_in("Taxes", crate::theme::ORANGE);
 	let header = if wide {
 		View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
@@ -708,7 +708,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						})).class("text-sm").class(tone_class("text", INK_2)))
 						.child(calm::empty_hero(
 							Icon::Taxes,
-							crate::theme::CORAL,
+							crate::theme::ORANGE,
 							"Set up taxes",
 							if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
 								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."

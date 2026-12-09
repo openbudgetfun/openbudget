@@ -540,11 +540,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				} else {
 					format!("The books show {} more than the bank", money(-gap))
 				},
-				format!(
-					"The bank holds {} and the books show {}. Import the statement to book each line, or enter the difference by hand.",
-					money(account.balance_minor),
-					money(account.balance_minor - gap)
-				),
+				"Import the statement to book each line, or enter the difference by hand.".to_owned(),
 			),
 			Some(_) => (
 				"The books match the bank".to_owned(),
@@ -555,9 +551,51 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				"Lines you import from this account's statement show up here, ready to book. If the bank shows money the books don't, import the statement or enter it by hand.".to_owned(),
 			),
 		};
+		// The sum behind the gap, laid out as one: bank less books.
+		let sum = screen.gap.get().filter(|gap| *gap != 0).map(|gap| {
+			let figure = |label: &str, minor: i64, strong: bool| {
+				View()
+					.class("min-w-[7rem] gap-0.5")
+					.child(
+						Text(label.to_owned())
+							.class("text-[0.8125rem] font-bold tracking-wider")
+							.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+					)
+					.child(
+						Text(money(minor))
+							.class(theme::FIGURES)
+							.class(if strong { "text-xl font-bold" } else { "text-xl" }),
+					)
+			};
+			let sign = |symbol: &str| {
+				Text(symbol.to_owned())
+					.aria_hidden(true)
+					.class("pb-0.5 text-xl")
+					.class(leptoskit_skribble::ink::tone_class("text", theme::INK_3))
+			};
+			View()
+				.test_id("bank-gap-sum")
+				.aria_label(format!(
+					"The bank holds {}, the books show {}, so {} {}.",
+					money(account.balance_minor),
+					money(account.balance_minor - gap),
+					money(gap.abs()),
+					if gap > 0 { "is still to book" } else { "is booked beyond the bank" }
+				))
+				.class("flex-row flex-wrap items-end gap-x-4 gap-y-2")
+				.child(figure("AT THE BANK", account.balance_minor, false).aria_hidden(true))
+				.child(sign("−"))
+				.child(figure("IN THE BOOKS", account.balance_minor - gap, false).aria_hidden(true))
+				.child(sign("="))
+				.child(
+					figure(if gap > 0 { "TO BOOK" } else { "OVER THE BANK" }, gap.abs(), true)
+						.aria_hidden(true),
+				)
+		});
 		let card = View()
 			.class("gap-3 px-5 py-4")
 			.child(Text(headline).class("text-lg font-semibold"))
+			.children(sum)
 			.child(Text(words).class("text-base"))
 			.child(
 				View()

@@ -114,7 +114,7 @@ impl Section {
 			Self::Recurring => SUN,
 			Self::Guide => SKY,
 			Self::Books => TEAL,
-			Self::Taxes => CORAL,
+			Self::Taxes => ORANGE,
 			Self::More => GRAPE,
 		}
 	}

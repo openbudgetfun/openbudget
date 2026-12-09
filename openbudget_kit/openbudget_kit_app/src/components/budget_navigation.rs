@@ -84,7 +84,7 @@ pub(crate) fn navigation_row(
 	let mark = match &route {
 		Route::Recurring(_) => Some((Icon::Recurring, crate::theme::SUN)),
 		Route::Assistant(_) => Some((Icon::Guide, crate::theme::SKY)),
-		Route::Tax(_) => Some((Icon::Taxes, crate::theme::CORAL)),
+		Route::Tax(_) => Some((Icon::Taxes, crate::theme::ORANGE)),
 		Route::Books(_) => Some((Icon::Books, crate::theme::TEAL)),
 		Route::Budgets(_) => Some((Icon::Plan, crate::theme::PINK)),
 		Route::InboxReceipts(_) => Some((Icon::Paperclip, crate::theme::MINT)),
