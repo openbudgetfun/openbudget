@@ -314,6 +314,7 @@ pub(crate) fn pad(
 		let status = capture.status(run.clone());
 		if capture.saved() {
 			View().class("gap-2").child(status).child(body(
+				&jot,
 				session,
 				&pad,
 				&note,
@@ -338,7 +339,7 @@ pub(crate) fn pad(
 					.is_some_and(crate::components::budget_navigation::receipt_inbox_available),
 			))
 	} else {
-		body(session, &pad, &note, &budget, run.clone())
+		body(&jot, session, &pad, &note, &budget, run.clone())
 	};
 	let live = Text(if !saving_receipt && pad.settled == pad.typed {
 		note.spoken()
@@ -705,6 +706,7 @@ fn hints(note: &Note) -> Element {
 }
 
 fn body(
+	jot: &Jot,
 	session: &Session,
 	pad: &Pad,
 	note: &Note,
@@ -728,13 +730,38 @@ fn body(
 	if note.kind == Kind::Suggestions && pad.text.trim().is_empty() {
 		// A blank note shows what it can read, so a first-timer has
 		// something to type.
+		// Each example is a chip that writes itself into the line, so a
+		// thumb can try one without typing.
+		let examples = [
+			("coffee 4.50", crate::theme::PINK),
+			("go to March", crate::theme::GRAPE),
+			("cover my overspending", crate::theme::MINT),
+		];
 		body = body.child(
 			View()
 				.test_id("jot-try")
-				.class("mt-2 flex-row items-start gap-2 rounded-xl px-3 py-2.5")
+				.class("mt-2 gap-2 rounded-xl px-3 py-2.5")
 				.class(tone_class("bg", crate::theme::SKY.wash))
-				.child(Icon::Pen.draw("size-4 shrink-0 mt-0.5", crate::theme::SKY.pen))
-				.child(Text(En.jot_try_typing()).class("min-w-0 shrink text-sm")),
+				.child(
+					View()
+						.class("flex-row items-center gap-2")
+						.child(Icon::Pen.draw("size-4 shrink-0", crate::theme::SKY.pen))
+						.child(Text(En.jot_try_these()).class("min-w-0 shrink text-sm font-semibold")),
+				)
+				.child(View().class("flex-row flex-wrap gap-2").children(examples.map(|(text, hue)| {
+					let jot = jot.clone();
+					Pressable(En.jot_try_example(text))
+						.test_id("jot-try-example")
+						.class("min-h-9 flex-row items-center rounded-lg border px-3 py-1")
+						.class(tone_class("bg", hue.wash))
+						.class(tone_class("border", hue.pen))
+						.child(
+							Text(format!("“{text}”"))
+								.class("text-sm font-semibold")
+								.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+						)
+						.on_press(move || act::type_text(&jot, text))
+				}))),
 		);
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
