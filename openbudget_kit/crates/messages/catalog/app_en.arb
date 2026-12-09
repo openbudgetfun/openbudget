@@ -4785,6 +4785,7 @@
   "jotRefusedFailed": "The read didn't finish.",
   "jotTryAgain": "Try again",
   "jotTryThese": "Tap one to try it, or type your own.",
+  "jotTryTheseDesk": "Pick one to try it, or type your own.",
   "jotTryExample": "Try {text}",
   "@jotTryExample": {
     "placeholders": {

@@ -570,7 +570,8 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 			let sign = |symbol: &str| {
 				Text(symbol.to_owned())
 					.aria_hidden(true)
-					.class("pb-0.5 text-xl")
+					// A phone stacks the three figures, so the signs step aside.
+					.class("pb-0.5 text-xl max-[599px]:hidden")
 					.class(leptoskit_skribble::ink::tone_class("text", theme::INK_3))
 			};
 			View()
@@ -582,7 +583,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					money(gap.abs()),
 					if gap > 0 { "is still to book" } else { "is booked beyond the bank" }
 				))
-				.class("flex-row flex-wrap items-end gap-x-4 gap-y-2")
+				.class("gap-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-end min-[600px]:gap-x-4")
 				.child(figure("AT THE BANK", account.balance_minor, false).aria_hidden(true))
 				.child(sign("−"))
 				.child(figure("IN THE BOOKS", account.balance_minor - gap, false).aria_hidden(true))

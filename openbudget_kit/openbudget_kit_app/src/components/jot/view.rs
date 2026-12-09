@@ -746,7 +746,7 @@ fn body(
 					View()
 						.class("flex-row items-center gap-2")
 						.child(Icon::Pen.draw("size-4 shrink-0", crate::theme::SKY.pen))
-						.child(Text(En.jot_try_these()).class("min-w-0 shrink text-sm font-semibold")),
+						.child(Text(if budget.phone { En.jot_try_these() } else { En.jot_try_these_desk() }).class("min-w-0 shrink text-sm font-semibold")),
 				)
 				.child(View().class("flex-row flex-wrap gap-2").children(examples.map(|(text, hue)| {
 					let jot = jot.clone();
