@@ -44,6 +44,29 @@ pub(crate) fn picker_row(label: &str, value: &str) -> Element {
 		)
 }
 
+/// A date in a form of labelled fields: its label above and the date in
+/// the same drawn box as the fields beside it, so the row lines up. Its
+/// accessible name is the label and the date, as [`date_picker`]'s is.
+pub(crate) fn date_field(
+	picker: super::calendar::DatePicker,
+	label: &str,
+	value: chrono::NaiveDate,
+) -> Element {
+	let shown = display_date(&value.to_string());
+	View()
+		.class("gap-1")
+		.child(Text(label.to_owned()).class("text-base font-semibold"))
+		.child(crate::components::sketch::sketch_editor(
+			Pressable(format!("{label} {shown}"))
+				.focus_on(picker.focus())
+				.on_press(move || picker.open(value))
+				.class("flex-row items-center justify-between gap-2")
+				.child(Text(shown).class("min-w-0 shrink text-base"))
+				.child(crate::components::calm::chevron()),
+			9,
+		))
+}
+
 /// A date picker using the same ruled row as other pickers.
 pub(crate) fn date_picker(
 	picker: super::calendar::DatePicker,

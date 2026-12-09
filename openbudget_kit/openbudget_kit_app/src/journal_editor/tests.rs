@@ -1708,7 +1708,11 @@ async fn a_wide_editor_types_columns_finds_accounts_and_saves_lines_in_their_new
 			crate::test_api::assert_accessible(&tester, "the wide entry editor");
 
 			press(&mut tester, "Move line 2 up");
-			assert!(tester.find(&button("Move line 1 up")).is_err());
+			// The first line cannot move up: its button is there, dimmed.
+			assert_eq!(
+				tester.find(&button("Move line 1 up")).unwrap().props.enabled,
+				Some(false)
+			);
 			assert_eq!(
 				tester
 					.find(&Finder::label("Memo for line 2"))

@@ -787,6 +787,9 @@ pub(crate) struct BarChart {
 	pub flagged: Vec<usize>,
 	pub flag_label: Option<String>,
 	pub height: f64,
+	/// A figure under each position, in its own ink, such as a month's
+	/// profit; written only where the chart is wide enough to read them.
+	pub notes: Option<(String, Vec<Option<(String, Tone)>>)>,
 }
 
 impl BarChart {
@@ -808,7 +811,15 @@ impl BarChart {
 			flagged: Vec::new(),
 			flag_label: None,
 			height: 240.0,
+			notes: None,
 		}
+	}
+
+	/// A row of figures under the month labels, named by `label`, one per
+	/// position; wide windows only.
+	pub(crate) fn notes(mut self, label: impl Into<String>, notes: Vec<Option<(String, Tone)>>) -> Self {
+		self.notes = Some((label.into(), notes));
+		self
 	}
 
 	pub(crate) fn bars(mut self, bars: Bars) -> Self {
@@ -882,7 +893,7 @@ impl BarChart {
 		drawing.paths.extend(grid(&scale, size, 201));
 		let (bar, gap) = match self.arrangement {
 			Arrangement::Grouped => {
-				let bar = (slot * 0.72 / sets as f64).clamp(3.0, 34.0);
+				let bar = (slot * 0.72 / sets as f64).clamp(3.0, 48.0);
 				(bar, (slot * 0.05).clamp(1.0, 6.0))
 			}
 			Arrangement::Stacked => ((slot * 0.56).clamp(4.0, 48.0), 0.0),
@@ -1031,7 +1042,26 @@ impl BarChart {
 				&self.x_labels,
 				self.now,
 				if navigation::table_width() { 12 } else { 6 },
-			));
+			))
+			.children(self.notes.filter(|_| navigation::table_width()).map(|(label, notes)| {
+				View()
+					.class("flex-row gap-2")
+					.aria_hidden(true)
+					.child(
+						Text(label)
+							.class("w-12 shrink-0 text-end text-[0.8125rem]")
+							.class(tone_class("text", INK_3)),
+					)
+					.child(View().class("min-w-0 flex-1 flex-row").children(
+						notes.into_iter().map(|note| {
+							let (text, ink) = note.unwrap_or_else(|| (String::new(), INK_3));
+							Text(text)
+								.class(FIGURES)
+								.class("min-w-0 flex-1 text-center text-[0.8125rem] font-semibold")
+								.class(tone_class("text", ink))
+						}),
+					))
+			}));
 		frame(&self.test_id, &self.words, legend(entries), figure)
 	}
 }

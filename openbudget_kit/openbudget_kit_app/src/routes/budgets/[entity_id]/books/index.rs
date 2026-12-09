@@ -575,7 +575,10 @@ fn monthly_chart(
 			"Cost more than came in",
 		)
 		.now(last)
-		.unfinished(last);
+		.unfinished(last)
+		// Each month's profit under its label: what the two bars mean
+		// together, with no minus sign to misread.
+		.notes("Profit", profit_notes(figures, currency));
 	Some(
 		View()
 			.class("w-full gap-2")
@@ -587,6 +590,23 @@ fn monthly_chart(
 			}))
 			.child(chart.render()),
 	)
+}
+
+/// Each month's profit as the chart writes it under the month: "+£2.1k" in
+/// green, "£300 loss" in red, never a minus sign.
+fn profit_notes(figures: &[(i64, i64)], currency: &str) -> Vec<Option<(String, leptoskit_skribble::Tone)>> {
+	let short = |minor: i128| crate::components::charts::short_figure(minor, currency);
+	figures
+		.iter()
+		.map(|(income, costs)| {
+			let profit = i128::from(*income) - i128::from(*costs);
+			Some(match profit.signum() {
+				1 => (format!("+{}", short(profit)), FUNDED_PEN),
+				-1 => (format!("{} loss", short(-profit)), OVERSPENT_PEN),
+				_ => (short(0), INK_3),
+			})
+		})
+		.collect()
 }
 
 fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
@@ -1582,6 +1602,13 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn each_month_says_its_profit_without_a_minus() {
+		let notes = super::profit_notes(&[(240_000, 30_000), (20_000, 50_000), (0, 0)], "GBP");
+		let words: Vec<_> = notes.into_iter().map(|note| note.unwrap().0).collect();
+		assert_eq!(words, ["+£2.1k", "£300 loss", "£0"]);
+	}
+
 	use super::*;
 
 	fn report(rows: &[(i64, i64)], totals: (i64, i64)) -> TrialBalance {

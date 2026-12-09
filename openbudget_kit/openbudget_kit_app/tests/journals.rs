@@ -43,7 +43,8 @@ fn balanced_entry_renders_sides_and_lock() -> Result<(), Box<dyn std::error::Err
 		844.0,
 	)?;
 	tester.get_by_text("30 Nov 2026")?;
-	tester.get_by_text("Posted")?;
+	// The status pill sits in the page header, so the details do not repeat it.
+	assert!(tester.find_all(&leptoskit_testing::Finder::text("Status")).is_empty());
 	tester.get_by_text("Period locked through 30 Nov 2026 · This entry date is locked")?;
 	// The name, with its code under it; the row reads the code first.
 	tester.get_by_text("Cash")?;
