@@ -556,8 +556,11 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 	};
 	if current.loaded {
 		let opening_text = opening.get();
+		let waiting = waiting(&current);
+		// With nothing kept yet, the list of what is missing says it all.
+		let only_missing = rows.is_empty() && scanning.get() == Scan::Idle && !waiting.is_empty();
 		body = body
-			.child(
+			.children((!only_missing).then(|| {
 				View()
 					.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
 					.child(calm::section_heading("Kept with book entries"))
@@ -568,12 +571,10 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 						})
 						.class("text-sm")
 						.class(tone_class("text", INK_2)),
-					),
-			)
+					)
+			}))
 			.children((!opening_text.is_empty()).then(|| calm::status(opening_text)));
-		let waiting = waiting(&current);
-		if rows.is_empty() && scanning.get() == Scan::Idle && !waiting.is_empty() {
-			body = body.child(calm::empty("No receipts are kept with these book entries yet.", None));
+		if only_missing {
 		} else if rows.is_empty() && scanning.get() == Scan::Idle {
 			body = body.child(calm::empty(
 				"No receipts are kept with the book entries read so far.",

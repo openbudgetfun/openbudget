@@ -381,7 +381,7 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 			for figure in ["£16,000.00", "£6,115.00", "+£9,885.00", "£2,500.00"] {
 				tester.get_by_text(figure).unwrap();
 			}
-			tester.get_by_text("£2,666.66 a month on average").unwrap();
+			tester.get_by_text("£2,666.67 a month on average").unwrap();
 			tester.get_by_text("62% of income").unwrap();
 			tester.get_by_text("Across 1 open account").unwrap();
 			tester.find(&Finder::test_id("money-funded")).unwrap();

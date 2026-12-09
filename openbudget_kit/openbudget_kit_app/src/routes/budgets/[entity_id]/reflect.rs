@@ -1063,7 +1063,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let (income, spent) = (report.income(), report.spent());
 	let kept = income - spent;
 	let average = |total: i128| {
-		(months > 1).then(|| format!("{} a month on average", amount(total / months, currency)))
+		(months > 1).then(|| format!("{} a month on average", amount(rounded_average(total, months), currency)))
 	};
 	let so_far = (report.period.last == budget.current && months == 1).then(|| "So far".to_owned());
 	// A month still running often spends before its pay arrives: below zero
@@ -1898,7 +1898,9 @@ fn category_months(
 		.filter(|(index, _)| Some(*index) != running)
 		.map(|(_, value)| *value)
 		.collect();
-	let average = (!full.is_empty()).then(|| full.iter().sum::<i64>() / full.len() as i64);
+	let average = (!full.is_empty()).then(|| {
+		rounded_average(full.iter().map(|value| i128::from(*value)).sum(), full.len() as i128) as i64
+	});
 	let (most, most_value) = values
 		.iter()
 		.enumerate()
@@ -1933,6 +1935,16 @@ fn category_months(
 	}
 	// The chart says its words under the bars: the average and the most.
 	Some(chart.render())
+}
+
+/// `total` over `count`, rounded half away from zero to the minor unit, so
+/// £13,942.72 over six months reads £2,323.79, not a truncated £2,323.78.
+fn rounded_average(total: i128, count: i128) -> i128 {
+	if count == 0 {
+		return 0;
+	}
+	let half = count / 2;
+	if total >= 0 { (total + half) / count } else { (total - half) / count }
 }
 
 fn capitalise(words: &str) -> String {
@@ -2524,6 +2536,14 @@ mod pace_tests {
 			value["transferPeer"] = serde_json::json!({"accountId": "b", "accountName": "Savings"});
 		}
 		serde_json::from_value(value).unwrap()
+	}
+
+	#[test]
+	fn an_average_rounds_to_the_nearest_penny() {
+		assert_eq!(rounded_average(1_394_272, 6), 232_379);
+		assert_eq!(rounded_average(-1_394_272, 6), -232_379);
+		assert_eq!(rounded_average(10, 4), 3);
+		assert_eq!(rounded_average(5, 0), 0);
 	}
 
 	#[test]

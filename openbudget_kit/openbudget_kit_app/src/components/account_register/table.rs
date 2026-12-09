@@ -37,9 +37,11 @@ pub(super) const ROW: &str = "min-w-0 flex-row items-center gap-2 px-4 min-[600p
 pub(super) const DATE: &str = "w-[5.5rem] shrink-0";
 pub(super) const PAYEE: &str = "min-w-0 flex-[3]";
 pub(super) const CATEGORY: &str = "min-w-0 flex-[2]";
-/// The balance after each row, on the table width.
-pub(super) const BALANCE: &str = "min-w-0 flex-[2] items-end";
-pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
+/// The balance after each row, on the table width. Figures take the width
+/// they need, so a wide window gives its room to Payee and Category rather
+/// than to air between them and the amounts.
+pub(super) const BALANCE: &str = "min-w-0 flex-[2] max-w-[8.5rem] items-end";
+pub(super) const MONEY: &str = "min-w-0 flex-[2] max-w-[7.5rem] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
 /// The inline add row's actions: Save, Save and add another (a plus), More
