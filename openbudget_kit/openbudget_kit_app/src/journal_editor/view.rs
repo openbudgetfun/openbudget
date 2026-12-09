@@ -297,7 +297,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				View()
 					.class("gap-4 min-[600px]:flex-row")
 					.child(View().class("min-w-0 min-[600px]:flex-1").child(
-						calm_forms::date_picker(screen.date_picker, "Date", draft.date),
+						calm_forms::date_field(screen.date_picker, "Date", draft.date),
 					))
 					.child(View().class("min-w-0 min-[600px]:flex-1").child(field(
 						"Reference",
@@ -335,15 +335,16 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		});
 	}
 
+	// What a book entry is matters when starting one, not when editing it.
 	let mut view = View()
 		.class("gap-5")
-		.child(
+		.children(draft.id.is_none().then(|| {
 			Text(
 				"Use a book entry (journal) to record changes such as transfers between accounts.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
-		)
+			.class(tone_class("text", INK_2))
+		}))
 		.child(details)
 		.child(calm::section_heading("Accounts"));
 	if !chart.accounts.iter().any(usable) {
@@ -493,11 +494,18 @@ fn line_card(
 	.children(tax_code(details.tax_code.as_deref()))
 }
 
-/// Move up, move down and remove. A place with nothing to do keeps its
-/// space, so the controls of every line stay in the same columns.
+/// Move up, move down and remove, the same three on every line so they
+/// stay in the same columns. One with nothing to do is shown dimmed and
+/// says why.
 fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> Element {
 	let number = place.number;
-	let spacer = || View().aria_hidden(true).class("size-11 shrink-0");
+	let unavailable = |label: String, icon: Icon, reason: &str| {
+		Pressable(label)
+			.enabled(false)
+			.aria_description(reason)
+			.class("size-11 shrink-0 items-center justify-center rounded-lg")
+			.child(icon.draw("size-5", INK_3).test_id("plan-button-icon"))
+	};
 	let up = (number > 1).then(|| {
 		let screen = screen.clone();
 		ledger_layout::icon_button(&format!("Move line {number} up"), Icon::Up).on_press(
@@ -522,6 +530,16 @@ fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> E
 			},
 		)
 	});
+	let up = up.unwrap_or_else(|| {
+		unavailable(format!("Move line {number} up"), Icon::Up, "It is the first line.")
+	});
+	let down = down.unwrap_or_else(|| {
+		unavailable(
+			format!("Move line {number} down"),
+			Icon::DownArrow,
+			"It is the last line.",
+		)
+	});
 	let remove = (removable && place.count > 2).then(|| {
 		let screen = screen.clone();
 		ledger_layout::icon_button(&format!("Remove line {number}"), Icon::Close).on_press(
@@ -541,11 +559,22 @@ fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> E
 			},
 		)
 	});
+	let remove = remove.unwrap_or_else(|| {
+		unavailable(
+			format!("Remove line {number}"),
+			Icon::Close,
+			if removable {
+				"An entry needs at least two lines."
+			} else {
+				"This line is kept as it was saved."
+			},
+		)
+	});
 	View()
 		.class("shrink-0 flex-row")
-		.child(up.unwrap_or_else(spacer))
-		.child(down.unwrap_or_else(spacer))
-		.child(remove.unwrap_or_else(spacer))
+		.child(up)
+		.child(down)
+		.child(remove)
 }
 
 /// The line's account, and while it is open, a search by code or name over

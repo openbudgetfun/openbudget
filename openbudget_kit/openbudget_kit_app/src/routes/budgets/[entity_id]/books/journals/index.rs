@@ -234,7 +234,9 @@ pub(crate) fn register_table(
 			"min-w-0 flex-1",
 			false,
 		))
-		.child(ledger_layout::column("Accounts", "min-w-0 flex-1", false))
+		// With an entry open beside it the table is narrow, and the entry
+		// shows its own accounts.
+		.children(open.is_none().then(|| ledger_layout::column("Accounts", "min-w-0 flex-1", false)))
 		.child(ledger_layout::column("Amount", "w-32", true))
 		.child(ledger_layout::column("Status", "w-28", false));
 	let currency = books_currency(entity_id);
@@ -277,7 +279,7 @@ pub(crate) fn register_table(
 					.class("min-h-9 justify-center")
 					.child(calm::one_line(title(journal), calm::Line::Body, "")),
 			))
-			.child(cell(
+			.children(open.is_none().then(|| cell(
 				"min-w-0 flex-1",
 				accounts_line(journal).map_or_else(
 					|| View(),
@@ -286,7 +288,7 @@ pub(crate) fn register_table(
 							.class(tone_class("text", INK_2))
 					},
 				),
-			))
+			)))
 			.child(cell(
 				"w-32 items-end pr-1",
 				Text(size(journal, currency.as_deref()).unwrap_or_default())

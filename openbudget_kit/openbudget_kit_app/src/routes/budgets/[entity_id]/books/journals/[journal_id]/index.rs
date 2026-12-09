@@ -137,11 +137,6 @@ pub fn Detail(data: DetailData) -> Element {
 					true,
 				))
 				.child(detail_row(
-					"Status",
-					calm_ledger::display_kind(&data.journal.status),
-					false,
-				))
-				.child(detail_row(
 					"Note",
 					note.filter(|note| !note.is_empty()).unwrap_or("No note"),
 					false,
@@ -685,7 +680,9 @@ fn actions(
 				_ => None,
 			};
 			let mut button =
-				SketchButton("Reverse entry").on_press(move || entry.act.set(Act::ConfirmReverse));
+				SketchButton("Reverse entry")
+					.class("self-start")
+					.on_press(move || entry.act.set(Act::ConfirmReverse));
 			if let Some(reason) = &reason {
 				button = button.enabled(false).aria_description(reason.clone());
 			}
