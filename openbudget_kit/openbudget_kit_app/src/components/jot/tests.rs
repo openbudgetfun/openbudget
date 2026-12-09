@@ -1650,6 +1650,29 @@ mod screen {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
+	async fn an_example_writes_itself_into_the_line() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = server().await;
+				let (_, mut tester) = mount(register(), session, 1440.0);
+				let line = button("Jot anything");
+				appeared(&mut tester, &line).await;
+				tester.tap(&line).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-try")).await;
+				tester.tap(&button("Try coffee 4.50")).unwrap();
+				// The example reads like typing it: the note follows, and the
+				// examples step aside.
+				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				assert_eq!(
+					tester.get(&Finder::label(INPUT)).unwrap().props.value.as_deref(),
+					Some("coffee 4.50")
+				);
+				assert!(tester.query(&Finder::test_id("jot-try")).unwrap().is_none());
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
 	async fn choosing_money_in_rewrites_the_note() {
 		tokio::task::LocalSet::new()
 			.run_until(async {
