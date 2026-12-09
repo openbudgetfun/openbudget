@@ -1149,6 +1149,17 @@ impl ShareBar {
 		drawing
 	}
 
+	/// The bar alone, without its key, where the parts are listed beside
+	/// it already in their own hues (the phone's accounts list).
+	pub(crate) fn render_bar(self) -> Element {
+		View()
+			.class("relative h-6 w-full")
+			.test_id(&self.test_id)
+			.role(Role::Img)
+			.aria_label(self.words.clone())
+			.child(layer(&self.drawing((360.0, 24.0))))
+	}
+
 	pub(crate) fn render(self) -> Element {
 		let total: i128 = self
 			.shares

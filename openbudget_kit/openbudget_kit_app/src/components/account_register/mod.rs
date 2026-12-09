@@ -273,6 +273,8 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	// On a desktop page the accounts are cards in a grid; in the phone list
 	// and the accounts sheet they are rows.
 	let grid = wide_register() && ctx.route.sheet.as_deref() != Some("accounts");
+	// The phone's own Accounts page, rather than the list in a sheet.
+	let page = !wide_register() && ctx.route.sheet.is_none();
 	let mut cards = Vec::new();
 	let mut list = View().role(Role::List);
 	for (index, account) in accounts
@@ -406,7 +408,9 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		// what is held and owed, and where the money sits.
 		let held: i64 = open.iter().map(|account| account.balance_minor.max(0)).sum();
 		let owed: i64 = open.iter().map(|account| account.balance_minor.min(0)).sum();
-		let spread = grid.then(|| {
+		// The phone page draws the bar too, so the money has a picture on
+		// every width; only the accounts sheet stays a plain list.
+		let spread = (grid || page).then(|| {
 			// What is held is one bar, its shares adding up to the held
 			// total; what is owed is listed under it, each card in its own
 			// colour, so no percentage mixes the two.
@@ -450,8 +454,10 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					)
 					.child(View().aria_hidden(true).class("w-10"))
 			});
+			// Beside the total on a desk; under it on a phone, where a
+			// growing face would stretch the sticker without bound.
 			View()
-				.class("min-w-0 flex-1 gap-2 pt-1")
+				.class(if grid { "min-w-0 flex-1 gap-2 pt-1" } else { "min-w-0 gap-2 pt-3" })
 				.child(
 					Text(if owed < 0 {
 						format!(
@@ -464,16 +470,18 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					})
 					.class("text-sm font-semibold"),
 				)
-				.child(
-					crate::components::charts::ShareBar::new(
+				.child({
+					let bar = crate::components::charts::ShareBar::new(
 						"accounts-spread",
 						"Held, by account",
 						code.clone(),
 						shares,
-					)
-					.render(),
-				)
-				.children((owed < 0).then(|| {
+					);
+					// The phone lists the accounts right under it, each in
+					// its hue, so the bar needs no key of its own.
+					if grid { bar.render() } else { bar.render_bar() }
+				})
+				.children((grid && owed < 0).then(|| {
 					View()
 						.class("gap-0 pt-1")
 						.child(calm::rule(calm::Rule::Light))
@@ -520,7 +528,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		list = calm::empty("No accounts yet.", None);
 	}
 	let wallets = wallets_section(ctx, accounts);
-	let trend = grid.then(|| net_worth_trend(ctx)).flatten();
+	let trend = (grid || page).then(|| net_worth_trend(ctx)).flatten();
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
 	let dismiss = ctx.memory.clone();
 	let notice = (!notice.is_empty()).then(|| {

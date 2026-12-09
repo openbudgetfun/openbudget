@@ -1697,3 +1697,18 @@ async fn a_desktop_overview_draws_net_worth_from_the_first_month_with_money() {
 		})
 		.await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_phone_overview_pictures_the_money_too() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			super::READS_NET_WORTH.set(true);
+			let (session, _) = fixture(false).await;
+			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
+			super::READS_NET_WORTH.set(false);
+			// The phone draws the same line as a desk, under the accounts.
+			tester.get_by_text("Net worth since Jan").unwrap();
+		})
+		.await;
+}
