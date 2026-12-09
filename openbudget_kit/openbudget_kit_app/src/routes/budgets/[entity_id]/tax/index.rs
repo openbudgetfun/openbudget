@@ -43,10 +43,133 @@ pub struct Tax {
 #[derive(Clone)]
 enum State {
 	Loading,
-	Missing(Entity),
+	Missing(Entity, Option<SoFar>),
 	Unsupported(Entity),
 	Ready(Entity, Report),
 	Error(Option<i32>),
+}
+
+/// A company's profit in its books for the year it is in, before any tax
+/// setup: what the year has earned since its last year end.
+#[derive(Clone, Debug, PartialEq)]
+struct SoFar {
+	profit_minor: i64,
+	currency: String,
+	since: NaiveDate,
+}
+
+#[cfg(test)]
+thread_local! {
+	/// Whether a test answers the two trial balance reads behind a
+	/// company's profit so far. Off by default, so the Taxes tests need not.
+	pub(crate) static READS_PROFIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_profit() -> bool {
+	#[cfg(test)]
+	return READS_PROFIT.get();
+	#[cfg(not(test))]
+	true
+}
+
+/// The company's year end in `year`, or the month's last day when the day
+/// doesn't exist that year (a 29 February year end).
+fn year_end_in(year: i32, month: i32, day: i32) -> Option<NaiveDate> {
+	let month = u32::try_from(month).ok()?;
+	let day = u32::try_from(day).ok()?;
+	NaiveDate::from_ymd_opt(year, month, day).or_else(|| {
+		(1..day).rev().find_map(|day| NaiveDate::from_ymd_opt(year, month, day))
+	})
+}
+
+/// The last year end before `today`.
+fn last_year_end(today: NaiveDate, month: i32, day: i32) -> Option<NaiveDate> {
+	(today.year() - 1..=today.year())
+		.rev()
+		.filter_map(|year| year_end_in(year, month, day))
+		.find(|end| *end < today)
+}
+
+/// Income less costs between two trial balances: what was earned after the
+/// first date up to the second. A year-end close inside the span moves
+/// both balances alike, so the difference holds either way.
+fn earned(report: &openbudget_serverpod_client::ledger::TrialBalance) -> i64 {
+	report
+		.rows
+		.iter()
+		.map(|row| match row.account_type.as_str() {
+			"income" | "expense" => row.credit_minor - row.debit_minor,
+			_ => 0,
+		})
+		.sum()
+}
+
+async fn profit_so_far(
+	client: &openbudget_serverpod_client::Client,
+	token: &str,
+	entity: &Entity,
+) -> Option<SoFar> {
+	let id = entity.id.as_deref()?;
+	let today = crate::services::entity_today(&entity.time_zone)?;
+	let end = last_year_end(today, entity.fiscal_year_end_month, entity.fiscal_year_end_day)?;
+	let wire = crate::services::books::wire_date;
+	let now = client.trial_balance(token, id, &wire(today)).await.ok()?;
+	let then = client.trial_balance(token, id, &wire(end)).await.ok()?;
+	(now.entity_id == id && then.entity_id == id && now.currency_code == then.currency_code)
+		.then(|| SoFar {
+			profit_minor: earned(&now) - earned(&then),
+			currency: now.currency_code.clone(),
+			since: end + chrono::Duration::days(1),
+		})
+}
+
+/// A company's coming Corporation Tax dates after `today`, soonest first:
+/// the tax is due 9 months and a day after each year end, and the Company
+/// Tax Return 12 months after it (uk-company-tax skill, core rule 11).
+fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, String)> {
+	let mut dates = Vec::new();
+	for year in today.year() - 1..=today.year() + 1 {
+		let Some(end) = year_end_in(year, month, day) else {
+			continue;
+		};
+		let named = end.format("%-d %B %Y");
+		if let Some(pay) = end.checked_add_months(chrono::Months::new(9)) {
+			dates.push((
+				pay + chrono::Duration::days(1),
+				format!("Corporation Tax due for the year to {named}"),
+			));
+		}
+		if let Some(file) = end.checked_add_months(chrono::Months::new(12)) {
+			dates.push((file, format!("Company Tax Return (CT600) due for the year to {named}")));
+		}
+	}
+	dates.retain(|(day, _)| *day >= today);
+	dates.sort_by_key(|(day, _)| *day);
+	dates.truncate(3);
+	dates
+}
+
+/// The profit so far as a sticker beside the setup, so an admin sees a
+/// figure before answering any questions.
+fn so_far(so_far: &SoFar) -> Element {
+	let loss = so_far.profit_minor < 0;
+	let figure = crate::components::balances::budget_amount(so_far.profit_minor.abs(), &so_far.currency);
+	let label = if loss { "Loss so far this year" } else { "Profit so far this year" };
+	let note = format!(
+		"In the books since {}, before tax. Finish setup to see the Corporation Tax on it.",
+		so_far.since.format("%-d %B %Y")
+	);
+	let hue = if loss { crate::theme::ORANGE } else { crate::theme::SUN };
+	let face = View()
+		.class("gap-1 px-4 py-3")
+		.aria_label(format!("{label}: {figure}. {note}"))
+		.child(Text(label).aria_hidden(true).class("text-sm font-bold"))
+		.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-3xl"))
+		.child(Text(note).aria_hidden(true).class("text-sm").class(tone_class("text", INK_2)));
+	View()
+		.class("w-full max-w-[56rem]")
+		.test_id("tax-profit-so-far")
+		.child(crate::components::sketch::sticker(hue, 331, face))
 }
 
 /// The tax year a report covers, kept while the next one loads so the year
@@ -325,8 +448,8 @@ fn self_assessment_dates(today: NaiveDate) -> Vec<(NaiveDate, String)> {
 
 /// The coming Self Assessment dates as three stickers, so a page that
 /// isn't set up yet still says something true about the person's year.
-fn key_dates(today: NaiveDate, beside: bool) -> Element {
-	let tiles = self_assessment_dates(today).into_iter().enumerate().map(|(index, (day, what))| {
+fn key_dates(today: NaiveDate, dates: Vec<(NaiveDate, String)>, heading: &str, beside: bool) -> Element {
+	let tiles = dates.into_iter().enumerate().map(|(index, (day, what))| {
 		let days = (day - today).num_days();
 		let when = match days {
 			0 => "Today".to_owned(),
@@ -357,7 +480,7 @@ fn key_dates(today: NaiveDate, beside: bool) -> Element {
 	View()
 		.class("w-full max-w-[56rem] gap-2 pt-2")
 		.test_id("tax-key-dates")
-		.child(Text("Coming up, if you file Self Assessment").class("text-sm font-bold"))
+		.child(Text(heading.to_owned()).class("text-sm font-bold"))
 		.child(
 			View()
 				.class(if beside { "flex-row items-stretch gap-4" } else { "gap-3" })
@@ -405,7 +528,16 @@ fn load(
 						return Ok(State::Unsupported(entity));
 					}
 					if client.tax_profile(&token, &entity_id).await?.is_none() {
-						return Ok(State::Missing(entity));
+						// A company's books already know this year's profit,
+						// so the page can say so before any setup.
+						let so_far = if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company)
+							&& reads_profit()
+						{
+							profit_so_far(&client, &token, &entity).await
+						} else {
+							None
+						};
+						return Ok(State::Missing(entity, so_far));
 					}
 					let report = client.tax_report(&token, &entity_id, year).await?;
 					Ok(State::Ready(entity, report))
@@ -615,7 +747,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		|s| {
 			match s {
 				State::Loading => 0,
-				State::Missing(_) => 1,
+				State::Missing(..) => 1,
 				State::Unsupported(_) => 2,
 				State::Ready(_, r) => i64::from(r.start_year) + 10,
 				State::Error(y) => i64::from(y.unwrap_or(0)) - 10000,
@@ -695,7 +827,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							],
 						))
 				}
-				State::Missing(entity) => {
+				State::Missing(entity, profit) => {
 					let nav = navigation.clone();
 					View()
 						.class("w-full gap-3")
@@ -706,6 +838,8 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							"NG" => "Nigeria",
 							other => other,
 						})).class("text-sm").class(tone_class("text", INK_2)))
+						// The books' own figure leads, before any questions.
+						.children(profit.as_ref().map(so_far))
 						.child(calm::empty_hero(
 							Icon::Taxes,
 							crate::theme::ORANGE,
@@ -731,11 +865,26 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							],
 						))
 						.children(
-							(entity.country_code == "GB"
-								&& !matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company))
-							.then(|| crate::services::entity_today(&entity.time_zone))
-							.flatten()
-							.map(|today| key_dates(today, beside)),
+							(entity.country_code == "GB")
+								.then(|| crate::services::entity_today(&entity.time_zone))
+								.flatten()
+								.map(|today| {
+									if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
+										key_dates(
+											today,
+											company_dates(today, entity.fiscal_year_end_month, entity.fiscal_year_end_day),
+											"Coming up for the company",
+											beside,
+										)
+									} else {
+										key_dates(
+											today,
+											self_assessment_dates(today),
+											"Coming up, if you file Self Assessment",
+											beside,
+										)
+									}
+								}),
 						)
 				}
 				State::Ready(entity, report) => {
@@ -804,6 +953,46 @@ mod tests {
 	use leptoskit_testing::WidgetTester;
 
 	use super::*;
+
+	#[test]
+	fn company_dates_follow_the_year_end() {
+		let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+		// A 31 March year end: tax on 1 January, the return on 31 March.
+		let dates = company_dates(day(2026, 12, 9), 3, 31);
+		assert_eq!(
+			dates,
+			vec![
+				(day(2027, 1, 1), "Corporation Tax due for the year to 31 March 2026".to_owned()),
+				(
+					day(2027, 3, 31),
+					"Company Tax Return (CT600) due for the year to 31 March 2026".to_owned()
+				),
+				(day(2028, 1, 1), "Corporation Tax due for the year to 31 March 2027".to_owned()),
+			]
+		);
+		// A 31 December year end: last year's return on 31 December, then
+		// this year's tax on 1 October.
+		let december = company_dates(day(2026, 12, 9), 12, 31);
+		assert_eq!(december[0].0, day(2026, 12, 31));
+		assert_eq!(december[1].0, day(2027, 10, 1));
+		assert_eq!(last_year_end(day(2026, 12, 9), 3, 31), Some(day(2026, 3, 31)));
+		assert_eq!(last_year_end(day(2026, 3, 31), 3, 31), Some(day(2025, 3, 31)));
+		assert_eq!(last_year_end(day(2027, 3, 1), 2, 29), Some(day(2027, 2, 28)));
+	}
+
+	#[test]
+	fn profit_is_income_less_costs_in_the_trial_balance() {
+		let report: openbudget_serverpod_client::ledger::TrialBalance = serde_json::from_value(serde_json::json!({
+			"entityId":"co", "currencyCode":"GBP", "asOf":"2026-12-09T00:00:00.000Z",
+			"totalDebitMinor":0, "totalCreditMinor":0, "rows":[
+				{"ledgerAccountId":"bank", "accountCode":"1", "accountName":"Bank", "accountType":"asset", "debitMinor":900000, "creditMinor":0, "netMinor":900000},
+				{"ledgerAccountId":"sales", "accountCode":"2", "accountName":"Sales", "accountType":"income", "debitMinor":0, "creditMinor":1000000, "netMinor":-1000000},
+				{"ledgerAccountId":"rent", "accountCode":"3", "accountName":"Rent", "accountType":"expense", "debitMinor":450500, "creditMinor":0, "netMinor":450500},
+			]
+		}))
+		.unwrap();
+		assert_eq!(earned(&report), 549500);
+	}
 
 	#[test]
 	fn self_assessment_dates_come_soonest_first_from_today() {

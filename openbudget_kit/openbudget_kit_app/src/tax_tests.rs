@@ -322,3 +322,60 @@ async fn the_profile_is_saved_only_when_asked_and_the_form_stays() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn a_company_not_set_up_sees_its_profit_so_far() {
+	crate::routes::budgets::entity_id::tax::index::READS_PROFIT.set(true);
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(
+				api.session.clone(),
+				Tax {
+					entity_id: "studio".into(),
+				},
+			);
+			let entity = json!({"entityId": "studio"});
+			api.taxes("entity/get", entity.clone())
+				.await
+				.reply(studio());
+			api.taxes("tax/getProfile", entity).await.reply(Value::Null);
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			let end = {
+				use chrono::Datelike;
+				let this = chrono::NaiveDate::from_ymd_opt(today.year(), 3, 31).unwrap();
+				if this < today {
+					this
+				} else {
+					chrono::NaiveDate::from_ymd_opt(today.year() - 1, 3, 31).unwrap()
+				}
+			};
+			let balance = |as_of: chrono::NaiveDate, sales: i64, costs: i64| {
+				json!({
+					"entityId":"studio", "currencyCode":"GBP",
+					"asOf": crate::services::books::wire_date(as_of),
+					"totalDebitMinor":0, "totalCreditMinor":0, "rows":[
+						{"ledgerAccountId":"sales", "accountCode":"2", "accountName":"Sales", "accountType":"income", "debitMinor":0, "creditMinor":sales, "netMinor":-sales},
+						{"ledgerAccountId":"rent", "accountCode":"3", "accountName":"Rent", "accountType":"expense", "debitMinor":costs, "creditMinor":0, "netMinor":costs},
+					]
+				})
+			};
+			api.taxes(
+				"ledger/trialBalance",
+				json!({"entityId":"studio", "asOf": crate::services::books::wire_date(today)}),
+			)
+			.await
+			.reply(balance(today, 1_500_000, 500_000));
+			api.taxes(
+				"ledger/trialBalance",
+				json!({"entityId":"studio", "asOf": crate::services::books::wire_date(end)}),
+			)
+			.await
+			.reply(balance(end, 400_000, 100_000));
+			wait_for(&mut tester, "Profit so far this year").await;
+			wait_for(&mut tester, "£7,000.00").await;
+			api.quiet().await;
+		})
+		.await;
+	crate::routes::budgets::entity_id::tax::index::READS_PROFIT.set(false);
+}
