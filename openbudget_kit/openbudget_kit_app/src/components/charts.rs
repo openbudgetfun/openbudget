@@ -390,7 +390,10 @@ fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
 				.class("min-w-0 flex-1 flex-row")
 				.children(labels.iter().enumerate().map(|(index, label)| {
 					let now = strong == Some(index);
-					let shown = index % every == 0 || now;
+					// A thinned label right beside the bold one gives way to it,
+					// so "9" and "10" never run together.
+					let beside = every > 1 && strong.is_some_and(|strong| strong.abs_diff(index) == 1);
+					let shown = now || (index % every == 0 && !beside);
 					Text(if shown { label.clone() } else { String::new() })
 						.class("min-w-0 flex-1 text-center text-[0.8125rem]")
 						.class(if now { "font-bold" } else { "" })
@@ -1445,5 +1448,17 @@ mod tests {
 		let element = chart.render();
 		assert_eq!(element.props.test_id(), Some("forecast"));
 		assert!(format!("{element:?}").contains("Cash stays above zero for five years."));
+	}
+
+	#[test]
+	fn a_thinned_label_beside_the_bold_one_gives_way() {
+		let labels: Vec<String> = (1..=31).map(|day| day.to_string()).collect();
+		let written = format!("{:?}", x_axis(&labels, Some(8), 11));
+		// Every third day is written; "9" is today and bold, so "10" beside it
+		// is left out, and "7" two days off stays.
+		assert!(written.contains("\"9\""));
+		assert!(!written.contains("\"10\""));
+		assert!(written.contains("\"7\""));
+		assert!(written.contains("\"13\""));
 	}
 }
