@@ -43,8 +43,8 @@ pub(super) const MONEY: &str = "min-w-0 flex-[2] items-end";
 pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
 /// The inline add row's actions: Save, Save and add another (a plus), More
-/// and Close, set a gap's width clear of the last amount field.
-pub(super) const ENTRY_ACTIONS: &str = "w-[10rem] shrink-0 pl-2";
+/// and Close, on the add row's second line.
+pub(super) const ENTRY_ACTIONS: &str = "shrink-0 pl-2";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Filter {
@@ -570,11 +570,9 @@ impl Ledger {
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		super::touch::install(self);
 		let page = self.page.get();
-		let clearance_column = if entry.is_some() {
-			ENTRY_ACTIONS
-		} else {
-			CLEARED
-		};
+		// The add row puts its memo and actions on a line of their own, so
+		// the columns keep their widths whether or not a row is being added.
+		let clearance_column = CLEARED;
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
 		let display = self.optimistic(page.rows.clone());

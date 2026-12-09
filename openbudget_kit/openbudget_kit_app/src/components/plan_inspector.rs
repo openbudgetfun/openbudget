@@ -341,7 +341,14 @@ pub(crate) fn inspector(
 				("Activity", row.activity_minor),
 				("Available", row.available_minor),
 			]
-			.map(|(label, minor)| calm::data_row(label, None, &budget_amount(minor, currency))),
+			.map(|(label, minor)| {
+				let shown = if label == "Activity" {
+					crate::components::balances::activity_amount(minor, currency)
+				} else {
+					budget_amount(minor, currency)
+				};
+				calm::data_row(label, None, &shown)
+			}),
 		)
 		.child(calm::rule(Rule::Light))
 		.child(
@@ -517,7 +524,11 @@ fn activity(session: &Session, month: &BudgetMonth, row: &EnvelopeMonth) -> Elem
 					.reduce(i64::saturating_add);
 				match minor {
 					Some(minor) => {
-						calm::data_row(&label, None, &budget_amount(minor, &month.currency_code))
+						calm::data_row(
+							&label,
+							None,
+							&crate::components::balances::activity_amount(minor, &month.currency_code),
+						)
 					}
 					None => Text(label).class("text-sm"),
 				}

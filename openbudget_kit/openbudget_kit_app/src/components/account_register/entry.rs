@@ -1279,13 +1279,23 @@ impl Entry {
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(true)),
 			)
+			// Balance and Cleared stay empty while the row is written, so every
+			// field sits under its own heading.
+			.child(View().class(table::BALANCE))
+			.child(View().class(table::CLEARED));
+		// The memo under Payee and the actions at the right, on a second line.
+		let second = View()
+			.class(table::ROW)
+			.class("min-h-11 pb-1")
+			.child(View().class(table::CHECK))
+			.child(View().class(table::DATE).class("max-[899px]:hidden"))
 			.child(
 				self.memo_field()
-					// Under the Balance heading while a row is being written.
-					.class("min-w-0 flex-[2]")
+					.class("min-w-0 flex-1 max-w-[32rem]")
 					.on(NativeEventSlot::Focus, hide_payee)
 					.on_key(self.inline_field_keys(false)),
 			)
+			.child(View().class("min-w-0 flex-1"))
 			.child(
 				View()
 					.class(table::ENTRY_ACTIONS)
@@ -1322,6 +1332,7 @@ impl Entry {
 			.class(tone_class("bg", SELECT))
 			.class("shrink-0")
 			.child(row)
+			.child(second)
 			.children((self.restored && draft != Draft::default()).then(|| {
 				let reset = self.clone();
 				View()
