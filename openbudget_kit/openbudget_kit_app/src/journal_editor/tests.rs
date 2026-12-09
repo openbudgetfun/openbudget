@@ -871,6 +871,51 @@ async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
 }
 
 #[tokio::test]
+async fn add_entry_cards_say_what_is_waiting_for_each_source() {
+	crate::routes::budgets::entity_id::books::journals::new::index::READS_COUNTS.set(true);
+	LocalSet::new()
+		.run_until(async {
+			let fixture = Fixture::new().await;
+			fixture
+				.session
+				.remember_entities([serde_json::from_value(entity()).unwrap()]);
+			let (mut tester, navigation) = mount_at_width(fixture.session.clone(), CHOOSER, 1440.0);
+			crate::test_api::resize(&mut tester, 1440.0, 1100.0);
+			let today = crate::services::entity_today("Europe/London").unwrap();
+			reply(
+				fixture.expect("account/list", entity_arg()).await,
+				200,
+				json!([{"entityId":"book", "id":"bank", "name":"Starling business", "kind":"checking",
+					"currencyCode":"GBP", "balanceSource":"transactions", "balanceMinor":1273000,
+					"onBudget":true, "ledgerAccountId":"cash"}]),
+			)
+			.await;
+			reply(
+				fixture.ledger("trialBalance", json!({"entityId":"book", "asOf":wire_date(today)})).await,
+				200,
+				json!({
+					"entityId":"book", "currencyCode":"GBP", "asOf": wire_date(today),
+					"totalDebitMinor":1189500, "totalCreditMinor":1189500, "rows":[
+						{"ledgerAccountId":"cash", "accountCode":"100", "accountName":"Cash", "accountType":"asset", "debitMinor":1189500, "creditMinor":0, "netMinor":1189500},
+						{"ledgerAccountId":"sales", "accountCode":"200", "accountName":"Sales", "accountType":"income", "debitMinor":0, "creditMinor":1189500, "netMinor":-1189500},
+					]
+				}),
+			)
+			.await;
+			fixture.lookup(json!([journal("draft", "manual", DATE, "INV-7")])).await;
+			shown(&mut tester, "£835.00").await;
+			tester.find(&Finder::text("at the bank, not booked yet")).unwrap();
+			tester.find(&Finder::text("draft to finish")).unwrap();
+			tester.find(&Finder::text("Drafts to finish")).unwrap();
+			fixture.quiet().await;
+			press(&mut tester, "Choose a bank transaction");
+			assert_eq!(navigation.current().href().as_str(), BANK);
+		})
+		.await;
+	crate::routes::budgets::entity_id::books::journals::new::index::READS_COUNTS.set(false);
+}
+
+#[tokio::test]
 async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() {
 	LocalSet::new()
 		.run_until(async {
