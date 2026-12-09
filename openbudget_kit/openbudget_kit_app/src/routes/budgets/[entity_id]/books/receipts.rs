@@ -77,6 +77,75 @@ fn rows(state: &BooksState) -> Vec<Row> {
 		.collect()
 }
 
+/// Posted entries whose receipts were read and came back empty, newest
+/// first: what an accountant would ask for next. Reversals copy an entry
+/// that may hold one already, so they are left out.
+fn waiting(state: &BooksState) -> Vec<Journal> {
+	state
+		.journals
+		.iter()
+		.filter(|journal| journal.status == "posted" && journal.reversal_of_journal_id.is_none())
+		.filter(|journal| {
+			journal
+				.id
+				.as_ref()
+				.and_then(|id| state.receipts.get(id))
+				.is_some_and(Vec::is_empty)
+		})
+		.cloned()
+		.collect()
+}
+
+/// The entries with nothing attached, each with its size and a way to open
+/// it and attach the original.
+fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -> Element {
+	let currency = journals::books_currency(entity_id);
+	View()
+		.class("w-full gap-2")
+		.child(
+			View()
+				.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
+				.child(calm::section_heading("Nothing attached yet"))
+				.child(
+					Text(match entries.len() {
+						1 => "1 posted entry has no receipt or paperwork".to_owned(),
+						count => format!("{count} posted entries have no receipt or paperwork"),
+					})
+					.class("text-sm")
+					.class(tone_class("text", INK_2)),
+				),
+		)
+		.child(
+			View()
+				.role(Role::List)
+				.aria_label("Nothing attached yet")
+				.test_id("receipts-waiting")
+				.class("w-full")
+				.children(entries.iter().map(|journal| {
+					let figure = journals::size(journal, currency.as_deref());
+					View()
+						.role(Role::ListItem)
+						.class("relative min-h-12 flex-row items-center gap-3 px-2")
+						.child(calm::row_rule(Rule::Light))
+						.child(
+							View()
+								.aria_hidden(true)
+								.class("size-3 shrink-0 rounded-[3px] border-2")
+								.class(tone_class("border", SUN.pen))
+								.class(tone_class("bg", SUN.wash)),
+						)
+						.child(
+							Text(display_date(&journal.date))
+								.class(FIGURES)
+								.class("w-28 shrink-0 text-sm")
+								.class(tone_class("text", INK_2)),
+						)
+						.child(View().class("min-w-0 flex-1").child(entry_link(navigation, entity_id, journal)))
+						.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
+				})),
+		)
+}
+
 /// The entries read so far whose receipts have not been read yet.
 fn unchecked(state: &BooksState) -> Vec<String> {
 	state
@@ -493,27 +562,19 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 					.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
 					.child(calm::section_heading("Kept with book entries"))
 					.child(
-						Text(format!(
-							"{} receipts · {} of {} entries read so far",
-							rows.len(),
-							current
-								.journals
-								.iter()
-								.filter(|journal| {
-									journal
-										.id
-										.as_ref()
-										.is_some_and(|id| current.receipts.contains_key(id))
-								})
-								.count(),
-							current.journals.len()
-						))
+						Text(match rows.len() {
+							1 => "1 receipt".to_owned(),
+							count => format!("{count} receipts"),
+						})
 						.class("text-sm")
 						.class(tone_class("text", INK_2)),
 					),
 			)
 			.children((!opening_text.is_empty()).then(|| calm::status(opening_text)));
-		if rows.is_empty() && scanning.get() == Scan::Idle {
+		let waiting = waiting(&current);
+		if rows.is_empty() && scanning.get() == Scan::Idle && !waiting.is_empty() {
+			body = body.child(calm::empty("No receipts are kept with these book entries yet.", None));
+		} else if rows.is_empty() && scanning.get() == Scan::Idle {
 			body = body.child(calm::empty(
 				"No receipts are kept with the book entries read so far.",
 				None,
@@ -530,6 +591,9 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 			body = body.child(table(&rows, &session, navigation, &entity_id, opening));
 		} else {
 			body = body.child(list(&rows, &session, navigation, &entity_id, opening));
+		}
+		if !waiting.is_empty() {
+			body = body.child(waiting_list(navigation, &entity_id, &waiting));
 		}
 	}
 	body = body.children(progress);
@@ -568,6 +632,31 @@ mod tests {
 			"id":id, "fileName":format!("{id}.pdf"), "mimeType":mime, "sizeBytes":size,
 		}))
 		.unwrap()
+	}
+
+	#[test]
+	fn posted_entries_with_nothing_attached_wait_for_a_receipt() {
+		let mut draft = journal("d", "2026-12-06");
+		draft.status = "draft".into();
+		let mut reversal = journal("r", "2026-12-05");
+		reversal.reversal_of_journal_id = Some("a".into());
+		let mut state = BooksState {
+			journals: vec![
+				journal("a", "2026-12-04"),
+				journal("b", "2026-12-03"),
+				journal("c", "2026-12-02"),
+				draft,
+				reversal,
+			],
+			..BooksState::default()
+		};
+		state.receipts.insert("a".into(), vec![]);
+		state.receipts.insert("b".into(), vec![receipt("b1", "image/jpeg", 10)]);
+		state.receipts.insert("d".into(), vec![]);
+		state.receipts.insert("r".into(), vec![]);
+		// "c" is not read yet, so it is not claimed to have nothing.
+		let ids: Vec<_> = waiting(&state).into_iter().filter_map(|journal| journal.id).collect();
+		assert_eq!(ids, ["a"]);
 	}
 
 	#[test]
