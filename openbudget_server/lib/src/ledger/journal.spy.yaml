@@ -30,6 +30,11 @@ fields:
   ### The journal's size: the sum of its base-currency debits. Filled by
   ### listJournals for the books' entry list; not stored.
   baseTotalMinor: int?, !persist
+  ### Names of the accounts its debit lines use, in line order, without
+  ### repeats. Filled by listJournals; not stored.
+  debitAccountNames: List<String>?, !persist
+  ### Names of the accounts its credit lines use, as above.
+  creditAccountNames: List<String>?, !persist
 indexes:
   journal_entity_date_idx:
     fields: entityId, date

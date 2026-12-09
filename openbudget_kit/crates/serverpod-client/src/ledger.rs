@@ -34,6 +34,11 @@ pub struct Journal {
 	/// pages; absent from older servers and single reads.
 	#[serde(default)]
 	pub base_total_minor: Option<i64>,
+	/// The accounts its debit and credit lines use, sent with list pages.
+	#[serde(default)]
+	pub debit_account_names: Option<Vec<String>>,
+	#[serde(default)]
+	pub credit_account_names: Option<Vec<String>>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

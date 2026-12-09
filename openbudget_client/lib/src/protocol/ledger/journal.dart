@@ -10,6 +10,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:openbudget_client/src/protocol/protocol.dart' as _irkl4crj;
 import 'package:openbudget_core/openbudget_core.dart' as _ifz8weqz;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 
@@ -36,6 +37,8 @@ abstract class Journal
     this.reversalOfJournalId,
     DateTime? createdAt,
     this.baseTotalMinor,
+    this.debitAccountNames,
+    this.creditAccountNames,
   }) : reference = reference ?? '',
        status = status ?? _ifz8weqz.JournalStatus.draft,
        source = source ?? _ifz8weqz.JournalSource.manual,
@@ -56,6 +59,8 @@ abstract class Journal
     _isc.UuidValue? reversalOfJournalId,
     DateTime? createdAt,
     int? baseTotalMinor,
+    List<String>? debitAccountNames,
+    List<String>? creditAccountNames,
   }) = _JournalImpl;
 
   factory Journal.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -100,6 +105,16 @@ abstract class Journal
           ? null
           : _isc.DateTimeJsonExtension.fromJson(jsonSerialization['createdAt']),
       baseTotalMinor: jsonSerialization['baseTotalMinor'] as int?,
+      debitAccountNames: jsonSerialization['debitAccountNames'] == null
+          ? null
+          : _irkl4crj.Protocol().deserialize<List<String>>(
+              jsonSerialization['debitAccountNames'],
+            ),
+      creditAccountNames: jsonSerialization['creditAccountNames'] == null
+          ? null
+          : _irkl4crj.Protocol().deserialize<List<String>>(
+              jsonSerialization['creditAccountNames'],
+            ),
     );
   }
 
@@ -143,6 +158,13 @@ abstract class Journal
   /// listJournals for the books' entry list; not stored.
   int? baseTotalMinor;
 
+  /// Names of the accounts its debit lines use, in line order, without
+  /// repeats. Filled by listJournals; not stored.
+  List<String>? debitAccountNames;
+
+  /// Names of the accounts its credit lines use, as above.
+  List<String>? creditAccountNames;
+
   /// Returns a shallow copy of this [Journal]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -161,6 +183,8 @@ abstract class Journal
     _isc.UuidValue? reversalOfJournalId = const _isc.$UndefinedUuidValue(),
     DateTime? createdAt,
     int? baseTotalMinor,
+    List<String>? debitAccountNames = const _isc.$UndefinedList<String>(),
+    List<String>? creditAccountNames = const _isc.$UndefinedList<String>(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -182,6 +206,10 @@ abstract class Journal
         'reversalOfJournalId': reversalOfJournalId?.toJson(),
       'createdAt': createdAt.toJson(),
       if (baseTotalMinor != null) 'baseTotalMinor': baseTotalMinor,
+      if (debitAccountNames != null)
+        'debitAccountNames': debitAccountNames?.toJson(),
+      if (creditAccountNames != null)
+        'creditAccountNames': creditAccountNames?.toJson(),
     };
   }
 
@@ -205,6 +233,10 @@ abstract class Journal
         'reversalOfJournalId': reversalOfJournalId?.toJson(),
       'createdAt': createdAt.toJson(),
       if (baseTotalMinor != null) 'baseTotalMinor': baseTotalMinor,
+      if (debitAccountNames != null)
+        'debitAccountNames': debitAccountNames?.toJson(),
+      if (creditAccountNames != null)
+        'creditAccountNames': creditAccountNames?.toJson(),
     };
   }
 
@@ -232,6 +264,8 @@ class _JournalImpl extends Journal {
     _isc.UuidValue? reversalOfJournalId,
     DateTime? createdAt,
     int? baseTotalMinor,
+    List<String>? debitAccountNames,
+    List<String>? creditAccountNames,
   }) : super._(
          id: id,
          entityId: entityId,
@@ -247,6 +281,8 @@ class _JournalImpl extends Journal {
          reversalOfJournalId: reversalOfJournalId,
          createdAt: createdAt,
          baseTotalMinor: baseTotalMinor,
+         debitAccountNames: debitAccountNames,
+         creditAccountNames: creditAccountNames,
        );
 
   /// Returns a shallow copy of this [Journal]
@@ -268,6 +304,8 @@ class _JournalImpl extends Journal {
     _isc.UuidValue? reversalOfJournalId = const _isc.$UndefinedUuidValue(),
     DateTime? createdAt,
     Object? baseTotalMinor = _Undefined,
+    List<String>? debitAccountNames = const _isc.$UndefinedList<String>(),
+    List<String>? creditAccountNames = const _isc.$UndefinedList<String>(),
   }) {
     return Journal(
       id: id is _isc.UndefinedSentinel ? this.id : id,
@@ -292,6 +330,12 @@ class _JournalImpl extends Journal {
       baseTotalMinor: baseTotalMinor is int?
           ? baseTotalMinor
           : this.baseTotalMinor,
+      debitAccountNames: debitAccountNames is _isc.UndefinedSentinel
+          ? this.debitAccountNames?.map((e0) => e0).toList()
+          : debitAccountNames,
+      creditAccountNames: creditAccountNames is _isc.UndefinedSentinel
+          ? this.creditAccountNames?.map((e0) => e0).toList()
+          : creditAccountNames,
     );
   }
 }

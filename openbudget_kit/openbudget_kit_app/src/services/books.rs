@@ -235,6 +235,8 @@ mod tests {
 			source: "manual".to_owned(),
 			reversal_of_journal_id: None,
 			base_total_minor: None,
+			debit_account_names: None,
+			credit_account_names: None,
 		}
 	}
 

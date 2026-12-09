@@ -980,15 +980,36 @@ abstract final class LedgerService {
     final lines = await JournalLine.db.find(
       session,
       where: (line) => line.journalId.inSet(ids),
+      orderBy: (line) => line.lineNumber,
     );
+    final accountIds = {for (final line in lines) line.ledgerAccountId};
+    final names = <UuidValue, String>{
+      if (accountIds.isNotEmpty)
+        for (final account in await LedgerAccount.db.find(
+          session,
+          where: (account) => account.id.inSet(accountIds),
+        ))
+          account.id!: account.name,
+    };
     final totals = <UuidValue, int>{};
+    final debits = <UuidValue, List<String>>{};
+    final credits = <UuidValue, List<String>>{};
     for (final line in lines) {
       totals[line.journalId] =
           (totals[line.journalId] ?? 0) + line.baseDebitMinor;
+      final name = names[line.ledgerAccountId];
+      if (name == null) continue;
+      final side = line.debitMinor > 0 ? debits : credits;
+      final listed = side.putIfAbsent(line.journalId, () => []);
+      if (!listed.contains(name)) listed.add(name);
     }
     return [
       for (final journal in journals)
-        journal.copyWith(baseTotalMinor: totals[journal.id] ?? 0),
+        journal.copyWith(
+          baseTotalMinor: totals[journal.id] ?? 0,
+          debitAccountNames: debits[journal.id] ?? const [],
+          creditAccountNames: credits[journal.id] ?? const [],
+        ),
     ];
   }
 

@@ -1223,13 +1223,13 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_inch4yaj.InvoicePayment>>,
           _is.getType<List<_icczakah.InvoiceDelivery>>,
           _is.getType<List<_isoresp1.InvoiceTaxSummaryView>>,
+          _is.getType<List<String>?>,
           _is.getType<List<_id7zp91q.JournalLineInput>>,
           _is.getType<List<_i5gsx3ds.TrialBalanceRowView>>,
           _is.getType<List<_iyx840oh.FineReviewLineView>>,
           _is.getType<List<_itjvsy9x.FineReviewCurrencyView>>,
           _is.getType<List<_ifz8weqz.NoticeStage>>,
           _is.getType<List<_ifz8weqz.NoticeDeadline>>,
-          _is.getType<List<String>?>,
           _is.getType<List<int>>,
           _is.getType<List<_izfz06qu.CarOptionInput>>,
           _is.getType<List<_i30oj5nz.PurchaseReasonInput>>,
@@ -11774,6 +11774,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == _is.getType<List<String>?>()) {
+      return (data != null
+              ? (data as List).map((e) => deserialize<String>(e)).toList()
+              : null)
+          as T;
+    }
     if (t == List<_id7zp91q.JournalLineInput>) {
       return (data as List)
               .map((e) => deserialize<_id7zp91q.JournalLineInput>(e))
@@ -11808,12 +11814,6 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data as List)
               .map((e) => deserialize<_ifz8weqz.NoticeDeadline>(e))
               .toList()
-          as T;
-    }
-    if (t == _is.getType<List<String>?>()) {
-      return (data != null
-              ? (data as List).map((e) => deserialize<String>(e)).toList()
-              : null)
           as T;
     }
     if (t == List<int>) {
