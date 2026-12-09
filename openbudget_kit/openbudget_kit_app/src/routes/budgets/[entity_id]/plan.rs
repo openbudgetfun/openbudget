@@ -36,6 +36,7 @@ use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::BODY;
+use crate::theme::SUN;
 use crate::theme::CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
@@ -893,11 +894,40 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
 				.children(plan_coach::first_payday(&month, &selection))
 				.children((month.summary.uncategorized_minor < 0).then(|| {
-					Text(format!(
-						"Spending without a category: {}",
-						budget_amount(month.summary.uncategorized_minor, &month.currency_code)
-					))
-					.class("text-sm")
+					// Something to sort, so it wears the sun chip of things to
+					// do and opens the spending that needs a category.
+					let figure = budget_amount(
+						month.summary.uncategorized_minor.saturating_neg(),
+						&month.currency_code,
+					);
+					let (wash, words) = SUN.badge();
+					navigation
+						.link(
+							crate::routes::Reflect {
+								entity_id: month.entity_id.clone(),
+								period: Some("month".into()),
+								from: None,
+								to: None,
+								cat: Some("none".into()),
+							},
+							format!("{figure} spent without a category. Sort it"),
+						)
+						.role(Role::Link)
+						.test_id("plan-uncategorised")
+						.class("self-start max-w-full min-h-9 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
+						.class(tone_class("bg", wash))
+						.class(tone_class("border", SUN.pen))
+						.child(Icon::Alert.draw("size-4", words))
+						.child(
+							Text(format!("{figure} spent without a category"))
+								.class("text-sm font-semibold")
+								.class(tone_class("text", words)),
+						)
+						.child(
+							Text("Sort it →")
+								.class("text-sm")
+								.class(tone_class("text", words)),
+						)
 				}))
 				.children(is_editing.then_some(month_tools));
 		}
@@ -1533,6 +1563,70 @@ mod tests {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
+	async fn spending_without_a_category_is_a_chip_that_opens_it() {
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(
+			listener,
+			vec![
+				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
+				serde_json::json!({
+					"entityId": "id", "month": 202609, "currencyCode": "GBP",
+					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":-1_999,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
+					"envelopes": [{
+						"envelope": {"id":"food","entityId":"id","categoryId":"c","name":"Groceries and household supplies","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":0,"activityMinor":-600,"availableMinor":39_400,"goalUnderfundedMinor":0
+					}, {
+						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-125_000,"availableMinor":0,"goalUnderfundedMinor":0
+					}]
+				}),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let route = crate::routes::Route::Plan(Plan::new("id"));
+				let navigation = Navigation::new(route.clone());
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| crate::navigation::render(&navigation))
+						})
+					},
+					320.0,
+					2000.0,
+				)
+				.unwrap();
+				wait_for(&mut tester, "Groceries and household supplies").await;
+				for width in [320.0, 430.0, 1280.0] {
+					tester.resize(width, 2000.0).unwrap();
+					// Spending with no category is a sun chip to sort, inside
+					// the screen at every width, with no minus sign.
+					let chip = tester.get(&Finder::test_id("plan-uncategorised")).unwrap().frame;
+					assert!(chip.x >= 0.0 && chip.x + chip.width <= width + 0.5, "{width}");
+					tester.find(&Finder::text("£19.99 spent without a category")).unwrap();
+				}
+				tester
+					.find(&Finder::label("£19.99 spent without a category. Sort it"))
+					.unwrap();
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
 	async fn a_320_point_phone_keeps_plan_on_screen_with_one_line_month_header() {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -1583,6 +1677,7 @@ mod tests {
 				wait_for(&mut tester, "Groceries and household supplies").await;
 				for width in [320.0, 360.0, 390.0, 430.0] {
 					tester.resize(width, 2000.0).unwrap();
+
 					// The first row's parts: Groceries comes before Rent.
 					let frame = |id: &str| tester.find_all(&Finder::test_id(id))[0].frame;
 					let row = frame("plan-row-food");

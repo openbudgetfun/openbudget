@@ -705,15 +705,15 @@ struct Pace {
 	days: u32,
 }
 
-/// What a transaction spent from categories, in the budget's currency; zero
-/// for transfers and money in.
+/// What a transaction spent, in the budget's currency, with or without a
+/// category, as the Spending figure counts it; zero for transfers and money
+/// in.
 fn spent_by(view: &TransactionView, currency: &str) -> i64 {
 	if view.transfer_peer.is_some() {
 		return 0;
 	}
 	view.lines
 		.iter()
-		.filter(|line| line.envelope_id.is_some())
 		.filter_map(|line| {
 			line.base_amount_minor.or_else(|| {
 				(view.account_currency_code == currency)
@@ -1128,7 +1128,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	};
 	let income_text = amount(income, currency);
 	let spent_text = amount(spent, currency);
-	let kept_text = signed(kept, currency);
+	let kept_text = kept_words(kept, currency);
 	let worth_text = amount(worth.total, currency);
 	let income_note = average(income).or_else(|| so_far.clone());
 	let spent_note = average(spent).or(so_far);
@@ -2430,14 +2430,16 @@ mod pace_tests {
 		let items = [
 			view("2026-12-02", serde_json::json!([{"amountMinor": -500, "envelopeId": "food"}]), false),
 			view("2026-12-02", serde_json::json!([{"amountMinor": -250, "envelopeId": "fun"}]), false),
-			// Money in, a transfer and money with no category are not spending.
+			// Money in and a transfer are not spending; money out with no
+			// category is, as the Spending figure counts it.
 			view("2026-12-03", serde_json::json!([{"amountMinor": 9000}]), false),
+			view("2026-12-04", serde_json::json!([{"amountMinor": -1999}]), false),
 			view("2026-12-03", serde_json::json!([{"amountMinor": -700, "envelopeId": "food"}]), true),
 			view("2026-11-30", serde_json::json!([{"amountMinor": -100, "envelopeId": "food"}]), false),
 			view("2026-10-31", serde_json::json!([{"amountMinor": -999, "envelopeId": "food"}]), false),
 		];
 		let pace = pace_from(&items, "GBP", day("2026-12-01"), day("2026-12-04"));
-		assert_eq!(pace.this, vec![0, 750, 750, 750]);
+		assert_eq!(pace.this, vec![0, 750, 750, 2749]);
 		assert_eq!(pace.days, 31);
 		assert_eq!(pace.last.len(), 30);
 		assert_eq!(pace.last.last(), Some(&100));
