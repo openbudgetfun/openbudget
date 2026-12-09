@@ -543,7 +543,10 @@ impl Ledger {
 					),
 			)
 			.child(
+				// A phone's web page scrolls these sideways in one row (see
+				// theme.rs) rather than leaving the last one alone below.
 				View()
+					.test_id("register-filters")
 					.class("flex-row flex-wrap gap-x-2")
 					.children(Filter::ALL.map(|choice| {
 						let ledger = self.clone();
@@ -600,12 +603,15 @@ impl Ledger {
 			})
 			.or_else(|| display.first()?.transaction.id.as_ref())
 			.map(String::as_str);
+		// The newest row's year goes without saying; an older year is named.
+		let newest_year = display.first().and_then(|row| date(&row.transaction.date)).map(|day| day.year());
 		for row in &display {
 			let day = date(&row.transaction.date);
 			if day != last_date {
 				last_date = day;
 				list = list.children(day.map(|day| {
-					Heading(3, day.format("%-d %b %Y").to_string())
+					let format = if Some(day.year()) == newest_year { "%a %-d %b" } else { "%a %-d %b %Y" };
+					Heading(3, day.format(format).to_string())
 						.class(
 							"px-4 py-2 text-[0.8125rem] font-bold min-[600px]:px-6 min-[900px]:hidden",
 						)

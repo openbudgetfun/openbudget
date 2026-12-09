@@ -432,8 +432,13 @@ fn banner(
 		None
 	};
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
-	let drag_token = (ready > 0 && !money.blocked() && plan_table::rows(month).next().is_some())
-		.then(crate::components::plan_drag::token);
+	// Dragging is a pointer's gesture: a phone's thumb gets Fill instead,
+	// at the banner's full width.
+	let drag_token = (ready > 0
+		&& !money.blocked()
+		&& crate::navigation::table_width()
+		&& plan_table::rows(month).next().is_some())
+	.then(crate::components::plan_drag::token);
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	let drag_token: Option<Element> = None;
 	let stats = [

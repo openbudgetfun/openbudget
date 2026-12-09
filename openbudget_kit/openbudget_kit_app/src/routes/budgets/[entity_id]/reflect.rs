@@ -1843,6 +1843,106 @@ fn top_places(items: &[TransactionView], category: Option<&str>, currency: &str)
 	totals
 }
 
+/// What the open category spent in each of `months`, from its
+/// transactions: money out less money back, never below nothing.
+fn spent_by_month(
+	items: &[TransactionView],
+	category: Option<&str>,
+	currency: &str,
+	months: &[NaiveDate],
+) -> Vec<i64> {
+	let mut totals = vec![0_i64; months.len()];
+	for view in items {
+		let Some(day) = view
+			.transaction
+			.date
+			.get(..10)
+			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+		else {
+			continue;
+		};
+		let Some(index) = months
+			.iter()
+			.position(|month| month.year() == day.year() && month.month() == day.month())
+		else {
+			continue;
+		};
+		if let Some(minor) = moved(view, category, currency) {
+			totals[index] = totals[index].saturating_sub(minor);
+		}
+	}
+	totals.into_iter().map(|total| total.max(0)).collect()
+}
+
+/// The open category month by month over the period, as small bars in its
+/// hue with the monthly average in words, so a panel answers "is this
+/// usual?" before the list.
+fn category_months(
+	items: &[TransactionView],
+	category: &CategorySpend,
+	report: &Report,
+	budget: &Budget,
+	hue: Hue,
+) -> Option<Element> {
+	let months: Vec<NaiveDate> = report.months.iter().map(|month| month.date).collect();
+	// A capped list would draw the oldest months short.
+	if months.len() < 2 || items.len() >= 100 {
+		return None;
+	}
+	let currency = &budget.currency;
+	let values = spent_by_month(items, category.id.as_deref(), currency, &months);
+	let running = months.iter().position(|month| *month == budget.current);
+	let full: Vec<i64> = values
+		.iter()
+		.enumerate()
+		.filter(|(index, _)| Some(*index) != running)
+		.map(|(_, value)| *value)
+		.collect();
+	let average = (!full.is_empty()).then(|| full.iter().sum::<i64>() / full.len() as i64);
+	let (most, most_value) = values
+		.iter()
+		.enumerate()
+		.max_by_key(|(_, value)| **value)
+		.map(|(index, value)| (index, *value))?;
+	if most_value == 0 {
+		return None;
+	}
+	let labels: Vec<String> = months.iter().map(|month| month.format("%b").to_string()).collect();
+	let average_words = average.map(|average| {
+		format!("{} a month on average", amount(average.into(), currency))
+	});
+	let words = format!(
+		"{} by month. {}Most in {}, {}.",
+		category.name,
+		average_words
+			.as_ref()
+			.map_or_else(String::new, |words| format!("{}, over full months. ", capitalise(words))),
+		months[most].format("%B"),
+		amount(most_value.into(), currency)
+	);
+	let mut chart = charts::BarChart::new("reflect-category-months", words, currency.clone(), labels)
+		.bars(charts::Bars::new(
+			category.name.clone(),
+			values,
+			hue,
+			FillStyle::Hachure,
+		))
+		.height(140.0);
+	if let Some(index) = running {
+		chart = chart.now(index).unfinished(index);
+	}
+	// The chart says its words under the bars: the average and the most.
+	Some(chart.render())
+}
+
+fn capitalise(words: &str) -> String {
+	let mut chars = words.chars();
+	chars
+		.next()
+		.map(|first| first.to_uppercase().chain(chars).collect())
+		.unwrap_or_default()
+}
+
 /// What a transaction in another currency moved for the category open, in
 /// its account's own currency, shown under the converted figure.
 fn moved_in_account(
@@ -1981,8 +2081,10 @@ fn transactions(
 					.class("text-sm")
 					.class(tone_class("text", INK_2))
 			});
+			let months = category_months(&items, category, report, budget, hue);
 			View()
 				.class("gap-1")
+				.children(months.map(|months| View().class("pb-3").child(months)))
 				.children((places.len() > 1).then(|| {
 					View()
 						.class("gap-1 pb-2")
@@ -2422,6 +2524,26 @@ mod pace_tests {
 			value["transferPeer"] = serde_json::json!({"accountId": "b", "accountName": "Savings"});
 		}
 		serde_json::from_value(value).unwrap()
+	}
+
+	#[test]
+	fn a_category_adds_up_month_by_month_with_refunds_taken_off() {
+		let day = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+		let items = [
+			view("2026-10-04", serde_json::json!([{"amountMinor": -4000, "envelopeId": "food"}]), false),
+			view("2026-10-20", serde_json::json!([{"amountMinor": -1000, "envelopeId": "food"}]), false),
+			// Money back in November comes off November.
+			view("2026-11-02", serde_json::json!([{"amountMinor": -3000, "envelopeId": "food"}]), false),
+			view("2026-11-09", serde_json::json!([{"amountMinor": 500, "envelopeId": "food"}]), false),
+			// Another category, and a month outside the period, are left out.
+			view("2026-11-10", serde_json::json!([{"amountMinor": -900, "envelopeId": "fun"}]), false),
+			view("2026-09-30", serde_json::json!([{"amountMinor": -700, "envelopeId": "food"}]), false),
+		];
+		let months = [day("2026-10-01"), day("2026-11-01"), day("2026-12-01")];
+		assert_eq!(
+			spent_by_month(&items, Some("food"), "GBP", &months),
+			vec![5000, 2500, 0]
+		);
 	}
 
 	#[test]
