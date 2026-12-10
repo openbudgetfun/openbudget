@@ -515,7 +515,7 @@ async fn an_expired_session_signs_in_over_the_screen_and_returns_exactly_there()
 			// The screen is still there beneath the sheet, as it was.
 			assert!(
 				!tester
-					.find_all(&Finder::aria_role(Role::Heading, "Settings"))
+					.find_all(&Finder::aria_role(Role::Heading, "More"))
 					.is_empty()
 			);
 			tester

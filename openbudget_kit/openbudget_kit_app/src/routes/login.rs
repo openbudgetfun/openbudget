@@ -88,8 +88,10 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 		)
 		.child(sign_in_form(navigation, &session, state, after))
 		.child(
+			// Stacked for a thumb on a phone; side by side on a wider card,
+			// where a second row only makes the card taller.
 			View()
-				.class("gap-1")
+				.class("gap-1 md:flex-row md:flex-wrap md:justify-between")
 				.child(
 					onward("Forgot your password?")
 						.role(Role::Link)

@@ -706,8 +706,7 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 		);
 	}
 
-	// The page above is "More" on a phone and "Settings" beside the sidebar,
-	// so the way back names whichever one is on show.
+	// The page above is More on every screen.
 	let back_to = |label: &str, class: &str| {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();
@@ -722,9 +721,7 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 				)
 			})
 	};
-	let back = View()
-		.child(back_to(En.receipt_inbox_more_label(), "min-[600px]:hidden"))
-		.child(back_to(En.documents_back_settings(), "max-[599px]:hidden"));
+	let back = View().child(back_to(En.receipt_inbox_more_label(), ""));
 	let list = View()
 		.role(Role::List)
 		.aria_label(En.receipt_inbox_title())

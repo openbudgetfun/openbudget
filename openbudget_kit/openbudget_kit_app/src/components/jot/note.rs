@@ -711,7 +711,7 @@ fn place_route(place: Place, entity: &str, books: bool) -> (Route, &'static str)
 				"Money Guide",
 			)
 		}
-		Place::Settings => (routes::More { entity_id: entity }.into(), "Settings"),
+		Place::Settings => (routes::More { entity_id: entity }.into(), "More"),
 	}
 }
 
