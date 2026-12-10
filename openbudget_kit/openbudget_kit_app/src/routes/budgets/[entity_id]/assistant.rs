@@ -1190,9 +1190,14 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 		}));
 	if beside {
 		view = view.child(
+			// The count shows only when something waits: "(0)" is a figure
+			// to read that says nothing.
 			Heading(
 				2,
-				format!("Waiting for your yes ({})", snapshot.proposals.len()),
+				match snapshot.proposals.len() {
+					0 => "Changes to approve".to_owned(),
+					count => format!("Changes to approve ({count})"),
+				},
 			)
 			.class(DISPLAY)
 			.class("text-lg"),
