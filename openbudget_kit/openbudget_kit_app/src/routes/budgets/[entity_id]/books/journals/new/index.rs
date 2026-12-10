@@ -157,8 +157,16 @@ fn read_waiting(
 	report: RwSignal<Option<TrialBalance>>,
 ) {
 	BudgetAccounts::for_budget(session, entity_id).ensure(session, navigation, entity_id);
-	let read_entries = !session.books_memory.for_budget(entity_id).get_untracked().loaded;
-	if today.is_none() && !read_entries {
+	let state_signal = session.books_memory.for_budget(entity_id);
+	let snapshot = state_signal.get_untracked();
+	let read_entries = !snapshot.loaded;
+	let has_unchecked_receipts = snapshot.journals.iter().any(|j| {
+		j.status == "posted"
+			&& j.reversal_of_journal_id.is_none()
+			&& j.source != "opening"
+			&& j.id.as_ref().is_some_and(|id| !snapshot.receipts.contains_key(id))
+	});
+	if today.is_none() && !read_entries && !has_unchecked_receipts {
 		return;
 	}
 	let session = session.clone();
@@ -196,6 +204,37 @@ fn read_waiting(
 			{
 				session.books_memory.offer(&entity, &page);
 			}
+			// Check receipts for posted entries that haven't been scanned yet so the
+			// "Add a receipt" card immediately shows how many posted entries lack one.
+			let state_signal = session.books_memory.for_budget(&entity);
+			let to_check: Vec<String> = state_signal.with_untracked(|state| {
+				state
+					.journals
+					.iter()
+					.filter(|j| {
+						j.status == "posted"
+							&& j.reversal_of_journal_id.is_none()
+							&& j.source != "opening"
+					})
+					.filter_map(|j| j.id.clone())
+					.filter(|id| !state.receipts.contains_key(id))
+					.take(10)
+					.collect()
+			});
+			for journal_id in to_check {
+				let (entity_copy, jid) = (entity.clone(), journal_id.clone());
+				if let Ok(list) = session
+					.request(move |client, token| {
+						let (entity_copy, jid) = (entity_copy.clone(), jid.clone());
+						async move { client.journal_receipts(&token, &entity_copy, &jid).await }
+					})
+					.await
+				{
+					state_signal.update(|state| {
+						state.receipts.insert(journal_id, list);
+					});
+				}
+			}
 		}
 	});
 }
@@ -211,15 +250,6 @@ fn source_card(
 	live: Option<(String, String)>,
 	press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let (wash, pen) = hue.badge();
-	let tile = leptoskit_skribble::Tone {
-		light: crate::theme::PAPER.light,
-		dark: wash.dark,
-	};
-	let ring = leptoskit_skribble::Tone {
-		light: hue.pen.light,
-		dark: wash.dark,
-	};
 	let figure = match live {
 		Some((figure, words)) => View()
 			.class("gap-0.5")
@@ -240,11 +270,11 @@ fn source_card(
 				.class("gap-3")
 				.child(
 					View()
-						.class("size-12 items-center justify-center rounded-xl border-2")
-						.class(tone_class("bg", tile))
-						.class(tone_class("border", ring))
+						.class("size-12 items-center justify-center rounded-lg border-2")
+						.class(tone_class("bg", crate::theme::PAPER))
+						.class(tone_class("border", hue.pen))
 						.aria_hidden(true)
-						.child(icon.draw("size-6", pen).test_id("plan-button-icon")),
+						.child(icon.draw("size-6", hue.pen).test_id("plan-button-icon")),
 				)
 				.child(Text(name.to_owned()).class("text-lg font-semibold").class(crate::theme::LEADING))
 				.child(
@@ -316,7 +346,7 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 			crate::theme::SKY,
 			Icon::Accounts,
 			"Choose a bank transaction",
-			"Book a line from the bank.",
+			"Book a bank line.",
 			now.bank_line(),
 		),
 		(
@@ -367,7 +397,7 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 	if !now.drafts.is_empty() {
 		body = body.child(
 			View()
-				.class("w-full max-w-3xl gap-2")
+				.class("w-full gap-2 pt-2")
 				.test_id("journal-new-drafts")
 				.child(calm::section_heading("Drafts to finish"))
 				.child(
@@ -380,11 +410,14 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 		);
 	}
 
-	calm::page(
-		Some(calm::back(navigation, "Book entries", journals)),
-		None,
-		"Add entry",
-		body,
+	ScrollView().class("min-h-0 h-full w-full flex-1").child(
+		calm::column("max-w-[72rem]")
+			.class("gap-5")
+			.child(calm::page_head(
+				Some(calm::back(navigation, "Book entries", journals)),
+				calm::title_in("Add entry", crate::theme::TEAL),
+			))
+			.child(body),
 	)
 }
 

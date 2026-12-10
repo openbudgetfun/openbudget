@@ -904,6 +904,7 @@ fn chart(
 		},
 		if tabular { Icon::Reflect } else { Icon::Books },
 	)
+	.class("shrink-0 px-1.5")
 	.on_press(move || as_table.set(!tabular));
 	// The month still running reads best as a pace: how fast the money is
 	// going against last month. Wide windows read it from the register.
@@ -912,12 +913,20 @@ fn chart(
 		.then(|| pace(session, entity_id, budget))
 		.flatten();
 	let header = View()
-		.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
-		.child(calm::section_heading(if paced.is_some() {
-			"Spending pace"
-		} else {
-			"Income and spending"
-		}))
+		.class("flex-row items-center justify-between gap-2")
+		.child(
+			Heading(
+				2,
+				if paced.is_some() {
+					"Spending pace"
+				} else {
+					"Income and spending"
+				},
+			)
+			.class(DISPLAY)
+			.class("min-w-0 shrink text-lg min-[600px]:text-xl")
+			.class(LEADING),
+		)
 		.child(toggle);
 	if let Some(pace) = paced {
 		return View()
@@ -949,8 +958,9 @@ fn chart(
 			} else {
 				month.date.format("%b").to_string()
 			};
-			// The month still running is not a full bar yet; say so.
-			if month.date == current && report.months.len() > 1 {
+			// The month still running is not a full bar yet; say so where room allows
+			// (on narrow phones the dashed outline and "Still under way" key carry it).
+			if month.date == current && report.months.len() > 1 && navigation::table_width() {
 				format!("{name} so far")
 			} else {
 				name
@@ -1047,7 +1057,7 @@ fn figure(
 				.class("text-sm")
 				.class(tone_class("text", INK_2))
 		}));
-	crate::components::sketch::sticker(hue, 61 + label.len() as i64, content)
+	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
 }
 
 fn plain_figure(text: String) -> Element {
@@ -1141,6 +1151,15 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 				.collect::<Vec<_>>(),
 		)
 	};
+	let worth_trend = (report.months.len() >= 2).then(|| {
+		let mut points = vec![0_i64; report.months.len()];
+		let mut running = i64::try_from(worth.total).unwrap_or(0);
+		for (index, month) in report.months.iter().enumerate().rev() {
+			points[index] = running;
+			running = running.saturating_sub(i64::try_from(month.kept()).unwrap_or(0));
+		}
+		points
+	});
 	let cells = [
 		figure(
 			"Income",
@@ -1169,8 +1188,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 					"text",
 					match kept_state {
 						MoneyState::Overspent => OVERSPENT_PEN,
-						MoneyState::NothingLeft => INK,
-						_ => FUNDED_PEN,
+						_ => INK,
 					},
 				)),
 			kept_note.clone(),
@@ -1188,24 +1206,42 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			}),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
-			None,
+			worth_trend,
 			false,
 		),
 	];
 	let wide = navigation::table_width();
+	let grid = if wide {
+		View()
+			.class("w-full flex-row items-stretch gap-3")
+			.children(
+				cells
+					.into_iter()
+					.map(|cell| View().class("relative min-w-0 flex-1").child(cell)),
+			)
+	} else {
+		let [first, second, third, fourth] = cells;
+		View()
+			.class("w-full gap-3")
+			.child(
+				View()
+					.class("w-full flex-row items-stretch gap-3")
+					.child(View().class("relative min-w-0 flex-1").child(first))
+					.child(View().class("relative min-w-0 flex-1").child(second)),
+			)
+			.child(
+				View()
+					.class("w-full flex-row items-stretch gap-3")
+					.child(View().class("relative min-w-0 flex-1").child(third))
+					.child(View().class("relative min-w-0 flex-1").child(fourth)),
+			)
+	};
 	View()
 		.role(Role::Group)
 		.aria_label(format!("{} at a glance", report.period.label()))
 		.test_id("reflect-figures")
 		.class("w-full")
-		.child(View().class("w-full flex-row flex-wrap").children(
-			cells.into_iter().map(|cell| {
-				View()
-					.class("relative min-w-0 p-1.5")
-					.class(if wide { "flex-1" } else { "w-1/2" })
-					.child(cell)
-			}),
-		))
+		.child(grid)
 }
 
 /// `text` set against the right edge of a column `width` wide.
@@ -1217,9 +1253,9 @@ fn right(width: &str, text: Element) -> Element {
 /// the share filled in the secondary ink. Shares are not the state of any
 /// money, so they never borrow a status colour.
 fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
-	let (width, height) = (100.0, 12.0);
+	let (width, height) = (240.0, 12.0);
 	let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
-	let filled = (share.clamp(0.0, 1.0) * (width - 2.0)).max(1.5);
+	let filled = (share.clamp(0.0, 1.0) * (width - 2.0)).max(2.0);
 	drawing.paths.extend(scribble(
 		(width, height),
 		vec![Shape::rectangle(1.0, 2.0, filled, height - 4.0)],
@@ -1299,12 +1335,6 @@ fn categories(
 			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
 			.collect::<Vec<_>>()
 	};
-	let largest = report
-		.categories
-		.iter()
-		.map(|category| category.spent)
-		.max()
-		.unwrap_or_default();
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);
@@ -1319,11 +1349,10 @@ fn categories(
 			cat: Some(category.key().to_owned()),
 			..route.clone()
 		};
-		// Bars are measured against the largest category, so the top one
-		// fills its track and the rest read against it; the share of all
-		// spending is the number written beside each.
+		// Bars are measured directly against total spending, so each bar's
+		// filled share matches the percentage written beside it on the 0-100% track.
 		let bar = share_bar(
-			category.spent as f64 / largest.max(1) as f64,
+			category.spent as f64 / total.max(1) as f64,
 			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
 		);
@@ -1332,7 +1361,7 @@ fn categories(
 			calm::Line::Body,
 			if index == 0 { "font-semibold" } else { "" },
 		)
-		.class("flex-1");
+		.class(if wide { "w-44 shrink-0" } else { "flex-1" });
 		let figures = [
 			right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
 			right(
@@ -1355,7 +1384,7 @@ fn categories(
 				.child(name)
 				.child(
 					View()
-						.class("w-28 shrink-0 justify-center min-[1600px]:w-40")
+						.class("min-w-[8rem] flex-1 justify-center")
 						.child(bar),
 				)
 				.children(figures)
@@ -1395,10 +1424,10 @@ fn categories(
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					Text(format!("{} others", rest.len()))
-						.class("min-w-0 flex-1 text-sm")
+						.class(if wide { "w-44 shrink-0 text-sm font-semibold" } else { "min-w-0 flex-1 text-sm font-semibold" })
 						.class(tone_class("text", BALLPOINT)),
 				)
-				.children(wide.then(|| View().class("w-28 shrink-0 min-[1600px]:w-40")))
+				.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
 				.child(right(
 					"w-[6.5rem]",
 					Text(amount(others, currency))
@@ -1445,7 +1474,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 		.child(header("Spending", true))
 		.child(header("Kept", true));
 	if full {
-		head = head.child(header("Left to assign", true));
+		head = head.child(header("Left to assign", true).class("pr-1"));
 	}
 
 	let rows = report.months.iter().rev().map(|month| {
@@ -1502,7 +1531,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 		if full {
 			let ready = View().role(Role::Cell).class("min-w-0 flex-1 items-end");
 			row = row.child(if month.ready == 0 {
-				ready.child(
+				ready.class("pr-1").child(
 					Text(amount(0, currency))
 						.class(FIGURES)
 						.class("text-sm")
@@ -1511,7 +1540,7 @@ fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
 			} else {
 				ready.child(
 					View()
-						.class("flex-row justify-end")
+						.class("-mr-1 flex-row justify-end")
 						.child(calm::money_marker_unticked(
 							MoneyState::of(month.ready),
 							&amount(month.ready.into(), currency),
@@ -1628,20 +1657,15 @@ fn period_chips(
 		.role(Role::Group)
 		.aria_label("Period")
 		.test_id("reflect-period")
-		.class("flex-row items-center gap-2")
-		.class(if compact {
-			"w-full justify-between"
-		} else {
-			"flex-wrap"
-		})
+		.class("flex-row flex-wrap items-center gap-2")
+		.class(if compact { "w-full" } else { "" })
 		.children(Choice::ALL.map(|choice| {
 			let label = if compact {
 				choice.short()
 			} else {
 				choice.label()
 			};
-			let control = chip(label, choice.label().to_owned(), choice == chosen, None)
-				.class(if compact { "flex-1" } else { "" });
+			let control = chip(label, choice.label().to_owned(), choice == chosen, None);
 			if choice == Choice::Custom {
 				let open = open_custom.clone();
 				return control.on_press(open);
@@ -2325,9 +2349,19 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		Load::Ready(report) => Some(report.period.label()),
 		_ => None,
 	};
-	let in_currency = budget
-		.as_ref()
-		.map(|budget| format!("All figures in {}", budget.currency));
+	let in_currency = budget.as_ref().map(|budget| {
+		let note = Text(format!("All figures in {}", budget.currency))
+			.class("text-sm")
+			.class(tone_class("text", INK_2));
+		match &period_label {
+			Some(label) => View()
+				.class("flex-row flex-wrap items-center gap-1.5")
+				.child(Text(label.clone()).class("text-sm").class(tone_class("text", INK_2)))
+				.child(Text("·").aria_hidden(true).class("text-sm").class(tone_class("text", INK_2)))
+				.child(note),
+			None => note,
+		}
+	});
 	let header =
 		if wide {
 			View()
@@ -2337,21 +2371,27 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					View()
 						.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
 						.child(period_chips(route, navigation, false, open_custom.clone()))
-						.children(in_currency.map(|text| {
-							Text(text).class("text-sm").class(tone_class("text", INK_3))
-						})),
+						.children(in_currency),
 				)
 		} else {
-			View().class("w-full gap-0.5").child(heading).children(
-				period_label
-					.as_ref()
-					.zip(budget.as_ref())
-					.map(|(label, budget)| {
-						Text(format!("{label} · in {}", budget.currency))
-							.class("text-sm")
-							.class(tone_class("text", INK_2))
-					}),
-			)
+			View()
+				.class("w-full gap-2.5")
+				.child(
+					View()
+						.class("w-full gap-0.5")
+						.child(heading)
+						.children(
+							period_label
+								.as_ref()
+								.zip(budget.as_ref())
+								.map(|(label, budget)| {
+									Text(format!("{label} · in {}", budget.currency))
+										.class("text-sm")
+										.class(tone_class("text", INK_2))
+								}),
+						),
+				)
+				.child(period_chips(route, navigation, true, open_custom.clone()))
 		};
 
 	let mut detail = None;
@@ -2433,7 +2473,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 
 	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
 		View()
-			.class("w-full gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.class("w-full gap-6 px-4 py-4 pb-10 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body),
 	);
@@ -2500,12 +2540,6 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let custom_sheet = budget
 		.as_ref()
 		.and_then(|budget| custom_sheet(custom, budget.current, route, navigation));
-	let foot = (!wide).then(|| {
-		View()
-			.class("relative shrink-0 px-4 pt-2 pb-2")
-			.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
-			.child(period_chips(route, navigation, true, open_custom))
-	});
 
 	View()
 		.class(BODY)
@@ -2517,7 +2551,6 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				.child(main)
 				.children(docked),
 		)
-		.children(foot)
 		.children(sheet)
 		.children(custom_sheet)
 }

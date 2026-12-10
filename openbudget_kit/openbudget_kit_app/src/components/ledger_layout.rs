@@ -401,7 +401,7 @@ pub(crate) fn icon_button(label: &str, icon: Icon) -> Element {
 
 pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
-		.class("min-h-11 max-w-full flex-row items-center gap-1 rounded-lg px-1")
+		.class("min-h-11 max-w-full flex-row items-center gap-1.5 rounded-lg px-2")
 		.class(tone_class("hover:bg", MIST))
 		.child(
 			icon.draw("size-4 shrink-0", BALLPOINT)
@@ -411,7 +411,8 @@ pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 		.child(
 			Text(label.to_owned())
 				.class(BODY)
-				.class("min-w-0 shrink text-base"),
+				.class("min-w-0 shrink text-base font-semibold")
+				.class(tone_class("text", BALLPOINT)),
 		)
 }
 
@@ -431,17 +432,23 @@ pub(crate) fn chip(
 ) -> Element {
 	Pressable(accessible_label)
 		.aria_pressed(selected)
-		.class("min-h-11 shrink-0 items-center justify-center rounded-2xl min-[900px]:min-h-8")
+		.class("min-h-11 shrink-0 items-center justify-center rounded-lg min-[900px]:min-h-9")
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("min-h-7 flex-row items-center gap-1 rounded-[0.875rem] border px-2 py-0.5")
+				.class("min-h-8 flex-row items-center justify-center gap-1.5 rounded-md border px-2.5 py-1")
 				.class(tone_class(
 					"border",
 					if selected { BALLPOINT } else { CONTROL },
 				))
 				.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-				.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold"))
+				.class(tone_class("hover:bg", if selected { SELECT } else { MIST }))
+				.child(
+					Text(label.to_owned())
+						.class("text-[0.8125rem]")
+						.class(if selected { "font-bold" } else { "font-semibold" })
+						.class(tone_class("text", if selected { INK } else { INK_2 })),
+				)
 				.children(badge),
 		)
 }

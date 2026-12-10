@@ -32,6 +32,7 @@ pub(crate) enum Icon {
 	Recurring,
 	Guide,
 	Books,
+	Invoice,
 	Taxes,
 	More,
 	Add,
@@ -81,13 +82,14 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 35] = [
+	pub(crate) const ALL: [Self; 36] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
 		Self::Recurring,
 		Self::Guide,
 		Self::Books,
+		Self::Invoice,
 		Self::Taxes,
 		Self::More,
 		Self::Add,
@@ -127,6 +129,7 @@ impl Icon {
 			Self::Recurring => &lucide::REPEAT,
 			Self::Guide => &lucide::MESSAGE_SQUARE_MORE,
 			Self::Books => &lucide::BOOK_OPEN,
+			Self::Invoice => &lucide::RECEIPT_TEXT,
 			Self::Taxes => &lucide::BADGE_PERCENT,
 			Self::More => &lucide::ELLIPSIS,
 			Self::Add => &lucide::PLUS,

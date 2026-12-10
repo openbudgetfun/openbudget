@@ -32,7 +32,7 @@ use crate::theme::INK;
 use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
 use crate::theme::MIST;
-use crate::theme::NEEDS_MONEY_PEN;
+use crate::theme::SUN;
 use crate::theme::PAPER;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -220,14 +220,9 @@ fn notices(preview: bool) -> Element {
 		.role(Role::Note)
 		.aria_label("About these figures")
 		.test_id("tax-notices")
-		.class("relative w-full gap-2 overflow-hidden rounded-xl py-3 pr-4 pl-5")
+		.class("relative w-full gap-1 min-[900px]:gap-1.5 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3")
+		.class(tone_class("border", BALLPOINT))
 		.class(tone_class("bg", MIST))
-		.child(
-			View()
-				.aria_hidden(true)
-				.class("absolute top-0 bottom-0 left-0 w-1")
-				.class(tone_class("bg", BALLPOINT)),
-		)
 		.children(preview.then(|| {
 			Text(PREVIEW)
 				.test_id("tax-notice-preview")
@@ -260,24 +255,27 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 		.child(
 			Pressable(format!("What we could not verify ({})", caveats.len()))
 				.aria_expanded(shown)
-				.class("min-h-11 flex-row items-center gap-2 self-start rounded-lg pr-2")
+				.class("min-h-11 flex-row items-center gap-2 self-start rounded-lg px-2")
 				.class(tone_class("hover:bg", MIST))
 				.on_press(move || open.update(|value| *value = !*value))
 				.child(
-					if shown { Icon::Up } else { Icon::Down }
+					if shown { Icon::Down } else { Icon::Right }
 						.draw("size-4 shrink-0", BALLPOINT)
 						.test_id("plan-button-icon"),
 				)
 				.child(
 					Text(format!("What we could not verify ({})", caveats.len()))
 						.class(crate::theme::BODY)
-						.class("min-w-0 shrink text-base"),
+						.class("min-w-0 shrink text-base font-semibold")
+						.class(tone_class("text", BALLPOINT)),
 				),
 		)
 		.children(shown.then(|| {
 			View()
 				.role(Role::List)
-				.class("w-full gap-3 pl-6")
+				.class("w-full gap-2.5 rounded-lg border px-4 py-3")
+				.class(tone_class("border", crate::theme::RULE))
+				.class(tone_class("bg", MIST))
 				.children(caveats.iter().map(|caveat| {
 					Text(format!(
 						"{}{}",
@@ -293,7 +291,15 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 /// One line of the calculation. A wide window sets the reference in its own
 /// column; a phone sets it under the label, and the figure stays on the
 /// right either way.
-fn line(label: &str, reference: Option<&str>, value: &str, wide: bool, total: bool) -> Element {
+fn line(
+	label: &str,
+	reference: Option<&str>,
+	value: &str,
+	wide: bool,
+	total: bool,
+	deducted: bool,
+	highlighted: bool,
+) -> Element {
 	if !wide && !total {
 		return calm_ledger::report_row(label, reference, value);
 	}
@@ -303,8 +309,32 @@ fn line(label: &str, reference: Option<&str>, value: &str, wide: bool, total: bo
 		.collect::<Vec<_>>()
 		.join(", ");
 	let weight = if total { "font-bold" } else { "" };
-	let row = View()
-		.class("min-h-11 w-full flex-row items-center gap-4 py-2")
+	let amount_cell = if deducted {
+		View()
+			.class("shrink-0 flex-row items-center justify-end min-[900px]:w-32")
+			.child(
+				Text("−")
+					.aria_hidden(true)
+					.class(FIGURES)
+					.class("text-lg")
+					.class(LARGE_LEADING)
+					.class(tone_class("text", crate::theme::FUNDED_PEN)),
+			)
+			.child(
+				Text(value.to_owned())
+					.class(FIGURES)
+					.class("text-end text-lg")
+					.class(LARGE_LEADING)
+					.class(tone_class("text", crate::theme::FUNDED_PEN)),
+			)
+	} else {
+		Text(value.to_owned())
+			.class(FIGURES)
+			.class("shrink-0 text-end text-lg min-[900px]:w-32")
+			.class(LARGE_LEADING)
+	};
+	let mut row = View()
+		.class("relative min-h-12 w-full flex-row items-center gap-4 px-3 py-2.5")
 		.child(calm::row_rule(if total {
 			Rule::Strong
 		} else {
@@ -323,35 +353,40 @@ fn line(label: &str, reference: Option<&str>, value: &str, wide: bool, total: bo
 		)
 		.children(wide.then(|| {
 			Text(reference.unwrap_or_default().to_owned())
-				.class("w-44 shrink-0 text-sm")
+				.class("w-36 shrink-0 text-sm")
 				.class(tone_class("text", INK_2))
 		}))
-		.child(
-			Text(value.to_owned())
-				.class(FIGURES)
-				.class("shrink-0 text-end text-lg min-[900px]:w-40")
-				.class(LARGE_LEADING),
-		);
+		.child(amount_cell);
+	if highlighted {
+		row = row.class("rounded-md").class(tone_class("bg", MIST));
+	}
 	calm::spoken(row.role(Role::Group), phrase)
 }
 
 /// The ruled calculation: the report's lines with their box references,
 /// the liabilities they come to, and the totals the server worked out.
-fn calculation(report: &Report, wide: bool) -> Element {
+fn calculation(
+	report: &Report,
+	wide: bool,
+	navigation: &Navigation,
+	entity_id: &str,
+	company: bool,
+) -> Element {
 	let money = |amount| openbudget_money::format_minor_for_code(amount, &report.currency_code);
 	let mut view = View().test_id("tax-calculation").class("w-full gap-6");
 	if !report.lines.is_empty() {
 		let mut lines = View()
-			.class("w-full")
+			.class("w-full gap-2")
 			.child(calm::section_heading("Report lines"));
 		if wide {
 			lines = lines.child(
 				View()
 					.aria_hidden(true)
-					.class("mt-2 flex-row gap-4 pb-1")
+					.class("min-h-9 flex-row items-center gap-4 rounded-md px-3")
+					.class(tone_class("bg", MIST))
 					.child(ledger_layout::column("Line", "min-w-0 flex-1", false))
-					.child(ledger_layout::column("Box reference", "w-44", false))
-					.child(ledger_layout::column("Amount", "w-40", true)),
+					.child(ledger_layout::column("Box reference", "w-36 shrink-0", false))
+					.child(ledger_layout::column("Amount", "w-32 shrink-0", true)),
 			);
 		}
 		for item in &report.lines {
@@ -360,6 +395,8 @@ fn calculation(report: &Report, wide: bool) -> Element {
 				item.report_reference.as_deref(),
 				&money(item.amount_minor),
 				wide,
+				false,
+				false,
 				false,
 			));
 		}
@@ -376,6 +413,8 @@ fn calculation(report: &Report, wide: bool) -> Element {
 				&money(liability.amount_minor),
 				wide,
 				false,
+				false,
+				false,
 			));
 		}
 		view = view.child(liabilities);
@@ -389,6 +428,8 @@ fn calculation(report: &Report, wide: bool) -> Element {
 				&money(report.total_liability_minor),
 				wide,
 				true,
+				false,
+				false,
 			))
 			.child(line(
 				"Already paid",
@@ -396,6 +437,8 @@ fn calculation(report: &Report, wide: bool) -> Element {
 				&money(report.already_paid_minor),
 				wide,
 				true,
+				report.already_paid_minor > 0,
+				false,
 			))
 			.child(line(
 				"Balance due",
@@ -403,9 +446,11 @@ fn calculation(report: &Report, wide: bool) -> Element {
 				&money(report.balance_due_minor),
 				wide,
 				true,
+				false,
+				true,
 			)),
 	)
-	.child(uncategorised(report.uncategorized_count))
+	.child(uncategorised(report.uncategorized_count, navigation, entity_id, company))
 }
 
 /// How many entries the report could not place. Any at all is marked, since
@@ -488,15 +533,45 @@ fn key_dates(today: NaiveDate, dates: Vec<(NaiveDate, String)>, heading: &str, b
 		)
 }
 
-fn uncategorised(count: i64) -> Element {
-	let text = Text(format!("Uncategorised entries: {count}")).class("min-w-0 shrink text-base");
+fn uncategorised(
+	count: i64,
+	navigation: &Navigation,
+	entity_id: &str,
+	company: bool,
+) -> Element {
+	let label = format!("Uncategorised entries: {count}");
+	let text = Text(label.clone()).class("min-w-0 shrink text-sm");
 	if count == 0 {
 		return text.class(tone_class("text", INK_2));
 	}
-	View()
-		.class("flex-row items-center gap-2")
-		.child(Icon::Alert.draw("size-5 shrink-0", NEEDS_MONEY_PEN))
-		.child(text.class("font-semibold"))
+	let link = if company {
+		navigation.link(
+			crate::routes::Journals::new(entity_id),
+			format!("{label}. Review in Books"),
+		)
+	} else {
+		navigation.link(
+			crate::routes::Reflect {
+				entity_id: entity_id.to_owned(),
+				period: Some("month".into()),
+				from: None,
+				to: None,
+				cat: Some("none".into()),
+			},
+			format!("{label}. Review"),
+		)
+	};
+	link.role(Role::Link)
+		.class("self-start min-h-11 flex-row flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5")
+		.class(tone_class("border", SUN.pen))
+		.class(tone_class("bg", SUN.wash))
+		.child(Icon::Alert.draw("size-4 shrink-0", SUN.pen))
+		.child(text.class("font-semibold").class(tone_class("text", INK)))
+		.child(
+			Text("Review →")
+				.class("text-sm font-semibold")
+				.class(tone_class("text", SUN.pen)),
+		)
 }
 
 fn load(
@@ -711,7 +786,9 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			if wide {
 				ledger_layout::quiet_action("Tax profile", Icon::Settings).on_press(open_profile)
 			} else {
-				ledger_layout::icon_button("Tax profile", Icon::Settings).on_press(open_profile)
+				ledger_layout::quiet_action("Profile", Icon::Settings)
+					.aria_label("Tax profile")
+					.on_press(open_profile)
 			}
 		},
 	);
@@ -888,28 +965,108 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						)
 				}
 				State::Ready(entity, report) => {
+					let company = matches!(
+						entity.kind,
+						openbudget_serverpod_client::EntityKind::Company
+					);
 					let money = openbudget_money::format_minor_for_code(
 						report.balance_due_minor,
 						&report.currency_code,
 					);
+					let deadline_note = company.then(|| {
+						let exact = crate::services::books::stored_date(&report.year_end)
+							.and_then(|date| date.pred_opt())
+							.and_then(|end| end.checked_add_months(chrono::Months::new(9)))
+							.map(|date| date + chrono::Duration::days(1));
+						match exact {
+							Some(due) => format!("Payment due {}", due.format("%-d %B %Y")),
+							None => "Payment due 9 months and 1 day after accounting period end".to_owned(),
+						}
+					});
+					// If the budget has a dedicated tax-reserve account in the same
+					// currency, reassure the director whether the balance due is covered.
+					let tax_pot = (company && report.balance_due_minor > 0).then(|| {
+						let budget_accounts =
+							crate::services::budget_accounts::BudgetAccounts::for_budget(&session, &entity_id);
+						if reads_profit() {
+							budget_accounts.ensure(&session, &navigation, &entity_id);
+						}
+						match budget_accounts.state() {
+							crate::services::budget_accounts::AccountsState::Ready(accounts) => {
+								accounts
+									.into_iter()
+									.find(|acc| {
+										acc.closed_at.is_none()
+											&& acc.currency_code == report.currency_code
+											&& acc.name.to_lowercase().contains("tax")
+											&& acc.balance_minor > 0
+									})
+									.map(|acc| {
+										let covered = acc.balance_minor >= report.balance_due_minor;
+										let held = openbudget_money::format_minor_for_code(
+											acc.balance_minor,
+											&acc.currency_code,
+										);
+										let hue = if covered { crate::theme::MINT } else { crate::theme::SUN };
+										let text = if covered {
+											format!("Covered by {} ({held})", acc.name)
+										} else {
+											format!("{} holds {held} towards this", acc.name)
+										};
+										View()
+											.class("mt-1 self-start flex-row items-center gap-1.5 rounded-md border px-2 py-1")
+											.class(tone_class("border", hue.pen))
+											.class(tone_class("bg", hue.wash))
+											.child(
+												(if covered { Icon::Check } else { Icon::Wallet })
+													.draw("size-3.5 shrink-0", hue.pen),
+											)
+											.child(
+												Text(text)
+													.class("text-[0.8125rem] font-semibold")
+													.class(tone_class("text", INK)),
+											)
+									})
+							}
+							_ => None,
+						}
+					}).flatten();
 					let summary = View()
 						.test_id("tax-summary")
-						.class("gap-5")
+						.class("gap-3.5 min-[900px]:gap-5")
 						.class(if beside {
 							"w-[24rem] shrink-0"
 						} else {
 							"w-full max-w-[40rem]"
 						})
-						.child(
+						.child(crate::components::sketch::sticker(
+							crate::theme::ORANGE,
+							311,
 							View()
-								.class("w-full gap-1")
+								.class("w-full gap-1 min-[900px]:gap-1.5 px-4 py-3 min-[900px]:px-5 min-[900px]:py-4")
 								.child(
 									Text(entity.name.clone())
-										.class("w-full text-sm")
+										.class("w-full text-sm font-semibold")
+										.class(tone_class("text", crate::theme::ORANGE.pen)),
+								)
+								.child(
+									Heading(2, "BALANCE DUE")
+										.class("text-[0.8125rem] font-bold tracking-wider")
 										.class(tone_class("text", INK_2)),
 								)
-								.child(calm::headline("Balance due", &money)),
-						)
+								.child(
+									Text(money)
+										.class(FIGURES)
+										.class("text-[2rem]")
+										.class(LARGE_LEADING),
+								)
+								.children(deadline_note.map(|note| {
+									Text(note)
+										.class("w-full text-[0.8125rem] font-medium")
+										.class(tone_class("text", INK_2))
+								}))
+								.children(tax_pot),
+						))
 						.child(notices(report.maturity == "preview"))
 						.child(caveats(&report.caveats, caveats_open));
 					if beside {
@@ -919,13 +1076,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							.child(
 								View()
 									.class("min-w-0 flex-1")
-									.child(calculation(&report, true)),
+									.child(calculation(&report, true, &navigation, &entity_id, company)),
 							)
 					} else {
 						View()
-							.class("w-full gap-8")
+							.class("w-full gap-4 min-[900px]:gap-8")
 							.child(summary)
-							.child(calculation(&report, wide))
+							.child(calculation(&report, wide, &navigation, &entity_id, company))
 					}
 				}
 			}
@@ -939,7 +1096,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				calm::column("max-w-[72rem]")
-					.class("gap-6")
+					.class("gap-4 min-[900px]:gap-6")
 					.child(header)
 					.child(body),
 			),

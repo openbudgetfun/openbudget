@@ -13,7 +13,6 @@ use leptoskit_skribble::skribble_core::components;
 
 use crate::components::budget_navigation::back_to_more;
 use crate::components::calm;
-use crate::components::calm::Rule;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::chip;
 use crate::navigation;
@@ -107,28 +106,34 @@ fn segments(navigation: &Navigation, entity_id: &str, current: Segment, compact:
 		}))
 }
 
-/// The one action every Books view leads with: start a book entry. Wide
-/// windows fill it with the brand; phones draw it in outline, because the
-/// tab bar's Add is already the brand-filled button on screen.
+/// The one action every Books view leads with: start a book entry.
 pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str, filled: bool) -> Element {
 	let variant = if filled {
 		ButtonVariant::Primary
 	} else {
 		ButtonVariant::Secondary
 	};
-	let ink = components::button(variant, 61, OPENBUDGET);
+	let ink = if filled {
+		components::button(variant, 61, OPENBUDGET).outlined(crate::theme::PRIMARY_OUTLINE)
+	} else {
+		components::button(variant, 61, OPENBUDGET).outlined(crate::theme::SECONDARY_OUTLINE)
+	};
 	let navigation = navigation.clone();
 	let target = JournalNew {
 		entity_id: entity_id.to_owned(),
 	};
+	let mut pressable = Pressable("New entry")
+		.test_id("books-new-entry")
+		.class(
+			"relative min-h-11 shrink-0 flex-row items-center justify-center gap-1.5 px-3.5 \
+			 py-1.5",
+		)
+		.class(tone_class("text", ink.content_tone()));
+	if filled {
+		pressable = pressable.child(crate::components::sketch::primary_shadow());
+	}
 	crate::components::sketch::drawn_control(
-		Pressable("New entry")
-			.test_id("books-new-entry")
-			.class(
-				"relative min-h-11 shrink-0 flex-row items-center justify-center gap-1.5 px-3 \
-				 py-1.5",
-			)
-			.class(tone_class("text", ink.content_tone())),
+		pressable,
 		&ink,
 		FocusIndicator::WhileFocusVisible,
 		"New entry",
@@ -148,13 +153,7 @@ pub(crate) fn header(
 	current: Option<Segment>,
 	tools: Option<Element>,
 ) -> Element {
-	header_with(
-		navigation,
-		entity_id,
-		current,
-		tools,
-		navigation::table_width(),
-	)
+	header_with(navigation, entity_id, current, tools, true)
 }
 
 /// [`header`] beside an open entry, whose own action leads: New entry then
@@ -214,6 +213,24 @@ fn layout(
 	heading: Element,
 ) -> Element {
 	if navigation::table_width() {
+		if current == Some(Segment::Entries) {
+			return View()
+				.class("w-full gap-3")
+				.child(
+					View()
+						.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
+						.child(
+							View()
+								.class("min-w-0 flex-row flex-wrap items-center gap-x-6 gap-y-2")
+								.child(heading)
+								.children(
+									current.map(|current| segments(navigation, entity_id, current, false)),
+								),
+						)
+						.children(current.map(|_| new_entry(navigation, entity_id, filled))),
+				)
+				.children(tools);
+		}
 		return View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
 			.child(
@@ -232,7 +249,7 @@ fn layout(
 			);
 	}
 	View()
-		.class("w-full gap-2")
+		.class("w-full gap-2.5")
 		.child(back_to_more(navigation, entity_id))
 		.child(
 			View()
@@ -240,21 +257,16 @@ fn layout(
 				.child(heading)
 				.children(current.map(|_| new_entry(navigation, entity_id, filled))),
 		)
+		.children(current.map(|current| segments(navigation, entity_id, current, true)))
 		.children(tools)
 }
 
-/// The phone's bottom bar of views; nothing on a wide window, whose header
-/// already holds them.
+/// Mobile sub-tabs now live cleanly in the header above the content so they
+/// never stack on top of the phone's bottom tab bar or collide with Jot.
 pub(crate) fn foot(
-	navigation: &Navigation,
-	entity_id: &str,
-	current: Option<Segment>,
+	_navigation: &Navigation,
+	_entity_id: &str,
+	_current: Option<Segment>,
 ) -> Option<Element> {
-	let current = current?;
-	(!navigation::table_width()).then(|| {
-		View()
-			.class("relative shrink-0 px-4 pt-2 pb-2")
-			.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
-			.child(segments(navigation, entity_id, current, true))
-	})
+	None
 }

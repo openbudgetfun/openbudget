@@ -231,14 +231,20 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 	let scan = {
 		let session = session.clone();
 		let navigation = navigation.clone();
-		calm::action(En.notices_scan()).on_press(move || {
-			intake::pick(&session, &navigation, intake::Source::Camera, None);
-		})
+		crate::components::sketch::SketchPrimary(En.notices_scan())
+			.class("w-full min-[600px]:w-auto shrink-0")
+			.on_press(move || {
+				intake::pick(&session, &navigation, intake::Source::Camera, None);
+			})
 	};
 	let guide = {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();
-		calm::action(En.jot_open_guide()).on_press(move || {
+		crate::components::ledger_layout::quiet_action(
+			En.jot_open_guide(),
+			crate::components::ledger_icons::Icon::Guide,
+		)
+		.on_press(move || {
 			navigation.navigate(Assistant {
 				entity_id: entity_id.clone(),
 			})
@@ -250,11 +256,18 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 			let screen = screen.clone();
 			calm::error_retry(En.notices_load_failed(), move || screen.load())
 		}
-		_ if state.notices.is_empty() => calm::empty(En.notices_empty(), None),
+		_ if state.notices.is_empty() => {
+			calm::empty_card(
+				crate::components::ledger_icons::Icon::Alert,
+				crate::theme::CORAL,
+				En.notices_empty(),
+				None,
+			)
+		}
 		_ => View()
 			.role(Role::List)
 			.aria_label(En.notices_title())
-			.class("gap-2")
+			.class("w-full gap-5")
 			.children(
 				state
 					.notices
@@ -262,30 +275,66 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 					.map(|notice| letter(&screen, notice, &state)),
 			),
 	};
+	let header = View()
+		.class("w-full gap-1.5")
+		.child(back.class("self-start"))
+		.child(
+			View()
+				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-2")
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-1")
+						.child(calm::title_in(En.notices_title(), crate::theme::CORAL))
+						.child(
+							Text(En.notices_intro())
+								.class("max-w-2xl text-sm min-[900px]:text-base")
+								.class(crate::theme::LARGE_LEADING)
+								.class(tone_class("text", INK_2)),
+						),
+				)
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center gap-3")
+						.child(guide)
+						.child(scan),
+				),
+		);
+	let content = View()
+		.class("w-full gap-5 min-[1024px]:flex-row min-[1024px]:items-start")
+		.child(View().class("min-w-0 flex-1 gap-4").child(letters))
+		.children(state.review.as_ref().map(|review| {
+			View()
+				.class("w-full shrink-0 gap-4 min-[1024px]:w-[24rem]")
+				.child(savings(review))
+		}));
 	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[44rem]")
+		calm::column("max-w-[70rem]")
 			.class(GUTTER)
-			.class("gap-4")
-			.child(calm::page_head(Some(back), calm::title(En.notices_title())))
-			.child(Text(En.notices_intro()).class("text-base"))
+			.class("gap-3 pb-6")
+			.child(header)
+			.child(content)
 			.child(
 				View()
-					.class("flex-row flex-wrap gap-x-4")
-					.child(scan)
-					.child(guide),
-			)
-			.child(letters)
-			.children(state.review.as_ref().map(savings))
-			.child(
-				Text(En.notices_guidance())
-					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class("rounded-xl border px-4 py-3")
+					.class(tone_class("border", crate::theme::RULE))
+					.class(tone_class("bg", crate::theme::MIST))
+					.child(
+						Text(En.notices_guidance())
+							.class("text-sm")
+							.class(crate::theme::LARGE_LEADING)
+							.class(tone_class("text", INK_2)),
+					),
 			),
 	)
 }
 
-/// One tracked letter: what it costs now, its dates, and how to act.
+/// One tracked letter: framed as a Skribble notice card with its current cost,
+/// visual price ladder, deadlines, steps, and clear action buttons.
 fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
+	use crate::components::charts::Stage;
+	use crate::components::charts::StageStrip;
+	use crate::components::ledger_icons::Icon;
+
 	let today = screen.today;
 	let outlook = notices::outlook(notice, today);
 	let prices = notices::prices(notice, today);
@@ -309,7 +358,44 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			None => En.notices_due(&amount),
 		}
 	});
+	let urgent_days = outlook.holds_until.map(|until| {
+		match notices::days_left(until, today) {
+			0 => En.notices_due_today().to_owned(),
+			1 => En.notices_one_day().to_owned(),
+			days => En.notices_days_left(&days.to_string()),
+		}
+	});
 	let miss = miss_line(&outlook, today, currency);
+
+	// Visual stepped price escalation ladder using the shared StageStrip chart.
+	let current_stage = prices.iter().position(|price| price.now).unwrap_or(0);
+	let stage_strip = (notice.stages.len() > 1).then(|| {
+		let stages = notice
+			.stages
+			.iter()
+			.enumerate()
+			.map(|(idx, stage)| {
+				let when = prices
+					.get(idx)
+					.map(|p| p.when.clone())
+					.unwrap_or_else(|| "Later".to_owned());
+				Stage {
+					minor: stage.amount_minor,
+					when,
+					up_to: stage.up_to,
+				}
+			})
+			.collect();
+		StageStrip {
+			test_id: format!("notice-stages-{id}"),
+			words: En.notice_prices_heading().to_owned(),
+			currency: currency.to_owned(),
+			stages,
+			current: current_stage,
+		}
+		.render()
+	});
+
 	let deadlines = notice
 		.deadlines
 		.iter()
@@ -326,23 +412,41 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			} else {
 				En.notices_worked_out()
 			};
+			let soon = notices::days_left(day, today) <= 7;
+			let (badge_bg, badge_ink) = if soon {
+				crate::theme::SUN.badge()
+			} else {
+				(crate::theme::MIST_2, crate::theme::INK_2)
+			};
 			View()
 				.role(Role::ListItem)
-				.class("gap-0.5 py-1")
+				.class("relative flex-row flex-wrap items-center justify-between gap-2 py-1.5")
+				.child(calm::row_rule(Rule::Light))
 				.child(
-					Text(format!(
-						"{}, {left}",
-						En.notices_deadline(
-							notices::action_label(deadline.action),
-							&due_name(day, today)
+					View()
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(
+							Text(En.notices_deadline(
+								notices::action_label(deadline.action),
+								&due_name(day, today),
+							))
+							.class("text-sm min-[900px]:text-base font-semibold"),
 						)
-					))
-					.class("text-base"),
+						.child(
+							Text(source.to_owned())
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_2)),
+						),
 				)
 				.child(
-					Text(source.to_owned())
-						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+					View()
+						.class("shrink-0 rounded-md px-2.5 py-0.5")
+						.class(tone_class("bg", badge_bg))
+						.child(
+							Text(left)
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", badge_ink)),
+						),
 				)
 		})
 		.collect::<Vec<_>>();
@@ -352,7 +456,29 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 		.as_ref()
 		.map(|(deadline, _)| notices::action_how(deadline.action));
 
-	let act = |label: String, change: Change| {
+	let act_pill = |label: String, change: Change, primary_style: bool| {
+		let screen = screen.clone();
+		let id = id.clone();
+		let (bg, border, ink) = if primary_style {
+			let (wash, words) = crate::theme::MINT.badge();
+			(wash, crate::theme::MINT.pen, words)
+		} else {
+			(crate::theme::PAPER, crate::theme::CONTROL, crate::theme::INK)
+		};
+		Pressable(label.clone())
+			.enabled(!busy)
+			.class("min-h-11 shrink-0 items-center justify-center rounded-lg border-2 px-3.5 py-1.5")
+			.class(tone_class("bg", bg))
+			.class(tone_class("border", border))
+			.class(tone_class("hover:bg", crate::theme::MIST_2))
+			.on_press(move || screen.change(id.clone(), change.clone()))
+			.child(
+				Text(label)
+					.class("text-sm font-bold")
+					.class(tone_class("text", ink)),
+			)
+	};
+	let act_quiet = |label: String, change: Change| {
 		let screen = screen.clone();
 		let id = id.clone();
 		calm::action(label)
@@ -360,22 +486,25 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			.on_press(move || screen.change(id.clone(), change.clone()))
 	};
 	let paid = match outlook.due_now {
-		Some(minor) if minor > 0 => act(
+		Some(minor) if minor > 0 => act_pill(
 			En.notices_paid(&format_minor_for_code(minor, currency)),
 			Change::Paid(minor),
+			true,
 		),
-		_ => act(
+		_ => act_pill(
 			En.notices_done().into(),
 			Change::Status(NoticeStatus::Closed),
+			true,
 		),
 	};
 	let challenged = (notice.status == NoticeStatus::Open).then(|| {
-		act(
+		act_pill(
 			En.notices_challenged().into(),
 			Change::Status(NoticeStatus::Challenged),
+			false,
 		)
 	});
-	let remind = act(
+	let remind = act_quiet(
 		if notice.remind_by_email {
 			En.notices_remind_on()
 		} else {
@@ -385,95 +514,194 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 		Change::Remind(!notice.remind_by_email),
 	);
 
-	View()
-		.role(Role::ListItem)
-		.class("relative gap-2 py-4")
-		.child(calm::row_rule(Rule::Light))
-		.child(Heading(2, notice.issuer.clone()).class("text-xl"))
+	let (urgency_bg, urgency_ink) = crate::theme::CORAL.badge();
+	let has_stage_strip = stage_strip.is_some();
+	let card = View()
+		.class("relative w-full overflow-hidden rounded-lg border-2")
+		.class(tone_class("border", crate::theme::CORAL.pen))
+		.class(tone_class("bg", crate::theme::PAPER))
 		.child(
-			Text(match &notice.reference {
-				Some(reference) => {
-					format!(
-						"{} · {}",
-						notices::kind_label(notice.kind),
-						En.notices_reference(reference)
-					)
-				}
-				None => notices::kind_label(notice.kind).to_owned(),
-			})
-			.class("text-sm")
-			.class(tone_class("text", INK_2)),
-		)
-		.children(
-			(notice.status == NoticeStatus::Challenged)
-				.then(|| Text(En.notices_challenged_status()).class("text-base")),
-		)
-		.children(due.map(|due| Text(due).class("text-lg font-bold")))
-		.children(miss.map(|miss| {
-			Text(miss)
-				.class("text-base")
-				.class(tone_class("text", OVERSPENT_PEN))
-		}))
-		.children((prices.len() > 1).then(|| {
 			View()
-				.role(Role::List)
-				.aria_label(En.notice_prices_heading())
-				.class("gap-0.5")
-				.children(prices.iter().map(|price| {
-					let words = if price.now {
-						format!(
-							"{}: {} ({})",
-							price.when,
-							price.amount,
-							En.notice_price_now()
-						)
-					} else {
-						format!("{}: {}", price.when, price.amount)
-					};
-					Text(words).role(Role::ListItem).class(if price.now {
-						"text-base font-bold"
-					} else {
-						"text-base"
-					})
-				}))
-		}))
-		.children(notices::escalation(notice.kind).map(|warning| {
-			Text(warning.to_owned())
-				.class("text-sm")
-				.class(tone_class("text", INK_2))
-		}))
-		.children((!deadlines.is_empty()).then(|| View().role(Role::List).children(deadlines)))
-		.children((!steps.is_empty()).then(|| {
-			View()
-				.class("gap-1")
-				.child(Heading(3, En.notices_steps_heading()).class("text-base font-bold"))
+				.class("flex-row flex-wrap items-start justify-between gap-3 px-5 py-3")
+				.class(tone_class("bg", crate::theme::CORAL.wash))
 				.child(
 					View()
-						.role(Role::List)
-						.children(steps.iter().enumerate().map(|(n, step)| {
-							Text(format!("{}. {step}", n + 1))
-								.role(Role::ListItem)
-								.class("text-base")
-						})),
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(
+							Heading(2, notice.issuer.clone())
+								.class(crate::theme::DISPLAY)
+								.class("text-2xl")
+								.class(crate::theme::LEADING),
+						)
+						.child(
+							Text(match &notice.reference {
+								Some(reference) => {
+									format!(
+										"{} · {}",
+										notices::kind_label(notice.kind),
+										En.notices_reference(reference)
+									)
+								}
+								None => notices::kind_label(notice.kind).to_owned(),
+							})
+							.class("text-sm")
+							.class(tone_class("text", INK_2)),
+						),
 				)
-		}))
-		.children(how.map(|how| Text(how.to_owned()).class("text-base")))
+				.children(outlook.due_now.map(|minor| {
+					let due_ink = crate::theme::OPENBUDGET.on(crate::theme::WAITING_MARKER);
+					View()
+						.class("items-end gap-1")
+						.child(
+							View()
+								.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-0.5")
+								.class(tone_class("border", crate::theme::SUN.pen))
+								.class(tone_class("bg", crate::theme::WAITING_MARKER))
+								.child(Icon::Alert.draw("size-4 shrink-0", due_ink))
+								.child(
+									Text(money(minor, outlook.due_now_up_to))
+										.class(crate::theme::FIGURES)
+										.class("text-xl font-bold")
+										.class(crate::theme::LARGE_LEADING)
+										.class(tone_class("text", due_ink)),
+								),
+						)
+						.children(urgent_days.map(|days| {
+							View()
+								.class("rounded-md px-2 py-0.5")
+								.class(tone_class("bg", urgency_bg))
+								.child(
+									Text(days)
+										.class("text-[0.8125rem] font-bold")
+										.class(tone_class("text", urgency_ink)),
+								)
+						}))
+				})),
+		)
+		.child(calm::rule(Rule::Light))
 		.child(
 			View()
-				.class("flex-row flex-wrap gap-x-4")
-				.child(paid)
-				.children(challenged)
-				.child(act(
-					En.notices_cancelled().into(),
-					Change::Status(NoticeStatus::Cancelled),
-				))
-				.child(remind)
-				.child(act(En.notices_stop().into(), Change::Stop)),
+				.class("gap-2.5 px-5 py-3")
+				.children(
+					(notice.status == NoticeStatus::Challenged)
+						.then(|| Text(En.notices_challenged_status()).class("text-base font-semibold")),
+				)
+				.child(
+					View()
+						.class("gap-0.5")
+						.children(due.map(|due| Text(due).class("text-base font-bold")))
+						.children(miss.map(|miss| {
+							View()
+								.class("flex-row items-center gap-1.5")
+								.child(Icon::Alert.draw("size-4 shrink-0", OVERSPENT_PEN))
+								.child(
+									Text(miss)
+										.class("min-w-0 flex-1 text-sm min-[900px]:text-base font-semibold")
+										.class(tone_class("text", OVERSPENT_PEN)),
+								)
+						})),
+				)
+				.children(stage_strip)
+				.children((!has_stage_strip && prices.len() > 1).then(|| {
+					View()
+						.role(Role::List)
+						.aria_label(En.notice_prices_heading())
+						.class("rounded-lg border px-3.5 py-2.5 gap-1")
+						.class(tone_class("border", crate::theme::RULE))
+						.class(tone_class("bg", crate::theme::MIST))
+						.children(prices.iter().map(|price| {
+							View()
+								.role(Role::ListItem)
+								.class("flex-row items-center justify-between gap-3 py-0.5")
+								.child(
+									Text(if price.now {
+										format!("{} ({})", price.when, En.notice_price_now())
+									} else {
+										price.when.clone()
+									})
+									.class(if price.now {
+										"text-sm font-bold"
+									} else {
+										"text-sm"
+									}),
+								)
+								.child(
+									Text(price.amount.clone())
+										.class(crate::theme::FIGURES)
+										.class("text-sm"),
+								)
+						}))
+				}))
+				.children(notices::escalation(notice.kind).map(|warning| {
+					Text(warning.to_owned())
+						.class("text-sm")
+						.class(crate::theme::LARGE_LEADING)
+						.class(tone_class("text", INK_2))
+				}))
+				.children((!deadlines.is_empty()).then(|| {
+					View()
+						.class("gap-0.5")
+						.child(
+							Text("Key deadlines")
+								.class("text-[0.8125rem] font-bold tracking-wider")
+								.class(tone_class("text", crate::theme::INK_3)),
+						)
+						.child(View().role(Role::List).children(deadlines))
+				}))
+				.children((!steps.is_empty()).then(|| {
+					View()
+						.class("gap-1 rounded-lg border px-3.5 py-2.5")
+						.class(tone_class("border", crate::theme::RULE))
+						.class(tone_class("bg", crate::theme::MIST))
+						.child(Heading(3, En.notices_steps_heading()).class("text-sm min-[900px]:text-base font-bold"))
+						.child(
+							View()
+								.role(Role::List)
+								.class("gap-0.5")
+								.children(steps.iter().enumerate().map(|(n, step)| {
+									Text(format!("{}. {step}", n + 1))
+										.role(Role::ListItem)
+										.class("text-sm")
+										.class(crate::theme::LARGE_LEADING)
+								})),
+						)
+						.children(how.map(|how| {
+							Text(how.to_owned())
+								.class("pt-0.5 text-[0.8125rem]")
+								.class(crate::theme::LARGE_LEADING)
+								.class(tone_class("text", INK_2))
+						}))
+				}))
+				.child(calm::rule(Rule::Light))
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center gap-2")
+						.child(paid)
+						.children(challenged)
+						.child(act_quiet(
+							En.notices_cancelled().into(),
+							Change::Status(NoticeStatus::Cancelled),
+						))
+						.child(remind)
+						.child(act_quiet(En.notices_stop().into(), Change::Stop)),
+				)
+				.children(saving.then(|| calm::status(En.notices_loading())))
+				.children(
+					(state.failed.as_deref() == Some(id.as_str()))
+						.then(|| Alert(En.notices_save_failed())),
+				),
+		);
+	View()
+		.role(Role::ListItem)
+		.class("relative w-full pb-[5px] pr-[5px]")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute top-[5px] left-[5px] right-0 bottom-0 rounded-lg border-2")
+				.class(tone_class("border", crate::theme::CORAL.pen))
+				.class(tone_class("bg", crate::theme::CORAL.fill)),
 		)
-		.children(saving.then(|| calm::status(En.notices_loading())))
-		.children(
-			(state.failed.as_deref() == Some(id.as_str())).then(|| Alert(En.notices_save_failed())),
-		)
+		.child(card)
 }
 
 /// "Missing Monday 14 December costs £40.00 more."
@@ -489,30 +717,47 @@ fn miss_line(outlook: &Outlook, today: NaiveDate, currency: &str) -> Option<Stri
 	Some(En.notices_miss(&due_name(until, today), &amount))
 }
 
-/// What fines and fees cost over the review's months, one currency at a
-/// time, never added across currencies.
+/// What fines and fees cost over the review's months, framed as a Skribble
+/// summary sticker card matching Reflect and Books.
 fn savings(review: &FineReview) -> Element {
 	let months = review.months.to_string();
 	let lines = review.currencies.iter().map(|currency| {
 		let code = currency.currency_code.as_str();
 		let money = |minor: i64| format_minor_for_code(minor, code);
 		View()
-			.class("gap-1")
-			.child(Text(En.notices_spent(&money(currency.spent_minor), &months)).class("text-base"))
+			.class("gap-2")
+			.child(
+				Text(money(currency.spent_minor))
+					.class(crate::theme::FIGURES)
+					.class("text-3xl")
+					.class(crate::theme::LARGE_LEADING),
+			)
+			.child(
+				Text(En.notices_spent(&money(currency.spent_minor), &months))
+					.class("text-sm font-semibold"),
+			)
 			.children((currency.could_have_saved_up_to_minor > 0).then(|| {
 				Text(En.notices_could_have_kept(
 					&money(currency.could_have_saved_up_to_minor),
 					&money(currency.monthly_up_to_minor),
 				))
-				.class("text-base")
+				.class("text-sm")
+				.class(crate::theme::LARGE_LEADING)
+				.class(tone_class("text", INK_2))
 			}))
 			.children((currency.has_saved_minor > 0).then(|| {
-				Text(En.notices_has_kept(&money(currency.has_saved_minor))).class("text-base")
+				Text(En.notices_has_kept(&money(currency.has_saved_minor)))
+					.class("text-sm font-semibold")
+					.class(tone_class("text", crate::theme::FUNDED_PEN))
 			}))
 	});
-	View()
-		.class("gap-2")
-		.child(calm::section_heading(En.notices_savings_heading()))
+	let face = View()
+		.class("gap-2.5 px-4 py-4")
+		.child(
+			Heading(2, En.notices_savings_heading().to_uppercase())
+				.class("text-[0.8125rem] font-bold tracking-wider")
+				.class(tone_class("text", crate::theme::SUN.pen)),
+		)
 		.children(
 			review
 				.currencies
@@ -522,7 +767,9 @@ fn savings(review: &FineReview) -> Element {
 		.children(lines)
 		.children(review.assumptions.iter().map(|assumption| {
 			Text(assumption.clone())
-				.class("text-sm")
+				.class("pt-1 text-[0.8125rem]")
+				.class(crate::theme::LARGE_LEADING)
 				.class(tone_class("text", INK_2))
-		}))
+		}));
+	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
 }

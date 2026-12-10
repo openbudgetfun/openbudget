@@ -45,20 +45,11 @@ use crate::services::session;
 use crate::theme::BALLPOINT;
 use crate::theme::CONTROL;
 use crate::theme::FIGURES;
-use crate::theme::FUNDED_MARKER;
-use crate::theme::FUNDED_PEN;
 use crate::theme::GUTTER;
 use crate::theme::INK_2;
-use crate::theme::INK_3;
 use crate::theme::INVOICE_ACCENTS;
-use crate::theme::NEEDS_MONEY_MARKER;
-use crate::theme::NEEDS_MONEY_PEN;
-use crate::theme::NOTHING_LEFT_MARKER;
-use crate::theme::OPENBUDGET;
-use crate::theme::OVERSPENT_MARKER;
 use crate::theme::OVERSPENT_PEN;
 use crate::theme::PAPER;
-use crate::theme::SELECT;
 use crate::theme::accent_tone;
 
 /// The invoice screens.
@@ -150,15 +141,67 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 			_ => None,
 		},
 	];
+	let on_list = route.invoice.is_none() && route.view.is_none();
+	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
+	let wide = navigation::table_width();
+	let show_actions = on_list && state.load == Load::Ready && saved;
+	let new_button = || {
+		let new = screen.clone();
+		SketchPrimary(En.invoices_new())
+			.class("w-auto! shrink-0 px-4")
+			.on_press(move || new.go(Some("new".into()), None))
+	};
+	let details_button = || {
+		let details = screen.clone();
+		crate::components::ledger_layout::quiet_action(
+			En.invoices_details_button(),
+			crate::components::ledger_icons::Icon::Settings,
+		)
+		.on_press(move || details.go(None, Some("details")))
+	};
+	let title_block = if wide {
+		View()
+			.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-3")
+			.child(calm::title_in(&title, crate::theme::INDIGO))
+			.children(show_actions.then(|| {
+				View()
+					.class("flex-row flex-wrap items-center justify-end gap-3 pr-1")
+					.child(details_button())
+					.child(new_button())
+			}))
+	} else {
+		View()
+			.class("w-full gap-1.5")
+			.child(
+				View()
+					.class("w-full flex-row items-center justify-between gap-2 pr-1")
+					.child(calm::title_in(&title, crate::theme::INDIGO))
+					.children(show_actions.then(new_button)),
+			)
+			.children(show_actions.then(|| details_button().class("self-start")))
+	};
+	let max_width = if on_list {
+		"max-w-[70rem]"
+	} else {
+		"max-w-[46rem]"
+	};
 	View()
 		.class("relative h-full w-full shrink-0")
 		.child(
 			ScrollView().class("h-full w-full shrink-0").child(
-				calm::column("max-w-[44rem]")
+				calm::column(max_width)
 					.class(GUTTER)
-					.class("gap-4")
-					.child(back.class("self-start"))
-					.child(calm::title(&title))
+					.class("gap-4 min-[600px]:gap-5 pb-10")
+					.child(
+						View()
+							.class("w-full gap-2")
+							.child(if on_list {
+								back.class("self-start min-[900px]:hidden")
+							} else {
+								back.class("self-start")
+							})
+							.child(title_block),
+					)
 					.children(state.notice.clone().map(calm::status))
 					.child(body)
 					.children(state.failure.clone().map(Alert)),
@@ -210,37 +253,68 @@ pub(crate) fn state_label(state: InvoiceState) -> &'static str {
 	}
 }
 
-/// A chip's outline, fill and words for each state.
-fn chip_tones(state: InvoiceState) -> (Tone, Tone, Tone) {
+/// A chip's outline, fill, icon pen, label ink and non-colour icon for each state.
+/// All states share one cohesive tinted wash + semantic border family across light and dark.
+fn chip_tones(
+	state: InvoiceState,
+) -> (
+	Tone,
+	Tone,
+	Tone,
+	Tone,
+	Option<crate::components::ledger_icons::Icon>,
+) {
+	use crate::components::ledger_icons::Icon;
 	match state {
-		InvoiceState::Draft => (CONTROL, PAPER, INK_2),
-		InvoiceState::AwaitingPayment | InvoiceState::Sent => (BALLPOINT, SELECT, BALLPOINT),
-		// A marker is as bright as its pen in dark mode, so words on it use
-		// the ink the theme picks for that marker.
+		InvoiceState::Draft => (
+			crate::theme::SUN.pen,
+			crate::theme::SUN.wash,
+			crate::theme::SUN.pen,
+			crate::theme::INK,
+			Some(Icon::Pen),
+		),
+		InvoiceState::AwaitingPayment | InvoiceState::Sent => (
+			crate::theme::INDIGO.pen,
+			crate::theme::INDIGO.wash,
+			crate::theme::INDIGO.pen,
+			crate::theme::INK,
+			Some(Icon::Circle),
+		),
 		InvoiceState::PartiallyPaid => (
-			NEEDS_MONEY_PEN,
-			NEEDS_MONEY_MARKER,
-			OPENBUDGET.on(NEEDS_MONEY_MARKER),
+			crate::theme::ORANGE.pen,
+			crate::theme::ORANGE.wash,
+			crate::theme::ORANGE.pen,
+			crate::theme::INK,
+			Some(Icon::Up),
 		),
-		InvoiceState::Paid => (FUNDED_PEN, FUNDED_MARKER, OPENBUDGET.on(FUNDED_MARKER)),
+		InvoiceState::Paid => (
+			crate::theme::MINT.pen,
+			crate::theme::MINT.wash,
+			crate::theme::MINT.pen,
+			crate::theme::INK,
+			Some(Icon::Check),
+		),
 		InvoiceState::Overdue => (
-			OVERSPENT_PEN,
-			OVERSPENT_MARKER,
-			OPENBUDGET.on(OVERSPENT_MARKER),
+			crate::theme::CORAL.pen,
+			crate::theme::CORAL.wash,
+			crate::theme::CORAL.pen,
+			crate::theme::INK,
+			Some(Icon::Alert),
 		),
-		InvoiceState::Voided => (INK_3, NOTHING_LEFT_MARKER, INK_3),
+		InvoiceState::Voided => (CONTROL, crate::theme::MIST_2, INK_2, INK_2, Some(Icon::Close)),
 	}
 }
 
 fn chip(state: InvoiceState) -> Element {
-	let (border, fill, ink) = chip_tones(state);
+	let (border, fill, icon_pen, ink, icon) = chip_tones(state);
 	View()
-		.class("shrink-0 rounded-[0.875rem] border px-2 py-0.5")
+		.class("shrink-0 flex-row items-center gap-1.5 rounded-md border px-2 py-0.5")
 		.class(tone_class("border", border))
 		.class(tone_class("bg", fill))
+		.children(icon.map(|icon| icon.draw("size-3.5 shrink-0", icon_pen)))
 		.child(
 			Text(state_label(state))
-				.class("text-sm font-semibold")
+				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", ink)),
 		)
 }
@@ -253,78 +327,282 @@ fn date_text(timestamp: &str) -> String {
 	civil(timestamp).map(date_label).unwrap_or_default()
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ListFilter {
+	#[default]
+	All,
+	Overdue,
+	Awaiting,
+	Draft,
+	Paid,
+}
+
+impl ListFilter {
+	const ALL: [Self; 5] = [Self::All, Self::Overdue, Self::Awaiting, Self::Draft, Self::Paid];
+
+	fn label(self) -> &'static str {
+		match self {
+			Self::All => "All",
+			Self::Overdue => "Overdue",
+			Self::Awaiting => "Sent",
+			Self::Draft => "Draft",
+			Self::Paid => "Paid",
+		}
+	}
+
+	fn matches(self, state: InvoiceState) -> bool {
+		match self {
+			Self::All => true,
+			Self::Overdue => state == InvoiceState::Overdue,
+			Self::Awaiting => matches!(
+				state,
+				InvoiceState::AwaitingPayment | InvoiceState::Sent | InvoiceState::PartiallyPaid
+			),
+			Self::Draft => state == InvoiceState::Draft,
+			Self::Paid => state == InvoiceState::Paid,
+		}
+	}
+}
+
+fn kpi_card(
+	hue: crate::theme::Hue,
+	seed: i64,
+	label: String,
+	figure: String,
+	note: String,
+	alert: bool,
+) -> Element {
+	let face = View()
+		.class("gap-1 px-3 py-2.5 min-[600px]:px-4 min-[600px]:py-3.5")
+		.child(
+			View()
+				.class("flex-row items-center gap-1.5")
+				.children(alert.then(|| {
+					crate::components::ledger_icons::Icon::Alert.draw("size-4 shrink-0", hue.pen)
+				}))
+				.child(
+					Text(label.to_uppercase())
+						.class("text-[0.8125rem] font-bold tracking-wider")
+						.class(tone_class("text", hue.pen)),
+				),
+		)
+		.child(
+			Text(figure)
+				.class(FIGURES)
+				.class("text-xl min-[600px]:text-2xl")
+				.class(crate::theme::LARGE_LEADING),
+		)
+		.child(
+			Text(note)
+				.class("text-[0.8125rem]")
+				.class(tone_class("text", INK_2)),
+		);
+	crate::components::sketch::tall_sticker(hue, seed, face)
+}
+
 fn list(screen: &Screen, state: &State) -> Element {
 	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
-	let mut body = View().class("gap-4");
+	let mut body = View().class("w-full gap-4 min-[600px]:gap-5");
 	if !saved {
 		let open = screen.clone();
-		return body.child(calm::empty(
+		return body.child(calm::empty_card(
+			crate::components::ledger_icons::Icon::Books,
+			crate::theme::INDIGO,
 			En.invoices_set_up_sentence(),
 			Some(
 				SketchPrimary(En.invoices_set_up())
+					.class("w-full min-[600px]:w-auto")
 					.on_press(move || open.go(None, Some("details"))),
 			),
 		));
 	}
-	let new = screen.clone();
-	let details = screen.clone();
-	body = body.child(
-		View()
-			.class("flex-row flex-wrap gap-3")
-			.child(View().class("min-w-[12rem] flex-1").child(
-				SketchPrimary(En.invoices_new()).on_press(move || new.go(Some("new".into()), None)),
-			))
-			.child(
-				View().class("min-w-[12rem] flex-1").child(
-					SketchButton(En.invoices_details_button())
-						.on_press(move || details.go(None, Some("details"))),
-				),
-			),
-	);
 	let Some(list) = &state.list else {
 		return body;
 	};
-	let owed = list
+	let filter = remember_keyed(&(&screen.route.entity_id, "invoice-filter"), ListFilter::default);
+	let active_filter = filter.get();
+	let wide = navigation::table_width();
+
+	let owed_totals: Vec<_> = list
 		.totals
 		.iter()
-		.filter(|total| total.outstanding_minor != 0 || total.overdue_minor != 0);
-	let mut totals = View().class("gap-0");
-	let mut any = false;
-	for total in owed {
-		any = true;
-		totals = totals.child(calm::data_row(
-			&En.invoices_owed_in(&total.currency_code),
-			None,
-			&money(total.outstanding_minor, &total.currency_code),
-		));
-		if total.overdue_minor > 0 {
-			totals = totals.child(calm::money_row(
-				En.invoices_overdue_total(),
-				None,
-				&money(total.overdue_minor, &total.currency_code),
-				crate::theme::MoneyState::Overspent,
-				7,
+		.filter(|total| {
+			total.outstanding_minor != 0 || total.overdue_minor != 0 || total.draft_minor != 0
+		})
+		.collect();
+	if !owed_totals.is_empty() {
+		let mut cards = Vec::new();
+		for (idx, total) in owed_totals.iter().enumerate() {
+			let code = total.currency_code.as_str();
+			let seed = 113 + idx as i64 * 17;
+			let owed_note = if total.overdue_minor > 0 {
+				format!("Includes {} overdue", money(total.overdue_minor, code))
+			} else {
+				"Awaiting payment".to_owned()
+			};
+			cards.push(kpi_card(
+				crate::theme::INDIGO,
+				seed,
+				En.invoices_owed_in(code),
+				money(total.outstanding_minor, code),
+				owed_note,
+				false,
 			));
+			if total.overdue_minor > 0 {
+				cards.push(kpi_card(
+					crate::theme::CORAL,
+					seed + 3,
+					En.invoices_overdue_total().to_owned(),
+					money(total.overdue_minor, code),
+					"Past due date".to_owned(),
+					true,
+				));
+			}
+			if total.draft_minor > 0 {
+				cards.push(kpi_card(
+					crate::theme::SUN,
+					seed + 5,
+					En.invoices_state_draft().to_owned(),
+					money(total.draft_minor, code),
+					"Ready to send".to_owned(),
+					false,
+				));
+			}
+			let paid_minor: i64 = list
+				.items
+				.iter()
+				.filter(|item| item.state == InvoiceState::Paid && item.currency_code == code)
+				.map(|item| item.total_minor)
+				.sum();
+			if paid_minor > 0 {
+				cards.push(kpi_card(
+					crate::theme::MINT,
+					seed + 7,
+					En.invoices_state_paid().to_owned(),
+					money(paid_minor, code),
+					"Settled invoices".to_owned(),
+					false,
+				));
+			}
 		}
-	}
-	if any {
-		body = body
-			.child(calm::section_heading(En.invoices_owed_heading()))
-			.child(totals);
+		let grid = if wide {
+			View()
+				.class("w-full flex-row items-stretch gap-3.5")
+				.children(
+					cards
+						.into_iter()
+						.map(|card| View().class("relative min-w-0 flex-1").child(card)),
+				)
+		} else {
+			let mut rows = View().class("w-full gap-3");
+			let mut iter = cards.into_iter();
+			while let Some(first) = iter.next() {
+				let mut pair = View()
+					.class("w-full flex-row items-stretch gap-3")
+					.child(View().class("relative min-w-0 flex-1").child(first));
+				if let Some(second) = iter.next() {
+					pair = pair.child(View().class("relative min-w-0 flex-1").child(second));
+				}
+				rows = rows.child(pair);
+			}
+			rows
+		};
+		body = body.child(grid);
 	}
 	if list.items.is_empty() {
-		return body.child(calm::empty(En.invoices_empty(), None));
+		return body.child(calm::empty_card(
+			crate::components::ledger_icons::Icon::Books,
+			crate::theme::INDIGO,
+			En.invoices_empty(),
+			None,
+		));
 	}
-	body.child(calm::section_heading(En.invoices_all_heading()))
-		.child(
-			View()
-				.role(Role::List)
-				.aria_label(En.invoices_title())
-				.children(list.items.iter().map(|item| row(screen, item))),
-		)
+	let filter_bar = View()
+		.role(Role::Group)
+		.aria_label("Filter invoices")
+		.class("w-full min-[600px]:w-auto min-w-0 flex-row flex-wrap items-center gap-2")
+		.children(ListFilter::ALL.into_iter().filter_map(|choice| {
+			let count = list
+				.items
+				.iter()
+				.filter(|item| choice.matches(item.state))
+				.count();
+			if choice != ListFilter::All && count == 0 {
+				return None;
+			}
+			let label = format!("{} · {count}", choice.label());
+			Some(
+				crate::components::ledger_layout::chip(
+					&label,
+					format!("{}, {count}", choice.label()),
+					choice == active_filter,
+					None,
+				)
+				.on_press(move || filter.set(choice)),
+			)
+		}));
+	let visible: Vec<_> = list
+		.items
+		.iter()
+		.filter(|item| active_filter.matches(item.state))
+		.collect();
+	let header = wide.then(|| {
+		View()
+			.role(Role::Row)
+			.aria_hidden(true)
+			.class("relative min-h-9 flex-row items-center gap-4 rounded-md px-3")
+			.class(tone_class("bg", crate::theme::MIST))
+			.child(crate::components::ledger_layout::column(
+				"Customer",
+				"min-w-0 flex-1",
+				false,
+			))
+			.child(crate::components::ledger_layout::column(
+				"Invoice",
+				"w-28 shrink-0",
+				false,
+			))
+			.child(crate::components::ledger_layout::column(
+				"Due",
+				"w-32 shrink-0",
+				false,
+			))
+			.child(crate::components::ledger_layout::column(
+				"Status",
+				"w-32 shrink-0",
+				false,
+			))
+			.child(crate::components::ledger_layout::column(
+				"Amount",
+				"w-28 shrink-0",
+				true,
+			))
+			.child(View().class("w-5 shrink-0"))
+	});
+	body.child(
+		View()
+			.class("w-full gap-3")
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center justify-between gap-3")
+					.child(calm::section_heading(En.invoices_all_heading()))
+					.child(filter_bar),
+			)
+			.child(
+				View()
+					.class("w-full")
+					.children(header)
+					.child(
+						View()
+							.role(Role::List)
+							.aria_label(En.invoices_title())
+							.children(visible.into_iter().map(|item| row(screen, item, wide))),
+					),
+			),
+	)
 }
 
-fn row(screen: &Screen, item: &InvoiceListItem) -> Element {
+fn row(screen: &Screen, item: &InvoiceListItem, wide: bool) -> Element {
 	let open = screen.clone();
 	let id = item.id.clone();
 	let number = item
@@ -338,30 +616,83 @@ fn row(screen: &Screen, item: &InvoiceListItem) -> Element {
 	let total = money(item.total_minor, &item.currency_code);
 	let due = date_text(&item.due_date);
 	let label = En.invoices_row_label(&number, &customer, &total, state_label(item.state), &due);
+	if wide {
+		return View().role(Role::ListItem).child(
+			Pressable(label)
+				.class("relative min-h-13 flex-row items-center gap-4 px-3 py-2.5")
+				.class(tone_class("hover:bg", crate::theme::MIST))
+				.on_press(move || open.go(Some(id.clone()), None))
+				.child(calm::row_rule(Rule::Light))
+				.child(
+					Text(customer)
+						.aria_hidden(true)
+						.class("min-w-0 flex-1 truncate text-base font-semibold"),
+				)
+				.child(
+					Text(number)
+						.aria_hidden(true)
+						.class(FIGURES)
+						.class("w-28 shrink-0 text-sm")
+						.class(tone_class("text", INK_2)),
+				)
+				.child(
+					Text(due)
+						.aria_hidden(true)
+						.class("w-32 shrink-0 text-sm")
+						.class(if item.state == InvoiceState::Overdue {
+							format!("font-semibold {}", tone_class("text", OVERSPENT_PEN))
+						} else {
+							tone_class("text", INK_2)
+						}),
+				)
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("w-32 shrink-0 items-start")
+						.child(chip(item.state)),
+				)
+				.child(
+					Text(total)
+						.aria_hidden(true)
+						.class(FIGURES)
+						.class("w-28 shrink-0 pr-1 text-end text-base"),
+				)
+				.child(calm::chevron()),
+		);
+	}
+	// Phone: clean two-line stacked row so customer names and due dates never crush.
 	View().role(Role::ListItem).child(
 		Pressable(label)
-			.class("relative min-h-11 flex-row flex-wrap items-center gap-x-3 gap-y-1 py-2")
+			.class("relative min-h-16 gap-1.5 py-3")
+			.class(tone_class("hover:bg", crate::theme::MIST))
 			.on_press(move || open.go(Some(id.clone()), None))
 			.child(calm::row_rule(Rule::Light))
 			.child(
 				View()
 					.aria_hidden(true)
-					.class("min-w-0 flex-1 gap-0.5")
-					.child(Text(customer).class("text-base font-semibold"))
+					.class("flex-row items-center gap-2")
 					.child(
-						Text(format!("{number} · {}", En.invoices_due_on(&due)))
-							.class("text-sm")
-							.class(tone_class("text", INK_2)),
-					),
+						Text(customer)
+							.class("min-w-0 flex-1 truncate text-base font-semibold"),
+					)
+					.child(Text(total).class(FIGURES).class("shrink-0 text-base"))
+					.child(calm::chevron()),
 			)
 			.child(
 				View()
 					.aria_hidden(true)
-					.class("flex-row items-center gap-2")
-					.child(chip(item.state))
-					.child(Text(total).class(FIGURES).class("text-base")),
-			)
-			.child(calm::chevron()),
+					.class("flex-row flex-wrap items-center justify-between gap-2 pr-6")
+					.child(
+						Text(format!("{number} · {}", En.invoices_due_on(&due)))
+							.class("text-[0.8125rem]")
+							.class(if item.state == InvoiceState::Overdue {
+								format!("font-semibold {}", tone_class("text", OVERSPENT_PEN))
+							} else {
+								tone_class("text", INK_2)
+							}),
+					)
+					.child(chip(item.state)),
+			),
 	)
 }
 
@@ -1445,15 +1776,20 @@ mod tests {
 			InvoiceState::Overdue,
 			InvoiceState::Voided,
 		] {
-			let (_, fill, ink) = chip_tones(state);
-			for (mode, words, ground) in [
-				("light", ink.light, fill.light),
-				("dark", ink.dark, fill.dark),
+			let (_, fill, icon_pen, ink, _) = chip_tones(state);
+			for (mode, words, icon, ground) in [
+				("light", ink.light, icon_pen.light, fill.light),
+				("dark", ink.dark, icon_pen.dark, fill.dark),
 			] {
 				let contrast = words.contrast(ground);
 				assert!(
 					contrast >= 4.5,
-					"{state:?} chip in {mode} is {contrast:.2}:1"
+					"{state:?} chip text in {mode} is {contrast:.2}:1"
+				);
+				let icon_contrast = icon.contrast(ground);
+				assert!(
+					icon_contrast >= 3.0,
+					"{state:?} chip icon in {mode} is {icon_contrast:.2}:1"
 				);
 			}
 		}

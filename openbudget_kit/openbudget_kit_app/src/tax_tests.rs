@@ -127,7 +127,8 @@ async fn the_report_sets_out_its_own_figures_with_box_references() {
 			}
 			// The headline and the calculation's last line carry the same
 			// figure, both from the server.
-			assert_eq!(tester.find_all(&Finder::text("Balance due")).len(), 2);
+			tester.find(&Finder::text("BALANCE DUE")).unwrap();
+			tester.find(&Finder::text("Balance due")).unwrap();
 			assert_eq!(tester.find_all(&Finder::text("£3,123.45")).len(), 2);
 			// The liability and the total liability, as the server sent them.
 			assert_eq!(tester.find_all(&Finder::text("£4,123.45")).len(), 2);

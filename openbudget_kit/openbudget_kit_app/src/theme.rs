@@ -60,19 +60,19 @@ const fn tone(light: u32, dark: u32) -> Tone {
 /// coloured room instead of floating on neutral white or grey.
 pub const PAPER: Tone = tone(0xff_fb_f3, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
-pub const MIST: Tone = tone(0xf5_f0_ff, 0x24_1d_40);
+pub const MIST: Tone = tone(0xf5_f0_ff, 0x26_1f_46);
 /// Hover and pressed surfaces.
-pub const MIST_2: Tone = tone(0xec_e4_ff, 0x2f_27_52);
+pub const MIST_2: Tone = tone(0xec_e4_ff, 0x33_2a_5a);
 /// Decorative hairlines between rows and regions.
-pub const RULE: Tone = tone(0xe6_df_f2, 0x3a_31_60);
+pub const RULE: Tone = tone(0xe6_df_f2, 0x45_3b_70);
 /// Input, chip and progress track boundaries.
-pub const CONTROL: Tone = tone(0x7d_73_99, 0x8f_84_be);
+pub const CONTROL: Tone = tone(0x7d_73_99, 0x99_8e_c8);
 /// Main text and outlines.
 pub const INK: Tone = tone(0x1f_1a_2e, 0xf7_f2_ff);
 /// Secondary text.
-pub const INK_2: Tone = tone(0x46_3e_5e, 0xd3_ca_f0);
+pub const INK_2: Tone = tone(0x46_3e_5e, 0xd8_d0_f4);
 /// Metadata, labels and placeholders.
-pub const INK_3: Tone = tone(0x5f_56_77, 0xad_a2_d6);
+pub const INK_3: Tone = tone(0x5f_56_77, 0xb8_ae_e0);
 /// The brand: the fill of the one primary action on a screen and of the
 /// prominent Add tab. Violet in both appearances; in dark it is a light
 /// lavender that carries a night-coloured label.
@@ -85,6 +85,12 @@ pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
 /// below and right of the button: near-black ink on light paper, a bright
 /// violet on dark paper, where black would vanish into the night.
 pub const PRIMARY_SHADOW: Tone = tone(0x1f_1a_2e, 0x7c_5c_ff);
+/// The outline around a filled primary button: deep ink on light paper and
+/// deep plum night on dark lavender fill, avoiding a stark white wireframe.
+pub const PRIMARY_OUTLINE: Tone = tone(0x1f_1a_2e, 0x1a_15_30);
+/// The outline around a secondary drawn button: deep ink on light paper and
+/// crisp lavender control ink on dark paper, avoiding harsh white wireframes.
+pub const SECONDARY_OUTLINE: Tone = tone(0x1f_1a_2e, 0x99_8e_c8);
 /// The violet swipe a hand leaves behind a label it marks: pale on white
 /// paper, bright with dark text on dark paper, like the status markers.
 pub const BALLPOINT_MIST: Tone = tone(0xdd_d3_ff, 0xb7_a5_ff);
@@ -148,18 +154,18 @@ pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x
 /// Grape, the brand's own violet: looking back in Reflect.
 pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x2e_24_5c), 0x8b_6c_f6);
 /// Sun, from the coin in the mark: what repeats, and what money kept.
-pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3f_2d_0c), 0xff_c8_3d);
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3b_2b_1d), 0xff_c8_3d);
 /// Sky: the Money Guide and anything it suggests.
 pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
-pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x3e_1e_36), 0xff_7a_59);
+pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x42_1c_32), 0xff_7a_59);
 /// Teal, from the mark's shadow: the books.
 pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x2c_c7_d1);
 /// Lime: a spare hue for a seventh group or chart series.
 pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
 
 /// Orange: a category hue, between sun and coral.
-pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x40_24_16), 0xff_93_2e);
+pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x42_23_26), 0xff_93_2e);
 /// Magenta: a category hue, deeper and bluer than pink.
 pub const MAGENTA: Hue = hue((0x96_1e_a3, 0xf0_99_ff), (0xf7_dd_fa, 0x36_18_46), 0xd2_5b_e0);
 /// Indigo: a category hue, between sky and grape.
@@ -285,7 +291,7 @@ pub const FUNDED_MARKER: Tone = tone(0xa8_ef_cb, 0x5e_e6_b0);
 /// Ready to assign above zero: the coin's yellow, never the mint of "done".
 pub const WAITING_MARKER: Tone = SUN.fill;
 /// The pen for funded and available amounts, and the colour of money notes.
-pub const FUNDED_PEN: Tone = tone(0x0b_7a_4b, 0x5e_e6_b0);
+pub const FUNDED_PEN: Tone = tone(0x08_63_3c, 0x5e_e6_b0);
 /// The highlighter behind an amount that needs more money.
 pub const NEEDS_MONEY_MARKER: Tone = tone(0xff_d8_6b, 0xff_d4_5c);
 /// The pen for an amount that needs more money.
@@ -539,17 +545,13 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=register-inline-options]{{z-index:3}}
 		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
 		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
-		 @media(max-width:899px){{
-		   [data-testid=register-filters]{{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}}
-		   [data-testid=register-filters] > *{{flex-shrink:0}}
-		 }}
 		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
 		 [data-testid=register-cell-text]{{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 		 @media(min-width:900px){{
 		   [data-testid=register-grid]{{--register-clearance-width:3.5rem}}
 		   [data-testid=register-grid]:has([data-testid=register-entry-cells]){{--register-clearance-width:11rem}}
 		   [data-testid=register-grid] :is([data-testid=register-columns],[data-testid^=register-row-],[data-testid=register-entry-cells],[data-testid=register-edit-cells]){{
-		     display:grid!important;grid-template-columns:1.5rem 5.5rem minmax(0,3fr) repeat(4,minmax(0,2fr)) var(--register-clearance-width)
+		     display:grid!important;grid-template-columns:1.125rem 5.25rem minmax(0,3fr) repeat(4,minmax(0,2fr)) var(--register-clearance-width)
 		   }}
 		 }}
 		 [data-testid^=register-row-]:focus-visible{{
@@ -561,8 +563,14 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid^=register-row-] input[type=checkbox]{{
 		   color-scheme:light dark;accent-color:var(--budget-focus)
 		 }}
+		 [data-testid=brand-mark-dark]{{display:none}}
+		 @media(prefers-color-scheme:dark){{:root:not([data-lk-appearance=light]) [data-testid=brand-mark-light]{{display:none}}:root:not([data-lk-appearance=light]) [data-testid=brand-mark-dark]{{display:flex}}}}
+		 :root[data-lk-appearance=dark] [data-testid=brand-mark-light]{{display:none}}
+		 :root[data-lk-appearance=dark] [data-testid=brand-mark-dark]{{display:flex}}
+		 [data-testid=budget-tabs],[data-testid=guide-composer]{{box-shadow:0 -10px 14px -4px var(--budget-focus-gap)}}
 		 @media(hover:hover){{
 		   [data-testid^=register-row-]:not(:hover):not(:focus-within) [data-testid=register-check]{{opacity:0}}
+		   [data-testid^=plan-row-]:not(:hover):not(:focus-within) [data-testid=plan-row-menu]{{opacity:.86;transition:opacity 140ms ease}}
 		 }}
 		 @media(prefers-reduced-motion:no-preference){{
 		   [data-testid=plan-banner], [data-testid=plan-list], [data-testid=register-rows]{{animation:plan-ink 320ms ease-out both}}

@@ -368,12 +368,12 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 			let row = "Synthetic merchant";
 			shown(&mut tester, row).await;
 			// Waiting lines first, booked ones after, each tagged; money out
-			// carries no minus, money in a plus.
+			// carries a minus, money in a plus.
 			tester.get_by_text("1 line to book, 1 already in the books").unwrap();
 			tester.get_by_text("Waiting to book").unwrap();
 			tester.get_by_text("Already in the books").unwrap();
 			tester.get_by_text("✓ Booked").unwrap();
-			tester.get_by_text("£12.50").unwrap();
+			tester.get_by_text("−£12.50").unwrap();
 			tester.get_by_text("+£40.00").unwrap();
 			let waiting = tester.get(&Finder::aria_role(Role::Button, row)).unwrap().frame;
 			let booked = tester.get(&Finder::aria_role(Role::Button, "Client payment")).unwrap().frame;
@@ -726,6 +726,7 @@ async fn clean_direct_entry_returns_through_the_chooser_from_the_compact_header(
 			press(&mut tester, "Back to Add entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
 			assert!(!navigation.can_go_back());
+			tester.resize(390.0, 844.0).unwrap();
 			tester.find(&button("Choose a bank transaction")).unwrap();
 			tester.find(&button("Enter manually")).unwrap();
 			press(&mut tester, "Back to Book entries");
@@ -995,13 +996,13 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			reply(fixture.ledger("trialBalance", args(previous)).await, 200, trial(previous, 10000)).await;
 			timeout(WAIT, async { while tester.find_all(&Finder::text("£100.00")).len() != 7 { sleep(Duration::from_millis(5)).await; tester.pump(); } }).await.unwrap();
 			tester.find(&button(&label(previous))).unwrap();
-			// Books is a report page now: the title scrolls with the report,
-			// and the views sit in a bar under the thumb, above the tabs.
+			// Books tabs sit cleanly under the Books heading on phones instead of
+			// stacking a second bar over the bottom tabs.
 			for height in [844.0, 400.0] {
 				tester.resize(390.0, height).unwrap();
 				let chip = tester.find(&button("Overview")).unwrap().frame;
 				assert!(chip.height >= 44.0, "{chip:?}");
-				assert!(chip.y > height / 2.0 && chip.y + chip.height <= height, "{chip:?}");
+				assert!(chip.y >= 0.0 && chip.y + chip.height <= height, "{chip:?}");
 			}
 			fixture.quiet().await;
 			// The guard widens the window, where the shell's sidebar loads its

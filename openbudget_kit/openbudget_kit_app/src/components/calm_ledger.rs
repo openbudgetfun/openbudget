@@ -73,7 +73,7 @@ const ACCOUNT: &str = "min-w-0 grow basis-[9rem]";
 
 /// The debit and credit columns, sized in `rem` so they grow with the text
 /// and keep right edges that line up from row to row.
-const FIGURE: &str = "min-w-[5.5rem] text-end";
+const FIGURE: &str = "min-w-[4.75rem] text-end";
 
 /// The column names, for sighted readers: each row already says which
 /// figure is the debit and which the credit, so assistive technology skips
@@ -81,18 +81,26 @@ const FIGURE: &str = "min-w-[5.5rem] text-end";
 pub(crate) fn table_header() -> Element {
 	View()
 		.aria_hidden(true)
-		.class("flex-row flex-wrap items-center gap-x-2 py-2")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
-		.child(Text("Account").class(ACCOUNT))
+		.class("relative flex-row flex-wrap items-center gap-x-2 rounded-md px-2 py-2")
+		.class(tone_class("bg", crate::theme::MIST))
+		.child(
+			Text("Account")
+				.class(ACCOUNT)
+				.class("text-[0.8125rem] font-bold")
+				.class(tone_class("text", crate::theme::INK_2)),
+		)
 		.child(figures("Debit".into(), "Credit".into(), false))
 }
 
 fn figures(debit: String, credit: String, numeric: bool) -> Element {
 	let column = |value: String| {
 		let text = Text(value).class(FIGURE);
-		if numeric { text.class(FIGURES) } else { text }
+		if numeric {
+			text.class(FIGURES)
+		} else {
+			text.class("text-[0.8125rem] font-bold")
+				.class(tone_class("text", crate::theme::INK_2))
+		}
 	};
 	// When the text is large and the screen narrow, Credit drops under Debit
 	// rather than running off the right edge.
@@ -151,7 +159,7 @@ fn ruled_row(
 		}
 	}
 	let row = View()
-		.class("flex-row flex-wrap items-center gap-x-2 py-2")
+		.class("flex-row flex-wrap items-center gap-x-2 px-2 py-2")
 		.child(row_rule(weight))
 		.child(View().class(ACCOUNT).child(label))
 		.child(figures(debit, credit, true));

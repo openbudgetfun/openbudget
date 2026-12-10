@@ -449,9 +449,10 @@ async fn reflect_keeps_the_period_in_the_address() {
 			let nav = Navigation::new(route("home"));
 			let mut tester = six_month_household(&mut api, nav.clone()).await;
 
-			// The chips sit at the foot of a phone screen, under the thumb.
+			// The period chips sit cleanly under the Reflect heading on phones
+			// instead of stacking a second bar over the bottom tabs.
 			let chips = tester.find(&Finder::test_id("reflect-period")).unwrap();
-			assert!(chips.frame.y > 700.0, "{:?}", chips.frame);
+			assert!(chips.frame.y > 0.0 && chips.frame.y < 300.0, "{:?}", chips.frame);
 
 			tester.tap(&button("This month")).unwrap();
 			assert_eq!(

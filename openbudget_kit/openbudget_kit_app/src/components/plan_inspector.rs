@@ -91,9 +91,9 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 		.class("gap-3")
 		.child(Heading(2, "At a glance").class(DISPLAY).class("text-xl"))
 		.child(calm::data_row(
-			"Ready to assign",
+			"Assigned this month",
 			None,
-			&budget_amount(month.summary.ready_to_assign_minor, currency),
+			&budget_amount(month.summary.allocated_minor, currency),
 		))
 		.child(calm::data_row(
 			"Still needed",
@@ -104,6 +104,55 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 			}),
 			&budget_amount(need, currency),
 		));
+	let overspent: Vec<_> = plan_table::rows(month)
+		.filter(|row| row.available_minor < 0)
+		.collect();
+	if !overspent.is_empty() {
+		let mut alert = View()
+			.class("gap-2 rounded-xl border-2 px-3 py-2.5")
+			.class(tone_class("border", OVERSPENT_PEN))
+			.class(tone_class("bg", crate::theme::CORAL.wash))
+			.child(
+				View()
+					.class("flex-row items-center gap-1.5")
+					.child(Icon::Alert.draw("size-4 shrink-0", OVERSPENT_PEN))
+					.child(
+						Heading(3, "Overspent")
+							.class(DISPLAY)
+							.class("text-base")
+							.class(tone_class("text", OVERSPENT_PEN)),
+					),
+			);
+		for row in overspent {
+			let Some(id) = row.envelope.id.clone() else {
+				continue;
+			};
+			let selection = selection.clone();
+			alert = alert.child(
+				View()
+					.class("flex-row items-center gap-2")
+					.child(Text(row.envelope.name.clone()).class("min-w-0 flex-1 text-sm font-semibold"))
+					// The marker sits in a column of its own so it centres on
+					// the row as the table's markers do.
+					.child(
+						View()
+							.class("min-h-11 justify-center")
+							.child(calm::money_marker(
+								MoneyState::Overspent,
+								&budget_amount(row.available_minor, currency),
+								"text-sm",
+								"size-3.5",
+								33,
+							)),
+					)
+					.children((!money.blocked()).then(|| {
+						let name = row.envelope.name.clone();
+						calm::action("Cover").on_press(move || selection.cover(&id, &name))
+					})),
+			);
+		}
+		details = details.child(alert);
+	}
 	// Where this month's plan sends the money, largest first, each category
 	// in the hue it wears on every screen.
 	let mut assigned: Vec<_> = plan_table::rows(month)
@@ -158,42 +207,6 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 				)
 				.render(),
 			);
-	}
-	let overspent: Vec<_> = plan_table::rows(month)
-		.filter(|row| row.available_minor < 0)
-		.collect();
-	if !overspent.is_empty() {
-		details = details
-			.child(calm::rule(Rule::Light))
-			.child(Heading(3, "Overspent").class(DISPLAY).class("text-lg"));
-		for row in overspent {
-			let Some(id) = row.envelope.id.clone() else {
-				continue;
-			};
-			let selection = selection.clone();
-			details = details.child(
-				View()
-					.class("flex-row items-center gap-2")
-					.child(Text(row.envelope.name.clone()).class("min-w-0 flex-1 text-sm"))
-					// The marker sits in a column of its own so it centres on
-					// the row as the table's markers do.
-					.child(
-						View()
-							.class("min-h-11 justify-center")
-							.child(calm::money_marker(
-								MoneyState::Overspent,
-								&budget_amount(row.available_minor, currency),
-								"text-sm",
-								"size-3.5",
-								33,
-							)),
-					)
-					.children((!money.blocked()).then(|| {
-						let name = row.envelope.name.clone();
-						calm::action("Cover").on_press(move || selection.cover(&id, &name))
-					})),
-			);
-		}
 	}
 	details
 }

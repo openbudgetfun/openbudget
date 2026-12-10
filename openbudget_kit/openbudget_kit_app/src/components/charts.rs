@@ -886,7 +886,9 @@ impl BarChart {
 		let (width, height) = size;
 		let count = self.x_labels.len().max(1);
 		let scale = self.scale();
-		let slot = width / count as f64;
+		let pad_x = 6.0;
+		let plot_w = (width - pad_x * 2.0).max(1.0);
+		let slot = plot_w / count as f64;
 		let sets = self.bars.len().max(1);
 		let zero = scale.y(0, height);
 		let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
@@ -907,7 +909,7 @@ impl BarChart {
 				if value == 0 {
 					continue;
 				}
-				let centre = slot_centre(at as f64, count, width);
+				let centre = pad_x + slot_centre(at as f64, count, plot_w);
 				let (x, from, to) = match self.arrangement {
 					Arrangement::Grouped => {
 						let total = sets as f64 * bar + (sets - 1) as f64 * gap;
@@ -951,7 +953,7 @@ impl BarChart {
 			}
 			drawing
 				.paths
-				.extend(scribble(size, open, bars.hue.pen, None, 1.8, 221 + set as i64 * 2));
+				.extend(scribble(size, open, bars.hue.pen, None, 2.2, 221 + set as i64 * 2));
 			// A solid bar takes the bright fill under a pen outline; a
 			// hatched one draws its lines in the pen, which reads on paper.
 			let fill = if bars.fill == FillStyle::Solid {
@@ -975,7 +977,7 @@ impl BarChart {
 			if at >= count {
 				continue;
 			}
-			let x = slot_centre(at as f64, count, width);
+			let x = pad_x + slot_centre(at as f64, count, plot_w);
 			let top = match self.arrangement {
 				Arrangement::Stacked => tops[at].0,
 				Arrangement::Grouped => {
@@ -1002,7 +1004,7 @@ impl BarChart {
 		let height = if navigation::table_width() {
 			"h-60"
 		} else {
-			"h-[12.5rem]"
+			"h-[9.75rem]"
 		};
 		let mut entries: Vec<Element> = self
 			.bars
@@ -1024,8 +1026,10 @@ impl BarChart {
 					.child(Text(label.to_owned()).class("text-sm").class(tone_class("text", INK_2))),
 			);
 		}
+		let edge = if navigation::table_width() { "" } else { "pr-2" };
 		let figure = View()
 			.class("gap-1")
+			.class(edge)
 			.child(
 				View()
 					.class("flex-row gap-2")
@@ -1048,9 +1052,11 @@ impl BarChart {
 					.class("flex-row gap-2")
 					.aria_hidden(true)
 					.child(
-						Text(label)
-							.class("w-12 shrink-0 text-end text-[0.8125rem]")
-							.class(tone_class("text", INK_3)),
+						View().class("w-12 shrink-0 items-end").child(
+							Text(label)
+								.class("text-end text-[0.8125rem]")
+								.class(tone_class("text", INK_3)),
+						),
 					)
 					.child(View().class("min-w-0 flex-1 flex-row").children(
 						notes.into_iter().map(|note| {
@@ -1093,6 +1099,7 @@ pub(crate) struct ShareBar {
 	pub words: String,
 	pub currency: String,
 	pub shares: Vec<Share>,
+	pub wide_canvas: bool,
 }
 
 impl ShareBar {
@@ -1107,7 +1114,15 @@ impl ShareBar {
 			words: words.into(),
 			currency: currency.into(),
 			shares,
+			wide_canvas: false,
 		}
+	}
+
+	/// Draws the bar on a wider canvas so full-width desktop bars keep crisp
+	/// vertical dividers instead of stretching a 360px sketch.
+	pub(crate) fn wide(mut self) -> Self {
+		self.wide_canvas = true;
+		self
 	}
 
 	pub(crate) fn drawing(&self, size: (f64, f64)) -> InkDrawing {
@@ -1139,9 +1154,9 @@ impl ShareBar {
 			drawing.paths.extend(scribble(
 				size,
 				vec![Shape::rectangle(x, 1.0, part, height - 2.0)],
-				INK,
+				PRIMARY_OUTLINE,
 				Some((FillStyle::Solid, share.hue.fill)),
-				1.2,
+				1.3,
 				311 + index as i64,
 			));
 			x += part;
@@ -1152,12 +1167,17 @@ impl ShareBar {
 	/// The bar alone, without its key, where the parts are listed beside
 	/// it already in their own hues (the phone's accounts list).
 	pub(crate) fn render_bar(self) -> Element {
+		let size = if self.wide_canvas && navigation::table_width() {
+			(780.0, 24.0)
+		} else {
+			(360.0, 24.0)
+		};
 		View()
 			.class("relative h-6 w-full")
 			.test_id(&self.test_id)
 			.role(Role::Img)
 			.aria_label(self.words.clone())
-			.child(layer(&self.drawing((360.0, 24.0))))
+			.child(layer(&self.drawing(size)))
 	}
 
 	pub(crate) fn render(self) -> Element {
@@ -1166,16 +1186,22 @@ impl ShareBar {
 			.iter()
 			.map(|share| i128::from(share.minor.max(0)))
 			.sum();
+		let size = if self.wide_canvas && navigation::table_width() {
+			(780.0, 24.0)
+		} else {
+			(340.0, 24.0)
+		};
 		let bar = View()
 			.class("relative h-6 w-full")
 			.aria_hidden(true)
-			.child(layer(&self.drawing((360.0, 24.0))));
-		let rows = self.shares.iter().map(|share| {
-			let percent = if total > 0 && share.minor > 0 {
-				format!("{}%", (i128::from(share.minor) * 100 + total / 2) / total)
-			} else {
-				String::new()
-			};
+			.child(layer(&self.drawing(size)));
+		// Largest-remainder (Hamilton) rounding so displayed percentages always
+		// sum to 100% across positive parts.
+		let percents = hamilton_percents(&self.shares, total);
+		let rows = self.shares.iter().enumerate().map(|(index, share)| {
+			let percent = percents[index]
+				.map(|pct| format!("{pct}%"))
+				.unwrap_or_default();
 			View()
 				.class("min-h-9 flex-row items-center gap-2")
 				.aria_hidden(true)
@@ -1206,6 +1232,38 @@ impl ShareBar {
 	}
 }
 
+/// Largest-remainder integer percentages summing to 100 for positive shares.
+fn hamilton_percents(shares: &[Share], total: i128) -> Vec<Option<i128>> {
+	if total <= 0 {
+		return vec![None; shares.len()];
+	}
+	let mut floors = vec![None; shares.len()];
+	let mut remainders: Vec<(usize, i128)> = Vec::new();
+	let mut sum = 0_i128;
+	for (index, share) in shares.iter().enumerate() {
+		if share.minor > 0 {
+			let scaled = i128::from(share.minor) * 100;
+			let floor = scaled / total;
+			let rem = scaled % total;
+			floors[index] = Some(floor);
+			remainders.push((index, rem));
+			sum += floor;
+		}
+	}
+	remainders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+	let mut leftover = (100 - sum).max(0) as usize;
+	for (index, _) in remainders {
+		if leftover == 0 {
+			break;
+		}
+		if let Some(value) = &mut floors[index] {
+			*value += 1;
+			leftover -= 1;
+		}
+	}
+	floors
+}
+
 /// A small line with a dot on its last point, for a row or a stat tile: the
 /// shape of a trend, without axes.
 pub(crate) fn sparkline(values: &[i64], hue: Hue, words: &str) -> Element {
@@ -1231,11 +1289,23 @@ fn sparkline_drawing(values: &[i64], hue: Hue, open: bool) -> InkDrawing {
 	let size = (120.0, 32.0);
 	let mut drawing = InkDrawing::new(size.0, size.1, InkScaling::Stretch);
 	if values.len() >= 2 {
-		let (low, high) = values
+		let (raw_low, raw_high) = values
 			.iter()
 			.fold((i64::MAX, i64::MIN), |(low, high), value| {
 				(low.min(*value), high.max(*value))
 			});
+		// Anchor open-month flow sparklines to zero so a month still under way
+		// shows proportional progress instead of an artificial cliff drop.
+		let low = if open && raw_high > 0 {
+			raw_low.min(0)
+		} else {
+			raw_low
+		};
+		let high = if open && raw_high > 0 {
+			raw_high.saturating_add((raw_high - low) / 10)
+		} else {
+			raw_high
+		};
 		let span = (high - low).max(1) as f64;
 		let points: Vec<(f64, f64)> = values
 			.iter()
@@ -1325,8 +1395,9 @@ impl StageStrip {
 			} else {
 				CORAL
 			};
-			let share = (stage.minor as f64 / largest as f64).clamp(0.12, 1.0);
-			let size = (80.0, 64.0);
+			let share = (stage.minor as f64 / largest as f64).clamp(0.42, 1.0);
+			// Wider canvas avoids stretching short bars horizontally so edges stay upright.
+			let size = (160.0, 56.0);
 			let top = size.1 - 2.0 - (size.1 - 4.0) * share;
 			let mut drawing = InkDrawing::new(size.0, size.1, InkScaling::Stretch);
 			drawing.paths.extend(scribble(
@@ -1338,7 +1409,7 @@ impl StageStrip {
 				} else {
 					(FillStyle::Hachure, hue.pen)
 				}),
-				1.4,
+				1.5,
 				501 + index as i64,
 			));
 			let amount = format!(
@@ -1347,7 +1418,7 @@ impl StageStrip {
 				format_minor_total_for_code(stage.minor.into(), &self.currency)
 			);
 			View()
-				.class("min-w-0 flex-1 items-center gap-1 rounded-lg px-1 py-2")
+				.class("min-w-0 flex-1 items-center gap-0.5 rounded-lg px-1.5 py-1.5")
 				.class(if now {
 					tone_class("bg", SUN.wash)
 				} else {
@@ -1360,7 +1431,7 @@ impl StageStrip {
 				)
 				.child(
 					View()
-						.class("relative h-16 w-full")
+						.class("relative h-[3.5rem] w-full")
 						.aria_hidden(true)
 						.child(layer(&drawing)),
 				)

@@ -87,15 +87,14 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 		display_kind(&journal.status).to_owned()
 	};
 	if draft {
-		let (wash, words) = SUN.badge();
 		return View()
-			.class("self-start rounded-[0.5625rem] border px-2 py-0.5")
-			.class(tone_class("bg", wash))
+			.class("self-start rounded-md border px-2 py-0.5")
+			.class(tone_class("bg", PAPER))
 			.class(tone_class("border", SUN.pen))
 			.child(
 				Text(label)
 					.class("text-[0.8125rem] font-semibold")
-					.class(tone_class("text", words)),
+					.class(tone_class("text", SUN.pen)),
 			);
 	}
 	View()
@@ -227,8 +226,8 @@ pub(crate) fn register_table(
 		.role(Role::Row)
 		.class("relative min-h-9 flex-row items-center gap-3 px-2")
 		.class(tone_class("bg", MIST))
-		.child(ledger_layout::column("Date", "w-28", false))
-		.child(ledger_layout::column("Reference", "w-24", false))
+		.child(ledger_layout::column("Date", "w-24", false))
+		.child(ledger_layout::column("Reference", "w-20", false))
 		.child(ledger_layout::column(
 			"Description",
 			"min-w-0 flex-1",
@@ -236,9 +235,10 @@ pub(crate) fn register_table(
 		))
 		// With an entry open beside it the table is narrow, and the entry
 		// shows its own accounts.
-		.children(open.is_none().then(|| ledger_layout::column("Accounts", "min-w-0 flex-1", false)))
-		.child(ledger_layout::column("Amount", "w-32", true))
-		.child(ledger_layout::column("Status", "w-28", false));
+		.children(open.is_none().then(|| ledger_layout::column("Accounts", "min-w-0 flex-[1.35]", false)))
+		.child(ledger_layout::column("Amount", "w-28", true))
+		.child(ledger_layout::column("Status", "w-24", false))
+		.child(View().class("w-5 shrink-0"));
 	let currency = books_currency(entity_id);
 	let rows = items.iter().filter_map(|journal| {
 		let id = journal.id.clone()?;
@@ -258,29 +258,40 @@ pub(crate) fn register_table(
 		} else {
 			navigation.link(target, name)
 		};
+		let reference = journal.reference.trim();
+		let reference_cell = if reference.is_empty() {
+			Text("—")
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(tone_class("text", INK_3))
+		} else {
+			calm::one_line(
+				reference,
+				calm::Line::Small,
+				&format!("tabular-nums {}", tone_class("text", INK_2)),
+			)
+		};
+		let draft = journal.status == "draft";
 		let row = View()
 			.role(Role::Row)
 			.class("relative min-h-11 flex-row items-center gap-3 px-2")
 			.class(tone_class("hover:bg", MIST))
 			.child(calm::row_rule(Rule::Light))
 			.child(cell(
-				"w-28",
-				Text(display_date(&journal.date))
-					.class(FIGURES)
-					.class("text-sm"),
-			))
-			.child(cell(
 				"w-24",
-				calm::one_line(journal.reference.trim(), calm::Line::Small, "").class(FIGURES),
+				Text(display_date(&journal.date))
+					.class("text-sm tabular-nums")
+					.class(tone_class("text", INK_2)),
 			))
+			.child(cell("w-20", reference_cell))
 			.child(cell(
 				"min-w-0 flex-1",
 				link.role(Role::Link)
 					.class("min-h-9 justify-center")
-					.child(calm::one_line(title(journal), calm::Line::Body, "")),
+					.child(calm::one_line(title(journal), calm::Line::Body, "font-semibold")),
 			))
 			.children(open.is_none().then(|| cell(
-				"min-w-0 flex-1",
+				"min-w-0 flex-[1.35]",
 				accounts_line(journal).map_or_else(
 					|| View(),
 					|(shown, _)| {
@@ -290,15 +301,24 @@ pub(crate) fn register_table(
 				),
 			)))
 			.child(cell(
-				"w-32 items-end pr-1",
+				"w-28 items-end pr-1",
 				Text(size(journal, currency.as_deref()).unwrap_or_default())
 					.class(FIGURES)
 					.class("text-sm"),
 			))
-			.child(cell("w-28", status_tag(journal)));
+			.child(cell("w-24", status_tag(journal)))
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("w-5 shrink-0 items-center justify-center")
+					.child(crate::components::ledger_icons::Icon::Right.draw(
+						"size-4",
+						if draft { SUN.pen } else { INK_3 },
+					)),
+			);
 		Some(if selected {
 			row.class(tone_class("bg", SELECT))
-		} else if journal.status == "draft" {
+		} else if draft {
 			// The one row still to act on, lightly in the draft's sun.
 			row.class(tone_class("bg", SUN.wash))
 		} else {
@@ -347,11 +367,29 @@ pub(crate) fn tools(state: &ArcRwSignal<BooksState>, wide: bool) -> Element {
 		.class("flex-row items-center gap-2")
 		.children(StatusFilter::ALL.map(|filter| {
 			let state = state.clone();
+			let count = match filter {
+				StatusFilter::All => current.journals.len(),
+				StatusFilter::Drafts => current.journals.iter().filter(|j| j.status == "draft").count(),
+				StatusFilter::Posted => current.journals.iter().filter(|j| j.status == "posted").count(),
+			};
+			let badge_tone = match filter {
+				StatusFilter::Drafts if count > 0 => MoneyState::NeedsMoney.marker(),
+				_ => MIST_2,
+			};
 			chip(
 				filter.label(),
 				format!("Show {}", filter.label().to_lowercase()),
 				current.filter == filter,
-				None,
+				Some(
+					View()
+						.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
+						.class(tone_class("bg", badge_tone))
+						.child(
+							Text(count.to_string())
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", OPENBUDGET.on(badge_tone))),
+						),
+				),
 			)
 			.on_press(move || state.update(|state| state.filter = filter))
 		}));

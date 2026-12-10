@@ -333,15 +333,13 @@ fn summary(
 			if profit < 0 { "Loss" } else { "Profit" },
 			SUN,
 			amount(profit.abs(), currency),
-			format!("After {} of costs, before tax", amount(costs, currency)),
+			format!("After {} costs, before tax", amount(costs, currency)),
 		),
 	];
-	View()
-		.role(Role::Group)
-		.aria_label("Books at a glance")
-		.test_id("books-summary")
-		.class("w-full flex-row flex-wrap")
-		.children(cells.into_iter().enumerate().map(|(index, (label, hue, value, note))| {
+	let cards: Vec<Element> = cells
+		.into_iter()
+		.enumerate()
+		.map(|(index, (label, hue, value, note))| {
 			let content = View()
 				.class("min-w-0 gap-1 px-3 py-3")
 				.aria_label(format!("{label} {}. {note}", calm::spoken_amount(&value)))
@@ -370,14 +368,40 @@ fn summary(
 				(0, Some(book)) => View()
 					.class("min-w-0")
 					.child(content.class("pb-0"))
-					.child(View().class("items-start px-3 pb-1").child(book.clone())),
+					.child(View().class("items-start px-3 pb-2.5").child(book.clone())),
 				_ => content,
 			};
-			View()
-				.class("relative min-w-0 p-1.5")
-				.class(if wide { "flex-1" } else { "w-1/2" })
-				.child(crate::components::sketch::tall_sticker(hue, 91 + index as i64, content))
-		}))
+			crate::components::sketch::tall_sticker(hue, 91 + index as i64, content)
+		})
+		.collect();
+	let grid = if wide {
+		View()
+			.class("w-full flex-row items-stretch gap-3")
+			.children(
+				cards
+					.into_iter()
+					.map(|card| View().class("relative min-w-0 flex-1").child(card)),
+			)
+	} else {
+		let mut rows = View().class("w-full gap-3");
+		let mut iter = cards.into_iter();
+		while let Some(first) = iter.next() {
+			let mut pair = View()
+				.class("w-full flex-row items-stretch gap-3")
+				.child(View().class("relative min-w-0 flex-1").child(first));
+			if let Some(second) = iter.next() {
+				pair = pair.child(View().class("relative min-w-0 flex-1").child(second));
+			}
+			rows = rows.child(pair);
+		}
+		rows
+	};
+	View()
+		.role(Role::Group)
+		.aria_label("Books at a glance")
+		.test_id("books-summary")
+		.class("w-full")
+		.child(grid)
 }
 
 /// Where the costs went: each expense account's share of the costs, as one
@@ -901,7 +925,8 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		.aria_label("Chart of accounts")
 		.test_id("books-chart")
 		.class("w-full")
-		.child(head);
+		.child(head)
+		.child(calm::rule(Rule::Light));
 	let grouped = groups(accounts, report);
 	let balance_of = |kind: &str| {
 		grouped
@@ -1338,12 +1363,34 @@ impl Screen {
 /// The as-of date and, while a new date loads or after it failed, what is
 /// happening.
 fn date_tools(screen: &Screen, snapshot: &Snapshot, request: ReportRequest) -> Element {
+	let shown = crate::components::calm_forms::display_date(&snapshot.date.to_string());
+	let calendar = screen.calendar;
+	let date = snapshot.date;
+	let picker = Pressable(format!("As of {shown}"))
+		.aria_label(format!("As of {shown}"))
+		.focus_on(calendar.focus())
+		.enabled(!matches!(request, ReportRequest::Loading))
+		.class(BODY)
+		.class("min-h-11 min-[900px]:min-h-9 flex-row items-center gap-2 rounded-lg border px-3")
+		.class(tone_class("border", CONTROL))
+		.class(tone_class("bg", PAPER))
+		.class(tone_class("hover:bg", MIST))
+		.on_press(move || calendar.open(date))
+		.child(
+			Text("As of")
+				.class("text-sm font-medium")
+				.class(tone_class("text", INK_2)),
+		)
+		.child(
+			Text(shown)
+				.class(FIGURES)
+				.class("text-sm font-semibold")
+				.class(tone_class("text", INK)),
+		)
+		.child(calm::chevron());
 	let mut tools = View()
 		.class("flex-row flex-wrap items-center gap-x-3 gap-y-1")
-		.child(
-			crate::components::calm_forms::date_picker(screen.calendar, "As of", snapshot.date)
-				.enabled(!matches!(request, ReportRequest::Loading)),
-		);
+		.child(picker);
 	match request {
 		ReportRequest::Current => {}
 		ReportRequest::Loading => tools = tools.child(calm::status("Loading trial balance…")),
@@ -1508,14 +1555,66 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						} else {
 							format!("{} over the bank", amount(-gap, currency))
 						};
-						calm::forward_action(label).on_press(move || {
-							navigation.navigate(crate::routes::JournalBank {
-								entity_id: entity_id.clone(),
+						Pressable(label.clone())
+							.class(BODY)
+							.class("min-h-8 min-w-11 flex-row items-center gap-1 rounded-md")
+							.child(
+								Text(label)
+									.class("min-w-0 shrink text-sm font-semibold")
+									.class(tone_class("text", MINT.pen)),
+							)
+							.child(
+								Icon::Right
+									.draw("size-3.5 shrink-0", MINT.pen)
+									.test_id("plan-button-icon"),
+							)
+							.on_press(move || {
+								navigation.navigate(crate::routes::JournalBank {
+									entity_id: entity_id.clone(),
+								})
 							})
-						})
 					});
 					summary(accounts, report, wide, gap, book)
 				});
+			let balanced = report.total_debit_minor == report.total_credit_minor
+				&& (report.total_debit_minor != 0 || report.rows.is_empty());
+			let trial_heading = || {
+				View()
+					.class("min-h-8 flex-row flex-wrap items-center gap-2")
+					.child(calm::section_heading("Trial balance"))
+					.children(balanced.then(|| {
+						View()
+							.class("flex-row items-center gap-1 rounded-md border px-2 py-0.5")
+							.class(tone_class("border", MINT.pen))
+							.class(tone_class("bg", MINT.wash))
+							.child(Icon::Check.draw("size-3.5 shrink-0", MINT.pen))
+							.child(
+								Text("Balanced")
+									.class("text-[0.8125rem] font-semibold")
+									.class(tone_class("text", INK)),
+							)
+					}))
+			};
+			let chart_heading = || {
+				let count = accounts.len();
+				View()
+					.class("min-h-8 flex-row flex-wrap items-center gap-2")
+					.child(calm::section_heading("Chart of accounts"))
+					.children((count > 0).then(|| {
+						View()
+							.class("rounded-md px-2 py-0.5")
+							.class(tone_class("bg", MIST_2))
+							.child(
+								Text(if count == 1 {
+									"1 account".to_owned()
+								} else {
+									format!("{count} accounts")
+								})
+								.class("text-[0.8125rem] font-semibold")
+								.class(tone_class("text", INK_2)),
+							)
+					}))
+			};
 			let tables = match (segment, wide) {
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
@@ -1543,7 +1642,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 							View()
 								.class("min-w-0 gap-2")
 								.class(wider)
-								.child(calm::section_heading("Trial balance"))
+								.child(trial_heading())
 								.child(in_words)
 								.child(trial_table(report, &open))
 								.children(costs_chart(accounts, report).map(|chart| chart.class("pt-6"))),
@@ -1552,7 +1651,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 							View()
 								.class("min-w-0 gap-2")
 								.class(narrower)
-								.child(calm::section_heading("Chart of accounts"))
+								.child(chart_heading())
 								.child(
 									Text("Balances on the same date")
 										.class("text-sm")
@@ -1571,7 +1670,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				(Segment::TrialBalance, false) => {
 					View()
 						.class("w-full gap-2")
-						.child(calm::section_heading("Trial balance"))
+						.child(trial_heading())
 						.child(in_words)
 						.child(trial_list(report))
 				}
@@ -1588,7 +1687,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				.then(|| monthly_chart(&screen, &route.entity_id, snapshot.today, &report.currency_code))
 				.flatten();
 			View()
-				.class("w-full gap-6")
+				.class("w-full gap-4 min-[900px]:gap-6")
 				.children(glance)
 				.children(months)
 				.child(tables)
@@ -1597,7 +1696,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 
 	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
 		View()
-			.class("w-full gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.class("w-full gap-4 min-[900px]:gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body),
 	);

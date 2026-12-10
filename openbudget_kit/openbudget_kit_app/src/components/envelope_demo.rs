@@ -36,18 +36,12 @@ use crate::theme::DISPLAY;
 use crate::theme::ENVELOPE_OPEN;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
-use crate::theme::FUNDED_PEN;
 use crate::theme::MIST_2;
 use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
 
 /// The envelopes the visitor fills, in order.
 pub(crate) const ENVELOPES: [&str; 3] = ["Rent", "Food", "Fun"];
-
-/// The stamp on each envelope, as a person would pick for a category, so the
-/// three read as three different things. Each sits on a frame in its
-/// envelope's accent; green stays the only colour that means "has money".
-const STAMPS: [&str; ENVELOPES.len()] = ["🏠", "🛒", "🎉"];
 
 /// How many equal slices the arriving money is cut into.
 const SLICES: u8 = 5;
@@ -400,12 +394,12 @@ fn nudge(money: Money) -> Element {
 		.child(
 			Text(format!("Pick an envelope to give it {}.", money.slices(1)))
 				.class(tone_class("text", BALLPOINT))
-				.class("text-base lg:text-lg"),
+				.class("text-base font-medium lg:text-lg"),
 		)
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("absolute -bottom-6 left-10 size-7 lg:left-16")
+				.class("absolute -bottom-7 left-14 size-7 lg:left-20")
 				.child(Icon::Nudge.draw("size-7", BALLPOINT)),
 		)
 }
@@ -418,7 +412,7 @@ fn slip(waiting: bool, seed: i64) -> Element {
 		"demo-note-gap"
 	});
 	if waiting {
-		return place.child(layer(&note_drawing(FUNDED_PEN, 50 + seed)));
+		return place.child(layer(&note_drawing(50 + seed)));
 	}
 	let gap = Scribble {
 		fill_style: FillStyle::Solid,
@@ -482,7 +476,7 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 				.child(
 					View()
 						.class("flex-row items-center gap-1.5 lg:gap-2")
-						.child(stamp(STAMPS[index], accent))
+						.child(stamp(index, accent))
 						.child(
 							Text(name.to_owned())
 								.class(tone_class("text", front_ink))
@@ -519,17 +513,50 @@ pub(crate) fn envelope_front(held: u8) -> Tone {
 	}
 }
 
-/// The emoji stamp on its frame in the envelope's accent.
-fn stamp(emoji: &str, accent: Tone) -> Element {
+/// Hand-drawn Skribble vector icon for each landing envelope stamp: house for
+/// Rent, basket for Food, star for Fun — matching the print ink aesthetic.
+fn stamp_drawing(index: usize, ink: Tone) -> InkDrawing {
+	let mut drawing = InkDrawing::new(24.0, 24.0, leptoskit_skribble::skribble_core::InkScaling::Fit);
+	let paths: &[&str] = match index {
+		// House (Rent)
+		0 => &[
+			"M3.5 11.5 L12 4.2 L20.5 11.5",
+			"M6 10.5 L6 19.5 L18 19.5 L18 10.5",
+			"M10.2 19.5 L10.2 14.3 L13.8 14.3 L13.8 19.5",
+		],
+		// Shopping basket (Food)
+		1 => &[
+			"M4 10.2 L20 10.2 L18.2 19.2 L5.8 19.2 Z",
+			"M8.2 10.2 L10.4 4.8",
+			"M15.8 10.2 L13.6 4.8",
+			"M9.4 13 L9.9 16.8",
+			"M14.6 13 L14.1 16.8",
+		],
+		// 5-point star (Fun)
+		_ => &[
+			"M12 3.8 L14.3 9.1 L20.1 9.7 L15.7 13.6 L17.0 19.4 L12 16.3 L7.0 19.4 L8.3 13.6 L3.9 9.7 L9.7 9.1 Z",
+		],
+	};
+	for path in paths {
+		drawing.push_stroke((*path).to_owned(), ink, 2.0);
+	}
+	drawing
+}
+
+/// The hand-drawn stamp on its frame in the envelope's accent.
+fn stamp(index: usize, accent: Tone) -> Element {
+	let ink = OPENBUDGET.on(accent);
 	View()
 		.class(
 			"size-7 shrink-0 items-center justify-center rounded-md border-2 md:size-8 lg:size-11",
 		)
 		.class(tone_class("bg", accent))
-		.class(tone_class("border", OPENBUDGET.on(accent)))
+		.class(tone_class("border", ink))
 		.test_id("envelope-stamp")
 		.child(
-			Text(emoji.to_owned()).class("text-base leading-5 md:text-lg lg:text-2xl lg:leading-8"),
+			View()
+				.class("relative size-4 md:size-5 lg:size-6")
+				.child(layer(&stamp_drawing(index, ink))),
 		)
 }
 
@@ -587,29 +614,41 @@ fn sketch(scribble: Scribble, paper: Tone, seed: i64) -> Element {
 	layer(&scribble.drawing().expect("the envelope shapes are valid"))
 }
 
-/// A plain note: a frame around a portrait, in `fill`.
-fn note_drawing(fill: Tone, seed: i64) -> InkDrawing {
-	Scribble {
+/// A plain note: a frame around a portrait, washed in soft mint and outlined in
+/// emerald ink so the bill reads like printed paper in both light and dark.
+fn note_drawing(seed: i64) -> InkDrawing {
+	let fill = crate::theme::MINT.wash;
+	let pen = crate::theme::MINT.pen;
+	let mut drawing = Scribble {
 		fill_style: FillStyle::Solid,
 		fill,
-		stroke: OPENBUDGET.on(fill),
+		stroke: pen,
 		theme: OPENBUDGET,
 		seed,
+		..Scribble::new(70.0, 40.0, vec![Shape::rectangle(2.0, 2.0, 66.0, 36.0)])
+	}
+	.drawing()
+	.expect("the note body is valid");
+	let medallion = Scribble {
+		fill_style: FillStyle::Solid,
+		fill,
+		stroke: pen,
+		theme: OPENBUDGET,
+		seed: seed + 1,
 		..Scribble::new(
 			70.0,
 			40.0,
-			vec![
-				Shape::rectangle(2.0, 2.0, 66.0, 36.0),
-				Shape::Circle {
-					x: 35.0,
-					y: 20.0,
-					diameter: 16.0,
-				},
-			],
+			vec![Shape::Circle {
+				x: 35.0,
+				y: 20.0,
+				diameter: 15.0,
+			}],
 		)
 	}
 	.drawing()
-	.expect("the note shapes are valid")
+	.expect("the note medallion is valid");
+	drawing.paths.extend(medallion.paths);
+	drawing
 }
 
 /// Where each note stands in the pocket: fanned so every one shows.
@@ -626,7 +665,7 @@ fn banknote(slot: u8, seed: i64) -> Element {
 	View()
 		.class("absolute h-[34%] w-[58%]")
 		.class(FAN[usize::from(slot)])
-		.child(layer(&note_drawing(FUNDED_PEN, seed)))
+		.child(layer(&note_drawing(seed)))
 }
 
 #[cfg(test)]
@@ -840,7 +879,7 @@ mod tests {
 				"{appearance:?} Rent is filled"
 			);
 			assert!(
-				rent.contains(&paint(FUNDED_PEN)),
+				rent.contains(&paint(crate::theme::MINT.pen)),
 				"{appearance:?} Rent holds green notes"
 			);
 			assert!(
@@ -870,7 +909,7 @@ mod tests {
 				);
 			}
 
-			assert!(colours(&slip(true, 0), dark).contains(&paint(FUNDED_PEN)));
+			assert!(colours(&slip(true, 0), dark).contains(&paint(crate::theme::MINT.pen)));
 			assert!(colours(&slip(false, 0), dark).contains(&paint(NOTHING_LEFT_MARKER)));
 
 			let waiting = owner.with(|| note(jobs, money, || {}, FocusRequest::new()));

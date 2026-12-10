@@ -38,14 +38,31 @@ static MARK: LazyLock<Drawing> = LazyLock::new(|| {
 		.expect("the OpenBudget mark is a supported SVG")
 });
 
+static MARK_NIGHT: LazyLock<Drawing> = LazyLock::new(|| {
+	Drawing::parse_svg(include_str!("../../../../brand/mark-night.svg"))
+		.expect("the OpenBudget night mark is a supported SVG")
+});
+
 /// The OpenBudget mark, decorative beside the name or title it sits with.
+/// Uses the chalk-halo night mark in dark appearance per `docs/branding.md`.
 pub(crate) fn brand_mark(size: &str) -> Element {
-	Vector(MARK.view_box())
-		.drawing(MARK.clone())
+	View()
+		.class("relative shrink-0")
 		.class(size)
-		.class("shrink-0")
 		.aria_hidden(true)
 		.test_id("brand-mark")
+		.child(
+			Vector(MARK.view_box())
+				.drawing(MARK.clone())
+				.class("size-full")
+				.test_id("brand-mark-light"),
+		)
+		.child(
+			Vector(MARK_NIGHT.view_box())
+				.drawing(MARK_NIGHT.clone())
+				.class("size-full")
+				.test_id("brand-mark-dark"),
+		)
 }
 
 /// A quiet action that leads to another screen. The chevron is drawn for
@@ -87,7 +104,7 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 				.kind(HighlightKind::Marker)
 				.color(FUNDED_MARKER)
 				.seed(19)
-				.children(Fragment::new().with(words(marked)))
+				.children(Fragment::new().with(words(marked).class("px-1.5 pb-0.5")))
 				.build()
 				.aria_hidden(true)
 				.test_id("welcome-marked-words"),
