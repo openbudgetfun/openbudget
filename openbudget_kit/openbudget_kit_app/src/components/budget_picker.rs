@@ -538,6 +538,16 @@ fn list(
 /// only where there is more than one budget, all in one currency, and every
 /// card's figures have arrived, so the totals never mix money or miss one.
 fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
+	// Household and business money are never added together: the strip adds
+	// up the personal budgets, or the business ones when there are no two
+	// personal budgets to add.
+	let business = |budget: &&Entity| !matches!(budget.kind, EntityKind::Individual);
+	let personal: Vec<&Entity> = budgets.iter().filter(|budget| !business(budget)).collect();
+	let (budgets, side) = if personal.len() >= 2 {
+		(personal, "personal")
+	} else {
+		(budgets.iter().filter(business).collect(), "business")
+	};
 	if budgets.len() < 2 {
 		return None;
 	}
@@ -549,7 +559,7 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 	let mut income = 0_i64;
 	let mut spent = 0_i64;
 	let mut month = None;
-	for budget in budgets {
+	for budget in &budgets {
 		let now = figures.get(budget.id.as_deref()?)?.last()?;
 		ready = ready.saturating_add(now.ready_to_assign_minor);
 		income = income.saturating_add(now.income_minor.max(0));
@@ -583,7 +593,7 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 		View()
 			.test_id("budgets-totals")
 			.class("w-full flex-row items-stretch gap-4")
-			.child(tile(format!("To assign across {count} budgets"), ready, GRAPE, 7))
+			.child(tile(format!("To assign across {count} {side} budgets"), ready, GRAPE, 7))
 			.child(tile(format!("Came in during {month}"), income, MINT, 11))
 			.child(tile(format!("Spent in {month}"), spent, SUN, 13)),
 	)
