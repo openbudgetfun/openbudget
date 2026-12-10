@@ -293,6 +293,9 @@ pub(crate) fn page(
 				load_figures(session.clone(), budgets.clone(), figures);
 			}
 			let figures = figures.get();
+			let totals = (navigation::table_width())
+				.then(|| totals(&budgets, &figures))
+				.flatten();
 			let (personal, business): (Vec<_>, Vec<_>) = budgets
 				.into_iter()
 				.partition(|budget| budget.kind == EntityKind::Individual);
@@ -311,7 +314,7 @@ pub(crate) fn page(
 			};
 			let empty = (personal.is_empty() && business.is_empty())
 				.then(|| calm::empty("No budgets yet. Start one and give your money a job.", None));
-			View()
+			let sections = View()
 				.class("w-full gap-8")
 				.class(if both {
 					"min-[1210px]:grid min-[1210px]:grid-cols-2 min-[1210px]:gap-x-12"
@@ -320,7 +323,8 @@ pub(crate) fn page(
 				})
 				.children(section_list("Personal", personal))
 				.children(section_list("Business", business))
-				.children(empty)
+				.children(empty);
+			View().class("w-full gap-8").children(totals).child(sections)
 		}
 	};
 
@@ -447,14 +451,23 @@ fn list(
 				View()
 					.aria_hidden(true)
 					.class("flex-row items-center gap-5")
+					// The month under way is dashed, so a month only just
+					// started never reads as a sudden fall.
 					.children(wide.then(|| {
-						crate::components::charts::sparkline(&trend, hue, "Spending by month")
+						crate::components::charts::sparkline_open(&trend, hue, "Spending by month")
 					}))
 					.child(figure(
 						"TO ASSIGN",
 						crate::components::balances::budget_amount(ready, code),
 						if ready < 0 { OVERSPENT_PEN } else { INK },
 					))
+					.children(wide.then(|| {
+						figure(
+							"CAME IN",
+							crate::components::balances::budget_amount(now.income_minor.max(0), code),
+							MINT.pen,
+						)
+					}))
 					.child(figure(
 						&month,
 						crate::components::balances::budget_amount(spent, code),
@@ -519,6 +532,61 @@ fn list(
 				.class("w-full gap-3")
 				.children(rows.map(|row| View().role(Role::ListItem).child(row))),
 		)
+}
+
+/// Every budget's month added up, as a strip of stickers above the lists:
+/// only where there is more than one budget, all in one currency, and every
+/// card's figures have arrived, so the totals never mix money or miss one.
+fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
+	if budgets.len() < 2 {
+		return None;
+	}
+	let code = budgets.first()?.base_currency_code.clone();
+	if budgets.iter().any(|budget| budget.base_currency_code != code) {
+		return None;
+	}
+	let mut ready = 0_i64;
+	let mut income = 0_i64;
+	let mut spent = 0_i64;
+	let mut month = None;
+	for budget in budgets {
+		let now = figures.get(budget.id.as_deref()?)?.last()?;
+		ready = ready.saturating_add(now.ready_to_assign_minor);
+		income = income.saturating_add(now.income_minor.max(0));
+		spent = spent.saturating_add(now.activity_minor.saturating_neg().max(0));
+		month = Some(now.month);
+	}
+	let month = month
+		.and_then(|month| chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1))
+		.map_or_else(|| "this month".to_owned(), |day| day.format("%B").to_string());
+	let count = budgets.len();
+	let tile = |label: String, minor: i64, hue: Hue, seed: i64| {
+		let figure = crate::components::balances::budget_amount(minor, &code);
+		View()
+			.class("min-w-0 flex-1")
+			.child(crate::components::sketch::tall_sticker(
+				hue,
+				seed,
+				View()
+					.class("gap-1 px-4 py-3")
+					.aria_label(format!("{label}: {figure}"))
+					.child(
+						Text(label)
+							.aria_hidden(true)
+							.class("text-sm font-bold")
+							.class(tone_class("text", INK_2)),
+					)
+					.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-2xl")),
+			))
+	};
+	Some(
+		View()
+			.test_id("budgets-totals")
+			.class("w-full flex-row items-stretch gap-4")
+			.child(tile(format!("To assign across {count} budgets"), ready, GRAPE, 7))
+			.child(tile(format!("Came in during {month}"), income, MINT, 11))
+			.child(tile(format!("Spent in {month}"), spent, SUN, 13)),
+	)
 }
 
 /// A budget's initials on a tile in its own hue, the same in every list.
