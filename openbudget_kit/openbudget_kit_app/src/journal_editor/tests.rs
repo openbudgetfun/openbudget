@@ -999,7 +999,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			// and the views sit in a bar under the thumb, above the tabs.
 			for height in [844.0, 400.0] {
 				tester.resize(390.0, height).unwrap();
-				let chip = tester.find(&button("Trial balance")).unwrap().frame;
+				let chip = tester.find(&button("Overview")).unwrap().frame;
 				assert!(chip.height >= 44.0, "{chip:?}");
 				assert!(chip.y > height / 2.0 && chip.y + chip.height <= height, "{chip:?}");
 			}

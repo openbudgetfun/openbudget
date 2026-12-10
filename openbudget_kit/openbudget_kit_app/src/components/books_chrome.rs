@@ -45,21 +45,22 @@ impl Segment {
 		Self::Receipts,
 	];
 
+	/// The tab's spoken name, which holds the words on the tab.
 	fn label(self) -> &'static str {
 		match self {
-			Self::TrialBalance => "Trial balance",
+			Self::TrialBalance => "Overview",
 			Self::Chart => "Chart of accounts",
 			Self::Entries => "Book entries",
 			Self::Receipts => "Receipts",
 		}
 	}
 
-	/// The label on a phone's bottom bar, where four have to fit in 320
-	/// points.
+	/// The words on the tab, the same on every width, short enough for four
+	/// to fit in 320 points.
 	fn short(self) -> &'static str {
 		match self {
-			Self::TrialBalance => "Balance",
-			Self::Chart => "Chart",
+			Self::TrialBalance => "Overview",
+			Self::Chart => "Accounts",
 			Self::Entries => "Entries",
 			Self::Receipts => "Receipts",
 		}
@@ -93,11 +94,7 @@ fn segments(navigation: &Navigation, entity_id: &str, current: Segment, compact:
 			"flex-wrap"
 		})
 		.children(Segment::ALL.map(|segment| {
-			let label = if compact {
-				segment.short()
-			} else {
-				segment.label()
-			};
+			let label = segment.short();
 			let navigation = navigation.clone();
 			let target = segment.target(entity_id);
 			chip(label, segment.label().to_owned(), segment == current, None)
