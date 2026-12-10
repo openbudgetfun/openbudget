@@ -1062,15 +1062,22 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let months = report.months.len() as i128;
 	let (income, spent) = (report.income(), report.spent());
 	let kept = income - spent;
-	let average = |total: i128| {
-		(months > 1).then(|| format!("{} a month on average", amount(rounded_average(total, months), currency)))
-	};
 	let so_far = (report.period.last == budget.current && months == 1).then(|| "So far".to_owned());
 	// A month still running often spends before its pay arrives: below zero
 	// it reads as "so far", not as an overspend.
 	let running = so_far.is_some();
 	// Beside full months, the one under way draws its last step dashed.
 	let open = months > 1 && report.period.last == budget.current;
+	// An average counts full months only: the month under way has not had
+	// all its income or bills yet, so it would pull the average down.
+	let full = full_months(&report.months, open);
+	let average = |pick: fn(&MonthFigures) -> i128| {
+		(full.len() > 1).then(|| {
+			let total = full.iter().map(|month| pick(month)).sum();
+			let words = if open { "a month on average over full months" } else { "a month on average" };
+			format!("{} {words}", amount(rounded_average(total, full.len() as i128), currency))
+		})
+	};
 	let kept_state = if running && kept < 0 {
 		MoneyState::NothingLeft
 	} else {
@@ -1130,8 +1137,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let spent_text = amount(spent, currency);
 	let kept_text = kept_words(kept, currency);
 	let worth_text = amount(worth.total, currency);
-	let income_note = average(income).or_else(|| so_far.clone());
-	let spent_note = average(spent).or(so_far);
+	let income_note = average(|month| month.income).or_else(|| so_far.clone());
+	let spent_note = average(|month| month.spent).or(so_far);
 	let trend = |value: fn(&MonthFigures) -> i128| {
 		Some(
 			report
@@ -1939,6 +1946,15 @@ fn category_months(
 
 /// `total` over `count`, rounded half away from zero to the minor unit, so
 /// £13,942.72 over six months reads £2,323.79, not a truncated £2,323.78.
+/// The months an average counts: all of them, or all but the last when
+/// the last is still running.
+fn full_months(months: &[MonthFigures], open: bool) -> &[MonthFigures] {
+	match (open, months.split_last()) {
+		(true, Some((_, full))) => full,
+		_ => months,
+	}
+}
+
 fn rounded_average(total: i128, count: i128) -> i128 {
 	if count == 0 {
 		return 0;
@@ -2544,6 +2560,16 @@ mod pace_tests {
 		assert_eq!(rounded_average(-1_394_272, 6), -232_379);
 		assert_eq!(rounded_average(10, 4), 3);
 		assert_eq!(rounded_average(5, 0), 0);
+		let month = |income| MonthFigures {
+			date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+			income,
+			spent: 0,
+			assigned: 0,
+			ready: 0,
+		};
+		let months = [month(300), month(100), month(20)];
+		assert_eq!(full_months(&months, true).len(), 2, "the running month is left out");
+		assert_eq!(full_months(&months, false).len(), 3);
 	}
 
 	#[test]

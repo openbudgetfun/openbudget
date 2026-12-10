@@ -229,18 +229,26 @@ pub fn category_hues<'a>(names: impl IntoIterator<Item = &'a str>) -> std::colle
 	names.into_iter().map(str::to_owned).zip(dealt).collect()
 }
 
-/// The letters on a category's tile: its first letter, or its first two
-/// when another of `names` starts with the same letter, so Energy and
-/// Eating out read as "En" and "Ea" rather than two "E"s.
+/// The letters on a category's tile. When two of `names` start with the
+/// same letter every tile gets two, so Energy and Eating out read as "En"
+/// and "Ea" and Groceries as "Gr" beside them: one way of marking per list,
+/// never a mix of one and two letters.
 pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+	let initial = |text: &str| text.trim().chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next());
 	let letters: Vec<char> = name.trim().chars().filter(|c| c.is_alphanumeric()).collect();
-	let Some(first) = letters.first().map(|c| c.to_lowercase().next().unwrap_or(*c)) else {
+	let Some(first) = letters.first() else {
 		return String::new();
 	};
-	let shared = names.into_iter().filter(|other| other.trim() != name.trim()).any(|other| {
-		other.trim().chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next()) == Some(first)
-	});
-	let mut mark: String = letters[0].to_uppercase().collect();
+	let mut seen = std::collections::BTreeSet::new();
+	let shared = names
+		.into_iter()
+		.map(|other| other.trim().to_owned())
+		.chain(std::iter::once(name.trim().to_owned()))
+		.collect::<std::collections::BTreeSet<_>>()
+		.iter()
+		.filter_map(|other| initial(other))
+		.any(|letter| !seen.insert(letter));
+	let mut mark: String = first.to_uppercase().collect();
 	if shared {
 		if let Some(second) = letters.get(1) {
 			mark.extend(second.to_lowercase());
@@ -253,8 +261,9 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	// A neutral dim, not a violet wash, so the page behind keeps its colours.
-	light: Rgba::new(0x1f, 0x1a, 0x2e, 89),
+	// A light ink dim, not a violet wash or a grey fog, so the cream page
+	// behind keeps its warmth while the sheet stands in front of it.
+	light: Rgba::new(0x1f, 0x1a, 0x2e, 56),
 	dark: Rgba::new(0x00, 0x00, 0x00, 140),
 };
 
@@ -595,12 +604,15 @@ mod tests {
 	/// Every pair the ledger draws, measured with the WCAG formula in both
 	/// appearances: 4.5:1 for text, 3:1 for strokes, fills and focus rings.
 	#[test]
-	fn category_marks_add_a_letter_only_where_initials_meet() {
+	fn category_marks_use_one_or_two_letters_for_the_whole_list() {
 		let names = ["Energy", "Eating out", "Groceries", "Bills"];
 		assert_eq!(category_mark("Energy", names), "En");
 		assert_eq!(category_mark("Eating out", names), "Ea");
-		assert_eq!(category_mark("Groceries", names), "G");
+		assert_eq!(category_mark("Groceries", names), "Gr");
 		assert_eq!(category_mark("", names), "");
+		let apart = ["Energy", "Groceries", "Bills"];
+		assert_eq!(category_mark("Energy", apart), "E");
+		assert_eq!(category_mark("Groceries", apart), "G");
 	}
 
 	#[test]

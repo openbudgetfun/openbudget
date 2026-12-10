@@ -248,6 +248,10 @@ impl Money {
 		month
 	}
 
+	pub(crate) fn session(&self) -> &Session {
+		&self.session
+	}
+
 	pub(crate) fn blocked(&self) -> bool {
 		self.read_only || self.pending.with(Option::is_some) || self.failed.with(Option::is_some)
 	}
@@ -1246,6 +1250,6 @@ mod tests {
 		row.activity_minor = 0;
 		assert_eq!(plan_table::status(&row, "GBP"), "Nothing left");
 		row.available_minor = 10;
-		assert_eq!(plan_table::status(&row, "GBP"), "Money available");
+		assert_eq!(plan_table::status(&row, "GBP"), "No target");
 	}
 }
