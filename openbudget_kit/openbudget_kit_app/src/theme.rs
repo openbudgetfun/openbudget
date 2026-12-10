@@ -510,7 +510,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
-		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
+		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
@@ -1051,7 +1051,7 @@ mod source_tests {
 		use super::*;
 
 		let css = budget_chrome_css();
-		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1}"));
+		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1;font-weight:400}"));
 		assert!(css.contains("outline:3px solid var(--budget-focus);outline-offset:2px"));
 		assert!(css.contains("box-shadow:0 0 0 2px var(--budget-focus-gap)"));
 		assert!(css.contains("box-shadow:inset 0 0 0 5px var(--budget-focus-gap)"));

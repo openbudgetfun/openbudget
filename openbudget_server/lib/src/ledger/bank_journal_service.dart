@@ -15,7 +15,7 @@ abstract final class BankJournalService {
     String? cursor,
   }) async {
     await LedgerService._requireLedgerEntity(session, entityId);
-    await _bankAccount(session, entityId, accountId);
+    final account = await _bankAccount(session, entityId, accountId);
     final page = await TransactionService.list(
       session,
       TransactionQuery(
@@ -39,12 +39,94 @@ abstract final class BankJournalService {
     final booked = {
       for (final journal in journals) ?journal.sourceTransactionId: journal.id,
     };
+    final suggested = await _suggest(session, entityId, account, [
+      for (final item in page.items)
+        if (booked[item.transaction.id] == null) item.transaction,
+    ]);
     return page.copyWith(
       items: [
         for (final item in page.items)
-          item.copyWith(bookedJournalId: booked[item.transaction.id]),
+          item.copyWith(
+            bookedJournalId: booked[item.transaction.id],
+            suggestedJournalId: suggested[item.transaction.id]?.id,
+            suggestedJournalReference:
+                suggested[item.transaction.id]?.reference,
+          ),
       ],
     );
+  }
+
+  /// How far apart a bank line and an entry booked by hand may be dated and
+  /// still be offered as the same movement.
+  static const _matchDays = 7;
+
+  /// For each line not yet booked, a posted entry that is probably it: an
+  /// exact match on amount against the account's book account, with no bank
+  /// line of its own, dated within [_matchDays], nearest date first. Each
+  /// entry is offered for one line at most. Nothing is linked or changed:
+  /// the list only says so, and the person decides.
+  static Future<Map<UuidValue, Journal>> _suggest(
+    Session session,
+    UuidValue entityId,
+    Account account,
+    List<model.Transaction> lines,
+  ) async {
+    final bankId = account.ledgerAccountId;
+    final open = [
+      for (final line in lines)
+        if (line.id != null && line.amountMinor != 0) line,
+    ];
+    if (bankId == null || open.isEmpty) return {};
+    final dates = [for (final line in open) line.date];
+    final first = dates.reduce((a, b) => a.isBefore(b) ? a : b);
+    final last = dates.reduce((a, b) => a.isAfter(b) ? a : b);
+    final journals = await Journal.db.find(
+      session,
+      where: (j) =>
+          j.entityId.equals(entityId) &
+          j.status.equals(JournalStatus.posted) &
+          j.sourceTransactionId.equals(null) &
+          j.reversalOfJournalId.equals(null) &
+          j.date.between(
+            first.subtract(const Duration(days: _matchDays)),
+            last.add(const Duration(days: _matchDays)),
+          ),
+    );
+    if (journals.isEmpty) return {};
+    final byId = {for (final journal in journals) journal.id!: journal};
+    final bankLines = await JournalLine.db.find(
+      session,
+      where: (l) =>
+          l.journalId.inSet(byId.keys.toSet()) &
+          l.ledgerAccountId.equals(bankId),
+    );
+    // What each entry did to the bank account: money in is a debit.
+    final moved = <UuidValue, int>{};
+    for (final line in bankLines) {
+      moved[line.journalId] =
+          (moved[line.journalId] ?? 0) +
+          line.baseDebitMinor -
+          line.baseCreditMinor;
+    }
+    final used = <UuidValue>{};
+    final result = <UuidValue, Journal>{};
+    for (final line in open) {
+      Journal? best;
+      var bestGap = _matchDays + 1;
+      for (final MapEntry(key: id, value: amount) in moved.entries) {
+        if (used.contains(id) || amount != line.baseAmountMinor) continue;
+        final gap = byId[id]!.date.difference(line.date).inDays.abs();
+        if (gap < bestGap) {
+          best = byId[id];
+          bestGap = gap;
+        }
+      }
+      if (best != null) {
+        used.add(best.id!);
+        result[line.id!] = best;
+      }
+    }
+    return result;
   }
 
   static Future<Journal?> resolve(

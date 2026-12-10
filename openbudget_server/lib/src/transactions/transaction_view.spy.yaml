@@ -12,3 +12,9 @@ fields:
   ### The posted or draft book entry made from this bank line, when one
   ### exists. Only the Books bank list fills it.
   bookedJournalId: UuidValue?
+  ### A posted book entry with no bank line of its own that moves this
+  ### account by the same amount within a week: probably this line booked
+  ### by hand. Only the Books bank list fills it, for lines not yet booked.
+  suggestedJournalId: UuidValue?
+  ### That entry's reference, such as `HALE-22`, to show beside the line.
+  suggestedJournalReference: String?
