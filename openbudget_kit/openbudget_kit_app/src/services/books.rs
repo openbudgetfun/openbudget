@@ -237,6 +237,7 @@ mod tests {
 			base_total_minor: None,
 			debit_account_names: None,
 			credit_account_names: None,
+			receipt_expected: None,
 		}
 	}
 

@@ -1742,6 +1742,63 @@ mod tests {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
+	async fn a_filtered_plan_keeps_each_group_total_whole() {
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(
+			listener,
+			vec![
+				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
+				serde_json::json!({
+					"entityId": "id", "month": 202609, "currencyCode": "GBP",
+					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
+					"envelopes": [{
+						"envelope": {"id":"food","entityId":"id","categoryId":"c","name":"Groceries and household supplies","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":0,"activityMinor":-600,"availableMinor":39_400,"goalUnderfundedMinor":0
+					}, {
+						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-130_000,"availableMinor":-5_000,"goalUnderfundedMinor":0
+					}]
+				}),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let route = crate::routes::Route::Plan(Plan { f: Some("over".into()), ..Plan::new("id") });
+				let navigation = Navigation::new(route.clone());
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| crate::navigation::render(&navigation))
+						})
+					},
+					1280.0,
+					2000.0,
+				)
+				.unwrap();
+				wait_for(&mut tester, "Rent for the flat on the high street").await;
+				// Only the overspent rent is listed, but the group still adds
+				// up its whole month: £394.00 left in food, £50.00 over on rent.
+				assert!(tester.find(&Finder::text("Groceries and household supplies")).is_err());
+				tester.find(&Finder::text("£344.00")).unwrap();
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
 	async fn a_320_point_phone_keeps_plan_on_screen_with_one_line_month_header() {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}/", listener.local_addr().unwrap());

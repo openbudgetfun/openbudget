@@ -90,6 +90,9 @@ fn waiting(state: &BooksState) -> Vec<Journal> {
 			journal.status == "posted"
 				&& journal.reversal_of_journal_id.is_none()
 				&& journal.source != "opening"
+				// Money coming in has an invoice, and a move between bank
+				// accounts has nothing to keep.
+				&& journal.receipt_expected != Some(false)
 		})
 		.filter(|journal| {
 			journal
@@ -702,8 +705,12 @@ mod tests {
 		opening.source = "opening".into();
 		state.journals.push(opening);
 		state.receipts.insert("o".into(), vec![]);
+		let mut sale = journal("s", "2026-12-01");
+		sale.receipt_expected = Some(false);
+		state.journals.push(sale);
+		state.receipts.insert("s".into(), vec![]);
 		// "c" is not read yet, so it is not claimed to have nothing; an
-		// opening balance needs no receipt.
+		// opening balance and money that came in need no receipt.
 		let ids: Vec<_> = waiting(&state).into_iter().filter_map(|journal| journal.id).collect();
 		assert_eq!(ids, ["a"]);
 		assert_eq!(need_words(1), "1 entry needs a receipt");

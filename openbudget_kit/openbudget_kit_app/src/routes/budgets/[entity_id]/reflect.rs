@@ -1047,7 +1047,9 @@ fn figure(
 				.class("text-sm")
 				.class(tone_class("text", INK_2))
 		}));
-	crate::components::sketch::sticker(hue, 61 + label.len() as i64, content)
+	// Tall, so the four cards line up even when one note runs to two lines.
+	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
+		.test_id("reflect-figure")
 }
 
 fn plain_figure(text: String) -> Element {

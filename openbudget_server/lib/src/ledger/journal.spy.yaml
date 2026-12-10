@@ -35,6 +35,12 @@ fields:
   debitAccountNames: List<String>?, !persist
   ### Names of the accounts its credit lines use, as above.
   creditAccountNames: List<String>?, !persist
+  ### Whether the entry paid for something, so its paperwork is a receipt:
+  ### a debit line uses an expense account, or an asset account that holds
+  ### no budget account's money (equipment, not the bank). Income, transfers
+  ### between bank accounts and loan repayments are false. Filled by
+  ### listJournals; not stored.
+  receiptExpected: bool?, !persist
 indexes:
   journal_entity_date_idx:
     fields: entityId, date

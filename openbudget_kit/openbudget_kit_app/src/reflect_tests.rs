@@ -438,6 +438,12 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 				.unwrap();
 			tester.get_by_text("Left to assign").unwrap();
 			tester.get_by_text("All figures in GBP").unwrap();
+			// The four cards stand the same height, whatever their notes say.
+			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+			assert_eq!(cards.len(), 4);
+			for card in &cards {
+				assert!((card.frame.height - cards[0].frame.height).abs() < 0.5, "{cards:?}");
+			}
 			calm::assert_disabled_controls_say_why(&tester);
 		})
 		.await;

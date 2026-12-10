@@ -1009,9 +1009,18 @@ pub(crate) fn table(
 		if group_rows.is_empty() && (narrowed || filter != Filter::All || group_id.is_empty()) {
 			continue;
 		}
+		// A group's totals are the whole group's, whatever the filter shows:
+		// a filtered list of two rows must not read as the group's month.
+		let in_group = |row: &EnvelopeMonth| {
+			if group_id.is_empty() {
+				!known(&row.envelope.category_id)
+			} else {
+				row.envelope.category_id == group_id
+			}
+		};
 		let sum = |value: fn(&EnvelopeMonth) -> i64| {
-			group_rows
-				.iter()
+			rows(month)
+				.filter(|row| in_group(row))
 				.map(|row| value(row))
 				.fold(0_i64, i64::saturating_add)
 		};
