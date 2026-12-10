@@ -32,6 +32,7 @@ pub(crate) mod plan_inspector;
 pub(crate) mod plan_money;
 pub(crate) mod plan_structure;
 pub(crate) mod plan_table;
+pub(crate) mod plan_upcoming;
 
 pub(crate) mod sketch;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

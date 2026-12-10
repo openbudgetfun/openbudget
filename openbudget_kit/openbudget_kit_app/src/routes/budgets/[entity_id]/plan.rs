@@ -955,8 +955,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							.flatten(),
 					)
 					.child(
-						calm::action("Add group")
-							.class("ml-auto min-[900px]:min-h-8")
+						plan_table::add_chip("Add group")
+							.class("ml-auto")
 							.focus_on(add_opener)
 							.on_press(move || add.open_sheet_from("new-group", None, add_opener)),
 					)
@@ -1565,6 +1565,116 @@ mod tests {
 			pending.extend(surface.children(id).iter().map(|&child| (child, x)));
 		}
 		widest
+	}
+
+	/// Answers each request by the endpoint in its path, and anything not
+	/// listed with an empty list, so a wide screen's extra reads can come in
+	/// any order.
+	fn serve_by_path(listener: TcpListener, responses: Vec<(&'static str, serde_json::Value)>) {
+		std::thread::spawn(move || {
+			for _ in 0..40 {
+				let Ok((mut stream, _)) = listener.accept() else {
+					return;
+				};
+				stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+				let mut bytes = Vec::new();
+				let (header_end, length) = loop {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+					if let Some(offset) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+						let headers = String::from_utf8_lossy(&bytes[..offset]).to_lowercase();
+						let length = headers
+							.lines()
+							.find_map(|line| line.strip_prefix("content-length:"))
+							.map_or(0, |value| value.trim().parse().unwrap());
+						break (offset + 4, length);
+					}
+				};
+				while bytes.len() < header_end + length {
+					let mut buffer = [0; 4096];
+					let count = stream.read(&mut buffer).unwrap();
+					assert!(count > 0);
+					bytes.extend_from_slice(&buffer[..count]);
+				}
+				let head = String::from_utf8_lossy(&bytes[..header_end]).to_string();
+				let path = head.lines().next().unwrap_or_default().to_owned();
+				let response = responses
+					.iter()
+					.find(|(key, _)| path.contains(key))
+					.map_or_else(|| serde_json::json!([]), |(_, value)| value.clone())
+					.to_string();
+				write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+			}
+		});
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_wide_rail_lists_bills_coming_up_against_their_category() {
+		use chrono::Datelike;
+		crate::components::plan_upcoming::READS_UPCOMING.set(true);
+		let today = crate::services::entity_today("Europe/London").unwrap();
+		// Due today, so it falls in the month on show whatever the date.
+		let due = today;
+		let month = today.year() * 100 + today.month() as i32;
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_by_path(
+			listener,
+			vec![
+				("entity/listSummaries", serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":month}])),
+				("budget/", serde_json::json!({
+					"entityId": "id", "month": month, "currencyCode": "GBP",
+					"categories": [{"id":"c","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
+					"summary": {"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},
+					"envelopes": [{
+						"envelope": {"id":"energy","entityId":"id","categoryId":"c","name":"Energy","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+						"carryoverMinor":0,"allocatedMinor":4_000,"activityMinor":0,"availableMinor":4_000,"goalUnderfundedMinor":0
+					}]
+				})),
+				("recurringTransaction/list", serde_json::json!([{
+					"id":"r1","entityId":"id","accountId":"a","description":"Octopus Energy","amountMinor":-12_000,
+					"frequency":"monthly","nextDate": format!("{}T00:00:00.000Z", due.format("%Y-%m-%d")),
+					"envelopeId":"energy","isActive":true
+				}])),
+			],
+		);
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let session =
+					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+				session.sign_in(
+					serde_json::from_value(
+						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+					)
+					.unwrap(),
+				);
+				let owner = Owner::new();
+				let state = owner.with(ScreenState::new);
+				let route = crate::routes::Route::Plan(Plan::new("id"));
+				let navigation = Navigation::new(route.clone());
+				let mut tester = WidgetTester::new(
+					move || {
+						owner.with(|| {
+							state.provide();
+							session::install(Ok(session.clone()));
+							state.build(|| crate::navigation::render(&navigation))
+						})
+					},
+					1440.0,
+					1200.0,
+				)
+				.unwrap();
+				crate::test_api::resize(&mut tester, 1440.0, 1200.0);
+				wait_for(&mut tester, "Coming up").await;
+				wait_for(&mut tester, "Octopus Energy").await;
+				// £120 due against £40 in Energy: the rail says what is short.
+				wait_for(&mut tester, "£80.00 short in Energy").await;
+				wait_for(&mut tester, "£120.00").await;
+			})
+			.await;
+		crate::components::plan_upcoming::READS_UPCOMING.set(false);
 	}
 
 	#[tokio::test(flavor = "current_thread")]

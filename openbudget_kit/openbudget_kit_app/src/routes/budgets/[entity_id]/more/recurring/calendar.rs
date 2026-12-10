@@ -23,14 +23,14 @@ pub struct RecurringCalendar {
 }
 
 /// A schedule with its dates read from the wire.
-pub(super) struct Schedule {
-	pub(super) row: RecurringTransaction,
-	pub(super) next: NaiveDate,
+pub(crate) struct Schedule {
+	pub(crate) row: RecurringTransaction,
+	pub(crate) next: NaiveDate,
 	pub(super) end: Option<NaiveDate>,
 }
 
 impl Schedule {
-	pub(super) fn parse(row: RecurringTransaction) -> Result<Self, Error> {
+	pub(crate) fn parse(row: RecurringTransaction) -> Result<Self, Error> {
 		let next = wire_date(&row.next_date)?;
 		let end = row.end_date.as_deref().map(wire_date).transpose()?;
 		Ok(Self { row, next, end })
@@ -38,7 +38,7 @@ impl Schedule {
 
 	/// The dates it lands on from `first` through `last`, both inclusive, as
 	/// the server's poster steps them.
-	pub(super) fn dates(
+	pub(crate) fn dates(
 		&self,
 		first: NaiveDate,
 		last: NaiveDate,
