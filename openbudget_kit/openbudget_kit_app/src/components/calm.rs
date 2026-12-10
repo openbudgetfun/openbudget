@@ -319,8 +319,10 @@ pub(crate) fn sheet_title(text: &str) -> Element {
 /// and the title sit at the same height and the same distance apart on
 /// Settings, Taxes, Receipts and the pages under them.
 pub(crate) fn page_head(back: Option<Element>, title: Element) -> Element {
+	// A phone keeps the way back close to the title, so the page's own
+	// content starts higher.
 	View()
-		.class("w-full items-start gap-4")
+		.class("w-full items-start gap-1 min-[600px]:gap-4")
 		.children(back)
 		.child(title)
 }
@@ -347,7 +349,7 @@ pub(crate) fn page(
 /// admin screen's content does.
 pub(crate) fn column(max_width: &str) -> Element {
 	View()
-		.class("w-full self-center py-8 min-[900px]:self-start")
+		.class("w-full self-center pt-4 pb-8 min-[600px]:pt-8 min-[900px]:self-start")
 		.class(max_width)
 		.class(crate::theme::GUTTER)
 }
@@ -1055,7 +1057,7 @@ mod tests {
 		let tester = WidgetTester::new(
 			|| {
 				View()
-					.child(navigation_row("Book entries"))
+					.child(navigation_row("Entries"))
 					.child(data_row("Total liability", None, "£12.00"))
 					.child(crate::components::calm_ledger::table_row(
 						"1000 Bank current account".into(),

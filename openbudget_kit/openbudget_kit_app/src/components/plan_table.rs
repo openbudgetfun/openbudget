@@ -234,7 +234,7 @@ pub(crate) fn state(row: &EnvelopeMonth) -> MoneyState {
 
 pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
 	match state(row) {
-		MoneyState::Funded if row.goal.is_none() => "Money available".into(),
+		MoneyState::Funded if row.goal.is_none() => "No target".into(),
 		MoneyState::Funded => "Funded".into(),
 		MoneyState::NeedsMoney => {
 			let amount = budget_amount(row.goal_underfunded_minor, currency);
@@ -250,10 +250,18 @@ pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
 			}
 		}
 		MoneyState::Overspent => {
-			format!(
-				"Overspent by {}",
-				budget_amount(row.available_minor.saturating_neg(), currency)
-			)
+			let over = row.available_minor.saturating_neg();
+			// "Still needed" counts the target as well as the overspend, so
+			// the row says both and the two figures agree.
+			if row.goal_underfunded_minor > over {
+				format!(
+					"Over {} · needs {}",
+					budget_amount(over, currency),
+					budget_amount(row.goal_underfunded_minor, currency)
+				)
+			} else {
+				format!("Overspent by {}", budget_amount(over, currency))
+			}
 		}
 		MoneyState::NothingLeft if row.activity_minor < 0 => "Paid".into(),
 		MoneyState::NothingLeft => "Nothing left".into(),
@@ -269,41 +277,72 @@ pub(crate) fn rows(month: &BudgetMonth) -> impl Iterator<Item = &EnvelopeMonth> 
 	})
 }
 
-pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> [Element; 4] {
-	Filter::ALL.map(|choice| {
-		let count = rows(month).filter(|row| choice.matches(row)).count();
-		let select = selection.clone();
-		let label = format!("{} ({count})", choice.label());
-		let selected = choice == active;
-		// A filter with nothing in it goes grey: a coloured "0" reads as
-		// a warning that isn't there.
-		let badge = match choice {
-			Filter::Needs if count > 0 => MoneyState::NeedsMoney.marker(),
-			Filter::Overspent if count > 0 => MoneyState::Overspent.marker(),
-			_ => MIST_2,
-		};
-		chip(
-			choice.label(),
-			label,
-			selected,
-			Some(
-				View()
-					.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
-					.class(tone_class("bg", badge))
-					.child(
-						Text(count.to_string())
-							.class("text-[0.8125rem] font-bold")
-							.class(tone_class("text", OPENBUDGET.on(badge))),
-					),
-			),
-		)
-		.on_press(move || {
-			select.navigation.replace(Plan {
-				f: choice.query(),
-				..select.route.clone()
-			})
+pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> Vec<Element> {
+	// A filter with nothing in it is left out: "Overspent 0" is a chip to
+	// read and nothing to find. The chosen one always stays.
+	Filter::ALL
+		.into_iter()
+		.map(|choice| (choice, rows(month).filter(|row| choice.matches(row)).count()))
+		.filter(|(choice, count)| *count > 0 || *choice == Filter::All || *choice == active)
+		.map(|(choice, count)| filter_chip(choice, count, active, selection))
+		.collect()
+}
+
+fn filter_chip(choice: Filter, count: usize, active: Filter, selection: &Selection) -> Element {
+	let select = selection.clone();
+	let label = format!("{} ({count})", choice.label());
+	let selected = choice == active;
+	// A filter with nothing in it goes grey: a coloured "0" reads as
+	// a warning that isn't there.
+	let badge = match choice {
+		Filter::Needs if count > 0 => MoneyState::NeedsMoney.marker(),
+		Filter::Overspent if count > 0 => MoneyState::Overspent.marker(),
+		_ => MIST_2,
+	};
+	chip(
+		choice.label(),
+		label,
+		selected,
+		Some(
+			View()
+				.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
+				.class(tone_class("bg", badge))
+				.child(
+					Text(count.to_string())
+						.class("text-[0.8125rem] font-bold")
+						.class(tone_class("text", OPENBUDGET.on(badge))),
+				),
+		),
+	)
+	.on_press(move || {
+		select.navigation.replace(Plan {
+			f: choice.query(),
+			..select.route.clone()
 		})
 	})
+}
+
+/// A chip-sized action that adds something, drawn like the filter chips
+/// beside it so the row reads as one set: a pen outline, a drawn plus.
+pub(crate) fn add_chip(label: &str) -> Element {
+	Pressable(label.to_owned())
+		.class("min-h-11 shrink-0 items-center justify-center rounded-2xl min-[900px]:min-h-8")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("min-h-7 flex-row items-center gap-1 rounded-[0.875rem] border px-2 py-0.5")
+				.class(tone_class("border", PINK.pen))
+				.child(
+					crate::components::ledger_icons::Icon::Add
+						.draw("size-4", PINK.pen)
+						.test_id("plan-button-icon"),
+				)
+				.child(
+					Text(label.to_owned())
+						.class("text-[0.8125rem] font-semibold")
+						.class(tone_class("text", PINK.pen)),
+				),
+		)
 }
 
 fn header(has_targets: bool) -> Element {
@@ -390,13 +429,20 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			(
 				status(row, currency),
 				match state(row) {
+					MoneyState::Funded if row.goal.is_none() => INK_2,
 					MoneyState::NothingLeft => INK_3,
 					other => other.pen(),
 				},
 			)
 		}
 	};
-	let visual = bar(row).test_id(test_id).class("min-w-12 flex-1");
+	let visual = if row.goal.is_none() && state(row) == MoneyState::Funded && mark.is_none() {
+		// With no target there is nothing to measure against: a full bar
+		// would say "done", so the cell keeps only its words.
+		View().test_id(test_id).aria_hidden(true).class("min-w-12 flex-1")
+	} else {
+		bar(row).test_id(test_id).class("min-w-12 flex-1")
+	};
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
@@ -979,9 +1025,18 @@ pub(crate) fn table(
 		if group_rows.is_empty() && (narrowed || filter != Filter::All || group_id.is_empty()) {
 			continue;
 		}
+		// A group's totals are the whole group's, whatever the filter shows:
+		// a filtered list of two rows must not read as the group's month.
+		let in_group = |row: &EnvelopeMonth| {
+			if group_id.is_empty() {
+				!known(&row.envelope.category_id)
+			} else {
+				row.envelope.category_id == group_id
+			}
+		};
 		let sum = |value: fn(&EnvelopeMonth) -> i64| {
-			group_rows
-				.iter()
+			rows(month)
+				.filter(|row| in_group(row))
 				.map(|row| value(row))
 				.fold(0_i64, i64::saturating_add)
 		};

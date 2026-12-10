@@ -61,6 +61,13 @@ pub struct TransactionView {
 	/// Books bank list fills it.
 	#[serde(default)]
 	pub booked_journal_id: Option<String>,
+	/// A posted entry booked by hand that is probably this line: same
+	/// amount on this account within a week. Only the Books bank list
+	/// fills it, for lines not yet booked.
+	#[serde(default)]
+	pub suggested_journal_id: Option<String>,
+	#[serde(default)]
+	pub suggested_journal_reference: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

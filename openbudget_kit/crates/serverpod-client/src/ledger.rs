@@ -39,6 +39,10 @@ pub struct Journal {
 	pub debit_account_names: Option<Vec<String>>,
 	#[serde(default)]
 	pub credit_account_names: Option<Vec<String>>,
+	/// Whether the entry paid for something, so its paperwork is a receipt;
+	/// false for income and transfers. Sent with list pages.
+	#[serde(default)]
+	pub receipt_expected: Option<bool>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

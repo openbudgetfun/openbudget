@@ -265,20 +265,28 @@ fn picker(
 ) -> Element {
 	let label = side.label();
 	let open = active.get() == Some(side);
-	let value = accounts
+	let picked = accounts
 		.iter()
 		.find(|choice| choice.account.id.as_deref() == Some(chosen))
-		.map(|choice| format!("{} · {}", choice.account.name, choice.account.currency_code))
-		.unwrap_or_else(|| "Choose account".into());
-	View()
-		.class("gap-1")
-		.child(
+		.map(|choice| format!("{} · {}", choice.account.name, choice.account.currency_code));
+	// With nothing chosen and the accounts already listed, the list is the
+	// question: a row saying "Choose account" above it would ask twice.
+	let head = match (&picked, open) {
+		(None, true) => Text(label.to_owned())
+			.class("pt-3 text-base font-bold")
+			.test_id(format!("register-transfer-{label}-heading")),
+		_ => {
+			let value = picked.unwrap_or_else(|| "Choose account".into());
 			calm_forms::picker_row(label, &value)
 				.aria_expanded(open)
 				.on_press(move || {
 					active.set(if open { None } else { Some(side) });
-				}),
-		)
+				})
+		}
+	};
+	View()
+		.class("gap-1")
+		.child(head)
 		.children(open.then(|| {
 			let choices = accounts.iter().filter_map(|choice| {
 				let account = &choice.account;

@@ -41,6 +41,7 @@ abstract class Journal
     this.baseTotalMinor,
     this.debitAccountNames,
     this.creditAccountNames,
+    this.receiptExpected,
   }) : reference = reference ?? '',
        status = status ?? _ifz8weqz.JournalStatus.draft,
        source = source ?? _ifz8weqz.JournalSource.manual,
@@ -63,6 +64,7 @@ abstract class Journal
     int? baseTotalMinor,
     List<String>? debitAccountNames,
     List<String>? creditAccountNames,
+    bool? receiptExpected,
   }) = _JournalImpl;
 
   factory Journal.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -117,6 +119,11 @@ abstract class Journal
           : _is0sbm8r.Protocol().deserialize<List<String>>(
               jsonSerialization['creditAccountNames'],
             ),
+      receiptExpected: jsonSerialization['receiptExpected'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(
+              jsonSerialization['receiptExpected'],
+            ),
     );
   }
 
@@ -169,6 +176,13 @@ abstract class Journal
   /// Names of the accounts its credit lines use, as above.
   List<String>? creditAccountNames;
 
+  /// Whether the entry paid for something, so its paperwork is a receipt:
+  /// a debit line uses an expense account, or an asset account that holds
+  /// no budget account's money (equipment, not the bank). Income, transfers
+  /// between bank accounts and loan repayments are false. Filled by
+  /// listJournals; not stored.
+  bool? receiptExpected;
+
   @override
   _is.Table<_is.UuidValue?> get table => t;
 
@@ -192,6 +206,7 @@ abstract class Journal
     int? baseTotalMinor,
     List<String>? debitAccountNames = const _is.$UndefinedList<String>(),
     List<String>? creditAccountNames = const _is.$UndefinedList<String>(),
+    bool? receiptExpected,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -217,6 +232,7 @@ abstract class Journal
         'debitAccountNames': debitAccountNames?.toJson(),
       if (creditAccountNames != null)
         'creditAccountNames': creditAccountNames?.toJson(),
+      if (receiptExpected != null) 'receiptExpected': receiptExpected,
     };
   }
 
@@ -244,6 +260,7 @@ abstract class Journal
         'debitAccountNames': debitAccountNames?.toJson(),
       if (creditAccountNames != null)
         'creditAccountNames': creditAccountNames?.toJson(),
+      if (receiptExpected != null) 'receiptExpected': receiptExpected,
     };
   }
 
@@ -295,6 +312,7 @@ class _JournalImpl extends Journal {
     int? baseTotalMinor,
     List<String>? debitAccountNames,
     List<String>? creditAccountNames,
+    bool? receiptExpected,
   }) : super._(
          id: id,
          entityId: entityId,
@@ -312,6 +330,7 @@ class _JournalImpl extends Journal {
          baseTotalMinor: baseTotalMinor,
          debitAccountNames: debitAccountNames,
          creditAccountNames: creditAccountNames,
+         receiptExpected: receiptExpected,
        );
 
   /// Returns a shallow copy of this [Journal]
@@ -335,6 +354,7 @@ class _JournalImpl extends Journal {
     Object? baseTotalMinor = _Undefined,
     List<String>? debitAccountNames = const _is.$UndefinedList<String>(),
     List<String>? creditAccountNames = const _is.$UndefinedList<String>(),
+    Object? receiptExpected = _Undefined,
   }) {
     return Journal(
       id: id is _is.UndefinedSentinel ? this.id : id,
@@ -365,6 +385,9 @@ class _JournalImpl extends Journal {
       creditAccountNames: creditAccountNames is _is.UndefinedSentinel
           ? this.creditAccountNames?.map((e0) => e0).toList()
           : creditAccountNames,
+      receiptExpected: receiptExpected is bool?
+          ? receiptExpected
+          : this.receiptExpected,
     );
   }
 }

@@ -208,7 +208,32 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 				.render(),
 			);
 	}
+	// The bills on their way, on the wide rail only: the phone has no rail.
+	if crate::navigation::table_width() {
+		let session = money.session();
+		let today = session
+			.budget_entity(&month.entity_id)
+			.and_then(|entity| crate::services::entity_today(&entity.time_zone))
+			.or_else(|| crate::services::entity_today("UTC"));
+		if let Some(coming) = crate::components::plan_upcoming::tile(month, session, today) {
+			details = details.child(calm::rule(Rule::Light)).child(coming);
+		}
+	}
 	details
+}
+
+/// A small outlined action, drawn like "Change target", so an action beside
+/// a figure reads as a button and not as more words.
+fn pill(label: &str) -> Element {
+	// The pill is a view around the label: native labels draw no padding.
+	Pressable(label.to_owned())
+		.class("min-h-11 shrink-0 justify-center")
+		.child(
+			View()
+				.class("rounded-[0.6875rem] border px-3 py-1")
+				.class(tone_class("border", CONTROL))
+				.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold")),
+		)
 }
 
 /// The selected category's details, or the month at a glance when none is
@@ -682,17 +707,22 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 		)
 		.child(crate::components::sketch::sketch_input(field))
 		.child(
+			// A phone has no Enter key to press, so the hint is for keyboards.
 			Text("Enter opens the first match.")
-				.class("text-sm")
+				.class("text-sm max-[599px]:hidden")
 				.class(tone_class("text", INK_3)),
 		)
-		.children(rows.into_iter().map(|(id, label, available, state)| {
+		.children(rows.into_iter().enumerate().map(|(index, (id, label, available, state))| {
 			let go = go.clone();
+			let first = index == 0;
 			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
 			let initial = crate::theme::category_mark(&label, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 			Pressable(label.clone())
 				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
 				.class(tone_class("hover:bg", MIST_2))
+				// The match Enter opens wears the hover wash, so the hint
+				// above points at something.
+				.class(if first { tone_class("min-[600px]:bg", MIST_2) } else { String::new() })
 				.child(
 					View()
 						.aria_hidden(true)

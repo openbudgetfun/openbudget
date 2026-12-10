@@ -86,9 +86,9 @@ async fn chooser_opens_the_receipt_child_and_cancels_back_to_the_same_budget() {
 			shown(&mut ui, "Choose a bank transaction").await;
 			shown(&mut ui, "Enter manually").await;
 			press(&mut ui, "Add a receipt");
-			button_shown(&mut ui, "Back to Add entry").await;
+			button_shown(&mut ui, "Back to New entry").await;
 			assert_eq!(nav.current().href().as_str(), PATH);
-			press(&mut ui, "Back to Add entry");
+			press(&mut ui, "Back to New entry");
 			assert_eq!(nav.current().href().as_str(), CHOOSER);
 			assert!(!nav.back());
 		})
@@ -150,7 +150,7 @@ async fn attaching_reopens_the_same_recorded_entry_with_the_original() {
 		load_recorded_entry(&api, json!([])).await;
 		shown(&mut ui, "Attach a receipt").await;
 		press(&mut ui, "Attach a receipt");
-		button_shown(&mut ui, "Back to Book entry").await;
+		button_shown(&mut ui, "Back to Entry").await;
 		assert_eq!(nav.current().href().as_str(), format!("{PATH}?journal_id=recorded"));
 		rpc(&api, "/entity/get", json!({"entityId":"book"}), book()).await;
 		rpc(&api, "/receipt/listForJournal", json!({"entityId":"book", "journalId":"recorded"}), json!([])).await;
@@ -164,9 +164,9 @@ async fn attaching_reopens_the_same_recorded_entry_with_the_original() {
 		complete_upload(&api, &pdf).await;
 		let receipt = json!({"id":"original", "fileName":"Receipt.pdf", "mimeType":"application/pdf", "sizeBytes":pdf.len()});
 		rpc(&api, "/receipt/attach", json!({"entityId":"book", "journalId":"recorded", "receiptId":"original"}), receipt.clone()).await;
-		// The receipt page's back button also reads "Book entry", so wait for
+		// The receipt page's back button also reads "Entry", so wait for
 		// the entry's own heading.
-		role_shown(&mut ui, Role::Heading, "Book entry").await;
+		role_shown(&mut ui, Role::Heading, "Entry").await;
 		assert_eq!(nav.current().href().as_str(), DETAIL);
 		load_recorded_entry(&api, json!([receipt])).await;
 		shown(&mut ui, "Receipt.pdf").await;
@@ -208,7 +208,7 @@ async fn cancelling_the_picker_or_leaving_after_selection_does_not_upload() {
 			shown(&mut ui, "Choose a receipt up to 12 MB.").await;
 			assert!(ui.query_by_text("Receipt.pdf").unwrap().is_some());
 			assert!(ui.query_by_text("Enter details").unwrap().is_some());
-			press(&mut ui, "Back to Add entry");
+			press(&mut ui, "Back to New entry");
 			assert_eq!(
 				nav.current().href().as_str(),
 				"/budgets/book/books/journals/new"
@@ -233,7 +233,7 @@ async fn a_late_local_result_cannot_overwrite_manual_entry_or_reopen_a_cancelled
 			for exit in [false, true] {
 				let (mut ui, nav, api, result) = pending_local_read().await;
 				if exit {
-					press(&mut ui, "Back to Add entry");
+					press(&mut ui, "Back to New entry");
 				} else {
 					press(&mut ui, "Enter details");
 					ui.enter_text(&Finder::label("Supplier"), "Reviewed supplier")
@@ -571,7 +571,7 @@ async fn a_receipt_from_the_file_door_opens_already_chosen_and_uploads_nothing()
 			shown(&mut ui, "Choose a file").await;
 			assert!(ui.query_by_text("Stale.pdf").unwrap().is_none());
 
-			press(&mut ui, "Back to Add entry");
+			press(&mut ui, "Back to New entry");
 			hand_over(&nav, "book", generation, receipt("Taxi receipt.pdf"));
 			ui.pump();
 			assert_eq!(nav.current().href().as_str(), PATH);

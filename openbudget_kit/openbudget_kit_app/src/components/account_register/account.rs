@@ -619,8 +619,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	// An open account's only edit is its name, so Rename waits for one.
 	let renaming = account.is_none_or(|account| current.name != account.name);
 	let fit = account.is_some();
-	form = form
-		.children(renaming.then(|| {
+	let primary = renaming.then(|| {
 			calm::primary_with_reason(
 				SketchPrimary(if account.is_some() {
 					"Rename account"
@@ -634,7 +633,12 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				}),
 				reason,
 			)
-		}))
+		});
+	// A new account's form is taller than a phone, so its Save stays pinned
+	// at the foot of the sheet; a rename is short and keeps it in place.
+	let (inline, pinned) = if fit { (primary, None) } else { (None, primary) };
+	form = form
+		.children(inline)
 		.children((!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)))
 		.children(closing)
 		.on_key(move |key| {
@@ -653,7 +657,10 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		} else {
 			ledger_layout::Form::Full
 		},
-		ledger_layout::Parts::titled(form),
+		match pinned {
+			Some(pinned) => ledger_layout::Parts::titled(form).footer(pinned),
+			None => ledger_layout::Parts::titled(form),
+		},
 		move || {
 			if !busy.get_untracked() {
 				close.close_sheet();

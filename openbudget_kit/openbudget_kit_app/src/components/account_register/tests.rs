@@ -1146,6 +1146,26 @@ async fn a_wide_transaction_pane_reads_the_spending_against_its_category() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_new_account_keeps_save_on_a_phone_screen() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _requests) = fixture(false).await;
+			let (_, mut tester) = mount(
+				Accounts::new("budget").with_sheet("new-account"),
+				session,
+				390.0,
+				844.0,
+			);
+			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
+			// The form is taller than the phone; Save stays pinned at its foot.
+			let save = tester.get(&Finder::aria_role(Role::Button, "Save")).unwrap().frame;
+			assert!(save.y + save.height <= 844.5, "{save:?}");
+			assert!(save.y > 600.0, "{save:?}");
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_new_account_opens_on_a_date_from_the_calendar() {
 	tokio::task::LocalSet::new()
 		.run_until(async {

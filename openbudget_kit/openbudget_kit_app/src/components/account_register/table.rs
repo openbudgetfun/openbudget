@@ -35,9 +35,9 @@ use crate::theme::*;
 
 pub(super) const ROW: &str =
 	"min-w-0 flex-row items-center gap-2 px-4 min-[600px]:px-6 min-[900px]:pl-2 min-[900px]:pr-6";
-pub(super) const DATE: &str = "w-[5.5rem] shrink-0";
-pub(super) const PAYEE: &str = "min-w-0 flex-[3]";
-pub(super) const CATEGORY: &str = "min-w-0 flex-[2]";
+pub(super) const DATE: &str = "w-[4.75rem] shrink-0";
+pub(super) const PAYEE: &str = "min-w-0 flex-[5]";
+pub(super) const CATEGORY: &str = "min-w-0 flex-[4]";
 /// The balance after each row, on the table width. Figures take the width
 /// they need, so a wide window gives its room to Payee and Category rather
 /// than to air between them and the amounts.

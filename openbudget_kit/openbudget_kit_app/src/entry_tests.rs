@@ -515,7 +515,7 @@ async fn an_expired_session_signs_in_over_the_screen_and_returns_exactly_there()
 			// The screen is still there beneath the sheet, as it was.
 			assert!(
 				!tester
-					.find_all(&Finder::aria_role(Role::Heading, "Settings"))
+					.find_all(&Finder::aria_role(Role::Heading, "More"))
 					.is_empty()
 			);
 			tester
@@ -707,6 +707,48 @@ async fn a_phone_budget_card_says_what_is_left_to_assign_and_spent_this_month() 
 			assert_eq!(tester.find_all(&Finder::text("£125.00")).len(), 2);
 			assert_eq!(tester.find_all(&Finder::text("£40.00")).len(), 2);
 			crate::components::budget_picker::PHONE_FIGURES.with(|reads| reads.set(false));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_desk_adds_up_personal_budgets_in_one_currency_above_the_cards() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _navigation) = entry(&api, crate::routes::Budgets::new()).await;
+			crate::test_api::resize(&mut tester, 1440.0, 900.0);
+			let mut cottage = household();
+			cottage["id"] = json!("cottage");
+			cottage["name"] = json!("Cottage");
+			let mut company = household();
+			company["id"] = json!("prints");
+			company["name"] = json!("Prints Ltd");
+			company["kind"] = json!("company");
+			api.wanted("entity/list")
+				.await
+				.reply(json!([household(), cottage, company]));
+			wait_for_widget(&mut tester, &Finder::text("Household")).await;
+			for _ in 0..3 {
+				let request = api.wanted("report/monthSummaries").await;
+				let month = request.body["toMonth"].as_i64().unwrap_or(202612);
+				// The company's month is far larger, so adding it would show.
+				let scale = if request.body.to_string().contains("prints") { 100 } else { 1 };
+				request.reply(json!([{
+					"month": month, "incomeMinor": 30_000 * scale, "uncategorizedMinor": 0,
+					"fxDifferenceMinor": 0, "allocatedMinor": 0, "activityMinor": -12_500 * scale,
+					"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0,
+					"readyToAssignMinor": 4_000 * scale, "availableMinor": 0
+				}]));
+			}
+			wait_for_widget(&mut tester, &Finder::test_id("budgets-totals")).await;
+			// The two personal budgets added up, never the company's money.
+			tester.find(&Finder::text("To assign across 2 personal budgets")).unwrap();
+			tester.find(&Finder::text("£80.00")).unwrap();
+			tester.find(&Finder::text("£600.00")).unwrap();
+			tester.find(&Finder::text("£250.00")).unwrap();
+			// Each card says what came in as well.
+			assert_eq!(tester.find_all(&Finder::text("CAME IN")).len(), 3);
 		})
 		.await;
 }

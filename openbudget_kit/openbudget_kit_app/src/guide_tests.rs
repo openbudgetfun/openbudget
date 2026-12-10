@@ -614,7 +614,7 @@ async fn the_composer_and_its_guidance_stay_pinned_at_every_width() {
 				);
 				assert_eq!(
 					!tester
-						.find_all(&Finder::text("Waiting for your yes (1)"))
+						.find_all(&Finder::text("Changes to approve (1)"))
 						.is_empty(),
 					width >= 1260.0,
 					"{width}"

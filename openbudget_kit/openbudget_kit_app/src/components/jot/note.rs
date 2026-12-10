@@ -537,7 +537,10 @@ fn by_hand(budget: &Budget<'_>) -> Row {
 }
 
 fn suggestions(budget: &Budget<'_>) -> Note {
+	// Adding by hand leads, so Enter on an empty note opens the form rather
+	// than a file picker nobody asked for.
 	let mut note = Note::new(Kind::Suggestions, "");
+	note.rows.push(by_hand(budget));
 	note.rows.push(Row {
 		icon: Icon::Paperclip,
 		label: if budget.phone {
@@ -549,7 +552,6 @@ fn suggestions(budget: &Budget<'_>) -> Note {
 		act: Act::File,
 		key: None,
 	});
-	note.rows.push(by_hand(budget));
 	note
 }
 
@@ -711,7 +713,7 @@ fn place_route(place: Place, entity: &str, books: bool) -> (Route, &'static str)
 				"Money Guide",
 			)
 		}
-		Place::Settings => (routes::More { entity_id: entity }.into(), "Settings"),
+		Place::Settings => (routes::More { entity_id: entity }.into(), "More"),
 	}
 }
 

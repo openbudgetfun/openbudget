@@ -142,6 +142,21 @@ fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, Stri
 		if let Some(file) = end.checked_add_months(chrono::Months::new(12)) {
 			dates.push((file, format!("Company Tax Return (CT600) due for the year to {named}")));
 		}
+		// Companies Act 2006 s442 and s443: a private company files its
+		// accounts 9 months after the year end, to the month's last day when
+		// the year ends on one. First accounts can differ.
+		if let Some(accounts) = end.checked_add_months(chrono::Months::new(9)) {
+			let month_end = |date: NaiveDate| date.succ_opt().is_some_and(|next| next.month() != date.month());
+			let accounts = if month_end(end) {
+				NaiveDate::from_ymd_opt(accounts.year(), accounts.month(), 1)
+					.and_then(|first| first.checked_add_months(chrono::Months::new(1)))
+					.and_then(|next| next.pred_opt())
+					.unwrap_or(accounts)
+			} else {
+				accounts
+			};
+			dates.push((accounts, format!("Accounts due at Companies House for the year to {named}")));
+		}
 	}
 	dates.retain(|(day, _)| *day >= today);
 	dates.sort_by_key(|(day, _)| *day);
@@ -1119,19 +1134,29 @@ mod tests {
 		assert_eq!(
 			dates,
 			vec![
+				(
+					day(2026, 12, 31),
+					"Accounts due at Companies House for the year to 31 March 2026".to_owned()
+				),
 				(day(2027, 1, 1), "Corporation Tax due for the year to 31 March 2026".to_owned()),
 				(
 					day(2027, 3, 31),
 					"Company Tax Return (CT600) due for the year to 31 March 2026".to_owned()
 				),
-				(day(2028, 1, 1), "Corporation Tax due for the year to 31 March 2027".to_owned()),
 			]
 		);
 		// A 31 December year end: last year's return on 31 December, then
-		// this year's tax on 1 October.
+		// this year's accounts on 30 September and its tax on 1 October.
 		let december = company_dates(day(2026, 12, 9), 12, 31);
 		assert_eq!(december[0].0, day(2026, 12, 31));
-		assert_eq!(december[1].0, day(2027, 10, 1));
+		assert_eq!(december[1].0, day(2027, 9, 30));
+		assert_eq!(december[2].0, day(2027, 10, 1));
+		// A year ending on 30 June files by 31 March, the month's last day.
+		let june = company_dates(day(2026, 12, 9), 6, 30);
+		assert!(june.contains(&(
+			day(2027, 3, 31),
+			"Accounts due at Companies House for the year to 30 June 2026".to_owned()
+		)));
 		assert_eq!(last_year_end(day(2026, 12, 9), 3, 31), Some(day(2026, 3, 31)));
 		assert_eq!(last_year_end(day(2026, 3, 31), 3, 31), Some(day(2025, 3, 31)));
 		assert_eq!(last_year_end(day(2027, 3, 1), 2, 29), Some(day(2027, 2, 28)));

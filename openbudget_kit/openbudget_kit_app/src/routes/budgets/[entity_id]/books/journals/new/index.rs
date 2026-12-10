@@ -414,8 +414,8 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 		calm::column("max-w-[72rem]")
 			.class("gap-5")
 			.child(calm::page_head(
-				Some(calm::back(navigation, "Book entries", journals)),
-				calm::title_in("Add entry", crate::theme::TEAL),
+				Some(calm::back(navigation, "Entries", journals)),
+				calm::title_in("New entry", crate::theme::TEAL),
 			))
 			.child(body),
 	)

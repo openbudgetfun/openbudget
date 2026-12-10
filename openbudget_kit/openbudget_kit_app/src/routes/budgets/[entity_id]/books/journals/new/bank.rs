@@ -395,19 +395,37 @@ fn amount(row: &TransactionView) -> String {
 	)
 }
 
-/// How many lines wait and how many are booked, in words.
-fn waiting_words(waiting: usize, booked: usize) -> String {
+/// How many lines wait, how many look booked by hand and how many are
+/// booked, in words.
+fn waiting_words(waiting: usize, likely: usize, booked: usize) -> String {
 	let lines = |count: usize| if count == 1 { "1 line".to_owned() } else { format!("{count} lines") };
-	match (waiting, booked) {
-		(0, _) => format!("Every line here is in the books ({})", lines(booked)),
-		(_, 0) => format!("{} to book", lines(waiting)),
-		_ => format!("{} to book, {} already in the books", lines(waiting), booked),
+	let mut parts = Vec::new();
+	if waiting > 0 {
+		parts.push(format!("{} to book", lines(waiting)));
 	}
+	if likely > 0 {
+		parts.push(format!("{likely} probably booked by hand"));
+	}
+	if booked > 0 {
+		parts.push(format!("{booked} already in the books"));
+	}
+	if waiting == 0 && likely == 0 {
+		return format!("Every line here is in the books ({})", lines(booked));
+	}
+	parts.join(", ")
+}
+
+/// What a bank line's tag says, in the hue it wears.
+#[derive(Clone, Copy, PartialEq)]
+enum Standing {
+	Waiting,
+	Likely,
+	Booked,
 }
 
 /// One bank line: who and when on the left, then the money with a sign for
 /// money in (never a minus), and a tag saying whether it still needs booking.
-fn bank_line(screen: &Screen, row: TransactionView, done: bool, busy: bool) -> Element {
+fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bool) -> Element {
 	use leptoskit_skribble::ink::tone_class;
 	let label = title(&row).to_owned();
 	let money_in = row.transaction.amount_minor > 0;
@@ -422,10 +440,13 @@ fn bank_line(screen: &Screen, row: TransactionView, done: bool, busy: bool) -> E
 	} else {
 		raw
 	};
-	let (hue, tag) = if done {
-		(theme::MINT, "✓ Booked")
-	} else {
-		(theme::SUN, "Book")
+	let (hue, tag) = match standing {
+		Standing::Booked => (theme::MINT, "✓ Booked".to_owned()),
+		Standing::Likely => (
+			theme::SKY,
+			format!("≈ {}", row.suggested_journal_reference.as_deref().unwrap_or("an entry")),
+		),
+		Standing::Waiting => (theme::SUN, "Book".to_owned()),
 	};
 	let action = screen.clone();
 	Pressable(label.clone())
@@ -433,7 +454,14 @@ fn bank_line(screen: &Screen, row: TransactionView, done: bool, busy: bool) -> E
 			"{}, {}, {}",
 			if money_in { format!("{figure} in") } else { format!("{figure} out") },
 			date(&row),
-			if done { "already in the books" } else { "waiting to book" }
+			match standing {
+				Standing::Booked => "already in the books".to_owned(),
+				Standing::Likely => format!(
+					"probably booked by hand as {}",
+					row.suggested_journal_reference.as_deref().unwrap_or("another entry")
+				),
+				Standing::Waiting => "waiting to book".to_owned(),
+			}
 		))
 		.class("relative min-h-12 flex-row items-center gap-3 rounded-lg px-2 py-2")
 		.class(tone_class("hover:bg", theme::MIST))
@@ -458,14 +486,21 @@ fn bank_line(screen: &Screen, row: TransactionView, done: bool, busy: bool) -> E
 		)
 		.child(
 			View()
-				.class("w-[5.75rem] shrink-0 items-center justify-center rounded-md border px-2 py-1")
+				.class("min-w-[5.75rem] shrink-0 items-center justify-center rounded-md border px-2 py-1")
 				.class(tone_class("bg", hue.wash))
 				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)
 				.child(
 					Text(tag)
 						.class("text-[0.8125rem] font-bold")
-						.class(tone_class("text", if done { theme::MINT.pen } else { theme::INK })),
+						.class(tone_class(
+							"text",
+							match standing {
+								Standing::Booked => theme::MINT.pen,
+								Standing::Likely => theme::SKY.pen,
+								Standing::Waiting => theme::INK,
+							},
+						)),
 				),
 		)
 		.enabled(!busy)
@@ -520,6 +555,28 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 		return body.child(Text(status)).child(
 			calm::navigation_row(action).on_press(move || navigation.navigate(detail.clone())),
 		);
+	}
+
+	if let (Some(journal_id), Some(reference)) =
+		(row.suggested_journal_id.clone(), row.suggested_journal_reference.clone())
+	{
+		let navigation = screen.navigation.clone();
+		let detail = JournalDetail {
+			entity_id: screen.route.entity_id.clone(),
+			journal_id,
+		};
+		body = body
+			.child(
+				Text(format!(
+					"{reference} was booked by hand with the same amount on this account. If it is this line, booking it again counts the money twice."
+				))
+				.test_id("bank-likely-booked")
+				.class("text-sm"),
+			)
+			.child(
+				calm::navigation_row(format!("Open {reference}"))
+					.on_press(move || navigation.navigate(detail.clone())),
+			);
 	}
 
 	if review.categories.is_empty() {
@@ -593,8 +650,10 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	} else {
 		format!("{balance} at the bank. Pick a line waiting to book to put it in the books.")
 	};
-	let (booked, waiting): (Vec<_>, Vec<_>) =
+	let (booked, rest): (Vec<_>, Vec<_>) =
 		rows.into_iter().partition(|row| row.booked_journal_id.is_some());
+	let (likely, waiting): (Vec<_>, Vec<_>) =
+		rest.into_iter().partition(|row| row.suggested_journal_id.is_some());
 	let mut body = View().class("gap-3");
 	if let Some(accounts) = screen.accounts.get()
 		&& accounts.len() > 1
@@ -626,7 +685,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				})),
 		);
 	}
-	if !waiting.is_empty() || !booked.is_empty() {
+	if !waiting.is_empty() || !likely.is_empty() || !booked.is_empty() {
 		body = body.child(
 			View()
 				.class("w-full gap-1.5 rounded-lg border-2 px-4 py-3")
@@ -637,7 +696,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 						.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
 						.child(calm::section_heading(&account.name))
 						.child(
-							Text(waiting_words(waiting.len(), booked.len()))
+							Text(waiting_words(waiting.len(), likely.len(), booked.len()))
 								.test_id("bank-lines-count")
 								.class("text-sm font-bold")
 								.class(tone_class("text", theme::TEAL.pen)),
@@ -756,7 +815,20 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		);
 	}
 
-	for (heading, group, done) in [("Waiting to book", waiting, false), ("Already in the books", booked, true)] {
+	// The lines still to book come first; those already in the books follow,
+	// quieter, each still opening its entry.
+	// Lines that match an entry booked by hand sit apart, so nobody books
+	// the same money twice without looking.
+	for (heading, note, group, standing) in [
+		("Waiting to book", None, waiting, Standing::Waiting),
+		(
+			"Probably booked by hand",
+			Some("An entry with the same amount on this account sits within a week of each of these. Check it before booking the line."),
+			likely,
+			Standing::Likely,
+		),
+		("Already in the books", None, booked, Standing::Booked),
+	] {
 		if group.is_empty() {
 			continue;
 		}
@@ -787,9 +859,14 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 			.aria_label(heading)
 			.class("w-full gap-1 pt-3")
 			.child(calm::section_heading(heading))
+			.children(note.map(|note| {
+				Text(note)
+					.class("pb-1 text-sm")
+					.class(tone_class("text", theme::INK_2))
+			}))
 			.children(header);
 		for row in group {
-			list = list.child(View().role(Role::ListItem).child(bank_line(screen, row, done, busy)));
+			list = list.child(View().role(Role::ListItem).child(bank_line(screen, row, standing, busy)));
 		}
 		body = body.child(list);
 	}
@@ -877,7 +954,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 	let fallback = |body| {
 		let navigation = navigation.clone();
 		let parent = parent.clone();
-		frame("Bank transaction", body, true, move || {
+		frame("Bank lines", body, true, move || {
 			return_to(&navigation, parent.clone())
 		})
 	};
@@ -935,7 +1012,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 		content = content.child(Text(message).role(Role::Status));
 	}
 
-	frame("Bank transaction", content.child(body), !busy, move || {
+	frame("Bank lines", content.child(body), !busy, move || {
 		back.status.set(None);
 		if back.review.get_untracked().is_some() {
 			back.review.set(None);
@@ -955,8 +1032,13 @@ mod line_tests {
 
 	#[test]
 	fn the_count_says_what_waits_and_what_is_booked() {
-		assert_eq!(waiting_words(1, 0), "1 line to book");
-		assert_eq!(waiting_words(3, 2), "3 lines to book, 2 already in the books");
-		assert_eq!(waiting_words(0, 1), "Every line here is in the books (1 line)");
+		assert_eq!(waiting_words(1, 0, 0), "1 line to book");
+		assert_eq!(waiting_words(3, 0, 2), "3 lines to book, 2 already in the books");
+		assert_eq!(
+			waiting_words(4, 8, 1),
+			"4 lines to book, 8 probably booked by hand, 1 already in the books"
+		);
+		assert_eq!(waiting_words(0, 2, 0), "2 probably booked by hand");
+		assert_eq!(waiting_words(0, 0, 1), "Every line here is in the books (1 line)");
 	}
 }

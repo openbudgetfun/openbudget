@@ -464,6 +464,8 @@ impl Entry {
 			transfer_peer: None,
 			lines: Vec::new(),
 			booked_journal_id: None,
+			suggested_journal_id: None,
+			suggested_journal_reference: None,
 		};
 		self.ledger
 			.ctx

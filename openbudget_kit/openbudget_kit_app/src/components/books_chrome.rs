@@ -49,7 +49,7 @@ impl Segment {
 		match self {
 			Self::TrialBalance => "Overview",
 			Self::Chart => "Chart of accounts",
-			Self::Entries => "Book entries",
+			Self::Entries => "Entries",
 			Self::Receipts => "Receipts",
 		}
 	}

@@ -559,7 +559,7 @@ impl Shell<'_> {
 			.role(Role::Navigation)
 			.aria_label("Budget tabs")
 			.class(PHONE)
-			.class("shrink-0 px-1 pt-1 pb-safe-offset-1")
+			.class("shrink-0 px-2 pt-1 pb-safe-offset-1")
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
 			.child(View().class("flex-row items-end").children([
@@ -927,14 +927,15 @@ impl Shell<'_> {
 
 	fn footer(&self, mode: NavMode, collapsed: bool) -> Element {
 		let (more, ..) = Section::More.item(self.entity_id);
-		// Settings stays marked on every page it leads to, such as Goals or
-		// Documents, so the sidebar always says where the person is.
+		// More stays marked on every page it leads to, such as Goals or
+		// Documents, so the sidebar always says where the person is. It has
+		// the phone tab's name, so a page has one name on every screen.
 		let current = if self.route == &more {
 			Some(Current::Page)
 		} else {
 			(Section::current(self.route) == Some(Section::More)).then_some(Current::Location)
 		};
-		let mut settings = navigation_link(self.navigation, more, "Settings").class(mode.classes());
+		let mut settings = navigation_link(self.navigation, more, "More").class(mode.classes());
 		if let Some(current) = current {
 			settings = framed_link(
 				settings
@@ -944,14 +945,14 @@ impl Shell<'_> {
 				BALLPOINT,
 				None,
 				35,
-				(mode, "Settings"),
+				(mode, "More"),
 			);
 		} else {
-			settings = focus_framed(settings, 35, (mode, "Settings"));
+			settings = focus_framed(settings, 35, (mode, "More"));
 		}
 		let settings = settings
-			.child(Icon::Settings.draw("size-4", INK_2))
-			.child(Text("Settings").class("text-[0.8125rem] font-semibold"));
+			.child(Icon::More.draw("size-4", INK_2))
+			.child(Text("More").class("text-[0.8125rem] font-semibold"));
 
 		let sign_out = on_sign_out(
 			focus_framed(

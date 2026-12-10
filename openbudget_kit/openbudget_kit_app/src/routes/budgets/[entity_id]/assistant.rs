@@ -508,7 +508,7 @@ fn transmit_private(page: Guide, message: String) {
 			.await
 			.map_err(|problem| problem.message()),
 			Err(error) if offline(error) => Err(OFFLINE.to_owned()),
-			Err(_) => Err("Could not start the private guide. Check privacy mode in Settings.".to_owned()),
+			Err(_) => Err("Could not start the private guide. Check privacy mode in More.".to_owned()),
 		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;
@@ -1200,9 +1200,14 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 		}));
 	if beside {
 		view = view.child(
+			// The count shows only when something waits: "(0)" is a figure
+			// to read that says nothing.
 			Heading(
 				2,
-				format!("Waiting for your yes ({})", snapshot.proposals.len()),
+				match snapshot.proposals.len() {
+					0 => "Changes to approve".to_owned(),
+					count => format!("Changes to approve ({count})"),
+				},
 			)
 			.class(DISPLAY)
 			.class("text-lg"),

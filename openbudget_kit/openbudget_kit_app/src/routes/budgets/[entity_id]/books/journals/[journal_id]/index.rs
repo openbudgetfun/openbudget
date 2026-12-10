@@ -587,7 +587,7 @@ fn actions(
 				entity_id: route.entity_id.clone(),
 				journal_id: route.journal_id.clone(),
 			};
-			SketchButton("Edit book entry").on_press(move || navigation.navigate(target.clone()))
+			SketchButton("Edit entry").on_press(move || navigation.navigate(target.clone()))
 		};
 		let post = SketchPrimary("Post entry").on_press(move || entry.act.set(Act::ConfirmPost));
 		let reason = reviewed.err().map(|reason| {
@@ -861,7 +861,7 @@ pub(crate) fn download(
 /// under it, so they are not repeated here. `focus` takes keyboard and
 /// screen-reader focus to it when the entry is reached.
 fn heading(data: &DetailData, close: Option<Element>, focus: Option<FocusRequest>) -> Element {
-	let mut title = Heading(2, "Book entry").class(DISPLAY).class("text-xl");
+	let mut title = Heading(2, "Entry").class(DISPLAY).class("text-xl");
 	if let Some(focus) = focus {
 		title = title.focus_on(focus);
 	}
@@ -885,7 +885,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title_in("Book entry", crate::theme::TEAL))
+			.child(calm::title_in("Entry", crate::theme::TEAL))
 			.child(Text("Sign in to see this book entry."))
 			.child(
 				HandButton::builder()
@@ -960,7 +960,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	if !wide {
 		let back = calm::back(
 			navigation,
-			"Book entries",
+			"Entries",
 			Journals::new(route.entity_id.clone()),
 		);
 		let title = match &data {
@@ -975,7 +975,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 					)),
 				)
 			}
-			None => Heading(2, "Book entry").class(DISPLAY).class("text-xl"),
+			None => Heading(2, "Entry").class(DISPLAY).class("text-xl"),
 		};
 		let content = View()
 			.class("w-full gap-4 px-4 py-4 min-[600px]:px-5")
@@ -1028,7 +1028,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	let header = header.unwrap_or_else(|| {
 		View()
 			.class("flex-row items-center justify-between gap-2")
-			.child(Heading(2, "Book entry").class(DISPLAY).class("text-xl"))
+			.child(Heading(2, "Entry").class(DISPLAY).class("text-xl"))
 			.child(close())
 	});
 	let docked_header = match (&data, docks) {
@@ -1043,7 +1043,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	};
 	let docked = View()
 		.role(Role::Complementary)
-		.aria_label("Book entry")
+		.aria_label("Entry")
 		.test_id("journal-inspector")
 		.class(widths::DOCKED)
 		.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
@@ -1059,7 +1059,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		let target = Journals::new(route.entity_id.clone());
 		ledger_layout::sheet(
-			"Book entry",
+			"Entry",
 			"journal-sheet",
 			ledger_layout::Form::Full,
 			ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),

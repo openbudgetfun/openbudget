@@ -90,6 +90,9 @@ fn waiting(state: &BooksState) -> Vec<Journal> {
 			journal.status == "posted"
 				&& journal.reversal_of_journal_id.is_none()
 				&& journal.source != "opening"
+				// Money coming in has an invoice, and a move between bank
+				// accounts has nothing to keep.
+				&& journal.receipt_expected != Some(false)
 		})
 		.filter(|journal| {
 			journal
@@ -147,18 +150,33 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 									.child(Text("Attach").class("text-sm font-semibold").class(tone_class("text", INK))),
 							)
 					});
+					// On a phone the date goes under the entry and the amount
+					// over Attach, so the entry's name keeps the width.
 					View()
 						.role(Role::ListItem)
-						.class("relative min-h-12 flex-row items-center gap-3 px-2")
+						.class("relative min-h-12 flex-row items-center gap-3 px-2 py-1")
 						.child(calm::row_rule(Rule::Light))
 						.child(
 							Text(display_date(&journal.date))
-								.class("w-28 shrink-0 text-sm tabular-nums")
+								.class("w-28 shrink-0 text-sm tabular-nums max-[599px]:hidden")
 								.class(tone_class("text", INK_2)),
 						)
-						.child(View().class("min-w-0 flex-1").child(entry_link(navigation, entity_id, journal)))
-						.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
-						.children(attach)
+						.child(
+							View()
+								.class("min-w-0 flex-1")
+								.child(entry_link(navigation, entity_id, journal))
+								.child(
+									Text(display_date(&journal.date))
+										.class("text-[0.8125rem] min-[600px]:hidden")
+										.class(tone_class("text", INK_2)),
+								),
+						)
+						.child(
+							View()
+								.class("shrink-0 items-end min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-3")
+								.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
+								.children(attach),
+						)
 				})),
 		)
 }
@@ -356,8 +374,8 @@ fn table(
 		.child(ledger_layout::column("Type", "w-36 shrink-0", false))
 		.child(ledger_layout::column("Entry date", "w-28 shrink-0", false))
 		.child(ledger_layout::column(
-			"Book entry",
-			"min-w-0 flex-1",
+			"Entry",
+			"min-w-0 flex-[2]",
 			false,
 		))
 		.child(ledger_layout::column("Status", "w-24 shrink-0", false))
@@ -691,8 +709,12 @@ mod tests {
 		opening.source = "opening".into();
 		state.journals.push(opening);
 		state.receipts.insert("o".into(), vec![]);
+		let mut sale = journal("s", "2026-12-01");
+		sale.receipt_expected = Some(false);
+		state.journals.push(sale);
+		state.receipts.insert("s".into(), vec![]);
 		// "c" is not read yet, so it is not claimed to have nothing; an
-		// opening balance needs no receipt.
+		// opening balance and money that came in need no receipt.
 		let ids: Vec<_> = waiting(&state).into_iter().filter_map(|journal| journal.id).collect();
 		assert_eq!(ids, ["a"]);
 		assert_eq!(need_words(1), "1 entry needs a receipt");
