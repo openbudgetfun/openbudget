@@ -67,6 +67,7 @@ enum Section {
 	Recurring,
 	Guide,
 	Books,
+	Invoices,
 	Taxes,
 	More,
 }
@@ -90,6 +91,7 @@ impl Section {
 			| Route::JournalBank(_)
 			| Route::JournalReceipt(_)
 			| Route::Receipts(_) => Self::Books,
+			Route::Invoices(_) => Self::Invoices,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
 			Route::More(_)
 			| Route::InboxReceipts(_)
@@ -97,8 +99,7 @@ impl Section {
 			| Route::AppImport(_)
 			| Route::Goals(_)
 			| Route::WhatIf(_)
-			| Route::Imagine(_)
-			| Route::Invoices(_) => Self::More,
+			| Route::Imagine(_) => Self::More,
 			_ => return None,
 		})
 	}
@@ -114,6 +115,7 @@ impl Section {
 			Self::Recurring => SUN,
 			Self::Guide => SKY,
 			Self::Books => TEAL,
+			Self::Invoices => INDIGO,
 			Self::Taxes => ORANGE,
 			Self::More => GRAPE,
 		}
@@ -141,6 +143,18 @@ impl Section {
 			}
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
 			Self::Books => (Books::new(entity_id).into(), "Books", Icon::Books),
+			Self::Invoices => {
+				(
+					Invoices {
+						entity_id,
+						invoice: None,
+						view: None,
+					}
+					.into(),
+					"Invoices",
+					Icon::Invoice,
+				)
+			}
 			Self::Taxes => (Tax { entity_id }.into(), "Taxes", Icon::Taxes),
 			Self::More => (More { entity_id }.into(), "More", Icon::More),
 		}
@@ -277,7 +291,11 @@ impl Shell<'_> {
 		if phone
 			&& matches!(
 				current,
-				Section::Recurring | Section::Guide | Section::Books | Section::Taxes
+				Section::Recurring
+					| Section::Guide
+					| Section::Books
+					| Section::Invoices
+					| Section::Taxes
 			) {
 			return (section == Section::More).then_some(Current::Location);
 		}
@@ -389,6 +407,14 @@ impl Shell<'_> {
 						"relative size-[22px] items-center justify-center"
 					})
 					.test_id("jot-mark")
+					.children((mode == NavMode::Tab).then(|| {
+						// Knockout halo in the page surface so the tab bar's
+						// top rule breaks cleanly around the raised Jot disc.
+						View()
+							.class("absolute -inset-[15px]")
+							.aria_hidden(true)
+							.child(disc(PAPER, PAPER, 40))
+					}))
 					.child(
 						View()
 							.class(if mode == NavMode::Tab {
@@ -396,7 +422,7 @@ impl Shell<'_> {
 							} else {
 								"absolute -inset-1"
 							})
-							.child(disc(OPENBUDGET.ink(), BRAND, 41)),
+							.child(disc(PRIMARY_OUTLINE, BRAND, 41)),
 					)
 					.child(Icon::Pen.draw(
 						if mode == NavMode::Tab {
@@ -590,10 +616,13 @@ impl Shell<'_> {
 			Section::Recurring,
 			Section::Guide,
 			Section::Books,
+			Section::Invoices,
 			Section::Taxes,
 		]
 		.into_iter()
-		.filter(move |section| *section != Section::Books || books)
+		.filter(move |section| {
+			!matches!(section, Section::Books | Section::Invoices) || books
+		})
 	}
 
 	fn section_links(&self, mode: NavMode) -> impl Iterator<Item = Element> + '_ {
@@ -678,19 +707,38 @@ impl Shell<'_> {
 				list.child(Text("Could not load accounts.").class("px-2 text-[0.8125rem]"))
 			}
 			AccountsState::Ready(accounts) => {
-				let mut groups = BTreeMap::<&str, Vec<&Account>>::new();
+				let mut in_budget = BTreeMap::<&str, Vec<&Account>>::new();
+				let mut outside = Vec::<&Account>::new();
 				for account in accounts.iter().filter(|account| {
 					account.entity_id == self.entity_id
 						&& account.id.is_some()
 						&& account.closed_at.is_none()
 						&& !crate::services::register::is_watched_wallet(account)
 				}) {
-					groups
-						.entry(account.currency_code.as_str())
-						.or_default()
-						.push(account);
+					if account.on_budget {
+						in_budget
+							.entry(account.currency_code.as_str())
+							.or_default()
+							.push(account);
+					} else {
+						outside.push(account);
+					}
 				}
-				list.children(groups.into_iter().map(|(currency, accounts)| {
+				let outside_section = (!outside.is_empty()).then(|| {
+					View()
+						.class("gap-0.5 pt-1")
+						.child(
+							Text("OUTSIDE BUDGET")
+								.class("px-2 text-[0.8125rem] font-bold tracking-wider")
+								.class(tone_class("text", INK_3)),
+						)
+						.children(
+							outside
+								.into_iter()
+								.map(|account| self.account_link(account)),
+						)
+				});
+				list.children(in_budget.into_iter().map(|(currency, accounts)| {
 					let subtotal = accounts
 						.iter()
 						.map(|account| i128::from(account.balance_minor))
@@ -727,6 +775,7 @@ impl Shell<'_> {
 								),
 						)
 				}))
+				.children(outside_section)
 				.child(self.wallets(accounts))
 			}
 		}
@@ -823,12 +872,16 @@ impl Shell<'_> {
 	}
 
 	fn account_link(&self, account: &Account) -> Element {
-		let balance = crate::components::balances::owed_or(
+		let spoken_balance = crate::components::balances::owed_or(
 			&account.kind,
 			account.balance_minor,
 			&account.currency_code,
 			|minor, code| format_minor_for_code(minor, code),
 		);
+		// Keep every sidebar figure aligned on one vertical currency spine
+		// (negative balances in overspent red with leading minus) while screen
+		// readers still announce "owed" for credit cards.
+		let shown_balance = format_minor_for_code(account.balance_minor, &account.currency_code);
 		let route = Accounts::for_account(self.entity_id.to_owned(), account.id.clone());
 		let current = matches!(self.route, Route::Accounts(active) if active.initial_account_id == account.id);
 		let link = crate::services::register::is_writable(account, self.entity_id);
@@ -840,7 +893,7 @@ impl Shell<'_> {
 				&format!(
 					"{}, {}",
 					account.name,
-					crate::components::calm::spoken_amount(&balance)
+					crate::components::calm::spoken_amount(&spoken_balance)
 				),
 			)
 			.class(tone_class("hover:bg", MIST_2))
@@ -865,7 +918,7 @@ impl Shell<'_> {
 		}
 		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
 			.child(
-				Text(balance)
+				Text(shown_balance)
 					.class(FIGURES)
 					.class("shrink-0 text-sm")
 					.class(balance_ink(i128::from(account.balance_minor))),
@@ -940,11 +993,10 @@ impl Shell<'_> {
 		});
 
 		View()
-			.class("shrink-0 p-1")
 			.class(if mode == NavMode::Sidebar {
-				"flex-row items-center justify-between"
+				"shrink-0 flex-row items-center justify-between gap-1 px-3 py-2.5"
 			} else {
-				"items-center"
+				"shrink-0 items-center p-1"
 			})
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.child(settings)

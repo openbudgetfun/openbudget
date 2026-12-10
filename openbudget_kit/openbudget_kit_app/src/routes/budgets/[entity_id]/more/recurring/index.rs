@@ -271,7 +271,8 @@ fn wire(date: NaiveDate) -> String {
 /// Where a schedule stands, as its row and inspector say it.
 enum Standing {
 	/// Its next date is today or earlier and the server has not added it.
-	Due,
+	/// The flag records whether its category already holds enough for it.
+	Due { funded: bool },
 	/// Its category has the money for it this month.
 	Funded,
 	/// Its category is short by this much this month.
@@ -299,7 +300,11 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 		};
 	}
 	if schedule.next <= snapshot.today {
-		return Standing::Due;
+		let funded = row.amount_minor < 0
+			&& snapshot
+				.envelope(row.envelope_id.as_deref())
+				.is_some_and(|envelope| envelope.available_minor >= row.amount_minor.saturating_neg());
+		return Standing::Due { funded };
 	}
 	if row.amount_minor > 0 {
 		// Money that lands in a category is a top-up, not income to assign.
@@ -359,7 +364,7 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 impl Standing {
 	fn words(&self) -> String {
 		match self {
-			Self::Due => "Due".into(),
+			Self::Due { .. } => "Due".into(),
 			Self::Funded => "Funded".into(),
 			Self::Needs(short) => format!("Needs {short}"),
 			Self::Paid(date) => format!("Paid {}", day(*date)),
@@ -388,11 +393,32 @@ impl Standing {
 			Self::Paid(_) => {
 				calm::money_marker(MoneyState::Funded, &self.words(), "text-sm", "size-3.5", seed)
 			}
-			Self::Due => {
+			Self::Due { funded } => {
+				let due = View()
+					.class("flex-row items-center gap-1 rounded-md border px-2 py-0.5")
+					.class(tone_class("border", crate::theme::CORAL.pen))
+					.class(tone_class("bg", crate::theme::CORAL.wash))
+					.child(Icon::Alert.draw("size-3.5 shrink-0", crate::theme::CORAL.pen))
+					.child(
+						Text("Due")
+							.class("text-[0.8125rem] font-bold")
+							.class(tone_class("text", INK)),
+					);
 				View()
-					.class("flex-row items-center gap-1")
-					.child(Icon::Alert.draw("size-3.5", INK))
-					.child(Text("Due").class("text-sm font-semibold"))
+					.class("flex-row flex-wrap items-center gap-1.5")
+					.child(due)
+					.children(funded.then(|| {
+						View()
+							.class("flex-row items-center gap-1 rounded-md border px-1.5 py-0.5")
+							.class(tone_class("border", crate::theme::MINT.pen))
+							.class(tone_class("bg", crate::theme::MINT.wash))
+							.child(Icon::Check.draw("size-3 shrink-0", crate::theme::MINT.pen))
+							.child(
+								Text("Funded")
+									.class("text-[0.8125rem] font-semibold")
+									.class(tone_class("text", INK)),
+							)
+					}))
 			}
 			Self::Uncategorised => {
 				// A problem to fix, so it wears the sun chip of the other
@@ -1346,15 +1372,17 @@ fn spoken(snapshot: &Snapshot, schedule: &Schedule) -> String {
 		calm::spoken_amount(&figure),
 		frequency_label(row.frequency).to_lowercase(),
 	);
-	if row.is_active && !matches!(state, Standing::Due) {
+	if row.is_active && !matches!(state, Standing::Due { .. }) {
 		words.push_str(&format!(", {}", lower_first(&state.words())));
 	}
 	words
 }
 
-/// The line under a schedule's name: its account, category and payee.
+/// The line under a schedule's name: its account, category and payee (skipping
+/// the payee when the schedule name already includes it).
 fn where_line(snapshot: &Snapshot, schedule: &Schedule) -> String {
 	let row = &schedule.row;
+	let title_lower = name(row).to_lowercase();
 	let mut parts = vec![
 		snapshot
 			.account(schedule)
@@ -1364,7 +1392,9 @@ fn where_line(snapshot: &Snapshot, schedule: &Schedule) -> String {
 	if let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) {
 		parts.push(envelope.envelope.name.clone());
 	}
-	if let Some(payee) = snapshot.payee(row.payee_id.as_deref()) {
+	if let Some(payee) = snapshot.payee(row.payee_id.as_deref())
+		&& !title_lower.contains(&payee.to_lowercase())
+	{
 		parts.push(payee.to_owned());
 	}
 	parts.join(" · ")
@@ -1385,6 +1415,7 @@ fn row(
 	let account = snapshot.account(schedule);
 	let state = standing(snapshot, schedule);
 	let quiet = !record.is_active;
+	let due_now = record.is_active && schedule.next <= snapshot.today;
 	let target = Recurring {
 		id: Some(id),
 		sheet: None,
@@ -1431,31 +1462,45 @@ fn row(
 			format!("{} · {}", frequency_label(record.frequency), when_text)
 		};
 		let next = View()
-			.class("w-40 shrink-0 gap-0.5")
+			.class("w-44 shrink-0 gap-0.5")
 			.child(
 				Text(if record.is_active {
 					full_day(schedule.next)
 				} else {
 					"—".into()
 				})
-				.class("text-sm"),
+				.class(if due_now { "text-sm font-bold" } else { "text-sm" })
+				.class(if due_now {
+					tone_class("text", SUN.pen)
+				} else {
+					String::new()
+				}),
 			)
 			.child(
 				Text(often)
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_2)),
+					.class(if due_now {
+						"text-[0.8125rem] font-semibold"
+					} else {
+						"text-[0.8125rem]"
+					})
+					.class(tone_class("text", if due_now { SUN.pen } else { INK_2 })),
 			);
 		link.child(title)
 			.child(next)
 			.child(
 				View()
-					.class("w-40 shrink-0 items-start")
+					.class("w-44 shrink-0 items-start")
 					.child(state.mark(40 + index as i64)),
 			)
-			.child(View().class("w-28 shrink-0 items-end").child(figure_text))
+			.child(View().class("w-28 shrink-0 items-end pr-1").child(figure_text))
 	} else {
 		let line = if record.is_active {
-			format!("{} · {}", frequency_label(record.frequency), when_text)
+			format!(
+				"{} · {} · {}",
+				day(schedule.next),
+				frequency_label(record.frequency),
+				when_text
+			)
 		} else {
 			frequency_label(record.frequency).to_owned()
 		};
@@ -1471,7 +1516,11 @@ fn row(
 				.child(
 					View()
 						.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1")
-						.child(Text(line).class("text-sm").class(tone_class("text", INK_2)))
+						.child(
+							Text(line)
+								.class(if due_now { "text-sm font-semibold" } else { "text-sm" })
+								.class(tone_class("text", if due_now { SUN.pen } else { INK_2 })),
+						)
 						.child(state.mark(40 + index as i64)),
 				),
 		)
@@ -1583,11 +1632,11 @@ fn schedules(
 			View()
 				.role(Role::Row)
 				.aria_hidden(true)
-				.class("relative min-h-9 flex-row items-center gap-3 px-2")
+				.class("relative min-h-9 flex-row items-center gap-3 rounded-md px-2")
 				.class(tone_class("bg", MIST))
 				.child(ledger_layout::column("Schedule", "min-w-0 flex-1", false))
-				.child(ledger_layout::column("Next", "w-40 shrink-0", false))
-				.child(ledger_layout::column("This month", "w-40 shrink-0", false))
+				.child(ledger_layout::column("Next", "w-44 shrink-0", false))
+				.child(ledger_layout::column("This month", "w-44 shrink-0", false))
 				.child(ledger_layout::column("Amount", "w-28 shrink-0", true))
 		});
 		View().class("w-full").children(header).child(
@@ -1704,10 +1753,10 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.day
 		.get()
 		.filter(|date| date.with_day(1) == Some(month));
-	let cell_height = if wide { "min-h-16" } else { "min-h-12" };
+	let cell_height = if wide { "min-h-[4.5rem]" } else { "min-h-12" };
 	let weekdays = View().class("w-full flex-row").aria_hidden(true).children(
 		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(|name| {
-			View().class("min-w-0 flex-1 items-center py-1").child(
+			View().class("min-w-0 flex-1 items-center py-1.5").child(
 				Text(name)
 					.class("text-[0.8125rem] font-bold")
 					.class(tone_class("text", INK_2)),
@@ -1718,8 +1767,11 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.role(Role::Group)
 		.aria_label(format!("{} calendar", month.format("%B %Y")))
 		.test_id("recurring-calendar")
-		.class("w-full gap-1")
+		.class("w-full gap-1 rounded-xl border-2 p-2 min-[600px]:p-3")
+		.class(tone_class("border", RULE))
+		.class(tone_class("bg", PAPER))
 		.child(weekdays)
+		.child(calm::rule(Rule::Light))
 		.children((0..weeks).map(|week| {
 			View()
 				.class("w-full flex-row gap-1")
@@ -1824,26 +1876,27 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 					});
 					let mut cell = Pressable(label)
 						.aria_pressed(selected)
-						.class("min-w-0 flex-1 items-center gap-0.5 rounded-lg py-1")
+						.class("min-w-0 flex-1 items-center gap-1 rounded-lg py-1.5")
 						.class(cell_height)
 						.class(tone_class("hover:bg", MIST))
 						.child(
 							View()
-								.class("size-7 items-center justify-center rounded-[0.875rem]")
+								.class("size-7 items-center justify-center rounded-md")
 								.class(if today { "border-2" } else { "" })
+								.class(if today { tone_class("bg", SKY.wash) } else { String::new() })
 								.class(tone_class("border", BALLPOINT))
 								.child(
 									Text(date.day().to_string())
 										.class(FIGURES)
 										.class("text-sm")
 										.class(if today { "font-bold" } else { "" })
-										.class(tone_class("text", if past { INK_3 } else { INK })),
+										.class(tone_class("text", if today { BALLPOINT } else if past { INK_3 } else { INK })),
 								),
 						)
 						.child(
 							View()
 								.aria_hidden(true)
-								.class("flex-row flex-wrap items-center justify-center gap-0.5")
+								.class("flex-row flex-wrap items-center justify-center gap-1 pt-0.5")
 								.children(marks)
 								.children(ticks)
 								.children(more),
@@ -1931,16 +1984,16 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 			if minor < 0 { (out.saturating_add(-minor), inward) } else { (out, inward.saturating_add(minor)) }
 		});
 		let chip = |label: &str, minor: i64, hue: Hue| {
-			let (fill, words) = hue.badge();
 			View()
-				.class("flex-row items-center gap-1.5 rounded-lg px-2.5 py-1")
-				.class(tone_class("bg", fill))
-				.child(Text(label.to_owned()).class("text-sm font-semibold").class(tone_class("text", words)))
+				.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-1")
+				.class(tone_class("border", hue.pen))
+				.class(tone_class("bg", hue.wash))
+				.child(Text(label.to_owned()).class("text-sm font-semibold").class(tone_class("text", INK)))
 				.child(
 					Text(format_minor_for_code(minor, currency))
 						.class(FIGURES)
 						.class("text-sm font-bold")
-						.class(tone_class("text", words)),
+						.class(tone_class("text", hue.pen)),
 				)
 		};
 		View()
@@ -1950,11 +2003,11 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 			.child(chip("Coming in", inward, MINT))
 	});
 	View()
-		.class("w-full min-w-0 gap-2")
+		.class("w-full min-w-0 gap-3")
 		.child(header)
 		.child(
 			Text(
-				"Drawn from each schedule's next date. What has already been added is in Accounts.",
+				"Paid (✓) and upcoming (⇄) items from each schedule. Added entries are in Accounts.",
 			)
 			.class("text-sm")
 			.class(tone_class("text", INK_2)),
@@ -2662,14 +2715,23 @@ fn due_banner(screen: &Screen, snapshot: &Snapshot, busy: Option<&'static str>) 
 		let screen = screen.clone();
 		View()
 			.test_id("recurring-due")
-			.class("w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2")
-			.class(tone_class("bg", MIST_2))
-			.child(Icon::Alert.draw("size-4", INK))
-			.child(Text(words).class("min-w-0 flex-1 text-sm"))
+			.class("w-full flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl border-2 px-4 py-3")
+			.class(tone_class("border", SUN.pen))
+			.class(tone_class("bg", SUN.wash))
 			.child(
-				SketchButton(if count == 1 { "Add 1 now".to_owned() } else { format!("Add {count} now") })
-					.unavailable(busy)
-					.on_press(move || screen.post_due()),
+				View()
+					.class("min-w-0 flex-1 basis-[16rem] flex-row items-center gap-2.5")
+					.child(Icon::Alert.draw("size-5 shrink-0", SUN.pen))
+					.child(Text(words).class("min-w-0 flex-1 text-sm font-medium").class(tone_class("text", INK))),
+			)
+			.child(
+				View()
+					.class("w-full min-[600px]:w-auto shrink-0")
+					.child(
+						SketchButton(if count == 1 { "Add 1 now".to_owned() } else { format!("Add {count} now") })
+							.unavailable(busy)
+							.on_press(move || screen.post_due()),
+					),
 			)
 	})
 }
@@ -2750,14 +2812,16 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let add = ((snapshot.is_some() && !empty) || uncertain) && !form_open;
 	let add = add.then(|| {
 		let screen = screen.clone();
-		calm::primary_with_reason(
-			SketchPrimary("Add schedule")
-				.test_id("primary-action")
-				.class("max-w-[14rem]")
-				.focus_on(add_focus)
-				.on_press(move || screen.open_sheet(Target::Add)),
-			add_reason.map(str::to_owned),
-		)
+		View()
+			.class("shrink-0 pr-1")
+			.child(calm::primary_with_reason(
+				SketchPrimary("Add schedule")
+					.class("w-auto! shrink-0 px-4")
+					.test_id("primary-action")
+					.focus_on(add_focus)
+					.on_press(move || screen.open_sheet(Target::Add)),
+				add_reason.map(str::to_owned),
+			))
 	});
 
 	let heading = calm::with_squiggle(

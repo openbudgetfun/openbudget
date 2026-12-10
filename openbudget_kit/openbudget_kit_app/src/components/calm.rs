@@ -133,13 +133,19 @@ pub(crate) fn closes_on_escape(
 	})
 }
 
-/// A quiet action with a 44-point touch target.
+/// A quiet action with a 44-point touch target and unmistakable ballpoint
+/// interactive affordance.
 pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
 		.class(BODY)
-		.class("min-h-11 min-w-11 justify-center")
-		.child(Text(label).class("text-base"))
+		.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
+		.class(tone_class("hover:bg", crate::theme::MIST))
+		.child(
+			Text(label)
+				.class("text-base font-semibold")
+				.class(tone_class("text", crate::theme::BALLPOINT)),
+		)
 }
 
 /// A quiet action that ends in a drawn chevron, for one that opens more:
@@ -260,7 +266,7 @@ pub(crate) fn title_in(text: &str, hue: crate::theme::Hue) -> Element {
 /// A page heading with its section's squiggle under it.
 pub(crate) fn with_squiggle(heading: Element, hue: crate::theme::Hue) -> Element {
 	View()
-		.class("min-w-0 gap-0.5")
+		.class("min-w-0 gap-1 pb-1")
 		.child(heading)
 		.child(squiggle(hue.pen))
 }
@@ -775,28 +781,19 @@ pub(crate) fn choice_card_in(
 	enabled: bool,
 	press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let (wash, pen) = hue.badge();
-	// The card's face is already the light wash, so on paper the icon tile
-	// is paper ringed in the hue's pen, or it would vanish into the card.
-	let tile = leptoskit_skribble::Tone {
-		light: crate::theme::PAPER.light,
-		dark: wash.dark,
-	};
-	let ring = leptoskit_skribble::Tone {
-		light: hue.pen.light,
-		dark: wash.dark,
-	};
+	// Keep a crisp paper-ground icon tile ringed in the hue's pen in both
+	// light and dark appearances so dark cards avoid harsh solid neon squares.
 	let row = Pressable(name.to_owned())
 		.enabled(enabled)
 		.on_press(press)
 		.class("relative min-h-14 w-full flex-row items-center gap-3 px-3 py-2")
 		.child(
 			View()
-				.class("size-9 shrink-0 items-center justify-center rounded-lg border")
-				.class(tone_class("bg", tile))
-				.class(tone_class("border", ring))
+				.class("size-9 shrink-0 items-center justify-center rounded-lg border-2")
+				.class(tone_class("bg", crate::theme::PAPER))
+				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)
-				.child(icon.draw("size-5", pen).test_id("plan-button-icon")),
+				.child(icon.draw("size-5", hue.pen).test_id("plan-button-icon")),
 		)
 		.child(
 			View()
@@ -809,7 +806,7 @@ pub(crate) fn choice_card_in(
 						.class(tone_class("text", crate::theme::INK_2)),
 				),
 		)
-		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-lg")))
+		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-base font-bold")))
 		.child(Icon::Right.draw("size-4 shrink-0", hue.pen).test_id("plan-button-icon"));
 	View()
 		.class("w-full max-w-2xl")
@@ -822,6 +819,7 @@ pub(crate) fn account_kind_name(kind: &str) -> &'static str {
 		"checking" => "Current account",
 		"savings" => "Savings",
 		"creditCard" => "Credit card",
+		"investment" => "Investment",
 		"cash" => "Cash",
 		"loan" => "Loan",
 		"mortgage" => "Mortgage",

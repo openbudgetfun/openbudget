@@ -132,7 +132,6 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 					let attach = journal.id.clone().map(|id| {
 						let navigation = navigation.clone();
 						let entity_id = entity_id.to_owned();
-						let (wash, words) = SUN.badge();
 						Pressable(format!("Attach a receipt to {}", journals::title(journal)))
 							.test_id("receipts-attach")
 							.class("min-h-11 shrink-0 justify-center")
@@ -144,11 +143,11 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 							})
 							.child(
 								View()
-									.class("flex-row items-center gap-1 rounded-[0.5625rem] border px-2 py-0.5")
-									.class(tone_class("bg", wash))
+									.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-1")
+									.class(tone_class("bg", SUN.wash))
 									.class(tone_class("border", SUN.pen))
-									.child(Icon::Paperclip.draw("size-4", words).test_id("plan-button-icon"))
-									.child(Text("Attach").class("text-sm font-bold").class(tone_class("text", words))),
+									.child(Icon::Paperclip.draw("size-3.5 shrink-0", SUN.pen).test_id("plan-button-icon"))
+									.child(Text("Attach").class("text-sm font-semibold").class(tone_class("text", INK))),
 							)
 					});
 					// On a phone the date goes under the entry and the amount
@@ -159,8 +158,7 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 						.child(calm::row_rule(Rule::Light))
 						.child(
 							Text(display_date(&journal.date))
-								.class(FIGURES)
-								.class("w-28 shrink-0 text-sm max-[599px]:hidden")
+								.class("w-28 shrink-0 text-sm tabular-nums max-[599px]:hidden")
 								.class(tone_class("text", INK_2)),
 						)
 						.child(
@@ -328,7 +326,7 @@ fn add_receipt(navigation: &Navigation, entity_id: &str) -> Element {
 				})),
 		)
 		.child(
-			crate::components::sketch::SketchButton("Add a receipt")
+			crate::components::sketch::SketchButton("Choose a file")
 				.test_id("receipts-add")
 				.class("min-[600px]:w-auto min-[600px]:shrink-0")
 				.on_press(move || navigation.navigate(target.clone())),
@@ -353,7 +351,7 @@ fn entry_link(navigation: &Navigation, entity_id: &str, journal: &Journal) -> El
 		.class("min-h-11 min-w-0 justify-center")
 		.child(
 			Text(title)
-				.class("text-base")
+				.class("text-base font-semibold")
 				.class(tone_class("text", BALLPOINT)),
 		)
 		.on_press(move || navigation.navigate(target.clone()))
@@ -369,11 +367,12 @@ fn table(
 	let here = crate::routes::Route::Receipts(Receipts::new(entity_id));
 	let header = View()
 		.role(Role::Row)
-		.class("relative flex-row items-end gap-4 px-2 pb-2")
+		.class("relative min-h-9 flex-row items-center gap-4 rounded-md px-2")
+		.class(tone_class("bg", MIST))
 		.child(calm::row_rule(Rule::Light))
-		.child(ledger_layout::column("File", "min-w-0 flex-[2]", false))
-		.child(ledger_layout::column("Type", "w-48 shrink-0", false))
-		.child(ledger_layout::column("Entry date", "w-32 shrink-0", false))
+		.child(ledger_layout::column("File", "w-48 shrink-0", false))
+		.child(ledger_layout::column("Type", "w-36 shrink-0", false))
+		.child(ledger_layout::column("Entry date", "w-28 shrink-0", false))
 		.child(ledger_layout::column(
 			"Entry",
 			"min-w-0 flex-[2]",
@@ -391,19 +390,20 @@ fn table(
 			View()
 				.role(Role::Row)
 				.class("relative min-h-12 flex-row items-center gap-4 px-2")
+				.class(tone_class("hover:bg", MIST))
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					View()
 						.role(Role::Cell)
-						.class("min-w-0 flex-[2]")
+						.class("w-48 shrink-0")
 						.child(calm::one_line(
 							row.receipt.file_name.clone(),
 							calm::Line::Body,
-							"",
+							"font-semibold",
 						)),
 				)
 				.child(
-					View().role(Role::Cell).class("w-48 shrink-0").child(
+					View().role(Role::Cell).class("w-36 shrink-0").child(
 						Text(kind(&row.receipt))
 							.class("text-sm")
 							.class(tone_class("text", INK_2)),
@@ -412,13 +412,17 @@ fn table(
 				.child(
 					View()
 						.role(Role::Cell)
-						.class("w-32 shrink-0")
-						.child(Text(display_date(&row.journal.date)).class(FIGURES)),
+						.class("w-28 shrink-0")
+						.child(
+							Text(display_date(&row.journal.date))
+								.class("text-sm tabular-nums")
+								.class(tone_class("text", INK_2)),
+						),
 				)
 				.child(
 					View()
 						.role(Role::Cell)
-						.class("min-w-0 flex-[2]")
+						.class("min-w-0 flex-1")
 						.child(entry_link(navigation, entity_id, &row.journal)),
 				)
 				.child(
@@ -605,10 +609,13 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 		let waiting = waiting(&current);
 		// With nothing kept yet, the list of what is missing says it all.
 		let only_missing = rows.is_empty() && scanning.get() == Scan::Idle && !waiting.is_empty();
+		if !waiting.is_empty() {
+			body = body.child(waiting_list(navigation, &entity_id, &waiting));
+		}
 		body = body
 			.children((!only_missing).then(|| {
 				View()
-					.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
+					.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1 pt-1")
 					.child(calm::section_heading("Kept with book entries"))
 					.child(
 						Text(match rows.len() {
@@ -638,9 +645,6 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 			body = body.child(table(&rows, &session, navigation, &entity_id, opening));
 		} else {
 			body = body.child(list(&rows, &session, navigation, &entity_id, opening));
-		}
-		if !waiting.is_empty() {
-			body = body.child(waiting_list(navigation, &entity_id, &waiting));
 		}
 	}
 	body = body.children(progress);

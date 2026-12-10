@@ -5,10 +5,7 @@ use std::cell::RefCell;
 
 use js_sys::Array;
 use leptoskit::prelude::*;
-use leptoskit_skribble::InkDrawing;
-use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::InkScaling;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_serverpod_client::BudgetMonth;
 use wasm_bindgen::closure::Closure;
@@ -30,19 +27,16 @@ thread_local! {
 }
 
 pub(crate) fn token() -> Element {
-	let mut drawing = InkDrawing::new(100.0, 26.0, InkScaling::Stretch);
-	let outline = "M7 1.5 Q50 0.8 94 1.8 Q95.5 5.5 98 8 L98.8 17.5 Q95.5 20 94 24 Q50 25 6 24.5 Q4 20 1.5 18 L1 8.5 Q4.8 4.6 7 1.5 Z";
-	drawing.push_fill(outline.into(), SELECT);
-	drawing.push_stroke(outline.into(), BALLPOINT, 1.1);
 	View()
 		.test_id("plan-drag-token")
 		.role(leptoskit::native::Role::Group)
 		.aria_label("Drag money onto a category. Select a category and press equals to fill it, or Enter to type an amount.")
-		.class("relative min-h-[44px] min-w-0 max-w-full flex-row items-center justify-center gap-2 px-3 py-1")
+		.class("relative min-h-[44px] min-w-0 max-w-full flex-row items-center justify-center gap-2 rounded-lg border-2 px-3 py-1")
+		.class(tone_class("border", BALLPOINT))
+		.class(tone_class("bg", SELECT))
 		.class(tone_class("text", BALLPOINT))
-		.child(layer(&drawing))
 		.child(Icon::Move.draw("size-4 shrink-0", BALLPOINT))
-		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-[0.8125rem] min-[600px]:text-sm"))
+		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-[0.8125rem] font-semibold min-[600px]:text-sm"))
 }
 
 pub(crate) fn configure(month: &BudgetMonth, money: &Money) {

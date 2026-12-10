@@ -153,6 +153,7 @@ pub(crate) fn email_field(
 	let input = TextInput()
 		.keyboard(Keyboard::Email)
 		.autocomplete("email")
+		.placeholder("you@example.com")
 		.focus_on(focus)
 		.value(email.get())
 		.on_change(move |value| {
@@ -282,12 +283,13 @@ pub(crate) fn browser_persistence(session: &Session) -> Option<Element> {
 			.class("flex-row items-start gap-2")
 			.child(
 				calm_forms::check(label, checked, move |value| keep.set(value))
+					.class("-mt-2.5")
 					.aria_description(helper),
 			)
 			.child(
 				// The words wrap beside the box rather than running past the form.
 				View()
-					.class("min-w-0 flex-1 gap-1 pt-2")
+					.class("min-w-0 flex-1 gap-1")
 					.child(Text(label).aria_hidden(true))
 					.child(Text(helper).class("text-sm").aria_hidden(true)),
 			),

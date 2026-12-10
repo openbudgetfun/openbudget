@@ -336,10 +336,11 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 		ButtonVariant::Primary,
 		54,
 		OPENBUDGET,
-	);
+	)
+	.outlined(crate::theme::PRIMARY_OUTLINE);
 	crate::components::sketch::drawn_control(
 		Pressable(label.clone())
-			.class("relative min-h-[44px] max-w-full justify-center items-center px-2 py-1")
+			.class("relative min-h-[44px] max-w-full max-[599px]:w-full justify-center items-center px-3 py-1")
 			.class(tone_class("text", ink.content_tone())),
 		&ink,
 		FocusIndicator::WhileFocusVisible,
@@ -465,7 +466,7 @@ fn banner_panel(
 	// The month's money on a sticker card in the brand's violet: the one
 	// card on the page that lifts off it.
 	let content = View()
-		.class("relative px-3 py-3 min-[900px]:px-5 min-[900px]:py-4")
+		.class("relative px-3 py-2.5 min-[900px]:px-5 min-[900px]:py-4")
 		.child(
 			View()
 				.class(
@@ -500,7 +501,7 @@ fn banner_panel(
 				.child(
 					View()
 						.test_id("plan-banner-actions")
-						.class("max-w-full shrink-0 flex-row flex-wrap items-center gap-2")
+						.class("w-full min-[600px]:w-auto max-w-full shrink-0 flex-row flex-wrap items-center gap-2")
 						.children(actions),
 				)
 				.child(
@@ -899,13 +900,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
 				.children(plan_coach::first_payday(&month, &selection))
 				.children((month.summary.uncategorized_minor < 0).then(|| {
-					// Something to sort, so it wears the sun chip of things to
+					// Something to sort, so it wears the sun wash of things to
 					// do and opens the spending that needs a category.
 					let figure = budget_amount(
 						month.summary.uncategorized_minor.saturating_neg(),
 						&month.currency_code,
 					);
-					let (wash, words) = SUN.badge();
 					navigation
 						.link(
 							crate::routes::Reflect {
@@ -920,20 +920,59 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.role(Role::Link)
 						.test_id("plan-uncategorised")
 						.class("self-start max-w-full min-h-9 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
-						.class(tone_class("bg", wash))
+						.class(tone_class("bg", SUN.wash))
 						.class(tone_class("border", SUN.pen))
-						.child(Icon::Alert.draw("size-4", words))
+						.child(Icon::Alert.draw("size-4", SUN.pen))
 						.child(
 							Text(format!("{figure} spent without a category"))
 								.class("text-sm font-semibold")
-								.class(tone_class("text", words)),
+								.class(tone_class("text", crate::theme::INK)),
 						)
 						.child(
 							Text("Sort it →")
-								.class("text-sm")
-								.class(tone_class("text", words)),
+								.class("text-sm font-semibold")
+								.class(tone_class("text", SUN.pen)),
 						)
 				}))
+				.children((!money.blocked()).then(|| {
+					let overspent: Vec<_> = plan_table::rows(&month)
+						.filter(|row| row.available_minor < 0)
+						.collect();
+					let first = overspent.first()?;
+					let id = first.envelope.id.clone()?;
+					let name = first.envelope.name.clone();
+					let total: i64 = overspent
+						.iter()
+						.map(|row| row.available_minor)
+						.fold(0_i64, i64::saturating_add);
+					let count = overspent.len();
+					let amount = budget_amount(total, &month.currency_code);
+					let summary = if count == 1 {
+						format!("1 category overspent ({amount})")
+					} else {
+						format!("{count} categories overspent ({amount})")
+					};
+					let select = selection.clone();
+					Some(
+						Pressable(format!("{summary}. Cover {name}"))
+							.test_id("plan-phone-overspent")
+							.class("min-[900px]:hidden self-start max-w-full min-h-11 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
+							.class(tone_class("bg", crate::theme::CORAL.wash))
+							.class(tone_class("border", crate::theme::OVERSPENT_PEN))
+							.child(Icon::Alert.draw("size-4", crate::theme::OVERSPENT_PEN))
+							.child(
+								Text(summary)
+									.class("text-sm font-semibold")
+									.class(tone_class("text", crate::theme::INK)),
+							)
+							.child(
+								Text("Cover →")
+									.class("text-sm font-semibold")
+									.class(tone_class("text", crate::theme::OVERSPENT_PEN)),
+							)
+							.on_press(move || select.cover(&id, &name)),
+					)
+				}).flatten())
 				.children(is_editing.then_some(month_tools));
 		}
 		if has_groups || has_categories {

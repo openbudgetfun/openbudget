@@ -299,13 +299,6 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		} else {
 			""
 		};
-		let (badge, words) = crate::theme::hue_for(&account.name).badge();
-		let initial: String = account
-			.name
-			.chars()
-			.find(|c| c.is_alphanumeric())
-			.map(|c| c.to_uppercase().collect())
-			.unwrap_or_default();
 		if grid {
 			cards.push(account_card(
 				ctx,
@@ -321,18 +314,12 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		list = list.child(
 			View()
 				.class("flex-row items-center gap-1")
-				.child(
-					View()
-						.aria_hidden(true)
-						.class("size-9 shrink-0 items-center justify-center rounded-[18px] border-2")
-						.class(tone_class("bg", badge))
-						.class(tone_class("border", crate::theme::hue_for(&account.name).pen))
-						.child(
-							Text(initial)
-								.class("text-base font-bold")
-								.class(tone_class("text", words)),
-						),
-				)
+				.child(account_kind_tile(
+					&account.kind,
+					crate::theme::hue_for(&account.name),
+					"size-9",
+					"size-5",
+				))
 				.child(
 					{
 						// On a phone row the debt is said in the line under
@@ -414,7 +401,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			// What is held is one bar, its shares adding up to the held
 			// total; what is owed is listed under it, each card in its own
 			// colour, so no percentage mixes the two.
-			let shares = open
+			let shares: Vec<_> = open
 				.iter()
 				.filter(|account| account.balance_minor > 0)
 				.map(|account| {
@@ -446,13 +433,50 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							.class("min-w-0 flex-1 truncate text-sm"),
 					)
 					.child(
-						Text(budget_amount(account.balance_minor.saturating_abs(), &code))
+						View()
 							.aria_hidden(true)
-							.class(crate::theme::FIGURES)
-							.class("text-sm")
-							.class(tone_class("text", OVERSPENT_PEN)),
+							.class("shrink-0 rounded-md border px-1.5 py-0.5")
+							.class(tone_class("border", OVERSPENT_PEN))
+							.class(tone_class("bg", crate::theme::CORAL.wash))
+							.child(
+								Text(budget_amount(account.balance_minor.saturating_abs(), &code))
+									.class(crate::theme::FIGURES)
+									.class("text-sm font-semibold")
+									.class(tone_class("text", OVERSPENT_PEN)),
+							),
 					)
-					.child(View().aria_hidden(true).class("w-10"))
+					.child(
+						Text("—")
+							.aria_hidden(true)
+							.class("w-10 shrink-0 text-end text-[0.8125rem]")
+							.class(tone_class("text", INK_3)),
+					)
+			});
+			let phone_key = (!grid && shares.len() > 1).then(|| {
+				let total_held: i64 = shares.iter().map(|share| share.minor.max(0)).sum();
+				View()
+					.aria_hidden(true)
+					.class("flex-row flex-wrap items-center gap-x-3 gap-y-1 pt-0.5")
+					.children(shares.iter().map(|share| {
+						let pct = if total_held > 0 {
+							((share.minor.max(0) as f64 / total_held as f64) * 100.0).round() as i64
+						} else {
+							0
+						};
+						View()
+							.class("flex-row items-center gap-1.5")
+							.child(
+								View()
+									.class("size-2.5 shrink-0 rounded-[2px] border")
+									.class(tone_class("border", share.hue.pen))
+									.class(tone_class("bg", share.hue.fill)),
+							)
+							.child(
+								Text(format!("{} {pct}%", share.label))
+									.class("text-[0.8125rem] font-medium")
+									.class(tone_class("text", INK_2)),
+							)
+					}))
 			});
 			// Beside the total on a desk; under it on a phone, where a
 			// growing face would stretch the sticker without bound.
@@ -477,10 +501,9 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						code.clone(),
 						shares,
 					);
-					// The phone lists the accounts right under it, each in
-					// its hue, so the bar needs no key of its own.
-					if grid { bar.render() } else { bar.render_bar() }
+					if grid { bar.wide().render() } else { bar.render_bar() }
 				})
+				.children(phone_key)
 				.children((grid && owed < 0).then(|| {
 					View()
 						.class("gap-0 pt-1")
@@ -492,7 +515,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			crate::theme::MINT,
 			73,
 			View()
-				.class(if grid { "flex-row items-start gap-8 px-5 py-4" } else { "px-4 py-3" })
+				.class(if grid { "flex-row items-start gap-8 px-5 py-3" } else { "px-4 py-3" })
 				.child(View()
 				.class("gap-1")
 				.test_id("accounts-total")
@@ -521,12 +544,13 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	if grid && !cards.is_empty() {
 		list = View()
 			.role(Role::List)
-			.class("flex-row flex-wrap gap-4")
+			.class("flex-row flex-wrap gap-3.5")
 			.children(cards);
 	}
 	if list.children.is_empty() {
 		list = calm::empty("No accounts yet.", None);
 	}
+	let tracking = tracking_section(ctx, accounts, grid);
 	let wallets = wallets_section(ctx, accounts);
 	let trend = (grid || page).then(|| net_worth_trend(ctx)).flatten();
 	let notice = ctx.memory.with(|state| state.notice().to_owned());
@@ -539,7 +563,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	ScrollView().class("min-h-0 flex-1").child(
 		View()
 			.test_id("accounts-overview")
-			.class("w-full gap-4 px-4 py-4 min-[600px]:px-6")
+			.class("w-full gap-3.5 px-4 py-3 min-[600px]:px-6")
 			.child(
 				View()
 					.class("flex-row flex-wrap items-center justify-between gap-2")
@@ -557,6 +581,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			.children(notice)
 			.children(total)
 			.child(list)
+			.children(tracking)
 			.children(trend)
 			.child(wallets),
 	)
@@ -650,7 +675,7 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 	let last = values.len() - 1;
 	Some(
 		View()
-			.class("min-w-0 gap-2")
+			.class("min-w-0 gap-1.5")
 			.test_id("accounts-net-worth")
 			.child(calm::section_heading(&if first == 0 {
 				"Net worth, last 12 months".to_owned()
@@ -663,6 +688,7 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 						crate::components::charts::Series::new("Net worth", values, crate::theme::MINT)
 							.stroke(crate::components::charts::Stroke::Area),
 					)
+					.height(108.0)
 					.now(last)
 					.render(),
 			)
@@ -672,6 +698,28 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 					.class(tone_class("text", INK_2))
 			})),
 	)
+}
+
+/// Distinct hand-drawn icon per account kind so accounts with matching initials
+/// (e.g. Monzo Current and Marcus Savings) read immediately at a glance.
+fn account_kind_icon(kind: &str) -> Icon {
+	match kind {
+		"checking" => Icon::Accounts,
+		"savings" | "cash" => Icon::Wallet,
+		"creditCard" | "loan" => Icon::Transfer,
+		"investment" => Icon::Reflect,
+		_ => Icon::Accounts,
+	}
+}
+
+fn account_kind_tile(kind: &str, hue: crate::theme::Hue, box_size: &str, icon_size: &str) -> Element {
+	View()
+		.aria_hidden(true)
+		.class("shrink-0 items-center justify-center rounded-lg border-2")
+		.class(box_size)
+		.class(tone_class("bg", crate::theme::PAPER))
+		.class(tone_class("border", hue.pen))
+		.child(account_kind_icon(kind).draw(icon_size, hue.pen))
 }
 
 /// One account as a card on the desktop overview: its hue's sticker with
@@ -687,14 +735,7 @@ fn account_card(
 	overdrawn: Option<String>,
 ) -> Element {
 	let hue = crate::theme::hue_for(&account.name);
-	let (badge, words) = hue.badge();
 	let on = crate::theme::OPENBUDGET.on(hue.wash);
-	let initial: String = account
-		.name
-		.chars()
-		.find(|c| c.is_alphanumeric())
-		.map(|c| c.to_uppercase().collect())
-		.unwrap_or_default();
 	// What a card owes reads as a debt in words, not a minus sign.
 	let figure = crate::components::balances::account_figure(
 		&account.kind,
@@ -721,24 +762,11 @@ fn account_card(
 					hue,
 					90 + index as i64 * 7,
 					View()
-						.class("gap-2 px-4 pt-3 pb-4")
+						.class("gap-1.5 px-4 pt-2.5 pb-3")
 						.child(
 							View()
 								.class("flex-row items-center gap-2 pr-10")
-								.child(
-									View()
-										.aria_hidden(true)
-										.class(
-											"size-8 shrink-0 items-center justify-center rounded-2xl border-2",
-										)
-										.class(tone_class("bg", badge))
-										.class(tone_class("border", hue.pen))
-										.child(
-											Text(initial)
-												.class("text-sm font-bold")
-												.class(tone_class("text", words)),
-										),
-								)
+								.child(account_kind_tile(&account.kind, hue, "size-8", "size-4"))
 								.child(
 									View()
 										.class("min-w-0 flex-1")
@@ -787,6 +815,111 @@ fn account_card(
 					.on_press(move || settings_nav.navigate(settings.clone())),
 			),
 		)
+}
+
+/// Open off-budget accounts (investments, loans, assets) tracked for net worth
+/// so the total in Net worth reconciles visibly with the accounts on screen.
+fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<Element> {
+	let tracking: Vec<&Account> = accounts
+		.iter()
+		.filter(|account| {
+			!account.on_budget
+				&& account.closed_at.is_none()
+				&& !register::is_watched_wallet(account)
+		})
+		.collect();
+	if tracking.is_empty() {
+		return None;
+	}
+	let body = if grid {
+		let cards = tracking.iter().enumerate().filter_map(|(index, account)| {
+			let id = account.id.as_ref()?;
+			let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
+			let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
+			let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
+			Some(account_card(
+				ctx,
+				account,
+				index + 20,
+				destination,
+				settings,
+				calm::account_kind_name(&account.kind),
+				overdrawn.filter(|_| account.kind != "creditCard" && account.kind != "loan"),
+			))
+		});
+		View()
+			.role(Role::List)
+			.aria_label("Outside your budget")
+			.class("flex-row flex-wrap gap-3.5")
+			.children(cards)
+	} else {
+		let mut list = View().role(Role::List).aria_label("Outside your budget");
+		for account in &tracking {
+			let Some(id) = &account.id else { continue };
+			let destination = Accounts::for_account(&ctx.route.entity_id, Some(id.clone()));
+			let nav = ctx.navigation.clone();
+			let settings_nav = nav.clone();
+			let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
+			let figure = crate::components::balances::account_figure(
+				&account.kind,
+				account.balance_minor,
+				&account.currency_code,
+			);
+			let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
+			list = list.child(
+				View()
+					.class("flex-row items-center gap-1")
+					.child(account_kind_tile(
+						&account.kind,
+						crate::theme::hue_for(&account.name),
+						"size-9",
+						"size-5",
+					))
+					.child(
+						crate::components::calm_forms::account_row(
+							&account.name,
+							&figure,
+							overdrawn,
+							Some(calm::account_kind_name(&account.kind).to_owned()),
+							false,
+						)
+						.class("relative min-h-16 min-w-0 flex-1 px-2")
+						.on_press(move || {
+							if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
+							{
+								nav.replace(destination.clone());
+							} else {
+								nav.navigate(destination.clone());
+							}
+						}),
+					)
+					.child(
+						ledger_layout::icon_button(
+							&format!("Settings for {}", account.name),
+							Icon::More,
+						)
+						.on_press(move || settings_nav.navigate(settings.clone())),
+					),
+			);
+		}
+		list
+	};
+	Some(
+		View()
+			.test_id("accounts-tracking")
+			.class("gap-1.5")
+			.child(
+				View()
+					.class("w-full flex-row flex-wrap items-center gap-x-3 gap-y-0.5")
+					.child(calm::section_heading("Outside your budget"))
+					.child(
+						Text("Tracked in net worth, outside envelopes.")
+							.class("min-w-0 max-w-full text-sm")
+							.class(tone_class("text", INK_2)),
+					),
+			)
+			.child(body),
+	)
 }
 
 /// The budget's watched wallets, apart from the accounts it spends from:
@@ -881,18 +1014,26 @@ fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) 
 
 fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>) -> Element {
 	let currency = &account.currency_code;
-	let figure = |label: &str, value: Option<i64>| {
+	let hue = crate::theme::hue_for(&account.name);
+	let on = crate::theme::OPENBUDGET.on(hue.wash);
+	let figure = |label: &str, value: Option<i64>, emphasize_negative: bool| {
 		View()
-			.class("min-w-0 gap-1")
+			.class("min-w-0 gap-0.5 pb-0.5 min-[900px]:items-end")
 			.child(
 				Text(label.to_owned())
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
+					.class("text-[0.8125rem] font-semibold")
+					.class(tone_class("text", INK_2)),
 			)
 			.children(value.map(|minor| {
+				let pen = if emphasize_negative && minor < 0 {
+					OVERSPENT_PEN
+				} else {
+					on
+				};
 				Text(budget_amount(minor, currency))
 					.class(FIGURES)
-					.class("text-sm font-semibold")
+					.class("text-lg font-semibold")
+					.class(tone_class("text", pen))
 			}))
 			.children(
 				value
@@ -914,7 +1055,11 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	};
 	let working_balance = View()
 		.class("min-w-0 gap-1")
-		.child(Text("Balance").class(DISPLAY).class("text-base"))
+		.child(
+			Text("BALANCE")
+				.class("text-[0.8125rem] font-bold tracking-wider")
+				.class(tone_class("text", on)),
+		)
 		.children(working.map(|minor| {
 			let formatted = budget_amount(minor, currency);
 			View()
@@ -939,24 +1084,23 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		);
 	let mut strip = View()
 		.test_id("register-balances")
-		.class("flex-row flex-wrap items-end gap-x-3 gap-y-2")
+		.class("flex-row flex-wrap items-end justify-between gap-x-8 min-[900px]:gap-x-12 gap-y-2 px-4 py-3 min-[900px]:px-5 min-[900px]:py-3.5")
 		.child(working_balance);
 	if !matches!(state, Balances::Failed) {
-		return strip.child(
+		strip = strip.child(
 			View()
-				.class("flex-row flex-wrap items-end gap-x-3 gap-y-1")
-				.child(figure("Cleared", cleared))
-				.child(figure("Uncleared", uncleared)),
+				.class("flex-row flex-wrap items-end gap-x-6 min-[900px]:gap-x-8 gap-y-1")
+				.child(figure("Cleared", cleared, false))
+				.child(figure("Uncleared", uncleared, true)),
 		);
-	}
-	if let Some(id) = account.id.clone() {
+	} else if let Some(id) = account.id.clone() {
 		let ctx = ctx.clone();
 		strip = strip.child(calm::error_retry(
 			"Could not load cleared balances. Your transactions are safe.",
 			move || load_balances(&ctx, &id, balances),
 		));
 	}
-	strip
+	crate::components::sketch::sticker(hue, 74, strip)
 }
 
 fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
@@ -1071,7 +1215,9 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 										}),
 								),
 						)
-						.children((writable && !adding).then(|| {
+						.children((wide && writable && !adding).then(|| {
+							let add = add.clone();
+							let add_route = add_route.clone();
 							SketchPrimary("Add transaction")
 								.class("max-w-[12rem]")
 								.focus_on(add_focus)
@@ -1079,6 +1225,11 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						})),
 				)
 				.child(balance_strip(ctx, account, balances))
+				.children((!wide && writable && !adding).then(|| {
+					SketchPrimary("Add transaction")
+						.focus_on(add_focus)
+						.on_press(move || add.open_sheet(add_route.clone(), add_focus))
+				}))
 				.children(writable.then(|| {
 					View()
 						.class("flex-row flex-wrap gap-x-2")

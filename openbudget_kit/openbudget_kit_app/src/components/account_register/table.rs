@@ -33,7 +33,8 @@ use crate::routes::Accounts;
 use crate::services::tasks;
 use crate::theme::*;
 
-pub(super) const ROW: &str = "min-w-0 flex-row items-center gap-2 px-4 min-[600px]:px-6";
+pub(super) const ROW: &str =
+	"min-w-0 flex-row items-center gap-2 px-4 min-[600px]:px-6 min-[900px]:pl-2 min-[900px]:pr-6";
 pub(super) const DATE: &str = "w-[4.75rem] shrink-0";
 pub(super) const PAYEE: &str = "min-w-0 flex-[5]";
 pub(super) const CATEGORY: &str = "min-w-0 flex-[4]";
@@ -41,8 +42,8 @@ pub(super) const CATEGORY: &str = "min-w-0 flex-[4]";
 /// they need, so a wide window gives its room to Payee and Category rather
 /// than to air between them and the amounts.
 pub(super) const BALANCE: &str = "min-w-0 flex-[2] max-w-[8.5rem] items-end";
-pub(super) const MONEY: &str = "min-w-0 flex-[2] max-w-[7.5rem] items-end";
-pub(super) const CHECK: &str = "hidden w-6 shrink-0 items-center min-[900px]:flex";
+pub(super) const MONEY: &str = "min-w-0 shrink-0 items-end min-[900px]:flex-[2] min-[900px]:max-w-[7.5rem]";
+pub(super) const CHECK: &str = "hidden w-5 shrink-0 items-center min-[900px]:flex";
 pub(super) const CLEARED: &str = "w-[3.5rem] shrink-0 items-center";
 /// The inline add row's actions: Save, Save and add another (a plus), More
 /// and Close, on the add row's second line.
@@ -507,6 +508,34 @@ impl Ledger {
 				}
 			})
 			.filter(|count| *count > 0);
+		let uncleared_count = self
+			.page
+			.with(|page| {
+				if !page.loaded
+					|| page.loading
+					|| page.failed
+					|| page.cursor.is_some()
+					|| !self.search.is_empty()
+				{
+					return None;
+				}
+				match self.filter {
+					Filter::Uncleared => Some(page.rows.len()),
+					Filter::All => Some(
+						page.rows
+							.iter()
+							.filter(|row| {
+								row.transaction
+									.status
+									.unwrap_or(TransactionStatus::Uncleared)
+									== TransactionStatus::Uncleared
+							})
+							.count(),
+					),
+					_ => None,
+				}
+			})
+			.filter(|count| *count > 0);
 		View()
 			.class("shrink-0 gap-1 px-4 pb-2 min-[600px]:px-6")
 			.children(
@@ -522,20 +551,26 @@ impl Ledger {
 			.child(
 				View()
 					.class("flex-row items-center gap-2")
-					.child(Icon::Search.draw("size-5", INK_3))
 					.child(
-						TextInput()
-							.id("register-search")
-							.aria_label(label)
-							.class("min-h-11 min-w-0 flex-1")
-							.placeholder("Search payee, memo or amount")
-							.value(route.q.as_deref().unwrap_or_default())
-							.on_change(move |value| {
-								let mut next = route.clone();
-								next.q = (!value.is_empty()).then(|| value.to_owned());
-								next.txn = None;
-								navigation.replace(next);
-							}),
+						View()
+							.class("min-w-0 flex-1 flex-row items-center gap-2 rounded-lg border px-3")
+							.class(tone_class("border", CONTROL))
+							.class(tone_class("bg", PAPER))
+							.child(Icon::Search.draw("size-5 shrink-0", INK_3))
+							.child(
+								TextInput()
+									.id("register-search")
+									.aria_label(label)
+									.class("min-h-11 min-w-0 flex-1")
+									.placeholder("Search payee, memo or amount")
+									.value(route.q.as_deref().unwrap_or_default())
+									.on_change(move |value| {
+										let mut next = route.clone();
+										next.q = (!value.is_empty()).then(|| value.to_owned());
+										next.txn = None;
+										navigation.replace(next);
+									}),
+							),
 					)
 					.children(
 						cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
@@ -545,20 +580,21 @@ impl Ledger {
 					),
 			)
 			.child(
-				// A phone's web page scrolls these sideways in one row (see
-				// theme.rs) rather than leaving the last one alone below.
 				View()
 					.test_id("register-filters")
-					.class("flex-row flex-wrap gap-x-2")
+					.class("flex-row flex-wrap gap-x-2 gap-y-1.5")
 					.children(Filter::ALL.map(|choice| {
 						let ledger = self.clone();
-						let label = if choice == Filter::Uncategorised {
-							need.map_or_else(
+						let label = match choice {
+							Filter::Uncategorised => need.map_or_else(
 								|| choice.label().to_owned(),
 								|count| format!("Needs a category ({count})"),
-							)
-						} else {
-							choice.label().to_owned()
+							),
+							Filter::Uncleared => uncleared_count.map_or_else(
+								|| choice.label().to_owned(),
+								|count| format!("Uncleared ({count})"),
+							),
+							_ => choice.label().to_owned(),
 						};
 						ledger_layout::chip(&label, label.clone(), choice == self.filter, None)
 							.on_press(move || {
@@ -666,7 +702,7 @@ impl Ledger {
 					.class("gap-2 self-start")
 					.child(
 						View()
-							.class("size-11 items-center justify-center rounded-[1.375rem]")
+							.class("size-11 items-center justify-center rounded-xl")
 							.class(tone_class("bg", SELECT))
 							.child(Icon::Accounts.draw("size-6", BALLPOINT)),
 					)
@@ -828,9 +864,20 @@ impl Ledger {
 				"w-full",
 			)
 		};
-		let outflow = figure(&amount, txn.amount_minor < 0, "");
+		let wide = crate::navigation::table_width();
+		let outflow_text = if wide {
+			amount.clone()
+		} else {
+			format!("−{amount}")
+		};
+		let inflow_text = if wide {
+			amount.clone()
+		} else {
+			format!("+{amount}")
+		};
+		let outflow = figure(&outflow_text, txn.amount_minor < 0, "");
 		let inflow = figure(
-			&amount,
+			&inflow_text,
 			txn.amount_minor >= 0,
 			&tone_class("text", FUNDED_PEN),
 		);
@@ -845,7 +892,7 @@ impl Ledger {
 			TransactionStatus::Cleared => "Mark uncleared",
 			TransactionStatus::Reconciled => "Reconciled",
 		})
-		.class("min-h-11 min-w-11 min-[900px]:min-h-[38px] items-center justify-center")
+		.class("min-h-11 min-w-11 min-[900px]:min-h-[44px] items-center justify-center")
 		.tab_index(-1)
 		.unavailable(if status == TransactionStatus::Reconciled {
 			Some("This is reconciled and locked.")
@@ -876,7 +923,7 @@ impl Ledger {
 				FocusRequest::new()
 			})
 			.class(ROW)
-			.class("relative min-h-[60px] min-[900px]:min-h-[38px]")
+			.class("relative min-h-[64px] py-2 min-[900px]:min-h-[54px] min-[900px]:py-2.5")
 			.class(tone_class("hover:bg", if selected { SELECT } else { MIST }))
 			.class(if selected {
 				tone_class("bg", SELECT)

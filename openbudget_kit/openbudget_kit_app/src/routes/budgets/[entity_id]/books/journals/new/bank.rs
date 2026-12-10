@@ -429,10 +429,17 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 	use leptoskit_skribble::ink::tone_class;
 	let label = title(&row).to_owned();
 	let money_in = row.transaction.amount_minor > 0;
-	let figure = crate::components::balances::activity_amount(
-		row.transaction.amount_minor,
+	let raw = openbudget_money::format_minor_for_code(
+		row.transaction.amount_minor.saturating_abs(),
 		&row.account_currency_code,
 	);
+	let figure = if money_in {
+		format!("+{raw}")
+	} else if row.transaction.amount_minor < 0 {
+		format!("−{raw}")
+	} else {
+		raw
+	};
 	let (hue, tag) = match standing {
 		Standing::Booked => (theme::MINT, "✓ Booked".to_owned()),
 		Standing::Likely => (
@@ -441,7 +448,6 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 		),
 		Standing::Waiting => (theme::SUN, "Book".to_owned()),
 	};
-	let (wash, words) = hue.badge();
 	let action = screen.clone();
 	Pressable(label.clone())
 		.aria_description(format!(
@@ -457,36 +463,46 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 				Standing::Waiting => "waiting to book".to_owned(),
 			}
 		))
-		.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-1 py-2")
+		.class("relative min-h-12 flex-row items-center gap-3 rounded-lg px-2 py-2")
 		.class(tone_class("hover:bg", theme::MIST))
 		.child(crate::components::calm::row_rule(crate::components::calm::Rule::Light))
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-1")
-				.child(calm::one_line(label, calm::Line::Body, ""))
+				.class("min-w-0 flex-1 gap-0.5")
+				.child(calm::one_line(label, calm::Line::Body, "font-semibold"))
 				.child(
 					Text(date(&row))
-						.class("text-sm")
+						.class("text-sm tabular-nums")
 						.class(tone_class("text", theme::INK_2)),
 				),
 		)
 		.child(
-			View().class("w-28 shrink-0 items-end").child(
+			View().class("w-28 shrink-0 items-end pr-1").child(
 				Text(figure)
 					.class(theme::FIGURES)
 					.class("text-base")
-					.class(tone_class("text", if money_in { theme::MINT.pen } else { theme::INK })),
+					.class(tone_class("text", if money_in { theme::FUNDED_PEN } else { theme::INK })),
 			),
 		)
 		.child(
 			View()
-				.class("w-24 shrink-0 items-center rounded-[0.5625rem] border px-2 py-0.5 max-[599px]:w-auto")
-				.class(tone_class("bg", wash))
+				.class("min-w-[5.75rem] shrink-0 items-center justify-center rounded-md border px-2 py-1")
+				.class(tone_class("bg", hue.wash))
 				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)
-				.child(Text(tag).class("text-sm font-bold").class(tone_class("text", words))),
+				.child(
+					Text(tag)
+						.class("text-[0.8125rem] font-bold")
+						.class(tone_class(
+							"text",
+							match standing {
+								Standing::Booked => theme::MINT.pen,
+								Standing::Likely => theme::SKY.pen,
+								Standing::Waiting => theme::INK,
+							},
+						)),
+				),
 		)
-		.child(crate::components::calm::chevron())
 		.enabled(!busy)
 		.on_press(move || action.resolve(row.clone(), None))
 }
@@ -624,22 +640,83 @@ fn review_view(screen: &Screen, review: Review, busy: bool) -> Element {
 }
 
 fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
+	use leptoskit_skribble::ink::tone_class;
 	let rows = screen.rows.get();
 	let empty = rows.is_empty();
+	let wide = crate::navigation::table_width();
 	let balance = openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
 	let lead = if empty {
 		format!("{balance} at the bank.")
 	} else {
 		format!("{balance} at the bank. Pick a line waiting to book to put it in the books.")
 	};
-	let mut body = View()
-		.class("gap-3")
-		.child(calm::section_heading(&account.name))
-		.child(
-			Text(lead)
-				.class("text-base")
-				.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+	let (booked, rest): (Vec<_>, Vec<_>) =
+		rows.into_iter().partition(|row| row.booked_journal_id.is_some());
+	let (likely, waiting): (Vec<_>, Vec<_>) =
+		rest.into_iter().partition(|row| row.suggested_journal_id.is_some());
+	let mut body = View().class("gap-3");
+	if let Some(accounts) = screen.accounts.get()
+		&& accounts.len() > 1
+	{
+		body = body.child(
+			View()
+				.role(Role::Group)
+				.aria_label("Bank accounts")
+				.class("flex-row flex-wrap items-center gap-2")
+				.children(accounts.into_iter().map(|item| {
+					let selected = item.id == account.id;
+					let switcher = screen.clone();
+					let balance_short = openbudget_money::format_minor_for_code(
+						item.balance_minor,
+						&item.currency_code,
+					);
+					let label = format!("{} · {balance_short}", item.name);
+					crate::components::ledger_layout::chip(
+						&label,
+						format!("{}, {balance_short}", item.name),
+						selected,
+						None,
+					)
+					.on_press(move || {
+						if !selected && !busy {
+							switcher.select_account(item.clone());
+						}
+					})
+				})),
 		);
+	}
+	if !waiting.is_empty() || !likely.is_empty() || !booked.is_empty() {
+		body = body.child(
+			View()
+				.class("w-full gap-1.5 rounded-lg border-2 px-4 py-3")
+				.class(tone_class("border", theme::TEAL.pen))
+				.class(tone_class("bg", theme::TEAL.wash))
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1")
+						.child(calm::section_heading(&account.name))
+						.child(
+							Text(waiting_words(waiting.len(), likely.len(), booked.len()))
+								.test_id("bank-lines-count")
+								.class("text-sm font-bold")
+								.class(tone_class("text", theme::TEAL.pen)),
+						),
+				)
+				.child(
+					Text(lead)
+						.class("text-sm")
+						.class(tone_class("text", theme::INK_2)),
+				),
+		);
+	} else {
+		body = body
+			.child(calm::section_heading(&account.name))
+			.child(
+				Text(lead)
+					.class("text-base")
+					.class(tone_class("text", theme::INK_2)),
+			);
+	}
 
 	if empty && !busy && screen.status.get().is_none() {
 		let importer = screen.navigation.clone();
@@ -677,7 +754,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					.child(
 						Text(label.to_owned())
 							.class("text-[0.8125rem] font-bold tracking-wider")
-							.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+							.class(tone_class("text", theme::INK_2)),
 					)
 					.child(
 						Text(money(minor))
@@ -690,7 +767,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					.aria_hidden(true)
 					// A phone stacks the three figures, so the signs step aside.
 					.class("pb-0.5 text-xl max-[599px]:hidden")
-					.class(leptoskit_skribble::ink::tone_class("text", theme::INK_3))
+					.class(tone_class("text", theme::INK_3))
 			};
 			View()
 				.test_id("bank-gap-sum")
@@ -742,17 +819,6 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	// quieter, each still opening its entry.
 	// Lines that match an entry booked by hand sit apart, so nobody books
 	// the same money twice without looking.
-	let (booked, rest): (Vec<_>, Vec<_>) =
-		rows.into_iter().partition(|row| row.booked_journal_id.is_some());
-	let (likely, waiting): (Vec<_>, Vec<_>) =
-		rest.into_iter().partition(|row| row.suggested_journal_id.is_some());
-	if !waiting.is_empty() || !likely.is_empty() || !booked.is_empty() {
-		body = body.child(
-			Text(waiting_words(waiting.len(), likely.len(), booked.len()))
-				.test_id("bank-lines-count")
-				.class("text-sm font-bold"),
-		);
-	}
 	for (heading, note, group, standing) in [
 		("Waiting to book", None, waiting, Standing::Waiting),
 		(
@@ -766,16 +832,39 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		if group.is_empty() {
 			continue;
 		}
+		let header = wide.then(|| {
+			View()
+				.role(Role::Row)
+				.aria_hidden(true)
+				.class("relative min-h-9 flex-row items-center gap-3 rounded-md px-2")
+				.class(tone_class("bg", theme::MIST))
+				.child(crate::components::ledger_layout::column(
+					"Description",
+					"min-w-0 flex-1",
+					false,
+				))
+				.child(crate::components::ledger_layout::column(
+					"Amount",
+					"w-28 shrink-0",
+					true,
+				))
+				.child(crate::components::ledger_layout::column(
+					"Status",
+					"w-[5.75rem] shrink-0 items-center",
+					false,
+				))
+		});
 		let mut list = View()
 			.role(Role::List)
 			.aria_label(heading)
-			.class("w-full gap-0")
+			.class("w-full gap-1 pt-3")
 			.child(calm::section_heading(heading))
 			.children(note.map(|note| {
 				Text(note)
 					.class("pb-1 text-sm")
-					.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2))
-			}));
+					.class(tone_class("text", theme::INK_2))
+			}))
+			.children(header);
 		for row in group {
 			list = list.child(View().role(Role::ListItem).child(bank_line(screen, row, standing, busy)));
 		}

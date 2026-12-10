@@ -222,9 +222,13 @@ async fn fines_and_fees_show_the_price_today_what_missing_it_costs_and_the_year(
 				.unwrap();
 			tester
 				.get(&Finder::text(format!(
-					"Pay the reduced amount by {said}, 8 days left"
+					"Pay the reduced amount by {said}"
 				)))
 				.unwrap();
+			assert!(
+				!tester.find_all(&Finder::text("8 days left")).is_empty(),
+				"deadline countdown badge shown"
+			);
 			tester.get(&Finder::text("1. Pay online with the PCN number.")).unwrap();
 			// The year's figures can sit below the fold.
 			drawn(&mut tester, "£245.00 on fines and fees in the last 12 months.").await;

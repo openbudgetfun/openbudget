@@ -36,8 +36,20 @@ pub fn SketchPrimary(label: impl Into<String>) -> Element {
 	button(label.into(), ButtonVariant::Primary)
 }
 
+fn button_ink(variant: ButtonVariant, seed: i64, theme: leptoskit_skribble::Theme) -> Ink {
+	use leptoskit_skribble::FillStyle;
+	let canvas = Canvas::new(240.0, 48.0);
+	match variant {
+		ButtonVariant::Primary => Ink::outline(InkShape::Rectangle, canvas, seed, theme)
+			.outlined(crate::theme::PRIMARY_OUTLINE)
+			.filled(FillStyle::Solid, theme.accent()),
+		ButtonVariant::Secondary => Ink::outline(InkShape::Rectangle, canvas, seed, theme)
+			.outlined(crate::theme::SECONDARY_OUTLINE),
+	}
+}
+
 fn button(label: String, variant: ButtonVariant) -> Element {
-	let ink = components::button(variant, 1, OPENBUDGET);
+	let ink = button_ink(variant, 1, OPENBUDGET);
 	let pressable = Pressable(label.clone())
 		.class("w-full items-center justify-center min-h-11 px-5 py-3")
 		.class(BODY)
@@ -221,7 +233,7 @@ pub fn HandButton(
 	#[prop(optional, into)]
 	class: Option<String>,
 ) -> Element {
-	let ink = components::button(variant, seed, theme);
+	let ink = button_ink(variant, seed, theme);
 	let button = drawn_control(
 		Pressable(label.clone())
 			.class("self-start items-center justify-center min-h-11 px-5 py-3")

@@ -167,7 +167,7 @@ impl Selection {
 // category column, a target column that takes what is left but never less
 // than 15rem, and money columns wide enough for "−£12,345.67".
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12rem] min-[1920px]:w-[15rem]";
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12.5rem] min-[1920px]:w-[15.5rem]";
 const PROGRESS: &str =
 	"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[15rem]";
 const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
@@ -354,7 +354,7 @@ fn header(has_targets: bool) -> Element {
 				.role(Role::Row)
 				.class(ROW)
 				.child(column("Category", NAME, false))
-				.child(column("This month's target", PROGRESS, false))
+				.child(column("This month's target", PROGRESS, false).class("min-[900px]:pl-2"))
 				.children(has_targets.then(|| column("Target", TARGET, true)))
 				.child(column("Assigned", MONEY_COLUMN, true))
 				.child(column("Activity", MONEY_COLUMN, true))
@@ -400,6 +400,29 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 /// category shows a tick in place of the bar. The words take a fixed share
 /// of the row, so every bar starts and ends at the same place.
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>) -> Element {
+	let test_id = format!("plan-bar-{}", row.envelope.id.as_deref().unwrap_or_default());
+	if paid(row) && mark.is_none() {
+		return View()
+			.role(Role::Cell)
+			.test_id("plan-cell-target")
+			.class(class)
+			.class("flex-row items-center justify-end min-[900px]:justify-start gap-1.5 min-[900px]:pl-2")
+			.child(
+				View()
+					.test_id(test_id)
+					.aria_hidden(true)
+					.class("shrink-0 flex-row items-center")
+					.child(Icon::Check.draw("size-4", FUNDED_PEN)),
+			)
+			.child(
+				calm::one_line(
+					status(row, currency),
+					Line::Small,
+					&format!("text-start font-bold {}", tone_class("text", FUNDED_PEN)),
+				)
+				.test_id("plan-status"),
+			);
+	}
 	let (words, pen) = match mark {
 		Some(mark) => (mark.to_owned(), BALLPOINT),
 		None => {
@@ -407,21 +430,13 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				status(row, currency),
 				match state(row) {
 					MoneyState::Funded if row.goal.is_none() => INK_2,
-					MoneyState::NothingLeft if paid(row) => FUNDED_PEN,
 					MoneyState::NothingLeft => INK_3,
 					other => other.pen(),
 				},
 			)
 		}
 	};
-	let test_id = format!("plan-bar-{}", row.envelope.id.as_deref().unwrap_or_default());
-	let visual = if paid(row) && mark.is_none() {
-		View()
-			.test_id(test_id)
-			.aria_hidden(true)
-			.class("min-w-12 flex-1 flex-row items-center")
-			.child(Icon::Check.draw("size-5", FUNDED_PEN))
-	} else if row.goal.is_none() && state(row) == MoneyState::Funded && mark.is_none() {
+	let visual = if row.goal.is_none() && state(row) == MoneyState::Funded && mark.is_none() {
 		// With no target there is nothing to measure against: a full bar
 		// would say "done", so the cell keeps only its words.
 		View().test_id(test_id).aria_hidden(true).class("min-w-12 flex-1")
@@ -432,7 +447,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
 		.class(class)
-		.class("flex-row items-center justify-between gap-2 min-[900px]:pl-2")
+		.class("flex-row items-center justify-between gap-3 min-[900px]:gap-2 min-[900px]:pl-2")
 		.child(visual)
 		.child(
 			calm::one_line(
@@ -441,7 +456,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				&format!(
 					"text-end min-[900px]:text-start {}{}",
 					tone_class("text", pen),
-					if mark.is_some() || paid(row) { " font-bold" } else { "" }
+					if mark.is_some() { " font-bold" } else { "" }
 				),
 			)
 			.test_id(if mark.is_some() {
@@ -449,7 +464,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-[55%] shrink-0 items-end min-[900px]:w-[11.5rem] min-[900px]:items-start"),
+			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:items-start"),
 		)
 }
 
@@ -552,8 +567,9 @@ fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Elem
 	let selection = selection.clone();
 	let id = id.to_owned();
 	Pressable(format!("More actions for {name}"))
+		.test_id("plan-row-menu")
 		.class(
-			"min-h-11 min-w-11 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
+			"min-h-11 min-w-11 shrink-0 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
 		)
 		.child(Icon::More.draw("size-4", INK_3).test_id("plan-button-icon"))
 		.on_press(move || {
@@ -875,7 +891,7 @@ fn category(
 			}))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
-		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
+		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center gap-1.5").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
 		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
@@ -1027,17 +1043,20 @@ pub(crate) fn table(
 		let closed = collapsed_groups.contains(group_id);
 		// A group header is one tab stop too: Right reaches its menu.
 		let toggle_focus = FocusRequest::new();
-		let group_menu_focus = FocusRequest::new();
-		let menu = (!group_id.is_empty()).then(|| {
-			inner_control(
-				more(name, "group", group_id, selection),
-				group_menu_focus,
-				move || toggle_focus.request(),
-				None,
-				|_| {},
-			)
-		});
-		let has_menu = menu.is_some();
+		let group_menu_focuses = [FocusRequest::new(), FocusRequest::new()];
+		let group_menu_focus = group_menu_focuses[usize::from(selection.table_layout)];
+		let make_menu = |desktop: bool| {
+			(!group_id.is_empty()).then(|| {
+				inner_control(
+					more(name, "group", group_id, selection),
+					group_menu_focuses[usize::from(desktop)],
+					move || toggle_focus.request(),
+					None,
+					|_| {},
+				)
+			})
+		};
+		let has_menu = !group_id.is_empty();
 		let group_id = group_id.to_owned();
 		let toggle = Pressable(name.to_owned())
 			.focus_on(toggle_focus)
@@ -1073,14 +1092,15 @@ pub(crate) fn table(
 					View()
 						.role(Role::Row)
 						.class(ROW)
+						.class("max-[899px]:gap-2")
 						.class(tone_class("bg", MIST))
 						.child(
 							View()
 								.role(Role::Cell)
 								.class(NAME)
-								.class("flex-row items-center")
+								.class("flex-row items-center gap-1.5")
 								.child(toggle.class("flex-1"))
-								.children(menu),
+								.children(make_menu(true).map(|el| el.class(DESKTOP))),
 						)
 						.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
 						.children(has_targets.then(|| cell(TARGET, None)))
@@ -1101,7 +1121,8 @@ pub(crate) fn table(
 						.child(cell(
 							MONEY_COLUMN,
 							Some(figure(sum(|row| row.available_minor), currency)),
-						)),
+						))
+						.children(make_menu(false).map(|el| el.class("min-[900px]:hidden"))),
 				)
 				.child(calm::rule(Rule::Light));
 		}

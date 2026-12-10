@@ -995,20 +995,24 @@ fn change_row(name: &str, now: &str, after: &str) -> Element {
 	calm::spoken(
 		View()
 			.role(Role::Row)
-			.class("relative min-h-11 w-full flex-row flex-wrap items-center gap-x-3 gap-y-1 py-2")
+			.class("relative min-h-9 min-[900px]:min-h-11 w-full flex-row flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 min-[900px]:py-2")
 			.child(calm::row_rule(Rule::Light))
-			.child(Text(name.to_owned()).class("min-w-0 flex-1 basis-[8rem] text-sm font-semibold"))
+			.child(Text(name.to_owned()).class("min-w-0 flex-1 basis-[7rem] text-sm font-semibold"))
 			.child(
 				View()
-					.class("flex-row items-center gap-2")
+					.class("shrink-0 flex-row items-center gap-2")
 					.child(
 						Text(now.to_owned())
 							.class(FIGURES)
-							.class("text-sm")
+							.class("w-20 text-end text-sm")
 							.class(tone_class("text", INK_2)),
 					)
-					.child(Icon::ArrowRight.draw("size-4", INK_2))
-					.child(Text(after.to_owned()).class(FIGURES).class("text-sm")),
+					.child(Icon::ArrowRight.draw("size-4 shrink-0", INK_2))
+					.child(
+						Text(after.to_owned())
+							.class(FIGURES)
+							.class("w-20 text-end text-sm"),
+					),
 			)
 			.role(Role::Group),
 		format!("{name}: now {now}, after {after}"),
@@ -1131,12 +1135,13 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 		.role(Role::Article)
 		.aria_label(format!("Suggested change: {}", proposal.summary))
 		.test_id("guide-proposal")
-		.class("w-full gap-3 rounded-2xl px-4 py-3")
+		.class("w-full gap-2 min-[900px]:gap-3 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3.5")
+		.class(tone_class("border", crate::theme::GRAPE.pen))
 		.class(tone_class("bg", MIST))
 		.child(
-			Text("Suggested change · needs your yes")
-				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", INK_2)),
+			Text("SUGGESTED · NEEDS YOUR YES")
+				.class("text-[0.8125rem] font-bold tracking-wider")
+				.class(tone_class("text", crate::theme::GRAPE.pen)),
 		)
 		.child(Text(proposal.summary.clone()).class("w-full text-base font-semibold"))
 		.children(caption.map(|caption| {
@@ -1152,11 +1157,16 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 		}))
 		.child(
 			View()
-				.class("w-full flex-row flex-wrap items-center gap-x-4 gap-y-2")
+				.class("w-full flex-row flex-wrap items-center gap-x-3 gap-y-2 pt-0.5")
 				.children(readable.then(|| {
-					SketchButton(apply_label.clone())
-						.unavailable(waiting)
-						.on_press(move || apply(apply_page.clone(), apply_proposal.clone()))
+					View()
+						.class("shrink-0")
+						.child(
+							SketchButton(apply_label.clone())
+								.class("w-auto px-4 py-2")
+								.unavailable(waiting)
+								.on_press(move || apply(apply_page.clone(), apply_proposal.clone())),
+						)
 				}))
 				.child(
 					calm::action("Not now")
@@ -1321,8 +1331,17 @@ fn stream(
 	focus: Option<FocusRequest>,
 	inline: bool,
 ) -> Element {
-	let mut view = View().test_id("guide-stream").class("w-full gap-6");
-	if snapshot.selected.is_none() && snapshot.pending.is_none() && snapshot.currency.is_some() {
+	let empty_start =
+		snapshot.selected.is_none() && snapshot.pending.is_none() && snapshot.currency.is_some();
+	let mut view = View()
+		.test_id("guide-stream")
+		.class("w-full gap-3.5 min-[900px]:gap-6")
+		.class(if empty_start && !inline && snapshot.messages.is_empty() {
+			"min-[900px]:pt-20"
+		} else {
+			""
+		});
+	if empty_start {
 		let mut questions = View()
 			.role(Role::Group)
 			.aria_label("Suggested questions")
@@ -1336,7 +1355,7 @@ fn stream(
 			questions = questions.child(
 				Pressable(question)
 					.aria_description("Puts this question in the message box")
-					.class("min-h-11 justify-center rounded-[1.375rem] border-2 px-4 py-2")
+					.class("min-h-11 justify-center rounded-lg border px-3.5 py-2")
 					.class(tone_class("bg", hue.wash))
 					.class(tone_class("border", hue.pen))
 					.class(tone_class("hover:bg", SELECT))
@@ -1359,24 +1378,26 @@ fn stream(
 					),
 			);
 		}
-		view = view
-			.child(
-				View()
-					.class("w-full flex-row items-start gap-3")
-					.child(crate::routes::index::brand_mark("size-14 mt-1"))
-					.child(
-						View().class("min-w-0 flex-1").child(crate::components::sketch::sticker(
-							crate::theme::SKY,
-							95,
-							View().class("gap-1 px-4 py-3").child(
-								Text("Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.")
-									.class("text-base")
-									.class(crate::theme::LARGE_LEADING),
-							),
-						)),
-					),
-			)
-			.child(questions);
+		view = view.child(
+			View()
+				.class("w-full flex-row items-start gap-3")
+				.child(crate::routes::index::brand_mark("size-12 min-[900px]:size-14 mt-0.5 min-[900px]:mt-1"))
+				.child(
+					View().class("min-w-0 flex-1").child(crate::components::sketch::sticker(
+						crate::theme::SKY,
+						95,
+						View().class("gap-1 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3").child(
+							Text("Hi, I'm your Money Guide. Ask about your money, pick a question below, or come back to an earlier conversation.")
+								.class("text-sm min-[900px]:text-base")
+								.class(crate::theme::LARGE_LEADING),
+						),
+					)),
+				),
+		);
+		if inline && !snapshot.proposals.is_empty() {
+			view = view.child(proposals(page, snapshot, false));
+		}
+		view = view.child(questions);
 	}
 	if let Some(currency) = snapshot.currency.clone() {
 		let context = ViewContext {
@@ -1414,7 +1435,9 @@ fn stream(
 			)
 			.child(calm::status("Money Guide is responding…"));
 	}
-	if inline {
+	let inline_shown_above =
+		inline && snapshot.selected.is_none() && snapshot.pending.is_none() && snapshot.currency.is_some() && !snapshot.proposals.is_empty();
+	if inline && !inline_shown_above {
 		view = view.child(proposals(page, snapshot, false));
 	}
 	view
@@ -1440,12 +1463,12 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 		&& snapshot.status != "Type a question first.";
 	View()
 		.test_id("guide-composer")
-		.class("relative w-full shrink-0 pt-3 pb-3")
+		.class("relative w-full shrink-0 pt-2.5 pb-3 max-[899px]:pb-3")
 		.class(tone_class("bg", PAPER))
 		.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
 		.child(
 			View()
-				.class("w-full max-w-[44rem] gap-2 self-center px-4 min-[600px]:px-6")
+				.class("w-full max-w-[44rem] gap-1.5 min-[900px]:gap-2 self-center px-4 min-[600px]:px-6")
 				.children((!snapshot.status.is_empty()).then(|| {
 					View()
 						.class("w-full flex-row flex-wrap items-center gap-x-3")
@@ -1457,13 +1480,13 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 				}))
 				.child(
 					View()
-						.class("w-full flex-row items-stretch gap-2")
+						.class("w-full flex-row items-center gap-2")
 						.child(
 							sketch_input(
 								TextArea()
 									.aria_label("Message Money Guide")
 									.placeholder("Ask about your money…")
-									.class(concat!("font-[var(--body)]", "!"))
+									.class(concat!("h-11 min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
 									.value(draft.get_untracked())
 									.focus_on(focus)
 									.on_change(move |value| type_page.draft.set(value.to_owned()))
@@ -1587,7 +1610,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		let list_page = page.clone();
 		let showing = snapshot.listing;
 		View()
-			.class("w-full gap-1 px-4 pt-3 min-[600px]:px-6")
+			.class("w-full gap-0.5 px-4 pt-1.5 min-[600px]:px-6")
 			.child(back_to_more(navigation, &route.entity_id))
 			.child(
 				View()
@@ -1622,7 +1645,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		.child(
 			ScrollView().class("min-h-0 w-full flex-1").child(
 				View()
-					.class("w-full max-w-[44rem] self-center px-4 py-5 min-[600px]:px-6")
+					.class("w-full max-w-[44rem] self-center px-4 py-3 pb-6 min-[900px]:px-6 min-[900px]:py-5 min-[900px]:pb-8")
 					.child(main_content),
 			),
 		)
