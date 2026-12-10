@@ -253,8 +253,9 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	// A neutral dim, not a violet wash, so the page behind keeps its colours.
-	light: Rgba::new(0x1f, 0x1a, 0x2e, 89),
+	// A light ink dim, not a violet wash or a grey fog, so the cream page
+	// behind keeps its warmth while the sheet stands in front of it.
+	light: Rgba::new(0x1f, 0x1a, 0x2e, 56),
 	dark: Rgba::new(0x00, 0x00, 0x00, 140),
 };
 
