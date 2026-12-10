@@ -1059,7 +1059,7 @@ mod tests {
 		let tester = WidgetTester::new(
 			|| {
 				View()
-					.child(navigation_row("Book entries"))
+					.child(navigation_row("Entries"))
 					.child(data_row("Total liability", None, "£12.00"))
 					.child(crate::components::calm_ledger::table_row(
 						"1000 Bank current account".into(),

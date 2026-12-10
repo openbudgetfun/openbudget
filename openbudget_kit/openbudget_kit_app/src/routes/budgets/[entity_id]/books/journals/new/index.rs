@@ -381,9 +381,9 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 	}
 
 	calm::page(
-		Some(calm::back(navigation, "Book entries", journals)),
+		Some(calm::back(navigation, "Entries", journals)),
 		None,
-		"Add entry",
+		"New entry",
 		body,
 	)
 }

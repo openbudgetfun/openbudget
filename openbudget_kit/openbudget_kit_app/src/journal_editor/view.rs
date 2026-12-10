@@ -54,10 +54,10 @@ pub(crate) fn frame(
 	back_enabled: bool,
 	back: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let label = if title == "Edit book entry" {
-		"Book entry"
+	let label = if title == "Edit entry" {
+		"Entry"
 	} else {
-		"Add entry"
+		"New entry"
 	};
 	frame_with_back(
 		title,
@@ -89,9 +89,9 @@ fn frame_with_back(title: &str, body: Element, back: Element) -> Element {
 pub(super) fn render(screen: &Screen, title: &str) -> Element {
 	let enabled = screen.exit_enabled();
 	let label = if screen.journal_id.is_some() {
-		"Book entry"
+		"Entry"
 	} else {
-		"Add entry"
+		"New entry"
 	};
 	let leave = screen.clone();
 	let header = View()

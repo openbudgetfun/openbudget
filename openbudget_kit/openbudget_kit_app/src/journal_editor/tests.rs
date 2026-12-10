@@ -412,7 +412,7 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 			press(&mut tester, "Record in Books");
 			reply(fixture.ledger("bankJournal", record).await, 200, journal("posted", "transaction", DATE, "")).await;
 			shown(&mut tester, "Book entry recorded.").await;
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			press(&mut tester, row);
 			reply(fixture.ledger("bankJournal", lookup).await, 200, journal("posted", "transaction", DATE, "")).await;
 			shown(&mut tester, "This transaction already has a book entry.").await;
@@ -644,8 +644,8 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			press(&mut tester, "Account for line 2");
 			assert_scroll_targets(
 				&mut tester,
-				"New book entry",
-				"Back to Add entry",
+				"New entry",
+				"Back to New entry",
 				&[
 					(Some(Role::Radio), "100 Cash"),
 					(Some(Role::Button), "Add line"),
@@ -669,8 +669,8 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			shown(&mut tester, "Balanced").await;
 			assert_scroll_targets(
 				&mut tester,
-				"New book entry",
-				"Back to Add entry",
+				"New entry",
+				"Back to New entry",
 				&[
 					(Some(Role::Button), "Save draft"),
 					(Some(Role::Button), "Post entry"),
@@ -687,8 +687,8 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			tester.get_by_text("3 lines").unwrap();
 			assert_scroll_targets(
 				&mut tester,
-				"New book entry",
-				"Back to Add entry",
+				"New entry",
+				"Back to New entry",
 				&[
 					(Some(Role::Heading), "Post this journal?"),
 					(Some(Role::Button), "Confirm post"),
@@ -730,16 +730,16 @@ async fn clean_direct_entry_returns_through_the_chooser_from_the_compact_header(
 			shown(&mut tester, "Accounts").await;
 			let today = entity_today("Europe/London").unwrap();
 			open_calendar(&mut tester, today);
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			assert!(tester.find(&button("Next month")).is_err());
 			tester.resize(390.0, 400.0).unwrap();
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
 			assert!(!navigation.can_go_back());
 			tester.find(&button("Choose a bank transaction")).unwrap();
 			tester.find(&button("Enter manually")).unwrap();
-			press(&mut tester, "Back to Book entries");
+			press(&mut tester, "Back to Entries");
 			assert_eq!(navigation.current().href().as_str(), LIST);
 			assert!(!navigation.can_go_back());
 			fixture.lookup(json!([])).await;
@@ -792,7 +792,7 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			tester.pump();
 			assert!(tester.get_by_text("Discard unsaved changes?").is_err());
 
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			press(&mut tester, "Keep editing");
 			tester.resize(390.0, TALL_VIEWPORT).unwrap();
 			let reference = tester.find(&Finder::label("Reference")).unwrap();
@@ -803,12 +803,12 @@ async fn dirty_exit_closes_the_picker_and_preserves_edits_until_discarded() {
 			assert_eq!(navigation.previous(), Some(chooser.clone()));
 			fixture.quiet().await;
 
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			press(&mut tester, "Discard changes");
 			assert_eq!(navigation.current(), chooser);
 			assert_eq!(navigation.previous(), Some(journal_list.clone()));
 			assert!(!handle_system_back());
-			press(&mut tester, "Back to Book entries");
+			press(&mut tester, "Back to Entries");
 			assert_eq!(navigation.current(), journal_list);
 			assert_eq!(navigation.previous(), Some(Route::Home));
 			assert!(!handle_system_back());
@@ -1044,7 +1044,7 @@ async fn personal_books_deep_link_does_not_request_a_trial_balance() {
 			)
 			.await;
 			shown(&mut tester, "Books are unavailable for this budget.").await;
-			assert!(tester.find(&button("Book entries")).is_err());
+			assert!(tester.find(&button("Entries")).is_err());
 			fixture.quiet().await;
 		})
 		.await;
@@ -1260,7 +1260,7 @@ async fn post_confirmation_and_retry_use_the_persisted_draft_once() {
 				.await;
 			shown(&mut tester, "2 Dec 2026").await;
 			assert_eq!(navigation.current().href().as_str(), DETAIL);
-			assert!(tester.find(&button("Edit book entry")).is_err());
+			assert!(tester.find(&button("Edit entry")).is_err());
 			assert!(tester.find(&button("Retry")).is_err());
 			fixture.quiet().await;
 		})
@@ -1409,7 +1409,7 @@ async fn a_stale_post_requires_refresh_and_a_fresh_confirmation() {
 				shown(&mut tester, "Loading book entry…").await;
 				fixture.detail(latest.clone(), stored_lines.clone()).await;
 				shown(&mut tester, "J2").await;
-				press(&mut tester, "Edit book entry");
+				press(&mut tester, "Edit entry");
 				shown(&mut tester, "Loading journal editor…").await;
 				fixture.settings().await;
 				fixture.lookup(json!([latest])).await;
@@ -1544,13 +1544,13 @@ async fn unknown_create_cannot_be_replayed_after_reopening_the_editor() {
 			assert!(tester.find(&button("Post entry")).is_err());
 			fixture.quiet().await;
 
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			assert_eq!(navigation.current().href().as_str(), CHOOSER);
-			press(&mut tester, "Back to Book entries");
+			press(&mut tester, "Back to Entries");
 			fixture.lookup(json!([])).await;
 			shown(&mut tester, "No book entries yet.").await;
 			press(&mut tester, "New entry");
-			shown(&mut tester, "Add entry").await;
+			shown(&mut tester, "New entry").await;
 			press(&mut tester, "Enter manually");
 			assert_eq!(navigation.current().href().as_str(), NEW);
 			fixture.settings().await;
@@ -1835,7 +1835,7 @@ async fn a_new_entry_kept_for_later_comes_back_until_it_is_discarded() {
 			enter(&mut tester, "Reference", "Kept ref");
 			amount(&mut tester, "Debit for line 1 (GBP)", "4.20");
 
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			shown(&mut tester, "Discard unsaved changes?").await;
 			press(&mut tester, "Keep for later");
 			assert_eq!(navigation.current(), chooser);
@@ -1853,7 +1853,7 @@ async fn a_new_entry_kept_for_later_comes_back_until_it_is_discarded() {
 			);
 
 			// A kept entry is still unsaved: leaving asks again.
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			shown(&mut tester, "Discard unsaved changes?").await;
 			press(&mut tester, "Discard changes");
 			assert_eq!(navigation.current(), chooser);
@@ -1868,7 +1868,7 @@ async fn a_new_entry_kept_for_later_comes_back_until_it_is_discarded() {
 				figure(&tester, "Debit for line 1 (GBP)").as_deref(),
 				Some("Empty")
 			);
-			press(&mut tester, "Back to Add entry");
+			press(&mut tester, "Back to New entry");
 			assert_eq!(navigation.current(), chooser);
 			fixture.quiet().await;
 		})

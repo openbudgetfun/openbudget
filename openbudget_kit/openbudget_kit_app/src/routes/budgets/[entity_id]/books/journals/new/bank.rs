@@ -865,7 +865,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 	let fallback = |body| {
 		let navigation = navigation.clone();
 		let parent = parent.clone();
-		frame("Bank transaction", body, true, move || {
+		frame("Bank lines", body, true, move || {
 			return_to(&navigation, parent.clone())
 		})
 	};
@@ -923,7 +923,7 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 		content = content.child(Text(message).role(Role::Status));
 	}
 
-	frame("Bank transaction", content.child(body), !busy, move || {
+	frame("Bank lines", content.child(body), !busy, move || {
 		back.status.set(None);
 		if back.review.get_untracked().is_some() {
 			back.review.set(None);

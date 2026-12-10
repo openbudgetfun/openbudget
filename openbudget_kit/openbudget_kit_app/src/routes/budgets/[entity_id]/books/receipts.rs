@@ -375,7 +375,7 @@ fn table(
 		.child(ledger_layout::column("Type", "w-48 shrink-0", false))
 		.child(ledger_layout::column("Entry date", "w-32 shrink-0", false))
 		.child(ledger_layout::column(
-			"Book entry",
+			"Entry",
 			"min-w-0 flex-[2]",
 			false,
 		))

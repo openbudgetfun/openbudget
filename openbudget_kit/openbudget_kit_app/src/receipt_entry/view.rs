@@ -37,9 +37,9 @@ pub(super) fn render(screen: &Screen) -> Element {
 		let back_label = if state.step != Step::Choose {
 			"Receipt"
 		} else if attach {
-			"Book entry"
+			"Entry"
 		} else {
-			"Add entry"
+			"New entry"
 		};
 		let back = calm::back_action(back_label)
 			.unavailable((state.busy == Busy::Saving).then_some("Wait until the receipt is saved."))
