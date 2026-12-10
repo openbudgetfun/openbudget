@@ -634,7 +634,7 @@ fn budget_step(
 		)
 		.child(
 			ledger_layout::quiet_action(
-				"Another currency, country or time zone",
+				"Other currency or country",
 				if open { Icon::Up } else { Icon::Down },
 			)
 			.aria_expanded(open)

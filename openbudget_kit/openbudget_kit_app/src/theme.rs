@@ -148,7 +148,7 @@ pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x
 /// Grape, the brand's own violet: looking back in Reflect.
 pub const GRAPE: Hue = hue((0x6a_43_d9, 0xb9_a6_ff), (0xe6_dd_ff, 0x2e_24_5c), 0x8b_6c_f6);
 /// Sun, from the coin in the mark: what repeats, and what money kept.
-pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3f_2d_0c), 0xff_c8_3d);
+pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3a_2e_1e), 0xff_c8_3d);
 /// Sky: the Money Guide and anything it suggests.
 pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
@@ -159,7 +159,7 @@ pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x
 pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
 
 /// Orange: a category hue, between sun and coral.
-pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x40_24_16), 0xff_93_2e);
+pub const ORANGE: Hue = hue((0x9a_45_00, 0xff_b0_66), (0xff_e6_cc, 0x45_25_2a), 0xff_93_2e);
 /// Magenta: a category hue, deeper and bluer than pink.
 pub const MAGENTA: Hue = hue((0x96_1e_a3, 0xf0_99_ff), (0xf7_dd_fa, 0x36_18_46), 0xd2_5b_e0);
 /// Indigo: a category hue, between sky and grape.
@@ -510,7 +510,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
-		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1}}
+		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
@@ -1051,7 +1051,7 @@ mod source_tests {
 		use super::*;
 
 		let css = budget_chrome_css();
-		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1}"));
+		assert!(css.contains("::placeholder{color:var(--budget-placeholder);opacity:1;font-weight:400}"));
 		assert!(css.contains("outline:3px solid var(--budget-focus);outline-offset:2px"));
 		assert!(css.contains("box-shadow:0 0 0 2px var(--budget-focus-gap)"));
 		assert!(css.contains("box-shadow:inset 0 0 0 5px var(--budget-focus-gap)"));

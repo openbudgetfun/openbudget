@@ -89,7 +89,7 @@ async fn settings_says_what_the_budget_is_and_saves_a_rename_once_with_undo() {
 			let (mut tester, navigation) = ready(&mut api, 1440.0, household()).await;
 			assert_eq!(navigation.current().href().as_str(), PATH);
 			tester
-				.find(&Finder::aria_role(Role::Heading, "Settings"))
+				.find(&Finder::aria_role(Role::Heading, "More"))
 				.unwrap();
 			// What cannot change here reads as one phrase each.
 			tester.find(&Finder::label("Kind: Personal")).unwrap();
@@ -389,7 +389,7 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = ready(&mut api, 1440.0, household()).await;
-			// Documents stays in Settings on wide screens. The sidebar has Recurring.
+			// Documents stays in More on wide screens. The sidebar has Recurring.
 			tester.find(&link("Documents")).unwrap();
 			tester.tap(&link("Recurring")).unwrap();
 			assert_eq!(navigation.current(), Recurring::new("home").into());

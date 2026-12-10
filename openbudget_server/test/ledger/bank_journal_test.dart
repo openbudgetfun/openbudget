@@ -89,6 +89,45 @@ void main() {
   });
 
   test(
+    'the bank list offers an entry booked by hand as probably the line',
+    () async {
+      final lines = LedgerLineBuilder(book.baseCurrency);
+      final bank = await book.linkedAccount(
+        await book.reloadAccount(account.id!),
+      );
+      // A different amount and an entry too far away are never offered.
+      await book.post(
+        _date.add(const Duration(days: 2)),
+        [lines.debit(expense, 999), lines.credit(bank, 999)],
+        reference: 'WRONG-1',
+      );
+      await book.post(
+        _date.add(const Duration(days: 20)),
+        [lines.debit(expense, 1250), lines.credit(bank, 1250)],
+        reference: 'LATE-1',
+      );
+      final byHand = await book.post(
+        _date.add(const Duration(days: 2)),
+        [lines.debit(expense, 1250), lines.credit(bank, 1250)],
+        reference: 'HALE-22',
+      );
+      final view = await imported();
+      expect(view.bookedJournalId, isNull);
+      expect(view.suggestedJournalId, byHand.id);
+      expect(view.suggestedJournalReference, 'HALE-22');
+
+      // Once the entry is reversed it no longer stands for the line.
+      await book.endpoint.reverseJournal(book.session, byHand.id!, _date);
+      final listed = await book.endpoint.listBankTransactions(
+        book.session,
+        book.entity.id!,
+        account.id!,
+      );
+      expect(listed.items.single.suggestedJournalId, isNull);
+    },
+  );
+
+  test(
     'concurrent selections post one ledger effect and preserve the register',
     () async {
       await _transaction.create(

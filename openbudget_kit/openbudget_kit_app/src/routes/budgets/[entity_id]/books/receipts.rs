@@ -148,19 +148,34 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 									.child(Text("Attach").class("text-sm font-bold").class(tone_class("text", words))),
 							)
 					});
+					// On a phone the date goes under the entry and the amount
+					// over Attach, so the entry's name keeps the width.
 					View()
 						.role(Role::ListItem)
-						.class("relative min-h-12 flex-row items-center gap-3 px-2")
+						.class("relative min-h-12 flex-row items-center gap-3 px-2 py-1")
 						.child(calm::row_rule(Rule::Light))
 						.child(
 							Text(display_date(&journal.date))
 								.class(FIGURES)
-								.class("w-28 shrink-0 text-sm")
+								.class("w-28 shrink-0 text-sm max-[599px]:hidden")
 								.class(tone_class("text", INK_2)),
 						)
-						.child(View().class("min-w-0 flex-1").child(entry_link(navigation, entity_id, journal)))
-						.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
-						.children(attach)
+						.child(
+							View()
+								.class("min-w-0 flex-1")
+								.child(entry_link(navigation, entity_id, journal))
+								.child(
+									Text(display_date(&journal.date))
+										.class("text-[0.8125rem] min-[600px]:hidden")
+										.class(tone_class("text", INK_2)),
+								),
+						)
+						.child(
+							View()
+								.class("shrink-0 items-end min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-3")
+								.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
+								.children(attach),
+						)
 				})),
 		)
 }

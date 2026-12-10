@@ -508,7 +508,7 @@ fn transmit_private(page: Guide, message: String) {
 			.await
 			.map_err(|problem| problem.message()),
 			Err(error) if offline(error) => Err(OFFLINE.to_owned()),
-			Err(_) => Err("Could not start the private guide. Check privacy mode in Settings.".to_owned()),
+			Err(_) => Err("Could not start the private guide. Check privacy mode in More.".to_owned()),
 		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;

@@ -28,6 +28,8 @@ abstract class TransactionView
     this.payeeName,
     this.transferPeer,
     this.bookedJournalId,
+    this.suggestedJournalId,
+    this.suggestedJournalReference,
   });
 
   factory TransactionView({
@@ -38,6 +40,8 @@ abstract class TransactionView
     String? payeeName,
     _io7yhe8n.TransferPeerView? transferPeer,
     _isc.UuidValue? bookedJournalId,
+    _isc.UuidValue? suggestedJournalId,
+    String? suggestedJournalReference,
   }) = _TransactionViewImpl;
 
   factory TransactionView.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -61,6 +65,13 @@ abstract class TransactionView
           : _isc.UuidValueJsonExtension.fromJson(
               jsonSerialization['bookedJournalId'],
             ),
+      suggestedJournalId: jsonSerialization['suggestedJournalId'] == null
+          ? null
+          : _isc.UuidValueJsonExtension.fromJson(
+              jsonSerialization['suggestedJournalId'],
+            ),
+      suggestedJournalReference:
+          jsonSerialization['suggestedJournalReference'] as String?,
     );
   }
 
@@ -82,6 +93,14 @@ abstract class TransactionView
   /// exists. Only the Books bank list fills it.
   _isc.UuidValue? bookedJournalId;
 
+  /// A posted book entry with no bank line of its own that moves this
+  /// account by the same amount within a week: probably this line booked
+  /// by hand. Only the Books bank list fills it, for lines not yet booked.
+  _isc.UuidValue? suggestedJournalId;
+
+  /// That entry's reference, such as `HALE-22`, to show beside the line.
+  String? suggestedJournalReference;
+
   /// Returns a shallow copy of this [TransactionView]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -94,6 +113,8 @@ abstract class TransactionView
     _io7yhe8n.TransferPeerView? transferPeer =
         const _UndefinedTransactionView$transferPeer(),
     _isc.UuidValue? bookedJournalId = const _isc.$UndefinedUuidValue(),
+    _isc.UuidValue? suggestedJournalId = const _isc.$UndefinedUuidValue(),
+    String? suggestedJournalReference,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -106,6 +127,10 @@ abstract class TransactionView
       if (payeeName != null) 'payeeName': payeeName,
       if (transferPeer != null) 'transferPeer': transferPeer?.toJson(),
       if (bookedJournalId != null) 'bookedJournalId': bookedJournalId?.toJson(),
+      if (suggestedJournalId != null)
+        'suggestedJournalId': suggestedJournalId?.toJson(),
+      if (suggestedJournalReference != null)
+        'suggestedJournalReference': suggestedJournalReference,
     };
   }
 
@@ -121,6 +146,10 @@ abstract class TransactionView
       if (transferPeer != null)
         'transferPeer': transferPeer?.toJsonForProtocol(),
       if (bookedJournalId != null) 'bookedJournalId': bookedJournalId?.toJson(),
+      if (suggestedJournalId != null)
+        'suggestedJournalId': suggestedJournalId?.toJson(),
+      if (suggestedJournalReference != null)
+        'suggestedJournalReference': suggestedJournalReference,
     };
   }
 
@@ -146,6 +175,8 @@ class _TransactionViewImpl extends TransactionView {
     String? payeeName,
     _io7yhe8n.TransferPeerView? transferPeer,
     _isc.UuidValue? bookedJournalId,
+    _isc.UuidValue? suggestedJournalId,
+    String? suggestedJournalReference,
   }) : super._(
          transaction: transaction,
          lines: lines,
@@ -154,6 +185,8 @@ class _TransactionViewImpl extends TransactionView {
          payeeName: payeeName,
          transferPeer: transferPeer,
          bookedJournalId: bookedJournalId,
+         suggestedJournalId: suggestedJournalId,
+         suggestedJournalReference: suggestedJournalReference,
        );
 
   /// Returns a shallow copy of this [TransactionView]
@@ -169,6 +202,8 @@ class _TransactionViewImpl extends TransactionView {
     _io7yhe8n.TransferPeerView? transferPeer =
         const _UndefinedTransactionView$transferPeer(),
     _isc.UuidValue? bookedJournalId = const _isc.$UndefinedUuidValue(),
+    _isc.UuidValue? suggestedJournalId = const _isc.$UndefinedUuidValue(),
+    Object? suggestedJournalReference = _Undefined,
   }) {
     return TransactionView(
       transaction: transaction ?? this.transaction.copyWith(),
@@ -182,6 +217,12 @@ class _TransactionViewImpl extends TransactionView {
       bookedJournalId: bookedJournalId is _isc.UndefinedSentinel
           ? this.bookedJournalId
           : bookedJournalId,
+      suggestedJournalId: suggestedJournalId is _isc.UndefinedSentinel
+          ? this.suggestedJournalId
+          : suggestedJournalId,
+      suggestedJournalReference: suggestedJournalReference is String?
+          ? suggestedJournalReference
+          : this.suggestedJournalReference,
     );
   }
 }

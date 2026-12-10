@@ -255,7 +255,7 @@ pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
 			// the row says both and the two figures agree.
 			if row.goal_underfunded_minor > over {
 				format!(
-					"Overspent by {} · needs {}",
+					"Over {} · needs {}",
 					budget_amount(over, currency),
 					budget_amount(row.goal_underfunded_minor, currency)
 				)
@@ -406,6 +406,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			(
 				status(row, currency),
 				match state(row) {
+					MoneyState::Funded if row.goal.is_none() => INK_2,
 					MoneyState::NothingLeft if paid(row) => FUNDED_PEN,
 					MoneyState::NothingLeft => INK_3,
 					other => other.pen(),
@@ -420,6 +421,10 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			.aria_hidden(true)
 			.class("min-w-12 flex-1 flex-row items-center")
 			.child(Icon::Check.draw("size-5", FUNDED_PEN))
+	} else if row.goal.is_none() && state(row) == MoneyState::Funded && mark.is_none() {
+		// With no target there is nothing to measure against: a full bar
+		// would say "done", so the cell keeps only its words.
+		View().test_id(test_id).aria_hidden(true).class("min-w-12 flex-1")
 	} else {
 		bar(row).test_id(test_id).class("min-w-12 flex-1")
 	};
