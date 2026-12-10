@@ -1484,6 +1484,8 @@ enum Filter {
 	All,
 	Out,
 	In,
+	/// Money moved into one of the budget's own categories each time.
+	TopUps,
 }
 
 /// Money a schedule moves into one of the budget's own categories, such as a
@@ -1515,6 +1517,7 @@ impl Filter {
 			Self::All => true,
 			Self::Out => schedule.row.amount_minor < 0,
 			Self::In => schedule.row.amount_minor > 0 && !tops_up(&schedule.row),
+			Self::TopUps => tops_up(&schedule.row),
 		}
 	}
 
@@ -1523,6 +1526,7 @@ impl Filter {
 			Self::All => "All",
 			Self::Out => "Going out",
 			Self::In => "Coming in",
+			Self::TopUps => "Top-ups",
 		}
 	}
 }
@@ -1539,19 +1543,24 @@ fn schedules(
 		.role(Role::Group)
 		.aria_label("Show")
 		.class("flex-row flex-wrap items-center gap-2")
-		.children([Filter::All, Filter::Out, Filter::In].map(|choice| {
+		// Every schedule falls under one chip besides All, so the counts add
+		// up; top-ups get theirs only when there are some.
+		.children([Filter::All, Filter::Out, Filter::In, Filter::TopUps].into_iter().filter_map(|choice| {
 			let count = snapshot
 				.schedules
 				.iter()
 				.filter(|schedule| choice.includes(schedule))
 				.count();
-			chip(
+			if choice == Filter::TopUps && count == 0 && chosen != Filter::TopUps {
+				return None;
+			}
+			Some(chip(
 				&format!("{} · {count}", choice.label()),
 				format!("{}, {count}", choice.label()),
 				choice == chosen,
 				None,
 			)
-			.on_press(move || filter.set(choice))
+			.on_press(move || filter.set(choice)))
 		}));
 	let rows: Vec<_> = snapshot
 		.schedules
@@ -2989,5 +2998,41 @@ mod day_figure_tests {
 		assert_eq!(super::day_figure(196_000, "GBP"), "£1,960");
 		assert_eq!(super::day_figure(284_443, "GBP"), "£2,844");
 		assert_eq!(super::day_figure(1_250_000, "GBP"), "£12.5k");
+	}
+}
+
+#[cfg(test)]
+mod filter_tests {
+	use super::Filter;
+	use super::Schedule;
+
+	fn schedule(amount: i64, envelope: Option<&str>) -> Schedule {
+		Schedule::parse(
+			serde_json::from_value(serde_json::json!({
+				"id": "s", "entityId": "e", "accountId": "a", "description": "d",
+				"amountMinor": amount, "frequency": "monthly",
+				"nextDate": "2027-01-02T00:00:00.000Z", "envelopeId": envelope, "isActive": true,
+			}))
+			.unwrap(),
+		)
+		.unwrap()
+	}
+
+	#[test]
+	fn every_schedule_counts_under_one_chip_besides_all() {
+		let schedules = [
+			schedule(-5_000, Some("rent")),
+			schedule(300_000, None),
+			schedule(20_000, Some("rainy")),
+		];
+		for schedule in &schedules {
+			let under = [Filter::Out, Filter::In, Filter::TopUps]
+				.into_iter()
+				.filter(|filter| filter.includes(schedule))
+				.count();
+			assert_eq!(under, 1, "{}", schedule.row.amount_minor);
+			assert!(Filter::All.includes(schedule));
+		}
+		assert!(Filter::TopUps.includes(&schedules[2]));
 	}
 }
