@@ -9,3 +9,6 @@ fields:
   payeeName: String?
   ### The other leg, when this transaction is part of a transfer.
   transferPeer: TransferPeerView?
+  ### The posted or draft book entry made from this bank line, when one
+  ### exists. Only the Books bank list fills it.
+  bookedJournalId: UuidValue?

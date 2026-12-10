@@ -395,6 +395,74 @@ fn amount(row: &TransactionView) -> String {
 	)
 }
 
+/// How many lines wait and how many are booked, in words.
+fn waiting_words(waiting: usize, booked: usize) -> String {
+	let lines = |count: usize| if count == 1 { "1 line".to_owned() } else { format!("{count} lines") };
+	match (waiting, booked) {
+		(0, _) => format!("Every line here is in the books ({})", lines(booked)),
+		(_, 0) => format!("{} to book", lines(waiting)),
+		_ => format!("{} to book, {} already in the books", lines(waiting), booked),
+	}
+}
+
+/// One bank line: who and when on the left, then the money with a sign for
+/// money in (never a minus), and a tag saying whether it still needs booking.
+fn bank_line(screen: &Screen, row: TransactionView, done: bool, busy: bool) -> Element {
+	use leptoskit_skribble::ink::tone_class;
+	let label = title(&row).to_owned();
+	let money_in = row.transaction.amount_minor > 0;
+	let figure = crate::components::balances::activity_amount(
+		row.transaction.amount_minor,
+		&row.account_currency_code,
+	);
+	let (hue, tag) = if done {
+		(theme::MINT, "✓ Booked")
+	} else {
+		(theme::SUN, "Book")
+	};
+	let (wash, words) = hue.badge();
+	let action = screen.clone();
+	Pressable(label.clone())
+		.aria_description(format!(
+			"{}, {}, {}",
+			if money_in { format!("{figure} in") } else { format!("{figure} out") },
+			date(&row),
+			if done { "already in the books" } else { "waiting to book" }
+		))
+		.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-1 py-2")
+		.class(tone_class("hover:bg", theme::MIST))
+		.child(crate::components::calm::row_rule(crate::components::calm::Rule::Light))
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-1")
+				.child(calm::one_line(label, calm::Line::Body, ""))
+				.child(
+					Text(date(&row))
+						.class("text-sm")
+						.class(tone_class("text", theme::INK_2)),
+				),
+		)
+		.child(
+			View().class("w-28 shrink-0 items-end").child(
+				Text(figure)
+					.class(theme::FIGURES)
+					.class("text-base")
+					.class(tone_class("text", if money_in { theme::MINT.pen } else { theme::INK })),
+			),
+		)
+		.child(
+			View()
+				.class("w-24 shrink-0 items-center rounded-[0.5625rem] border px-2 py-0.5 max-[599px]:w-auto")
+				.class(tone_class("bg", wash))
+				.class(tone_class("border", hue.pen))
+				.aria_hidden(true)
+				.child(Text(tag).class("text-sm font-bold").class(tone_class("text", words))),
+		)
+		.child(crate::components::calm::chevron())
+		.enabled(!busy)
+		.on_press(move || action.resolve(row.clone(), None))
+}
+
 fn category_label(category: &LedgerAccount, money_in: bool) -> &'static str {
 	match (category.account_type.as_str(), money_in) {
 		("expense", true) => "Expense refund",
@@ -512,7 +580,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	let lead = if empty {
 		format!("{balance} at the bank.")
 	} else {
-		format!("{balance} at the bank. Pick a line that isn't in the books yet to book it.")
+		format!("{balance} at the bank. Pick a line waiting to book to put it in the books.")
 	};
 	let mut body = View()
 		.class("gap-3")
@@ -620,26 +688,30 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		);
 	}
 
-	for row in rows {
-		let label = title(&row).to_owned();
-		let action = screen.clone();
+	// The lines still to book come first; those already in the books follow,
+	// quieter, each still opening its entry.
+	let (booked, waiting): (Vec<_>, Vec<_>) =
+		rows.into_iter().partition(|row| row.booked_journal_id.is_some());
+	if !waiting.is_empty() || !booked.is_empty() {
 		body = body.child(
-			Pressable(label.clone())
-				.class("min-h-11 flex-row items-center justify-between py-2")
-				.child(crate::components::calm::row_rule(
-					crate::components::calm::Rule::Light,
-				))
-				.child(
-					View()
-						.class("gap-1")
-						.child(Text(label))
-						.child(Text(date(&row)).class("text-sm")),
-				)
-				.child(Text(amount(&row)).class(theme::FIGURES))
-				.child(crate::components::calm::chevron())
-				.enabled(!busy)
-				.on_press(move || action.resolve(row.clone(), None)),
+			Text(waiting_words(waiting.len(), booked.len()))
+				.test_id("bank-lines-count")
+				.class("text-sm font-bold"),
 		);
+	}
+	for (heading, group, done) in [("Waiting to book", waiting, false), ("Already in the books", booked, true)] {
+		if group.is_empty() {
+			continue;
+		}
+		let mut list = View()
+			.role(Role::List)
+			.aria_label(heading)
+			.class("w-full gap-0")
+			.child(calm::section_heading(heading));
+		for row in group {
+			list = list.child(View().role(Role::ListItem).child(bank_line(screen, row, done, busy)));
+		}
+		body = body.child(list);
 	}
 
 	if screen.cursor.get().is_some() {
@@ -795,4 +867,16 @@ pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
 			return_to(&back.navigation, parent.clone());
 		}
 	})
+}
+
+#[cfg(test)]
+mod line_tests {
+	use super::waiting_words;
+
+	#[test]
+	fn the_count_says_what_waits_and_what_is_booked() {
+		assert_eq!(waiting_words(1, 0), "1 line to book");
+		assert_eq!(waiting_words(3, 2), "3 lines to book, 2 already in the books");
+		assert_eq!(waiting_words(0, 1), "Every line here is in the books (1 line)");
+	}
 }

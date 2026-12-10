@@ -358,13 +358,27 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 				200,
 				json!({"items":[{"transaction":{"id":"bank-row", "accountId":"bank", "revision":2, "date":DATE,
 					"amountMinor":-1250, "description":"Statement text"}, "accountName":"Checking",
-					"accountCurrencyCode":"GBP", "payeeName":"Synthetic merchant", "lines":[]}]}),
+					"accountCurrencyCode":"GBP", "payeeName":"Synthetic merchant", "lines":[]},
+					{"transaction":{"id":"booked-row", "accountId":"bank", "revision":1, "date":"2026-11-20T00:00:00.000Z",
+					"amountMinor":4000, "description":"Paid in"}, "accountName":"Checking",
+					"accountCurrencyCode":"GBP", "payeeName":"Client payment", "lines":[],
+					"bookedJournalId":"saved"}]}),
 			).await;
 			let bank_date = "2 Dec 2026";
 			let row = "Synthetic merchant";
 			shown(&mut tester, row).await;
+			// Waiting lines first, booked ones after, each tagged; money out
+			// carries no minus, money in a plus.
+			tester.get_by_text("1 line to book, 1 already in the books").unwrap();
+			tester.get_by_text("Waiting to book").unwrap();
+			tester.get_by_text("Already in the books").unwrap();
+			tester.get_by_text("✓ Booked").unwrap();
+			tester.get_by_text("£12.50").unwrap();
+			tester.get_by_text("+£40.00").unwrap();
+			let waiting = tester.get(&Finder::aria_role(Role::Button, row)).unwrap().frame;
+			let booked = tester.get(&Finder::aria_role(Role::Button, "Client payment")).unwrap().frame;
+			assert!(waiting.y < booked.y, "waiting lines lead");
 			tester.get_by_text(bank_date).unwrap();
-			tester.get_by_text("-£12.50").unwrap();
 			press(&mut tester, row);
 			let lookup = json!({"entityId":"book", "accountId":"bank", "transactionId":"bank-row", "revision":2, "categoryId":null});
 			reply(fixture.ledger("bankJournal", lookup.clone()).await, 200, Value::Null).await;
