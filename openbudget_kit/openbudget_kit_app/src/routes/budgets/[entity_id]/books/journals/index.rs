@@ -130,7 +130,7 @@ fn accounts_line(journal: &Journal) -> Option<(String, String)> {
 /// each row opening the entry.
 #[component]
 pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: String) -> Element {
-	let mut view = View().role(Role::List).aria_label("Book entries");
+	let mut view = View().role(Role::List).aria_label("Entries");
 	if items.is_empty() {
 		return calm::empty("No book entries yet.", None);
 	}
@@ -307,7 +307,7 @@ pub(crate) fn register_table(
 	});
 	View()
 		.role(Role::Table)
-		.aria_label("Book entries")
+		.aria_label("Entries")
 		.test_id("journal-register")
 		.class("w-full")
 		.child(head)
@@ -527,7 +527,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		return View()
 			.class("gap-3 p-4")
-			.child(calm::title_in("Book entries", crate::theme::TEAL))
+			.child(calm::title_in("Entries", crate::theme::TEAL))
 			.child(Text("Sign in to see book entries."))
 			.child(
 				HandButton::builder()

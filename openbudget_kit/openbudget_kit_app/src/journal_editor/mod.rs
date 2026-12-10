@@ -33,7 +33,7 @@ use crate::services::session::SessionError;
 use crate::services::session::{self};
 use crate::services::tasks;
 
-const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Book entries before creating another entry. New drafts for this entity are paused for this session.";
+const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Entries before creating another entry. New drafts for this entity are paused for this session.";
 const DRAFT_CHANGED: &str =
 	"This draft changed before posting. Open the journal to review the latest version.";
 
@@ -657,9 +657,9 @@ fn refused(error: &SessionError) -> bool {
 
 pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navigation) -> Element {
 	let title = if journal_id.is_some() {
-		"Edit book entry"
+		"Edit entry"
 	} else {
-		"New book entry"
+		"New entry"
 	};
 	let fallback = |body| {
 		let navigation = navigation.clone();

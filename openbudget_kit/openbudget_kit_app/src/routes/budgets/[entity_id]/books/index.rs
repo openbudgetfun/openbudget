@@ -1185,7 +1185,7 @@ fn account_detail(
 	};
 	body = body.child(
 		View().class("pt-3 gap-1").child(entries).child(
-			Text("Book entries lists every account's entries together.")
+			Text("Entries lists every account's entries together.")
 				.class("text-sm")
 				.class(tone_class("text", INK_3)),
 		),

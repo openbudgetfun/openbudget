@@ -573,19 +573,19 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/new",
 			"A photo or PDF, read for you.",
-			Some("Back to Book entries"),
+			Some("Back to Entries"),
 			vec![],
 		),
 		(
 			"/budgets/company/books/journals/new/bank",
 			"Add a checking, savings or credit card account before importing bank transactions.",
-			Some("Back to Add entry"),
+			Some("Back to New entry"),
 			vec![ok("account/list", json!({"entityId":"company"}), json!([]))],
 		),
 		(
 			"/budgets/company/books/journals/new/manual",
 			"There are no active accounts that accept manual entries.",
-			Some("Back to Add entry"),
+			Some("Back to New entry"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
@@ -603,7 +603,7 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/new/receipt",
 			"Choose a JPEG, PNG or PDF up to 12 MB.",
-			Some("Back to Add entry"),
+			Some("Back to New entry"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
@@ -616,13 +616,13 @@ async fn resting_routes_keep_actions_quiet() {
 		(
 			"/budgets/company/books/journals/entry",
 			"fixture.pdf",
-			Some("Back to Book entries"),
+			Some("Back to Entries"),
 			detail_requests(&company, "draft"),
 		),
 		(
 			"/budgets/company/books/journals/entry",
 			"fixture.pdf",
-			Some("Back to Book entries"),
+			Some("Back to Entries"),
 			detail_requests(&company, "posted"),
 		),
 	];
@@ -897,7 +897,7 @@ async fn fresh_company_book_links_resume_only_for_the_authorized_entity() {
 				assert!(!navigation.back());
 
 				if path == BANK {
-					tester.tap(&button("Back to Add entry")).unwrap();
+					tester.tap(&button("Back to New entry")).unwrap();
 					assert_eq!(
 						navigation.current().href().as_str(),
 						"/budgets/studio/books/journals/new"
@@ -1481,7 +1481,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				&Finder::text("No posted balances for this period."),
 			)
 			.await;
-			tester.get(&button("Book entries")).unwrap();
+			tester.get(&button("Entries")).unwrap();
 			assert_eq!(
 				navigation.current().href().as_str(),
 				"/budgets/company/books"

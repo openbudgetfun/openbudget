@@ -214,14 +214,17 @@ impl Structure {
 			"new-group" => {
 				(
 					"Add a group".into(),
-					self.name(
-						&month.entity_id,
-						"",
-						"Group name",
-						"Add group",
-						&taken,
-						Command::AddGroup,
-					),
+					View()
+						.class("gap-8")
+						.child(self.name(
+							&month.entity_id,
+							"",
+							"Group name",
+							"Add group",
+							&taken,
+							Command::AddGroup,
+						))
+						.children(groups_so_far(month)),
 				)
 			}
 			"hidden" => {
@@ -418,6 +421,83 @@ impl Structure {
 			.on_key(move |key| command_enter(key, &*save))
 	}
 
+}
+
+/// The groups the budget has now, each with its categories and what the
+/// month assigns them, so a new group is named beside the ones it joins.
+fn groups_so_far(month: &BudgetMonth) -> Option<Element> {
+	let rows: Vec<Element> = month
+		.categories
+		.iter()
+		.filter(|group| !group.is_hidden)
+		.filter_map(|group| {
+			let id = group.id.as_deref()?;
+			let members: Vec<&EnvelopeMonth> = month
+				.envelopes
+				.iter()
+				.filter(|row| row.envelope.category_id == id && !row.envelope.is_hidden)
+				.collect();
+			let assigned = members
+				.iter()
+				.map(|row| row.allocated_minor)
+				.fold(0_i64, i64::saturating_add);
+			let count = members.len();
+			let names = members
+				.iter()
+				.take(3)
+				.map(|row| row.envelope.name.as_str())
+				.collect::<Vec<_>>()
+				.join(", ");
+			let more = count.saturating_sub(3);
+			let detail = match (count, more) {
+				(0, _) => "No categories yet".to_owned(),
+				(_, 0) => names,
+				_ => format!("{names} and {more} more"),
+			};
+			let figure = budget_amount(assigned, &month.currency_code);
+			let hue = crate::theme::hue_for(&group.name);
+			Some(
+				View()
+					.role(Role::ListItem)
+					.aria_label(format!("{}, {detail}, {figure} assigned", group.name))
+					.class("flex-row items-center gap-3 py-2.5")
+					.child(calm::row_rule(calm::Rule::Light))
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("size-3 shrink-0 rounded-sm")
+							.class(leptoskit_skribble::ink::tone_class("bg", hue.pen)),
+					)
+					.child(
+						View()
+							.aria_hidden(true)
+							.class("min-w-0 flex-1 gap-0.5")
+							.child(Text(group.name.clone()).class("text-base font-semibold"))
+							.child(
+								Text(detail)
+									.class("text-sm")
+									.class(leptoskit_skribble::ink::tone_class("text", crate::theme::INK_2)),
+							),
+					)
+					.child(
+						Text(figure)
+							.aria_hidden(true)
+							.class(crate::theme::FIGURES)
+							.class("shrink-0 text-base"),
+					),
+			)
+		})
+		.collect();
+	(!rows.is_empty()).then(|| {
+		View()
+			.class("gap-1")
+			.child(
+				Text("Your groups this month")
+					.class("text-sm font-semibold")
+					.class(leptoskit_skribble::ink::tone_class("text", crate::theme::INK_2)),
+			)
+			.child(View().role(Role::List).aria_label("Your groups").children(rows))
+	})
 }
 
 /// A few common names to start from, each a chip that fills the field, for
@@ -766,5 +846,52 @@ fn command_enter(key: &KeyPress, save: &dyn Fn()) -> EventOutcome {
 		EventOutcome::Handled
 	} else {
 		EventOutcome::Unhandled
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::Queries as _;
+	use leptoskit_testing::WidgetTester;
+
+	#[test]
+	fn a_new_group_is_named_beside_the_groups_the_budget_has() {
+		let envelopes: Vec<serde_json::Value> = ["Rent", "Energy", "Water", "Phone"]
+			.iter()
+			.enumerate()
+			.map(|(index, name)| {
+				serde_json::json!({
+					"envelope": {"id":name,"entityId":"id","categoryId":"bills","name":name,"sortOrder":index,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":10_000,"activityMinor":0,"availableMinor":10_000,"goalUnderfundedMinor":0
+				})
+			})
+			.collect();
+		let month: openbudget_serverpod_client::BudgetMonth = serde_json::from_value(serde_json::json!({
+			"entityId": "id", "month": 202612, "currencyCode": "GBP",
+			"categories": [
+				{"id":"bills","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
+				{"id":"old","entityId":"id","name":"Old stuff","sortOrder":1,"isHidden":true,"createdAt":"now","updatedAt":"now"},
+				{"id":"fun","entityId":"id","name":"Fun","sortOrder":2,"isHidden":false,"createdAt":"now","updatedAt":"now"}
+			],
+			"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},
+			"envelopes": envelopes
+		}))
+		.unwrap();
+		let tester = WidgetTester::new(
+			move || super::groups_so_far(&month).unwrap(),
+			420.0,
+			800.0,
+		)
+		.unwrap();
+		// Each visible group with what it holds and what the month assigns;
+		// a hidden group stays out.
+		tester
+			.find(&Finder::label("Bills, Rent, Energy, Water and 1 more, £400.00 assigned"))
+			.unwrap();
+		tester
+			.find(&Finder::label("Fun, No categories yet, £0.00 assigned"))
+			.unwrap();
+		assert!(tester.query_all_by_text("Old stuff").is_empty());
 	}
 }

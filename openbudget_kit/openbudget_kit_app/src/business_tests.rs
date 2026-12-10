@@ -209,7 +209,7 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 			Finder::label("100 Cash, £1,200.00"),
 		),
 		(
-			"Book entries",
+			"Entries",
 			"/budgets/book/books/journals",
 			Finder::text("Client fee"),
 		),
@@ -224,7 +224,7 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 			button("Post entry"),
 		),
 		(
-			"Add entry",
+			"New entry",
 			"/budgets/book/books/journals/new",
 			button("Enter manually"),
 		),
