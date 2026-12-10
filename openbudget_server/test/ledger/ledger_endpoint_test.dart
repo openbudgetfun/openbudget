@@ -926,6 +926,48 @@ void main() {
         expect(entry.creditAccountNames, [equity.name]);
       });
 
+      test('then the entry list says which entries want a receipt', () async {
+        final supplies = await book.endpoint.createAccount(
+          book.session,
+          book.entity.id!,
+          '9810',
+          'Supplies',
+          LedgerAccountType.expense,
+        );
+        final printer = await book.endpoint.createAccount(
+          book.session,
+          book.entity.id!,
+          '9820',
+          'Printer',
+          LedgerAccountType.asset,
+        );
+        final sale = await book.post(DateTime.utc(2026, 11, 4), [
+          lines.debit(bank, 9000),
+          lines.credit(income, 9000),
+        ]);
+        final bought = await book.post(DateTime.utc(2026, 11, 5), [
+          lines.debit(supplies, 2000),
+          lines.credit(bank, 2000),
+        ]);
+        final equipment = await book.post(DateTime.utc(2026, 11, 6), [
+          lines.debit(printer, 30000),
+          lines.credit(bank, 30000),
+        ]);
+
+        final listed = await book.endpoint.listJournals(
+          book.session,
+          book.entity.id!,
+        );
+        final wanted = {
+          for (final journal in listed) journal.id: journal.receiptExpected,
+        };
+        // Money coming in has an invoice, not a receipt; a purchase and a
+        // piece of equipment both want one.
+        expect(wanted[sale.id], isFalse);
+        expect(wanted[bought.id], isTrue);
+        expect(wanted[equipment.id], isTrue);
+      });
+
       test('then a draft deletes and posted journals never do', () async {
         final draft = await book.endpoint.saveDraftJournal(
           book.session,

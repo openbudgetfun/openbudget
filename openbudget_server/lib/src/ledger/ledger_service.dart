@@ -983,20 +983,46 @@ abstract final class LedgerService {
       orderBy: (line) => line.lineNumber,
     );
     final accountIds = {for (final line in lines) line.ledgerAccountId};
-    final names = <UuidValue, String>{
+    final accounts = <UuidValue, LedgerAccount>{
       if (accountIds.isNotEmpty)
         for (final account in await LedgerAccount.db.find(
           session,
           where: (account) => account.id.inSet(accountIds),
         ))
-          account.id!: account.name,
+          account.id!: account,
     };
+    final names = {
+      for (final entry in accounts.entries) entry.key: entry.value.name,
+    };
+    // Ledger accounts that hold a budget account's money: a debit there is
+    // cash arriving or moving, never something bought.
+    final money = <UuidValue>{
+      if (accountIds.isNotEmpty)
+        for (final account in await Account.db.find(
+          session,
+          where: (account) => account.ledgerAccountId.inSet(accountIds),
+        ))
+          if (account.ledgerAccountId != null) account.ledgerAccountId!,
+    };
+    bool bought(UuidValue id) {
+      final account = accounts[id];
+      if (account == null) return false;
+      return account.type == LedgerAccountType.expense ||
+          (account.type == LedgerAccountType.asset &&
+              account.systemRole == null &&
+              !money.contains(id));
+    }
+
+    final receipts = <UuidValue>{};
     final totals = <UuidValue, int>{};
     final debits = <UuidValue, List<String>>{};
     final credits = <UuidValue, List<String>>{};
     for (final line in lines) {
       totals[line.journalId] =
           (totals[line.journalId] ?? 0) + line.baseDebitMinor;
+      if (line.debitMinor > 0 && bought(line.ledgerAccountId)) {
+        receipts.add(line.journalId);
+      }
       final name = names[line.ledgerAccountId];
       if (name == null) continue;
       final side = line.debitMinor > 0 ? debits : credits;
@@ -1009,6 +1035,7 @@ abstract final class LedgerService {
           baseTotalMinor: totals[journal.id] ?? 0,
           debitAccountNames: debits[journal.id] ?? const [],
           creditAccountNames: credits[journal.id] ?? const [],
+          receiptExpected: receipts.contains(journal.id),
         ),
     ];
   }
