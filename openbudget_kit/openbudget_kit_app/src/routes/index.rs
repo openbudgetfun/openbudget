@@ -119,15 +119,20 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 		.child(
 			View()
 				.class(crate::theme::BODY)
-				.class(
-					"min-h-screen w-full items-center justify-center px-3 pt-1 pb-3 md:px-12 md:py-12",
-				)
+				.class("min-h-screen w-full items-center px-3 pb-3 md:justify-center md:px-12 md:py-12")
+				// A form starts at the top of a phone, under its back link, so
+				// the keyboard leaves its button in view; the welcome, which
+				// has no back link, keeps its breathing room and its centre.
+				.class(if actions.is_some() { "justify-center pt-6" } else { "justify-start pt-1" })
 				.child(
 					View()
 						.class(
 							"w-full max-w-[440px] gap-4 md:grid md:max-w-[1120px] md:grid-cols-[5fr_6fr] \
-						 md:items-center md:gap-x-12 md:gap-y-8 lg:gap-x-20",
+						 md:gap-x-12 md:gap-y-8 lg:gap-x-20",
 						)
+						// A form's title lines up with the top of its card; the
+						// welcome's envelopes sit centred beside its words.
+						.class(if actions.is_some() { "md:items-center" } else { "md:items-start" })
 						.child(intro.class("w-full").class(intro_place))
 						.child(
 							// A form sits on a sticker card; the welcome's
@@ -151,6 +156,59 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 						})),
 				),
 		)
+}
+
+/// Where a three-step form is: "Step 2 of 3" over three numbered tiles
+/// joined by a line, the steps done ticked in mint and the current one
+/// filled in grape, so the way to the end is drawn, not only counted.
+pub(crate) fn step_ribbon(number: usize, names: [&str; 3]) -> Element {
+	use leptoskit_skribble::ink::tone_class;
+	let current = names.get(number.saturating_sub(1)).copied().unwrap_or_default();
+	let mut row = View().class("flex-row items-center gap-2").aria_hidden(true);
+	for (index, name) in names.iter().enumerate() {
+		let step = index + 1;
+		let (hue, mark) = if step < number {
+			(crate::theme::MINT, "✓".to_owned())
+		} else {
+			(crate::theme::GRAPE, step.to_string())
+		};
+		let tile = View()
+			.class("size-7 shrink-0 items-center justify-center rounded-lg border-2")
+			.class(tone_class("border", hue.pen))
+			.class(tone_class("bg", if step == number { hue.fill } else { hue.wash }))
+			.child(
+				Text(mark)
+					.class(crate::theme::FIGURES)
+					.class("text-sm")
+					.class(tone_class("text", if step == number { crate::theme::PAPER } else { hue.pen })),
+			);
+		if index > 0 {
+			row = row.child(
+				View()
+					.class("h-0.5 w-4 shrink-0 md:w-6")
+					.class(tone_class("bg", if step <= number { crate::theme::MINT.pen } else { crate::theme::INK_3 })),
+			);
+		}
+		row = row.child(
+			View()
+				.class("flex-row items-center gap-1.5")
+				.child(tile)
+				.child(
+					Text((*name).to_owned())
+						.class("text-sm")
+						// A phone has room for the current step's name only.
+						.class(if step == number { "font-bold" } else { "max-[599px]:hidden" })
+						.class(tone_class("text", if step == number { crate::theme::INK } else { crate::theme::INK_2 })),
+				),
+		);
+	}
+	View()
+		.role(Role::Group)
+		.aria_label(format!("Step {number} of 3: {current}"))
+		.test_id("entry-steps")
+		.class("gap-2")
+		.child(Text(format!("Step {number} of 3")).class("text-sm font-bold"))
+		.child(row)
 }
 
 /// Three little envelopes beside a sign-in or sign-up form, each a sticker in

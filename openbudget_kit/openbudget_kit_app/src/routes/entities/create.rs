@@ -194,7 +194,7 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 	};
 	// A long step scrolls under its title rather than centring it.
 	let page = entry_page(
-		intro.class("md:self-start md:pt-10"),
+		intro.class("pt-5 md:self-start md:pt-10"),
 		main.test_id("setup-step"),
 		None,
 	);
