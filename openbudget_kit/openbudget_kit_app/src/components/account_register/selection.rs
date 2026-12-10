@@ -457,9 +457,9 @@ impl Ledger {
 			1 => "Received",
 			_ => "Nothing moved",
 		};
-		let on_amount = if transaction.amount_minor < 0 {
-			OVERSPENT_MARKER
-		} else if transaction.amount_minor > 0 {
+		// Red is kept for money that is overspent or owed: an ordinary
+		// payment wears the quiet marker, money in the green one.
+		let on_amount = if transaction.amount_minor > 0 {
 			FUNDED_MARKER
 		} else {
 			NOTHING_LEFT_MARKER

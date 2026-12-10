@@ -175,16 +175,17 @@ fn nothing_written_offers_a_file_and_the_form() {
 	assert_eq!(
 		rows,
 		[
-			("Choose a file, or drop one anywhere", &Act::File, None),
 			("Add a transaction by hand", &Act::Form(None), Some("N")),
+			("Choose a file, or drop one anywhere", &Act::File, None),
 		]
 	);
-	assert_eq!(note.enter(1), Some(&Act::Form(None)));
+	// Enter on an empty note opens the form, never a file picker.
+	assert_eq!(note.enter(0), Some(&Act::Form(None)));
 	// A phone has no drop and no N key.
 	household.phone = true;
 	let note = household.note("");
-	assert_eq!(note.rows[0].label, "Choose a file");
-	assert_eq!(note.rows[1].key, None);
+	assert_eq!(note.rows[1].label, "Choose a file");
+	assert_eq!(note.rows[0].key, None);
 }
 
 #[test]
