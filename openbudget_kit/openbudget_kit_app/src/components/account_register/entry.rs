@@ -463,6 +463,7 @@ impl Entry {
 			payee_name: Some(input.description.clone()),
 			transfer_peer: None,
 			lines: Vec::new(),
+			booked_journal_id: None,
 		};
 		self.ledger
 			.ctx

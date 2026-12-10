@@ -16,7 +16,7 @@ abstract final class BankJournalService {
   }) async {
     await LedgerService._requireLedgerEntity(session, entityId);
     await _bankAccount(session, entityId, accountId);
-    return TransactionService.list(
+    final page = await TransactionService.list(
       session,
       TransactionQuery(
         entityId: entityId,
@@ -24,6 +24,26 @@ abstract final class BankJournalService {
         cursor: cursor,
       ),
       importedOnly: true,
+    );
+    final ids = [for (final item in page.items) ?item.transaction.id];
+    if (ids.isEmpty) return page;
+    // Which lines are already in the books, so the list can say so before
+    // anyone opens one. A reversed entry no longer books its line.
+    final journals = await Journal.db.find(
+      session,
+      where: (j) =>
+          j.entityId.equals(entityId) &
+          j.sourceTransactionId.inSet(ids.toSet()) &
+          j.status.notEquals(JournalStatus.reversed),
+    );
+    final booked = {
+      for (final journal in journals) ?journal.sourceTransactionId: journal.id,
+    };
+    return page.copyWith(
+      items: [
+        for (final item in page.items)
+          item.copyWith(bookedJournalId: booked[item.transaction.id]),
+      ],
     );
   }
 

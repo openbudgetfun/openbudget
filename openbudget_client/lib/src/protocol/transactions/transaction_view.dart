@@ -27,6 +27,7 @@ abstract class TransactionView
     required this.accountName,
     this.payeeName,
     this.transferPeer,
+    this.bookedJournalId,
   });
 
   factory TransactionView({
@@ -36,6 +37,7 @@ abstract class TransactionView
     required String accountName,
     String? payeeName,
     _io7yhe8n.TransferPeerView? transferPeer,
+    _isc.UuidValue? bookedJournalId,
   }) = _TransactionViewImpl;
 
   factory TransactionView.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -54,6 +56,11 @@ abstract class TransactionView
           : _irkl4crj.Protocol().deserialize<_io7yhe8n.TransferPeerView>(
               jsonSerialization['transferPeer'],
             ),
+      bookedJournalId: jsonSerialization['bookedJournalId'] == null
+          ? null
+          : _isc.UuidValueJsonExtension.fromJson(
+              jsonSerialization['bookedJournalId'],
+            ),
     );
   }
 
@@ -71,6 +78,10 @@ abstract class TransactionView
   /// The other leg, when this transaction is part of a transfer.
   _io7yhe8n.TransferPeerView? transferPeer;
 
+  /// The posted or draft book entry made from this bank line, when one
+  /// exists. Only the Books bank list fills it.
+  _isc.UuidValue? bookedJournalId;
+
   /// Returns a shallow copy of this [TransactionView]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -82,6 +93,7 @@ abstract class TransactionView
     String? payeeName,
     _io7yhe8n.TransferPeerView? transferPeer =
         const _UndefinedTransactionView$transferPeer(),
+    _isc.UuidValue? bookedJournalId = const _isc.$UndefinedUuidValue(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -93,6 +105,7 @@ abstract class TransactionView
       'accountName': accountName,
       if (payeeName != null) 'payeeName': payeeName,
       if (transferPeer != null) 'transferPeer': transferPeer?.toJson(),
+      if (bookedJournalId != null) 'bookedJournalId': bookedJournalId?.toJson(),
     };
   }
 
@@ -107,6 +120,7 @@ abstract class TransactionView
       if (payeeName != null) 'payeeName': payeeName,
       if (transferPeer != null)
         'transferPeer': transferPeer?.toJsonForProtocol(),
+      if (bookedJournalId != null) 'bookedJournalId': bookedJournalId?.toJson(),
     };
   }
 
@@ -131,6 +145,7 @@ class _TransactionViewImpl extends TransactionView {
     required String accountName,
     String? payeeName,
     _io7yhe8n.TransferPeerView? transferPeer,
+    _isc.UuidValue? bookedJournalId,
   }) : super._(
          transaction: transaction,
          lines: lines,
@@ -138,6 +153,7 @@ class _TransactionViewImpl extends TransactionView {
          accountName: accountName,
          payeeName: payeeName,
          transferPeer: transferPeer,
+         bookedJournalId: bookedJournalId,
        );
 
   /// Returns a shallow copy of this [TransactionView]
@@ -152,6 +168,7 @@ class _TransactionViewImpl extends TransactionView {
     Object? payeeName = _Undefined,
     _io7yhe8n.TransferPeerView? transferPeer =
         const _UndefinedTransactionView$transferPeer(),
+    _isc.UuidValue? bookedJournalId = const _isc.$UndefinedUuidValue(),
   }) {
     return TransactionView(
       transaction: transaction ?? this.transaction.copyWith(),
@@ -162,6 +179,9 @@ class _TransactionViewImpl extends TransactionView {
       transferPeer: transferPeer is _isc.UndefinedSentinel
           ? this.transferPeer?.copyWith()
           : transferPeer,
+      bookedJournalId: bookedJournalId is _isc.UndefinedSentinel
+          ? this.bookedJournalId
+          : bookedJournalId,
     );
   }
 }

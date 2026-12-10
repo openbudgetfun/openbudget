@@ -60,6 +60,34 @@ void main() {
     return register.items.single;
   }
 
+  test('the bank list says which lines are already in the books', () async {
+    final view = await imported();
+    expect(view.bookedJournalId, isNull);
+    final row = view.transaction;
+    final journal = (await book.endpoint.bankJournal(
+      book.session,
+      book.entity.id!,
+      account.id!,
+      row.id!,
+      row.revision,
+      categoryId: expense.id,
+    ))!;
+    final listed = await book.endpoint.listBankTransactions(
+      book.session,
+      book.entity.id!,
+      account.id!,
+    );
+    expect(listed.items.single.bookedJournalId, journal.id);
+
+    await book.endpoint.reverseJournal(book.session, journal.id!, _date);
+    final reversed = await book.endpoint.listBankTransactions(
+      book.session,
+      book.entity.id!,
+      account.id!,
+    );
+    expect(reversed.items.single.bookedJournalId, isNull);
+  });
+
   test(
     'concurrent selections post one ledger effect and preserve the register',
     () async {

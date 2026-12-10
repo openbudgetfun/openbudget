@@ -84,7 +84,13 @@ fn waiting(state: &BooksState) -> Vec<Journal> {
 	state
 		.journals
 		.iter()
-		.filter(|journal| journal.status == "posted" && journal.reversal_of_journal_id.is_none())
+		// Opening balances carry no paperwork of their own; reversals point
+		// at the entry they undo.
+		.filter(|journal| {
+			journal.status == "posted"
+				&& journal.reversal_of_journal_id.is_none()
+				&& journal.source != "opening"
+		})
 		.filter(|journal| {
 			journal
 				.id
@@ -105,35 +111,47 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 		.child(
 			View()
 				.class("flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
-				.child(calm::section_heading("Nothing attached yet"))
+				.child(calm::section_heading(&need_words(entries.len())))
 				.child(
-					Text(match entries.len() {
-						1 => "1 posted entry has no receipt or paperwork".to_owned(),
-						count => format!("{count} posted entries have no receipt or paperwork"),
-					})
-					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					Text("Posted, with nothing attached yet")
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
 				),
 		)
 		.child(
 			View()
 				.role(Role::List)
-				.aria_label("Nothing attached yet")
+				.aria_label(need_words(entries.len()))
 				.test_id("receipts-waiting")
 				.class("w-full")
 				.children(entries.iter().map(|journal| {
 					let figure = journals::size(journal, currency.as_deref());
+					let attach = journal.id.clone().map(|id| {
+						let navigation = navigation.clone();
+						let entity_id = entity_id.to_owned();
+						let (wash, words) = SUN.badge();
+						Pressable(format!("Attach a receipt to {}", journals::title(journal)))
+							.test_id("receipts-attach")
+							.class("min-h-11 shrink-0 justify-center")
+							.on_press(move || {
+								navigation.navigate(crate::routes::JournalReceipt {
+									entity_id: entity_id.clone(),
+									journal_id: Some(id.clone()),
+								})
+							})
+							.child(
+								View()
+									.class("flex-row items-center gap-1 rounded-[0.5625rem] border px-2 py-0.5")
+									.class(tone_class("bg", wash))
+									.class(tone_class("border", SUN.pen))
+									.child(Icon::Paperclip.draw("size-4", words).test_id("plan-button-icon"))
+									.child(Text("Attach").class("text-sm font-bold").class(tone_class("text", words))),
+							)
+					});
 					View()
 						.role(Role::ListItem)
 						.class("relative min-h-12 flex-row items-center gap-3 px-2")
 						.child(calm::row_rule(Rule::Light))
-						.child(
-							View()
-								.aria_hidden(true)
-								.class("size-3 shrink-0 rounded-[3px] border-2")
-								.class(tone_class("border", SUN.pen))
-								.class(tone_class("bg", SUN.wash)),
-						)
 						.child(
 							Text(display_date(&journal.date))
 								.class(FIGURES)
@@ -142,8 +160,18 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 						)
 						.child(View().class("min-w-0 flex-1").child(entry_link(navigation, entity_id, journal)))
 						.children(figure.map(|figure| Text(figure).class(FIGURES).class("text-sm")))
+						.children(attach)
 				})),
 		)
+}
+
+/// "3 entries need a receipt": the count is the heading.
+fn need_words(count: usize) -> String {
+	if count == 1 {
+		"1 entry needs a receipt".to_owned()
+	} else {
+		format!("{count} entries need a receipt")
+	}
 }
 
 /// The entries read so far whose receipts have not been read yet.
@@ -655,9 +683,16 @@ mod tests {
 		state.receipts.insert("b".into(), vec![receipt("b1", "image/jpeg", 10)]);
 		state.receipts.insert("d".into(), vec![]);
 		state.receipts.insert("r".into(), vec![]);
-		// "c" is not read yet, so it is not claimed to have nothing.
+		let mut opening = journal("o", "2026-09-01");
+		opening.source = "opening".into();
+		state.journals.push(opening);
+		state.receipts.insert("o".into(), vec![]);
+		// "c" is not read yet, so it is not claimed to have nothing; an
+		// opening balance needs no receipt.
 		let ids: Vec<_> = waiting(&state).into_iter().filter_map(|journal| journal.id).collect();
 		assert_eq!(ids, ["a"]);
+		assert_eq!(need_words(1), "1 entry needs a receipt");
+		assert_eq!(need_words(8), "8 entries need a receipt");
 	}
 
 	#[test]

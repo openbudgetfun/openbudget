@@ -57,6 +57,10 @@ pub struct TransactionView {
 	pub transfer_peer: Option<TransferPeer>,
 	#[serde(default)]
 	pub lines: Vec<TransactionLine>,
+	/// The book entry made from this bank line, when one exists. Only the
+	/// Books bank list fills it.
+	#[serde(default)]
+	pub booked_journal_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
