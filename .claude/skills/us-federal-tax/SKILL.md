@@ -7,7 +7,7 @@ description: US federal return preparation for calendar tax years 2025 and 2026 
 
 OpenBudget prepares a US federal return and shows a box-by-box checklist; the user reviews and files it (the app never files). This skill gives the rules a US rule pack must not get wrong for calendar tax years 2025 and 2026, the figures with their sources, and the test vectors.
 
-Today is 5 November 2026. TY2025 returns were due 15 April 2026 (extended deadline 15 October 2026 has passed). TY2026 returns are due 15 April 2027; the only 2026 estimated payment still open is due 15 January 2027.
+Today is 11 December 2026. TY2025 returns were due 15 April 2026 (extended deadline 15 October 2026 has passed). TY2026 returns are due 15 April 2027; the 2026 corporate estimate still open is due 15 December 2026 and the individual fourth estimate is due 15 January 2027.
 
 ## When to use
 
@@ -22,7 +22,7 @@ Today is 5 November 2026. TY2025 returns were due 15 April 2026 (extended deadli
 
 - Money is integer cents. No `double` for any amount or rate; rates are basis points or exact decimals. The IRS rounds to whole dollars on forms: compute in cents, round each form line to whole dollars (50 cents and up rounds up) when producing the checklist.
 - Every figure lives in versioned per-tax-year data in `openbudget_core/lib/src/tax/us/` (`UsTaxYearTable`), with a source URL and a quality tag, never inline in UI or server code.
-- Inflation-indexed figures are loaded per tax year. The 2027 figures (Rev. Proc. for 2027) were not published as of 5 November 2026. When they publish, add `usTaxYear2027` as new data, extend `supportedStartYears`, and keep 2025/2026 untouched. Do not extrapolate 2027 values. Statutory figures that move by formula (SALT cap 101% a year, SS wage base) are also data, loaded when the official number exists.
+- Inflation-indexed figures are loaded per tax year. The 2027 figures were published in Rev. Proc. 2026-35 on 5 November 2026 (for example, the 2027 standard deduction is $16,600 single and $33,200 joint). Add `usTaxYear2027` as new data, extend `supportedStartYears`, and keep 2025/2026 untouched. Do not extrapolate 2027 values. Statutory figures that move by formula (SALT cap 101% a year, SS wage base) are also data, loaded when the official number exists.
 - Quality tags in the references: **P** primary (IRS, SSA, Treasury, IRB or statute text read in the research), **P-snip** (official page seen only through a search summary), **S** secondary (adviser, think tank, CRS, blog), **I** inferred (computed from cited inputs or reasoned), **K** general knowledge not read in the research. Never present S, I or K as settled; show a "verify" flag in the product.
 - `rulesVerifiedOn` on every report must be the date the data was last checked against the sources.
 
@@ -39,9 +39,10 @@ Today is 5 November 2026. TY2025 returns were due 15 April 2026 (extended deadli
 9. **Capital gains:** short-term is ordinary income; long-term and qualified dividends use 0/15/20% bands stacked on top of ordinary taxable income; 28% collectibles and Section 1202, 25% unrecaptured Section 1250 are special; net loss deduction $3,000 ($1,500 MFS), indefinite carryforward; Form 8949 then Schedule D. NIIT 3.8% on the lesser of net investment income or MAGI over $200,000 / $250,000 / $125,000 (MAGI adds back FEIE only; tax-exempt interest is not added back).
 10. **Estimated tax:** pay four instalments (15 Apr, 15 Jun, 15 Sep, 15 Jan; shifted for weekends) if you expect to owe $1,000 or more; safe harbour is the smaller of 90% of current-year tax or 100% of prior-year tax (110% if prior-year AGI exceeded $150,000, $75,000 MFS). TY2025 dates: 15 Apr 2025, 16 Jun 2025, 15 Sep 2025, 15 Jan 2026. TY2026: 15 Apr, 15 Jun, 15 Sep 2026, 15 Jan 2027. Corporations: 15th day of months 4, 6, 9, 12 if tax is $500 or more.
 11. **Information returns:** 1099-NEC/MISC threshold is $600 for payments made in 2025 and $2,000 for payments made after 31 December 2025 (indexed from 2027). 1099-K for payment apps (TPSOs) is back to over $20,000 and over 200 transactions. Payments to C/S corporations are generally not reportable (exceptions: attorneys, medical). Card and PayPal payments go on 1099-K, not 1099-NEC. Backup withholding 24%.
-12. **Entities:** single-member LLC is disregarded by default (Schedule C or E); multi-member is a partnership; Form 8832 elects corporate status; Form 2553 elects S status (within 2 months 15 days of the tax year start). S-corp shareholder-employees must receive reasonable compensation before distributions; never output a single "correct" salary, show a facts-and-circumstances range and require user confirmation. C-corp pays a flat 21% (K, statute) on Form 1120.
-13. **Foreign income:** citizens abroad choose FEIE (Form 2555: $130,000 for 2025, $132,900 for 2026) or foreign tax credit (Form 1116) per income; FBAR (FinCEN 114) over $10,000 aggregate; Form 8938 thresholds depend on residence and filing status. The app prompts for these and never computes penalties.
-14. **State returns:** the app only detects whether a state return is likely required (residency periods, income by state, state rule table) and prompts; it does not compute state tax. Do not add state rates to the federal pack.
+12. **Entities:** single-member LLC is disregarded by default (Schedule C or E); multi-member is a partnership; Form 8832 elects corporate status; Form 2553 elects S status (within 2 months 15 days of the tax year start). S-corp shareholder-employees must receive reasonable compensation before distributions; never output a single "correct" salary, show a facts-and-circumstances range and require user confirmation. C-corp pays a flat 21% on Form 1120 (P, IRS Publication 542). Shareholder contributions to capital are paid-in capital, not income (P, Publication 542).
+13. **Late filing and payment:** failure-to-file is 5% of unpaid tax a month up to 25%; failure-to-pay is 0.5% a month up to 25%, with the failure-to-file reduced by the failure-to-pay in the same month. For a return due after 31 December 2025 and more than 60 days late, the minimum failure-to-file penalty is the lesser of $525 or 100% of the unpaid tax (P, IRS failure-to-file and failure-to-pay pages, reviewed 2 and 4 December 2026). A 2025 calendar-year Form 1120 was due 15 April 2026.
+14. **Foreign income:** citizens abroad choose FEIE (Form 2555: $130,000 for 2025, $132,900 for 2026) or foreign tax credit (Form 1116) per income; FBAR (FinCEN 114) over $10,000 aggregate; Form 8938 thresholds depend on residence and filing status. The app prompts for these and never computes penalties.
+15. **State returns:** the app only detects whether a state return is likely required (residency periods, income by state, state rule table) and prompts; it does not compute state tax. Do not add state rates to the federal pack.
 
 ## Where it lives in OpenBudget
 
@@ -50,7 +51,7 @@ Today is 5 November 2026. TY2025 returns were due 15 April 2026 (extended deadli
 - Contract: `openbudget_core/lib/src/tax/tax_rule_pack.dart` (`applyTaxBands`, `sumBandTax`, `TaxInput`), `tax_model.dart`, `tax_profile.dart` (`UsTaxProfile`, `UsFilingStatus`).
 - Tests: `openbudget_core/test/tax/us/us_tax_rules_test.dart`.
 - New code belongs in the same folder: Tax Table lookup as a pure function beside the tables; Schedule 1-A, SALT, credits and AMT as separate pure functions called from `UsTaxRules`; S-corp and payroll as new entity kinds only after `TaxEntityKind` is extended in the contract. Server code calls the pack; it never repeats a figure.
-- Pack status against this skill (as of 5 November 2026) is in `references/individual-return.md` ("Pack status"). Gaps include: no Tax Table, no Schedule 1-A, SALT, CTC, AMT, no `qualifyingSurvivingSpouse` filing status, NIIT MAGI adds tax-exempt interest, QBI is zero above the threshold, home-office cap applied to all methods.
+- Pack status against this skill (checked 11 December 2026; the pack still serves 2025 and 2026 only) is in `references/individual-return.md` ("Pack status"). Gaps include: no Tax Table, no Schedule 1-A, SALT, CTC, AMT, no `qualifyingSurvivingSpouse` filing status, NIIT MAGI adds tax-exempt interest, QBI is zero above the threshold, home-office cap applied to all methods.
 
 ## Testing
 
@@ -62,14 +63,14 @@ Today is 5 November 2026. TY2025 returns were due 15 April 2026 (extended deadli
 
 ## Unverified and changing
 
-Re-check dates: 2027 Rev. Proc. as soon as published (expected October to November 2026, not found on 5 November 2026; re-check by 1 December 2026); everything else before the TY2026 filing season opens (January 2027).
+Re-check dates: the 2027 Rev. Proc. and the penalty amounts were checked on 11 December 2026; re-check the TY2026 filing season changes by 15 January 2027, and everything else before the TY2026 season opens.
 
-- 2027 inflation-adjusted figures and the 2027 SS wage base ($192,300 seen only in a search result, SSA page returned 403). Not settled.
+- 2027 inflation-adjusted figures were published in Rev. Proc. 2026-35 on 5 November 2026; the 2027 standard deduction ($16,600 single, $33,200 joint) is verified. The pack still serves 2025 and 2026 only, so do not use 2027 in the app until `usTaxYear2027` is added. The 2027 SS wage base ($192,300 seen only in a search result, SSA page returned 403) is not settled.
 - Schedule 1-A line mechanics: whether the senior phase-out is applied per person or on the aggregate for a couple; rounding of "or portion thereof" for tips, overtime and senior; the IRS tipped-occupation list. Not retrieved.
 - CTC phase-out rate ($50 per $1,000 over threshold) and ACTC formula (15% of earned income over $2,500): statute, not read (K).
 - 5.4% itemized-deduction reduction exact base and the 35% cap description: from IRS forms via search summary and a CRS report (S).
 - FEIE stacking rule, Form 1116 limitation formula and carryover periods, housing base amount (16% of FEIE): not confirmed from IRS pages (K).
-- Schedule B threshold ($1,500), Form 8949 box codes, 27.5-year rental depreciation, QBI rental safe harbour (250 hours), de minimis safe harbour ($2,500), Form 7004 six months, 21% corporate rate, individual late-filing penalties: not read (K).
+- Schedule B threshold ($1,500), Form 8949 box codes, 27.5-year rental depreciation, QBI rental safe harbour (250 hours), de minimis safe harbour ($2,500), Form 7004 six months: not read (K). The 21% corporate rate and the individual and Form 1120 late-filing and late-payment penalties were read on 11 December 2026 (P, Publication 542 and the IRS penalty pages).
 - 2025 standard mileage rate (70 cents) derived from the 2026 notice and Schedule E instructions; Notice 2025-5 not read.
 - HSA limits in the pack ($4,300/$8,550 for 2025; $4,400/$8,750 for 2026) are not in the research notes (K; verify against Rev. Proc. 2025-19 and Rev. Proc. 2024-25).
 - Excess business loss 2026 threshold; Form 2210 and Schedule AI mechanics; FBAR penalty dollar figures; FUTA credit-reduction states; deposit schedules.

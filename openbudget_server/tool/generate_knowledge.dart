@@ -5,10 +5,10 @@
 // The Markdown files are the source of truth; this tool parses the front
 // matter, validates every card against the format rules — including that
 // every {{figure:id}} placeholder exists in the country pack for each
-// listed tax year — and writes the cards as `const` Dart. CI runs --check
+// listed tax year — and writes the cards as Dart source. CI runs --check
 // and fails when the committed Dart has drifted from the cards.
 //
-//   dart run tool/generate_knowledge.dart          # write the constants
+//   dart run tool/generate_knowledge.dart          # write the cards
 //   dart run tool/generate_knowledge.dart --check  # fail if stale
 import 'dart:io';
 
@@ -144,10 +144,8 @@ String _stringList(List<String> values) =>
 String _dateLiteral(DateTime date) =>
     'DateTime.utc(${date.year}, ${date.month}, ${date.day})';
 
-/// `Uri.parse` is not const, so a url is written as the const
-/// `Uri.https(host, path)`; validation already rejects anything else.
-String _uriLiteral(Uri url) =>
-    'Uri.https(${_literal(url.host)}, ${_literal(url.path)})';
+/// Preserve existing percent escapes in the validated source URL.
+String _uriLiteral(Uri url) => 'Uri.parse(${_literal(url.toString())})';
 
 /// A Dart string literal, with newlines and tabs escaped so each card body
 /// stays on one line.

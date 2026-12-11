@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/money_guide/knowledge/knowledge_card.dart';
 import 'package:openbudget_server/src/money_guide/knowledge/knowledge_cards.g.dart';
@@ -326,6 +328,31 @@ kind bought on the same day, then with those bought in the next 30 days.
       expect(issues.single.rule, contains('no figure or taxYear placeholder'));
     });
 
+    test('a known country can ship sourced cards without a tax pack', () {
+      final card = _card(id: 'ae-company-records', countryCode: 'AE');
+      expect(validateKnowledgeCards([card]), isEmpty);
+      expect(resolveCardBody(card, 2026), card.body);
+    });
+
+    test(
+      'a country with no tax pack cannot use figure or year placeholders',
+      () {
+        final card = _card(
+          id: 'ae-company-records',
+          countryCode: 'AE',
+          body: 'The figure for {{taxYear}} is {{figure:allowance}}.',
+        );
+        expect(
+          validateKnowledgeCards([card]).single.rule,
+          contains('no figure or taxYear placeholder'),
+        );
+        expect(
+          () => resolveCardBody(card, 2026),
+          throwsA(isA<KnowledgeFormatException>()),
+        );
+      },
+    );
+
     test('an unknown placeholder fails', () {
       final card = _card(
         id: 'gb-unknown-placeholder',
@@ -441,7 +468,7 @@ kind bought on the same day, then with those bought in the next 30 days.
 
     test('throws for a year the pack does not know', () {
       expect(
-        () => resolveCardBody(gbCard('Body.'), 2030),
+        () => resolveCardBody(gbCard('For {{taxYear}}.'), 2030),
         throwsA(isA<KnowledgeFormatException>()),
       );
     });
@@ -453,33 +480,63 @@ kind bought on the same day, then with those bought in the next 30 days.
   });
 
   group('the shipped sample cards', () {
-    test('the corpus holds the universal samples, the GB home cards and the '
-        'GB fines and fees cards', () {
-      expect(knowledgeCards, hasLength(19));
-      expect(knowledgeCards.map((card) => card.id).toSet(), hasLength(19));
-      expect(knowledgeCards.where((card) => card.isUniversal), hasLength(6));
-      for (final card in knowledgeCards) {
+    test(
+      'the corpus holds the original sample sets and validates new cards',
+      () {
         expect(
-          card.isUniversal ||
-              card.id.startsWith('gb-home-') ||
-              (card.countryCode == 'GB' &&
-                  card.topics.any(
-                    (topic) => topic == 'fines' || topic == 'fees',
-                  )),
-          isTrue,
-          reason: card.id,
+          knowledgeCards.map((card) => card.id).toSet(),
+          hasLength(knowledgeCards.length),
         );
-        expect(card.sources, isNotEmpty, reason: card.id);
         expect(
-          countWords(card.body),
-          lessThanOrEqualTo(maxCardBodyWords),
-          reason: card.id,
+          knowledgeCards.where((card) => card.isUniversal).length,
+          greaterThanOrEqualTo(6),
         );
-      }
-    });
+        expect(
+          knowledgeCards.where((card) => card.id.startsWith('gb-home-')),
+          isNotEmpty,
+        );
+        expect(
+          knowledgeCards.where((card) => card.id.startsWith('gb-fines-')),
+          isNotEmpty,
+        );
+        expect(
+          knowledgeCards.where((card) => card.id.startsWith('gb-fees-')),
+          isNotEmpty,
+        );
+        for (final card in knowledgeCards) {
+          expect(card.sources, isNotEmpty, reason: card.id);
+          expect(
+            countWords(card.body),
+            lessThanOrEqualTo(maxCardBodyWords),
+            reason: card.id,
+          );
+        }
+      },
+    );
 
     test('the shipped cards pass every format rule', () {
       expect(validateKnowledgeCards(knowledgeCards), isEmpty);
+    });
+
+    test('generated source URLs match their Markdown cards', () {
+      final shipped = {for (final card in knowledgeCards) card.id: card};
+      final files = Directory('knowledge')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.md'));
+      expect(files, isNotEmpty);
+
+      for (final file in files) {
+        final source = parseKnowledgeCardMarkdown(
+          file.readAsStringSync(),
+          path: file.path,
+        );
+        expect(
+          shipped[source.id]?.sources.map((entry) => entry.url),
+          source.sources.map((entry) => entry.url),
+          reason: source.id,
+        );
+      }
     });
 
     test('every shipped card sits in its folder by topic', () {

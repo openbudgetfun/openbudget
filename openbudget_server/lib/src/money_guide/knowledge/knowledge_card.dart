@@ -161,7 +161,7 @@ final class KnowledgeCard {
 
   final String body;
 
-  /// Whether the card is not about one pack country.
+  /// Whether the card applies independently of the entity's country.
   bool get isUniversal => countryCode == universalCountryCode;
 
   /// The key a reply cites the card with
@@ -277,9 +277,9 @@ List<KnowledgeCardIssue> validateKnowledgeCards(List<KnowledgeCard> cards) {
       fail('the id is used twice');
     }
 
-    if (card.countryCode != universalCountryCode &&
-        TaxJurisdiction.fromCountryCode(card.countryCode) == null) {
-      fail('country must be a pack country or "$universalCountryCode"');
+    final jurisdiction = TaxJurisdiction.fromCountryCode(card.countryCode);
+    if (!card.isUniversal && Countries.byCode(card.countryCode) == null) {
+      fail('country must be a known country or "$universalCountryCode"');
     }
     if (card.recheckBy.isBefore(card.verifiedOn)) {
       fail('recheckBy is before verifiedOn');
@@ -332,10 +332,10 @@ List<KnowledgeCardIssue> validateKnowledgeCards(List<KnowledgeCard> cards) {
       fail('a ${card.grade.name} card must say so in its body');
     }
 
-    if (card.isUniversal) {
+    if (jurisdiction == null) {
       if (card.body.contains('{{')) {
         fail(
-          'a universal card writes facts out with their source; '
+          'a card without a rule pack writes facts out with their source; '
           'it carries no figure or taxYear placeholder',
         );
       }
@@ -350,10 +350,6 @@ List<KnowledgeCardIssue> validateKnowledgeCards(List<KnowledgeCard> cards) {
         continue;
       }
       if (figureId == null) {
-        continue;
-      }
-      final jurisdiction = TaxJurisdiction.fromCountryCode(card.countryCode);
-      if (jurisdiction == null) {
         continue;
       }
       final pack = TaxRules.forJurisdiction(jurisdiction);
@@ -381,11 +377,11 @@ List<KnowledgeCardIssue> validateKnowledgeCards(List<KnowledgeCard> cards) {
 /// tax year starting in [startYear], from the country pack's named figures
 /// (docs/money-guide.md, section 4.1).
 ///
-/// A universal card carries no placeholders, so its body comes back
-/// unchanged. Throws [KnowledgeFormatException] when the year is not in the
-/// pack or the pack holds no figure of that id for the year.
+/// Placeholder-free cards work without a rule pack. Throws
+/// [KnowledgeFormatException] if a placeholder needs an unavailable pack,
+/// tax year or figure.
 String resolveCardBody(KnowledgeCard card, int startYear) {
-  if (card.isUniversal) {
+  if (!card.body.contains('{{')) {
     return card.body;
   }
   final jurisdiction = TaxJurisdiction.fromCountryCode(card.countryCode);

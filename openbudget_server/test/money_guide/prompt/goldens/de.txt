@@ -6,7 +6,16 @@ Profile: tax resident of DE not recorded; US person not recorded.
 Perimeter: tax illustration. Reserved, so explain in general and signpost: Einzelfallbezogene Steuerberatung; GmbH, Holding und Gehalt-versus-Ausschüttung.
 Signpost to: ein Steuerberater oder ein Lohnsteuerhilfeverein.
 Disclaimer key: de.
-Cards for DE: none.
+Cards for DE (id: title):
+- de-company-bank-reconciliation: Bank reconciliation and the GoBD record
+- de-company-bewirtung: Business meals are 70% deductible and 30% add-back
+- de-company-card-settlement: A card payout is a settlement, not automatically extra revenue
+- de-company-deductible-expenses: Office costs and cloud hosting reduce the GmbH profit
+- de-company-elster-handoff: ELSTER submission is the taxpayer's own act
+- de-company-gwg: A low-value asset can be expensed as a GWG
+- de-company-stberg-boundary: Individual tax advice is reserved to a Steuerberater
+- de-company-ustva-deadline: UStVA is due on the tenth day after the period
+- de-company-verspaetungszuschlag: A late annual return draws 0.25% a month from the fourteenth month
 Universal cards (id: title):
 - universal-budgeting-zero-based-envelopes: Zero-based envelopes give every unit of income a job
 - universal-crypto-crypto-tax-reporting: Tax offices exchange crypto-asset reports automatically from 2027

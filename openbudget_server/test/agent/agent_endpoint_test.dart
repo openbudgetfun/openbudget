@@ -1137,6 +1137,93 @@ void main() {
 
     group('when reading tax through the registry', () {
       test(
+        'then company tax requires a profile and authorized books',
+        () async {
+          final company = await endpoints.entity.create(
+            authedSession,
+            'Synthetic company',
+            EntityKind.company,
+            'GB',
+            'GBP',
+            'Europe/London',
+          );
+          final arguments = {
+            'entityId': company.id.toString(),
+            'startYear': 2025,
+          };
+          final context = AgentToolContext(
+            session: rawSession,
+            userId: userId,
+            canPropose: false,
+          );
+          const registry = AgentToolRegistry();
+
+          final unprofiled = await registry.call(
+            context,
+            'get_tax_report',
+            arguments,
+          );
+          expect(jsonDecode(unprofiled), {
+            'error': 'Tax profile not found for this entity',
+          });
+
+          await endpoints.tax.saveProfile(
+            authedSession,
+            company.id!,
+            'GB',
+            EntityKind.company.name,
+            '{}',
+          );
+          final account = await endpoints.account.create(
+            authedSession,
+            company.id!,
+            'Operating account',
+            AccountKind.checking,
+            'GBP',
+          );
+          await endpoints.transaction.create(
+            authedSession,
+            TransactionInput(
+              accountId: account.id!,
+              date: DateTime.utc(2025, 7, 15),
+              amountMinor: 12000000,
+              description: 'Synthetic turnover',
+              lines: [
+                TransactionLineInput(
+                  amountMinor: 12000000,
+                  taxCategoryCode: 'gb.co.turnover',
+                ),
+              ],
+            ),
+          );
+
+          final report = await registry.call(
+            context,
+            'get_tax_report',
+            arguments,
+          );
+          expect(
+            jsonDecode(report),
+            containsPair('totalLiabilityMinor', 2805000),
+          );
+
+          final other = _newUser(sessionBuilder);
+          final foreignSession = other.session.build();
+          addTearDown(foreignSession.close);
+          final forbidden = await registry.call(
+            AgentToolContext(
+              session: foreignSession,
+              userId: other.userId,
+              canPropose: false,
+            ),
+            'get_tax_report',
+            arguments,
+          );
+          expect(jsonDecode(forbidden), {'error': 'Entity not found'});
+        },
+      );
+
+      test(
         'then the report and categories come from the entity books',
         () async {
           final entity = await createEntity();

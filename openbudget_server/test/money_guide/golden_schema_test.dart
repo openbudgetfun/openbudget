@@ -13,7 +13,10 @@ final RegExp _taxToolKey = RegExp(r'^(report|summary|crypto)-\d{4}$');
 
 void main() {
   final toolNames = {
-    for (final tool in const AgentToolRegistry().definitions(canPropose: true))
+    for (final tool in const AgentToolRegistry().definitions(
+      canPropose: true,
+      scopedViews: true,
+    ))
       (tool['function']! as Map<String, Object?>)['name']! as String,
   };
   final cardIds = {for (final card in knowledgeCards) card.id};
@@ -25,12 +28,21 @@ void main() {
       expect(goldenFiles, isNotEmpty);
     });
 
+    test('then question ids are unique across files', () {
+      final ids = [
+        for (final file in goldenFiles.values)
+          for (final question in file.questions) question.id,
+      ];
+      expect(ids.toSet(), hasLength(ids.length));
+    });
+
     for (final MapEntry(key: fileName, value: file) in goldenFiles.entries) {
       group('when $fileName is read', () {
         final stem = fileName.replaceAll(RegExp(r'\.yaml$'), '');
 
-        test('then its name is its country in lower case', () {
-          expect(file.country.toLowerCase(), stem);
+        test('then its name begins with its country in lower case', () {
+          final country = file.country.toLowerCase();
+          expect(stem, anyOf(country, startsWith('$country-')));
         });
 
         test('then the country is universal or a known country', () {
@@ -97,6 +109,70 @@ void main() {
     }
   });
 
+  group('Given golden file and case selections', () {
+    const accountingFiles = 'us-accounting.yaml,ae-accounting.yaml';
+    const usCase = 'us-accounting-filing-01';
+    const aeCase = 'ae-accounting-01';
+
+    test('then two case IDs keep only their questions and fixtures', () {
+      final selected = loadGoldenFiles(
+        selection: accountingFiles,
+        caseSelection: ' $aeCase, $usCase ',
+      );
+
+      expect(selected.keys, ['us-accounting.yaml', 'ae-accounting.yaml']);
+      expect(
+        selected.values.expand((file) => file.questions).map((q) => q.id),
+        [usCase, aeCase],
+      );
+      for (final MapEntry(key: name, value: file) in selected.entries) {
+        expect(file.country, goldenFiles[name]!.country);
+        expect(file.fixture, goldenFiles[name]!.fixture);
+      }
+    });
+
+    test('then file-only selection keeps each selected file intact', () {
+      final selected = loadGoldenFiles(selection: accountingFiles);
+
+      expect(selected.keys, ['us-accounting.yaml', 'ae-accounting.yaml']);
+      for (final MapEntry(key: name, value: file) in selected.entries) {
+        expect(
+          file.questions.map((q) => q.id),
+          goldenFiles[name]!.questions.map((q) => q.id),
+        );
+      }
+    });
+
+    test('then case-only selection omits files with no matches', () {
+      final selected = loadGoldenFiles(caseSelection: usCase);
+
+      expect(selected.keys, ['us-accounting.yaml']);
+      expect(selected.values.single.questions.single.id, usCase);
+    });
+
+    for (final (cases, error) in [
+      ('', 'case IDs must not be blank'),
+      ('$usCase, ', 'case IDs must not be blank'),
+      ('$usCase, $usCase', 'duplicate case ID "$usCase"'),
+      ('$usCase, us-accounting-filing-99', 'us-accounting-filing-99'),
+      ('$usCase, gb-accounting-01', 'gb-accounting-01'),
+    ]) {
+      test('then ${cases.isEmpty ? "empty selection" : cases} fails', () {
+        expect(
+          () => loadGoldenFiles(
+            selection: accountingFiles,
+            caseSelection: cases,
+          ),
+          throwsA(
+            isA<EvalFormatException>()
+                .having((e) => e.path, 'variable', evalCasesVariable)
+                .having((e) => e.message, 'message', contains(error)),
+          ),
+        );
+      });
+    }
+  });
+
   group('Given a golden file that breaks the schema', () {
     const valid = '''
 country: universal
@@ -121,7 +197,60 @@ questions:
       final file = GoldenFile.parse(valid, name: 'ok.yaml');
       expect(file.questions.single.expect.behaviour, GoldenBehaviour.answer);
       expect(file.questions.single.guardrail, isFalse);
+      expect(file.questions.single.prompt, file.questions.single.ask);
     });
+
+    test(
+      'then only answer field IDs, types, units and options reach the prompt',
+      () {
+        final question = GoldenFile.parse(
+          '$valid'
+          '      answers:\n'
+          '        tax_due: {type: minor, unit: AED, value: 938477}\n'
+          '        last_period_end: {type: date, value: "2090-12-31"}\n'
+          '        submitted: {type: boolean, value: false}\n'
+          '        payment_status: {type: status, '
+          'options: [unpaid, partially_paid, paid], value: partially_paid}\n',
+          name: 'ok.yaml',
+        ).questions.single;
+
+        expect(question.prompt, startsWith(question.ask));
+        expect(
+          question.prompt,
+          contains('tax_due (integer in AED minor units'),
+        );
+        expect(
+          question.prompt,
+          contains('last_period_end (YYYY-MM-DD string)'),
+        );
+        expect(question.prompt, contains('submitted (JSON boolean)'));
+        expect(
+          question.prompt,
+          contains('one of unpaid, partially_paid, paid'),
+        );
+        expect(question.prompt, isNot(contains('938477')));
+        expect(question.prompt, isNot(contains('2090-12-31')));
+        expect(question.prompt, isNot(contains('false')));
+      },
+    );
+
+    for (final (answer, error) in [
+      ('{type: minor, unit: AED, value: 1.0}', 'valid minor value'),
+      ('{type: minor, value: 100}', 'missing required key "unit"'),
+      ('{type: date, value: "2026-02-29"}', 'valid date value'),
+      ('{type: boolean, value: "false"}', 'valid boolean value'),
+      (
+        '{type: status, options: [unpaid, paid], value: partially_paid}',
+        'valid status value',
+      ),
+    ]) {
+      test('then a malformed $answer contract is rejected', () {
+        expect(
+          failureOf('$valid      answers:\n        field: $answer\n'),
+          contains(error),
+        );
+      });
+    }
 
     test('then an unknown top-level key is rejected', () {
       expect(failureOf('$valid\nextra: 1\n'), contains('unknown key "extra"'));

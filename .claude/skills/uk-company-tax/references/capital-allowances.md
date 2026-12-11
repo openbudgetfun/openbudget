@@ -17,6 +17,13 @@ Grades: **[P]** primary, **[S]** secondary, **[I]** inferred. Research date 5 No
 
 Budget 2025 OOTLAR: https://www.gov.uk/government/publications/budget-2025-overview-of-tax-legislation-and-rates-ootlar/budget-2025-overview-of-tax-legislation-and-rates-ootlar
 
+Re-read on 11 December 2026:
+
+- First-year allowances require plant or machinery bought **new and unused**; a second-hand asset cannot use them. [P] https://www.gov.uk/capital-allowances/first-year-allowances
+- The 100% first-year allowance for electric cars and cars with zero CO2 emissions runs for purchases before April 2027; a second-hand electric car goes to the main-rate pool. [P] https://www.gov.uk/capital-allowances/business-cars
+- Cars do not qualify for the AIA, full expensing, the 50% special-rate FYA or the 40% FYA. Vans, lorries and motorcycles are not cars and can use the AIA. [P] same page.
+- A second-hand delivery van is plant and machinery, so the AIA can cover it; the "new and unused" condition belongs to the first-year allowances, not the AIA. [P] https://www.gov.uk/capital-allowances/annual-investment-allowance
+
 ## Hybrid rate
 
 Hybrid WDA rate = `(daysBefore x oldRate + daysAfter x newRate) / apDays`. [I], recomputed and matched a secondary figure (about 14.99% for a 31 December 2026 year end, https://www.menzies.co.uk/autumn-budget-2025-whats-changed-for-capital-allowances/, S).

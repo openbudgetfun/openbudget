@@ -210,11 +210,13 @@ void main() {
         contains('universal-crypto-crypto-tax-reporting'),
       );
       expect(
-        index.search(
-          taxYear: 2030,
-          query: 'crypto tax reporting OECD automatic exchange',
+        _ids(
+          index.search(
+            taxYear: 2030,
+            query: 'crypto tax reporting OECD automatic exchange',
+          ),
         ),
-        isEmpty,
+        isNot(contains('universal-crypto-crypto-tax-reporting')),
       );
     });
 

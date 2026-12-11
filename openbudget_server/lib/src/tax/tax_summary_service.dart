@@ -408,36 +408,29 @@ class TaxSummaryService {
     // The entity's financial year, from its own year end.
     final endMonth = entity.fiscalYearEndMonth;
     final endDay = entity.fiscalYearEndDay;
-    final resolved = startYear ?? _fiscalYearContaining(now, endMonth, endDay);
-    var start = civilDate(
-      resolved - 1,
-      endMonth,
-      endDay,
-    ).add(const Duration(days: 1));
-    var end = civilDate(
-      resolved,
-      endMonth,
-      endDay,
-    ).add(const Duration(days: 1));
-    if (start.isBefore(civilDate(resolved, 1, 1))) {
-      // That year ends in the calendar year before [resolved]; the year
-      // starting in [resolved] ends in the one after instead.
-      start = civilDate(
-        resolved,
-        endMonth,
-        endDay,
-      ).add(const Duration(days: 1));
-      end = civilDate(
-        resolved + 1,
-        endMonth,
-        endDay,
-      ).add(const Duration(days: 1));
+    final int endYear;
+    if (startYear != null) {
+      final isCalendarYear = endMonth == 12 && endDay == 31;
+      endYear = isCalendarYear ? startYear : startYear + 1;
+    } else {
+      final today = EntityClock.today(entity, now: now);
+      final endThisYear = _fiscalYearEnd(today.year, endMonth, endDay);
+      endYear = today.isAfter(endThisYear) ? today.year + 1 : today.year;
     }
+
+    final start = _fiscalYearEnd(
+      endYear - 1,
+      endMonth,
+      endDay,
+    ).add(const Duration(days: 1));
+    final end = _fiscalYearEnd(endYear, endMonth, endDay).add(
+      const Duration(days: 1),
+    );
     return _SummaryPeriod(
-      startYear: resolved,
+      startYear: start.year,
       start: start,
       end: end,
-      label: _yearLabel(start, end, resolved),
+      label: _yearLabel(start, end, start.year),
     );
   }
 
@@ -451,16 +444,10 @@ class TaxSummaryService {
     return startsThisYear ? now.year : now.year - 1;
   }
 
-  /// The calendar year the financial year with the given year end starts
-  /// in: the year that contains its last day minus one, which is its
-  /// first.
-  static int _fiscalYearContaining(DateTime now, int endMonth, int endDay) {
-    final endThisYear = civilDate(now.year, endMonth, endDay);
-    final endYear =
-        !DateTime.utc(now.year, now.month, now.day).isAfter(endThisYear)
-        ? now.year
-        : now.year + 1;
-    return endYear - 1;
+  /// A February 29 year-end falls on February 28 in a non-leap year.
+  static DateTime _fiscalYearEnd(int year, int month, int day) {
+    final lastDayOfMonth = DateTime.utc(year, month + 1, 0).day;
+    return civilDate(year, month, day > lastDayOfMonth ? lastDayOfMonth : day);
   }
 
   /// `2026` for a calendar year, `2026/27` for any other shape.

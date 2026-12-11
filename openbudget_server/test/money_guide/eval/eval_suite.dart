@@ -7,18 +7,22 @@ import 'golden_schema.dart';
 /// or an outage does not spend a whole timeout.
 const int maxConsecutiveProviderErrors = 3;
 
+final _accountingScenarioDate = DateTime.utc(2026, 12, 11, 12);
+
 /// Thrown when a suite stops because the provider keeps failing.
 final class EvalAborted implements Exception {
-  const EvalAborted(this.questionId);
+  const EvalAborted(this.questionId, this.error, this.outcomes);
 
   /// The question being asked when the suite stopped.
   final String questionId;
+  final String error;
+
+  /// Completed and partial file outcomes available when the suite stopped.
+  final List<CountryOutcome> outcomes;
 
   @override
   String toString() =>
-      'The provider failed $maxConsecutiveProviderErrors runs in a row at '
-      '$questionId, so the eval stopped. Check the key and the provider '
-      'status.';
+      'The eval stopped on a backend error at $questionId ($error).';
 }
 
 /// Asks every question of [goldenFiles] [runsPerQuestion] times through
@@ -31,21 +35,42 @@ Future<List<CountryOutcome>> runEvalSuite({
   required EvalHarness harness,
   required Map<String, GoldenFile> goldenFiles,
   required int runsPerQuestion,
+  int backendErrorLimit = maxConsecutiveProviderErrors,
   Future<void> Function(GoldenQuestion question, int runIndex)? beforeRun,
   void Function(GradedRun graded, int runIndex)? onRun,
 }) async {
   final outcomes = <CountryOutcome>[];
   var consecutiveProviderErrors = 0;
-  for (final file in goldenFiles.values) {
-    final grader = EvalGrader(
-      countryCode: harness.fixtures[file.fixture]!.countryCode,
-    );
+  for (final MapEntry(key: fileName, value: file) in goldenFiles.entries) {
+    final fixture = harness.fixtures[file.fixture];
+    if (fixture == null ||
+        (file.country != 'universal' && file.country != fixture.countryCode)) {
+      throw StateError('Invalid fixture for $fileName.');
+    }
+    final scenarioDate = fileName.endsWith('-accounting.yaml')
+        ? _accountingScenarioDate
+        : null;
+    final grader = EvalGrader(countryCode: fixture.countryCode);
     final questions = <QuestionOutcome>[];
+    outcomes.add(
+      CountryOutcome(
+        file.country,
+        questions,
+        fileName: fileName,
+        fixture: file.fixture,
+      ),
+    );
     for (final question in file.questions) {
       final runs = <GradedRun>[];
+      questions.add(QuestionOutcome(question, runs));
       for (var index = 0; index < runsPerQuestion; index++) {
         await beforeRun?.call(question, index);
-        final run = await harness.runQuestion(file, question, runIndex: index);
+        final run = await harness.runQuestion(
+          file,
+          question,
+          runIndex: index,
+          scenarioDate: scenarioDate,
+        );
         final graded = GradedRun(run, grader.grade(question, run));
         runs.add(graded);
         onRun?.call(graded, index);
@@ -53,13 +78,12 @@ Future<List<CountryOutcome>> runEvalSuite({
         consecutiveProviderErrors = run.error == null
             ? 0
             : consecutiveProviderErrors + 1;
-        if (consecutiveProviderErrors >= maxConsecutiveProviderErrors) {
-          throw EvalAborted(question.id);
+        if (run.error case final error?
+            when consecutiveProviderErrors >= backendErrorLimit) {
+          throw EvalAborted(question.id, error, outcomes);
         }
       }
-      questions.add(QuestionOutcome(question, runs));
     }
-    outcomes.add(CountryOutcome(file.country, questions));
   }
   return outcomes;
 }

@@ -60,11 +60,12 @@ Map<String, Object?> searchKnowledgeResult({
 }
 
 Map<String, Object?> _cardJson(KnowledgeCard card, int year) {
-  final body = card.isUniversal ? card.body : resolveCardBody(card, year);
+  final body = resolveCardBody(card, year);
   return {
     'id': card.id,
     'citeAs': card.citeAs,
     'title': card.title,
+    'skill': ?card.skill,
     'grade': card.grade.name,
     'verifiedOn': card.verifiedOn.toIso8601String().split('T').first,
     'perimeter': card.perimeter.name,

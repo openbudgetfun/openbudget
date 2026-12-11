@@ -36,7 +36,7 @@ Do not use a rate-by-profit shortcut. Keep `N / A` as an exact ratio of integers
 
 ## Associated companies
 
-Limits are divided by 1 + the number of associated companies (the total number of companies including the subject company). HMRC example with three associates: divisor 4, limits £12,500 and £62,500. [P] https://www.gov.uk/hmrc-internal-manuals/company-taxation-manual/ctm03935
+Limits are divided by 1 + the number of associated companies (the total number of companies including the subject company). HMRC example with three associates: divisor 4, limits £12,500 and £62,500. [P] https://www.gov.uk/hmrc-internal-manuals/company-taxation-manual/ctm03935 A company controlling three companies in total (itself and two associates) therefore divides by three, not four; the worked GB company golden case `gb-accounting-02` uses that reading and expects £14,650 on £60,000.
 
 Not read: the statutory definition (CTA 2010 s25, control tests, CTM03940 to CTM03951) and whether dormant or non-trading companies count. Ask the user a plain question ("Do you or people connected to you control other companies?") and record the count; never infer it.
 

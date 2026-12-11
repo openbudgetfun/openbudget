@@ -49,6 +49,10 @@ void main() {
         );
     final function = definition['function']! as Map;
     final parameters = function['parameters'] as Map;
+    expect(
+      function['description'],
+      contains('evidence to classify a receipt or payment'),
+    );
     expect(parameters['additionalProperties'], false);
     expect(parameters['required'], ['question', 'document', 'textFallback']);
     expect(
@@ -60,6 +64,26 @@ void main() {
         .map((tool) => (tool['function']! as Map)['name']);
     expect(names, isNot(contains('ask_budget_question')));
   });
+
+  test('the guide asks for evidence before classifying a transaction', () {
+    final accountingAndQuestions = MoneyGuidePrompt.staticRules
+        .split('- Accounting and bookkeeping: ')
+        .last
+        .split('\n\n')
+        .first
+        .replaceAll(RegExp(r'\s+'), ' ');
+
+    expect(accountingAndQuestions, contains('unclassified receipt or payment'));
+    expect(accountingAndQuestions, contains('record that would settle'));
+    expect(
+      accountingAndQuestions,
+      contains('ask_budget_question is available, call it'),
+    );
+    expect(accountingAndQuestions, contains('short question in prose'));
+    expect(accountingAndQuestions, contains('Leave it unclassified'));
+    expect(accountingAndQuestions, contains('withhold category proposals'));
+  });
+
   test('the on-demand reference matches the renderer fixture', () {
     final rootFile = File('docs/agent-views/reference.md');
     final reference = rootFile.existsSync()

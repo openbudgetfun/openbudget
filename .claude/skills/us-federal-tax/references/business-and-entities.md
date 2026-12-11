@@ -70,9 +70,9 @@ Tags: P primary, P-snip, S secondary, I inferred, K general knowledge. Figures: 
 
 ### C corporation
 
-- Form 1120 due the 15th day of the 4th month (15 April 2027 for TY2026; 15 April 2026 for TY2025 passed); 7004 extends six months to 15 October (K). Late filing 5% a month up to 25%; late payment 0.5% a month up to 25%; minimum penalty the smaller of tax or 525. Schedule M-3 when assets are 10 million or more, otherwise M-1 (P, https://www.irs.gov/instructions/i1120).
-- Tax rate 21% flat (K, IRC 11(b); not on a fetched page). NOL 80% limit, dividends-received deduction percentages and accumulated earnings tax are K and not modelled.
-- Estimated tax: instalments on the 15th of months 4, 6, 9, 12 by EFT when tax is expected to be 500 dollars or more; Form 2220 (P).
+- Form 1120 due the 15th day of the 4th month (15 April 2027 for TY2026; 15 April 2026 for TY2025 passed); Form 7004 extends the filing date but not the time to pay (P, https://www.irs.gov/publications/p542). Late filing 5% a month up to 25%; late payment 0.5% a month up to 25%; the failure-to-file penalty is reduced by the failure-to-pay penalty in the same month. For returns due after 31 December 2025 and more than 60 days late the minimum failure-to-file penalty is the lesser of 525 dollars or 100% of unpaid tax; the minimum is 510 for 2025 and 485 for 2024 (P, https://www.irs.gov/payments/failure-to-file-penalty, https://www.irs.gov/payments/failure-to-pay-penalty). Schedule M-3 when assets are 10 million or more, otherwise M-1 (P, https://www.irs.gov/instructions/i1120).
+- Tax rate 21% flat on taxable income (P, https://www.irs.gov/publications/p542). NOL 80% limit, dividends-received deduction percentages and accumulated earnings tax are K and not modelled. Contributions to capital, by shareholders or not, are paid-in capital and are not taxable to the corporation (P, Publication 542); a loan is a liability, not capital.
+- Estimated tax: instalments on the 15th of months 4, 6, 9, 12 by EFT when tax is expected to be 500 dollars or more; Form 2220 (P, https://www.irs.gov/businesses/small-businesses-self-employed/estimated-taxes).
 - Charitable contributions: 1% floor and 10% cap from 2026 (P). Section 163(j): EBITDA-based ATI for years after 2024, above 31 million average gross receipts (P).
 - Double tax illustration (I): 100,000 of income taxed at 21% = 21,000; distributing 79,000 as a qualified dividend taxed at 15% = 11,850; combined 32,850.
 

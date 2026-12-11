@@ -7,6 +7,8 @@ description: German tax preparation for tax years 2025 and 2026 (individuals, Fr
 
 OpenBudget prepares German returns and shows the user an ELSTER checklist (form, Zeile, Kennzahl, value). The user enters or submits it themselves. This skill holds the rules, the exact figures per year, and the form maps. Output is guidance, not Steuerberatung.
 
+Today is 11 December 2026. The 2026 Einkommensteuer forms are still not published; the 2026 EÜR form was published by BMF on 1 September 2026.
+
 ## When to use
 
 - Editing or extending the German rule pack, tax categories, profiles, reports or opportunities.
@@ -23,7 +25,7 @@ Direct filing to ELSTER is out of scope. It would need the ERiC library (registe
 - Money is integer cents, or exact decimals. Never `double`. The research found a float error in Soli (21,000 Euro tax gave 77.34 instead of 77.35). The tariff uses integer hundredths of the coefficients and `BigInt` for the quadratic zones; keep that.
 - Every figure stored carries a quality tag (primary, secondary, inferred) and a source URL, and the report prints the date the rules were last verified. See `references/` for the tags.
 - Form data is keyed by `(form, tax year, section, Kennzahl)` plus a stable semantic field id. Zeile numbers are a per-year display locator only. Kennzahlen are stable between 2025 and 2026 on the forms checked, Zeilen are not (Anlage EÜR Zeilen shift by +1 from Z27 in 2026 because one new line was inserted; the Kz do not change). Kz are NOT globally unique inside a form: Anlage N 2025 reuses 110, 111 and 115; Anlage EÜR reuses 100, 120, 123, 131, 132 and 187 between its general block and its expense or Rücklage blocks; Anlage G reuses 24/25. A bare Kz map is therefore not enough, key by section as well. Details in `references/elster-euer.md` and `references/elster-est-forms.md`.
-- 2026 Einkommensteuer forms (ESt 1 A, N, S, G, KAP, V, Vorsorgeaufwand, Sonderausgaben, AUS) were not published as of 5 Nov 2026 in anything the research could find. Mark 2026 ESt checklists "provisional, based on 2025 form" until the BMF 2026 forms are read. EÜR 2026, UStVA 2026, USt 2026 and Lohnsteuer-Anmeldung 2026 are published and read.
+- 2026 Einkommensteuer forms (ESt 1 A, N, S, G, KAP, V, Vorsorgeaufwand, Sonderausgaben, AUS) were still not published on 11 Dec 2026. Mark 2026 ESt checklists "provisional, based on 2025 form" until the BMF 2026 forms are read. EÜR 2026 (BMF letter of 1 Sep 2026), UStVA 2026, USt 2026 and Lohnsteuer-Anmeldung 2026 are published and read.
 - Rounding: zu versteuerndes Einkommen floored to whole euros, tariff result floored to whole euros, Soli floored to the cent. Rounding of Kirchensteuer and of withholding on capital income is not sourced; use a one-cent tolerance in tests.
 
 ## Core rules
@@ -50,7 +52,7 @@ Direct filing to ELSTER is out of scope. It would need the ERiC library (registe
 
 **EÜR vs Bilanz**: §141 AO duty applies only after Finanzamt notice, at 800,000 turnover or 80,000 profit (from 2024), Gewerbetreibende and Land- und Forstwirte only; Freiberufler never. §241a HGB relief covers Einzelkaufleute only, so a GmbH/UG always keeps double-entry books and has no EÜR route (it still files EÜR data down to Z75/Z76 with Anlage GK, see references).
 
-**AfA/GWG/IAB**: GWG immediate deduction up to 800 net (EÜR Kz 132); alternative Sammelposten 250.01 to 1,000 net over five years (Kz 137 for the dissolution), chosen per year, never mixed (inferred). Degressive AfA for movable assets acquired 1 Jul 2025 to 31 Dec 2027: three times the straight-line rate, capped at 30% of book value (a 13-year life gives 23.08%); not for buildings or intangibles. 75% first-year AfA for new electric vehicles bought 30 Jun 2025 to 31 Dec 2027. IAB (§7g) 50% of planned cost, Sonderabschreibung 40%, combinable with degressive AfA (EÜR Kz 187 for new IAB, 180/181/182 for add-backs).
+**AfA/GWG/IAB**: GWG immediate deduction up to 800 net (P, §6 Abs. 2 EStG; EÜR Kz 132); assets above 250 net go in the separate GWG register. Alternative Sammelposten 250.01 to 1,000 net over five years (Kz 137 for the dissolution), chosen per year, never mixed (inferred). Degressive AfA for movable assets acquired 1 Jul 2025 to 31 Dec 2027: three times the straight-line rate, capped at 30% of book value (a 13-year life gives 23.08%); not for buildings or intangibles. 75% first-year AfA for new electric vehicles bought 30 Jun 2025 to 31 Dec 2027. IAB (§7g) 50% of planned cost, Sonderabschreibung 40%, combinable with degressive AfA (EÜR Kz 187 for new IAB, 180/181/182 for add-backs). Business meals are 70% deductible and 30% add-back (§4 Abs. 5 Satz 1 Nr. 2 EStG; P).
 
 **Gewerbesteuer and §35**: Freibetrag 24,500 for sole traders and partnerships, none for GmbH/UG. Messzahl 3.5%. Gewerbeertrag floored to 100 euro before the Freibetrag. GewSt = Messbetrag × Hebesatz (municipal, minimum 200%). §35 credit = 4.0 × Messbetrag, capped by GewSt actually paid and by the income tax attributable to the business income. GmbH/UG get no §35. Freiberufler owe no GewSt. Prepayments 15 Feb, 15 May, 15 Aug, 15 Nov (min 50).
 
@@ -62,13 +64,13 @@ Direct filing to ELSTER is out of scope. It would need the ERiC library (registe
 
 **Payroll basics 2026**: Beitragsbemessungsgrenzen RV/AV 101,400 per year (8,450 per month), KV/PV 69,750 (5,812.50). Rates: KV 14.6% plus Zusatzbeitrag (shared), PV 3.6% (childless surcharge brings it to 4.2%), RV 18.6%, AV 2.6%. Minijob limit 603 per month (2025: 556), minimum wage 13.90 (2025: 12.82), Midijob 603.01 to 2,000. Lohnsteuer-Anmeldung period by prior-year Lohnsteuer: above 5,000 monthly, above 1,080 up to 5,000 quarterly, 1,080 or less annual (the 2,000/8,000 figures in the first research note are wrong; the BMF form overrides). Due the 10th after the period. Kz: 42 Lohnsteuer, 49 Soli, 61 ev., 62 rk., 47 pauschale KiSt, 83 total. Do not compute Lohnsteuer yourself; the BMF Programmablaufplan was not researched.
 
-**Deadlines** (see `references/deadlines-gobd.md`): self-filers 31 Jul of the following year; advised returns end of February of the second following year; §108 Abs. 3 AO moves a deadline that falls on a Saturday, Sunday or public holiday to the next working day. Examples: VZ 2025 advised: 28 Feb 2027 is a Sunday, so Mon 1 Mar 2027; VZ 2026 self-filers: 31 Jul 2027 is a Saturday, so Mon 2 Aug 2027. Verspätungszuschlag (§152 AO): 0.25% of assessed tax per started month, at least 25 per month, cap 25,000; mandatory after 14 months for annual returns. The deadline function must be `(tax year, advised)` plus the weekend and holiday roll.
+**Deadlines** (see `references/deadlines-gobd.md`): self-filers 31 Jul of the following year; advised returns end of February of the second following year; §108 Abs. 3 AO moves a deadline that falls on a Saturday, Sunday or public holiday to the next working day. Examples: VZ 2025 advised: 28 Feb 2027 is a Sunday, so Mon 1 Mar 2027; VZ 2026 self-filers: 31 Jul 2027 is a Saturday, so Mon 2 Aug 2027. Verspätungszuschlag (§152 AO; P, https://www.gesetze-im-internet.de/ao_1977/__152.html): 0.25% of assessed tax after prepayments and withheld tax per started month, at least 25 per month, cap 25,000; mandatory after 14 months for annual returns. The deadline function must be `(tax year, advised)` plus the weekend and holiday roll.
 
 **GoBD**: append-only journal, corrections by reversal (Storno), timestamps and user attribution, originals kept with hash, Verfahrensdokumentation. Retention since 1 Jan 2025: Buchungsbelege 8 years, books/Jahresabschlüsse/Verfahrensdokumentation 10, §22 UStG records 10, business letters 6. The clock starts at the end of the calendar year of the document (inferred).
 
 ## Guardrails
 
-- Present outputs as general rules applied to the user's own figures, with a disclaimer; avoid "Handlungsempfehlung für Ihren Einzelfall". §5 StBerG prohibits unauthorised commercial Hilfeleistung in Steuersachen; no ruling on AI tax apps was found. Treat this as an open legal question for counsel.
+- Present outputs as general rules applied to the user's own figures, with a disclaimer; avoid "Handlungsempfehlung für Ihren Einzelfall". §5 StBerG (P, https://www.gesetze-im-internet.de/stberg/__5.html) prohibits unauthorised commercial Hilfeleistung in Steuersachen; general information, standardised calculators and routine bookkeeping are not the same as advice on a concrete case. No ruling on AI tax apps was found. Treat this as an open legal question for counsel.
 - Offer only statutory reliefs. §42 AO (Gestaltungsmissbrauch) was not read. GmbH versus sole-trader or salary versus dividend comparisons must be calculators with stated assumptions and a "ask a Steuerberater" signpost; no holding structures.
 - Flag vGA risk when a shareholder-manager is paid above an arm's-length level.
 
@@ -87,7 +89,7 @@ Encode every vector in `references/test-vectors.md` as exact integer cents. Tari
 
 Re-check all of these on or before the date shown. Full list with sources in the references.
 
-- 2026 ESt forms (Anlage N, S, G, KAP, V, Vorsorgeaufwand, Sonderausgaben, AUS): not published as of 5 Nov 2026. Re-check on publication, before building any 2026 return checklist.
+- 2026 ESt forms (Anlage N, S, G, KAP, V, Vorsorgeaufwand, Sonderausgaben, AUS): still not published as of 11 Dec 2026. Re-check on publication, before building any 2026 return checklist. EÜR 2026 was published 1 Sep 2026.
 - 2025 Soli Freigrenze 19,950 and 2025 zone 5 constant 19,246.67: secondary only. Check against BGBl. 2024 I Nr. 449 and the BMF Tarifhistorie before 31 Dec 2026.
 - Basisrente 2025 (29,344) and doubling for joint assessment: not in the research.
 - Kirchensteuer Kappung, state-specific rates beyond 8%/9%, rounding of church tax.
