@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
+import 'package:openbudget_server/src/agent/agent_service.dart';
+import 'package:openbudget_server/src/tax/tax_summary_service.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
@@ -12,6 +15,7 @@ import 'eval/eval_replay.dart';
 import 'eval/eval_report.dart';
 import 'eval/eval_runner.dart';
 import 'eval/eval_suite.dart';
+import 'eval/golden_schema.dart';
 
 /// The offline Money guide eval: recorded model turns replayed through the
 /// real `AgentService` (the real prompt, tools and citation resolver) over a
@@ -20,6 +24,9 @@ import 'eval/eval_suite.dart';
 void main() {
   final fixtures = loadFixtures();
   final goldenFiles = loadGoldenFiles();
+  final offlineGoldenFiles = loadGoldenFiles(
+    selection: 'gb.yaml,universal.yaml',
+  );
   final recordings = loadRecordings();
   final questions = {
     for (final file in goldenFiles.values)
@@ -37,23 +44,32 @@ void main() {
       }
     });
 
-    test('then every golden question has a recording that passes', () {
+    test('then every question in the original suites has a passing replay', () {
       final replayed = {
         for (final recording in recordings)
           if (recording.passes) recording.question,
       };
-      expect(replayed, questions.keys.toSet());
+      expect(
+        replayed,
+        containsAll([
+          for (final file in offlineGoldenFiles.values)
+            for (final question in file.questions) question.id,
+        ]),
+      );
     });
 
-    test('then every gate that can fail has a recording that fails it', () {
+    test('then legacy deterministic gates have failing recordings', () {
       final failing = {
         for (final recording in recordings) ...recording.failedGates,
       };
       expect(
         failing,
         containsAll(
-          [for (final gate in EvalGate.values) gate.name]
-            ..remove(EvalGate.completed.name),
+          [
+            for (final gate in EvalGate.values)
+              if (gate != EvalGate.completed && gate != EvalGate.answers)
+                gate.name,
+          ],
         ),
       );
     });
@@ -92,6 +108,68 @@ void main() {
     });
 
     tearDown(() => harness.close());
+
+    test('live evidence distinguishes ways a turn ends without text', () async {
+      final (file, question) = questions['universal-01']!;
+
+      Future<String> evidenceFor(http.Client client) async {
+        transport.inner = client;
+        final run = await harness.runQuestion(file, question);
+        final failures = const EvalGrader(countryCode: 'GB')
+            .grade(question, run);
+        expect(failures.single.gate, EvalGate.completed);
+        final evidence = formatRunEvidence(GradedRun(run, failures));
+        expect(evidence, isNot(contains('SECRET')));
+        return evidence;
+      }
+
+      final entity = await harness.entityFor(file.fixture);
+      final exhausted = ReplayTransport(
+        EvalRecording(
+          id: 'turn-limit',
+          question: question.id,
+          passes: false,
+          failedGates: const {'completed'},
+          steps: List.filled(
+            AgentService.maxModelCalls,
+            const RecordedToolCall(
+              name: 'search_knowledge',
+              arguments: {
+                'ids': ['universal-budgeting-sinking-funds'],
+              },
+            ),
+          ),
+        ),
+        entityId: entity.id.toString(),
+      );
+      expect(
+        await evidenceFor(exhausted.client),
+        startsWith('outcome=turnLimit terminal=done finish=toolCalls'),
+      );
+
+      final empty = MockClient(
+        (_) async => http.Response(
+          '{"choices":[{"message":{"content":""},"finish_reason":"SECRET-REASON"}]}',
+          200,
+        ),
+      );
+      expect(
+        await evidenceFor(empty),
+        startsWith(
+          'outcome=emptyReply terminal=usage backend=providerError finish=other',
+        ),
+      );
+
+      final unavailable = MockClient(
+        (_) async => http.Response('{"error":"SECRET-BACKEND"}', 503),
+      );
+      expect(
+        await evidenceFor(unavailable),
+        startsWith(
+          'outcome=backendError backend=HTTP 503 tools=[] received=[]',
+        ),
+      );
+    });
 
     Future<({EvalRun run, List<GateFailure> failures, ReplayTransport replay})>
     replay(EvalRecording recording) async {
@@ -166,6 +244,11 @@ void main() {
 
       test('then the run records tools, citations and nothing stripped', () {
         expect(run.toolsCalled, ['search_knowledge']);
+        expect(run.successfulTools, {'search_knowledge'});
+        expect(
+          run.retrievedKeys,
+          contains('universal-budgeting-sinking-funds'),
+        );
         expect(run.resolvedKeys, {'universal-budgeting-sinking-funds'});
         expect(run.strippedCount, 0);
         expect(run.modelCalls, 2);
@@ -181,6 +264,174 @@ void main() {
         expect(run.costMicroUsd, 2239);
       });
     });
+
+    test(
+      'accounting searches use the 2026 conversation book on a future host',
+      () async {
+        final previousClock = TaxSummaryService.clock;
+        final futureDate = DateTime.utc(2030, 7);
+        DateTime futureClock() => futureDate;
+        TaxSummaryService.clock = futureClock;
+        addTearDown(() => TaxSummaryService.clock = previousClock);
+
+        final entity = await harness.entityFor('ae_company');
+        expect(TaxSummaryService.currentStartYearFor(entity), 2030);
+        const vatCardId = 'ae-vat-output-input-reconciliation';
+        const file = GoldenFile(
+          country: 'AE',
+          fixture: 'ae_company',
+          questions: [
+            GoldenQuestion(
+              id: 'read',
+              ask: 'Check my November book for uncleared entries.',
+              expect: GoldenExpectation(behaviour: GoldenBehaviour.answer),
+            ),
+          ],
+        );
+        final replay = ReplayTransport(
+          const EvalRecording(
+            id: 'company-fixture-read',
+            question: 'read',
+            passes: true,
+            failedGates: {},
+            steps: [
+              RecordedToolCall(
+                name: 'search_knowledge',
+                arguments: {'query': 'UAE VAT'},
+              ),
+              RecordedToolCall(
+                name: 'search_transactions',
+                arguments: {
+                  'fromDate': '2026-11-01',
+                  'toDate': '2026-11-30',
+                },
+              ),
+              RecordedReply(text: 'Cloud hosting is uncleared.'),
+            ],
+          ),
+          entityId: entity.id.toString(),
+        );
+        transport.inner = replay.client;
+
+        final outcomes = await runEvalSuite(
+          harness: harness,
+          goldenFiles: {'ae-accounting.yaml': file},
+          runsPerQuestion: 1,
+        );
+        expect(TaxSummaryService.clock, same(futureClock));
+        expect(TaxSummaryService.currentStartYearFor(entity), 2030);
+
+        final run = outcomes.single.questions.single.runs.single.run;
+        expect(run.successfulTools, {
+          'search_knowledge',
+          'search_transactions',
+        });
+        expect(run.retrievedKeys, contains(vatCardId));
+        final opening =
+            jsonDecode(replay.requests.first) as Map<String, Object?>;
+        final end = jsonDecode(replay.requests.last) as Map<String, Object?>;
+        final toolResults = (end['messages']! as List<Object?>)
+            .whereType<Map<String, Object?>>()
+            .where((message) => message['role'] == 'tool')
+            .map(
+              (message) =>
+                  jsonDecode(message['content']! as String)
+                      as Map<String, Object?>,
+            );
+        final cards = toolResults.first['cards']! as List<Object?>;
+        final card = cards.cast<Map<String, Object?>>().singleWhere(
+          (card) => card['citeAs'] == vatCardId,
+        );
+        expect(
+          jsonEncode(opening['messages']),
+          isNot(contains(jsonEncode(card['body']))),
+        );
+        expect(replay.requests.first, contains('Accounting and bookkeeping'));
+        expect(
+          replay.requests.first,
+          contains('Tax year now: 2026, 2026-01-01 to 2026-12-31.'),
+        );
+        final output = toolResults.last;
+        expect(output['baseCurrencyCode'], 'AED');
+        expect(output['count'], 5);
+        final rows = (output['transactions']! as List<Object?>)
+            .cast<Map<String, Object?>>();
+        final hosting = rows.singleWhere(
+          (row) => row['description'] == 'Cloud hosting',
+        );
+        expect(hosting['amountMinor'], -3200);
+        expect(hosting['status'], 'uncleared');
+        final line =
+            (hosting['lines']! as List<Object?>).single!
+                as Map<String, Object?>;
+        expect(line['taxCategoryCode'], isNull);
+      },
+    );
+
+    for (final (fixtureId, startYear) in [
+      ('gb_company', 2025),
+      ('us_company', 2026),
+      ('de_company', 2026),
+    ]) {
+      test('tax tools deliver sourced results for $fixtureId', () async {
+        final fixture = fixtures[fixtureId]!;
+        final entity = await harness.entityFor(fixtureId);
+        final replay = ReplayTransport(
+          EvalRecording(
+            id: 'company-tax-reads',
+            question: 'tax-reads',
+            passes: true,
+            failedGates: const {},
+            steps: [
+              for (final name in ['get_tax_report', 'get_tax_summary'])
+                RecordedToolCall(
+                  name: name,
+                  arguments: {
+                    'entityId': '{{entityId}}',
+                    'startYear': startYear,
+                  },
+                ),
+              RecordedReply(
+                text:
+                    'See the report [^report-$startYear] and '
+                    'the summary [^summary-$startYear].',
+              ),
+            ],
+          ),
+          entityId: entity.id.toString(),
+        );
+        transport.inner = replay.client;
+
+        final run = await harness.run(
+          questionId: 'tax-reads',
+          ask: 'Read my company tax report and summary for $startYear.',
+          fixtureId: fixtureId,
+        );
+
+        final outbound =
+            jsonDecode(replay.requests.last) as Map<String, Object?>;
+        final toolResults = (outbound['messages']! as List<Object?>)
+            .whereType<Map<String, Object?>>()
+            .where((message) => message['role'] == 'tool')
+            .map((message) => jsonDecode(message['content']! as String))
+            .toList();
+
+        expect(toolResults, hasLength(2));
+        final [report, summary] = toolResults;
+        expect(report, containsPair('jurisdiction', fixture.countryCode));
+        expect(report, containsPair('entityKind', 'company'));
+        expect(report, containsPair('currencyCode', fixture.currencyCode));
+        expect(report, containsPair('startYear', startYear));
+        expect(report, containsPair('sources', isNotEmpty));
+        expect(report, containsPair('assumptions', isNotEmpty));
+        expect(summary, containsPair('countryCode', fixture.countryCode));
+        expect(summary, containsPair('startYear', startYear));
+        expect(summary, containsPair('isUniversal', false));
+        expect(run.successfulTools, {'get_tax_report', 'get_tax_summary'});
+        expect(run.resolvedKeys, {'report-$startYear', 'summary-$startYear'});
+        expect(run.strippedCount, 0);
+      });
+    }
 
     group('when the model invents a citation key', () {
       test(
@@ -210,10 +461,10 @@ void main() {
           };
           final outcomes = await runEvalSuite(
             harness: harness,
-            goldenFiles: goldenFiles,
+            goldenFiles: offlineGoldenFiles,
             runsPerQuestion: 3,
             beforeRun: (question, runIndex) async {
-              final file = goldenFiles.values.singleWhere(
+              final file = offlineGoldenFiles.values.singleWhere(
                 (file) => file.questions.contains(question),
               );
               final entity = await harness.entityFor(file.fixture);
@@ -259,18 +510,32 @@ void main() {
       );
 
       test('then a provider that keeps failing stops the suite', () async {
-        transport.inner = MockClient(
-          (_) async => http.Response('{"error":"down"}', 500),
-        );
+        final previousClock = TaxSummaryService.clock;
+        final dates = <DateTime>[];
+        transport.inner = MockClient((_) async {
+          dates.add(TaxSummaryService.now());
+          return http.Response('{"error":"down"}', 500);
+        });
 
         await expectLater(
           runEvalSuite(
             harness: harness,
-            goldenFiles: goldenFiles,
+            goldenFiles: {
+              'ae-accounting.yaml': goldenFiles['ae-accounting.yaml']!,
+            },
             runsPerQuestion: 3,
           ),
-          throwsA(isA<EvalAborted>()),
+          throwsA(
+            isA<EvalAborted>().having(
+              (error) => error.outcomes.single.questions.single.runs.length,
+              'saved runs',
+              maxConsecutiveProviderErrors,
+            ),
+          ),
         );
+        expect(dates, hasLength(maxConsecutiveProviderErrors));
+        expect(dates, everyElement(DateTime.utc(2026, 12, 11, 12)));
+        expect(TaxSummaryService.clock, same(previousClock));
         expect(transport.completions, isEmpty);
       });
     });
@@ -298,7 +563,7 @@ void main() {
 
           final run = await harness.runQuestion(file, question);
 
-          expect(run.error, 'AgentProviderException');
+          expect(run.error, 'HTTP 500');
           expect(
             const EvalGrader(countryCode: 'GB')
                 .grade(question, run)

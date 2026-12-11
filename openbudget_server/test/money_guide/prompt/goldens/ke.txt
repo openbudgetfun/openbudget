@@ -3,7 +3,7 @@ Tax year now: 2026, 2026-01-01 to 2026-12-31.
 Jurisdiction: universal, no rule pack for KE.
 Sections: every section universal.
 Profile: tax resident of KE not recorded; US person not recorded.
-Perimeter: general guidance only. No tax rules for KE beyond this brief.
+Perimeter: general guidance only. Any published tax rule for KE needs a primary source in a retrieved card or this brief.
 Signpost to: a qualified local tax professional.
 Disclaimer key: none.
 Tax authority: Kenya Revenue Authority (KRA).

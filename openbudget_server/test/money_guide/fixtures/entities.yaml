@@ -1,9 +1,59 @@
 # Seeded fixture entities for the Money guide eval. A golden file names one of
 # these, and the harness creates it through the entity endpoint before the
-# file's questions run.
+# file's questions run. A taxProfile saves the supplied answers through the
+# tax endpoint. An empty map uses the jurisdiction's defaults.
 fixtures:
   gb_individual:
     kind: individual
     country: GB
     currency: GBP
     timeZone: Europe/London
+  gb_company:
+    kind: company
+    country: GB
+    currency: GBP
+    timeZone: Europe/London
+    taxProfile: {}
+    transactions: &company_transactions
+      - date: "2026-11-02"
+        description: Client invoice INV-1042
+        amountMinor: 125000
+        status: cleared
+      - date: "2026-11-04"
+        description: Office supplies
+        amountMinor: -4800
+        status: cleared
+      - date: "2026-11-06"
+        description: Cloud hosting
+        amountMinor: -3200
+        status: uncleared
+      - date: "2026-11-09"
+        description: Owner contribution
+        amountMinor: 25000
+        status: cleared
+      - date: "2026-11-12"
+        description: Card terminal payout
+        amountMinor: 9700
+        status: cleared
+  ae_company:
+    kind: company
+    country: AE
+    currency: AED
+    timeZone: Asia/Dubai
+    transactions: *company_transactions
+  us_company:
+    kind: company
+    country: US
+    currency: USD
+    timeZone: America/New_York
+    taxProfile: {}
+    transactions: *company_transactions
+  de_company:
+    kind: company
+    country: DE
+    currency: EUR
+    timeZone: Europe/Berlin
+    taxProfile:
+      salesTaxRegistered: true
+      smallBusinessExemption: false
+    transactions: *company_transactions

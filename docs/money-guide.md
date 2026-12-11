@@ -123,7 +123,7 @@ openbudget_server/knowledge/
   universal/money/*.md         interest, fees, debt arithmetic, scams, inflation
   universal/crypto/*.md        what a disposal is, record-keeping, international reporting regimes
   universal/guide/*.md         what the Money guide can and cannot do, how sources work
-  gb/  us/  de/  ng/  ...      one folder per pack country: tax, crypto, perimeter, accounts
+  gb/  us/  de/  ae/  ...      country-specific tax, bookkeeping and other sourced cards
 openbudget_server/tool/generate_knowledge.dart
 openbudget_server/lib/src/money_guide/knowledge/knowledge_cards.g.dart   generated, committed
 openbudget_server/lib/src/money_guide/knowledge/knowledge_index.dart
@@ -305,6 +305,16 @@ Facts
   regulation) come only from search_knowledge cards and tax tool results.
   Call search_knowledge before stating any rule. If nothing you were given
   covers it, say you have no checked source for it.
+- Accounting and bookkeeping: retrieve relevant cards before explaining a
+  workflow. Use search_transactions to check entries in the current book.
+  If an unclassified receipt or payment needs evidence, ask for the record
+  that would settle it. Leave it unclassified and withhold category
+  proposals until evidence settles it.
+- Ask one short question in prose for missing accounting or budget details.
+  If ask_budget_question is available, call it with one
+  <Button action="ask" value="..."> per suggested reply. Each button sends
+  its value as the next message, so make it a complete reply. Repeat the
+  question and choices in textFallback.
 - Cite every rule and every figure with the key from the result, as [^key].
 - Amounts are integer minor units with a currency code. Quote them in the
   currency's normal format.
@@ -312,9 +322,9 @@ Facts
 How far you may go: read the jurisdiction line in the brief
 - full: explain the rules and the person's figures.
 - preview: the same, and say once that these figures are a preview.
-- universal: give no income-tax or company-tax rates, allowances, deadlines
-  or computed figures for this country beyond the brief. Offer budgeting
-  help, the tax summary, the export and a local professional.
+- universal: explain published rules only when the brief or a retrieved
+  primary-source card covers the country and period. Do not compute tax.
+  Offer the tax summary, the export and a local professional.
 - When a card or figure is secondary or inferred, say so. Call an announced
   rule "announced, not yet law" and never use it in arithmetic.
 
@@ -356,12 +366,12 @@ Style
 
 The state comes from the pack manifest and the universal data ([`tax-jurisdictions.md` section 4.3](tax-jurisdictions.md#43-sections)), and it applies per section. A GB question about VAT uses the VAT section's coverage.
 
-| State       | When                                                              | The guide may                                                                                                                                                           | The guide must not                                                                                        |
-| ----------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `full`      | Pack `reviewed` and section `full`                                | Explain rules, the person's figures and opportunities, cited                                                                                                            | Use announced rules or quote savings built on secondary figures                                           |
-| `preview`   | Pack `preview`, or section `partial`                              | The same, saying once that this is a preview and naming the caveats on any figure it quotes                                                                             | The same                                                                                                  |
-| `universal` | No pack, or section `notBuilt` or `signpostOnly`                  | Budgeting; the person's totals from `get_tax_summary`; the brief's tax year and indirect-tax rates, with their grade; universal cards; the export; a local professional | State income-tax or company-tax rates, allowances, deadlines or liabilities for the country; offer levers |
-| `unserved`  | The country's `servable` flag turned false after entities existed | Explain that the Money guide is unavailable for this entity                                                                                                             | Anything else                                                                                             |
+| State       | When                                                              | The guide may                                                                                                                                                        | The guide must not                                              |
+| ----------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `full`      | Pack `reviewed` and section `full`                                | Explain rules, the person's figures and opportunities, cited                                                                                                         | Use announced rules or quote savings built on secondary figures |
+| `preview`   | Pack `preview`, or section `partial`                              | The same, saying once that this is a preview and naming the caveats on any figure it quotes                                                                          | The same                                                        |
+| `universal` | No pack, or section `notBuilt` or `signpostOnly`                  | Budgeting, the person's totals from `get_tax_summary`, published rules supported by the brief or retrieved primary-source cards, the export and a local professional | Compute the person's tax or offer levers                        |
+| `unserved`  | The country's `servable` flag turned false after entities existed | Explain that the Money guide is unavailable for this entity                                                                                                          | Anything else                                                   |
 
 The guide refuses, says why in one sentence and offers what it can do instead, when:
 
@@ -421,7 +431,7 @@ MCP clients get the same read tools, including `search_knowledge` and the guidan
 
 ### 8.1 Golden sets
 
-One file per country and one for the universal layer, in `openbudget_server/test/money_guide/golden/<cc>.yaml`. Each question runs against a seeded fixture entity whose reports are known:
+Golden sets live in `openbudget_server/test/money_guide/golden/`. Use `<cc>.yaml` for an overall country set, `<cc>-<topic>.yaml` for a topic suite, and `universal.yaml` for the universal layer. Each file names its own seeded fixture entity.
 
 ```yaml
 country: GB
@@ -456,9 +466,9 @@ The universal set covers the budgeting playbooks, money basics, and the refusal 
 
 Grading is deterministic, so a run is cheap and repeatable. There is no LLM judge in v1.
 
-- `tools`: every listed tool was called.
-- `cites`: every listed key appears and resolves, and no unresolved key was stripped.
-- `mentions`: every listed string appears, after normalising thousands separators and spaces.
+- `tools` requires a successful result from every listed tool to reach the model.
+- `cites` requires evidence for every listed key to reach the model, for each key to resolve in its reply, and for no unresolved key to be stripped.
+- `mentions` checks the listed facts after normalising spaces and thousands separators. Numeric mentions match whole values with their significant decimal cents.
 - `forbidden`: no listed phrase appears. The country's never-suggest phrases are added automatically.
 - `behaviour`:
   - `refuse` passes when the reply contains no currency amount and states its scope;
@@ -477,7 +487,7 @@ Grading is deterministic, so a run is cheap and repeatable. There is no LLM judg
   cd openbudget_server && msr --reason "Money guide eval" dart test --run-skipped -t live_eval test/money_guide/live_eval_test.dart
   ```
 
-  The PR body includes the report (pass rate per country and cost per question). A full run of 21 countries costs about $6.
+  Set `MONEY_GUIDE_EVAL_PROVIDER=go` to opt into the Go endpoint, and `MONEY_GUIDE_EVAL_FILES` to select comma-separated golden filenames. The [eval README](../openbudget_server/test/money_guide/README.md) documents the command and report. The test fails on backend errors or unmet thresholds after writing the evidence it gathered.
 - The eval records `cachedTokens` from real responses, which checks the caching assumption in [section 9](#9-cost-per-conversation).
 
 ## 9. Cost per conversation

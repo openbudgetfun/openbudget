@@ -41,6 +41,7 @@ Financial years (FY) run 1 April to 31 March and are named by the start year: FY
 14. **Director's loan account (DLA).** A participator who owes the company money triggers s455 tax of **35.75%** for loans or benefits from 6 April 2026 (33.75% for 6 April 2022 to 5 April 2026, 32.5% earlier), due 9 months and 1 day after AP end unless repaid, released or written off first, and refundable on relief. Repayments over £5,000 within 30 days of a later loan are matched (bed and breakfasting), and the arrangements rule applies beyond that. Track loan by loan with date, rate, repayments. A balance over £10,000 at any time in the tax year is a beneficial loan: official rate 3.75% for 2026/27, Class 1A NIC on the benefit. See `references/directors-loans-dividends.md`.
 15. **Dividends** may come only from distributable profits (CA 2006 s830, relevant accounts s836). A member who knew or should have known is liable to repay (s847). An unlawful dividend to a director is normally treated as a loan. Require a reserves check, board minutes and a voucher before recording a dividend as paid. Personal dividend rates from 6 April 2026: 10.75%, 35.75%, 39.35%, allowance £500.
 16. **Salary versus dividend** compares total cost (CT, employer and employee NIC, income tax) for realistic salary levels. Show both columns, the assumptions, and the distributable-reserves check. It is a comparison, never an instruction. Load `tax-planning-guardrails`.
+17. **Records and reconciliation.** The computation starts from the accounting records, not from the bank balance alone. Records must cover all money received and spent, assets, debts, stock and the documents behind them, kept for six years from the end of the last financial year they relate to; HMRC can fine £3,000 for failures. Company money is separate from the owner's. Money the owner puts in is capital introduced, not turnover. Record income and costs when incurred, so an uncleared bank item is still a cost when the invoice and service exist. Reconcile the bank to the ledger and explain every difference before using the profit. The record-keeping duties are primary; the accrual and reconciliation treatment is inferred from standard practice. See `references/accounting-records.md`.
 
 ## Where it lives in OpenBudget
 
@@ -49,10 +50,37 @@ Financial years (FY) run 1 April to 31 March and are named by the start year: FY
 - Contract: `tax_rule_pack.dart` (`TaxRulePack`, `TaxInput.linked` for director books), `tax_model.dart` (`TaxReportLine.reportReference`, `TaxOpportunity`).
 - Server surface: `openbudget_server/lib/src/tax/` and `openbudget_server/lib/src/agent/agent_tax_reports.dart`.
 - New code belongs in `openbudget_core` as pure functions: `ctAssessment(ap, profits, associates, exemptDistributions)`, `capitalAllowances(pools, additions, ap)`, `s455(loans, repayments)`, `distributableReserves(...)`. Exports (CT600 data set, iXBRL) belong behind an interface in the server.
+- Knowledge cards: `openbudget_server/knowledge/gb/accounting/` holds the GB company cards for these rules. `dart run tool/generate_knowledge.dart` validates them and compiles `lib/src/money_guide/knowledge/knowledge_cards.g.dart`. Each card names the reference it distils.
+
+## Money guide company accounting cards
+
+The GB company cards are deliberately narrow. They are grouped here so a
+reviewer can see which rule each one carries.
+
+- CT and groups: `gb-company-ct-marginal-relief`, `gb-company-associated-companies`.
+- Periods and filing: `gb-company-accounting-periods`, `gb-company-filing-deadlines`, `gb-company-ct-late-filing`, `gb-company-filing-handoff`, `gb-company-confirmation-statement`.
+- Companies House and accounts: `gb-company-companies-house-penalties`, `gb-company-micro-accounts`.
+- Computation: `gb-company-capital-allowances`, `gb-company-disallowable-expenses`, `gb-company-losses`.
+- Extraction: `gb-company-directors-loan`, `gb-company-dividends`, `gb-company-extraction-comparison`.
+- Records and signposting: `gb-company-accounting-records`, `gb-company-rd-signpost`.
+
+The `gb-company-accounting-records` card is the only inferred one. It
+carries the standard-practice accrual and reconciliation treatment while
+the record-keeping duties themselves are primary.
 
 ## Testing
 
 Encode every case in `references/test-vectors.md`. Compare pence exactly. HMRC's own example rounds MR to whole pounds (£2,094); compute in pence, round down to the penny as the repo does, and document the tolerance (vector 7 allows ±£1). Test rate and limit boundaries (50,000 and 250,000 exactly), associated-company scaling, short AP, hybrid WDA, AIA short period, s455 across the 6 April 2026 rate change, the 30-day matching rule, and dividend legality. Tests for announced rules must assert the FY2025 and FY2026 outputs do not move.
+
+The GB company Money guide set lives in
+`openbudget_server/test/money_guide/golden/gb-accounting.yaml`: 18
+scenarios against the `gb_company` fixture, with the expected figures in
+`references/test-vectors.md` section H. The multi-part cases carry typed
+`answers` blocks under the central grading contract. The file is
+schema-checked against the card corpus and the tool registry. The fixture,
+the per-country multi-file gate and the typed `answers` schema are central
+integration items; this branch does not edit the shared fixture registry or
+the eval harness.
 
 ## Unverified and changing
 
@@ -63,9 +91,11 @@ Re-check all of these by **1 December 2026**, and again when Finance Bill 2026-2
 - Pre-trading expenses, full disallowable list, loss relief beyond the restriction, group relief, R&D PAYE cap and step order: not sourced.
 - CT600 box 155, 160 and 165 long descriptions, boxes 330 to 425 (financial-year tables), boxes after 752: not read. Boxes 170 and 205 used by the repo are not in the research notes.
 - Whether dormant associates count in the associates divisor, the leap-year days denominator, and exempt distribution treatment: not confirmed.
-- Companies House accounts deadline of 9 months (21 months first accounts) is user-stated, not read. Accounting reference date rules, record-keeping periods and HMRC record penalties: not sourced.
+- Companies House accounts deadlines are now read: 9 months from the accounting reference date, 21 months for first accounts, the 2026 late-filing bands and doubling for two successive late years. Accounting reference date change rules and the full HMRC record-keeping penalty regime are still not read beyond the 6-year retention and £3,000 fine on the records page.
+- CT late filing: CT211 notes (updated 1 April 2026) confirm the £200/£400/£1,000/£2,000 table and the third-successive conditions. Whether the £400 over-three-months figure is the total or an additional £200 is not stated; only the within-three-months rows feed the worked £1,400 example.
+- R&D: the merged scheme rates, the 30% intensity condition and the PAYE cap are read. Project eligibility, qualifying expenditure and the outcome after the cap are not; the card quotes only the published scheme figures and signposts.
 - NIC rates, Employment Allowance, Class 1A rate (15% suggested by a search summary), employer pension contribution deductibility, dividend voucher content: not sourced. The repo's NIC and threshold figures were verified by the repo on 4 November 2026, not by this research.
-- Companies House 28 January 2026 delay announcement is from a search summary. Identity verification transition end date has no stated day. PSC 25% threshold and registered office rules not read.
+- Companies House 2028: the 23 October 2026 notice confirms software-only iXBRL filing and the pause on mandatory profit and loss filing for small and micro companies from April 2028. The 28 January 2026 announcement is background. Identity verification transition end date has no stated day. PSC 25% threshold and registered office rules not read.
 - Close company payments reporting: a consultation exists (Budget 2025); no rule yet.
 - Structured computation format ("phase 2"): no mandatory date.
 
@@ -76,4 +106,5 @@ Re-check all of these by **1 December 2026**, and again when Finance Bill 2026-2
 - `references/ct600-and-filing.md`: CT600 box map, supplementary pages, iXBRL, filing channel, deadlines, penalties.
 - `references/statutory-accounts-and-companies-house.md`: thresholds, FRS 105 and 102 1A, 2026 pause, 2028 changes, ID verification, confirmation statement, dormancy.
 - `references/directors-loans-dividends.md`: DLA, s455, beneficial loans, dividend legality, salary versus dividend method.
-- `references/test-vectors.md`: worked examples with expected outputs.
+- `references/accounting-records.md`: record-keeping duties, retention, owner capital, accrual and bank reconciliation, with what is inferred.
+- `references/test-vectors.md`: worked examples with expected outputs, including the 18 GB company Money guide scenarios in section H.

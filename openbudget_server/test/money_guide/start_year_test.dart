@@ -1,10 +1,122 @@
 import 'package:openbudget_core/openbudget_core.dart';
 import 'package:openbudget_server/src/generated/protocol.dart' hide Transaction;
+import 'package:openbudget_server/src/money_guide/money_guide_prompt.dart';
+import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
 import 'package:openbudget_server/src/tax/tax_summary_service.dart';
 import 'package:serverpod/serverpod.dart' hide Transaction;
 import 'package:test/test.dart';
 
 void main() {
+  group('company fiscal periods without a tax pack', () {
+    final entity = Entity(
+      ownerId: UuidValue.fromString('00000000-0000-0000-0000-000000000001'),
+      name: 'Synthetic AE company',
+      kind: EntityKind.company,
+      countryCode: 'AE',
+      baseCurrencyCode: 'AED',
+      timeZone: 'Asia/Dubai',
+      fiscalYearEndMonth: 12,
+      fiscalYearEndDay: 31,
+    );
+
+    test('a calendar fiscal year starts January 1 in the entity time zone', () {
+      expect(
+        TaxSummaryService.currentPeriodFor(
+          entity,
+          now: DateTime.utc(2026, 12, 11),
+        ),
+        (
+          startYear: 2026,
+          label: '2026',
+          start: DateTime.utc(2026),
+          lastDay: DateTime.utc(2026, 12, 31),
+        ),
+      );
+      expect(
+        TaxSummaryService.startYearFor(
+          entity,
+          now: DateTime.utc(2026, 12, 31, 20),
+        ),
+        2027,
+      );
+    });
+
+    test('a June 30 closing day belongs to the year ending on that day', () {
+      final juneClose = entity.copyWith(
+        fiscalYearEndMonth: 6,
+        fiscalYearEndDay: 30,
+      );
+      expect(
+        TaxSummaryService.currentPeriodFor(
+          juneClose,
+          now: DateTime.utc(2026, 6, 30),
+        ),
+        (
+          startYear: 2025,
+          label: '2025/26',
+          start: DateTime.utc(2025, 7),
+          lastDay: DateTime.utc(2026, 6, 30),
+        ),
+      );
+    });
+
+    test('a February 29 year-end uses the last day of each February', () {
+      final februaryClose = entity.copyWith(
+        fiscalYearEndMonth: 2,
+        fiscalYearEndDay: 29,
+      );
+      expect(
+        TaxSummaryService.currentPeriodFor(
+          februaryClose,
+          now: DateTime.utc(2024, 2, 29),
+        ),
+        (
+          startYear: 2023,
+          label: '2023/24',
+          start: DateTime.utc(2023, 3),
+          lastDay: DateTime.utc(2024, 2, 29),
+        ),
+      );
+      expect(
+        TaxSummaryService.currentPeriodFor(
+          februaryClose,
+          now: DateTime.utc(2024, 3),
+        ),
+        (
+          startYear: 2024,
+          label: '2024/25',
+          start: DateTime.utc(2024, 3),
+          lastDay: DateTime.utc(2025, 2, 28),
+        ),
+      );
+    });
+
+    test('the brief and default UAE VAT search include the 2026 card', () {
+      final now = DateTime.utc(2026, 12, 11);
+      final previous = TaxSummaryService.clock;
+      TaxSummaryService.clock = () => now;
+      addTearDown(() => TaxSummaryService.clock = previous);
+
+      const id = 'ae-vat-output-input-reconciliation';
+      const query = 'UAE VAT';
+      expect(
+        MoneyGuidePrompt.brief(entity: entity, now: now),
+        contains('- $id:'),
+      );
+
+      final defaultYear = searchKnowledgeResult(
+        entity: entity,
+        args: {'query': query},
+      );
+      final explicitYear = searchKnowledgeResult(
+        entity: entity,
+        args: {'query': query, 'taxYear': 2026},
+      );
+      expect(defaultYear, explicitYear);
+      expect(defaultYear['cards'], contains(containsPair('citeAs', id)));
+    });
+  });
+
   group('TaxSummaryService.startYearFor', () {
     test('matches a far-east local date across the GB tax-year boundary', () {
       final entity = Entity(

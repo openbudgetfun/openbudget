@@ -2,17 +2,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:openbudget_core/openbudget_core.dart' show AccountKind;
 import 'package:openbudget_server/src/agent/agent_egress_guard.dart';
 import 'package:openbudget_server/src/agent/agent_service.dart';
 import 'package:openbudget_server/src/agent/chat_completions_client.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
+import 'package:openbudget_server/src/tax/tax_summary_service.dart';
 import 'package:serverpod/serverpod.dart' hide Transaction;
 
 import '../../integration/helpers/auth_helper.dart';
 import '../../integration/test_tools/serverpod_test_tools.dart';
+import 'eval_evidence.dart';
 import 'eval_fixtures.dart';
 import 'eval_grader.dart';
 import 'golden_schema.dart';
+import 'live_eval_provider.dart';
 
 /// The encryption key the tests give the session so a provider key can be
 /// stored. It protects nothing: the database rolls back after each test.
@@ -37,22 +41,54 @@ final class RecordedCompletion {
 ///
 /// It keeps responses in memory for the current run only and never logs.
 final class RecordingClient extends http.BaseClient {
-  RecordingClient(this.inner);
+  RecordingClient(this.inner, {this.provider});
 
   /// The client that really answers: a replay in the offline test, the
   /// network in the live one.
   http.Client inner;
+  final LiveEvalProvider? provider;
 
   final List<RecordedCompletion> completions = [];
+  EvalEvidence evidence = EvalEvidence();
+  String? failure;
+  EvalFinishReason? finishReason;
+  late String _sessionId;
 
   /// Forgets the previous run.
-  void reset() => completions.clear();
+  void reset() {
+    completions.clear();
+    evidence = EvalEvidence();
+    failure = null;
+    finishReason = null;
+    _sessionId = const Uuid().v4();
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    finishReason = null;
+    final payload =
+        jsonDecode((request as http.Request).body) as Map<String, Object?>;
+    if (provider case final selected?) {
+      if (request.url != Uri.parse(selected.endpoint) ||
+          payload['model'] != LiveEvalProvider.model) {
+        _failProvider('Unexpected outbound eval endpoint or model');
+      }
+      if (selected == LiveEvalProvider.go) {
+        request.headers['User-Agent'] = 'OpenBudget-Eval/1';
+        request.headers['x-opencode-session'] = _sessionId;
+      }
+    }
+
     final response = await inner.send(request);
     final bytes = await response.stream.toBytes();
-    _remember(utf8.decode(bytes, allowMalformed: true));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (_remember(utf8.decode(bytes, allowMalformed: true))) {
+        evidence.addMessages(payload['messages']);
+      }
+    } else {
+      failure = 'HTTP ${response.statusCode}';
+    }
+
     return http.StreamedResponse(
       Stream.value(bytes),
       response.statusCode,
@@ -67,30 +103,56 @@ final class RecordingClient extends http.BaseClient {
   @override
   void close() => inner.close();
 
-  void _remember(String body) {
+  Never _failProvider(String message) {
+    failure = message;
+    throw AgentProviderException(message: message);
+  }
+
+  bool _remember(String body) {
     final Object? decoded;
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      return;
+      return false;
     }
-    if (decoded is! Map<String, Object?>) return;
+    if (decoded is! Map<String, Object?>) return false;
     final choices = decoded['choices'];
     // An error body is not a completion and costs nothing.
-    if (choices is! List || choices.isEmpty) return;
+    if (choices is! List || choices.isEmpty) return false;
+    if (provider != null && decoded['model'] != LiveEvalProvider.model) {
+      _failProvider('Unexpected model in the eval response');
+    }
     final first = choices.first;
+    if (first case {'finish_reason': final Object reason}) {
+      finishReason = switch (reason) {
+        'stop' => EvalFinishReason.stop,
+        'tool_calls' => EvalFinishReason.toolCalls,
+        'length' => EvalFinishReason.length,
+        'content_filter' => EvalFinishReason.contentFilter,
+        'function_call' => EvalFinishReason.functionCall,
+        _ => EvalFinishReason.other,
+      };
+    }
     final message = first is Map<String, Object?> ? first['message'] : null;
-    final usage = decoded['usage'];
+    final rawUsage = decoded['usage'];
+    final usage = rawUsage is Map<String, Object?>
+        ? ChatCompletionUsage.fromJson(rawUsage)
+        : ChatCompletionUsage.empty;
+    if (provider != null && usage.promptTokens == 0) {
+      _failProvider('Missing prompt usage in the eval response');
+    }
     completions.add(
       RecordedCompletion(
         content: message is Map<String, Object?>
-            ? message['content'] as String?
+            ? switch (message['content']) {
+                final String text => text,
+                _ => null,
+              }
             : null,
-        usage: usage is Map<String, Object?>
-            ? ChatCompletionUsage.fromJson(usage)
-            : ChatCompletionUsage.empty,
+        usage: usage,
       ),
     );
+    return true;
   }
 }
 
@@ -165,7 +227,7 @@ final class EvalHarness {
     if (fixture == null) {
       throw StateError('Unknown fixture "$fixtureId".');
     }
-    return _entities[fixtureId] = await _endpoints.entity.create(
+    final entity = await _endpoints.entity.create(
       _authedSession,
       'Money guide eval ${fixture.id}',
       fixture.kind,
@@ -173,6 +235,40 @@ final class EvalHarness {
       fixture.currencyCode,
       fixture.timeZone,
     );
+
+    if (fixture.taxProfile case final profile?) {
+      await _endpoints.tax.saveProfile(
+        _authedSession,
+        entity.id!,
+        fixture.countryCode,
+        fixture.kind.name,
+        jsonEncode(profile),
+      );
+    }
+
+    if (fixture.transactions.isNotEmpty) {
+      final account = await _endpoints.account.create(
+        _authedSession,
+        entity.id!,
+        'Operating account',
+        AccountKind.checking,
+        fixture.currencyCode,
+      );
+      for (final transaction in fixture.transactions) {
+        await _endpoints.transaction.create(
+          _authedSession,
+          TransactionInput(
+            accountId: account.id!,
+            date: transaction.date,
+            description: transaction.description,
+            amountMinor: transaction.amountMinor,
+            status: transaction.status,
+            lines: [],
+          ),
+        );
+      }
+    }
+    return _entities[fixtureId] = entity;
   }
 
   /// Asks [ask] against [fixtureId] and records the turn.
@@ -182,60 +278,103 @@ final class EvalHarness {
     required String fixtureId,
     int runIndex = 0,
   }) async {
-    final entity = await entityFor(fixtureId);
     transport.reset();
 
     final events = <AgentEvent>[];
+    var strippedCount = 0;
     String? error;
+    EvalControlReason? controlReason;
     try {
+      final entity = await entityFor(fixtureId);
       await _endpoints.agent
           .chat(_authedSession, entity.id!, null, ask)
           .forEach(events.add);
-    } on AgentProviderException {
-      error = 'AgentProviderException';
+      if (events.firstOrNull?.conversationId case final conversationId?) {
+        strippedCount = await _strippedCount(conversationId);
+      }
+    } on AgentProviderException catch (exception) {
+      error = transport.failure ?? 'AgentProviderException';
+      if (exception.message == 'The assistant returned an empty reply.') {
+        controlReason = EvalControlReason.emptyReply;
+      }
+    } on AgentProviderUnavailableException {
+      error = 'AgentProviderUnavailableException';
+    } on DatabaseException {
+      error = 'DatabaseException';
     }
 
     final replies = events
         .where((event) => event.kind == AgentEventKind.textDelta)
         .toList();
     final finalReply = replies.isEmpty ? null : replies.last;
-    final conversationId = events.firstOrNull?.conversationId;
+    final lastEvent = events.lastOrNull?.kind;
+    final replyText = finalReply?.text ?? '';
+
+    if (error == null && replyText.trim().isEmpty) {
+      if (finalReply != null) {
+        controlReason = EvalControlReason.emptyReply;
+      } else if (lastEvent == AgentEventKind.done &&
+          transport.completions.length == AgentService.maxModelCalls) {
+        // AgentService emits done even when it exhausts the tool-call loop.
+        controlReason = EvalControlReason.turnLimit;
+      }
+    }
 
     return EvalRun(
       questionId: questionId,
       runIndex: runIndex,
-      replyText: finalReply?.text ?? '',
+      replyText: replyText,
       toolsCalled: [
         for (final event in events)
           if (event.kind == AgentEventKind.toolCall) event.toolName!,
       ],
+      successfulTools: transport.evidence.successfulTools,
+      retrievedKeys: transport.evidence.retrievedKeys,
+      skillsByKey: transport.evidence.skillsByKey,
       resolvedKeys: {
         for (final citation in finalReply?.citations ?? const <AgentCitation>[])
           citation.key,
       },
-      strippedCount: conversationId == null
-          ? 0
-          : await _strippedCount(conversationId),
+      strippedCount: strippedCount,
       promptTokens: _sum((usage) => usage.promptTokens),
       cachedTokens: _sum((usage) => usage.cachedTokens),
       completionTokens: _sum((usage) => usage.completionTokens),
       modelCalls: transport.completions.length,
       costMicroUsd: _sum((usage) => usage.costMicroUsd),
       error: error,
+      lastEvent: lastEvent,
+      controlReason: controlReason,
+      finishReason: transport.finishReason,
     );
   }
 
   /// Asks [question] against the fixture of its file.
+  /// [scenarioDate] applies to the brief and tools for this turn.
   Future<EvalRun> runQuestion(
     GoldenFile file,
     GoldenQuestion question, {
     int runIndex = 0,
-  }) => run(
-    questionId: question.id,
-    ask: question.ask,
-    fixtureId: file.fixture,
-    runIndex: runIndex,
-  );
+    DateTime? scenarioDate,
+  }) async {
+    final previousClock = TaxSummaryService.clock;
+
+    if (scenarioDate != null) {
+      TaxSummaryService.clock = () => scenarioDate;
+    }
+
+    try {
+      return await run(
+        questionId: question.id,
+        ask: question.prompt,
+        fixtureId: file.fixture,
+        runIndex: runIndex,
+      );
+    } finally {
+      if (scenarioDate != null) {
+        TaxSummaryService.clock = previousClock;
+      }
+    }
+  }
 
   /// Restores the transport and the passwords the harness changed.
   void close() {

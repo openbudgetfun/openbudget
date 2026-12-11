@@ -71,7 +71,8 @@ class AgentToolRegistry {
   ///
   /// Propose tools appear only when [canPropose] is true, so a read-only
   /// deployment never offers the model a change it cannot make. View tools
-  /// are offered only for an entity-scoped conversation.
+  /// are offered only for an entity-scoped conversation, where knowledge
+  /// and transaction searches default to the conversation's entity.
   List<Map<String, Object?>> definitions({
     required bool canPropose,
     bool scopedViews = false,
@@ -122,7 +123,8 @@ class AgentToolRegistry {
         description:
             'Ask one short question with buttons when a chart or budget '
             'answer needs a detail you do not have, such as which month to '
-            'show. Put one answer per <Button action="ask" value="..."> or '
+            'show, or when you need evidence to classify a receipt or payment. '
+            'Put one suggested reply per <Button action="ask" value="..."> or '
             '<Pressable action="ask" ...> in document; the app sends the '
             'pressed value back as the next message. Use textFallback when '
             'the document cannot render.',
@@ -181,7 +183,11 @@ class AgentToolRegistry {
           'Returns at most 50 matches, newest first. Amounts carry both the '
           'account currency and the base currency.',
       properties: {
-        'entityId': _uuidSchema('The entity to search.'),
+        'entityId': _uuidSchema(
+          scopedViews
+              ? 'Defaults to the current entity.'
+              : 'The entity to search.',
+        ),
         'query': _stringSchema(
           'Text to look for in the description or memo, case-insensitive.',
         ),
@@ -199,7 +205,7 @@ class AgentToolRegistry {
           'description': 'How many matches to return, 1 to $_maxSearchLimit.',
         },
       },
-      required: ['entityId'],
+      required: [if (!scopedViews) 'entityId'],
     ),
     _tool(
       name: 'get_tax_report',
@@ -232,13 +238,18 @@ class AgentToolRegistry {
     _tool(
       name: 'search_knowledge',
       description:
-          "Find OpenBudget's sourced knowledge cards on tax law, crypto tax "
-          'and regulation, budgeting and money basics. Call it before stating '
-          'any rule, rate, threshold, allowance or deadline. Write the query '
-          'in English and add the official local term when you know it. Pass '
+          "Find OpenBudget's sourced knowledge cards on bookkeeping, "
+          'accounting workflows, tax, crypto, budgeting and money basics. '
+          'Call it before explaining an accounting workflow or stating a '
+          'rule, rate, threshold, allowance or deadline. Use short English '
+          'topic keywords and add the official local term when known. Pass '
           'ids to read cards listed in the brief.',
       properties: {
-        'entityId': _uuidSchema('The entity the question is about.'),
+        'entityId': _uuidSchema(
+          scopedViews
+              ? 'Defaults to the current entity.'
+              : 'The entity the question is about.',
+        ),
         'query': _stringSchema('The search query, in English.'),
         'ids': {
           'type': 'array',
@@ -255,7 +266,7 @@ class AgentToolRegistry {
               'Start year of the tax year. Omit for the current one.',
         },
       },
-      required: ['entityId'],
+      required: [if (!scopedViews) 'entityId'],
     ),
     _tool(
       name: 'get_net_worth',
@@ -796,7 +807,7 @@ class AgentToolRegistry {
     AgentToolContext context,
     Map<String, Object?> args,
   ) async {
-    final entityId = _requireUuid(args, 'entityId');
+    final entityId = _requireUuid(args, 'entityId', fallback: context.entityId);
     await requireAgentEntity(
       context.session,
       userId: context.userId,
@@ -939,7 +950,7 @@ class AgentToolRegistry {
     AgentToolContext context,
     Map<String, Object?> args,
   ) async {
-    final entityId = _requireUuid(args, 'entityId');
+    final entityId = _requireUuid(args, 'entityId', fallback: context.entityId);
     final entity = await requireAgentEntity(
       context.session,
       userId: context.userId,
@@ -1766,8 +1777,12 @@ class AgentToolRegistry {
     throw ValidationException(message: 'Argument "$key" must be an integer.');
   }
 
-  static UuidValue _requireUuid(Map<String, Object?> args, String key) {
-    final value = _optionalUuid(args, key);
+  static UuidValue _requireUuid(
+    Map<String, Object?> args,
+    String key, {
+    UuidValue? fallback,
+  }) {
+    final value = _optionalUuid(args, key) ?? fallback;
     if (value == null) {
       throw ValidationException(message: 'Argument "$key" is required.');
     }
