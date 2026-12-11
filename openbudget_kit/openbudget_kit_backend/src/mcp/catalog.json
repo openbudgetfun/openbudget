@@ -211,7 +211,7 @@
     {
       "name": "search_knowledge",
       "title": "Search OpenBudget knowledge",
-      "description": "Find OpenBudget's sourced knowledge cards on tax law, crypto tax and regulation, budgeting and money basics. Call it before stating any rule, rate, threshold, allowance or deadline. Write the query in English and add the official local term when you know it. Pass ids to read cards listed in the brief.",
+      "description": "Find OpenBudget's sourced knowledge cards on bookkeeping, accounting workflows, tax, crypto, budgeting and money basics. Call it before explaining an accounting workflow or stating a rule, rate, threshold, allowance or deadline. Use short English topic keywords and add the official local term when known. Pass ids to read cards listed in the brief.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3616,6 +3616,237 @@
       "mimeType": "text/markdown"
     },
     {
+      "uri": "openbudget://knowledge/ae-ct-free-zone-qualification",
+      "name": "ae-ct-free-zone-qualification",
+      "title": "UAE Qualifying Free Zone Person status and income",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-ct-return-and-payment",
+      "name": "ae-ct-return-and-payment",
+      "title": "UAE Corporate Tax return, payment and overdue periods",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-tax-emaratax-handoff",
+      "name": "ae-tax-emaratax-handoff",
+      "title": "UAE Corporate Tax and VAT preparation and EmaraTax handoff",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-ct-small-business-relief",
+      "name": "ae-ct-small-business-relief",
+      "title": "UAE Small Business Relief election and revenue history",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-ct-standard-computation",
+      "name": "ae-ct-standard-computation",
+      "title": "UAE standard Corporate Tax bands and profit adjustments",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-vat-output-input-reconciliation",
+      "name": "ae-vat-output-input-reconciliation",
+      "title": "UAE VAT sales, input evidence and control reconciliation",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/ae-vat-return-and-payment",
+      "name": "ae-vat-return-and-payment",
+      "title": "UAE VAT return, payment and missed periods",
+      "description": "AE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-bank-reconciliation",
+      "name": "de-company-bank-reconciliation",
+      "title": "Bank reconciliation and the GoBD record",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-bewirtung",
+      "name": "de-company-bewirtung",
+      "title": "Business meals are 70% deductible and 30% add-back",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-card-settlement",
+      "name": "de-company-card-settlement",
+      "title": "A card payout is a settlement, not automatically extra revenue",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-deductible-expenses",
+      "name": "de-company-deductible-expenses",
+      "title": "Office costs and cloud hosting reduce the GmbH profit",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-elster-handoff",
+      "name": "de-company-elster-handoff",
+      "title": "ELSTER submission is the taxpayer's own act",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-gwg",
+      "name": "de-company-gwg",
+      "title": "A low-value asset can be expensed as a GWG",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-stberg-boundary",
+      "name": "de-company-stberg-boundary",
+      "title": "Individual tax advice is reserved to a Steuerberater",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-ustva-deadline",
+      "name": "de-company-ustva-deadline",
+      "title": "UStVA is due on the tenth day after the period",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/de-company-verspaetungszuschlag",
+      "name": "de-company-verspaetungszuschlag",
+      "title": "A late annual return draws 0.25% a month from the fourteenth month",
+      "description": "DE knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-accounting-periods",
+      "name": "gb-company-accounting-periods",
+      "title": "A company accounting period is at most 12 months",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-accounting-records",
+      "name": "gb-company-accounting-records",
+      "title": "Owner money in a company is capital, not turnover",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-associated-companies",
+      "name": "gb-company-associated-companies",
+      "title": "Associated companies divide the Corporation Tax limits",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-capital-allowances",
+      "name": "gb-company-capital-allowances",
+      "title": "Capital allowances cut taxable profit, not accounting profit",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-companies-house-penalties",
+      "name": "gb-company-companies-house-penalties",
+      "title": "Late Companies House accounts carry automatic penalties that double on repeat",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-confirmation-statement",
+      "name": "gb-company-confirmation-statement",
+      "title": "The confirmation statement has a 14-day window and a £50 online fee",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-ct-late-filing",
+      "name": "gb-company-ct-late-filing",
+      "title": "Late CT600 penalties rise with lateness and repeat failures",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-ct-marginal-relief",
+      "name": "gb-company-ct-marginal-relief",
+      "title": "Corporation Tax rates and marginal relief for company profits",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-directors-loan",
+      "name": "gb-company-directors-loan",
+      "title": "Loans to a participator can trigger s455 tax at 35.75%",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-disallowable-expenses",
+      "name": "gb-company-disallowable-expenses",
+      "title": "Client entertaining and fines stay out of the tax computation",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-dividends",
+      "name": "gb-company-dividends",
+      "title": "A dividend needs distributable profits, a board decision and a voucher",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-extraction-comparison",
+      "name": "gb-company-extraction-comparison",
+      "title": "Salary and dividends are a comparison, not a single answer",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-filing-deadlines",
+      "name": "gb-company-filing-deadlines",
+      "title": "Company accounts, Corporation Tax and the CT600 have different dates",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-filing-handoff",
+      "name": "gb-company-filing-handoff",
+      "title": "A CT600 handoff needs accounts and computations in iXBRL",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-losses",
+      "name": "gb-company-losses",
+      "title": "Carried-forward losses are restricted only above the £5 million allowance",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-micro-accounts",
+      "name": "gb-company-micro-accounts",
+      "title": "Micro-entity accounts: two of three size tests and a shorter filing",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/gb-company-rd-signpost",
+      "name": "gb-company-rd-signpost",
+      "title": "R&D relief: the scheme is published, the eligibility is not a number",
+      "description": "GB knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
       "uri": "openbudget://knowledge/gb-fees-card-late-payment",
       "name": "gb-fees-card-late-payment",
       "title": "Credit card default fees are capped at £12 a time",
@@ -3746,6 +3977,69 @@
       "name": "universal-money-what-aer-means",
       "title": "AER is the yearly savings rate with compounding included",
       "description": "Universal knowledge card, verified 2026-11-13.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-1120-late-filing",
+      "name": "us-company-1120-late-filing",
+      "title": "Form 1120 late filing costs 5% a month, capped at 25%",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-2026-equipment",
+      "name": "us-company-2026-equipment",
+      "title": "Qualifying 2026 equipment can be expensed or depreciated",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-bank-reconciliation",
+      "name": "us-company-bank-reconciliation",
+      "title": "Monthly bank reconciliation keeps the books and the return aligned",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-capital-contributions",
+      "name": "us-company-capital-contributions",
+      "title": "A shareholder contribution to capital is not taxable income",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-card-settlement",
+      "name": "us-company-card-settlement",
+      "title": "A card settlement is gross receipts, not a second sale",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-deductible-expenses",
+      "name": "us-company-deductible-expenses",
+      "title": "Ordinary business expenses land on the Form 1120 deduction lines",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-estimated-tax",
+      "name": "us-company-estimated-tax",
+      "title": "A corporation pays estimates once the expected tax reaches 500 dollars",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-federal-vs-state",
+      "name": "us-company-federal-vs-state",
+      "title": "The federal pack stops at the federal return",
+      "description": "US knowledge card, verified 2026-12-11.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "openbudget://knowledge/us-company-owner-compensation",
+      "name": "us-company-owner-compensation",
+      "title": "An S corporation pays reasonable wages before distributions",
+      "description": "US knowledge card, verified 2026-12-11.",
       "mimeType": "text/markdown"
     }
   ],
