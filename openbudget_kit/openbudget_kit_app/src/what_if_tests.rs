@@ -164,6 +164,10 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			opened(&mut api, json!([])).await;
 			resize(&mut tester, 390.0, 6000.0);
 			wait_for(&mut tester, "What if I bought…").await;
+			let price = tester.find(&Finder::label("Price")).unwrap();
+			assert_eq!(price.props.aria().description.as_deref(), Some("GBP"));
+			let rate = tester.find(&Finder::label("Interest rate %")).unwrap();
+			assert!(rate.props.aria().description.is_none());
 			// Nothing is worked out until asked.
 			api.quiet().await;
 
@@ -277,6 +281,46 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 }
 
 #[tokio::test]
+async fn the_car_currency_follows_the_budget_and_the_chosen_payment_fields() {
+	LocalSet::new()
+		.run_until(async {
+			let api = Fixture::new().await;
+			let mut entity = household();
+			entity["baseCurrencyCode"] = json!("JPY");
+			api.session
+				.remember_entities([serde_json::from_value(entity).unwrap()]);
+			let (mut tester, _) = mount(
+				api.session.clone(),
+				WhatIf {
+					entity_id: "home".into(),
+					kind: Some("car".into()),
+				},
+			);
+			resize(&mut tester, 390.0, 6000.0);
+			assert!(!tester.find_all(&Finder::text("JPY")).is_empty());
+			for (choice, label) in [
+				("PCP", "Final payment to keep it"),
+				("Lease", "Monthly rental"),
+			] {
+				press(
+					&mut tester,
+					&Finder::aria_role(Role::Radio, format!("Option 1: {choice}")),
+				)
+				.await;
+				wait_for_widget(&mut tester, &Finder::label(label)).await;
+				let field = tester.find(&Finder::label(label)).unwrap();
+				assert_eq!(field.props.aria().description.as_deref(), Some("JPY"));
+				assert!(field.frame.x + field.frame.width <= 390.0);
+				let months = tester.find(&Finder::label("Months")).unwrap();
+				assert!(months.props.aria().description.is_none());
+			}
+			absent(&tester, &Finder::label("Final payment to keep it"));
+			absent(&tester, &Finder::label("APR %"));
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn editing_a_car_while_it_is_being_planned_keeps_the_field_and_does_not_move_focus() {
 	LocalSet::new()
 		.run_until(async {
@@ -289,6 +333,8 @@ async fn editing_a_car_while_it_is_being_planned_keeps_the_field_and_does_not_mo
 			resize(&mut tester, 1440.0, 8000.0);
 			let price = Finder::label("Car price");
 			wait_for_widget(&mut tester, &price).await;
+			let frame = tester.find(&price).unwrap().frame;
+			assert!(frame.width > 0.0 && frame.width <= 768.0, "{frame:?}");
 			tester.enter_text(&price, "12000").unwrap();
 			press(&mut tester, &button("Show what it would do")).await;
 			let request = api.plan("purchase/planCar", json!({

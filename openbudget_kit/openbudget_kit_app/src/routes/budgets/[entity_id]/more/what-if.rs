@@ -42,6 +42,7 @@ use crate::components::charts::Marker;
 use crate::components::charts::Series;
 use crate::components::charts::Stroke;
 use crate::components::entry_form;
+use crate::components::sketch::sketch_editor;
 use crate::receipt_entry::open_link;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -62,6 +63,51 @@ pub(crate) const GUIDANCE: &str = "Guidance, not advice. These are illustrations
 
 const MAX_CAR_OPTIONS: usize = 5;
 const SHOW_PLAN: &str = "Show what it would do";
+
+// Give native layouts an explicit width once the column fits beside the rail.
+pub(super) const SCENARIO_WIDTH: &str = "max-w-[48rem] min-[900px]:w-[768px]";
+
+/// Money and percentages can share a keyboard, but only money has a currency.
+pub(super) enum ScenarioField {
+	Money,
+	Percent,
+	Number,
+	Text,
+}
+
+impl ScenarioField {
+	pub(super) fn render(self, label: &str, field: Element, currency: &str, seed: i64) -> Element {
+		let keyboard = match self {
+			Self::Money => calm_forms::amount_keyboard(currency),
+			Self::Percent => Keyboard::Decimal,
+			Self::Number => Keyboard::Number,
+			Self::Text => Keyboard::Text,
+		};
+		let field = field.keyboard(keyboard);
+		if !matches!(self, Self::Money) {
+			return entry_form::field(label, field, None, seed);
+		}
+
+		// Keep the unit visible for prefilled amounts and out of the editable value.
+		View()
+			.class("gap-1")
+			.child(
+				View()
+					.class("flex-row items-center gap-2")
+					.child(Text(label).class("min-w-0 flex-1 text-base font-semibold"))
+					.child(
+						Text(currency)
+							.aria_hidden(true)
+							.class("shrink-0 text-sm font-semibold")
+							.class(tone_class("text", INK_2)),
+					),
+			)
+			.child(sketch_editor(
+				field.aria_label(label).aria_description(currency),
+				seed,
+			))
+	}
+}
 
 /// The same focus and reveal pair as calm::arrives, requested on explicit
 /// success so a second calculation can land on a heading already on screen.
@@ -733,8 +779,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			.map(|(form, plan)| car_results(&screen, plan, form == &state.car)),
 	};
 	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[48rem]")
-			.class(GUTTER)
+		calm::column(SCENARIO_WIDTH)
 			.class("gap-6 pb-12")
 			.child(calm::page_head(Some(back), calm::title("What if I bought…")))
 			.child(
@@ -770,26 +815,19 @@ fn input(
 	screen: &Screen,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: ScenarioField,
 	seed: i64,
 	set: impl Fn(&mut State, String) + Send + Sync + 'static,
 ) -> Element {
 	let state = screen.state;
-	let field = TextInput()
-		.keyboard(keyboard)
-		.value(value.to_owned())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			state.update(|state| {
-				set(state, text);
-				state.problem = None;
-			});
+	let field = TextInput().value(value.to_owned()).on_change(move |text| {
+		let text = text.to_owned();
+		state.update(|state| {
+			set(state, text);
+			state.problem = None;
 		});
-	entry_form::field(label, field, None, seed)
-}
-
-fn amount(screen: &Screen) -> Keyboard {
-	calm_forms::amount_keyboard(&screen.currency)
+	});
+	kind.render(label, field, &screen.currency, seed)
 }
 
 fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
@@ -825,7 +863,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			screen,
 			"Price",
 			&form.price,
-			amount(screen),
+			ScenarioField::Money,
 			11,
 			|s, v| s.home.price = v,
 		))
@@ -833,7 +871,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			screen,
 			"Deposit",
 			&form.deposit,
-			amount(screen),
+			ScenarioField::Money,
 			12,
 			|s, v| s.home.deposit = v,
 		))
@@ -844,7 +882,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 					screen,
 					"Mortgage term in years",
 					&form.years,
-					Keyboard::Number,
+					ScenarioField::Number,
 					13,
 					|s, v| s.home.years = v,
 				)))
@@ -852,7 +890,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 					screen,
 					"Fixed for years",
 					&form.fixed_years,
-					Keyboard::Number,
+					ScenarioField::Number,
 					14,
 					|s, v| s.home.fixed_years = v,
 				))),
@@ -864,7 +902,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 					screen,
 					"Interest rate %",
 					&form.rate,
-					Keyboard::Decimal,
+					ScenarioField::Percent,
 					15,
 					|s, v| s.home.rate = v,
 				))
@@ -874,7 +912,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		)
 		.child(labelled(
 			"How it’s paid back",
-			calm_forms::radio_group("How it’s paid back", "gap-0", repayment),
+			calm_forms::radio_group("How it’s paid back", "gap-2", repayment),
 		))
 		.child(labelled(
 			"Who’s buying",
@@ -910,7 +948,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 					.class("gap-1")
 					.child(labelled(
 						"Where is it?",
-						calm_forms::radio_group("Where is it?", "gap-0", regions),
+						calm_forms::radio_group("Where is it?", "gap-2", regions),
 					))
 					.children(
 						form.tax_region
@@ -925,7 +963,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 						"House prices to compare with",
 						calm_forms::radio_group(
 							"House prices to compare with",
-							"flex-row flex-wrap gap-x-4",
+							"flex-row flex-wrap gap-x-4 gap-y-2",
 							markets,
 						),
 					))
@@ -939,7 +977,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		screen,
 		"Rent you’d stop paying each month",
 		&form.rent,
-		amount(screen),
+		ScenarioField::Money,
 		16,
 		|s, v| s.home.rent = v,
 	))
@@ -947,7 +985,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		screen,
 		"Take-home pay each month",
 		&form.take_home,
-		amount(screen),
+		ScenarioField::Money,
 		17,
 		|s, v| s.home.take_home = v,
 	))
@@ -955,7 +993,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		screen,
 		"Yearly income before tax",
 		&form.gross,
-		amount(screen),
+		ScenarioField::Money,
 		18,
 		|s, v| s.home.gross = v,
 	))
@@ -1012,7 +1050,7 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 			screen,
 			"Years to compare over",
 			&form.years,
-			Keyboard::Number,
+			ScenarioField::Number,
 			31,
 			|s, v| s.car.years = v,
 		))
@@ -1020,7 +1058,7 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 			screen,
 			"Insurance each month",
 			&form.insurance,
-			amount(screen),
+			ScenarioField::Money,
 			32,
 			|s, v| s.car.insurance = v,
 		))
@@ -1028,7 +1066,7 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 			screen,
 			"Fuel or charging each month",
 			&form.fuel,
-			amount(screen),
+			ScenarioField::Money,
 			33,
 			|s, v| s.car.fuel = v,
 		))
@@ -1039,7 +1077,7 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 					screen,
 					"Getting around without a car, each month",
 					&form.alternative,
-					amount(screen),
+					ScenarioField::Money,
 					34,
 					|s, v| s.car.alternative = v,
 				))
@@ -1086,19 +1124,19 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 			screen,
 			"Name",
 			&row.label,
-			Keyboard::Text,
+			ScenarioField::Text,
 			seed,
 			move |s, v| s.car.rows[index].label = v,
 		))
 		.child(labelled(
 			"Paid for by",
-			calm_forms::radio_group("Paid for by", "flex-row flex-wrap gap-x-4", kinds),
+			calm_forms::radio_group("Paid for by", "flex-row flex-wrap gap-x-4 gap-y-2", kinds),
 		))
 		.child(input(
 			screen,
 			"Car price",
 			&row.price,
-			amount(screen),
+			ScenarioField::Money,
 			seed + 1,
 			move |s, v| s.car.rows[index].price = v,
 		))
@@ -1107,7 +1145,7 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				screen,
 				"Deposit",
 				&row.deposit,
-				amount(screen),
+				ScenarioField::Money,
 				seed + 2,
 				move |s, v| s.car.rows[index].deposit = v,
 			)
@@ -1117,7 +1155,7 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				screen,
 				"APR %",
 				&row.apr,
-				Keyboard::Decimal,
+				ScenarioField::Percent,
 				seed + 3,
 				move |s, v| s.car.rows[index].apr = v,
 			)
@@ -1127,7 +1165,7 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				screen,
 				"Months",
 				&row.months,
-				Keyboard::Number,
+				ScenarioField::Number,
 				seed + 4,
 				move |s, v| s.car.rows[index].months = v,
 			)
@@ -1139,7 +1177,7 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 					screen,
 					"Final payment to keep it",
 					&row.final_payment,
-					amount(screen),
+					ScenarioField::Money,
 					seed + 5,
 					move |s, v| s.car.rows[index].final_payment = v,
 				))
@@ -1150,7 +1188,7 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				screen,
 				"Monthly rental",
 				&row.rental,
-				amount(screen),
+				ScenarioField::Money,
 				seed + 6,
 				move |s, v| s.car.rows[index].rental = v,
 			)
@@ -1853,11 +1891,11 @@ fn preferences(screen: &Screen, state: &State) -> Element {
 		))
 		.child(labelled(
 			"About",
-			calm_forms::radio_group("About", "flex-row flex-wrap gap-x-4", topics),
+			calm_forms::radio_group("About", "flex-row flex-wrap gap-x-4 gap-y-2", topics),
 		))
 		.child(labelled(
 			"How much it matters",
-			calm_forms::radio_group("How much it matters", "flex-row flex-wrap gap-x-4", importance),
+			calm_forms::radio_group("How much it matters", "flex-row flex-wrap gap-x-4 gap-y-2", importance),
 		))
 		.child(save.class("self-start"))
 }

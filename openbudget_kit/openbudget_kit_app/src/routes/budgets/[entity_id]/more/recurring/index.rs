@@ -22,7 +22,9 @@ use chrono::Months;
 use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -749,6 +751,8 @@ struct Screen {
 	start: DatePicker,
 	finish: DatePicker,
 	day: RwSignal<Option<NaiveDate>>,
+	calendar_focus: FocusRequest,
+	calendar_reveal: Reveal,
 }
 
 impl Screen {
@@ -1370,9 +1374,25 @@ fn spoken(snapshot: &Snapshot, schedule: &Schedule) -> String {
 	words
 }
 
-/// The line under a schedule's name: its account, category and payee (skipping
-/// the payee when the schedule name already includes it).
-fn where_line(snapshot: &Snapshot, schedule: &Schedule) -> String {
+/// Only a standalone pictograph before the category's words can be decoration.
+/// Keep punctuation, numbers, different casing and partial matches distinct.
+fn repeats_title(category: &str, title: &str) -> bool {
+	let category = category.trim();
+	if category == title {
+		return true;
+	}
+	let Some((mark, words)) = category.split_once(char::is_whitespace) else {
+		return false;
+	};
+	let mut mark = mark.trim_end_matches('\u{fe0f}').chars();
+	matches!(
+		(mark.next(), mark.next()),
+		(Some('\u{1f300}'..='\u{1f6ff}' | '\u{1f900}'..='\u{1faff}'), None)
+	) && words.trim_start() == title
+}
+
+/// The account, category and payee, skipping labels already in the title.
+fn where_line(snapshot: &Snapshot, schedule: &Schedule, category: Option<&str>) -> String {
 	let row = &schedule.row;
 	let title_lower = name(row).to_lowercase();
 	let mut parts = vec![
@@ -1381,8 +1401,10 @@ fn where_line(snapshot: &Snapshot, schedule: &Schedule) -> String {
 			.map_or("Account unavailable", |account| account.name.as_str())
 			.to_owned(),
 	];
-	if let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) {
-		parts.push(envelope.envelope.name.clone());
+	if let Some(category) = category
+		&& !repeats_title(category, row.description.trim())
+	{
+		parts.push(category.to_owned());
 	}
 	if let Some(payee) = snapshot.payee(row.payee_id.as_deref())
 		&& !title_lower.contains(&payee.to_lowercase())
@@ -1418,6 +1440,9 @@ fn row(
 	} else {
 		String::new()
 	};
+	let category = snapshot
+		.envelope(record.envelope_id.as_deref())
+		.map(|entry| entry.envelope.name.as_str());
 	let title = View()
 		.class("min-w-0 flex-1 gap-0.5")
 		.child(calm::one_line(
@@ -1426,7 +1451,7 @@ fn row(
 			"font-semibold",
 		))
 		.child(calm::one_line(
-			where_line(snapshot, schedule),
+			where_line(snapshot, schedule, category),
 			calm::Line::Small,
 			"",
 		));
@@ -1442,6 +1467,9 @@ fn row(
 		.class("relative min-h-14 flex-row items-center gap-3 rounded-lg px-2 py-2")
 		.class(tone_class("hover:bg", MIST))
 		.child(calm::row_rule(Rule::Light));
+	if let Some(category) = category {
+		link = link.aria_description(format!("Category: {category}"));
+	}
 	if open {
 		link = link.class(tone_class("bg", SELECT));
 	}
@@ -1875,6 +1903,8 @@ fn calendar(screen: &Screen, snapshot: &Snapshot) -> Element {
 		.class("min-h-11 flex-row items-center justify-between")
 		.child(
 			Heading(2, month.format("%B %Y").to_string())
+				.focus_on(screen.calendar_focus)
+				.reveal_on(screen.calendar_reveal, ScrollAlign::Start)
 				.class(DISPLAY)
 				.class("min-w-0 shrink text-xl max-[360px]:text-base"),
 		)
@@ -2826,6 +2856,8 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		start: DatePicker::new(&(key.clone(), "start")),
 		finish: DatePicker::new(&(key.clone(), "end")),
 		day: remember_keyed(&(key.clone(), "day"), || None),
+		calendar_focus: FocusRequest::new(),
+		calendar_reveal: Reveal::new(),
 	};
 	let filter = remember_keyed(&key, || Filter::All);
 	{
@@ -2878,7 +2910,9 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	let add = ((snapshot.is_some() && !empty) || uncertain) && !form_open;
 	let add = add.then(|| {
 		let screen = screen.clone();
-		View()
+		let focus = screen.calendar_focus;
+		let reveal = screen.calendar_reveal;
+		let primary = View()
 			.class("shrink-0 pr-1")
 			.child(calm::primary_with_reason(
 				SketchPrimary("Add schedule")
@@ -2887,7 +2921,17 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 					.focus_on(add_focus)
 					.on_press(move || screen.open_sheet(Target::Add)),
 				add_reason.map(str::to_owned),
-			))
+			));
+		if wide || uncertain {
+			return primary;
+		}
+		View()
+			.class("max-w-full flex-row flex-wrap items-center gap-2")
+			.child(primary)
+			.child(quiet_action("Calendar", Icon::DownArrow).on_press(move || {
+				focus.request();
+				reveal.request();
+			}))
 	});
 
 	let heading = calm::with_squiggle(
@@ -3118,6 +3162,27 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 				.children(docked),
 		)
 		.children(sheets)
+}
+
+#[cfg(test)]
+mod subtitle_tests {
+	use super::repeats_title;
+
+	#[test]
+	fn only_a_complete_category_match_can_hide_the_label() {
+		assert!(repeats_title("  Coffee ", "Coffee"));
+		assert!(repeats_title("  🛍️   Coffee ", "Coffee"));
+		for distinct in [
+			"coffee",
+			"Coffee beans",
+			"2 Coffee",
+			"# Coffee",
+			"🛍Shop Coffee",
+			"🛍",
+		] {
+			assert!(!repeats_title(distinct, "Coffee"), "{distinct}");
+		}
+	}
 }
 
 #[cfg(test)]

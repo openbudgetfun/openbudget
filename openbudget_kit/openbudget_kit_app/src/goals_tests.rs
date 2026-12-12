@@ -330,6 +330,63 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 }
 
 #[tokio::test]
+async fn saved_progress_and_travel_fields_fit_the_goal_column() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut travel = saved_goal("g-1", "Autumn break");
+			travel["savedMinor"] = json!(200_000);
+			travel["monthlyNeededMinor"] = json!(50_000);
+			let mut reached = saved_goal("g-2", "Weekend away");
+			reached["savedMinor"] = json!(825_000);
+			reached["monthlyNeededMinor"] = json!(0);
+			reached["pace"] = json!("reached");
+			let mut route = Goals::new("home");
+			route.kind = Some("travel".into());
+			let (mut tester, _) = mount(api.session.clone(), route);
+			api.opened(json!([travel, reached])).await;
+			resize(&mut tester, 390.0, 9000.0);
+			wait_for_widget(&mut tester, &Finder::label("Trips")).await;
+			tester
+				.find(&Finder::aria_role(
+					Role::ListItem,
+					"Weekend away: £8,250.00 saved. Reached.",
+				))
+				.unwrap();
+			tester.find(&Finder::text("£8,250.00")).unwrap();
+			for width in [320.0, 390.0, 1440.0] {
+				resize(&mut tester, width, 9000.0);
+				let tracks = tester.find_all(&Finder::test_id("goal-progress"));
+				let fills = tester.find_all(&Finder::test_id("goal-fill"));
+				assert_eq!((tracks.len(), fills.len()), (2, 2));
+				for ((track, fill), share) in tracks.iter().zip(&fills).zip([0.25, 1.0]) {
+					assert!(track.frame.width > 240.0 && track.frame.width <= 672.0);
+					assert!((fill.frame.width - share * track.frame.width).abs() <= 2.5);
+				}
+				let frame = |finder| tester.find(&finder).unwrap().frame;
+				let title = frame(Finder::text("Autumn break"));
+				let forget = frame(button("Forget Autumn break"));
+				assert!(forget.height >= 44.0 && forget.width >= 44.0);
+				assert!((0.0..=16.0).contains(&(forget.x - title.x - title.width)));
+				let saved = frame(Finder::text("£2,000.00"));
+				let target = tester.find_all(&Finder::text("£8,000.00"))[0].frame;
+				assert!(saved.x + saved.width <= target.x && target.x + target.width <= width);
+				let monthly = frame(Finder::text("£500.00 a month for 1 year"));
+				let bar = tracks[0].frame;
+				assert!(saved.y + saved.height <= bar.y && bar.y + bar.height <= monthly.y);
+				let first = frame(Finder::aria_role(Role::Radio, "Travel more, selected"));
+				let next = frame(Finder::aria_role(Role::Radio, "A safety net"));
+				assert!(next.y >= first.y + first.height + 7.0);
+				let field = frame(Finder::label("Trips"));
+				assert!(field.width > 200.0 && field.width <= bar.width + 1.0);
+				assert!(field.x + field.width <= width && first.x + first.width <= width);
+			}
+			guard(&mut tester, "Saved goals and travel form");
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn ways_to_earn_more_follow_what_the_person_enjoys() {
 	LocalSet::new()
 		.run_until(async {
@@ -338,9 +395,15 @@ async fn ways_to_earn_more_follow_what_the_person_enjoys() {
 			api.opened(json!([saved_goal("g-1", "Visit 10 countries")])).await;
 			resize(&mut tester, 390.0, 9000.0);
 			wait_for(&mut tester, "Tutoring").await;
+			tester.find(&Finder::test_id("goal-progress")).unwrap();
+			absent(&tester, &Finder::test_id("goal-fill"));
+			tester.find(&Finder::text("£0.00")).unwrap();
+			tester.find(&Finder::text("£8,000.00")).unwrap();
+			tester.find(&Finder::text("£666.67 a month for 1 year")).unwrap();
 			tester
-				.find(&Finder::text(
-					"£0.00 of £8,000.00 saved. £666.67 a month for 1 year.",
+				.find(&Finder::aria_role(
+					Role::ListItem,
+					"Visit 10 countries: £0.00 of £8,000.00 saved. £666.67 a month for 1 year.",
 				))
 				.unwrap();
 			tester.find(&Finder::text(GUIDANCE)).unwrap();

@@ -1009,7 +1009,7 @@ fn chart(
 		}
 	}
 	View()
-		.class("min-w-0 gap-3")
+		.class("min-w-0 gap-2 min-[360px]:gap-3")
 		.child(header)
 		.child(bars.render())
 }
@@ -1028,7 +1028,7 @@ fn figure(
 		.class(if stacked {
 			"w-full flex-row flex-wrap items-center justify-between gap-x-2"
 		} else {
-			"gap-1"
+			"gap-0.5 min-[360px]:gap-1"
 		})
 		.child(
 			View()
@@ -1055,13 +1055,14 @@ fn figure(
 		)
 		.child(value.aria_hidden(true));
 	let content = View()
-		.class("min-w-0 gap-1 px-2.5 py-2 min-[600px]:px-3 min-[600px]:py-3")
+		.class("min-w-0 gap-0.5 px-1.5 py-1.5 min-[360px]:gap-1 min-[360px]:px-2.5 min-[360px]:py-2")
+		.class("min-[600px]:px-3 min-[600px]:py-3")
 		.aria_label(spoken)
 		.child(headline)
 		.children(note.map(|note| {
 			Text(note)
 				.aria_hidden(true)
-				.class("text-sm")
+				.class("text-[0.8125rem] min-[360px]:text-sm")
 				.class(tone_class("text", INK_2))
 		}));
 	// Only cards beside one another need to match heights.
@@ -1248,7 +1249,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	} else {
 		let [first, second, third, fourth] = cells;
 		View()
-			.class("w-full gap-3")
+			.class("w-full gap-2 min-[360px]:gap-3")
 			.child(
 				View()
 					.class("w-full flex-row items-stretch gap-3")
@@ -2491,7 +2492,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				month_list(report, budget)
 			};
 			View()
-				.class("w-full gap-4 min-[600px]:gap-8")
+				.class("w-full gap-2 min-[360px]:gap-4 min-[600px]:gap-8")
 				.child(figures(report, budget))
 				.child(
 					View()
@@ -2524,7 +2525,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 
 	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
 		View()
-			.class("w-full gap-3 px-4 pt-2 pb-10 min-[600px]:gap-6 min-[600px]:px-5 min-[600px]:pt-4")
+			.class("w-full gap-2 px-4 pt-2 pb-10 min-[360px]:gap-3 min-[600px]:gap-6 min-[600px]:px-5 min-[600px]:pt-4")
 			.class("min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body),

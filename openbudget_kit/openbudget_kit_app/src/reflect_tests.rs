@@ -499,6 +499,12 @@ async fn reflect_keeps_periods_and_figures_above_the_phone_tabs() {
 					assert!(amount.height <= 30.0, "{value} {amount:?}");
 					assert!(amount.y + amount.height <= tabs.y, "{value} {amount:?} {tabs:?}");
 				}
+				if width == 320.0 {
+					for label in ["Still under way", "More out than in"] {
+						let key = tester.find(&Finder::text(label)).unwrap().frame;
+						assert!(key.y + key.height <= tabs.y, "{label} {key:?} {tabs:?}");
+					}
+				}
 				if width == 390.0 {
 					let december = tester.find(&Finder::text("Dec")).unwrap().frame;
 					assert!(december.y + december.height <= tabs.y, "{december:?} {tabs:?}");

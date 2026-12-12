@@ -5,6 +5,8 @@ use chrono::Datelike;
 use chrono::Days;
 use chrono::Months;
 use chrono::NaiveDate;
+use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::native::Tristate;
 use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
@@ -290,6 +292,46 @@ fn pick_date(tester: &mut WidgetTester, row: &str, opening: NaiveDate, target: N
 // ── Tests ───────────────────────────────────────────────────────────────
 
 #[tokio::test]
+async fn calendar_jump_focuses_and_reveals_the_displayed_month_without_navigating() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let month = today().with_day(1).unwrap() + Months::new(1);
+			let route = Recurring {
+				month: Some(month.format("%Y-%m").to_string()),
+				..Recurring::new("home")
+			};
+			let (mut tester, navigation) =
+				ready(&mut api, route.clone(), 390.0, &Household::full()).await;
+			resize(&mut tester, 390.0, 844.0);
+			let jump = button("Calendar");
+			let add = tester.find(&button("Add schedule")).unwrap().frame;
+			let target = tester.find(&jump).unwrap().frame;
+			assert!(target.width >= 44.0 && target.height >= 44.0);
+			assert!(target.x >= add.x + add.width);
+			assert!(target.y < add.y + add.height && add.y < target.y + target.height);
+
+			// WidgetTester exposes the host requests, not native scroll offsets.
+			let heading = Finder::aria_role(Role::Heading, month.format("%B %Y").to_string());
+			let before = tester.find(&heading).unwrap().props;
+			assert!(before.focus_request.is_none() && before.reveal.is_none());
+			tester.tap(&jump).unwrap();
+			let first = tester.find(&heading).unwrap().props;
+			assert!(first.focus_request.is_some());
+			assert_eq!(first.reveal.unwrap().align, ScrollAlign::Start);
+			tester.tap(&jump).unwrap();
+			let again = tester.find(&heading).unwrap().props;
+			assert!(again.focus_request > first.focus_request);
+			assert!(again.reveal.unwrap().serial > first.reveal.unwrap().serial);
+			assert_eq!(href(navigation.current()), href(route));
+			resize(&mut tester, 1440.0, 1100.0);
+			absent(&tester, &jump);
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money() {
 	LocalSet::new()
 		.run_until(async {
@@ -330,6 +372,14 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 			for name in &rows {
 				tester.find(&link(name)).unwrap();
 			}
+			// Omit the duplicate category from the subtitle only.
+			tester.get_by_text("Everyday · Landlord").unwrap();
+			tester.get_by_text("Everyday · Phone and internet").unwrap();
+			let rent = tester.find(&link(&rows[1])).unwrap();
+			assert_eq!(
+				rent.props.aria().description.as_deref(),
+				Some("Category: 🏠 Rent")
+			);
 			// Soonest first; paused last.
 			let tops: Vec<f32> = rows
 				.iter()
@@ -524,6 +574,7 @@ async fn adding_what_is_due_is_sent_once_and_a_lost_reply_waits_for_a_fresh_read
 			post.fail(500, Value::Null);
 			wait_for(&mut tester, UNCERTAIN).await;
 			api.quiet().await;
+			absent(&tester, &button("Calendar"));
 			absent(&tester, &button("Add 1 now"));
 			assert!(tester.tap(&button("Add schedule")).is_err());
 			tester
@@ -1010,6 +1061,7 @@ async fn a_lost_add_keeps_what_was_typed_on_the_phone_keypad_and_waits_for_a_rea
 			let empty = Household::empty(json!([account("everyday", "Everyday", "GBP")]));
 			let (mut tester, navigation) =
 				ready(&mut api, Recurring::new("home"), 390.0, &empty).await;
+			absent(&tester, &button("Calendar"));
 			tester.tap(&button("Add schedule")).unwrap();
 			wait_for(&mut tester, "New schedule").await;
 			// The one account it can use is already chosen.

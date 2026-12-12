@@ -2026,21 +2026,34 @@ mod tests {
 				"goal": goal.map(|(amount, date)| serde_json::json!({"id":id,"entityId":"id","envelopeId":id,"kind":"targetByDate","amountMinor":amount,"targetDate":date,"createdAt":"now","updatedAt":"now"})),
 			})
 		};
+		let envelopes = [
+			envelope("rent", "bills", "🏠 Rent", 0, 90_000, 0, Some((90_000, None))),
+			envelope("power", "bills", "Electricity", 1, 3_000, 0, Some((6_500, None))),
+			envelope(
+				"insurance",
+				"bills",
+				"Annual insurance",
+				2,
+				0,
+				0,
+				Some((100_000, Some("2026-12-24T00:00:00.000Z"))),
+			),
+			envelope("council", "bills", "Council tax", 3, 15_200, 0, Some((15_200, None))),
+			envelope("eating", "everyday", "Eating out", 4, 6_000, -8_650, Some((6_000, None))),
+			envelope("rainy", "everyday", "Rainy day fund", 5, 25_000, -1_234_567, None),
+		];
+		let assigned = envelopes
+			.iter()
+			.map(|row| row["allocatedMinor"].as_i64().unwrap())
+			.sum::<i64>();
 		serde_json::json!({
 			"entityId": "id", "month": 202612, "currencyCode": "GBP",
 			"categories": [
 				{"id":"bills","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 				{"id":"everyday","entityId":"id","name":"Everyday","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"}
 			],
-			"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":125_700,"availableMinor":0},
-			"envelopes": [
-				envelope("rent", "bills", "🏠 Rent", 0, 90_000, 0, Some((90_000, None))),
-				envelope("power", "bills", "Electricity", 1, 3_000, 0, Some((6_500, None))),
-				envelope("insurance", "bills", "Annual insurance", 2, 0, 0, Some((100_000, Some("2026-12-24T00:00:00.000Z")))),
-				envelope("council", "bills", "Council tax", 3, 15_200, 0, Some((15_200, None))),
-				envelope("eating", "everyday", "Eating out", 4, 6_000, -8_650, Some((6_000, None))),
-				envelope("rainy", "everyday", "Rainy day fund", 5, 25_000, -1_234_567, None),
-			]
+			"summary": {"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":assigned,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":125_700,"availableMinor":0},
+			"envelopes": envelopes,
 		})
 	}
 
@@ -2121,7 +2134,11 @@ mod tests {
 					tester.pump();
 					let layout = widths::Layout::at(width.into(), true);
 					let present = |id: &str| !nodes(&tester, id).is_empty();
-					assert_eq!(present("plan-inspector"), layout.docked, "{width}");
+					let inspector = nodes(&tester, "plan-inspector");
+					assert_eq!(!inspector.is_empty(), layout.docked, "{width}");
+					if let Some((_, _, texts)) = inspector.first() {
+						assert!(texts.iter().any(|text| text.text == "£1,392.00"), "{width}");
+					}
 					assert_eq!(
 						present("budget-sidebar"),
 						layout.navigation == widths::Navigation::Sidebar,
@@ -2135,6 +2152,10 @@ mod tests {
 					let names = nodes(&tester, "plan-cell-name");
 					let targets = nodes(&tester, "plan-cell-target");
 					assert_eq!(names.len(), 6, "{width}");
+					// The badge and gap take 32 points. Leave 128 for the full
+					// name even with the menu beside it at the table minimum.
+					let insurance = nodes(&tester, "plan-category-insurance")[0].1;
+					assert!(insurance.size.width >= 160.0, "{width}: {insurance:?}");
 					for (_, cell, _) in &names {
 						assert!(cell.size.width >= 192.0, "{width}: category {cell:?}");
 					}

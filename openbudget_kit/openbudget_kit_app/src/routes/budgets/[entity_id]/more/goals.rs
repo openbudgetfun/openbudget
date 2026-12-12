@@ -645,8 +645,7 @@ pub fn Page(route: &Goals, navigation: &Navigation) -> Element {
 	};
 
 	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[48rem]")
-			.class(GUTTER)
+		calm::column("min-[900px]:w-[672px] max-w-full")
 			.class("gap-6 pb-12")
 			.child(calm::page_head(back, calm::title("Goals")))
 			.children(welcome)
@@ -705,6 +704,89 @@ fn pace_sentence(screen: &Screen, pace: &str, needed: i64, trimmed: bool) -> Str
 	}
 }
 
+/// Limit only the painted width. A goal can hold more than its target.
+fn goal_progress(saved: i64, target: i64) -> Element {
+	let fill = (saved > 0 && target > 0).then(|| {
+		let percent = 100.0 * saved.min(target) as f64 / target as f64;
+		View()
+			.test_id("goal-fill")
+			.class(format!("h-full w-[{percent:.4}%]"))
+			.class(tone_class("bg", BALLPOINT))
+	});
+	View()
+		.test_id("goal-progress")
+		.class("h-3 w-full overflow-hidden rounded-[6px] border")
+		.class(tone_class("border", CONTROL))
+		.class(tone_class("bg", MIST_2))
+		.children(fill)
+}
+
+fn saved_goal(screen: &Screen, row: &LifeGoalView) -> Element {
+	let goal = &row.goal;
+	let money = |minor| format_minor_for_code(minor, &goal.currency_code);
+	let saved = money(row.saved_minor);
+	let target = money(goal.target_minor);
+	let reached = row.pace == "reached";
+	let (pace, detail) = if reached {
+		("Reached".to_owned(), format!("{saved} saved. Reached."))
+	} else {
+		let monthly = money(row.monthly_needed_minor);
+		let pace = format!("{monthly} a month for {}", months_words(row.months_left));
+		let detail = format!("{saved} of {target} saved. {pace}.");
+		(pace, detail)
+	};
+	let forget = goal.id.clone().map(|id| {
+		let screen = screen.clone();
+		Pressable(format!("Forget {}", goal.title))
+			.class(BODY)
+			.class("min-h-11 min-w-11 shrink-0 justify-center rounded-lg px-2")
+			.class(tone_class("hover:bg", MIST))
+			.child(hint("Forget"))
+			.on_press(move || screen.forget(id.clone()))
+	});
+	let amount = |label: &str, value: String| {
+		View()
+			.class("max-w-full gap-0.5")
+			.child(hint(label))
+			.child(Text(value).class(FIGURES).class("text-xl leading-snug"))
+	};
+	// The list item speaks the figures once. Keep Forget independently accessible.
+	let item = View()
+		.role(Role::ListItem)
+		.aria_label(format!("{}: {detail}", goal.title));
+	let item = if reached {
+		item.aria_description(format!("Target {target}"))
+	} else {
+		item
+	};
+	item.class("relative gap-2 pb-3")
+		.child(calm::row_rule(Rule::Light))
+		.child(
+			View()
+				.class("flex-row items-center gap-2")
+				.child(
+					Text(goal.title.clone())
+						.aria_hidden(true)
+						.class("min-w-0 shrink text-lg font-semibold"),
+				)
+				.children(forget),
+		)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("flex-row flex-wrap justify-between gap-2")
+				.child(amount("Saved", saved))
+				.child(amount("Target", target).class("items-end")),
+		)
+		.child(goal_progress(row.saved_minor, goal.target_minor).aria_hidden(true))
+		.child(
+			Text(pace)
+				.aria_hidden(true)
+				.class("text-base font-semibold tabular-nums")
+				.class(tone_class("text", BALLPOINT)),
+		)
+}
+
 fn saved_goals(screen: &Screen, state: &State) -> Option<Element> {
 	(state.goals_loaded && !state.goals.is_empty()).then(|| {
 		View()
@@ -715,41 +797,7 @@ fn saved_goals(screen: &Screen, state: &State) -> Option<Element> {
 				View()
 					.role(Role::List)
 					.aria_label("Your goals")
-					.children(state.goals.iter().map(|row| {
-						let goal = &row.goal;
-						let money = |minor| format_minor_for_code(minor, &goal.currency_code);
-						let detail = if row.pace == "reached" {
-							format!("{} saved. Reached.", money(row.saved_minor))
-						} else {
-							format!(
-								"{} of {} saved. {} a month for {}.",
-								money(row.saved_minor),
-								money(goal.target_minor),
-								money(row.monthly_needed_minor),
-								months_words(row.months_left),
-							)
-						};
-						let forget = goal.id.clone().map(|id| {
-							let screen = screen.clone();
-							calm::action("Forget")
-								.aria_label(format!("Forget {}", goal.title))
-								.on_press(move || screen.forget(id.clone()))
-						});
-						calm::spoken(
-							View()
-								.role(Role::ListItem)
-								.class("relative flex-row items-center gap-3 py-2")
-								.child(calm::row_rule(Rule::Light))
-								.child(
-									View()
-										.class("min-w-0 flex-1 gap-0.5")
-										.child(Text(goal.title.clone()).class("text-base"))
-										.child(hint(&detail)),
-								)
-								.children(forget),
-							format!("{}: {detail}", goal.title),
-						)
-					})),
+					.children(state.goals.iter().map(|row| saved_goal(screen, row))),
 			)
 			.child(hint(&format!(
 				"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
@@ -797,7 +845,7 @@ fn new_goal(screen: &Screen, state: &State, start: &GoalStartView) -> Element {
 		.children(suggestions)
 		.child(labelled(
 			"Or choose one",
-			calm_forms::radio_group("Goals to choose from", "gap-0", templates),
+			calm_forms::radio_group("Goals to choose from", "gap-2", templates),
 		))
 }
 
@@ -939,7 +987,7 @@ fn yes_no(
 			.aria_label(format!("{question} {label}"))
 			.on_press(move || screen.answer(key.clone(), value))
 	});
-	calm_forms::radio_group(question, "flex-row flex-wrap gap-x-4", options)
+	calm_forms::radio_group(question, "flex-row flex-wrap gap-3", options)
 }
 
 fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView, current: bool) -> Element {
@@ -1179,7 +1227,7 @@ fn sector(screen: &Screen, ideas: &IncomeIdeasView) -> Option<Element> {
 			})
 			.collect::<Vec<_>>();
 		(!options.is_empty())
-			.then(|| labelled(heading, calm_forms::radio_group(heading, "gap-0", options)))
+			.then(|| labelled(heading, calm_forms::radio_group(heading, "gap-2", options)))
 	};
 	let summary = chosen.map(|row| {
 		Text(format!(

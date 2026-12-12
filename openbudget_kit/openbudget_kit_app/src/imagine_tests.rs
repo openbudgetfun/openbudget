@@ -189,6 +189,13 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 				.tap(&Finder::aria_role(Role::Radio, "What if I earned a million a year?"))
 				.unwrap();
 			wait_for_widget(&mut tester, &Finder::label("Pay a year, before tax")).await;
+			let salary = tester.find(&Finder::label("Pay a year, before tax")).unwrap();
+			assert_eq!(salary.props.aria().description.as_deref(), Some("GBP"));
+			assert_eq!(salary.props.value.as_deref(), Some("1000000"));
+			let first = tester.find(&Finder::test_id("idea-million")).unwrap().frame;
+			let next = tester.find(&Finder::test_id("idea-footballer")).unwrap().frame;
+			assert!(first.y + first.height < next.y);
+			assert!(first.x >= 0.0 && first.x + first.width <= 390.0);
 			press(&mut tester, &button("Imagine it")).await;
 			let request = api
 				.imagine(
@@ -261,6 +268,8 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 			assert!(again.props.focus_request > first.props.focus_request);
 			assert!(again.props.reveal.unwrap().serial > first.props.reveal.unwrap().serial);
 			guard(&mut tester, "Imagine");
+			let form = tester.find(&Finder::test_id("imagine-form")).unwrap().frame;
+			assert!(form.width > 0.0 && form.width <= 768.0, "{form:?}");
 		})
 		.await;
 }
@@ -286,6 +295,10 @@ async fn a_hand_built_dream_is_sent_as_typed_and_becomes_a_goal() {
 				.tap(&Finder::aria_role(Role::Radio, "A big dream to pay for"))
 				.unwrap();
 			wait_for_widget(&mut tester, &Finder::label("What it costs")).await;
+			let cost = tester.find(&Finder::label("What it costs")).unwrap();
+			assert_eq!(cost.props.aria().description.as_deref(), Some("GBP"));
+			let years = tester.find(&Finder::label("Within how many years")).unwrap();
+			assert!(years.props.aria().description.is_none());
 			tester
 				.enter_text(&Finder::label("Name it (optional)"), "a cabin by the sea")
 				.unwrap();
