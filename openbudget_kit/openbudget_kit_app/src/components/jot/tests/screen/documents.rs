@@ -161,6 +161,7 @@ async fn pages_scanned_one_by_one_are_saved_as_one_pdf_and_attached_as_suggested
 			tester
 				.get(&Finder::text("same amount, same name, 1 day apart"))
 				.unwrap();
+			tester.get(&Finder::text("Attach to Tesco")).unwrap();
 			tester.tap(&button("Attach to Tesco")).unwrap();
 			appeared(&mut tester, &Finder::text("Attached to")).await;
 			appeared(
@@ -241,6 +242,7 @@ async fn a_document_is_found_by_search_attached_renamed_and_deleted() {
 				.unwrap()["query"];
 			assert_eq!(query["search"], "insur");
 			assert_eq!(query["limit"], 10);
+			tester.get(&Finder::text("Attach to Car insurer")).unwrap();
 			tester.tap(&button("Attach to Car insurer")).unwrap();
 			appeared(&mut tester, &button("Remove from Transaction insurer")).await;
 			assert_eq!(

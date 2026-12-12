@@ -672,19 +672,20 @@ pub fn Page(route: &AppImport, navigation: &Navigation) -> Element {
 			.class("text-sm font-semibold")
 			.class(tone_class("text", BALLPOINT))
 	});
-	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[44rem]")
-			.class(GUTTER)
-			.class("gap-4")
-			.child(calm::page_head(
-				Some(back),
-				View()
-					.class("min-w-0 gap-1")
-					.children(context)
-					.child(calm::title(title)),
-			))
-			.child(body),
-	)
+	// The budget shell stretches the scroll view's direct child to full width.
+	let content = calm::column("max-w-[40rem]")
+		.class("gap-4")
+		.child(calm::page_head(
+			Some(back),
+			View()
+				.class("min-w-0 gap-1")
+				.children(context)
+				.child(calm::title(title)),
+		))
+		.child(body);
+	ScrollView()
+		.class("h-full w-full shrink-0")
+		.child(View().class("w-full").child(content))
 }
 
 fn hint(text: String) -> Element {
@@ -728,9 +729,10 @@ fn choice_row(
 }
 
 fn choose(screen: &Screen, state: &State) -> Element {
+	let heading = En.data_import_choose_heading();
 	let apps = View()
 		.role(Role::List)
-		.aria_label(En.data_import_choose_heading().to_owned())
+		.aria_label(heading.to_owned())
 		.children(SOURCES.into_iter().map(|source| {
 			let screen = screen.clone();
 			choice_row(app_name(source), Some(app_hint(source)), move || {
@@ -761,9 +763,7 @@ fn choose(screen: &Screen, state: &State) -> Element {
 		.child(
 			View()
 				.class("gap-1")
-				.child(calm::section_heading(
-					&En.data_import_choose_heading().to_owned(),
-				))
+				.child(calm::section_heading(heading))
 				.child(apps),
 		)
 		.children(earlier)

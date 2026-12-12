@@ -25,6 +25,7 @@ use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::responsive_primary;
 use crate::services::register;
 use crate::services::tasks;
 use crate::theme::*;
@@ -550,19 +551,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		};
-		let submit_label = if existing.is_some() {
-			"Save transfer".into()
-		} else {
-			// The button says the whole move, so it reads back what is about
-			// to happen: "Transfer £250.00 to Marcus savings".
-			match (sent.zip(from_code), to) {
-				(Some((amount, code)), Some(to)) => {
-					format!("Transfer {} to {}", budget_amount(amount, code), to.name)
-				}
-				(Some((amount, code)), None) => format!("Transfer {}", budget_amount(amount, code)),
-				(None, _) => "Transfer money".into(),
-			}
-		};
 		let rate = if foreign && value.received.is_some() {
 			sent.zip(received)
 				.zip(from_code.zip(to_code))
@@ -619,7 +607,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.unwrap_or_default();
 		// An edit already counts in both balances. Project a new transfer
 		// only once both endpoints are known.
-		let (outgoing, incoming) = if existing.is_none() && from.is_some() && to.is_some() {
+		let (outgoing, incoming) = if existing.is_none() && can_pair {
 			let arrives = if foreign {
 				received.or(estimated.map(|(minor, _)| minor))
 			} else {
@@ -709,7 +697,14 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.placeholder("What's it for? (optional)")
 					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
 			));
-		let button = SketchPrimary(submit_label).on_press({
+		let button = if existing.is_some() {
+			SketchPrimary("Save transfer")
+		} else if let Some((amount, code)) = sent.zip(from_code) {
+			transfer_button(&budget_amount(amount, code), to)
+		} else {
+			SketchPrimary("Transfer money")
+		}
+		.on_press({
 			let save = save.clone();
 			move || save()
 		});
@@ -740,6 +735,22 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	})
 }
 
+/// Keep one focusable button with the full move as its accessible name.
+/// Below 360 points a long destination can take two extra lines in the
+/// pinned footer. It is already spelled out in the To picker.
+fn transfer_button(amount: &str, to: Option<&Account>) -> Element {
+	let short = format!("Transfer {amount}");
+	let Some(to) = to else {
+		return SketchPrimary(short);
+	};
+	let full = format!("{short} to {}", to.name);
+	if to.name.chars().count() > 24 {
+		responsive_primary(full, short)
+	} else {
+		SketchPrimary(full)
+	}
+}
+
 /// The picker is also the balance preview. The name can wrap without
 /// competing with the figure for the width of the sheet.
 fn outcome(side: Side, account: &Account, change: Option<i64>) -> Element {
@@ -750,8 +761,14 @@ fn outcome(side: Side, account: &Account, change: Option<i64>) -> Element {
 	let label = side.label();
 	let figure = |minor| owed_or(&account.kind, minor, &account.currency_code, named_amount);
 	let now = figure(account.balance_minor);
-	let after = change.map(|change| figure(account.balance_minor.saturating_add(change)));
-	let (when, ink) = if after.is_some() {
+	let projected = change.and_then(|delta| account.balance_minor.checked_add(delta));
+	let after = projected.map(figure);
+	let overdrawn = side == Side::From
+		&& matches!(account.kind.as_str(), "checking" | "savings" | "cash")
+		&& projected.is_some_and(|balance| balance < 0);
+	let (when, ink) = if overdrawn {
+		("After · overdrawn", pen)
+	} else if after.is_some() {
 		("After", pen)
 	} else {
 		("Now", INK)
@@ -760,6 +777,7 @@ fn outcome(side: Side, account: &Account, change: Option<i64>) -> Element {
 	Pressable(title)
 		.class("min-w-0 w-full")
 		.aria_description(match &after {
+			Some(after) if overdrawn => format!("{now} becomes {after}, overdrawn"),
 			Some(after) => format!("{now} becomes {after}"),
 			None => format!("Balance {now}"),
 		})

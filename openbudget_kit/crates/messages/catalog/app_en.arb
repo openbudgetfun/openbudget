@@ -5442,10 +5442,10 @@
       }
     }
   },
-  "dataImportTitle": "Bring your money from another app",
+  "dataImportTitle": "Import from another app",
   "dataImportMoreLabel": "More",
-  "dataImportIntro": "OpenBudget brings over your accounts, transactions, categories and payees. Nothing is written until you have checked what it found, and running it again adds only what is new.",
-  "dataImportChooseHeading": "Where is your money now?",
+  "dataImportIntro": "Review accounts, transactions, categories and payees before importing. Repeat imports add only new records.",
+  "dataImportChooseHeading": "Choose a source",
   "dataImportYnab": "YNAB",
   "dataImportYnabHint": "Connect with a personal access token. Brings accounts, transactions, categories, what you assigned each month, and targets.",
   "dataImportYnabExport": "YNAB export files",

@@ -94,6 +94,10 @@ fn month() -> Value {
 }
 
 async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
+	fixture_with_bank(reject_first_create, account("bank", "Everyday", "GBP")).await
+}
+
+async fn fixture_with_bank(reject_first_create: bool, bank: Value) -> (session::Session, Requests) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let url = format!("http://{}", listener.local_addr().unwrap());
 	let requests: Requests = Arc::default();
@@ -134,10 +138,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				// A budget with no accounts yet.
 				"/account/list" if body["entityId"] == json!("empty") => json!([]),
 				"/account/list" => {
-					json!([
-						account("bank", "Everyday", "GBP"),
-						account("usd", "Dollars", "USD")
-					])
+					json!([bank, account("usd", "Dollars", "USD")])
 				}
 				"/entity/list" => {
 					json!([entity("budget", "Household"), entity("travel", "Travel")])
@@ -154,14 +155,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					valuation["balanceSource"] = json!("valuations");
 					let mut unauthorised = account("unowned", "Unowned", "USD");
 					unauthorised["entityId"] = json!("outside");
-					json!([
-						account("bank", "Everyday", "GBP"),
-						dollars,
-						second,
-						closed,
-						valuation,
-						unauthorised
-					])
+					json!([bank, dollars, second, closed, valuation, unauthorised])
 				}
 				"/account/update" => {
 					let mut result = account("bank", body["name"].as_str().unwrap(), "GBP");
@@ -974,6 +968,92 @@ fn assert_review_footer(
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn transfer_names_the_overdraft_and_keeps_the_full_confirmation_accessible() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path().with_sheet("transfer"), session, 320.0, 568.0);
+			let target = Finder::test_id("register-transfer-To-travel-gbp");
+			appeared(&mut tester, &target).await;
+			let warning = Finder::text("After · overdrawn");
+			let source = button("From: Everyday · GBP");
+			enter(&mut tester, "Amount sent · GBP", "1234567.89");
+			assert!(tester.query(&warning).unwrap().is_none());
+			tester.tap(&target).unwrap();
+			tester.get(&warning).unwrap();
+			let from = tester.get(&source).unwrap();
+			assert_eq!(
+				from.props.aria().description.as_deref(),
+				Some("GBP £120.00 becomes GBP -£1,234,447.89, overdrawn")
+			);
+			let full = "Transfer £1,234,567.89 to Travel cash for the summer holidays";
+			let short = "Transfer £1,234,567.89";
+			assert_review_footer(&tester, 320.0, 568.0, full, short);
+			let caption = tester.get_by_text(short).unwrap().frame;
+			assert!(caption.width > 1.0 && caption.height > 1.0);
+			tester
+				.get_by_text("To · Travel cash for the summer holidays")
+				.unwrap();
+			for value in ["120", "0", ""] {
+				enter(&mut tester, "Amount sent · GBP", value);
+				assert!(tester.query(&warning).unwrap().is_none());
+				let from = tester.get(&source).unwrap();
+				let description = from.props.aria().description.as_deref().unwrap();
+				assert!(!description.contains("overdrawn"));
+			}
+			enter(&mut tester, "Amount sent · GBP", "120.01");
+			tester.get(&warning).unwrap();
+			tester
+				.press_key(
+					&Finder::label("Amount sent · GBP"),
+					KeyPress {
+						ctrl: true,
+						..KeyPress::new("Enter")
+					},
+				)
+				.unwrap();
+			notice(
+				&mut tester,
+				"Transferred £120.01 to Travel cash for the summer holidays. Everyday has -£0.01.",
+			)
+			.await;
+			let posted = requests_for(&requests, "/transaction/createTransfer");
+			assert_eq!(posted.len(), 1);
+			assert_eq!(posted[0]["input"]["fromAmountMinor"], 12001);
+			assert_eq!(posted[0]["input"]["toAccountId"], "travel-gbp");
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_keeps_card_debt_distinct_from_an_overdraft() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut card = account("bank", "Everyday card", "GBP");
+			card["kind"] = json!("creditCard");
+			card["balanceMinor"] = json!(-2500);
+			let (session, _) = fixture_with_bank(false, card).await;
+			let (_, mut tester) = mount(path().with_sheet("transfer"), session, 390.0, 844.0);
+			let target = Finder::test_id("register-transfer-To-travel-gbp");
+			appeared(&mut tester, &target).await;
+			tester.tap(&target).unwrap();
+			enter(&mut tester, "Amount sent · GBP", "12");
+			tester.get_by_text("GBP £37.00 owed").unwrap();
+			let warning = Finder::text("After · overdrawn");
+			assert!(tester.query(&warning).unwrap().is_none());
+			let full = "Transfer £12.00 to Travel cash for the summer holidays";
+			tester.get(&button(full)).unwrap();
+			assert!(tester.get_by_text(full).unwrap().frame.height > 1.0);
+			let source = tester.get(&button("From: Everyday card · GBP")).unwrap();
+			assert_eq!(
+				source.props.aria().description.as_deref(),
+				Some("GBP £25.00 owed becomes GBP £37.00 owed")
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn transfer_stacks_balances_above_the_pinned_confirmation() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -994,7 +1074,14 @@ async fn transfer_stacks_balances_above_the_pinned_confirmation() {
 				);
 				enter(&mut tester, "Amount sent · GBP", "1234567.89");
 				let action = "Transfer £1,234,567.89 to Travel cash for the summer holidays";
-				assert_review_footer(&tester, width, height, action, action);
+				let caption = if width < 360.0 {
+					"Transfer £1,234,567.89"
+				} else {
+					action
+				};
+				assert_review_footer(&tester, width, height, action, caption);
+				let frame = tester.get_by_text(caption).unwrap().frame;
+				assert!(frame.width > 1.0 && frame.height > 1.0, "{frame:?}");
 				let from = tester.get_by_text("GBP -£1,234,447.89").unwrap().frame;
 				let name = tester
 					.get_by_text("To · Travel cash for the summer holidays")

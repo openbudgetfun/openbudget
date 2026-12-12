@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use leptoskit::native::Role;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
 use serde_json::Value;
@@ -109,8 +110,48 @@ async fn ready(api: &mut Fixture, history: Value) -> WidgetTester {
 		.await
 		.reply(history);
 	resize(&mut tester, 390.0, 2400.0);
-	wait_for(&mut tester, "Where is your money now?").await;
+	wait_for_widget(&mut tester, &sources()).await;
 	tester
+}
+
+fn sources() -> Finder {
+	Finder::aria_role(Role::List, "Choose a source")
+}
+
+#[tokio::test]
+async fn import_sources_keep_their_instructions_and_actions_together() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = ready(&mut api, json!([])).await;
+			for title in ["Import from another app", "Choose a source"] {
+				tester
+					.find(&Finder::aria_role(Role::Heading, title))
+					.unwrap();
+			}
+			for width in [390.0, 1440.0] {
+				resize(&mut tester, width, 900.0);
+				let list = tester.find(&sources()).unwrap().frame;
+				let row = tester.find(&button("Monarch Money")).unwrap().frame;
+				let hint = tester
+					.find(&Finder::text(
+						"Export your transactions as a CSV from Monarch Money, then choose it here.",
+					))
+					.unwrap()
+					.frame;
+				assert!((340.0..=600.0).contains(&list.width), "{list:?}");
+				assert!(
+					(row.width - list.width).abs() <= 1.0
+						&& hint.x >= row.x
+						&& hint.x + hint.width <= row.x + row.width
+						&& hint.y >= row.y
+						&& hint.y + hint.height <= row.y + row.height,
+					"{hint:?} in {row:?} at {width}"
+				);
+			}
+			api.settled().await;
+		})
+		.await;
 }
 
 fn pick(name: &str, bytes: &[u8]) {
@@ -295,7 +336,7 @@ async fn files_go_up_in_parts_and_a_file_that_cannot_be_read_says_why() {
 			api.import("list", json!({"entityId": "home"}))
 				.await
 				.reply(json!([]));
-			wait_for(&mut tester, "Where is your money now?").await;
+			wait_for_widget(&mut tester, &sources()).await;
 			api.settled().await;
 		})
 		.await;
@@ -497,7 +538,7 @@ async fn settings_leads_to_the_import() {
 				"updatedAt": "2026-01-01"
 			}));
 			wait_for(&mut tester, "This budget").await;
-			press(&mut tester, &link("Bring your money from another app")).await;
+			press(&mut tester, &link("Import from another app")).await;
 			assert_eq!(
 				navigation.current(),
 				AppImport {
@@ -508,7 +549,7 @@ async fn settings_leads_to_the_import() {
 			api.import("list", json!({"entityId": "home"}))
 				.await
 				.reply(json!([]));
-			wait_for(&mut tester, "Where is your money now?").await;
+			wait_for_widget(&mut tester, &sources()).await;
 		})
 		.await;
 }

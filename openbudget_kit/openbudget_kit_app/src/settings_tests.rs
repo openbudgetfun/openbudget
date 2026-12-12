@@ -449,7 +449,7 @@ async fn more_keeps_the_same_shortcuts_as_the_window_widens() {
 					tester.get_by_text("Preview before importing").unwrap();
 					for (name, path) in [
 						("Fines and fees", "fines"),
-						("Bring your money from another app", "import"),
+						("Import from another app", "import"),
 					] {
 						let item = tester.get_by_role(Role::Link, name).unwrap();
 						assert_eq!(item.props.href(), Some(format!("{PATH}/{path}").as_str()));

@@ -48,9 +48,25 @@ fn button_ink(variant: ButtonVariant, seed: i64, theme: leptoskit_skribble::Them
 	}
 }
 
+/// Show a shorter caption below 360px while keeping the full accessible name.
+pub(crate) fn responsive_primary(full: String, short: String) -> Element {
+	button_frame(&full, ButtonVariant::Primary)
+		.child(Text(full).class(LABEL).class("hidden min-[360px]:flex"))
+		.child(
+			Text(short)
+				.class(LABEL)
+				.class("min-[360px]:hidden")
+				.aria_hidden(true),
+		)
+}
+
 fn button(label: String, variant: ButtonVariant) -> Element {
+	button_frame(&label, variant).child(Text(label).class(LABEL))
+}
+
+fn button_frame(label: &str, variant: ButtonVariant) -> Element {
 	let ink = button_ink(variant, 1, OPENBUDGET);
-	let pressable = Pressable(label.clone())
+	let pressable = Pressable(label)
 		.class("w-full items-center justify-center min-h-11 px-5 py-3")
 		.class(BODY)
 		.class(tone_class("text", ink.content_tone()));
@@ -62,8 +78,7 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 	} else {
 		pressable
 	};
-	drawn_control(pressable, &ink, FocusIndicator::WhileFocusVisible, &label)
-		.child(Text(label).class(LABEL))
+	drawn_control(pressable, &ink, FocusIndicator::WhileFocusVisible, label)
 }
 
 /// The offset shadow behind a primary button: a filled hand-drawn rectangle
