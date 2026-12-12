@@ -29,6 +29,7 @@ use openbudget_serverpod_client::LifeGoalView;
 use openbudget_serverpod_client::PayBenchmarkView;
 
 use super::index::More;
+use super::what_if::ScenarioResults;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm_forms;
@@ -69,6 +70,8 @@ impl Goals {
 	}
 }
 
+const SHOW_PLAN: &str = "Show what it takes";
+
 /// The words every plan and idea carries: general information, not advice.
 pub(crate) const GUIDANCE: &str = "Guidance, not advice. These figures come from your own spending and published sources. They are not a recommendation of any investment, product or job.";
 
@@ -94,13 +97,15 @@ struct GoalForm {
 struct State {
 	start: Option<GoalStartView>,
 	start_failed: bool,
+	/// Picking another scenario supersedes any calculation still in flight.
+	selection: u64,
 	goals: Vec<LifeGoalView>,
 	goals_loaded: bool,
 	picked: Option<LifeGoalKind>,
 	form: GoalForm,
 	problem: Option<String>,
 	run: Run,
-	plan: Option<GoalPlanView>,
+	plan: Option<(GoalForm, GoalPlanView)>,
 	saving: bool,
 	saved: Option<String>,
 	ideas: Option<IncomeIdeasView>,
@@ -117,6 +122,7 @@ struct Screen {
 	session: session::Session,
 	generation: u64,
 	state: RwSignal<State>,
+	results: ScenarioResults,
 	currency: String,
 }
 
@@ -203,16 +209,18 @@ impl Screen {
 		});
 	}
 
-	fn plan(&self) {
+	fn plan(&self, show_results: bool) {
 		if !self.active() {
 			return;
 		}
-		let (request, pending) = self.state.with_untracked(|state| {
+		let (request, pending, selection, form) = self.state.with_untracked(|state| {
 			(
 				state
 					.picked
 					.map(|kind| goal_request(kind, &state.form, self.decimals())),
 				state.run == Run::Pending,
+				state.selection,
+				state.form.clone(),
 			)
 		});
 		if pending {
@@ -244,8 +252,12 @@ impl Screen {
 				return;
 			}
 			screen.state.update(|state| match result {
+				_ if state.selection != selection => {}
 				Ok(plan) => {
-					state.plan = Some(plan);
+					if show_results && state.form == form {
+						screen.results.show();
+					}
+					state.plan = Some((form, plan));
 					state.run = Run::Idle;
 				}
 				Err(_) => state.run = Run::Failed,
@@ -377,7 +389,7 @@ impl Screen {
 				state.answering.retain(|pending| pending != &key);
 				match result {
 					Ok(_) => {
-						if let Some(plan) = state.plan.as_mut() {
+						if let Some((_, plan)) = state.plan.as_mut() {
 							for question in &mut plan.spending_questions {
 								if question.question_key == key {
 									question.enjoys = Some(yes);
@@ -397,7 +409,7 @@ impl Screen {
 				}
 			});
 			if replan && key.starts_with("spending.") {
-				screen.plan();
+				screen.plan(false);
 			}
 		});
 	}
@@ -450,6 +462,7 @@ fn rank(enjoys: Option<bool>) -> u8 {
 
 /// Opens a template's form with its defaults filled in.
 fn pick(state: &mut State, template: &GoalTemplateView) {
+	state.selection += 1;
 	state.picked = Some(template.kind);
 	state.plan = None;
 	state.problem = None;
@@ -586,6 +599,7 @@ pub fn Page(route: &Goals, navigation: &Navigation) -> Element {
 		session: session.clone(),
 		generation,
 		state: remember_keyed(&key, State::default),
+		results: ScenarioResults::new(),
 		currency,
 	};
 	let initial = screen.clone();
@@ -652,7 +666,9 @@ pub fn Page(route: &Goals, navigation: &Navigation) -> Element {
 					.and_then(|start| start.templates.iter().find(|t| t.kind == kind))
 					.map(|template| goal_form(&screen, &state, template))
 			}))
-			.children(state.plan.as_ref().map(|plan| plan_results(&screen, &state, plan)))
+			.children(state.plan.as_ref().map(|(form, plan)| {
+				plan_results(&screen, &state, plan, form == &state.form)
+			}))
 			.child(earn_more(&screen, &state)),
 	)
 }
@@ -891,17 +907,17 @@ fn goal_form(screen: &Screen, state: &State, template: &GoalTemplateView) -> Ele
 	let run = {
 		let screen = screen.clone();
 		entry_form::primary(
-			"Show what it takes",
+			SHOW_PLAN,
 			"Working it out…",
 			state.run == Run::Pending,
-			move || screen.plan(),
+			move || screen.plan(true),
 		)
 	};
 	let failed = (state.run == Run::Failed).then(|| {
 		let screen = screen.clone();
 		calm::error_retry(
 			"Couldn’t work this out. Check the figures and try again.",
-			move || screen.plan(),
+			move || screen.plan(true),
 		)
 	});
 	view.children(state.problem.clone().map(entry_form::error_text))
@@ -926,7 +942,7 @@ fn yes_no(
 	calm_forms::radio_group(question, "flex-row flex-wrap gap-x-4", options)
 }
 
-fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element {
+fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView, current: bool) -> Element {
 	let headline = if plan.pace == "reached" {
 		calm::headline("Already saved", &screen.money(plan.saved_minor))
 	} else {
@@ -1067,6 +1083,7 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 	View()
 		.class("gap-4")
 		.test_id("goal-plan")
+		.child(screen.results.heading("Your goal plan", current, SHOW_PLAN))
 		.child(headline)
 		.children(
 			sentences
@@ -1078,6 +1095,7 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 		.children(income)
 		.children(questions)
 		.children(illustrations)
+		.children((!current).then(|| hint("Saving uses your edited goal.")))
 		.child(save)
 		.children(
 			state

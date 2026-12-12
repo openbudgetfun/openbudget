@@ -31,6 +31,7 @@ use openbudget_serverpod_client::LifeGoalKind;
 use openbudget_serverpod_client::TakeHomeView;
 
 use super::index::More;
+use super::what_if::ScenarioResults;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
@@ -66,6 +67,8 @@ impl Imagine {
 
 /// The words every imagined future carries: an estimate, not advice.
 pub(crate) const GUIDANCE: &str = "An estimate to imagine with, not advice. Tax uses this year's published rules for one earner, and pay and cost figures are published references. None of it is a recommendation of a job, product or investment.";
+
+const IMAGINE_AGAIN: &str = "Imagine it again";
 
 /// The id of "Build your own": no idea, only the changes added by hand.
 const OWN: &str = "own";
@@ -131,6 +134,8 @@ struct Form {
 struct State {
 	start: Option<ImagineStartView>,
 	start_failed: bool,
+	/// Picking another scenario supersedes any calculation still in flight.
+	selection: u64,
 	kept: Vec<ImaginedScenario>,
 	kept_loaded: bool,
 	/// An idea id, or [`OWN`].
@@ -138,7 +143,7 @@ struct State {
 	form: Form,
 	problem: Option<String>,
 	run: Run,
-	future: Option<ImaginedFutureView>,
+	future: Option<(Form, ImaginedFutureView)>,
 	/// The request [`State::future`] was made from.
 	asked: Option<ImagineRequest>,
 	/// The kept future that is open, so keeping again changes it.
@@ -154,6 +159,7 @@ struct Screen {
 	session: session::Session,
 	generation: u64,
 	state: RwSignal<State>,
+	results: ScenarioResults,
 	currency: String,
 }
 
@@ -257,6 +263,9 @@ impl Screen {
 	}
 
 	fn run(&self, request: ImagineRequest) {
+		let (selection, form) = self
+			.state
+			.with_untracked(|state| (state.selection, state.form.clone()));
 		self.state.update(|state| {
 			state.problem = None;
 			state.note = None;
@@ -274,18 +283,18 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
-			let shown = result.is_ok();
 			screen.state.update(|state| match result {
+				_ if state.selection != selection => {}
 				Ok(future) => {
-					state.future = Some(future);
+					if state.form == form {
+						screen.results.show();
+					}
+					state.future = Some((form, future));
 					state.asked = Some(request);
 					state.run = Run::Idle;
 				}
 				Err(_) => state.run = Run::Failed,
 			});
-			if shown {
-				reveal("imagined-future");
-			}
 		});
 	}
 
@@ -443,6 +452,7 @@ impl Screen {
 
 /// Opens an idea's form with its defaults filled in, or "Build your own".
 fn pick(state: &mut State, idea: Option<&ImagineIdeaView>) {
+	state.selection += 1;
 	state.picked = Some(idea.map_or_else(|| OWN.to_owned(), |idea| idea.id.clone()));
 	state.future = None;
 	state.asked = None;
@@ -675,6 +685,7 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 		session: session.clone(),
 		generation,
 		state: remember_keyed(&key, State::default),
+		results: ScenarioResults::new(),
 		currency,
 	};
 	let initial = screen.clone();
@@ -726,7 +737,7 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 				state
 					.future
 					.as_ref()
-					.map(|future| results(&screen, &state, future)),
+					.map(|(form, future)| results(&screen, &state, form, future)),
 			),
 	)
 }
@@ -1059,14 +1070,10 @@ fn form(screen: &Screen, state: &State, idea: Option<&ImagineIdeaView>) -> Eleme
 		let screen = screen.clone();
 		let busy = state.run == Run::Pending;
 		if state.future.is_some() {
-			SketchButton(if busy {
-				"Imagining…"
-			} else {
-				"Imagine it again"
-			})
-			.class("self-start min-[600px]:w-auto")
-			.unavailable(busy.then_some("Imagining this future now."))
-			.on_press(move || screen.imagine())
+			SketchButton(if busy { "Imagining…" } else { IMAGINE_AGAIN })
+				.class("self-start min-[600px]:w-auto")
+				.unavailable(busy.then_some("Imagining this future now."))
+				.on_press(move || screen.imagine())
 		} else {
 			entry_form::primary("Imagine it", "Imagining…", busy, move || screen.imagine())
 		}
@@ -1133,36 +1140,6 @@ fn tax_sentence(screen: &Screen, pay: &TakeHomeView) -> String {
 		screen.money(10_000),
 		screen.money(keeps),
 	)
-}
-
-/// Scrolls the part with `test_id` into view once it has been drawn, so an
-/// answer that lands below the form is seen without hunting for it.
-fn reveal(test_id: &'static str) {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		use wasm_bindgen::JsCast;
-		use wasm_bindgen::closure::Closure;
-		let scroll = move || {
-			if let Some(part) = web_sys::window()
-				.and_then(|window| window.document())
-				.and_then(|doc| {
-					doc.query_selector(&format!("[data-testid=\"{test_id}\"]"))
-						.ok()
-						.flatten()
-				}) {
-				part.scroll_into_view();
-			}
-		};
-		let callback = Closure::once_into_js(scroll);
-		if let Some(window) = web_sys::window() {
-			let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-				callback.unchecked_ref(),
-				60,
-			);
-		}
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	let _ = test_id;
 }
 
 fn section_label(section: &str) -> &'static str {
@@ -1346,7 +1323,12 @@ fn links(screen: &Screen, rows: &[ImagineSourceView]) -> Option<Element> {
 	})
 }
 
-fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Element {
+fn results(screen: &Screen, state: &State, form: &Form, future: &ImaginedFutureView) -> Element {
+	// A draft only affects the calculation once added to the changes.
+	let current = form.answers == state.form.answers
+		&& form.gross == state.form.gross
+		&& form.years == state.form.years
+		&& form.extra == state.form.extra;
 	let today = future.take_home_today_minor();
 	let imagined = future.take_home_imagined_minor();
 	let difference = imagined - today;
@@ -1436,6 +1418,11 @@ fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Eleme
 		.class("gap-6")
 		.test_id("imagined-future")
 		.child(
+			screen
+				.results
+				.heading("Your imagined future", current, IMAGINE_AGAIN),
+		)
+		.child(
 			View()
 				.class("gap-2")
 				.child(calm::headline(
@@ -1458,6 +1445,7 @@ fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Eleme
 		.child(budget(screen, future))
 		.children(big_costs)
 		.children(chart(screen, future))
+		.children((!current).then(|| hint("Keeping this future won’t include your latest edits.")))
 		.child(keep)
 		.child(
 			View()

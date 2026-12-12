@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use leptoskit::native::Role;
 use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
@@ -123,10 +124,21 @@ async fn settle(
 	ready: &Finder,
 	screen: &str,
 ) {
+	settle_with(tester, api, log, ready, screen, answer).await;
+}
+
+async fn settle_with(
+	tester: &mut WidgetTester,
+	api: &mut Fixture,
+	log: &mut Vec<(String, Value)>,
+	ready: &Finder,
+	screen: &str,
+	respond: impl Fn(&str, &Value) -> Value,
+) {
 	tokio::time::timeout(WAIT, async {
 		loop {
 			while let Ok(request) = api.requests.try_recv() {
-				let body = answer(&request.path, &request.body);
+				let body = respond(&request.path, &request.body);
 				log.push((request.path.clone(), request.body.clone()));
 				request.reply(body);
 			}
@@ -151,6 +163,96 @@ async fn answer_for(tester: &mut WidgetTester, api: &mut Fixture, time: Duration
 		tester.pump();
 		tokio::time::sleep(Duration::from_millis(5)).await;
 	}
+}
+
+#[tokio::test]
+async fn invoice_summary_keeps_four_totals_together_per_currency() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let route = Route::parse("/budgets/studio/more/invoices").unwrap();
+			let (mut tester, _) = mount(api.session.clone(), route);
+			// Leave room below the fold for both groups and the invoice rows.
+			resize(&mut tester, 320.0, 2400.0);
+			let group = |code: &str| Finder::aria_role(Role::Group, code);
+			let codes = ["GBP", "USD"];
+			let amounts = [123_456_789_012_345_i64, 98_765_432_109, 345_678, 90_123];
+			settle_with(
+				&mut tester,
+				&mut api,
+				&mut Vec::new(),
+				&group("USD"),
+				"Invoices",
+				|path, body| {
+					if path != "invoice/list" {
+						return answer(path, body);
+					}
+					let totals = codes.map(|code| {
+						json!({
+							"currencyCode": code, "outstandingMinor": amounts[0],
+							"overdueMinor": amounts[1], "draftMinor": amounts[2]
+						})
+					});
+					let items = codes.map(|code| {
+						json!({
+							"id": code, "currencyCode": code, "state": "paid", "totalMinor": amounts[3]
+						})
+					});
+					json!({"items": items, "totals": totals})
+				},
+			)
+			.await;
+
+			for width in [320.0, 390.0, 900.0, 1440.0] {
+				resize(&mut tester, width, 2400.0);
+				let mut bottom = 0.0;
+				for code in codes {
+					let region = tester.get(&group(code)).unwrap().frame;
+					assert!(region.y >= bottom && region.x + region.width <= width + 0.5);
+					bottom = region.y + region.height;
+					let inside = |text: &str| {
+						tester
+							.find_all(&Finder::text(text))
+							.into_iter()
+							.map(|widget| widget.frame)
+							.find(|frame| {
+								frame.y >= region.y
+									&& frame.y + frame.height <= bottom + 0.5
+									&& frame.x >= region.x
+									&& frame.x + frame.width <= region.x + region.width + 0.5
+							})
+							.unwrap_or_else(|| panic!("{text} outside {code} at {width}"))
+					};
+					inside(code);
+					inside(&format!("OWED TO YOU ({code})"));
+					for label in ["OVERDUE", "DRAFT", "PAID"] {
+						inside(label);
+					}
+					let figures = amounts
+						.map(|minor| inside(&openbudget_money::format_minor_for_code(minor, code)));
+					let longest = figures[0];
+					assert!(
+						longest.width >= 160.0 && longest.height <= 26.0,
+						"{width} {code}: {longest:?}"
+					);
+					for pair in figures.windows(2) {
+						let (a, b) = (pair[0], pair[1]);
+						if width < 400.0 {
+							assert!(a.y + a.height <= b.y);
+						} else {
+							assert!(a.x + a.width <= b.x || a.y + a.height <= b.y);
+						}
+					}
+					if width == 1440.0 {
+						assert!(
+							figures[0].x < figures[3].x
+								&& figures[3].y < figures[0].y + figures[0].height
+						);
+					}
+				}
+			}
+		})
+		.await;
 }
 
 #[tokio::test]

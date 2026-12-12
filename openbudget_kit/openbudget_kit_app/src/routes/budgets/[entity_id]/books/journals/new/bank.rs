@@ -423,8 +423,8 @@ enum Standing {
 	Booked,
 }
 
-/// One bank line: who and when on the left, then the money with a sign for
-/// money in (never a minus), and a tag saying whether it still needs booking.
+/// The journal frame stays narrow even on desktop. Let the amount and the
+/// booking tag each move below their neighbour when they need a whole line.
 fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bool) -> Element {
 	use leptoskit_skribble::ink::tone_class;
 	let label = title(&row).to_owned();
@@ -448,6 +448,21 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 		),
 		Standing::Waiting => (theme::SUN, "Book".to_owned()),
 	};
+	let tag_ink = if standing == Standing::Waiting {
+		theme::INK
+	} else {
+		hue.pen
+	};
+	let figure_ink = if money_in {
+		theme::FUNDED_PEN
+	} else {
+		theme::INK
+	};
+	let figure_size = if figure.chars().count() > 22 {
+		"text-sm"
+	} else {
+		"text-base"
+	};
 	let action = screen.clone();
 	Pressable(label.clone())
 		.aria_description(format!(
@@ -463,44 +478,44 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 				Standing::Waiting => "waiting to book".to_owned(),
 			}
 		))
-		.class("relative min-h-12 flex-row items-center gap-3 rounded-lg px-2 py-2")
+		.class("relative min-h-12 gap-1 rounded-lg px-2 py-2")
 		.class(tone_class("hover:bg", theme::MIST))
 		.child(crate::components::calm::row_rule(crate::components::calm::Rule::Light))
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-0.5")
-				.child(calm::one_line(label, calm::Line::Body, "font-semibold"))
+				.class("w-full flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1")
+				.child(
+					Text(label).class(
+						"min-w-0 grow shrink basis-[9rem] text-sm font-semibold",
+					),
+				)
+				.child(
+					Text(figure)
+						.class(theme::FIGURES)
+						.class("min-w-0 max-w-full grow text-end")
+						.class(figure_size)
+						.class(tone_class("text", figure_ink)),
+				),
+		)
+		.child(
+			View()
+				.class("w-full flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1")
 				.child(
 					Text(date(&row))
 						.class("text-sm tabular-nums")
 						.class(tone_class("text", theme::INK_2)),
-				),
-		)
-		.child(
-			View().class("w-28 shrink-0 items-end pr-1").child(
-				Text(figure)
-					.class(theme::FIGURES)
-					.class("text-base")
-					.class(tone_class("text", if money_in { theme::FUNDED_PEN } else { theme::INK })),
-			),
-		)
-		.child(
-			View()
-				.class("min-w-[5.75rem] shrink-0 items-center justify-center rounded-md border px-2 py-1")
-				.class(tone_class("bg", hue.wash))
-				.class(tone_class("border", hue.pen))
-				.aria_hidden(true)
+				)
 				.child(
-					Text(tag)
-						.class("text-[0.8125rem] font-bold")
-						.class(tone_class(
-							"text",
-							match standing {
-								Standing::Booked => theme::MINT.pen,
-								Standing::Likely => theme::SKY.pen,
-								Standing::Waiting => theme::INK,
-							},
-						)),
+					View()
+						.class("min-w-0 max-w-full rounded-md border px-2 py-1")
+						.class(tone_class("bg", hue.wash))
+						.class(tone_class("border", hue.pen))
+						.aria_hidden(true)
+						.child(
+							Text(tag)
+								.class("text-[0.8125rem] font-bold")
+								.class(tone_class("text", tag_ink)),
+						),
 				),
 		)
 		.enabled(!busy)
@@ -643,7 +658,6 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	use leptoskit_skribble::ink::tone_class;
 	let rows = screen.rows.get();
 	let empty = rows.is_empty();
-	let wide = crate::navigation::table_width();
 	let balance = openbudget_money::format_minor_for_code(account.balance_minor, &account.currency_code);
 	let lead = if empty {
 		format!("{balance} at the bank.")
@@ -832,28 +846,6 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 		if group.is_empty() {
 			continue;
 		}
-		let header = wide.then(|| {
-			View()
-				.role(Role::Row)
-				.aria_hidden(true)
-				.class("relative min-h-9 flex-row items-center gap-3 rounded-md px-2")
-				.class(tone_class("bg", theme::MIST))
-				.child(crate::components::ledger_layout::column(
-					"Description",
-					"min-w-0 flex-1",
-					false,
-				))
-				.child(crate::components::ledger_layout::column(
-					"Amount",
-					"w-28 shrink-0",
-					true,
-				))
-				.child(crate::components::ledger_layout::column(
-					"Status",
-					"w-[5.75rem] shrink-0 items-center",
-					false,
-				))
-		});
 		let mut list = View()
 			.role(Role::List)
 			.aria_label(heading)
@@ -863,8 +855,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				Text(note)
 					.class("pb-1 text-sm")
 					.class(tone_class("text", theme::INK_2))
-			}))
-			.children(header);
+			}));
 		for row in group {
 			list = list.child(View().role(Role::ListItem).child(bank_line(screen, row, standing, busy)));
 		}

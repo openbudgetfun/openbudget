@@ -229,6 +229,13 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 			untrimmed["trimsMinor"] = json!(0);
 			request.reply(untrimmed);
 			wait_for(&mut tester, "£666.67").await;
+			let heading = Finder::aria_role(Role::Heading, "Your goal plan");
+			let first = tester.find(&heading).unwrap();
+			assert!(first.props.focus_request.is_some());
+			assert_eq!(
+				first.props.reveal.unwrap().align,
+				leptoskit::native::ScrollAlign::Start
+			);
 			wait_for(&mut tester, "£8,000.00 is the target, by 31 Dec 2027.").await;
 			tester
 				.find(&Finder::text("You have £500.00 spare each month now, on average."))
@@ -265,6 +272,10 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 				.await
 				.reply(plan("needsIncome", json!(true)));
 			wait_for(&mut tester, "now £300.00 a month · you enjoy this").await;
+			// Answering a spending question updates the plan in place.
+			let updated = tester.find(&heading).unwrap();
+			assert_eq!(updated.props.focus_request, first.props.focus_request);
+			assert_eq!(updated.props.reveal, first.props.reveal);
 			tester.find(&Finder::text("−£75.00")).unwrap();
 			tester
 				.find(&Finder::text(
@@ -298,6 +309,14 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 			tester.find(&Finder::test_id("your-goals")).unwrap();
 			// The plan and the ways to earn more each say it.
 			assert_eq!(tester.find_all(&Finder::text(GUIDANCE)).len(), 2);
+			api.quiet().await;
+
+			let trips = Finder::label("Trips");
+			tester.enter_text(&trips, "12").unwrap();
+			wait_for(&mut tester, "Previous results").await;
+			absent(&tester, &heading);
+			assert_eq!(tester.find(&trips).unwrap().props.value.as_deref(), Some("12"));
+			tester.find(&Finder::text("£666.67")).unwrap();
 			api.quiet().await;
 
 			// Welcome offers the plan instead.

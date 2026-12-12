@@ -992,29 +992,34 @@ fn disclosure(country: &str) -> &'static str {
 
 /// One row of a suggestion's Now → After table, read as one phrase.
 fn change_row(name: &str, now: &str, after: &str) -> Element {
+	// The docked suggestion can be as narrow as a phone. Let each labelled
+	// value take a whole line when the pair won't fit.
+	let value = |label: &'static str, text: &str| {
+		View()
+			.class("min-w-0 grow shrink basis-[14rem] flex-row items-start gap-2")
+			.child(
+				Text(label)
+					.class("shrink-0 text-sm")
+					.class(tone_class("text", INK_2)),
+			)
+			.child(
+				Text(text.to_owned())
+					.class(FIGURES)
+					.class("min-w-0 flex-1 text-end text-sm"),
+			)
+	};
 	calm::spoken(
 		View()
-			.role(Role::Row)
-			.class("relative min-h-9 min-[900px]:min-h-11 w-full flex-row flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 min-[900px]:py-2")
+			.role(Role::Group)
+			.class("relative w-full gap-1 py-1.5 min-[900px]:py-2")
 			.child(calm::row_rule(Rule::Light))
-			.child(Text(name.to_owned()).class("min-w-0 flex-1 basis-[7rem] text-sm font-semibold"))
+			.child(Text(name.to_owned()).class("w-full text-sm font-semibold"))
 			.child(
 				View()
-					.class("shrink-0 flex-row items-center gap-2")
-					.child(
-						Text(now.to_owned())
-							.class(FIGURES)
-							.class("w-20 text-end text-sm")
-							.class(tone_class("text", INK_2)),
-					)
-					.child(Icon::ArrowRight.draw("size-4 shrink-0", INK_2))
-					.child(
-						Text(after.to_owned())
-							.class(FIGURES)
-							.class("w-20 text-end text-sm"),
-					),
-			)
-			.role(Role::Group),
+					.class("w-full flex-row flex-wrap gap-x-4 gap-y-0.5")
+					.child(value("Now", now))
+					.child(value("After", after)),
+			),
 		format!("{name}: now {now}, after {after}"),
 	)
 }
@@ -1586,7 +1591,8 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			|item| item.title.clone(),
 		);
 
-	let main_content = if !wide && snapshot.listing {
+	let listing = !wide && snapshot.listing;
+	let main_content = if listing {
 		conversation_list(&page, &snapshot)
 	} else {
 		stream(
@@ -1607,30 +1613,33 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					.class("min-w-0 flex-1 text-lg"),
 			)
 	} else {
-		let list_page = page.clone();
-		let showing = snapshot.listing;
 		View()
 			.class("w-full gap-0.5 px-4 pt-1.5 min-[600px]:px-6")
-			.child(back_to_more(navigation, &route.entity_id))
+			.child(if listing {
+				ledger_layout::quiet_action("Back to chat", Icon::Left)
+					.class("self-start")
+					.on_press(move || state.update(|s| s.listing = false))
+			} else {
+				back_to_more(navigation, &route.entity_id)
+			})
 			.child(
 				View()
 					.class("w-full flex-row items-center gap-1")
 					.child(View().class("min-w-0 flex-1").child(title.clone()))
-					.child(
+					.children((!listing).then(|| {
 						ledger_layout::icon_button(
 							&format!("Conversations ({})", snapshot.conversations.len()),
 							Icon::Guide,
 						)
-						.aria_expanded(showing)
-						.on_press(move || list_page.state.update(|s| s.listing = !s.listing)),
-					)
+						.on_press(move || state.update(|s| s.listing = true))
+					}))
 					.child(
 						ledger_layout::icon_button("New conversation", Icon::Add)
 							.on_press(start.clone()),
 					),
 			)
 			.child(
-				Text(if showing {
+				Text(if listing {
 					"Conversations".to_owned()
 				} else {
 					open_title
@@ -1649,7 +1658,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					.child(main_content),
 			),
 		)
-		.child(composer(&page, &snapshot, focus));
+		.children((!listing).then(|| composer(&page, &snapshot, focus)));
 
 	let mut root = View()
 		.class(BODY)

@@ -3,8 +3,11 @@
 //! charts of the years ahead. The figures are illustrations, never a pick of
 //! a lender, deal or agreement: the screen says so and points to free help.
 
+use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
@@ -58,6 +61,46 @@ pub struct WhatIf {
 pub(crate) const GUIDANCE: &str = "Guidance, not advice. These are illustrations from your own figures and typical rates, not an offer or a pick of any lender, deal or agreement.";
 
 const MAX_CAR_OPTIONS: usize = 5;
+const SHOW_PLAN: &str = "Show what it would do";
+
+/// The same focus and reveal pair as calm::arrives, requested on explicit
+/// success so a second calculation can land on a heading already on screen.
+#[derive(Clone, Copy)]
+pub(super) struct ScenarioResults {
+	focus: FocusRequest,
+	reveal: Reveal,
+}
+
+impl ScenarioResults {
+	#[track_caller]
+	pub(super) fn new() -> Self {
+		Self {
+			focus: FocusRequest::new(),
+			reveal: Reveal::new(),
+		}
+	}
+
+	pub(super) fn show(self) {
+		self.focus.request();
+		self.reveal.request();
+	}
+
+	pub(super) fn heading(self, title: &str, current: bool, action: &str) -> Element {
+		if current {
+			calm::section_heading(title)
+				.focus_on(self.focus)
+				.reveal_on(self.reveal, ScrollAlign::Start)
+		} else {
+			View()
+				.class("gap-1")
+				.child(calm::section_heading("Previous results"))
+				.child(
+					Status(format!("Choose “{action}” to include your changes."))
+						.class("text-base"),
+				)
+		}
+	}
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Tab {
@@ -186,8 +229,8 @@ struct State {
 	car: CarForm,
 	problem: Option<String>,
 	run: Run,
-	home_plan: Option<HomePlanView>,
-	car_plan: Option<CarPlanView>,
+	home_plan: Option<(HomeForm, HomePlanView)>,
+	car_plan: Option<(CarForm, CarPlanView)>,
 	preferences: Vec<LifePreference>,
 	preferences_loaded: bool,
 	preferences_failed: bool,
@@ -203,6 +246,7 @@ struct Screen {
 	session: session::Session,
 	generation: u64,
 	state: RwSignal<State>,
+	results: ScenarioResults,
 	currency: String,
 }
 
@@ -250,11 +294,12 @@ impl Screen {
 		if !self.active() {
 			return;
 		}
-		let (tab, home, car, pending) = self.state.with_untracked(|state| {
+		let (tab, home, car, draft, pending) = self.state.with_untracked(|state| {
 			(
 				state.tab,
 				state.home.clone(),
 				state.car.clone(),
+				state.draft.clone(),
 				state.run == Run::Pending,
 			)
 		});
@@ -303,11 +348,17 @@ impl Screen {
 			}
 			screen.state.update(|state| match outcome {
 				Ok(Planned::Home(plan)) => {
-					state.home_plan = Some(plan);
+					if state.tab == tab && state.home == home && state.draft == draft {
+						screen.results.show();
+					}
+					state.home_plan = Some((home, plan));
 					state.run = Run::Idle;
 				}
 				Ok(Planned::Car(plan)) => {
-					state.car_plan = Some(plan);
+					if state.tab == tab && state.car == car && state.draft == draft {
+						screen.results.show();
+					}
+					state.car_plan = Some((car, plan));
 					state.run = Run::Idle;
 				}
 				Err(_) => state.run = Run::Failed,
@@ -612,6 +663,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		navigation: navigation.clone(),
 		session: session.clone(),
 		generation,
+		results: ScenarioResults::new(),
 		state: remember_keyed(&key, move || State {
 			tab,
 			home: HomeForm {
@@ -656,7 +708,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	let run = {
 		let screen = screen.clone();
 		entry_form::primary(
-			"Show what it would do",
+			SHOW_PLAN,
 			"Working it out…",
 			state.run == Run::Pending,
 			move || screen.plan(),
@@ -674,11 +726,11 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		Tab::Home => state
 			.home_plan
 			.as_ref()
-			.map(|plan| home_results(&screen, plan)),
+			.map(|(form, plan)| home_results(&screen, plan, form == &state.home)),
 		Tab::Car => state
 			.car_plan
 			.as_ref()
-			.map(|plan| car_results(&screen, plan)),
+			.map(|(form, plan)| car_results(&screen, plan, form == &state.car)),
 	};
 	ScrollView().class("h-full w-full shrink-0").child(
 		calm::column("max-w-[48rem]")
@@ -1353,7 +1405,7 @@ fn footer(
 		.child(hint(GUIDANCE))
 }
 
-fn home_results(screen: &Screen, plan: &HomePlanView) -> Element {
+fn home_results(screen: &Screen, plan: &HomePlanView, current: bool) -> Element {
 	let money = |minor: i64| screen.money(minor);
 	let rate = format!(
 		"{}{}",
@@ -1441,6 +1493,7 @@ fn home_results(screen: &Screen, plan: &HomePlanView) -> Element {
 	View()
 		.class("gap-6")
 		.test_id("home-results")
+		.child(screen.results.heading("Home results", current, SHOW_PLAN))
 		.child(calm::headline(
 			"Monthly payment",
 			&money(plan.initial_payment_minor),
@@ -1609,7 +1662,7 @@ fn rent_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 	)
 }
 
-fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
+fn car_results(screen: &Screen, plan: &CarPlanView, current: bool) -> Element {
 	let money = |minor: i64| screen.money(minor);
 	let years = plan.horizon_months / 12;
 	let cheapest = plan
@@ -1690,6 +1743,7 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 	View()
 		.class("gap-6")
 		.test_id("car-results")
+		.child(screen.results.heading("Car results", current, SHOW_PLAN))
 		.children(cheapest.map(|option| {
 			calm::headline(
 				&format!("Lowest monthly cost: {}", option.label),

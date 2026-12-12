@@ -1024,9 +1024,13 @@ fn figure(
 	trend: Option<Vec<i64>>,
 	open: bool,
 ) -> Element {
-	let content = View()
-		.class("min-w-0 gap-1 px-3 py-3")
-		.aria_label(spoken)
+	let phone = navigation::phone_width();
+	let headline = View()
+		.class(if phone {
+			"w-full flex-row flex-wrap items-center justify-between gap-x-2"
+		} else {
+			"gap-1"
+		})
 		.child(
 			View()
 				.class("h-7 flex-row items-center justify-between gap-2")
@@ -1050,16 +1054,24 @@ fn figure(
 						}),
 				),
 		)
-		.child(value.aria_hidden(true))
+		.child(value.aria_hidden(true));
+	let content = View()
+		.class("min-w-0 gap-1 px-3 py-3")
+		.aria_label(spoken)
+		.child(headline)
 		.children(note.map(|note| {
 			Text(note)
 				.aria_hidden(true)
 				.class("text-sm")
 				.class(tone_class("text", INK_2))
 		}));
-	// Tall, so the four cards line up even when one note runs to two lines.
-	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
-		.test_id("reflect-figure")
+	// Only cards beside one another need to match heights.
+	let sticker = if phone {
+		crate::components::sketch::sticker
+	} else {
+		crate::components::sketch::tall_sticker
+	};
+	sticker(hue, 61 + label.len() as i64, content).test_id("reflect-figure")
 }
 
 fn plain_figure(text: String) -> Element {
@@ -1220,7 +1232,9 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 		),
 	];
 	let wide = navigation::table_width();
-	let grid = if wide {
+	let grid = if navigation::phone_width() {
+		View().class("w-full gap-3").children(cells)
+	} else if wide {
 		View()
 			.class("w-full flex-row items-stretch gap-3")
 			.children(
@@ -1344,6 +1358,24 @@ fn categories(
 			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
 			.collect::<Vec<_>>()
 	};
+	let figures = |figure: String, share: String| {
+		View()
+			.class(if wide {
+				"shrink-0 flex-row items-center gap-3"
+			} else {
+				"w-full flex-row flex-wrap items-center justify-between gap-x-3"
+			})
+			.child(right(
+				if wide { "w-[6.5rem]" } else { "" },
+				Text(figure).class(FIGURES).class("text-sm"),
+			))
+			.child(right(
+				"w-9",
+				Text(share)
+					.class("text-[0.8125rem]")
+					.class(tone_class("text", INK_3)),
+			))
+	};
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);
@@ -1365,21 +1397,7 @@ fn categories(
 			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
 		);
-		let name = calm::one_line(
-			category.name.clone(),
-			calm::Line::Body,
-			if index == 0 { "font-semibold" } else { "" },
-		)
-		.class(if wide { "w-44 shrink-0" } else { "flex-1" });
-		let figures = [
-			right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
-			right(
-				"w-9",
-				Text(share)
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
-			),
-		];
+		let style = if index == 0 { "font-semibold" } else { "" };
 		let row = navigation
 			.link_replace(target, spoken)
 			.role(Role::Link)
@@ -1387,24 +1405,27 @@ fn categories(
 			.class("relative min-h-11 rounded-lg px-2 py-1.5")
 			.class(tone_class("hover:bg", MIST))
 			.child(calm::row_rule(Rule::Light));
-		// A phone sets the bar under the name, where it has the row's width.
+		// Give the category its own line above the figures on a phone.
 		let mut row = if wide {
 			row.class("flex-row items-center gap-3")
-				.child(name)
+				.child(
+					calm::one_line(category.name.clone(), calm::Line::Body, style)
+						.class("w-44 shrink-0"),
+				)
 				.child(
 					View()
 						.class("min-w-[8rem] flex-1 justify-center")
 						.child(bar),
 				)
-				.children(figures)
+				.child(figures(figure, share))
 		} else {
 			row.class("gap-1.5")
 				.child(
-					View()
-						.class("flex-row items-center gap-3")
-						.child(name)
-						.children(figures),
+					Text(category.name.clone())
+						.class("w-full text-sm")
+						.class(style),
 				)
+				.child(figures(figure, share))
 				.child(bar)
 		};
 		if open {
@@ -1427,28 +1448,23 @@ fn categories(
 					rest.len(),
 					calm::spoken_amount(&amount(others, currency))
 				))
-				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5")
+				.class("relative min-h-11 rounded-lg px-2 py-1.5")
+				.class(if wide {
+					"flex-row items-center gap-3"
+				} else {
+					"gap-1.5"
+				})
 				.class(tone_class("hover:bg", MIST))
 				.on_press(move || show_all.set(true))
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					Text(format!("{} others", rest.len()))
-						.class(if wide { "w-44 shrink-0 text-sm font-semibold" } else { "min-w-0 flex-1 text-sm font-semibold" })
+						.class("text-sm font-semibold")
+						.class(if wide { "w-44 shrink-0" } else { "w-full" })
 						.class(tone_class("text", BALLPOINT)),
 				)
 				.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
-				.child(right(
-					"w-[6.5rem]",
-					Text(amount(others, currency))
-						.class(FIGURES)
-						.class("text-sm"),
-				))
-				.child(right(
-					"w-9",
-					Text(percent(others, total))
-						.class("text-[0.8125rem]")
-						.class(tone_class("text", INK_3)),
-				)),
+				.child(figures(amount(others, currency), percent(others, total))),
 			),
 		);
 	}

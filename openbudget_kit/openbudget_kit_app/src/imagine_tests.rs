@@ -207,6 +207,13 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 				json!([]),
 			));
 			wait_for(&mut tester, "£45,148.86").await;
+			let heading = Finder::aria_role(Role::Heading, "Your imagined future");
+			let first = tester.find(&heading).unwrap();
+			assert!(first.props.focus_request.is_some());
+			assert_eq!(
+				first.props.reveal.unwrap().align,
+				leptoskit::native::ScrollAlign::Start
+			);
 			tester
 				.find(&Finder::text("£42,148.86 more than today’s £3,000.00."))
 				.unwrap();
@@ -233,6 +240,26 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 			.await;
 			tester.find(&Finder::test_id("kept-futures")).unwrap();
 			api.quiet().await;
+
+			// A different choice leaves the last calculation clearly labelled.
+			press(&mut tester, &Finder::aria_role(Role::Radio, "Self-employed")).await;
+			wait_for(&mut tester, "Choose “Imagine it again” to include your changes.").await;
+			absent(&tester, &heading);
+			tester.find(&Finder::test_id("imagined-future")).unwrap();
+			tester.find(&Finder::text("Keeping this future won’t include your latest edits.")).unwrap();
+			api.quiet().await;
+
+			press(&mut tester, &button("Imagine it again")).await;
+			let mut revised = million_request();
+			revised["answers"]["work"] = json!(1);
+			api.imagine("imagine/future", json!({"entityId": "home", "request": revised}))
+				.await
+				.reply(future("A million", json!([]), json!([])));
+			wait_for_widget(&mut tester, &heading).await;
+			absent(&tester, &Finder::text("Previous results"));
+			let again = tester.find(&heading).unwrap();
+			assert!(again.props.focus_request > first.props.focus_request);
+			assert!(again.props.reveal.unwrap().serial > first.props.reveal.unwrap().serial);
 			guard(&mut tester, "Imagine");
 		})
 		.await;

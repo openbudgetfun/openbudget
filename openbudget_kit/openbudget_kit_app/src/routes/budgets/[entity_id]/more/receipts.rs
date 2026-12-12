@@ -1055,7 +1055,7 @@ fn row(
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-0.5")
-				.child(Text(name.clone()).class("text-base"))
+				.child(Text(name).class("text-base"))
 				.children((!facts.is_empty()).then(|| {
 					Text(facts.join(" · "))
 						.class("text-sm")
@@ -1064,7 +1064,9 @@ fn row(
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-2")
+				.class(
+					"w-full min-[600px]:w-auto flex-row flex-wrap items-center justify-end gap-x-2",
+				)
 				.children(opening.then(|| calm::status(En.receipt_inbox_opening())))
 				.child(
 					calm::action(En.receipt_inbox_open())
@@ -1338,4 +1340,68 @@ fn short_date(date: &str) -> String {
 	date.get(..10)
 		.and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
 		.map_or_else(|| date.to_owned(), date_label)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn long_receipt_names_keep_their_space_while_opening() {
+	use leptoskit_testing::Finder;
+	use serde_json::json;
+
+	use crate::test_api::*;
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			api.session
+				.remember_entities([serde_json::from_value(json!({
+					"id":"home", "ownerId":"test-user", "name":"Household", "kind":"individual",
+					"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"UTC",
+					"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
+					"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
+				}))
+				.unwrap()]);
+			let name = "Home-insurance-renewal-invoice-and-proof-of-payment-2026-11-01.pdf";
+			let route = InboxReceipts {
+				entity_id: "home".into(),
+			};
+			let (mut tester, _) = mount(api.session.clone(), route);
+			api.expect(
+				"receipt/listInbox",
+				Some("test-token"),
+				json!({"entityId":"home"}),
+			)
+			.await
+			.reply(json!([{
+				"id":"r", "fileName":name, "mimeType":"application/pdf", "sizeBytes":123,
+				"keptAt":"2026-11-01T12:00:00Z"
+			}]));
+			let open = button(&En.receipt_inbox_open_named(name));
+			let manage = button(&En.documents_manage_named(name));
+			wait_for_widget(&mut tester, &open).await;
+			for opening in [false, true] {
+				if opening {
+					tester.tap(&open).unwrap();
+					wait_for(&mut tester, En.receipt_inbox_opening()).await;
+				}
+				for width in [320.0, 390.0, 834.0] {
+					resize(&mut tester, width, 900.0);
+					let title = tester.find(&Finder::text(name)).unwrap().frame;
+					assert!(
+						title.width >= 200.0 && title.x + title.width <= width,
+						"{title:?}"
+					);
+					for action in [&open, &manage] {
+						let frame = tester.find(action).unwrap().frame;
+						assert!(frame.x + frame.width <= width && frame.height >= 44.0);
+						if width < 600.0 {
+							assert!(frame.y >= title.y + title.height - 1.0);
+						} else {
+							assert!(frame.x >= title.x + title.width - 1.0);
+						}
+					}
+				}
+			}
+		})
+		.await;
 }

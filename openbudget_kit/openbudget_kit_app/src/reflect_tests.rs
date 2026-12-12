@@ -450,6 +450,66 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 }
 
 #[tokio::test]
+async fn reflect_gives_long_figures_and_category_names_room_on_phones() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			resize(&mut tester, 320.0, 2600.0);
+			api.current_month(
+				"current",
+				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+			)
+			.await;
+			let name = "School fees and after-school activities";
+			let (_, months) = six_months();
+			api.reports("home", "current", 202607, 202612).await.reply(
+				json!([
+					spending(Some("school"), name, 202612, -120_000, 0),
+					spending(Some("food"), "Food", 202612, -30_000, 0)
+				]),
+				months,
+				json!([account("everyday", "GBP", 12_345_678_901, false)]),
+			);
+			wait_for(&mut tester, "£123,456,789.01").await;
+			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+			assert_eq!(cards.len(), 4);
+			for pair in cards.windows(2) {
+				let (a, b) = (pair[0].frame, pair[1].frame);
+				assert!(
+					a.y + a.height <= b.y && (a.x - b.x).abs() < 0.5,
+					"{cards:?}"
+				);
+			}
+			let worth = tester.find(&Finder::text("£123,456,789.01")).unwrap().frame;
+			let card = cards[3].frame;
+			assert!(worth.x >= card.x && worth.x + worth.width <= card.x + card.width + 0.5);
+			assert!(worth.height <= 30.0, "{worth:?}");
+			let label = tester.find(&Finder::text(name)).unwrap().frame;
+			let amount = tester.find(&Finder::text("£1,200.00")).unwrap().frame;
+			let share = tester.find(&Finder::text("80%")).unwrap().frame;
+			assert!(label.y + label.height <= amount.y.min(share.y) + 0.5);
+			assert!(amount.x + amount.width <= share.x && share.x + share.width <= 320.0);
+			tester
+				.find(&link(&format!("{name}, £1,200.00, 80% of spending")))
+				.unwrap();
+
+			resize(&mut tester, 1440.0, 2000.0);
+			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+			assert_eq!(cards.len(), 4);
+			for pair in cards.windows(2) {
+				let (a, b) = (pair[0].frame, pair[1].frame);
+				assert!(a.x + a.width <= b.x && (a.y - b.y).abs() < 0.5, "{cards:?}");
+			}
+			let label = tester.find(&Finder::text(name)).unwrap().frame;
+			let amount = tester.find(&Finder::text("£1,200.00")).unwrap().frame;
+			assert!(label.x + label.width <= amount.x && amount.y < label.y + label.height);
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn reflect_keeps_the_period_in_the_address() {
 	tokio::task::LocalSet::new()
 		.run_until(async {

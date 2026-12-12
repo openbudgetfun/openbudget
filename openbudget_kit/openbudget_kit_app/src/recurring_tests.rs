@@ -454,7 +454,7 @@ async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 				envelope("bills", "Phone and internet", 1_000),
 				envelope("travel", "Travel", 5_000),
 			]);
-			let (mut tester, _) =
+			let (tester, _) =
 				ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
 			let back = next.checked_sub_months(Months::new(1)).unwrap();
 			let words = format!("Paid {}", day(back));
@@ -1157,6 +1157,42 @@ async fn the_address_brings_back_the_old_calendar_and_an_open_edit_sheet() {
 			tester.find(&Finder::label("Amount £900.00")).unwrap();
 			absent(&tester, &Finder::test_id("recurring-detail"));
 			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn calendar_marks_the_daily_net_separately_from_the_amount() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let first = today().with_day(1).unwrap() + Months::new(1);
+			let mut home = Household::empty(json!([account("a", "Everyday", "GBP")]));
+			home.month = month(vec![envelope("rain", "☂ Rainy day", 0)]);
+			let mut saving = schedule("s", "a", "Save", 500, first + Days::new(2));
+			saving["envelopeId"] = json!("rain");
+			home.schedules = json!([
+				schedule("p", "a", "Pay", 2000, first),
+				schedule("b", "a", "Bill", -1000, first + Days::new(1)),
+				saving,
+				schedule("r", "a", "Refund", 600, first + Days::new(3)),
+				schedule("f", "a", "Fee", -600, first + Days::new(3)),
+			]);
+			let route = Recurring {
+				month: Some(first.format("%Y-%m").to_string()),
+				..Recurring::new("home")
+			};
+			let (mut tester, _) = ready(&mut api, route, 320.0, &home).await;
+			for width in [320.0, 1440.0] {
+				resize(&mut tester, width, 2600.0);
+				for (sign, total) in [("+", "£20"), ("−", "£10"), ("→", "£5"), ("=", "£0")]
+				{
+					let mark = tester.find(&Finder::text(sign)).unwrap().frame;
+					let amount = tester.find(&Finder::text(total)).unwrap().frame;
+					assert!(mark.y + mark.height <= amount.y + 1.0, "{width} {sign}");
+					assert!((mark.x - amount.x).abs() < 24.0, "{width} {sign}");
+				}
+			}
 		})
 		.await;
 }

@@ -1832,8 +1832,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							),
 						}
 					});
-					// The day's net, short and signed: money in in mint, out in
-					// coral, so a glance shows the heavy days.
+					// The day's net excludes transfers into savings.
 					let counted: Vec<_> = landing.iter().filter(|schedule| !tops_up(&schedule.row)).collect();
 					let net: i128 = counted.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
 					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
@@ -1844,26 +1843,29 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 						.filter(|schedule| tops_up(&schedule.row))
 						.map(|schedule| i128::from(schedule.row.amount_minor).abs())
 						.sum();
-					let total = (!currency.is_empty() && (!counted.is_empty() || moved > 0)).then(|| {
-						// Exact below a thousand, so £19.99 never reads as £20;
-						// whole pounds below ten thousand, then a "k".
-						// Money out goes without a minus: its coral says so, and a
-						// minus is a place for the line to break.
-						let (figure, sign, hue) = if counted.is_empty() {
-							(moved, "", crate::theme::SKY.pen)
-						} else if net > 0 {
-							// No "+" either: in a day this narrow it would break onto
-							// a line of its own, and the mint already says "in".
-							(net, "", crate::theme::MINT.pen)
-						} else {
-							(net.abs(), "", crate::theme::CORAL.pen)
-						};
-						let short = day_figure(figure, currency);
-						Text(format!("{sign}{short}"))
-							.class(FIGURES)
-							.class("text-[0.8125rem] leading-4 font-semibold")
-							.class(tone_class("text", hue))
-					});
+					let (marker, total) = (!currency.is_empty()
+						&& (!counted.is_empty() || moved > 0))
+						.then(|| {
+							// Keep the sign with the icons so it never splits the amount.
+							let (figure, sign, hue) = if counted.is_empty() {
+								(moved, "→", crate::theme::SKY.pen)
+							} else if net > 0 {
+								(net, "+", crate::theme::MINT.pen)
+							} else if net < 0 {
+								(net.abs(), "−", crate::theme::CORAL.pen)
+							} else {
+								(0, "=", INK_2)
+							};
+							let marker = Text(sign)
+								.class("text-sm leading-4 font-bold")
+								.class(tone_class("text", hue));
+							let total = Text(day_figure(figure, currency))
+								.class(FIGURES)
+								.class("text-[0.8125rem] leading-4 font-semibold")
+								.class(tone_class("text", hue));
+							(marker, total)
+						})
+						.unzip();
 					let past = date < snapshot.today;
 					let ticks = settled
 						.iter()
@@ -1897,6 +1899,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 							View()
 								.aria_hidden(true)
 								.class("flex-row flex-wrap items-center justify-center gap-1 pt-0.5")
+								.children(marker)
 								.children(marks)
 								.children(ticks)
 								.children(more),
@@ -2007,7 +2010,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.child(header)
 		.child(
 			Text(
-				"Paid (✓) and upcoming (⇄) items from each schedule. Added entries are in Accounts.",
+				"Daily net (+ in, − out, = even) or top-ups only (→). Paid items (✓) are in Accounts.",
 			)
 			.class("text-sm")
 			.class(tone_class("text", INK_2)),

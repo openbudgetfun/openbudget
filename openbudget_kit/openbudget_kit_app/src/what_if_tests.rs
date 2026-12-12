@@ -201,6 +201,13 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			request.reply(home_plan());
 			wait_for(&mut tester, "You’d own it outright after 25 years.").await;
 			tester.find(&Finder::text("£1,250.62")).unwrap();
+			let heading = Finder::aria_role(Role::Heading, "Home results");
+			let first = tester.find(&heading).unwrap();
+			assert!(first.props.focus_request.is_some());
+			assert_eq!(
+				first.props.reveal.unwrap().align,
+				leptoskit::native::ScrollAlign::Start
+			);
 			tester
 				.find(&Finder::label(
 					"Payment compared with take-home pay: Not yet. 42% of take-home pay; above 35% is often stretched.",
@@ -252,7 +259,73 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 				["https://www.moneyhelper.org.uk/en/homes/buying-a-home/choosing-a-mortgage-adviser"]
 			);
 			api.quiet().await;
+			tester.enter_text(&Finder::label("Price"), "260000").unwrap();
+			wait_for(&mut tester, "Previous results").await;
+			absent(&tester, &heading);
+			api.quiet().await;
+			tester.enter_text(&Finder::label("Price"), "250,000").unwrap();
+			wait_for_widget(&mut tester, &heading).await;
 			guard(&mut tester, "What if");
+			resize(&mut tester, 1440.0, 8000.0);
+			tester.enter_text(&Finder::label("Price"), "260000").unwrap();
+			wait_for(&mut tester, "Previous results").await;
+			press(&mut tester, &Finder::aria_role(Role::Radio, "Plan for A car")).await;
+			wait_gone(&mut tester, &Finder::text("Previous results")).await;
+			absent(&tester, &Finder::test_id("home-results"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn editing_a_car_while_it_is_being_planned_keeps_the_field_and_does_not_move_focus() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(api.session.clone(), WhatIf {
+				entity_id: "home".into(),
+				kind: Some("car".into()),
+			});
+			opened(&mut api, json!([])).await;
+			resize(&mut tester, 1440.0, 8000.0);
+			let price = Finder::label("Car price");
+			wait_for_widget(&mut tester, &price).await;
+			tester.enter_text(&price, "12000").unwrap();
+			press(&mut tester, &button("Show what it would do")).await;
+			let request = api.plan("purchase/planCar", json!({
+				"entityId": "home",
+				"request": {
+					"options": [{"label": "Option 1", "type": "hirePurchase", "priceMinor": 1_200_000, "termMonths": 48}],
+					"used": false, "horizonMonths": 48,
+				},
+			})).await;
+			tester.enter_text(&price, "14000").unwrap();
+			request.reply(json!({
+				"currencyCode": "GBP", "horizonMonths": 48,
+				"options": [{
+					"label": "Option 1", "type": "hirePurchase", "owns": true,
+					"monthlyPaymentMinor": 25000, "upfrontMinor": 0, "paymentsMinor": 1200000,
+					"finalPaymentMinor": 0, "interestMinor": 0, "runningMinor": 0, "valueAtEndMinor": 0,
+					"balanceAtEndMinor": 0, "netCostMinor": 1200000, "netMonthlyCostMinor": 25000,
+					"valueByYear": [],
+				}],
+				"reasons": [], "statedMonthlyValueMinor": 0, "whatIfLabel": "Option 1",
+				"whatIf": home_plan()["whatIf"].clone(), "assumptions": [], "sources": [],
+				"signposts": [], "disclaimerKey": "gb",
+			}));
+			wait_for_widget(&mut tester, &Finder::test_id("car-results")).await;
+			let old = tester.find(&Finder::aria_role(Role::Heading, "Previous results")).unwrap();
+			assert!(old.props.focus_request.is_none());
+			assert!(old.props.reveal.is_none());
+			assert_eq!(tester.find(&price).unwrap().props.value.as_deref(), Some("14000"));
+
+			// Undoing the edit restores the matching result without a new request.
+			tester.enter_text(&price, "12000").unwrap();
+			let heading = Finder::aria_role(Role::Heading, "Car results");
+			wait_for_widget(&mut tester, &heading).await;
+			let restored = tester.find(&heading).unwrap();
+			assert!(restored.props.focus_request.is_none());
+			assert!(restored.props.reveal.is_none());
+			api.quiet().await;
 		})
 		.await;
 }

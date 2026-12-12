@@ -564,7 +564,7 @@ impl Ledger {
 									.id("register-search")
 									.aria_label(label)
 									.class("min-h-11 min-w-0 flex-1")
-									.placeholder("Search payee, memo or amount")
+									.placeholder(if phone { "Search" } else { "Search payee, memo or amount" })
 									.value(route.q.as_deref().unwrap_or_default())
 									.on_change(move |value| {
 										let mut next = route.clone();
