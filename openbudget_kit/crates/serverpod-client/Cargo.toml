@@ -20,4 +20,4 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-uti
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", features = ["browser"] }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de", features = ["browser"] }

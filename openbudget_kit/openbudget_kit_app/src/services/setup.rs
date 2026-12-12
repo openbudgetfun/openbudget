@@ -18,10 +18,10 @@ use openbudget_serverpod_client::CreateEnvelope;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::EnvelopeGoalKind;
 use openbudget_serverpod_client::Error;
-use reactive_graph::signal::ArcRwSignal;
-use reactive_graph::traits::GetUntracked;
-use reactive_graph::traits::Set;
-use reactive_graph::traits::Update;
+use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::traits::Set;
+use leptoskit::reactive::traits::Update;
 
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -620,7 +620,7 @@ pub(crate) struct SetupMemory {
 
 impl SetupMemory {
 	pub(crate) fn draft(&self) -> Option<SetupDraft> {
-		reactive_graph::traits::Get::get(&self.draft)
+		leptoskit::reactive::traits::Get::get(&self.draft)
 	}
 
 	pub(crate) fn draft_untracked(&self) -> Option<SetupDraft> {

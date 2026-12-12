@@ -26,7 +26,7 @@ Hypothetical extra: {extra}
 
 #[test]
 fn document_renders_and_inputs_stay_with_the_reply() {
-	let owner = reactive_graph::owner::Owner::new();
+	let owner = leptoskit_reactive::Owner::new();
 	owner.with(|| {
 		let reply = ReplyView::new(rows(), Widgets::WithoutControls);
 		let rendered = reply.render(DOCUMENT);
@@ -73,7 +73,7 @@ fn input_validation_and_exact_large_amounts() {
 		"<DataTable rows={envelopes} columns={[\"assignedMinor\", \"assignedDisplay\"]} />\n",
 	);
 	assert!(rendered.diagnostics.is_empty());
-	let owner = reactive_graph::owner::Owner::new();
+	let owner = leptoskit_reactive::Owner::new();
 	owner.with(|| {
 		let tester = WidgetTester::new(move || rendered.element.clone(), 390.0, 400.0).unwrap();
 		tester.get_by_text("9007199254740993").unwrap();

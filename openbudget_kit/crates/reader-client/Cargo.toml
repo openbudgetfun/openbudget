@@ -8,7 +8,7 @@ publish = false
 leptoskit-guest = ["leptoskit_plugin_http/guest"]
 
 [dependencies]
-leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", features = ["browser"] }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de", features = ["browser"] }
 openbudget-reader-types = { path = "../reader-types" }
 serde = "1"
 serde_json = "1"

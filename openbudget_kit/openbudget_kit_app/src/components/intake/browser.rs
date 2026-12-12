@@ -10,8 +10,6 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use js_sys::Uint8Array;
-use leptos::leptos_dom::helpers::WindowListenerHandle;
-use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use leptoskit::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -33,11 +31,22 @@ thread_local! {
 	/// The session and navigation from the last render. Window events run
 	/// outside any reactive owner, where `session::current()` finds nothing.
 	static PLACE: RefCell<Option<(Session, Navigation)>> = const { RefCell::new(None) };
-	static LISTENERS: OnceCell<[WindowListenerHandle; 5]> = const { OnceCell::new() };
+	static LISTENERS: OnceCell<[Closure<dyn FnMut(web_sys::Event)>; 5]> = const { OnceCell::new() };
 	/// How many elements the held files are over. Drag events fire as they
 	/// cross each child, so the overlay follows this count, not each event,
 	/// and does not flicker.
 	static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+fn listen_window(
+	name: &'static str,
+	cb: impl FnMut(web_sys::Event) + 'static,
+) -> Closure<dyn FnMut(web_sys::Event)> {
+	let listener = Closure::<dyn FnMut(web_sys::Event)>::new(cb);
+	if let Some(window) = web_sys::window() {
+		let _ = window.add_event_listener_with_callback(name, listener.as_ref().unchecked_ref());
+	}
+	listener
 }
 
 /// Listens to the window for files, once; `navigation` is where they go.
@@ -47,11 +56,11 @@ pub(crate) fn install(navigation: &Navigation) {
 	LISTENERS.with(|listeners| {
 		listeners.get_or_init(|| {
 			[
-				window_event_listener_untyped("dragenter", drag_enter),
-				window_event_listener_untyped("dragover", drag_over),
-				window_event_listener_untyped("dragleave", drag_leave),
-				window_event_listener_untyped("drop", drop_files),
-				window_event_listener_untyped("paste", paste),
+				listen_window("dragenter", drag_enter),
+				listen_window("dragover", drag_over),
+				listen_window("dragleave", drag_leave),
+				listen_window("drop", drop_files),
+				listen_window("paste", paste),
 			]
 		});
 	});

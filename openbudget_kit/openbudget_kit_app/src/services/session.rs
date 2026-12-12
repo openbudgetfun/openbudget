@@ -17,12 +17,12 @@ use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
-use reactive_graph::signal::ArcRwSignal;
-use reactive_graph::traits::Get;
-use reactive_graph::traits::Set;
-use reactive_graph::traits::Update;
-use reactive_graph::traits::With;
-use reactive_graph::traits::WithUntracked;
+use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::traits::Get;
+use leptoskit::reactive::traits::Set;
+use leptoskit::reactive::traits::Update;
+use leptoskit::reactive::traits::With;
+use leptoskit::reactive::traits::WithUntracked;
 
 use self::lifecycle::Credentials;
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
@@ -37,7 +37,7 @@ use self::store::StoreError;
 
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
-	reactive_graph::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
+	leptoskit::reactive::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
 }
 
 #[derive(Clone)]
@@ -68,7 +68,7 @@ pub(crate) fn create(restoring: bool) -> Result<Session, SetupError> {
 
 /// Describes why the session cannot be used without exposing configuration details.
 pub fn unavailable_message() -> &'static str {
-	match reactive_graph::owner::use_context::<SessionContext>() {
+	match leptoskit::reactive::owner::use_context::<SessionContext>() {
 		Some(SessionContext(Err(SetupError::InvalidUrl))) => "The server configuration is invalid.",
 		Some(SessionContext(Err(SetupError::Unavailable))) => "The network service is unavailable.",
 		_ => "The application session is unavailable.",
@@ -76,7 +76,7 @@ pub fn unavailable_message() -> &'static str {
 }
 
 pub(crate) fn install(session: Result<Session, SetupError>) {
-	reactive_graph::owner::provide_context(SessionContext(session));
+	leptoskit::reactive::owner::provide_context(SessionContext(session));
 }
 
 #[derive(Clone)]
@@ -393,7 +393,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
 	use openbudget_serverpod_client::Environment;
-	use reactive_graph::traits::GetUntracked;
+	use leptoskit::reactive::traits::GetUntracked;
 
 	use super::*;
 

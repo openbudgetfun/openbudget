@@ -11,8 +11,8 @@ mod receipt_entry;
 pub mod routes;
 pub mod services;
 pub mod theme;
-#[cfg(feature = "ssr")]
-mod web_security;
+#[cfg(all(not(target_arch = "wasm32"), feature = "ssr"))]
+pub mod web_security;
 
 #[cfg(test)]
 mod business_tests;
@@ -58,7 +58,7 @@ leptoskit::extension::entry!(main: extension::main);
 /// Creates a portable, independently owned app for headless hosts.
 /// Reuse the returned renderer for every frame of the same application.
 pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
-	let owner = reactive_graph::owner::Owner::new();
+	let owner = leptoskit::reactive::owner::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let navigation = routes::Navigation::new(routes::Route::Home);
 	let session = services::session::create(false);
@@ -71,14 +71,37 @@ pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
 	}
 }
 
-/// The browser and server adapter for the same application tree.
+/// Configures document `<head>` metadata and renders the application tree for SSR.
 #[cfg(feature = "web")]
-#[leptos::component]
-pub fn App() -> impl leptos::prelude::IntoView {
-	use leptos::prelude::*;
+pub fn ssr_document() -> leptoskit::web::HtmlNode {
+	use leptoskit::web::MetaContext;
+	use leptoskit::web::RawHtml;
+	use leptoskit::web::html::link;
+	use leptoskit::web::html::style;
 
-	#[cfg(all(target_arch = "wasm32", not(feature = "extension")))]
-	provide_context(navigation::WideViewport::watch());
+	if let Some(meta) = MetaContext::current() {
+		meta.set_title("OpenBudget");
+		meta.set_meta(
+			"viewport",
+			"width=device-width, initial-scale=1, viewport-fit=cover",
+		);
+		meta.add_link(
+			link()
+				.attr("rel", "icon")
+				.attr("href", "/assets/mark-small.svg")
+				.attr("type", "image/svg+xml"),
+		);
+		// app.css declares the typefaces as WOFF2 slices. LeptosKit's
+		// generated `leptoskit-fonts.css` names the same families with
+		// the whole TrueType files, and linking it after app.css would
+		// make browsers download those instead.
+		meta.add_link(
+			link()
+				.attr("rel", "stylesheet")
+				.attr("href", "/assets/app.css"),
+		);
+		meta.add_head_node(style().raw_html(RawHtml::trusted(theme::budget_chrome_css())));
+	}
 
 	let navigation = {
 		#[cfg(target_arch = "wasm32")]
@@ -101,55 +124,33 @@ pub fn App() -> impl leptos::prelude::IntoView {
 	};
 
 	let session = services::session::create(cfg!(any(target_arch = "wasm32", feature = "ssr")));
-	#[cfg(all(target_arch = "wasm32", not(feature = "extension")))]
+	leptoskit::web::screen(move || {
+		services::session::install(session.clone());
+		crate::navigation::render(&navigation)
+	})
+}
+
+/// Builds the browser client root closure shared by hydration and CSR mounts.
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+fn browser_app() -> impl Fn() -> leptoskit::prelude::Element + Send + Sync + 'static {
+	let listeners = leptoskit::reactive::Owner::new_root(None);
+	let wide = listeners.with(navigation::WideViewport::watch);
+	let navigation = routes::Navigation::from_browser()
+		.unwrap_or_else(|_| routes::Navigation::new(routes::Route::Home));
+	let session = services::session::create(true);
 	if let Ok(session) = &session {
-		session.watch_sign_out(navigation.clone());
+		listeners.with(|| session.watch_sign_out(navigation.clone()));
 		let session = session.clone();
 		let navigation = navigation.clone();
 		services::tasks::spawn(navigation::restore_session(session, navigation));
 	}
-	Suspense(
-		SuspenseProps::builder()
-			.children(TypedChildren::to_children(move || {
-				let navigation = navigation.clone();
-				let session = session.clone();
-				leptoskit::web::screen(move || {
-					services::session::install(session.clone());
-					crate::navigation::render(&navigation)
-				})
-			}))
-			.build(),
-	)
-}
-
-/// The complete HTML document sent by the SSR server.
-#[cfg(feature = "web")]
-pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::IntoView {
-	use leptos::prelude::*;
-
-	#[cfg(feature = "ssr")]
-	web_security::install();
-	let chrome = theme::budget_chrome_css();
-	leptos::view! {
-		<!DOCTYPE html>
-		<html lang="en">
-			<head>
-				<meta charset="utf-8" />
-				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-				<link rel="icon" href="/assets/mark-small.svg" type="image/svg+xml" />
-				// app.css declares the typefaces as WOFF2 slices. LeptosKit's
-				// generated `leptoskit-fonts.css` names the same families with
-				// the whole TrueType files, and linking it after app.css would
-				// make browsers download those instead.
-				<link rel="stylesheet" href="/assets/app.css" />
-				<style>{chrome}</style>
-				<title>"OpenBudget"</title>
-				<HydrationScripts options />
-			</head>
-			<body>
-				<App />
-			</body>
-		</html>
+	move || {
+		let _keep = &listeners;
+		if leptoskit::reactive::use_context::<navigation::WideViewport>().is_none() {
+			leptoskit::reactive::provide_context(wide.clone());
+		}
+		services::session::install(session.clone());
+		crate::navigation::render(&navigation)
 	}
 }
 
@@ -157,10 +158,11 @@ pub fn shell(options: leptos::config::LeptosOptions) -> impl leptos::prelude::In
 #[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn hydrate() {
+	leptoskit::reactive::Executor::init_wasm_bindgen();
 	services::appearance::restore();
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
-	leptos::mount::hydrate_body(App);
+	leptoskit::web::hydrate_element_body(browser_app()).forget();
 	navigation::load_screens();
 }
 
@@ -173,11 +175,12 @@ pub fn hydrate() {
 ))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
+	leptoskit::reactive::Executor::init_wasm_bindgen();
 	theme::install_budget_chrome_css();
 	services::appearance::restore();
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
-	leptos::mount::mount_to_body(App);
+	leptoskit::web::mount_element_to_body(browser_app()).forget();
 }
 
 /// Mounts the same application in the native Wasm runtime.

@@ -21,7 +21,7 @@ use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Account;
-use reactive_graph::traits::UpdateUntracked;
+use leptoskit::reactive::traits::UpdateUntracked;
 
 use super::Jot;
 use super::Load;

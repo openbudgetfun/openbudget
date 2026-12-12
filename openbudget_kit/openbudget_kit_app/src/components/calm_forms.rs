@@ -623,11 +623,11 @@ mod tests {
 	fn a_radio_group_is_one_tab_stop_and_arrows_choose_and_move_focus() {
 		use leptoskit::native::KeyPress;
 		use leptoskit::remember::ScreenState;
-		use reactive_graph::owner::Owner;
-		use reactive_graph::signal::RwSignal;
-		use reactive_graph::traits::Get;
-		use reactive_graph::traits::GetUntracked;
-		use reactive_graph::traits::Set;
+		use leptoskit::reactive::owner::Owner;
+		use leptoskit::reactive::signal::RwSignal;
+		use leptoskit::reactive::traits::Get;
+		use leptoskit::reactive::traits::GetUntracked;
+		use leptoskit::reactive::traits::Set;
 
 		let owner = Owner::new();
 		let screen = owner.with(ScreenState::new);
@@ -722,10 +722,10 @@ mod tests {
 	fn a_choice_that_moves_focus_elsewhere_keeps_it_there() {
 		use leptoskit::native::KeyPress;
 		use leptoskit::remember::ScreenState;
-		use reactive_graph::owner::Owner;
-		use reactive_graph::signal::RwSignal;
-		use reactive_graph::traits::Get;
-		use reactive_graph::traits::Set;
+		use leptoskit::reactive::owner::Owner;
+		use leptoskit::reactive::signal::RwSignal;
+		use leptoskit::reactive::traits::Get;
+		use leptoskit::reactive::traits::Set;
 
 		let owner = Owner::new();
 		let screen = owner.with(ScreenState::new);

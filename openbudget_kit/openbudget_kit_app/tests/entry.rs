@@ -174,14 +174,13 @@ fn welcome_fits_every_surface_with_one_primary_action() -> Result<(), Box<dyn st
 #[cfg(feature = "ssr")]
 #[test]
 fn sign_in_renders_a_labeled_password_control_on_the_web() {
-	use leptos::prelude::RenderHtml;
 	use openbudget_kit_app::routes::Navigation;
 	use openbudget_kit_app::routes::Route;
 	use openbudget_kit_app::routes::login::Page;
 
-	let html = leptos::prelude::Owner::new().with(|| {
+	let html = leptoskit::reactive::Owner::new().with(|| {
 		let navigation = Navigation::new(Route::Login);
-		leptoskit::web::render(Page(&navigation)).to_html()
+		leptoskit::web::render_element_to_string(Page(&navigation))
 	});
 	let password = html
 		.split("<input")

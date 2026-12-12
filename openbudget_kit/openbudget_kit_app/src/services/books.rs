@@ -10,8 +10,8 @@ use chrono::NaiveDate;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::Journal;
-use reactive_graph::signal::ArcRwSignal;
-use reactive_graph::traits::Update;
+use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::traits::Update;
 
 pub(crate) const JOURNAL_PAGE_SIZE: usize = 100;
 
@@ -220,7 +220,7 @@ pub(crate) async fn find_journal_keeping(
 
 #[cfg(test)]
 mod tests {
-	use reactive_graph::traits::GetUntracked;
+	use leptoskit::reactive::traits::GetUntracked;
 
 	use super::*;
 

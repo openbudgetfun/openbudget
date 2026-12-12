@@ -1192,7 +1192,7 @@ mod tests {
 
 	#[test]
 	fn disclaimers_remain_visible_when_caveats_are_closed() {
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let open = owner.with(|| RwSignal::new(false));
 		let mut tester = WidgetTester::new(
 			move || {

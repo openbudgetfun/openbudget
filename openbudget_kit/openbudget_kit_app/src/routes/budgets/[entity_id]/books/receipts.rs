@@ -12,7 +12,7 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::receipt::ReceiptSummary;
-use reactive_graph::signal::ArcRwSignal;
+use leptoskit::reactive::signal::ArcRwSignal;
 
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;

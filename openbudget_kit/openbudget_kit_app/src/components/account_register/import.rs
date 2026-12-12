@@ -12,7 +12,7 @@ use openbudget_serverpod_client::ImportRow;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionLineInput;
 use openbudget_serverpod_client::TransactionView;
-use reactive_graph::traits::UpdateUntracked;
+use leptoskit::reactive::traits::UpdateUntracked;
 
 use super::table::Ledger;
 use crate::components::balances::budget_amount;

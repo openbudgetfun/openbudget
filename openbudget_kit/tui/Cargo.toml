@@ -9,8 +9,8 @@ name = "leptoskit_app"
 crate-type = ["staticlib"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["app"] }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["wasm", "tui", "codepush-http"] }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de", default-features = false, features = ["app"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de", default-features = false, features = ["wasm", "tui", "codepush-http"] }
 
 [[bin]]
 name = "openbudget-kit-tui"

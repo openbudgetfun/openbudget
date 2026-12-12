@@ -2,7 +2,7 @@ use std::future::ready;
 
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
-use reactive_graph::traits::GetUntracked;
+use leptoskit::reactive::traits::GetUntracked;
 use serde_json::json;
 use tokio::task::LocalSet;
 

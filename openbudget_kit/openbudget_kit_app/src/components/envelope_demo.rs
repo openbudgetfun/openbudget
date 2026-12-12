@@ -674,7 +674,7 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use reactive_graph::owner::Owner;
+	use leptoskit::reactive::owner::Owner;
 
 	use super::*;
 
