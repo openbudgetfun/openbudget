@@ -145,7 +145,8 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				"/account/listAll" => {
 					let mut dollars = account("usd", "Dollars", "USD");
 					dollars["entityId"] = json!("travel");
-					let mut second = account("travel-gbp", "Travel cash", "GBP");
+					let mut second =
+						account("travel-gbp", "Travel cash for the summer holidays", "GBP");
 					second["entityId"] = json!("travel");
 					let mut closed = account("closed", "Closed", "USD");
 					closed["closedAt"] = json!(TRANSACTION_DATE);
@@ -935,6 +936,171 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		notice(&mut tester, "Reconciled. 2 cleared transactions are now locked.").await;
 		assert!(tester.query(&button("Undo")).unwrap().is_none());
 	}).await;
+}
+
+const REVIEW_SIZES: [(bool, f32, f32); 4] = [
+	(false, 320.0, 568.0),
+	(true, 320.0, 568.0),
+	(false, 390.0, 844.0),
+	(false, 1440.0, 900.0),
+];
+
+fn assert_review_footer(
+	tester: &WidgetTester,
+	width: f32,
+	height: f32,
+	action: &str,
+	context: &str,
+) {
+	let footer = tester.get(&Finder::test_id("sheet-footer")).unwrap().frame;
+	assert_eq!(footer.width, width.min(420.0));
+	assert!((footer.x + footer.width - width).abs() < 0.5, "{footer:?}");
+	assert!(
+		(footer.y + footer.height - height).abs() < 0.5,
+		"{footer:?}"
+	);
+	let control = tester.get(&button(action)).unwrap().frame;
+	assert!(control.height >= 44.0);
+	for frame in [control, tester.get_by_text(context).unwrap().frame] {
+		assert!(
+			frame.x >= footer.x && frame.x + frame.width <= width + 0.5,
+			"{frame:?}"
+		);
+		assert!(
+			frame.y >= footer.y && frame.y + frame.height <= height + 0.5,
+			"{frame:?}"
+		);
+	}
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_stacks_balances_above_the_pinned_confirmation() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (in_app, width, height) in REVIEW_SIZES {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, _) = fixture(false).await;
+				let (nav, mut tester) =
+					mount(path().with_sheet("transfer"), session, width, height);
+				let target = Finder::test_id("register-transfer-To-travel-gbp");
+				appeared(&mut tester, &target).await;
+				tester.tap(&target).unwrap();
+				assert_review_footer(
+					&tester,
+					width,
+					height,
+					"Transfer money",
+					"Type the amount that left the account.",
+				);
+				enter(&mut tester, "Amount sent · GBP", "1234567.89");
+				let action = "Transfer £1,234,567.89 to Travel cash for the summer holidays";
+				assert_review_footer(&tester, width, height, action, action);
+				let from = tester.get_by_text("GBP -£1,234,447.89").unwrap().frame;
+				let name = tester
+					.get_by_text("To · Travel cash for the summer holidays")
+					.unwrap()
+					.frame;
+				let to = tester.get_by_text("GBP £1,234,687.89").unwrap().frame;
+				assert!(from.y + from.height <= name.y && name.y + name.height <= to.y);
+				for frame in [from, name, to] {
+					assert!(
+						frame.x >= width - width.min(420.0) && frame.x + frame.width <= width,
+						"{frame:?}"
+					);
+				}
+				assert_eq!(from.height, to.height);
+				assert!(name.height > to.height, "long name should wrap at {width}");
+				// Changing the destination keeps the debit and updates the credit.
+				tap(&mut tester, "To: Travel cash for the summer holidays · GBP");
+				tester
+					.tap(&Finder::test_id("register-transfer-To-usd"))
+					.unwrap();
+				enter(&mut tester, "Amount received · USD", "1500000.45");
+				tester.get_by_text("GBP -£1,234,447.89").unwrap();
+				tester.get_by_text("USD $1,500,120.45").unwrap();
+				tester
+					.press_key(
+						&button("Transfer £1,234,567.89 to Dollars"),
+						KeyPress::new("Escape"),
+					)
+					.unwrap();
+				assert!(matches!(nav.current(), Route::Accounts(route) if route.sheet.is_none()));
+			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn csv_review_focuses_the_summary_and_keeps_selection_in_reach() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (in_app, width, height) in REVIEW_SIZES {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, requests) = fixture(false).await;
+				let (_, mut tester) = mount(path().with_sheet("import"), session, width, height);
+				appeared(&mut tester, &Finder::label("Paste CSV")).await;
+				let csv = format!(
+					"Date,Description,Amount\n2026-12-08,North Coast Railway Company,-1234567.89\n{}",
+					"2026-12-02,Corner Fresh,-4\n".repeat(9)
+				);
+				enter(&mut tester, "Paste CSV", &csv);
+				assert_review_footer(&tester, width, height, "Review import", "Review import");
+				tester
+					.press_key(
+						&Finder::label("Paste CSV"),
+						KeyPress {
+							ctrl: true,
+							..KeyPress::new("Enter")
+						},
+					)
+					.unwrap();
+				appeared(&mut tester, &button("Import 1")).await;
+				let summary = tester.get_by_text("1 of 10 selected").unwrap();
+				assert!(summary.props.focus_request.is_some());
+				assert!(summary.props.reveal.is_some());
+				assert!(
+					tester
+						.get(&button("Import 1"))
+						.unwrap()
+						.props
+						.focus_request
+						.is_none()
+				);
+				assert_review_footer(&tester, width, height, "Import 1", "Into Everyday · GBP");
+				let payee = tester
+					.get_by_text("North Coast Railway Company")
+					.unwrap()
+					.frame;
+				let date = tester.get_by_text("8 Dec").unwrap().frame;
+				let money = tester.get_by_text("-£1,234,567.89").unwrap().frame;
+				assert!(payee.y + payee.height <= date.y && payee.y + payee.height <= money.y);
+				assert!(date.x + date.width <= money.x && money.x + money.width <= width);
+				let check =
+					Finder::label("Include North Coast Railway Company, 8 Dec, -£1,234,567.89");
+				tester.tap(&check).unwrap();
+				assert_eq!(
+					tester
+						.get_by_text("0 of 10 selected")
+						.unwrap()
+						.props
+						.focus_request,
+					summary.props.focus_request,
+					"changing selection must not pull focus back to the summary"
+				);
+				assert_review_footer(
+					&tester,
+					width,
+					height,
+					"Import 0",
+					"Include a transaction first.",
+				);
+				assert!(tester.tap(&button("Import 0")).is_err());
+				tester.tap(&check).unwrap();
+				assert_review_footer(&tester, width, height, "Import 1", "Into Everyday · GBP");
+				assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+			}
+		})
+		.await;
 }
 
 #[tokio::test(flavor = "current_thread")]

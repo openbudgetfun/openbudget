@@ -112,7 +112,7 @@ enum Phase {
 	Removing,
 }
 
-fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>, action: FocusRequest) {
+fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>) {
 	if preview.rows.len() > import_csv::MAX_ROWS {
 		return;
 	}
@@ -207,19 +207,14 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>, action: Foc
 			payees.insert(row.line, payee);
 		}
 		let excluded = duplicates.union(&unverified).copied().collect();
-		if phase
-			.try_set(Phase::Review(Review {
-				preview,
-				duplicates,
-				excluded,
-				unverified,
-				categories,
-				payees,
-			}))
-			.is_none()
-		{
-			action.request();
-		}
+		let _ = phase.try_set(Phase::Review(Review {
+			preview,
+			duplicates,
+			excluded,
+			unverified,
+			categories,
+			payees,
+		}));
 	});
 }
 
@@ -538,7 +533,6 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let selecting_category = remember_keyed(&key, || None::<usize>);
 	let category_search = remember_keyed(&key, String::new);
 	let category_focus = FocusRequest::new();
-	let review_focus = FocusRequest::new();
 	let done_focus = FocusRequest::new();
 	let choosing_account = remember_keyed(&key, || false);
 	let phase = remember_keyed(&key, Phase::default);
@@ -612,9 +606,11 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			});
 			body = body.child(calm_forms::choice_group("Target account", choices));
 		}
-	} else {
+	} else if !matches!(current, Phase::Review(_)) {
 		body = body.child(Text(format!("Into {account_label}")).class("text-sm"));
 	}
+	let mut footer = None;
+	let mut shortcut: Option<std::sync::Arc<dyn Fn() + Send + Sync>> = None;
 	match current {
 		Phase::Source => {
 			// While the sheet is asking for a CSV, one dropped or pasted on
@@ -769,7 +765,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 							import_csv::MAX_ROWS
 						));
 					} else {
-						review(&flow, preview, phase, review_focus);
+						review(&flow, preview, phase);
 					}
 				}
 			});
@@ -779,28 +775,24 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				let start = start_review.clone();
 				tasks::spawn(async move { start() });
 			}
-			body = body
-				.child(calm::primary_with_reason(
-					SketchPrimary("Review import")
-						.enabled(reason.is_none())
-						.on_press({
-							let start = start_review.clone();
-							move || start()
-						}),
-					reason.filter(|_| has_source),
-				))
-				.on_key(move |key| {
-					if key.key == "Enter" && (key.ctrl || key.meta) {
-						start_review();
-						EventOutcome::Handled
-					} else {
-						EventOutcome::Unhandled
-					}
-				});
+			let button = SketchPrimary("Review import").on_press({
+				let start = start_review.clone();
+				move || start()
+			});
+			footer = Some(
+				View()
+					.class("gap-2")
+					.children(
+						(!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)),
+					)
+					.child(calm::primary_with_reason(button, reason)),
+			);
+			shortcut = Some(start_review);
 		}
 		Phase::Reviewing => body = body.child(super::pencil("Checking for duplicates", 4)),
 		Phase::Review(review) => {
 			let count = review.selected().count();
+			let total = review.preview.rows.len();
 			let duplicates = review.duplicates.len();
 			let need = review
 				.selected()
@@ -810,10 +802,23 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				.count();
 			body = body
 				.child(
-					Text(format!(
-						"{count} to add · {duplicates} already here · {need} need a category (you can do it later)"
-					))
-					.class("text-sm"),
+					View()
+						.class("gap-1")
+						.child(calm::arrives(
+							Heading(2, format!("{count} of {total} selected"))
+								.class(DISPLAY)
+								.class("text-xl"),
+						))
+						.children(
+							(duplicates > 0).then(|| {
+								Text(format!("{duplicates} already here")).class("text-sm")
+							}),
+						)
+						.children((need > 0).then(|| {
+							Text(format!("{need} to categorise now or later"))
+								.class("text-sm")
+								.class(tone_class("text", INK_2))
+						})),
 				)
 				.child(preview_table(
 					ledger,
@@ -838,25 +843,23 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 			let flow = ledger.clone();
 			let submit =
 				std::sync::Arc::new(move || import(&flow, review.clone(), phase, done_focus));
-			body = body
-				.child(calm::primary_with_reason(
-					SketchPrimary(format!("Import {count}"))
-						.focus_on(review_focus)
-						.enabled(count > 0)
-						.on_press({
-							let submit = submit.clone();
-							move || submit()
-						}),
-					(count == 0).then(|| "Include a transaction first.".into()),
-				))
-				.on_key(move |key| {
-					if key.key == "Enter" && (key.meta || key.ctrl) {
-						submit();
-						EventOutcome::Handled
-					} else {
-						EventOutcome::Unhandled
-					}
-				});
+			let button = SketchPrimary(format!("Import {count}")).on_press({
+				let submit = submit.clone();
+				move || submit()
+			});
+			footer = Some(
+				View()
+					.class("gap-2")
+					.child(
+						Text(format!("Into {account_label}"))
+							.class("text-center text-sm font-semibold"),
+					)
+					.child(calm::primary_with_reason(
+						button,
+						(count == 0).then(|| "Include a transaction first.".into()),
+					)),
+			);
+			shortcut = Some(submit);
 		}
 		Phase::Importing { done, total } => {
 			body = body.child(Text(format!("Importing {done} of {total}…")).role(Role::Status))
@@ -894,40 +897,52 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 						report.remaining.len()
 					))
 					.on_press(move || remove(&flow, report.clone(), phase))
-				}))
-				.child(
-					SketchPrimary("Done")
-						.focus_on(done_focus)
-						.on_press(move || {
-							finish.replace_checked(imported.clone());
-							crate::navigation::return_to(
-								&done.navigation,
-								crate::routes::Accounts {
-									f: None,
-									q: None,
-									txn: None,
-									sheet: None,
-									..done.route.clone()
-								},
-							);
-						}),
-				);
+				}));
+			footer = Some(
+				SketchPrimary("Done")
+					.focus_on(done_focus)
+					.on_press(move || {
+						finish.replace_checked(imported.clone());
+						crate::navigation::return_to(
+							&done.navigation,
+							crate::routes::Accounts {
+								f: None,
+								q: None,
+								txn: None,
+								sheet: None,
+								..done.route.clone()
+							},
+						);
+					}),
+			);
 		}
 	}
-	if !error.get().is_empty() {
-		body = body.child(Text(error.get()).role(Role::Alert));
+	let mut parts = ledger_layout::Parts::titled(body);
+	if let Some(footer) = footer {
+		parts = parts.footer(footer);
 	}
 	let sheet = ledger_layout::sheet(
 		"Import transactions",
 		"register-import-sheet",
 		ledger_layout::Form::Full,
-		ledger_layout::Parts::titled(body),
+		parts,
 		move || {
 			if !working {
 				close.close_sheet();
 			}
 		},
-	);
+	)
+	.on_key(move |key| {
+		if key.key == "Enter"
+			&& (key.meta || key.ctrl)
+			&& let Some(run) = &shortcut
+		{
+			run();
+			EventOutcome::Handled
+		} else {
+			EventOutcome::Unhandled
+		}
+	});
 	if entering_csv {
 		sheet.initial_focus("register-csv-source")
 	} else {
@@ -989,6 +1004,11 @@ fn preview_table(
 		.children(review.preview.rows.iter().map(|row| {
 			let line = row.line;
 			let money = budget_amount(row.input.amount_minor, &ledger.account.currency_code);
+			let ink = if row.input.amount_minor > 0 {
+				FUNDED_PEN
+			} else {
+				INK
+			};
 			let date = row.date.format("%-d %b").to_string();
 			let name = review.name(row).to_owned();
 			let raw = (name != row.input.description).then(|| row.input.description.clone());
@@ -1019,7 +1039,7 @@ fn preview_table(
 			});
 			let cells = View()
 				.role(Role::Row)
-				.class("min-h-11 flex-row items-center gap-2")
+				.class("min-h-11 flex-row items-start gap-2 pt-2")
 				.child(
 					Checkbox(review.includes(line))
 						.aria_label(format!("Include {name}, {date}, {money}"))
@@ -1035,11 +1055,25 @@ fn preview_table(
 							})
 						}),
 				)
-				.child(Text(date.clone()).class("text-[0.8125rem]"))
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-1")
-						.child(Text(name.clone()).class("text-sm"))
+						.child(Text(name.clone()).class("text-base font-semibold"))
+						.child(
+							View()
+								.class("flex-row flex-wrap items-center justify-between gap-x-2")
+								.child(
+									Text(date.clone())
+										.class("text-sm")
+										.class(tone_class("text", INK_2)),
+								)
+								.child(
+									Text(money)
+										.class(FIGURES)
+										.class("min-w-0 text-base")
+										.class(tone_class("text", ink)),
+								),
+						)
 						.children(raw.map(|raw| {
 							Text(raw)
 								.class("text-[0.8125rem]")
@@ -1050,8 +1084,7 @@ fn preview_table(
 								.class("text-[0.8125rem]")
 								.class(tone_class("text", INK_3))
 						})),
-				)
-				.child(Text(money).class(FIGURES).class("text-sm"));
+				);
 			View()
 				.class("relative gap-1 pb-2")
 				.child(calm::row_rule(calm::Rule::Light))
