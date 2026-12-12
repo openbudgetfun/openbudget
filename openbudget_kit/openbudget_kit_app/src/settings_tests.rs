@@ -409,11 +409,44 @@ async fn more_keeps_the_same_shortcuts_as_the_window_widens() {
 					entity["accountingMode"] = json!("ledger");
 				}
 				let (mut tester, _) = ready(&mut api, 320.0, entity).await;
-				for width in [320.0, 700.0, 1440.0] {
+				for width in [320.0, 700.0, 900.0, 1440.0] {
 					resize(&mut tester, width, 2000.0);
 					let goals = tester.get_by_role(Role::Link, "Goals").unwrap().frame;
 					let imagine = tester.get_by_role(Role::Link, "Imagine").unwrap().frame;
 					assert_eq!(goals.y == imagine.y, width >= 900.0, "{width}");
+					if width >= 900.0 {
+						// Both rows fill the available width, with or without Invoices.
+						let last = tester
+							.get_by_role(Role::Link, "What if I bought…")
+							.unwrap()
+							.frame;
+						let docs = tester.get_by_role(Role::Link, "Documents").unwrap().frame;
+						assert_eq!(last.y, goals.y);
+						assert!(docs.y >= last.y + last.height);
+						assert!((last.x + last.width - docs.x - docs.width).abs() < 1.0);
+					}
+					if width < 600.0 {
+						for (name, caption) in [
+							("Recurring", "Bills and paydays"),
+							("Money Guide", "Your budget questions"),
+							("Taxes", "Estimates and balance due"),
+							("Books", "Trial balance and accounts"),
+							("Switch budget", "New and existing budgets"),
+						] {
+							if name == "Books" && !company {
+								assert!(tester.query_by_text(caption).unwrap().is_none());
+								continue;
+							}
+							let row = tester.get_by_role(Role::Link, name).unwrap().frame;
+							let hint = tester.get_by_text(caption).unwrap().frame;
+							assert!(row.height >= 44.0, "{name}");
+							assert!(
+								hint.y > row.y && hint.y + hint.height <= row.y + row.height,
+								"{name}"
+							);
+						}
+					}
+					tester.get_by_text("Preview before importing").unwrap();
 					for (name, path) in [
 						("Fines and fees", "fines"),
 						("Bring your money from another app", "import"),

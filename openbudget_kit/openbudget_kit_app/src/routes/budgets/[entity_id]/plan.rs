@@ -466,11 +466,11 @@ fn banner_panel(
 	// The month's money on a sticker card in the brand's violet: the one
 	// card on the page that lifts off it.
 	let content = View()
-		.class("relative px-3 py-2.5 min-[900px]:px-5 min-[900px]:py-4")
+		.class("relative px-2 py-2 min-[360px]:px-3 min-[900px]:px-5 min-[900px]:py-4")
 		.child(
 			View()
 				.class(
-					"gap-x-4 gap-y-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center",
+					"gap-x-4 gap-y-1 min-[600px]:gap-y-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center",
 				)
 				.child(
 					View()
@@ -482,7 +482,7 @@ fn banner_panel(
 								.child(
 									Text(explanation)
 										.test_id("plan-ready-explanation")
-										.class("text-sm"),
+										.class("text-sm max-[359px]:text-[0.8125rem]"),
 								)
 								.child(
 									Text("")
@@ -773,7 +773,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 
 	let skip = selection.clone();
 	let mut content = View()
-		.class("min-h-0 min-w-0 flex-1 gap-2 px-4 py-2 min-[600px]:px-5 min-[900px]:px-6")
+		.class("min-h-0 min-w-0 flex-1 gap-2 px-4 pb-2 min-[600px]:pt-2 min-[600px]:px-5 min-[900px]:px-6")
 		.test_id("plan-content")
 		.child(
 			Pressable("Skip to content")
@@ -946,18 +946,24 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					Some(
 						Pressable(format!("{summary}. Cover {name}"))
 							.test_id("plan-phone-overspent")
-							.class("min-[900px]:hidden self-start max-w-full min-h-11 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
+							.class("min-[900px]:hidden min-h-11 flex-row flex-wrap items-center gap-x-1 rounded-lg border px-2 py-1")
 							.class(tone_class("bg", crate::theme::CORAL.wash))
 							.class(tone_class("border", crate::theme::OVERSPENT_PEN))
 							.child(Icon::Alert.draw("size-4", crate::theme::OVERSPENT_PEN))
 							.child(
-								Text(summary)
-									.class("text-sm font-semibold")
+								Text(format!("{count} overspent"))
+									.class("text-sm font-semibold max-[359px]:text-[0.8125rem]")
+									.class(tone_class("text", crate::theme::INK)),
+							)
+							.child(
+								Text(amount)
+									.class("max-w-full text-sm")
+									.class(FIGURES)
 									.class(tone_class("text", crate::theme::INK)),
 							)
 							.child(
 								Text("Cover →")
-									.class("text-sm font-semibold")
+									.class("ml-auto text-sm font-semibold max-[359px]:text-[0.8125rem]")
 									.class(tone_class("text", crate::theme::OVERSPENT_PEN)),
 							)
 							.on_press(move || select.cover(&id, &name)),
@@ -983,9 +989,25 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						} else {
 							filter.label()
 						};
-						let icon = if filters.get() { Icon::Down } else { Icon::Right };
+						let icon = if filters.get() {
+							Icon::Down
+						} else {
+							Icon::Right
+						};
+						let count = plan_table::rows(&month)
+							.filter(|row| filter.matches(row))
+							.count();
 						ledger_layout::quiet_action(label, icon)
-							.aria_description(format!("Filter categories. Showing {}.", filter.label()))
+							.test_id("plan-filter-toggle")
+							.children(
+								(!filters.get()).then(|| {
+									plan_table::filter_count(filter, count).aria_hidden(true)
+								}),
+							)
+							.aria_description(format!(
+								"Filter categories. Showing {} ({count}).",
+								filter.label()
+							))
 							.aria_expanded(filters.get())
 							.on_press(move || filters.update(|open| *open = !*open))
 					}))
@@ -1018,7 +1040,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			// On a phone, coaching, alerts and expanded filters scroll with
 			// the categories. Only the month and its balance stay pinned.
 			let intro = if phone && !tools.children.is_empty() {
-				Some(tools.class("shrink-0 gap-2 pb-2"))
+				Some(tools.class("shrink-0 gap-1 pb-1"))
 			} else {
 				content = content.children(tools.children);
 				None
@@ -2065,8 +2087,34 @@ mod tests {
 				)
 				.unwrap();
 				wait_for(&mut tester, "Annual insurance").await;
+				for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
+					crate::test_api::resize(&mut tester, width, height);
+					let warning = tester
+						.get(&Finder::aria_role(
+							Role::Button,
+							"2 categories overspent (-£12,122.17). Cover Eating out",
+						))
+						.unwrap()
+						.frame;
+					assert!(
+						(44.0..=48.0).contains(&warning.height),
+						"{width}: {warning:?}"
+					);
+					let alert = nodes(&tester, "plan-phone-overspent");
+					for label in ["2 overspent", "-£12,122.17", "Cover →"] {
+						assert!(
+							alert[0]
+								.2
+								.iter()
+								.any(|text| text.text == label && !text.wraps())
+						);
+					}
+					let filters = nodes(&tester, "plan-filter-toggle");
+					assert!(filters[0].2.iter().any(|text| text.text == "6"));
+				}
 				for width in [
-					1024.0, 1112.0, 1210.0, 1280.0, 1366.0, 1440.0, 1600.0, 1920.0_f32,
+					900.0, 1024.0, 1112.0, 1210.0, 1260.0, 1280.0, 1366.0, 1432.0, 1440.0, 1600.0,
+					1920.0_f32,
 				] {
 					crate::navigation::TEST_WIDTH.set(width);
 					tester.resize(width, 900.0).unwrap();
@@ -2092,6 +2140,34 @@ mod tests {
 					}
 					for (_, cell, _) in &targets {
 						assert!(cell.size.width >= 240.0, "{width}: target {cell:?}");
+					}
+					// Check both sides of the badge. Widening the last column
+					// alone moves its right edge outside the scroll viewport.
+					let rainy = nodes(&tester, "plan-row-rainy")[0].1;
+					let activity = nodes(&tester, "plan-cell-activity")
+						.into_iter()
+						.find(|(_, _, texts)| texts.iter().any(|text| text.text == "£12,345.67"))
+						.unwrap()
+						.1;
+					let badge = nodes(&tester, "plan-button-marker")
+						.into_iter()
+						.find(|(_, _, texts)| texts.iter().any(|text| text.text == "-£12,095.67"))
+						.unwrap()
+						.1;
+					assert!(
+						activity.x + activity.size.width <= badge.x + 0.5,
+						"{width}: {badge:?}"
+					);
+					assert!(
+						badge.x + badge.size.width <= rainy.x + rainy.size.width - 11.5,
+						"{width}: {badge:?}"
+					);
+					for (_, cell, _) in nodes(&tester, "plan-cell-available") {
+						assert!(cell.size.width >= 120.0, "{width}: available {cell:?}");
+						assert!(
+							cell.x + cell.size.width <= rainy.x + rainy.size.width - 11.5,
+							"{width}: {cell:?}"
+						);
 					}
 					for (id, row, texts) in nodes(&tester, "plan-row-") {
 						assert!(

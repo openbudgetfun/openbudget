@@ -275,19 +275,14 @@ pub fn Page(navigation: &Navigation) -> Element {
 	};
 
 	let (number, hint) = match step {
-		Step::Email => {
-			(
-				1,
-				"Enter the email you sign in with, and we will send a code to it",
-			)
-		}
+		Step::Email => (1, "We'll email you a code"),
 		Step::Code => (2, "Enter the code from the email"),
 		Step::Password => (3, "Choose a new password"),
 		Step::Changed => (3, "Your password is changed"),
 	};
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(calm::back(navigation, "Sign in", Login))
+		.child(calm::back(navigation, "Back", Login).aria_label("Back to Sign in"))
 		.child(
 			View()
 				.class("flex-row items-center gap-3")

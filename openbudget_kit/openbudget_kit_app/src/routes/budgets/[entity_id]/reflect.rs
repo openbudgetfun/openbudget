@@ -1032,7 +1032,7 @@ fn figure(
 		})
 		.child(
 			View()
-				.class("h-7 flex-row items-center justify-between gap-2")
+				.class("min-h-5 flex-row items-center justify-between gap-2 min-[600px]:h-7")
 				.child(
 					Text(label.to_uppercase())
 						.aria_hidden(true)
@@ -1055,7 +1055,7 @@ fn figure(
 		)
 		.child(value.aria_hidden(true));
 	let content = View()
-		.class("min-w-0 gap-1 px-3 py-3")
+		.class("min-w-0 gap-1 px-2.5 py-2 min-[600px]:px-3 min-[600px]:py-3")
 		.aria_label(spoken)
 		.child(headline)
 		.children(note.map(|note| {
@@ -1299,7 +1299,8 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 		seed + 1,
 	));
 	View()
-		.class("relative h-3.5 w-full")
+		.class("relative w-full")
+		.test_id("reflect-share-bar")
 		.aria_hidden(true)
 		.child(layer(&drawing))
 }
@@ -1310,6 +1311,7 @@ fn categories(
 	route: &Reflect,
 	navigation: &Navigation,
 	show_all: RwSignal<bool>,
+	full_width_bars: bool,
 ) -> Element {
 	let currency = &budget.currency;
 	let total = report.spent();
@@ -1399,17 +1401,27 @@ fn categories(
 			category.spent as f64 / total.max(1) as f64,
 			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
-		);
+		)
+		.class(if full_width_bars { "h-5" } else { "h-3.5" });
 		let style = if index == 0 { "font-semibold" } else { "" };
 		let row = navigation
 			.link_replace(target, spoken)
 			.role(Role::Link)
 			.test_id("reflect-category")
-			.class("relative min-h-11 rounded-lg px-2 py-1.5")
+			.class("relative min-h-11 rounded-lg px-2")
+			.class(if full_width_bars { "py-4" } else { "py-1.5" })
 			.class(tone_class("hover:bg", MIST))
 			.child(calm::row_rule(Rule::Light));
-		// Give the category its own line above the figures on a phone.
-		let mut row = if wide {
+		let mut row = if full_width_bars {
+			row.class("gap-3")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(calm::one_line(category.name.clone(), calm::Line::Body, style).class("flex-1"))
+						.child(figures(figure, share)),
+				)
+				.child(bar)
+		} else if wide {
 			row.class("flex-row items-center gap-3")
 				.child(
 					calm::one_line(category.name.clone(), calm::Line::Body, style)
@@ -1685,7 +1697,7 @@ fn period_chips(
 		.role(Role::Group)
 		.aria_label("Period")
 		.test_id("reflect-period")
-		.class("flex-row flex-wrap items-center gap-2")
+		.class("flex-row flex-wrap items-center gap-1 min-[360px]:gap-2")
 		.class(if compact { "w-full" } else { "" })
 		.children(Choice::ALL.map(|choice| {
 			let label = if compact {
@@ -2373,7 +2385,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let heading = calm::with_squiggle(
 		Heading(1, "Reflect")
 			.class(DISPLAY)
-			.class("text-3xl")
+			.class("text-2xl min-[600px]:text-3xl")
 			.class(LARGE_LEADING)
 			.focus_on(calm::on_arrival(
 				"Reflect",
@@ -2412,10 +2424,10 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				)
 		} else {
 			View()
-				.class("w-full gap-2.5")
+				.class("w-full gap-1")
 				.child(
 					View()
-						.class("w-full gap-0.5")
+						.class("w-full flex-row flex-wrap items-center justify-between gap-x-2 gap-y-0.5")
 						.child(heading)
 						.children(
 							period_label
@@ -2462,22 +2474,24 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				));
 			}
 			let docks = detail.is_some();
-			// A column only grows when the two sit side by side; stacked, it
-			// keeps the height of what it holds.
-			let beside = if docks {
-				"min-[1800px]:flex-1"
-			} else {
-				"min-[1440px]:flex-1"
+			// A short list can put its bars below the figures, leaving more
+			// room for the chart. Only split the width when side by side.
+			let full_width_bars = wide && report.categories.len() <= 4;
+			let (chart_width, list_width) = match (docks, full_width_bars) {
+				(true, true) => ("min-[1800px]:flex-[3]", "min-[1800px]:flex-[2]"),
+				(false, true) => ("min-[1440px]:flex-[3]", "min-[1440px]:flex-[2]"),
+				(true, false) => ("min-[1800px]:flex-1", "min-[1800px]:flex-1"),
+				(false, false) => ("min-[1440px]:flex-1", "min-[1440px]:flex-1"),
 			};
 			let chart = chart(report, budget, as_table, &session, &route.entity_id);
-			let spending = categories(report, budget, route, navigation, show_all);
+			let spending = categories(report, budget, route, navigation, show_all, full_width_bars);
 			let months: Element = if wide {
 				month_table(report, budget, true)
 			} else {
 				month_list(report, budget)
 			};
 			View()
-				.class("w-full gap-8")
+				.class("w-full gap-4 min-[600px]:gap-8")
 				.child(figures(report, budget))
 				.child(
 					View()
@@ -2488,8 +2502,8 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 						} else {
 							"w-full gap-8 min-[1440px]:flex-row min-[1440px]:gap-10"
 						})
-						.child(View().class("min-w-0").class(beside).child(chart))
-						.child(View().class("min-w-0").class(beside).child(spending)),
+						.child(View().class("min-w-0").class(chart_width).child(chart))
+						.child(View().class("min-w-0").class(list_width).child(spending)),
 				)
 				.child(
 					View()
@@ -2510,7 +2524,8 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 
 	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
 		View()
-			.class("w-full gap-6 px-4 py-4 pb-10 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.class("w-full gap-3 px-4 pt-2 pb-10 min-[600px]:gap-6 min-[600px]:px-5 min-[600px]:pt-4")
+			.class("min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body),
 	);

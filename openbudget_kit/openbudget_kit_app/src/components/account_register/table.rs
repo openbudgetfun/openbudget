@@ -36,8 +36,10 @@ use crate::theme::*;
 pub(super) const ROW: &str =
 	"min-w-0 flex-row items-center gap-2 px-4 min-[600px]:px-6 min-[900px]:pl-2 min-[900px]:pr-6";
 pub(super) const DATE: &str = "w-[4.75rem] shrink-0";
-pub(super) const PAYEE: &str = "min-w-0 flex-[5]";
-pub(super) const CATEGORY: &str = "min-w-0 flex-[4]";
+// Keep the same combined weight beside a docked inspector. Once Category
+// has room for a typical name, give the rest to the payee and its memo.
+pub(super) const PAYEE: &str = "min-w-0 flex-[6]";
+pub(super) const CATEGORY: &str = "min-w-0 flex-[3] max-w-[10rem]";
 /// The balance after each row, on the table width. Figures take the width
 /// they need, so a wide window gives its room to Payee and Category rather
 /// than to air between them and the amounts.
@@ -539,7 +541,7 @@ impl Ledger {
 			})
 			.filter(|count| *count > 0);
 		View()
-			.class("shrink-0 gap-1 px-4 pb-2 max-[599px]:pt-2 min-[600px]:px-6")
+			.class("shrink-0 gap-1 px-4 pb-1 min-[360px]:pb-2 max-[599px]:pt-2 min-[600px]:px-6")
 			.children(
 				cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
 					Pressable("Skip to transactions")
@@ -580,10 +582,8 @@ impl Ledger {
 						} else {
 							self.filter.label()
 						};
-						let icon = if expanded { Icon::Down } else { Icon::Right };
-						ledger_layout::quiet_action(label, icon)
+						super::disclosure(label, expanded)
 							.aria_description(format!("Filter transactions. Showing {}.", self.filter.label()))
-							.aria_expanded(expanded)
 							.on_press(move || filters.update(|open| *open = !*open))
 					}))
 					.children(
@@ -667,7 +667,7 @@ impl Ledger {
 					let format = if Some(day.year()) == newest_year { "%a %-d %b" } else { "%a %-d %b %Y" };
 					Heading(3, day.format(format).to_string())
 						.class(
-							"px-4 py-2 text-[0.8125rem] font-bold min-[600px]:px-6 min-[900px]:hidden",
+							"px-4 py-1 text-[0.8125rem] font-bold min-[360px]:py-2 min-[600px]:px-6 min-[900px]:hidden",
 						)
 						.class(tone_class("bg", MIST))
 				}));

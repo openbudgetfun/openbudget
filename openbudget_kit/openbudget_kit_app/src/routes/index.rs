@@ -30,6 +30,7 @@ use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FUNDED_MARKER;
 use crate::theme::GRAPE;
+use crate::theme::INK;
 use crate::theme::MINT;
 use crate::theme::OPENBUDGET;
 use crate::theme::paper_ground;
@@ -82,8 +83,8 @@ pub(crate) fn onward(label: &str) -> Element {
 		)
 		.child(
 			Text(label.to_owned())
-				.class("min-w-0 shrink text-base")
-				.class(tone_class("text", crate::theme::BALLPOINT)),
+				.class("min-w-0 shrink text-base font-semibold")
+				.class(tone_class("text", INK)),
 		)
 		.child(crate::components::calm::chevron())
 }
@@ -215,7 +216,7 @@ pub(crate) fn step_ribbon(number: usize, names: [&str; 3]) -> Element {
 		} else if step == number {
 			(GRAPE.pen, GRAPE.pen, OPENBUDGET.on(GRAPE.pen))
 		} else {
-			(GRAPE.pen, GRAPE.wash, GRAPE.pen)
+			(GRAPE.pen, GRAPE.wash, INK)
 		};
 		let stamp = Ink::outline(
 			InkShape::Ellipse,

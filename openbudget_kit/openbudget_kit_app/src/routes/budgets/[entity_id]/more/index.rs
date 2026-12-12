@@ -339,33 +339,41 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 	let shortcut = |label: &str, desc: &str, route: AppRoute| {
 		navigation_row(navigation, label, route, Some(desc))
 	};
-	let screens = View()
-		.role(Role::Navigation)
-		.aria_label("More screens")
+	// Keep the planning tools together. The records below share their row
+	// with Invoices only when the budget keeps books.
+	let planning = View()
 		.class(if wide {
-			"w-full grid grid-cols-2 gap-3 min-[1024px]:grid-cols-3"
+			"w-full grid grid-cols-3 gap-3"
 		} else {
 			"w-full"
 		})
 		.child(shortcut(
 			"Goals",
-			"Targets and savings",
+			"Savings targets",
 			Goals::new(id()).into(),
 		))
 		.child(shortcut(
 			"Imagine",
-			"Test big life changes",
+			"Changes in pay or costs",
 			Imagine::new(id()).into(),
 		))
 		.child(shortcut(
 			"What if I bought…",
-			"Test a purchase plan",
+			"Buying a home or car",
 			WhatIf {
 				entity_id: id(),
 				kind: None,
 			}
 			.into(),
-		))
+		));
+	let records = View()
+		.class(if !wide || !receipts {
+			"w-full"
+		} else if books {
+			"w-full grid grid-cols-3 gap-3"
+		} else {
+			"w-full grid grid-cols-2 gap-3"
+		})
 		.children(books.then(|| {
 			shortcut(
 				En.invoices_title(),
@@ -380,7 +388,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 		}))
 		.child(shortcut(
 			En.notices_title(),
-			"Deadlines and fines",
+			"Costs and deadlines",
 			FinesAndFees { entity_id: id() }.into(),
 		))
 		.children(receipts.then(|| {
@@ -390,42 +398,49 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				InboxReceipts { entity_id: id() }.into(),
 			)
 		}));
+	let screens = View()
+		.role(Role::Navigation)
+		.aria_label("More screens")
+		.class(if wide { "w-full gap-3" } else { "w-full" })
+		.child(planning)
+		.child(records);
 	let screens = if wide {
 		screens
 	} else {
 		screens.child(
 			View()
 				.class("min-[600px]:hidden")
-				.child(navigation_row(
-					navigation,
+				.child(shortcut(
 					"Recurring",
-					Recurring::new(id()),
-					None,
+					"Bills and paydays",
+					Recurring::new(id()).into(),
 				))
-				.child(navigation_row(
-					navigation,
+				.child(shortcut(
 					"Money Guide",
-					Assistant { entity_id: id() },
-					None,
+					"Your budget questions",
+					Assistant { entity_id: id() }.into(),
 				))
-				.child(navigation_row(
-					navigation,
+				.child(shortcut(
 					"Taxes",
-					Tax { entity_id: id() },
-					None,
+					"Estimates and balance due",
+					Tax { entity_id: id() }.into(),
 				))
-				.children(
-					books.then(|| navigation_row(navigation, "Books", Books::new(id()), None)),
-				)
+				.children(books.then(|| {
+					shortcut(
+						"Books",
+						"Trial balance and accounts",
+						Books::new(id()).into(),
+					)
+				}))
 				// The list marks this budget, and choosing another comes back here.
-				.child(navigation_row(
-					navigation,
+				.child(shortcut(
 					"Switch budget",
+					"New and existing budgets",
 					Budgets {
 						from: Some(id()),
 						to: Some("more".to_owned()),
-					},
-					None,
+					}
+					.into(),
 				)),
 		)
 	};
@@ -607,7 +622,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			AppImport {
 				entity_id: screen.route.entity_id.clone(),
 			},
-			None,
+			Some("Preview before importing"),
 		))
 		.child(
 			View()

@@ -112,7 +112,7 @@ pub(crate) fn navigation_row(
 			.class(tone_class("border", crate::theme::CONTROL))
 			.class(tone_class("bg", crate::theme::PAPER))
 	} else {
-		link.class("min-h-11 py-2")
+		link.class("min-h-11 py-1")
 			.child(calm::row_rule(calm::Rule::Light))
 	};
 	link.children(mark.map(|(icon, hue)| {
@@ -126,11 +126,11 @@ pub(crate) fn navigation_row(
 	}))
 	.child(
 		View()
-			.class("min-w-0 flex-1 gap-0.5")
-			.child(Text(label).class("text-base font-bold"))
+			.class("min-w-0 flex-1 min-[900px]:gap-0.5")
+			.child(Text(label).class("text-base font-bold max-[899px]:leading-5"))
 			.children(description.map(|text| {
 				Text(text.to_owned())
-					.class("text-[0.8125rem]")
+					.class("text-[0.8125rem] max-[899px]:leading-4")
 					.class(tone_class("text", crate::theme::INK_2))
 			})),
 	)

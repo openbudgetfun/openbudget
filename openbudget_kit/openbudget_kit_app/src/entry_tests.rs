@@ -185,6 +185,8 @@ async fn a_refused_sign_in_keeps_what_was_typed_and_leads_to_a_reset() {
 			assert_eq!(navigation.current(), ResetPassword.into());
 			wait_for_widget(&mut tester, &Finder::label("Email")).await;
 			assert_eq!(value(&tester, "Email").as_deref(), Some(EMAIL));
+			tester.tap(&button("Back to Sign in")).unwrap();
+			assert_eq!(navigation.current(), Login.into());
 		})
 		.await;
 }

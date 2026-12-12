@@ -397,9 +397,11 @@ fn list(
 					.child(Text(budget.name.clone()).class("max-w-full text-lg font-semibold"))
 					.children(here.then(|| {
 						Text("Open now")
-							.class("shrink-0 rounded-[0.625rem] px-2 text-[0.8125rem] leading-5")
-							.class(tone_class("bg", SELECT))
-							.class(tone_class("text", BALLPOINT))
+							.class(
+								"shrink-0 rounded-[0.625rem] px-2 text-[0.8125rem] font-semibold leading-5",
+							)
+							.class(tone_class("bg", BRAND))
+							.class(tone_class("text", OPENBUDGET.on_accent()))
 					})),
 			)
 			// What the budget is goes under its name: the whole currency name
@@ -551,9 +553,9 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 	let business = |budget: &&Entity| !matches!(budget.kind, EntityKind::Individual);
 	let personal: Vec<&Entity> = budgets.iter().filter(|budget| !business(budget)).collect();
 	let (budgets, side) = if personal.len() >= 2 {
-		(personal, "personal")
+		(personal, "Personal")
 	} else {
-		(budgets.iter().filter(business).collect(), "business")
+		(budgets.iter().filter(business).collect(), "Business")
 	};
 	if budgets.len() < 2 {
 		return None;
@@ -575,8 +577,8 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 	}
 	let month = month
 		.and_then(|month| chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1))
-		.map_or_else(|| "this month".to_owned(), |day| day.format("%B").to_string());
-	let count = budgets.len();
+		.map_or_else(|| "this month".to_owned(), |day| day.format("in %B").to_string());
+	let assign = format!("To assign across {} {} budgets", budgets.len(), side.to_ascii_lowercase());
 	let tile = |label: String, minor: i64, hue: Hue, seed: i64| {
 		let figure = crate::components::balances::budget_amount(minor, &code);
 		View()
@@ -600,9 +602,9 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 		View()
 			.test_id("budgets-totals")
 			.class("w-full flex-row items-stretch gap-4")
-			.child(tile(format!("To assign across {count} {side} budgets"), ready, GRAPE, 7))
-			.child(tile(format!("Came in during {month}"), income, MINT, 11))
-			.child(tile(format!("Spent in {month}"), spent, SUN, 13)),
+			.child(tile(assign, ready, GRAPE, 7))
+			.child(tile(format!("{side} income {month}"), income, MINT, 11))
+			.child(tile(format!("{side} spending {month}"), spent, SUN, 13)),
 	)
 }
 

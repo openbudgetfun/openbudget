@@ -1439,6 +1439,10 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 						})
 						.collect::<Vec<_>>();
 					assert_eq!(cells.len(), 7);
+					if width == 1440.0 && !selected {
+						let payee = surface.frame(cells[1]).unwrap();
+						assert!(payee.width >= 380.0, "payee and memo: {payee:?}");
+					}
 					let mut tested = 0;
 					for cell in cells {
 						let cell_frame = surface.frame(cell).unwrap();
@@ -1871,8 +1875,11 @@ async fn a_desktop_overview_draws_net_worth_from_the_first_month_with_money() {
 			let (_, mut tester) = mount(Accounts::new("budget"), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
 			super::READS_NET_WORTH.set(false);
-			// The empty month before any money is left out of the line.
+			// The empty month before any money is left out of the comparison.
 			tester.get_by_text("Net worth since Jan").unwrap();
+			for label in ["31 Jan 2026", "14 Feb 2026", "£1,000.00", "£1,300.00", "up £300.00"] {
+				tester.get_by_text(label).unwrap();
+			}
 			tester
 				.get_by_text("Net worth was £1,000.00 at the end of Jan and is £1,300.00 today, up £300.00 since then.")
 				.unwrap();
@@ -1893,8 +1900,53 @@ async fn a_phone_overview_pictures_the_money_too() {
 			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
 			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
 			super::READS_NET_WORTH.set(false);
-			// The phone draws the same line as a desk, under the accounts.
+			// The comparison fits between the phone's page gutters.
 			tester.get_by_text("Net worth since Jan").unwrap();
+			let trend = tester.get(&Finder::test_id("net-worth-trend")).unwrap().frame;
+			assert!(trend.width <= 358.0 && trend.height < 100.0, "{trend:?}");
+			tester
+				.get(&Finder::aria_role(
+					Role::Img,
+					"Net worth was £1,000.00 at the end of Jan and is £1,300.00 today, up £300.00 since then.",
+				))
+				.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn including_a_csv_duplicate_reveals_its_category_and_keeps_the_choice() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path().with_sheet("import"), session, 320.0, 568.0);
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			enter(
+				&mut tester,
+				"Paste CSV",
+				"Date,Description,Amount\n2026-12-02,Corner Fresh,-4\n",
+			);
+			tap(&mut tester, "Review import");
+			let check = Finder::label("Include Corner Fresh, 2 Dec, -£4.00");
+			let category = button("Category for Corner Fresh, 2 Dec: Uncategorised");
+			appeared(&mut tester, &check).await;
+			tester.get_by_text("Already here: 2 Dec, -£4.00").unwrap();
+			assert!(tester.query(&category).unwrap().is_none());
+			tester.tap(&check).unwrap();
+			tester.get_by_text("1 of 1 selected").unwrap();
+			tester.tap(&category).unwrap();
+			enter(&mut tester, "Search categories", "gro");
+			tester
+				.press_key(&Finder::label("Search categories"), KeyPress::new("Enter"))
+				.unwrap();
+			let chosen = button("Category for Corner Fresh, 2 Dec: Groceries");
+			tester.get(&chosen).unwrap();
+			tester.tap(&check).unwrap();
+			assert!(tester.query(&chosen).unwrap().is_none());
+			tester.get_by_text("0 of 1 selected").unwrap();
+			tester.tap(&check).unwrap();
+			tester.get(&chosen).unwrap();
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
 		})
 		.await;
 }

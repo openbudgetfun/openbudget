@@ -560,7 +560,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=register-grid]{{--register-clearance-width:3.5rem}}
 		   [data-testid=register-grid]:has([data-testid=register-entry-cells]){{--register-clearance-width:11rem}}
 		   [data-testid=register-grid] :is([data-testid=register-columns],[data-testid^=register-row-],[data-testid=register-entry-cells],[data-testid=register-edit-cells]){{
-		     display:grid!important;grid-template-columns:1.125rem 5.25rem minmax(0,3fr) repeat(4,minmax(0,2fr)) var(--register-clearance-width)
+		     display:grid!important;
+		     /* Preserve the 3:2:2:2:2 split after fixed columns and seven gaps, then give Payee any surplus. */
+		     --register-share:max(0px,(100% - 1.125rem - 5.25rem - 7 * .5rem - var(--register-clearance-width)) * 2 / 11);
+		     grid-template-columns:1.125rem 5.25rem minmax(0,1fr) min(10rem,var(--register-share))
+		       repeat(2,min(7.5rem,var(--register-share))) min(8.5rem,var(--register-share)) var(--register-clearance-width)
 		   }}
 		 }}
 		 [data-testid^=register-row-]:focus-visible{{

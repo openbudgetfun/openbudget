@@ -801,25 +801,29 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				})
 				.count();
 			body = body
-				.child(
+				.child(crate::components::sketch::sticker(
+					SKY,
+					93,
 					View()
-						.class("gap-1")
-						.child(calm::arrives(
-							Heading(2, format!("{count} of {total} selected"))
-								.class(DISPLAY)
-								.class("text-xl"),
-						))
-						.children(
-							(duplicates > 0).then(|| {
-								Text(format!("{duplicates} already here")).class("text-sm")
-							}),
+						.class("gap-1 px-3 py-2")
+						.child(
+							View()
+								.class("flex-row flex-wrap items-center justify-between gap-x-2")
+								.child(calm::arrives(
+									Heading(2, format!("{count} of {total} selected"))
+										.class(DISPLAY)
+										.class("text-xl"),
+								))
+								.children((duplicates > 0).then(|| {
+									Text(format!("{duplicates} already here")).class("text-sm")
+								})),
 						)
 						.children((need > 0).then(|| {
 							Text(format!("{need} to categorise now or later"))
 								.class("text-sm")
 								.class(tone_class("text", INK_2))
 						})),
-				)
+				))
 				.child(preview_table(
 					ledger,
 					&review,
@@ -1012,38 +1016,30 @@ fn preview_table(
 			let date = row.date.format("%-d %b").to_string();
 			let name = review.name(row).to_owned();
 			let raw = (name != row.input.description).then(|| row.input.description.clone());
-			let key = name.trim().to_lowercase();
-			let category = review.categories.get(&line);
-			let category_name = category
-				.and_then(|id| ledger.category(id))
-				.unwrap_or_else(|| "Uncategorised".into());
-			let same_payee = review
-				.preview
-				.rows
-				.iter()
-				.filter(|other| {
-					other.input.amount_minor < 0 && review.name(other).trim().to_lowercase() == key
-				})
-				.map(|row| row.line)
-				.collect::<Vec<_>>();
 			let choosing = selecting.get() == Some(line);
-			let duplicate = review
-				.duplicates
-				.contains(&line)
-				.then(|| format!("Already here: {date}, {money}"));
-			let warning = duplicate.or_else(|| {
+			let included = review.includes(line);
+			let duplicate = review.duplicates.contains(&line);
+			let skipped = duplicate && !included;
+			let warning = if skipped {
+				Some(format!("Already here: {date}, {money}"))
+			} else if duplicate {
+				Some("Already here".into())
+			} else {
 				review
 					.unverified
 					.contains(&line)
 					.then(|| "Could not check for duplicates. Your CSV is kept.".into())
-			});
+			};
 			let cells = View()
 				.role(Role::Row)
 				.class("min-h-11 flex-row items-start gap-2 pt-2")
 				.child(
-					Checkbox(review.includes(line))
+					Checkbox(included)
 						.aria_label(format!("Include {name}, {date}, {money}"))
 						.on_toggle(move |included| {
+							if !included && duplicate && choosing {
+								selecting.set(None);
+							}
 							phase.update(|state| {
 								if let Phase::Review(review) = state {
 									if included {
@@ -1058,8 +1054,12 @@ fn preview_table(
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-1")
-						.child(Text(name.clone()).class("text-base font-semibold"))
 						.child(
+							Text(name.clone())
+								.class("text-base font-semibold")
+								.class(tone_class("text", if skipped { INK_2 } else { INK })),
+						)
+						.children((!skipped).then(|| {
 							View()
 								.class("flex-row flex-wrap items-center justify-between gap-x-2")
 								.child(
@@ -1072,17 +1072,16 @@ fn preview_table(
 										.class(FIGURES)
 										.class("min-w-0 text-base")
 										.class(tone_class("text", ink)),
-								),
-						)
+								)
+						}))
 						.children(raw.map(|raw| {
 							Text(raw)
 								.class("text-[0.8125rem]")
 								.class(tone_class("text", INK_3))
 						}))
 						.children(warning.map(|warning| {
-							Text(warning)
-								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3))
+							let ink = if skipped { INK_3 } else { NEEDS_MONEY_PEN };
+							Text(warning).class("text-sm").class(tone_class("text", ink))
 						})),
 				);
 			View()
@@ -1090,9 +1089,24 @@ fn preview_table(
 				.child(calm::row_rule(calm::Rule::Light))
 				.child(cells)
 				.children(
-					(row.input.amount_minor < 0 && ledger.account.on_budget).then(|| {
+					(!skipped && row.input.amount_minor < 0 && ledger.account.on_budget).then(|| {
+						let category = review.categories.get(&line);
+						let category_name = category
+							.and_then(|id| ledger.category(id))
+							.unwrap_or_else(|| "Uncategorised".into());
+						let key = name.trim().to_lowercase();
+						let same_payee = review
+							.preview
+							.rows
+							.iter()
+							.filter(|other| {
+								other.input.amount_minor < 0
+									&& review.name(other).trim().to_lowercase() == key
+							})
+							.map(|row| row.line)
+							.collect::<Vec<_>>();
 						View()
-							.class("gap-1 pl-6")
+							.class("gap-1 pl-7")
 							.child(
 								calm_forms::picker_row("Category", &category_name)
 									.aria_label(format!(
