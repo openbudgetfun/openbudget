@@ -398,6 +398,62 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 }
 
 #[tokio::test]
+async fn more_keeps_the_same_shortcuts_as_the_window_widens() {
+	LocalSet::new()
+		.run_until(async {
+			for company in [false, true] {
+				let mut api = Fixture::new().await;
+				let mut entity = household();
+				if company {
+					entity["kind"] = json!("company");
+					entity["accountingMode"] = json!("ledger");
+				}
+				let (mut tester, _) = ready(&mut api, 320.0, entity).await;
+				for width in [320.0, 700.0, 1440.0] {
+					resize(&mut tester, width, 2000.0);
+					let goals = tester.get_by_role(Role::Link, "Goals").unwrap().frame;
+					let imagine = tester.get_by_role(Role::Link, "Imagine").unwrap().frame;
+					assert_eq!(goals.y == imagine.y, width >= 900.0, "{width}");
+					for (name, path) in [
+						("Fines and fees", "fines"),
+						("Bring your money from another app", "import"),
+					] {
+						let item = tester.get_by_role(Role::Link, name).unwrap();
+						assert_eq!(item.props.href(), Some(format!("{PATH}/{path}").as_str()));
+						assert!(item.frame.height >= 44.0);
+					}
+					tester.get_by_role(Role::Link, "Documents").unwrap();
+					tester.get_by_text("Receipts and scans").unwrap();
+					assert_eq!(
+						tester.find_all(&link("Switch budget")).len(),
+						usize::from(width < 600.0)
+					);
+					assert_eq!(tester.find_all(&link("Books")).len(), usize::from(company));
+					assert_eq!(
+						tester
+							.query_by_text("Bills and what is owed")
+							.unwrap()
+							.is_some(),
+						company
+					);
+					if company {
+						let invoices = tester.find_all(&link("Invoices"));
+						assert!(!invoices.is_empty());
+						assert!(
+							invoices.iter().all(
+								|link| link.props.href() == Some("/budgets/home/more/invoices")
+							)
+						);
+					} else {
+						absent(&tester, &link("Invoices"));
+					}
+				}
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn the_account_names_who_is_signed_in_once_it_is_known() {
 	LocalSet::new()
 		.run_until(async {

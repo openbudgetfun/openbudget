@@ -207,7 +207,7 @@ impl Filter {
 		}
 	}
 
-	fn label(self) -> &'static str {
+	pub(crate) fn label(self) -> &'static str {
 		match self {
 			Self::All => "All",
 			Self::Needs => "Needs money",
@@ -949,6 +949,7 @@ pub(crate) fn table(
 	selection: &Selection,
 	money: &Money,
 	marks: &[(String, String)],
+	intro: Option<Element>,
 ) -> Element {
 	let currency = &month.currency_code;
 	let has_targets = rows(month).any(|row| row.goal.is_some());
@@ -1152,21 +1153,23 @@ pub(crate) fn table(
 			}));
 		}
 	}
-	View()
+	let rows = if matching.is_empty() && filter != Filter::All {
+		calm::empty("No categories match this filter.", None).class("p-3")
+	} else {
+		groups
+	};
+	let scroll = ScrollView().test_id("plan-list").class("min-h-0 flex-1");
+	let table = View()
 		.role(Role::Table)
-		.aria_label("Categories")
-		.class("min-h-0 min-w-0 flex-1")
-		.child(header(has_targets))
-		.child(
-			ScrollView()
-				.test_id("plan-list")
-				.class("min-h-0 flex-1")
-				.child(if matching.is_empty() && filter != Filter::All {
-					calm::empty("No categories match this filter.", None).class("p-3")
-				} else {
-					groups
-				}),
-		)
+		.aria_label("Categories");
+	if let Some(intro) = intro {
+		scroll.child(intro).child(table.class("shrink-0 min-w-0").child(rows))
+	} else {
+		table
+			.class("min-h-0 min-w-0 flex-1")
+			.child(header(has_targets))
+			.child(scroll.child(rows))
+	}
 }
 
 pub(crate) fn pencil() -> Element {

@@ -470,8 +470,10 @@ impl Ledger {
 		});
 	}
 
-	pub(super) fn toolbar(&self) -> Element {
+	pub(super) fn toolbar(&self, phone: bool) -> Element {
 		let route = self.ctx.route.clone();
+		let filters = remember_keyed(&(&route.entity_id, &route.initial_account_id), || false);
+		let expanded = !phone || filters.get();
 		let navigation = self.ctx.navigation.clone();
 		let help_nav = navigation.clone();
 		let help = route.clone().with_sheet("shortcuts");
@@ -537,7 +539,7 @@ impl Ledger {
 			})
 			.filter(|count| *count > 0);
 		View()
-			.class("shrink-0 gap-1 px-4 pb-2 min-[600px]:px-6")
+			.class("shrink-0 gap-1 px-4 pb-2 max-[599px]:pt-2 min-[600px]:px-6")
 			.children(
 				cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
 					Pressable("Skip to transactions")
@@ -572,6 +574,18 @@ impl Ledger {
 									}),
 							),
 					)
+					.children(phone.then(|| {
+						let label = if self.filter == Filter::All {
+							"Filters"
+						} else {
+							self.filter.label()
+						};
+						let icon = if expanded { Icon::Down } else { Icon::Right };
+						ledger_layout::quiet_action(label, icon)
+							.aria_description(format!("Filter transactions. Showing {}.", self.filter.label()))
+							.aria_expanded(expanded)
+							.on_press(move || filters.update(|open| *open = !*open))
+					}))
 					.children(
 						cfg!(any(test, all(target_arch = "wasm32", feature = "web"))).then(|| {
 							ledger_layout::icon_button("Keyboard shortcuts", Icon::Help)
@@ -579,7 +593,7 @@ impl Ledger {
 						}),
 					),
 			)
-			.child(
+			.children(expanded.then(|| {
 				View()
 					.test_id("register-filters")
 					.class("flex-row flex-wrap gap-x-2 gap-y-1.5")
@@ -597,17 +611,19 @@ impl Ledger {
 							_ => choice.label().to_owned(),
 						};
 						ledger_layout::chip(&label, label.clone(), choice == self.filter, None)
+							.class("max-[599px]:min-w-11")
 							.on_press(move || {
+								filters.set(false);
 								let mut next = ledger.ctx.route.clone();
 								next.f = choice.address().map(str::to_owned);
 								next.txn = None;
 								ledger.ctx.navigation.replace(next);
 							})
-					})),
-			)
+					}))
+			}))
 	}
 
-	pub(super) fn table(&self, entry: Option<Element>) -> Element {
+	pub(super) fn table(&self, controls: Element, entry: Option<Element>, phone: bool) -> Element {
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		super::touch::install(self);
 		let page = self.page.get();
@@ -732,29 +748,33 @@ impl Ledger {
 			);
 		}
 		let ledger = self.clone();
-		View()
+		let grid = View()
 			.role(Role::Table)
 			.test_id("register-grid")
 			.aria_label("Transactions")
-			.class("flex-1 min-h-0 min-w-0")
 			.child(header(clearance_column))
-			.children(entry)
-			.child(
-				ScrollView()
-					.id("register-scroll")
-					.class("flex-1 min-h-0")
-					.on(NativeEventSlot::Scroll, move |event| {
-						if let NativeEvent::Scroll { offset_y, .. } = event
-							&& near_end(
-								*offset_y,
-								ledger.page.with_untracked(|page| page.rows.len()),
-							) {
-							ledger.load(true);
-						}
-						EventOutcome::Unhandled
-					})
-					.child(list),
-			)
+			.children(entry);
+		let scroll = ScrollView()
+			.id("register-scroll")
+			.test_id("register-scroll")
+			.class("flex-1 min-h-0")
+			.on(NativeEventSlot::Scroll, move |event| {
+				if let NativeEvent::Scroll { offset_y, .. } = event
+					&& near_end(*offset_y, ledger.page.with_untracked(|page| page.rows.len()))
+				{
+					ledger.load(true);
+				}
+				EventOutcome::Unhandled
+			});
+		// One scroll surface keeps the rows reachable even when controls wrap.
+		if phone {
+			scroll.child(controls).child(grid.class("shrink-0 min-w-0").child(list))
+		} else {
+			View()
+				.class("min-h-0 min-w-0 flex-1")
+				.child(controls)
+				.child(grid.class("flex-1 min-h-0 min-w-0").child(scroll.child(list)))
+		}
 	}
 
 	fn row(

@@ -287,13 +287,10 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let nav = ctx.navigation.clone();
 		let settings_nav = nav.clone();
 		let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
-		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
+		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code)
+			.filter(|_| account.kind != "creditCard");
 		let status = if account.closed_at.is_some() {
 			" · Closed"
-		} else if overdrawn.is_some() && account.kind == "creditCard" {
-			// A card's balance below zero is what is owed on it, not a fault,
-			// and its figure already says "owed".
-			""
 		} else if overdrawn.is_some() {
 			" · Overdrawn"
 		} else {
@@ -307,7 +304,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				destination,
 				settings,
 				&format!("{}{status}", calm::account_kind_name(&account.kind)),
-				overdrawn.filter(|_| account.kind != "creditCard"),
+				overdrawn,
 			));
 			continue;
 		}
@@ -879,7 +876,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 						crate::components::calm_forms::account_row(
 							&account.name,
 							&figure,
-							overdrawn,
+							overdrawn.filter(|_| account.kind != "creditCard"),
 							Some(calm::account_kind_name(&account.kind).to_owned()),
 							false,
 						)
@@ -1054,7 +1051,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		Balances::Failed => (Some(account.balance_minor), None, None),
 	};
 	let working_balance = View()
-		.class("min-w-0 gap-1")
+		.class("min-w-0 gap-1 max-[599px]:flex-row max-[599px]:flex-wrap max-[599px]:items-center")
 		.child(
 			Text("BALANCE")
 				.class("text-[0.8125rem] font-bold tracking-wider")
@@ -1173,19 +1170,30 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		}
 	});
 
-	let register = View()
-		.test_id("account-register")
-		.on_key(move |key| keyboard.keyboard(key))
-		.class("min-h-0 min-w-0 flex-1")
+	let phone = crate::navigation::phone_width();
+	let actions = remember_keyed(&key, || false);
+	let controls = View()
+		.class("shrink-0")
 		.child(
 			View()
-				.class("shrink-0 gap-2 px-4 pt-3 min-[600px]:px-6")
+				.class("shrink-0 gap-1 px-4 pt-1 min-[600px]:gap-2 min-[600px]:pt-3 min-[600px]:px-6")
 				.child(
-					Pressable("Back to accounts")
-						.class("min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden")
-						.child(Icon::Left.draw("size-4", BALLPOINT))
-						.child(Text("Accounts").class(BODY))
-						.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
+					View()
+						.class("flex-row flex-wrap items-center justify-between min-[900px]:hidden")
+						.child(
+							Pressable("Back to accounts")
+								.class("min-h-11 flex-row items-center gap-1")
+								.child(Icon::Left.draw("size-4", BALLPOINT))
+								.child(Text("Accounts").class(BODY))
+								.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
+						)
+						.children((phone && writable).then(|| {
+							let icon = if actions.get() { Icon::Down } else { Icon::Right };
+							ledger_layout::quiet_action("Actions", icon)
+								.aria_description("Reconcile, transfer or import transactions.")
+								.aria_expanded(actions.get())
+								.on_press(move || actions.update(|open| *open = !*open))
+						})),
 				)
 				.child(
 					View()
@@ -1230,7 +1238,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.focus_on(add_focus)
 						.on_press(move || add.open_sheet(add_route.clone(), add_focus))
 				}))
-				.children(writable.then(|| {
+				.children((writable && (!phone || actions.get())).then(|| {
 					View()
 						.class("flex-row flex-wrap gap-x-2")
 						.child(
@@ -1256,10 +1264,18 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						)
 				})),
 		)
-		.child(ledger.toolbar())
+		.child(ledger.toolbar(phone))
 		.child(ledger.notice())
-		.children(ledger.bulk_bar())
-		.child(ledger.table((adding && wide).then(|| entry::form(&ledger, true))))
+		.children(ledger.bulk_bar());
+	let register = View()
+		.test_id("account-register")
+		.on_key(move |key| keyboard.keyboard(key))
+		.class("min-h-0 min-w-0 flex-1")
+		.child(ledger.table(
+			controls,
+			(adding && wide).then(|| entry::form(&ledger, true)),
+			phone,
+		))
 		.children((adding && !wide).then(|| entry::form(&ledger, false)));
 	let sheet = ctx.route.sheet.as_deref();
 	let details = selected.as_ref().map(|row| ledger.details(row));

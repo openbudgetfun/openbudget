@@ -359,19 +359,12 @@ impl Shell<'_> {
 			focus_framed(link, 11, key)
 		};
 
-		link.child(icon.draw(size, icon_ink)).child(
-			Text(label)
-				.class(if mode == NavMode::Sidebar {
-					"text-sm"
-				} else {
-					"text-[0.8125rem] text-center leading-4"
-				})
-				.class(if selected {
-					"font-bold"
-				} else {
-					"font-semibold"
-				}),
-		)
+		link.child(icon.draw(size, icon_ink))
+			.child(Text(label).class(mode.label_classes()).class(if selected {
+				"font-bold"
+			} else {
+				"font-semibold"
+			}))
 	}
 
 	/// Jot in the rail and the tab bar: the primary action, a drawn
@@ -444,7 +437,7 @@ impl Shell<'_> {
 			)
 			.child(
 				Text(En.jot_name())
-					.class("text-[0.8125rem] text-center leading-4")
+					.class(mode.label_classes())
 					.class("font-bold"),
 			)
 			.on_press(move || jot::capture(&session, &navigation, opener));
@@ -486,7 +479,7 @@ impl Shell<'_> {
 				.child(
 					View()
 						.class("min-w-0 flex-1")
-						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
+						.child(calm::one_line(name.to_owned(), calm::Line::Body, "font-bold"))
 						.children(detail.map(|detail| {
 							Text(detail)
 								.class("text-[0.8125rem]")
@@ -545,7 +538,7 @@ impl Shell<'_> {
 					.child(self.switcher(NavMode::Tab))
 					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
-							.class("relative size-10 shrink-0 items-center justify-center")
+							.class("relative size-11 shrink-0 items-center justify-center")
 							.child(icon.draw("size-5", INK_2)),
 						16,
 						"Budget options",
@@ -559,7 +552,7 @@ impl Shell<'_> {
 			.role(Role::Navigation)
 			.aria_label("Budget tabs")
 			.class(PHONE)
-			.class("shrink-0 px-2 pt-1 pb-safe-offset-1")
+			.class("shrink-0 pt-1 pb-safe-offset-1")
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
 			.child(View().class("flex-row items-end").children([
@@ -861,7 +854,7 @@ impl Shell<'_> {
 			View()
 				.class("min-w-0 flex-1 flex-row items-center gap-1.5")
 				.child(Icon::Wallet.draw("size-4", INK_3))
-				.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm")),
+				.child(calm::one_line(account.name.clone(), calm::Line::Body, "").class("flex-1")),
 		)
 		.child(
 			Text(value)
@@ -916,7 +909,7 @@ impl Shell<'_> {
 		{
 			item = item.aria_description(description);
 		}
-		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
+		item.child(calm::one_line(account.name.clone(), calm::Line::Body, "").class("flex-1"))
 			.child(
 				Text(shown_balance)
 					.class(FIGURES)
@@ -1015,14 +1008,22 @@ enum NavMode {
 impl NavMode {
 	fn classes(self) -> &'static str {
 		match self {
-			// The extra room on top keeps Add's disc clear of the focus ring.
+			// Give each label the full fifth of the bar, even at 320 points.
 			Self::Tab => {
-				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 pt-2 pb-1"
+				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 pt-2 pb-1"
 			}
 			Self::Rail => {
 				"relative min-h-11 w-full items-center justify-center gap-0.5 px-0.5 py-1.5"
 			}
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
+		}
+	}
+
+	fn label_classes(self) -> &'static str {
+		match self {
+			Self::Tab => "w-full text-[0.8125rem] text-center leading-4",
+			Self::Rail => "text-[0.8125rem] text-center leading-4",
+			Self::Sidebar => "text-sm",
 		}
 	}
 }

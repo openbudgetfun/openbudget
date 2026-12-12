@@ -72,27 +72,22 @@ fn screen(
 }
 
 fn mount(width: f32) -> (WidgetTester, Navigation) {
-	let (session, navigation, entity, accounts) = fixture();
-	let nav = navigation.clone();
-	let owner = reactive_graph::owner::Owner::new();
-	let state = owner.with(leptoskit::remember::ScreenState::new);
-	let tester = WidgetTester::new(
-		move || {
-			owner.with(|| {
-				state.provide();
-				state.build(|| screen(&session, &nav, &entity, accounts.clone()))
-			})
-		},
-		width,
-		844.0,
-	)
-	.unwrap();
-	(tester, navigation)
+	mount_at(Plan::new("studio"), width)
 }
 
 fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 	let (session, navigation, entity, accounts) = fixture();
 	navigation.replace(route);
+	mount_budget(width, session, navigation, entity, accounts)
+}
+
+fn mount_budget(
+	width: f32,
+	session: Session,
+	navigation: Navigation,
+	entity: Entity,
+	accounts: Vec<Account>,
+) -> (WidgetTester, Navigation) {
 	let nav = navigation.clone();
 	let owner = reactive_graph::owner::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
@@ -307,6 +302,37 @@ fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
 }
 
 #[test]
+fn long_sidebar_names_keep_the_balance_visible_and_the_full_link_name() {
+	let (session, navigation, mut entity, mut accounts) = fixture();
+	let budget = "Household and shared expenses for the whole extended family";
+	let account = "Joint current account for household bills and subscriptions";
+	let wallet = "Cold storage wallet for savings and long term investments";
+	entity.name = budget.into();
+	accounts[0].name = account.into();
+	accounts[1].name = wallet.into();
+	accounts[1].kind = "crypto".into();
+	accounts[1].balance_source = "valuations".into();
+	accounts[2].currency_code = "GBP".into();
+	let (tester, _) = mount_budget(1440.0, session, navigation, entity, accounts);
+	let switcher = tester
+		.get_by_role(Role::Link, &format!("Switch budget: {budget}"))
+		.unwrap();
+	assert!(switcher.frame.height <= 60.0, "{:?}", switcher.frame);
+	for (name, balance) in [
+		(format!("{account}, £123.45"), "£123.45"),
+		(
+			format!("{wallet}, watched wallet, GBP £67.89"),
+			"GBP £67.89",
+		),
+	] {
+		let row = tester.get_by_role(Role::Link, &name).unwrap().frame;
+		let amount = tester.get_by_text(balance).unwrap().frame;
+		assert!(row.height <= 44.0, "{name}: {row:?}");
+		assert!(amount.x > row.x && amount.x + amount.width <= row.x + row.width);
+	}
+}
+
+#[test]
 fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	let (session, navigation, entity, accounts) = fixture();
 	let owner = reactive_graph::owner::Owner::new();
@@ -347,14 +373,16 @@ fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	}
 }
 
-/// The tab bar's Jot stays the primary action but keeps the row's rhythm:
-/// its mark fills the same icon box as its neighbours' icons, on their centre
-/// line, its label shares their baseline, and no tab rises above the others
-/// towards the bar's top rule.
+/// Five equal targets share a label baseline. Only Jot's disc rises.
 #[test]
 fn the_tab_bar_jot_keeps_the_row_rhythm() {
-	for width in [320.0, 390.0, 430.0] {
-		let (tester, _) = mount(width);
+	for width in [320.0, 360.0, 375.0, 390.0, 430.0] {
+		let (tester, _) = mount_at(Accounts::new("studio"), width);
+		let options = tester
+			.get_by_role(Role::Link, "Budget options")
+			.unwrap()
+			.frame;
+		assert_eq!((options.width, options.height), (44.0, 44.0));
 		let surface = tester.surface();
 		let mut pending: Vec<_> = surface.root().into_iter().collect();
 		let mut bar = None;
@@ -414,6 +442,10 @@ fn the_tab_bar_jot_keeps_the_row_rhythm() {
 			.unwrap();
 		for (name, link, mark, label) in &tabs {
 			let case = format!("{name} at {width}: {mark:?} against {plan_icon:?}");
+			assert!((link.width - width / 5.0).abs() <= 1.0, "{case}: {link:?}");
+			assert!(link.height >= 44.0, "{case}");
+			assert!((label.width - link.width).abs() <= 1.0, "{case}: {label:?}");
+			assert_eq!(label.height, plan_label.height, "{case}");
 			assert_eq!(link.y, plan_link.y, "{case}");
 			assert!(link.y >= bar_frame.y, "{case}");
 			assert_eq!(

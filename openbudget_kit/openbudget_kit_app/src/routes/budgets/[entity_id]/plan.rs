@@ -549,20 +549,6 @@ fn web_text_input_focused() -> bool {
 /// Why the month's controls wait while a month loads.
 const LOADING_MONTH: &str = "Wait for this month to finish loading.";
 
-fn table_layout() -> bool {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		web_sys::window()
-			.and_then(|window| window.inner_width().ok())
-			.and_then(|width| width.as_f64())
-			.is_some_and(|width| width >= 900.0)
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	{
-		false
-	}
-}
-
 #[component]
 pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
@@ -596,6 +582,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		std::collections::BTreeMap::<String, move_money::MoveDraft>::new,
 	);
 	let filter = Filter::from_query(route.f.as_deref());
+	let filters = remember_keyed(&(&scope, &route.f), || false);
 	let collapsed = remember_keyed(&scope, BTreeSet::<String>::new);
 	let this_month = state.current.get();
 	let current_month = route.m.as_deref().and_then(parse_month).or(this_month);
@@ -606,7 +593,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		focus: FocusRequest::new(),
 		opener: remember_keyed(&scope, || None::<FocusRequest>),
 		docked: crate::navigation::inspector_docks(),
-		table_layout: table_layout(),
+		table_layout: crate::navigation::table_width(),
 		// Jot moves money in this month, so it covers there.
 		jot: (this_month.is_some() && current_month == this_month).then(|| session.clone()),
 	};
@@ -888,7 +875,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		// On a phone, a move on Jot's note covers the lower half of the Plan,
 		// so the header folds away and the table keeps only the categories
 		// the move changes, all of them in sight above the sheet.
-		let folded = !marks.is_empty() && crate::navigation::phone_width();
+		let phone = crate::navigation::phone_width();
+		let folded = !marks.is_empty() && phone;
+		let mut tools = View();
 		if folded {
 			content = content.child(
 				Text(En.plan_only_changes())
@@ -897,7 +886,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			);
 		} else {
 			content = content
-				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
+				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"));
+			tools = tools
 				.children(plan_coach::first_payday(&month, &selection))
 				.children((month.summary.uncategorized_minor < 0).then(|| {
 					// Something to sort, so it wears the sun wash of things to
@@ -919,7 +909,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						)
 						.role(Role::Link)
 						.test_id("plan-uncategorised")
-						.class("self-start max-w-full min-h-9 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
+						.class("self-start max-w-full min-h-11 min-[600px]:min-h-9 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
 						.class(tone_class("bg", SUN.wash))
 						.class(tone_class("border", SUN.pen))
 						.child(Icon::Alert.draw("size-4", SUN.pen))
@@ -980,15 +970,27 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let hidden = selection.clone();
 			let add_opener = FocusRequest::new();
 			let hidden_opener = FocusRequest::new();
-			content = content
+			tools = tools
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
-			content = content.children((!folded).then(|| {
+			tools = tools.children((!folded).then(|| {
 				View()
 					.role(Role::Toolbar)
 					.aria_label("Show and manage categories")
 					.class("shrink-0 flex-row flex-wrap items-center gap-x-1")
+					.children((phone && has_categories).then(|| {
+						let label = if filter == Filter::All {
+							"Filters"
+						} else {
+							filter.label()
+						};
+						let icon = if filters.get() { Icon::Down } else { Icon::Right };
+						ledger_layout::quiet_action(label, icon)
+							.aria_description(format!("Filter categories. Showing {}.", filter.label()))
+							.aria_expanded(filters.get())
+							.on_press(move || filters.update(|open| *open = !*open))
+					}))
 					.children(
-						has_categories
+						(has_categories && (!phone || filters.get()))
 							.then(|| plan_table::filters(&month, filter, &selection))
 							.into_iter()
 							.flatten(),
@@ -1013,8 +1015,16 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							}),
 					)
 			}));
+			// On a phone, coaching, alerts and expanded filters scroll with
+			// the categories. Only the month and its balance stay pinned.
+			let intro = if phone && !tools.children.is_empty() {
+				Some(tools.class("shrink-0 gap-2 pb-2"))
+			} else {
+				content = content.children(tools.children);
+				None
+			};
 			content = content.child(plan_table::table(
-				&month, filter, collapsed, &selection, &money, &marks,
+				&month, filter, collapsed, &selection, &money, &marks, intro,
 			));
 			detail = Some(plan_inspector::inspector(
 				&month, &selection, &session, &money,
@@ -1023,6 +1033,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			let add = selection.clone();
 			let add_opener = FocusRequest::new();
 			content = content
+				.children(tools.children)
 				.child(calm::empty_card(
 					crate::components::ledger_icons::Icon::Plan,
 					crate::theme::PINK,
@@ -1886,6 +1897,20 @@ mod tests {
 				)
 				.unwrap();
 				wait_for(&mut tester, "Groceries and household supplies").await;
+				let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
+				let first = tester.get(&Finder::test_id("plan-row-food")).unwrap().frame;
+				let tabs = tester.get(&Finder::test_id("budget-tabs")).unwrap().frame;
+				assert!(first.height >= 44.0 && first.y >= list.y);
+				assert!(first.y + first.height <= list.y + list.height + 0.5, "{first:?}");
+				assert!(list.y + list.height <= tabs.y + 0.5);
+				let filters = Finder::aria_role(Role::Button, "Filters");
+				let toggle = tester.get(&filters).unwrap().frame;
+				assert!(toggle.width >= 44.0 && toggle.height >= 44.0);
+				tester.tap(&filters).unwrap();
+				tester
+					.get(&Finder::aria_role(Role::Button, "Money available (1)"))
+					.unwrap();
+				tester.tap(&filters).unwrap();
 				for width in [320.0, 360.0, 390.0, 430.0] {
 					tester.resize(width, 2000.0).unwrap();
 

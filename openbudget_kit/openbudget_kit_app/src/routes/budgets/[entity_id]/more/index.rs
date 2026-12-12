@@ -332,174 +332,108 @@ fn error(screen: &Screen, part: Part) -> Option<Element> {
 		})
 }
 
-/// Destinations from Settings/More: a crisp Skribble shortcut grid on wide
-/// windows, and clean ruled rows on phones where More holds the overflow tabs.
+/// The same shortcuts in a grid on desktop and ruled rows on a phone.
 fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts: bool) -> Element {
 	let id = || entity_id.to_owned();
 	let wide = navigation::table_width();
-	let tile = |label: &str, desc: &str, route: AppRoute, icon: Icon, hue: Hue| {
-		navigation
-			.link(route, label.to_owned())
-			.role(Role::Link)
-			.test_id("budget-nav-link")
-			.class("min-h-[4.5rem] flex-row items-center gap-3.5 rounded-lg border-2 px-4 py-3")
-			.class(tone_class("border", crate::theme::CONTROL))
-			.class(tone_class("bg", PAPER))
-			.class(tone_class("hover:bg", MIST))
-			.child(
-				View()
-					.aria_hidden(true)
-					.class("size-10 shrink-0 items-center justify-center rounded-lg border-2")
-					.class(tone_class("bg", PAPER))
-					.class(tone_class("border", hue.pen))
-					.child(icon.draw("size-5", hue.pen)),
-			)
-			.child(
-				View()
-					.class("min-w-0 flex-1 gap-0.5")
-					.child(Text(label.to_owned()).class("text-base font-bold"))
-					.child(
-						Text(desc.to_owned())
-							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_2)),
-					),
-			)
-			.child(Icon::Right.draw("size-4 shrink-0", INK_3))
+	let shortcut = |label: &str, desc: &str, route: AppRoute| {
+		navigation_row(navigation, label, route, Some(desc))
 	};
-	if wide {
-		return View()
-			.class("w-full gap-3")
-			.child(calm::section_heading("Go to"))
-			.child(
-				View()
-					.role(Role::Navigation)
-					.aria_label("More screens")
-					.class("w-full grid grid-cols-2 gap-3 min-[1024px]:grid-cols-3")
-					.child(tile(
-						"Goals",
-						"Targets and savings",
-						Goals::new(id()).into(),
-						Icon::Check,
-						LIME,
-					))
-					.child(tile(
-						"Imagine",
-						"Test big life changes",
-						Imagine::new(id()).into(),
-						Icon::ArrowRight,
-						GRAPE,
-					))
-					.child(tile(
-						"What if I bought…",
-						"Test a purchase plan",
-						WhatIf {
-							entity_id: id(),
-							kind: None,
-						}
-						.into(),
-						Icon::Help,
-						ORANGE,
-					))
-					.children(books.then(|| {
-						tile(
-							En.invoices_title(),
-							"Bills and what is owed",
-							Invoices {
-								entity_id: id(),
-								invoice: None,
-								view: None,
-							}
-							.into(),
-							Icon::Invoice,
-							INDIGO,
-						)
-					}))
-					.child(tile(
-						En.notices_title(),
-						"Deadlines and fines",
-						FinesAndFees { entity_id: id() }.into(),
-						Icon::Alert,
-						CORAL,
-					))
-					.children(receipts.then(|| {
-						tile(
-							En.receipt_inbox_title(),
-							"Receipts and scans",
-							InboxReceipts { entity_id: id() }.into(),
-							Icon::Paperclip,
-							MINT,
-						)
-					})),
-			);
-	}
-	View()
-		.class("w-full gap-1")
-		.child(calm::section_heading("Go to"))
-		.child(
+	let screens = View()
+		.role(Role::Navigation)
+		.aria_label("More screens")
+		.class(if wide {
+			"w-full grid grid-cols-2 gap-3 min-[1024px]:grid-cols-3"
+		} else {
+			"w-full"
+		})
+		.child(shortcut(
+			"Goals",
+			"Targets and savings",
+			Goals::new(id()).into(),
+		))
+		.child(shortcut(
+			"Imagine",
+			"Test big life changes",
+			Imagine::new(id()).into(),
+		))
+		.child(shortcut(
+			"What if I bought…",
+			"Test a purchase plan",
+			WhatIf {
+				entity_id: id(),
+				kind: None,
+			}
+			.into(),
+		))
+		.children(books.then(|| {
+			shortcut(
+				En.invoices_title(),
+				"Bills and what is owed",
+				Invoices {
+					entity_id: id(),
+					invoice: None,
+					view: None,
+				}
+				.into(),
+			)
+		}))
+		.child(shortcut(
+			En.notices_title(),
+			"Deadlines and fines",
+			FinesAndFees { entity_id: id() }.into(),
+		))
+		.children(receipts.then(|| {
+			shortcut(
+				En.receipt_inbox_title(),
+				"Receipts and scans",
+				InboxReceipts { entity_id: id() }.into(),
+			)
+		}));
+	let screens = if wide {
+		screens
+	} else {
+		screens.child(
 			View()
-				.role(Role::Navigation)
-				.aria_label("More screens")
-				.child(navigation_row(navigation, "Goals", Goals::new(id())))
-				.child(navigation_row(navigation, "Imagine", Imagine::new(id())))
+				.class("min-[600px]:hidden")
 				.child(navigation_row(
 					navigation,
-					"What if I bought…",
-					WhatIf {
-						entity_id: id(),
-						kind: None,
+					"Recurring",
+					Recurring::new(id()),
+					None,
+				))
+				.child(navigation_row(
+					navigation,
+					"Money Guide",
+					Assistant { entity_id: id() },
+					None,
+				))
+				.child(navigation_row(
+					navigation,
+					"Taxes",
+					Tax { entity_id: id() },
+					None,
+				))
+				.children(
+					books.then(|| navigation_row(navigation, "Books", Books::new(id()), None)),
+				)
+				// The list marks this budget, and choosing another comes back here.
+				.child(navigation_row(
+					navigation,
+					"Switch budget",
+					Budgets {
+						from: Some(id()),
+						to: Some("more".to_owned()),
 					},
-				))
-				.children(books.then(|| {
-					navigation_row(
-						navigation,
-						En.invoices_title(),
-						Invoices {
-							entity_id: id(),
-							invoice: None,
-							view: None,
-						},
-					)
-				}))
-				.child(navigation_row(
-					navigation,
-					En.notices_title(),
-					FinesAndFees { entity_id: id() },
-				))
-				.children(receipts.then(|| {
-					navigation_row(
-						navigation,
-						En.receipt_inbox_title(),
-						InboxReceipts { entity_id: id() },
-					)
-				}))
-				.child(
-					View()
-						.class("min-[600px]:hidden")
-						.child(navigation_row(
-							navigation,
-							"Recurring",
-							Recurring::new(id()),
-						))
-						.child(navigation_row(
-							navigation,
-							"Money Guide",
-							Assistant { entity_id: id() },
-						))
-						.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
-						.children(
-							books.then(|| navigation_row(navigation, "Books", Books::new(id()))),
-						)
-						// The list marks this budget, and choosing another comes back here.
-						.child(navigation_row(
-							navigation,
-							"Switch budget",
-							Budgets {
-								from: Some(id()),
-								to: Some("more".to_owned()),
-							},
-						)),
-				),
+					None,
+				)),
 		)
+	};
+	View()
+		.class("w-full")
+		.class(if wide { "gap-3" } else { "gap-1" })
+		.child(calm::section_heading("Go to"))
+		.child(screens)
 }
 
 fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
@@ -673,6 +607,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			AppImport {
 				entity_id: screen.route.entity_id.clone(),
 			},
+			None,
 		))
 		.child(
 			View()

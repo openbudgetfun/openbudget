@@ -74,7 +74,13 @@ fn place(window: web_sys::Window, session: Session, view: Uuid, drawn: Value, tr
 		return;
 	};
 	frame.set_src(FRAME_PATH);
-	frame.set_title("View");
+	frame.set_title(
+		drawn
+			.get("title")
+			.and_then(Value::as_str)
+			.filter(|title| !title.trim().is_empty())
+			.unwrap_or("View"),
+	);
 	let _ = frame.set_attribute("sandbox", "allow-scripts");
 	let _ = frame.set_attribute("referrerpolicy", "no-referrer");
 	// The page's CSP allows no style attributes, so style through the CSSOM.
