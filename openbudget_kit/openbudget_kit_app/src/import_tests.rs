@@ -136,6 +136,7 @@ async fn ynab_reads_a_plan_with_a_token_previews_it_and_applies_in_steps() {
 			resize(&mut tester, 390.0, 2400.0);
 
 			press(&mut tester, &button("YNAB")).await;
+			wait_for(&mut tester, "Connect your plan").await;
 			wait_for(&mut tester, "Find my plans").await;
 			// Nothing is asked of YNAB without a token.
 			press(&mut tester, &button("Find my plans")).await;
@@ -164,6 +165,9 @@ async fn ynab_reads_a_plan_with_a_token_previews_it_and_applies_in_steps() {
 			.await
 			.reply(with(import("ynabApi", "previewed"), "summary", summary()));
 			wait_for(&mut tester, "What will come over").await;
+			wait_for(&mut tester, "YNAB · Household").await;
+			let accounts = tester.find(&button("Accounts (2)")).unwrap();
+			assert_eq!(accounts.props.aria().expanded, Some(true));
 			tester.find(&Finder::text("Current account")).unwrap();
 			wait_for(&mut tester, "1 transaction · Off budget").await;
 			wait_for(&mut tester, "Credit card payment categories were left out.").await;
@@ -240,6 +244,7 @@ async fn files_go_up_in_parts_and_a_file_that_cannot_be_read_says_why() {
 			let mut api = Fixture::new().await;
 			let mut tester = ready(&mut api, json!([])).await;
 			press(&mut tester, &button("Monarch Money")).await;
+			wait_for(&mut tester, "Your exported files").await;
 			wait_for(
 				&mut tester,
 				"Export your transactions as a CSV from Monarch Money, then choose it here.",
@@ -375,6 +380,97 @@ async fn dates_can_be_read_the_other_way_and_a_stopped_import_continues() {
 			)
 			.await;
 			api.settled().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_large_import_keeps_the_review_and_confirmation_in_reach() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			// A transaction export with two previously imported rows per account.
+			let mut review = summary();
+			let accounts: Vec<_> = (1..=24)
+				.map(|i| {
+					let mut account = review["accounts"][0].clone();
+					account["name"] = json!(format!("Savings {i}"));
+					account["alreadyImported"] = json!(true);
+					account
+				})
+				.collect();
+			review["accounts"] = Value::Array(accounts);
+			review["transactionCount"] = json!(48);
+			review["alreadyImportedCount"] = json!(48);
+			for field in [
+				"categoryCount",
+				"envelopeCount",
+				"transferCount",
+				"allocationCount",
+				"goalCount",
+			] {
+				review[field] = json!(0);
+			}
+			let previous = with(import("monarch", "previewed"), "summary", review);
+			let mut tester = ready(&mut api, json!([previous])).await;
+			press(&mut tester, &button("Continue Household")).await;
+			wait_for(&mut tester, "Monarch Money · Household").await;
+			tester.find(&Finder::text("Already brought over")).unwrap();
+			assert_eq!(tester.find_all(&Finder::text("48")).len(), 2);
+			let disclosure = button("Accounts (24)");
+			let last_account = Finder::text("Savings 24");
+			let confirm = button("Bring it over");
+			guard(&mut tester, "Large import preview");
+			for (width, height) in [(1440.0, 900.0), (320.0, 844.0)] {
+				resize(&mut tester, width, height);
+				assert_eq!(
+					tester.find(&disclosure).unwrap().props.aria().expanded,
+					Some(false)
+				);
+				absent(&tester, &last_account);
+				let main = tester.find(&Finder::test_id("budget-main")).unwrap().frame;
+				for finder in [
+					&button("Read them the other way"),
+					&Finder::text("Credit card payment categories were left out."),
+					&Finder::text("Everything here is already in OpenBudget."),
+					&disclosure,
+					&confirm,
+				] {
+					let frame = tester.find(finder).unwrap().frame;
+					assert!(
+						frame.width > 0.0
+							&& frame.height > 0.0
+							&& frame.x >= main.x
+							&& frame.x + frame.width <= main.x + main.width
+							&& frame.y >= main.y
+							&& frame.y + frame.height <= main.y + main.height,
+						"{finder:?} outside the review at {width}: {frame:?} in {main:?}"
+					);
+				}
+			}
+			press(&mut tester, &disclosure).await;
+			wait_for_widget(&mut tester, &Finder::text("Savings 1")).await;
+			assert_eq!(
+				tester.find(&disclosure).unwrap().props.aria().expanded,
+				Some(true)
+			);
+			resize(&mut tester, 320.0, 3000.0);
+			wait_for_widget(&mut tester, &last_account).await;
+			wait_for(&mut tester, "2 transactions · Already here").await;
+			press(&mut tester, &disclosure).await;
+			wait_gone(&mut tester, &last_account).await;
+			resize(&mut tester, 320.0, 844.0);
+			assert_eq!(
+				tester.find(&disclosure).unwrap().props.aria().expanded,
+				Some(false)
+			);
+			api.settled().await;
+
+			press(&mut tester, &confirm).await;
+			api.import("applyStep", json!({"importId": IMPORT_ID}))
+				.await
+				.fail(500, json!({}));
+			wait_for_widget(&mut tester, &button("Retry")).await;
 		})
 		.await;
 }

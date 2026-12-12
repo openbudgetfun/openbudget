@@ -28,7 +28,9 @@ use super::index::More;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
+use crate::components::calm_forms;
 use crate::components::intake;
+use crate::components::ledger_icons::Icon;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
@@ -119,6 +121,8 @@ struct State {
 	/// How the last read was asked to take dates; `None` lets the server
 	/// decide from the budget's country.
 	day_first: Option<bool>,
+	/// An explicit choice survives a date correction, but not a new import.
+	accounts_expanded: Option<bool>,
 	/// What is happening now; controls wait while it is set.
 	busy: Option<String>,
 	error: Option<String>,
@@ -644,21 +648,40 @@ pub fn Page(route: &AppImport, navigation: &Navigation) -> Element {
 			)
 		})
 	};
-	let body = match state.step {
-		Step::Choose => choose(&screen, &state),
-		Step::Ynab => ynab(&screen, &state),
-		Step::Files => files(&screen, &state),
-		Step::Preview => preview(&screen, &state),
-		Step::Applying => applying(&screen, &state),
-		Step::Done => done(&screen, &state),
+	let (title, body) = match state.step {
+		Step::Choose => (En.data_import_title(), choose(&screen, &state)),
+		Step::Ynab => (En.data_import_connect_plan(), ynab(&screen, &state)),
+		Step::Files => (En.data_import_files_heading(), files(&screen, &state)),
+		Step::Preview => (En.data_import_preview_heading(), preview(&screen, &state)),
+		Step::Applying => (En.data_import_progress_heading(), applying(&screen, &state)),
+		Step::Done => (En.data_import_results_heading(), done(&screen, &state)),
 	};
+	let context = state.source.map(|source| {
+		let name = app_name(source);
+		let summary = state
+			.import
+			.as_ref()
+			.and_then(|import| import.summary.as_ref());
+		let label = match summary {
+			Some(summary) if !summary.title.is_empty() && summary.title != name => {
+				format!("{name} · {}", summary.title)
+			}
+			_ => name,
+		};
+		Text(label)
+			.class("text-sm font-semibold")
+			.class(tone_class("text", BALLPOINT))
+	});
 	ScrollView().class("h-full w-full shrink-0").child(
 		calm::column("max-w-[44rem]")
 			.class(GUTTER)
 			.class("gap-4")
 			.child(calm::page_head(
 				Some(back),
-				calm::title(&En.data_import_title().to_owned()),
+				View()
+					.class("min-w-0 gap-1")
+					.children(context)
+					.child(calm::title(title)),
 			))
 			.child(body),
 	)
@@ -850,7 +873,6 @@ fn ynab(screen: &Screen, state: &State) -> Element {
 	View()
 		.class("gap-4")
 		.child(change_app(screen, state))
-		.child(calm::section_heading(&En.data_import_ynab().to_owned()))
 		.child(hint(En.data_import_ynab_token_help().to_owned()))
 		.child(labeled_editor(
 			&En.data_import_ynab_token_label().to_owned(),
@@ -910,7 +932,6 @@ fn files(screen: &Screen, state: &State) -> Element {
 	View()
 		.class("gap-4")
 		.child(change_app(screen, state))
-		.child(calm::section_heading(&app_name(source)))
 		.child(hint(app_hint(source)))
 		.children(sent)
 		.child(pick)
@@ -983,17 +1004,27 @@ fn preview(screen: &Screen, state: &State) -> Element {
 	let Some(summary) = state
 		.import
 		.as_ref()
-		.and_then(|import| import.summary.clone())
+		.and_then(|import| import.summary.as_ref())
 	else {
 		return calm::status(En.data_import_reading().to_owned());
 	};
 	let accounts = (!summary.accounts.is_empty()).then(|| {
+		let count = summary.accounts.len();
+		let expanded = state.accounts_expanded.unwrap_or(count <= 3);
+		let label = format!("{} ({count})", En.data_import_accounts_heading());
+		let state = screen.state;
+		let icon = if expanded { Icon::Down } else { Icon::Right };
 		View()
 			.class("gap-1")
-			.child(calm::section_heading(
-				&En.data_import_accounts_heading().to_owned(),
-			))
 			.child(
+				calm_forms::disclosure(&label, expanded)
+					.class("self-start flex-row items-center gap-1")
+					.child(icon.draw("size-4 shrink-0", BALLPOINT))
+					.on_press(move || {
+						state.update(|state| state.accounts_expanded = Some(!expanded))
+					}),
+			)
+			.children(expanded.then(|| {
 				View()
 					.role(Role::List)
 					.aria_label(En.data_import_accounts_heading().to_owned())
@@ -1014,8 +1045,8 @@ fn preview(screen: &Screen, state: &State) -> Element {
 							Some(hint(detail.join(" · "))),
 							&account.currency_code,
 						)
-					})),
-			)
+					}))
+			}))
 	});
 	let notes = (!summary.notes.is_empty()).then(|| {
 		View()
@@ -1067,18 +1098,14 @@ fn preview(screen: &Screen, state: &State) -> Element {
 			.on_press(move || screen.start_again())
 	};
 	View()
-		.class("gap-4")
-		.child(calm::section_heading(
-			&En.data_import_preview_heading().to_owned(),
-		))
-		.child(hint(summary.title.clone()))
-		.child(summary_rows(&summary))
+		.class("gap-2")
+		.child(summary_rows(summary))
 		.children(dates)
-		.children(accounts)
 		.children(notes)
 		.children(
 			nothing_new.then(|| Text(En.data_import_nothing_new().to_owned()).class("text-base")),
 		)
+		.children(accounts)
 		.child(apply)
 		.child(again)
 		.children(progress_line(state))

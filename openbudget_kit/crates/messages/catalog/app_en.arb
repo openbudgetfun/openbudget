@@ -5471,6 +5471,7 @@
     }
   },
   "dataImportChooseAnotherApp": "Choose another app",
+  "dataImportConnectPlan": "Connect your plan",
   "dataImportYnabTokenLabel": "YNAB personal access token",
   "dataImportYnabTokenHelp": "In YNAB, open Account Settings, then Developer Settings, and make a new personal access token. OpenBudget uses it to read your plan and does not keep it.",
   "dataImportYnabFindPlans": "Find my plans",
@@ -5518,6 +5519,8 @@
   "dataImportNoFiles": "Choose a file first.",
   "dataImportReading": "Reading your files…",
   "dataImportPreviewHeading": "What will come over",
+  "dataImportProgressHeading": "Import progress",
+  "dataImportResultsHeading": "Import results",
   "dataImportAccountsHeading": "Accounts",
   "dataImportTransactionCount": "{count, plural, =1{1 transaction} other{{count} transactions}}",
   "@dataImportTransactionCount": {
