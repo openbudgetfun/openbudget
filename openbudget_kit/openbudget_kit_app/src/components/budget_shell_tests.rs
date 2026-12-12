@@ -423,6 +423,22 @@ fn the_tab_bar_jot_keeps_the_row_rhythm() {
 					.collect();
 				let mark = on_screen(children[0]);
 				let label = on_screen(*children.last().unwrap());
+				if props.test_id() == Some("jot-tab") {
+					// Check every layer, including any halo outside the icon slot.
+					let layers = surface.children(children[0]);
+					assert!(layers.iter().any(|&id| on_screen(id).width > mark.width));
+					for &layer in layers {
+						let bounds = on_screen(layer);
+						assert!(
+							bounds.y >= bar_frame.y,
+							"{width}: {bounds:?} above {bar_frame:?}"
+						);
+						assert!(
+							bounds.y + bounds.height <= label.y,
+							"{width}: {bounds:?} overlaps {label:?}"
+						);
+					}
+				}
 				let link = on_screen(id);
 				tabs.push((
 					props.accessibility_label.clone().unwrap(),

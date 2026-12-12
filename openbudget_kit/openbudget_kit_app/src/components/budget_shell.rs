@@ -385,33 +385,19 @@ impl Shell<'_> {
 			.class(mode.classes())
 			.class(tone_class("text", INK))
 			.class(tone_class("hover:bg", MIST_2))
-			// The primary action keeps its neighbours' icon box, so it shares
-			// their centre line and label baseline. A drawn brand-blue disc,
-			// inked like the app's other primary buttons, spills a little
-			// past the box without moving anything or reaching the bar's rule.
+			// Keep the icon slot in flow so raising the disc leaves the label in place.
 			.child(
 				View()
-					// On the phone's tab bar Jot is the centrepiece: a bigger
-					// disc raised above its neighbours' icons, the label still
-					// on their baseline.
 					.class(if mode == NavMode::Tab {
-						"relative -top-3 size-[22px] items-center justify-center"
+						"relative -top-[5px] size-[22px] items-center justify-center"
 					} else {
 						"relative size-[22px] items-center justify-center"
 					})
 					.test_id("jot-mark")
-					.children((mode == NavMode::Tab).then(|| {
-						// Knockout halo in the page surface so the tab bar's
-						// top rule breaks cleanly around the raised Jot disc.
-						View()
-							.class("absolute -inset-[15px]")
-							.aria_hidden(true)
-							.child(disc(PAPER, PAPER, 40))
-					}))
 					.child(
 						View()
 							.class(if mode == NavMode::Tab {
-								"absolute -inset-3"
+								"absolute -inset-[5px]"
 							} else {
 								"absolute -inset-1"
 							})
