@@ -456,7 +456,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
 	let mut confirmation = None;
-	let mut body = View().class("gap-3").child(
+	let mut body = View().class("gap-2 min-[360px]:gap-3").child(
 		View()
 			.class("flex-row items-center justify-between")
 			.child(calm::sheet_title(title))
@@ -767,7 +767,7 @@ fn outcome(side: Side, account: &Account, change: Option<i64>) -> Element {
 			crate::theme::hue_for(&account.name),
 			seed,
 			View()
-				.class("min-w-0 gap-1 px-3 py-2")
+				.class("min-w-0 gap-1 px-3 py-1 min-[360px]:py-2")
 				.child(
 					View()
 						.class("flex-row items-center gap-2")
