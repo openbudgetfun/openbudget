@@ -1021,12 +1021,11 @@ fn figure(
 	value: Element,
 	note: Option<String>,
 	spoken: String,
-	trend: Option<Vec<i64>>,
-	open: bool,
+	(trend, open): (Option<Vec<i64>>, bool),
+	stacked: bool,
 ) -> Element {
-	let phone = navigation::phone_width();
 	let headline = View()
-		.class(if phone {
+		.class(if stacked {
 			"w-full flex-row flex-wrap items-center justify-between gap-x-2"
 		} else {
 			"gap-1"
@@ -1066,7 +1065,7 @@ fn figure(
 				.class(tone_class("text", INK_2))
 		}));
 	// Only cards beside one another need to match heights.
-	let sticker = if phone {
+	let sticker = if stacked {
 		crate::components::sketch::sticker
 	} else {
 		crate::components::sketch::tall_sticker
@@ -1161,6 +1160,10 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let spent_text = amount(spent, currency);
 	let kept_text = kept_words(kept, currency);
 	let worth_text = amount(worth.total, currency);
+	let stacked = navigation::phone_width()
+		&& [&income_text, &spent_text, &kept_text, &worth_text]
+			.into_iter()
+			.any(|value| value.chars().count() > 10);
 	let income_note = average(|month| month.income).or_else(|| so_far.clone());
 	let spent_note = average(|month| month.spent).or(so_far);
 	let trend = |value: fn(&MonthFigures) -> i128| {
@@ -1188,8 +1191,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			plain_figure(income_text.clone()),
 			income_note.clone(),
 			spoken("Income", &income_text, &income_note),
-			trend(|month| month.income),
-			open,
+			(trend(|month| month.income), open),
+			stacked,
 		),
 		figure(
 			"Spending",
@@ -1197,8 +1200,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			plain_figure(spent_text.clone()),
 			spent_note.clone(),
 			spoken("Spending", &spent_text, &spent_note),
-			trend(|month| month.spent),
-			open,
+			(trend(|month| month.spent), open),
+			stacked,
 		),
 		figure(
 			"Kept",
@@ -1214,8 +1217,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 				)),
 			kept_note.clone(),
 			spoken("Kept", &kept_text, &kept_note),
-			trend(MonthFigures::kept),
-			open,
+			(trend(MonthFigures::kept), open),
+			stacked,
 		),
 		figure(
 			"Net worth",
@@ -1227,12 +1230,12 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			}),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
-			worth_trend,
-			false,
+			(worth_trend, false),
+			stacked,
 		),
 	];
 	let wide = navigation::table_width();
-	let grid = if navigation::phone_width() {
+	let grid = if stacked {
 		View().class("w-full gap-3").children(cells)
 	} else if wide {
 		View()
