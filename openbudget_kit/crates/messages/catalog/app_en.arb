@@ -1572,6 +1572,7 @@
       }
     }
   },
+  "homePracticePayday": "Split a practice payday between rent, food and fun.",
   "homeLoadingBudgets": "Loading budgets",
   "homeNoBudgetsHint": "Start a plan for this month and give every dollar a job.",
   "settingsLastUpdated": "Last updated: {label}",

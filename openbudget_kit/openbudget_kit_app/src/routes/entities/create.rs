@@ -295,7 +295,7 @@ fn preview(draft: &SetupDraft) -> Element {
 	View()
 		.aria_hidden(true)
 		.test_id("setup-preview")
-		.class("hidden w-[20rem] pt-4 md:flex")
+		.class("hidden w-full max-w-[20rem] pt-4 md:flex")
 		.child(crate::components::sketch::sticker(
 			hue,
 			44,

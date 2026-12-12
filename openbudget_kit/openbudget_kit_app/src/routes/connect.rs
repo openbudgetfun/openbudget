@@ -109,7 +109,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				.child(brand_mark("size-9 md:size-12 lg:size-14"))
 				.child(
 					entry_title("Connect an AI app")
-						.class("text-3xl md:text-4xl lg:text-5xl")
+						.class("min-w-0 flex-1 text-3xl md:text-4xl lg:text-5xl")
 						.class(LARGE_LEADING),
 				),
 		)
@@ -216,14 +216,14 @@ fn form(
 		.child(calm_forms::radio_group("What it may do", "gap-1", options))
 		.child(
 			View()
-				.class("gap-2 md:flex-row md:items-center md:gap-4")
+				.class("gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-4")
 				.child(
 					HandButton::builder()
 						.label(if is_busy { "Connecting…" } else { "Connect" })
 						.theme(OPENBUDGET)
 						.variant(ButtonVariant::Primary)
 						.disabled(is_busy)
-						.class(format!("{BODY} min-h-11 w-full md:w-auto md:px-10"))
+						.class(format!("{BODY} min-h-11 w-full lg:w-auto lg:px-10"))
 						.on_press(decide(true))
 						.build()
 						.test_id("primary-action"),
@@ -234,7 +234,7 @@ fn form(
 						.theme(OPENBUDGET)
 						.variant(ButtonVariant::Secondary)
 						.disabled(is_busy)
-						.class(format!("{BODY} min-h-11 w-full md:w-auto md:px-8"))
+						.class(format!("{BODY} min-h-11 w-full lg:w-auto lg:px-8"))
 						.on_press(decide(false))
 						.build(),
 				),
