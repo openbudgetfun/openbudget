@@ -6,22 +6,16 @@ use leptoskit_skribble::Tone;
 use leptoskit_skribble::colorway::Rgba;
 use leptoskit_skribble::ink::tone_class;
 
-/// The text voice: Skribble Noto for body copy, tables, forms, navigation
-/// and buttons, everywhere a person reads.
-///
-/// Noto ships one weight, and the native hosts never synthesise bold, so the
-/// family takes Skribble Linear Playful Bold as its bold (see
-/// `leptoskit.toml`). `font-semibold` and `font-bold` therefore draw strong
-/// labels, row titles and button labels in Playful Bold on every host: the
-/// regular weight reads, the bold one marks.
+/// Skribble Noto for body copy, controls and labels. Keep weight requests
+/// for hosts that can synthesise emphasis. On native hosts with only Regular,
+/// size, spacing and colour carry the hierarchy.
 pub const BODY: &str = "font-[var(--body)]";
 
 /// Page titles and headlines: the text family at its regular weight, so a
 /// title is set apart by size, never by a heavier pen.
 pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
-/// Amounts of money: Skribble Linear Playful Bold, whose figures all share
-/// one width, so a column of amounts lines up digit for digit.
+/// Amounts use the same Noto face, requesting bold and tabular digits.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
 /// Room above and below large text: the hand-drawn faces reach past their
@@ -158,7 +152,7 @@ pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3b_2b_1d), 0xf
 /// Sky: the Money Guide and anything it suggests.
 pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
-pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x42_1c_32), 0xff_7a_59);
+pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x421c32), 0xff_7a_59);
 /// Teal, from the mark's shadow: the books.
 pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x2c_c7_d1);
 /// Lime: a spare hue for a seventh group or chart series.
@@ -560,7 +554,11 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=register-grid]{{--register-clearance-width:3.5rem}}
 		   [data-testid=register-grid]:has([data-testid=register-entry-cells]){{--register-clearance-width:11rem}}
 		   [data-testid=register-grid] :is([data-testid=register-columns],[data-testid^=register-row-],[data-testid=register-entry-cells],[data-testid=register-edit-cells]){{
-		     display:grid!important;grid-template-columns:1.125rem 5.25rem minmax(0,3fr) repeat(4,minmax(0,2fr)) var(--register-clearance-width)
+		     display:grid!important;
+		     /* Preserve the 3:2:2:2:2 split after fixed columns and seven gaps, then give Payee any surplus. */
+		     --register-share:max(0px,(100% - 1.125rem - 5.25rem - 7 * .5rem - var(--register-clearance-width)) * 2 / 11);
+		     grid-template-columns:1.125rem 5.25rem minmax(0,1fr) min(10rem,var(--register-share))
+		       repeat(2,min(7.5rem,var(--register-share))) min(8.5rem,var(--register-share)) var(--register-clearance-width)
 		   }}
 		 }}
 		 [data-testid^=register-row-]:focus-visible{{

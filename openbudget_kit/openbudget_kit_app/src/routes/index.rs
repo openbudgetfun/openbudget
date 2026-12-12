@@ -7,8 +7,14 @@ use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredHighlight;
+use leptoskit_skribble::ink::layer;
+use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Canvas;
+use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 
@@ -23,6 +29,9 @@ use crate::services::session;
 use crate::theme::BODY;
 use crate::theme::DISPLAY;
 use crate::theme::FUNDED_MARKER;
+use crate::theme::GRAPE;
+use crate::theme::INK;
+use crate::theme::MINT;
 use crate::theme::OPENBUDGET;
 use crate::theme::paper_ground;
 
@@ -54,26 +63,29 @@ pub(crate) fn brand_mark(size: &str) -> Element {
 		.child(
 			Vector(MARK.view_box())
 				.drawing(MARK.clone())
-				.class("size-full")
+				.class("size-full dark:hidden")
 				.test_id("brand-mark-light"),
 		)
 		.child(
 			Vector(MARK_NIGHT.view_box())
 				.drawing(MARK_NIGHT.clone())
-				.class("size-full")
+				.class("hidden size-full dark:flex")
 				.test_id("brand-mark-dark"),
 		)
 }
 
-/// A quiet action that leads to another screen. The chevron is drawn for
-/// sight only, so the accessible name is the label alone.
-/// A quiet way on: a link where it leads to another screen (give it
-/// `Role::Link`), a button where it acts here.
+/// A quiet action. Give it `Role::Link` when it leads to another screen.
 pub(crate) fn onward(label: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(BODY)
-		.class("min-h-11 min-w-11 flex-row items-center gap-1.5 self-center md:self-start")
-		.child(Text(label.to_owned()).class("text-base"))
+		.class(
+			"min-h-11 min-w-11 max-w-full flex-row items-center gap-1.5 self-center md:self-start",
+		)
+		.child(
+			Text(label.to_owned())
+				.class("min-w-0 shrink text-base font-semibold")
+				.class(tone_class("text", INK)),
+		)
 		.child(crate::components::calm::chevron())
 }
 
@@ -136,7 +148,9 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 		.child(
 			View()
 				.class(crate::theme::BODY)
-				.class("min-h-screen w-full items-center px-3 pb-3 md:justify-center md:px-12 md:py-12")
+				.class(
+					"min-h-screen w-full items-center px-3 pb-3 md:justify-center md:px-6 md:py-12 lg:px-12",
+				)
 				// A form starts at the top of a phone, under its back link, so
 				// the keyboard leaves its button in view; the welcome, which
 				// has no back link, keeps its breathing room and its centre.
@@ -158,9 +172,9 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 								main
 							} else {
 								crate::components::sketch::sticker(
-									crate::theme::GRAPE,
+									GRAPE,
 									81,
-									main.class("px-3 pt-5 pb-4 md:px-8 md:py-8"),
+									main.class("px-3 pt-5 pb-4 md:px-5 md:py-8 lg:px-8"),
 								)
 							}
 							.class("w-full")
@@ -175,57 +189,75 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 		)
 }
 
-/// Where a three-step form is: "Step 2 of 3" over three numbered tiles
-/// joined by a line, the steps done ticked in mint and the current one
-/// filled in grape, so the way to the end is drawn, not only counted.
+/// Three stamps and one caption. The introduction can be narrower on a
+/// split-screen tablet than on a phone, so only the current step is named.
 pub(crate) fn step_ribbon(number: usize, names: [&str; 3]) -> Element {
-	use leptoskit_skribble::ink::tone_class;
-	let current = names.get(number.saturating_sub(1)).copied().unwrap_or_default();
-	let mut row = View().class("flex-row items-center gap-2").aria_hidden(true);
-	for (index, name) in names.iter().enumerate() {
-		let step = index + 1;
-		let (hue, mark) = if step < number {
-			(crate::theme::MINT, "✓".to_owned())
-		} else {
-			(crate::theme::GRAPE, step.to_string())
-		};
-		let tile = View()
-			.class("size-7 shrink-0 items-center justify-center rounded-lg border-2")
-			.class(tone_class("border", hue.pen))
-			.class(tone_class("bg", if step == number { hue.fill } else { hue.wash }))
-			.child(
-				Text(mark)
-					.class(crate::theme::FIGURES)
-					.class("text-sm")
-					.class(tone_class("text", if step == number { crate::theme::PAPER } else { hue.pen })),
-			);
-		if index > 0 {
-			row = row.child(
-				View()
-					.class("h-0.5 w-4 shrink-0 md:w-6")
-					.class(tone_class("bg", if step <= number { crate::theme::MINT.pen } else { crate::theme::INK_3 })),
-			);
+	let current = names
+		.get(number.saturating_sub(1))
+		.copied()
+		.unwrap_or_default();
+	let progress = En.auth_step_progress(number as i64, 3);
+	let mut row = View()
+		.class("flex-row items-center gap-1")
+		.aria_hidden(true);
+	for step in 1..=3 {
+		if step > 1 {
+			row = row.child(View().class("h-0.5 w-3 lg:w-5").class(tone_class(
+				"bg",
+				if step <= number {
+					MINT.pen
+				} else {
+					crate::theme::CONTROL
+				},
+			)));
 		}
+		let (pen, fill, words) = if step < number {
+			(MINT.pen, MINT.wash, MINT.pen)
+		} else if step == number {
+			(GRAPE.pen, GRAPE.pen, OPENBUDGET.on(GRAPE.pen))
+		} else {
+			(GRAPE.pen, GRAPE.wash, INK)
+		};
+		let stamp = Ink::outline(
+			InkShape::Ellipse,
+			Canvas::new(32.0, 32.0).inset(2.0),
+			step as i64,
+			OPENBUDGET,
+		)
+		.outlined(pen)
+		.filled(FillStyle::Solid, fill);
+		let mark = if step < number {
+			crate::components::ledger_icons::Icon::Check.draw("size-4", words)
+		} else {
+			Text(step.to_string())
+				.class(crate::theme::FIGURES)
+				.class("text-sm")
+				.class(tone_class("text", words))
+		};
 		row = row.child(
 			View()
-				.class("flex-row items-center gap-1.5")
-				.child(tile)
-				.child(
-					Text((*name).to_owned())
-						.class("text-sm")
-						// A phone has room for the current step's name only.
-						.class(if step == number { "font-bold" } else { "max-[599px]:hidden" })
-						.class(tone_class("text", if step == number { crate::theme::INK } else { crate::theme::INK_2 })),
-				),
+				.class("relative size-8 items-center justify-center")
+				.child(layer(&stamp.drawing()))
+				.child(mark),
 		);
 	}
 	View()
 		.role(Role::Group)
-		.aria_label(format!("Step {number} of 3: {current}"))
+		.aria_label(format!("{progress}: {current}"))
 		.test_id("entry-steps")
-		.class("gap-2")
-		.child(Text(format!("Step {number} of 3")).class("text-sm font-bold"))
+		.class("flex-row items-center gap-3")
 		.child(row)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("min-w-0 flex-1")
+				.child(
+					Text(progress)
+						.class("text-sm")
+						.class(tone_class("text", crate::theme::INK_2)),
+				)
+				.child(Text(current.to_owned()).class("text-base font-bold")),
+		)
 }
 
 /// Three little envelopes beside a sign-in or sign-up form, each a sticker in
@@ -287,13 +319,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 			"a job.",
 			"text-[1.875rem] leading-[2.25rem] md:text-[2rem] md:leading-[2.5rem] lg:text-[2.75rem] lg:leading-[3.25rem] xl:text-[3.5rem] xl:leading-[4.25rem]",
 		))
-		.child(
-			Text(
-				"Split what you earn into envelopes until nothing is left over, so you always \
-				 know what your money is for.",
-			)
-			.class("text-base md:text-lg lg:text-xl"),
-		);
+		.child(Text(En.home_practice_payday()).class("text-base md:text-lg lg:text-xl"));
 	let actions = View()
 		.class("gap-1")
 		.child(

@@ -8,7 +8,6 @@
 
 use std::collections::BTreeMap;
 
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -31,6 +30,9 @@ use openbudget_serverpod_client::LifeGoalKind;
 use openbudget_serverpod_client::TakeHomeView;
 
 use super::index::More;
+use super::what_if::SCENARIO_WIDTH;
+use super::what_if::ScenarioField;
+use super::what_if::ScenarioResults;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
@@ -66,6 +68,8 @@ impl Imagine {
 
 /// The words every imagined future carries: an estimate, not advice.
 pub(crate) const GUIDANCE: &str = "An estimate to imagine with, not advice. Tax uses this year's published rules for one earner, and pay and cost figures are published references. None of it is a recommendation of a job, product or investment.";
+
+const IMAGINE_AGAIN: &str = "Imagine it again";
 
 /// The id of "Build your own": no idea, only the changes added by hand.
 const OWN: &str = "own";
@@ -131,6 +135,8 @@ struct Form {
 struct State {
 	start: Option<ImagineStartView>,
 	start_failed: bool,
+	/// Picking another scenario supersedes any calculation still in flight.
+	selection: u64,
 	kept: Vec<ImaginedScenario>,
 	kept_loaded: bool,
 	/// An idea id, or [`OWN`].
@@ -138,7 +144,7 @@ struct State {
 	form: Form,
 	problem: Option<String>,
 	run: Run,
-	future: Option<ImaginedFutureView>,
+	future: Option<(Form, ImaginedFutureView)>,
 	/// The request [`State::future`] was made from.
 	asked: Option<ImagineRequest>,
 	/// The kept future that is open, so keeping again changes it.
@@ -154,6 +160,7 @@ struct Screen {
 	session: session::Session,
 	generation: u64,
 	state: RwSignal<State>,
+	results: ScenarioResults,
 	currency: String,
 }
 
@@ -257,6 +264,9 @@ impl Screen {
 	}
 
 	fn run(&self, request: ImagineRequest) {
+		let (selection, form) = self
+			.state
+			.with_untracked(|state| (state.selection, state.form.clone()));
 		self.state.update(|state| {
 			state.problem = None;
 			state.note = None;
@@ -274,18 +284,18 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
-			let shown = result.is_ok();
 			screen.state.update(|state| match result {
+				_ if state.selection != selection => {}
 				Ok(future) => {
-					state.future = Some(future);
+					if state.form == form {
+						screen.results.show();
+					}
+					state.future = Some((form, future));
 					state.asked = Some(request);
 					state.run = Run::Idle;
 				}
 				Err(_) => state.run = Run::Failed,
 			});
-			if shown {
-				reveal("imagined-future");
-			}
 		});
 	}
 
@@ -443,6 +453,7 @@ impl Screen {
 
 /// Opens an idea's form with its defaults filled in, or "Build your own".
 fn pick(state: &mut State, idea: Option<&ImagineIdeaView>) {
+	state.selection += 1;
 	state.picked = Some(idea.map_or_else(|| OWN.to_owned(), |idea| idea.id.clone()));
 	state.future = None;
 	state.asked = None;
@@ -675,6 +686,7 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 		session: session.clone(),
 		generation,
 		state: remember_keyed(&key, State::default),
+		results: ScenarioResults::new(),
 		currency,
 	};
 	let initial = screen.clone();
@@ -700,7 +712,7 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 	});
 
 	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[52rem]")
+		calm::column(SCENARIO_WIDTH)
 			.class("gap-6 pb-12")
 			.child(calm::page_head(
 				Some(calm::back(
@@ -726,7 +738,7 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 				state
 					.future
 					.as_ref()
-					.map(|future| results(&screen, &state, future)),
+					.map(|(form, future)| results(&screen, &state, form, future)),
 			),
 	)
 }
@@ -830,7 +842,7 @@ fn ideas(screen: &Screen, state: &State, start: &ImagineStartView) -> Element {
 		.children(tax)
 		.child(calm_forms::radio_group(
 			"Futures to imagine",
-			"gap-0",
+			"gap-2",
 			options,
 		))
 }
@@ -840,22 +852,19 @@ fn input(
 	screen: &Screen,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: ScenarioField,
 	seed: i64,
 	set: impl Fn(&mut Form, String) + Send + Sync + 'static,
 ) -> Element {
 	let state = screen.state;
-	let field = TextInput()
-		.keyboard(keyboard)
-		.value(value.to_owned())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			state.update(|state| {
-				set(&mut state.form, text);
-				state.problem = None;
-			});
+	let field = TextInput().value(value.to_owned()).on_change(move |text| {
+		let text = text.to_owned();
+		state.update(|state| {
+			set(&mut state.form, text);
+			state.problem = None;
 		});
-	entry_form::field(label, field, None, seed)
+	});
+	kind.render(label, field, &screen.currency, seed)
 }
 
 fn choice_detail_words(
@@ -912,14 +921,14 @@ fn idea_inputs(screen: &Screen, state: &State, idea: &ImagineIdeaView) -> Vec<El
 			});
 			rows.push(labelled(
 				&field.label,
-				calm_forms::radio_group(field.label.clone(), "gap-0", options),
+				calm_forms::radio_group(field.label.clone(), "gap-2", options),
 			));
 			continue;
 		}
-		let keyboard = match field.kind.as_str() {
-			"money" => calm_forms::amount_keyboard(&screen.currency),
-			"percent" => Keyboard::Decimal,
-			_ => Keyboard::Number,
+		let field_kind = match field.kind.as_str() {
+			"money" => ScenarioField::Money,
+			"percent" => ScenarioField::Percent,
+			_ => ScenarioField::Number,
 		};
 		let label = match field.kind.as_str() {
 			"percent" => format!("{} %", field.label),
@@ -933,7 +942,7 @@ fn idea_inputs(screen: &Screen, state: &State, idea: &ImagineIdeaView) -> Vec<El
 					screen,
 					&label,
 					&value,
-					keyboard,
+					field_kind,
 					61 + index as i64,
 					move |form, value| {
 						form.answers.insert(id.clone(), value);
@@ -989,17 +998,17 @@ fn extra_changes(screen: &Screen, state: &State) -> Element {
 			ImagineChangeKind::Lifestyle => "More or less on wants %",
 			_ => "What it costs",
 		};
-		let keyboard = if kind == ImagineChangeKind::Lifestyle {
-			Keyboard::Decimal
+		let field_kind = if kind == ImagineChangeKind::Lifestyle {
+			ScenarioField::Percent
 		} else {
-			calm_forms::amount_keyboard(&screen.currency)
+			ScenarioField::Money
 		};
 		let years = (kind == ImagineChangeKind::BigCost).then(|| {
 			input(
 				screen,
 				"Within how many years",
 				&draft.years,
-				Keyboard::Number,
+				ScenarioField::Number,
 				74,
 				|form, value| form.draft.years = value,
 			)
@@ -1026,7 +1035,7 @@ fn extra_changes(screen: &Screen, state: &State) -> Element {
 				screen,
 				"Name it (optional)",
 				&draft.label,
-				Keyboard::Text,
+				ScenarioField::Text,
 				72,
 				|form, value| form.draft.label = value,
 			))
@@ -1034,7 +1043,7 @@ fn extra_changes(screen: &Screen, state: &State) -> Element {
 				screen,
 				figure_label,
 				&draft.figure,
-				keyboard,
+				field_kind,
 				73,
 				|form, value| form.draft.figure = value,
 			))
@@ -1046,7 +1055,7 @@ fn extra_changes(screen: &Screen, state: &State) -> Element {
 		.test_id("imagine-changes")
 		.child(Text("Add to it").class("text-base font-semibold"))
 		.children(added)
-		.child(calm_forms::radio_group("Kind of change", "gap-0", kinds))
+		.child(calm_forms::radio_group("Kind of change", "gap-2", kinds))
 		.children(fields)
 }
 
@@ -1059,14 +1068,10 @@ fn form(screen: &Screen, state: &State, idea: Option<&ImagineIdeaView>) -> Eleme
 		let screen = screen.clone();
 		let busy = state.run == Run::Pending;
 		if state.future.is_some() {
-			SketchButton(if busy {
-				"Imagining…"
-			} else {
-				"Imagine it again"
-			})
-			.class("self-start min-[600px]:w-auto")
-			.unavailable(busy.then_some("Imagining this future now."))
-			.on_press(move || screen.imagine())
+			SketchButton(if busy { "Imagining…" } else { IMAGINE_AGAIN })
+				.class("self-start min-[600px]:w-auto")
+				.unavailable(busy.then_some("Imagining this future now."))
+				.on_press(move || screen.imagine())
 		} else {
 			entry_form::primary("Imagine it", "Imagining…", busy, move || screen.imagine())
 		}
@@ -1095,7 +1100,7 @@ fn form(screen: &Screen, state: &State, idea: Option<&ImagineIdeaView>) -> Eleme
 					screen,
 					"Your pay today, a year before tax (optional)",
 					&state.form.gross,
-					calm_forms::amount_keyboard(&screen.currency),
+					ScenarioField::Money,
 					75,
 					|form, value| form.gross = value,
 				))
@@ -1107,7 +1112,7 @@ fn form(screen: &Screen, state: &State, idea: Option<&ImagineIdeaView>) -> Eleme
 			screen,
 			"Years to look ahead (optional)",
 			&state.form.years,
-			Keyboard::Number,
+			ScenarioField::Number,
 			76,
 			|form, value| form.years = value,
 		))
@@ -1133,36 +1138,6 @@ fn tax_sentence(screen: &Screen, pay: &TakeHomeView) -> String {
 		screen.money(10_000),
 		screen.money(keeps),
 	)
-}
-
-/// Scrolls the part with `test_id` into view once it has been drawn, so an
-/// answer that lands below the form is seen without hunting for it.
-fn reveal(test_id: &'static str) {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		use wasm_bindgen::JsCast;
-		use wasm_bindgen::closure::Closure;
-		let scroll = move || {
-			if let Some(part) = web_sys::window()
-				.and_then(|window| window.document())
-				.and_then(|doc| {
-					doc.query_selector(&format!("[data-testid=\"{test_id}\"]"))
-						.ok()
-						.flatten()
-				}) {
-				part.scroll_into_view();
-			}
-		};
-		let callback = Closure::once_into_js(scroll);
-		if let Some(window) = web_sys::window() {
-			let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-				callback.unchecked_ref(),
-				60,
-			);
-		}
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	let _ = test_id;
 }
 
 fn section_label(section: &str) -> &'static str {
@@ -1346,7 +1321,12 @@ fn links(screen: &Screen, rows: &[ImagineSourceView]) -> Option<Element> {
 	})
 }
 
-fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Element {
+fn results(screen: &Screen, state: &State, form: &Form, future: &ImaginedFutureView) -> Element {
+	// A draft only affects the calculation once added to the changes.
+	let current = form.answers == state.form.answers
+		&& form.gross == state.form.gross
+		&& form.years == state.form.years
+		&& form.extra == state.form.extra;
 	let today = future.take_home_today_minor();
 	let imagined = future.take_home_imagined_minor();
 	let difference = imagined - today;
@@ -1436,6 +1416,11 @@ fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Eleme
 		.class("gap-6")
 		.test_id("imagined-future")
 		.child(
+			screen
+				.results
+				.heading("Your imagined future", current, IMAGINE_AGAIN),
+		)
+		.child(
 			View()
 				.class("gap-2")
 				.child(calm::headline(
@@ -1458,6 +1443,7 @@ fn results(screen: &Screen, state: &State, future: &ImaginedFutureView) -> Eleme
 		.child(budget(screen, future))
 		.children(big_costs)
 		.children(chart(screen, future))
+		.children((!current).then(|| hint("Keeping this future won’t include your latest edits.")))
 		.child(keep)
 		.child(
 			View()

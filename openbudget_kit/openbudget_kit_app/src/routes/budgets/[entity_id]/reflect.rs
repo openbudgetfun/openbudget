@@ -1009,7 +1009,7 @@ fn chart(
 		}
 	}
 	View()
-		.class("min-w-0 gap-3")
+		.class("min-w-0 gap-2 min-[360px]:gap-3")
 		.child(header)
 		.child(bars.render())
 }
@@ -1021,15 +1021,18 @@ fn figure(
 	value: Element,
 	note: Option<String>,
 	spoken: String,
-	trend: Option<Vec<i64>>,
-	open: bool,
+	(trend, open): (Option<Vec<i64>>, bool),
+	stacked: bool,
 ) -> Element {
-	let content = View()
-		.class("min-w-0 gap-1 px-3 py-3")
-		.aria_label(spoken)
+	let headline = View()
+		.class(if stacked {
+			"w-full flex-row flex-wrap items-center justify-between gap-x-2"
+		} else {
+			"gap-0.5 min-[360px]:gap-1"
+		})
 		.child(
 			View()
-				.class("h-7 flex-row items-center justify-between gap-2")
+				.class("min-h-5 flex-row items-center justify-between gap-2 min-[600px]:h-7")
 				.child(
 					Text(label.to_uppercase())
 						.aria_hidden(true)
@@ -1050,16 +1053,25 @@ fn figure(
 						}),
 				),
 		)
-		.child(value.aria_hidden(true))
+		.child(value.aria_hidden(true));
+	let content = View()
+		.class("min-w-0 gap-0.5 px-1.5 py-1.5 min-[360px]:gap-1 min-[360px]:px-2.5 min-[360px]:py-2")
+		.class("min-[600px]:px-3 min-[600px]:py-3")
+		.aria_label(spoken)
+		.child(headline)
 		.children(note.map(|note| {
 			Text(note)
 				.aria_hidden(true)
-				.class("text-sm")
+				.class("text-[0.8125rem] min-[360px]:text-sm")
 				.class(tone_class("text", INK_2))
 		}));
-	// Tall, so the four cards line up even when one note runs to two lines.
-	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
-		.test_id("reflect-figure")
+	// Only cards beside one another need to match heights.
+	let sticker = if stacked {
+		crate::components::sketch::sticker
+	} else {
+		crate::components::sketch::tall_sticker
+	};
+	sticker(hue, 61 + label.len() as i64, content).test_id("reflect-figure")
 }
 
 fn plain_figure(text: String) -> Element {
@@ -1149,6 +1161,10 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	let spent_text = amount(spent, currency);
 	let kept_text = kept_words(kept, currency);
 	let worth_text = amount(worth.total, currency);
+	let stacked = navigation::phone_width()
+		&& [&income_text, &spent_text, &kept_text, &worth_text]
+			.into_iter()
+			.any(|value| value.chars().count() > 10);
 	let income_note = average(|month| month.income).or_else(|| so_far.clone());
 	let spent_note = average(|month| month.spent).or(so_far);
 	let trend = |value: fn(&MonthFigures) -> i128| {
@@ -1176,8 +1192,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			plain_figure(income_text.clone()),
 			income_note.clone(),
 			spoken("Income", &income_text, &income_note),
-			trend(|month| month.income),
-			open,
+			(trend(|month| month.income), open),
+			stacked,
 		),
 		figure(
 			"Spending",
@@ -1185,8 +1201,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			plain_figure(spent_text.clone()),
 			spent_note.clone(),
 			spoken("Spending", &spent_text, &spent_note),
-			trend(|month| month.spent),
-			open,
+			(trend(|month| month.spent), open),
+			stacked,
 		),
 		figure(
 			"Kept",
@@ -1202,8 +1218,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 				)),
 			kept_note.clone(),
 			spoken("Kept", &kept_text, &kept_note),
-			trend(MonthFigures::kept),
-			open,
+			(trend(MonthFigures::kept), open),
+			stacked,
 		),
 		figure(
 			"Net worth",
@@ -1215,12 +1231,14 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			}),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
-			worth_trend,
-			false,
+			(worth_trend, false),
+			stacked,
 		),
 	];
 	let wide = navigation::table_width();
-	let grid = if wide {
+	let grid = if stacked {
+		View().class("w-full gap-3").children(cells)
+	} else if wide {
 		View()
 			.class("w-full flex-row items-stretch gap-3")
 			.children(
@@ -1231,7 +1249,7 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 	} else {
 		let [first, second, third, fourth] = cells;
 		View()
-			.class("w-full gap-3")
+			.class("w-full gap-2 min-[360px]:gap-3")
 			.child(
 				View()
 					.class("w-full flex-row items-stretch gap-3")
@@ -1282,7 +1300,8 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 		seed + 1,
 	));
 	View()
-		.class("relative h-3.5 w-full")
+		.class("relative w-full")
+		.test_id("reflect-share-bar")
 		.aria_hidden(true)
 		.child(layer(&drawing))
 }
@@ -1293,6 +1312,7 @@ fn categories(
 	route: &Reflect,
 	navigation: &Navigation,
 	show_all: RwSignal<bool>,
+	full_width_bars: bool,
 ) -> Element {
 	let currency = &budget.currency;
 	let total = report.spent();
@@ -1344,6 +1364,24 @@ fn categories(
 			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
 			.collect::<Vec<_>>()
 	};
+	let figures = |figure: String, share: String| {
+		View()
+			.class(if wide {
+				"shrink-0 flex-row items-center gap-3"
+			} else {
+				"w-full flex-row flex-wrap items-center justify-between gap-x-3"
+			})
+			.child(right(
+				if wide { "w-[6.5rem]" } else { "" },
+				Text(figure).class(FIGURES).class("text-sm"),
+			))
+			.child(right(
+				"w-9",
+				Text(share)
+					.class("text-[0.8125rem]")
+					.class(tone_class("text", INK_3)),
+			))
+	};
 	let row = |category: &CategorySpend, index: usize| {
 		let open = route.cat.as_deref() == Some(category.key());
 		let figure = amount(category.spent, currency);
@@ -1364,47 +1402,46 @@ fn categories(
 			category.spent as f64 / total.max(1) as f64,
 			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
 			70 + 2 * index as i64,
-		);
-		let name = calm::one_line(
-			category.name.clone(),
-			calm::Line::Body,
-			if index == 0 { "font-semibold" } else { "" },
 		)
-		.class(if wide { "w-44 shrink-0" } else { "flex-1" });
-		let figures = [
-			right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
-			right(
-				"w-9",
-				Text(share)
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
-			),
-		];
+		.class(if full_width_bars { "h-5" } else { "h-3.5" });
+		let style = if index == 0 { "font-semibold" } else { "" };
 		let row = navigation
 			.link_replace(target, spoken)
 			.role(Role::Link)
 			.test_id("reflect-category")
-			.class("relative min-h-11 rounded-lg px-2 py-1.5")
+			.class("relative min-h-11 rounded-lg px-2")
+			.class(if full_width_bars { "py-4" } else { "py-1.5" })
 			.class(tone_class("hover:bg", MIST))
 			.child(calm::row_rule(Rule::Light));
-		// A phone sets the bar under the name, where it has the row's width.
-		let mut row = if wide {
+		let mut row = if full_width_bars {
+			row.class("gap-3")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(calm::one_line(category.name.clone(), calm::Line::Body, style).class("flex-1"))
+						.child(figures(figure, share)),
+				)
+				.child(bar)
+		} else if wide {
 			row.class("flex-row items-center gap-3")
-				.child(name)
+				.child(
+					calm::one_line(category.name.clone(), calm::Line::Body, style)
+						.class("w-44 shrink-0"),
+				)
 				.child(
 					View()
 						.class("min-w-[8rem] flex-1 justify-center")
 						.child(bar),
 				)
-				.children(figures)
+				.child(figures(figure, share))
 		} else {
 			row.class("gap-1.5")
 				.child(
-					View()
-						.class("flex-row items-center gap-3")
-						.child(name)
-						.children(figures),
+					Text(category.name.clone())
+						.class("w-full text-sm")
+						.class(style),
 				)
+				.child(figures(figure, share))
 				.child(bar)
 		};
 		if open {
@@ -1427,28 +1464,23 @@ fn categories(
 					rest.len(),
 					calm::spoken_amount(&amount(others, currency))
 				))
-				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5")
+				.class("relative min-h-11 rounded-lg px-2 py-1.5")
+				.class(if wide {
+					"flex-row items-center gap-3"
+				} else {
+					"gap-1.5"
+				})
 				.class(tone_class("hover:bg", MIST))
 				.on_press(move || show_all.set(true))
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					Text(format!("{} others", rest.len()))
-						.class(if wide { "w-44 shrink-0 text-sm font-semibold" } else { "min-w-0 flex-1 text-sm font-semibold" })
+						.class("text-sm font-semibold")
+						.class(if wide { "w-44 shrink-0" } else { "w-full" })
 						.class(tone_class("text", BALLPOINT)),
 				)
 				.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
-				.child(right(
-					"w-[6.5rem]",
-					Text(amount(others, currency))
-						.class(FIGURES)
-						.class("text-sm"),
-				))
-				.child(right(
-					"w-9",
-					Text(percent(others, total))
-						.class("text-[0.8125rem]")
-						.class(tone_class("text", INK_3)),
-				)),
+				.child(figures(amount(others, currency), percent(others, total))),
 			),
 		);
 	}
@@ -1666,7 +1698,7 @@ fn period_chips(
 		.role(Role::Group)
 		.aria_label("Period")
 		.test_id("reflect-period")
-		.class("flex-row flex-wrap items-center gap-2")
+		.class("flex-row flex-wrap items-center gap-1 min-[360px]:gap-2")
 		.class(if compact { "w-full" } else { "" })
 		.children(Choice::ALL.map(|choice| {
 			let label = if compact {
@@ -2354,7 +2386,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let heading = calm::with_squiggle(
 		Heading(1, "Reflect")
 			.class(DISPLAY)
-			.class("text-3xl")
+			.class("text-2xl min-[600px]:text-3xl")
 			.class(LARGE_LEADING)
 			.focus_on(calm::on_arrival(
 				"Reflect",
@@ -2393,10 +2425,10 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				)
 		} else {
 			View()
-				.class("w-full gap-2.5")
+				.class("w-full gap-1")
 				.child(
 					View()
-						.class("w-full gap-0.5")
+						.class("w-full flex-row flex-wrap items-center justify-between gap-x-2 gap-y-0.5")
 						.child(heading)
 						.children(
 							period_label
@@ -2443,22 +2475,24 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				));
 			}
 			let docks = detail.is_some();
-			// A column only grows when the two sit side by side; stacked, it
-			// keeps the height of what it holds.
-			let beside = if docks {
-				"min-[1800px]:flex-1"
-			} else {
-				"min-[1440px]:flex-1"
+			// A short list can put its bars below the figures, leaving more
+			// room for the chart. Only split the width when side by side.
+			let full_width_bars = wide && report.categories.len() <= 4;
+			let (chart_width, list_width) = match (docks, full_width_bars) {
+				(true, true) => ("min-[1800px]:flex-[3]", "min-[1800px]:flex-[2]"),
+				(false, true) => ("min-[1440px]:flex-[3]", "min-[1440px]:flex-[2]"),
+				(true, false) => ("min-[1800px]:flex-1", "min-[1800px]:flex-1"),
+				(false, false) => ("min-[1440px]:flex-1", "min-[1440px]:flex-1"),
 			};
 			let chart = chart(report, budget, as_table, &session, &route.entity_id);
-			let spending = categories(report, budget, route, navigation, show_all);
+			let spending = categories(report, budget, route, navigation, show_all, full_width_bars);
 			let months: Element = if wide {
 				month_table(report, budget, true)
 			} else {
 				month_list(report, budget)
 			};
 			View()
-				.class("w-full gap-8")
+				.class("w-full gap-2 min-[360px]:gap-4 min-[600px]:gap-8")
 				.child(figures(report, budget))
 				.child(
 					View()
@@ -2469,8 +2503,8 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 						} else {
 							"w-full gap-8 min-[1440px]:flex-row min-[1440px]:gap-10"
 						})
-						.child(View().class("min-w-0").class(beside).child(chart))
-						.child(View().class("min-w-0").class(beside).child(spending)),
+						.child(View().class("min-w-0").class(chart_width).child(chart))
+						.child(View().class("min-w-0").class(list_width).child(spending)),
 				)
 				.child(
 					View()
@@ -2491,7 +2525,8 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 
 	let main = ScrollView().class("min-h-0 min-w-0 flex-1").child(
 		View()
-			.class("w-full gap-6 px-4 py-4 pb-10 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
+			.class("w-full gap-2 px-4 pt-2 pb-10 min-[360px]:gap-3 min-[600px]:gap-6 min-[600px]:px-5 min-[600px]:pt-4")
+			.class("min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body),
 	);

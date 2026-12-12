@@ -287,13 +287,10 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let nav = ctx.navigation.clone();
 		let settings_nav = nav.clone();
 		let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
-		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
+		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code)
+			.filter(|_| account.kind != "creditCard");
 		let status = if account.closed_at.is_some() {
 			" · Closed"
-		} else if overdrawn.is_some() && account.kind == "creditCard" {
-			// A card's balance below zero is what is owed on it, not a fault,
-			// and its figure already says "owed".
-			""
 		} else if overdrawn.is_some() {
 			" · Overdrawn"
 		} else {
@@ -307,7 +304,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				destination,
 				settings,
 				&format!("{}{status}", calm::account_kind_name(&account.kind)),
-				overdrawn.filter(|_| account.kind != "creditCard"),
+				overdrawn,
 			));
 			continue;
 		}
@@ -601,9 +598,8 @@ fn reads_net_worth() -> bool {
 	true
 }
 
-/// The budget's net worth at the end of each of the last twelve months, as
-/// a line under the account cards on a desktop window: where the money has
-/// been heading, not only where it is. Read once per sign-in and budget.
+/// Up to twelve months of net worth under the accounts. Read once per
+/// sign-in and budget.
 fn net_worth_trend(ctx: &Context) -> Option<Element> {
 	use chrono::Datelike;
 	if !reads_net_worth() {
@@ -663,13 +659,16 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 	let values: Vec<i64> = points.iter().map(|point| point.net_worth_minor).collect();
 	let (start, end) = (values[0], values[values.len() - 1]);
 	let change = end.saturating_sub(start);
+	let opening = budget_amount(start, &currency);
+	let closing = budget_amount(end, &currency);
+	let movement = match change.signum() {
+		0 => "unchanged".to_owned(),
+		1 => format!("up {}", budget_amount(change, &currency)),
+		_ => format!("down {}", budget_amount(change.saturating_abs(), &currency)),
+	};
 	let words = format!(
-		"Net worth was {} at the end of {} and is {} today, {} {} since then.",
-		budget_amount(start, &currency),
+		"Net worth was {opening} at the end of {} and is {closing} today, {movement} since then.",
 		labels[0],
-		budget_amount(end, &currency),
-		if change < 0 { "down" } else { "up" },
-		budget_amount(change.saturating_abs(), &currency),
 	);
 	let incomplete = points.iter().any(|point| !point.is_complete);
 	let last = values.len() - 1;
@@ -677,12 +676,20 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 		View()
 			.class("min-w-0 gap-1.5")
 			.test_id("accounts-net-worth")
-			.child(calm::section_heading(&if first == 0 {
+			.child(calm::section_heading(&if points.len() == 12 {
 				"Net worth, last 12 months".to_owned()
 			} else {
 				format!("Net worth since {}", labels[0])
 			}))
-			.child(
+			.child(if let [from, to] = points {
+				compare_net_worth(
+					(&from.date, opening),
+					(&to.date, closing),
+					change,
+					&movement,
+					words,
+				)
+			} else {
 				crate::components::charts::LineChart::new("net-worth-trend", words, currency, labels)
 					.series(
 						crate::components::charts::Series::new("Net worth", values, crate::theme::MINT)
@@ -690,14 +697,88 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 					)
 					.height(108.0)
 					.now(last)
-					.render(),
-			)
+					.render()
+			})
 			.children(incomplete.then(|| {
 				Text("Some balances had no exchange rate for a date and are left out there.")
 					.class("text-sm")
 					.class(tone_class("text", INK_2))
 			})),
 	)
+}
+
+/// Two observations need labels and a direction, without a full set of axes.
+fn compare_net_worth(
+	from: (&str, String),
+	to: (&str, String),
+	change: i64,
+	movement: &str,
+	words: String,
+) -> Element {
+	let hue = match change.signum() {
+		-1 => CORAL,
+		0 => GRAPE,
+		_ => MINT,
+	};
+	let long = [&from.1, &to.1]
+		.iter()
+		.any(|amount| amount.chars().count() > 10);
+	let endpoint = |(date, amount): (&str, String)| {
+		View()
+			.class("min-w-0 gap-0.5")
+			.child(
+				Text(crate::components::calm_forms::display_date(date))
+					.class("text-[0.8125rem]")
+					.class(tone_class("text", INK_3)),
+			)
+			.child(
+				Text(amount)
+					.class(FIGURES)
+					.class("text-lg")
+					.class(LARGE_LEADING),
+			)
+	};
+	// Only the direction matters in this stroke. Normalising also keeps the
+	// distance between opposite signed extremes in range for the sparkline.
+	let line = crate::components::charts::sparkline(&[0, change.signum()], hue, movement);
+	let comparison = View()
+		.test_id("net-worth-trend")
+		.role(Role::Img)
+		.class("w-full max-w-[28rem] gap-2 py-1")
+		.class(if long {
+			"items-start"
+		} else {
+			"flex-row items-center"
+		})
+		.child(endpoint(from))
+		.child(
+			View()
+				.class(if long {
+					"flex-row flex-wrap items-center gap-2"
+				} else {
+					"min-w-0 flex-1 items-center"
+				})
+				.child(line)
+				.child(
+					Text(movement.to_owned())
+						.class("text-sm font-bold text-center")
+						.class(tone_class("text", hue.pen)),
+				),
+		)
+		.child(endpoint(to).class(if long {
+			"items-end self-end"
+		} else {
+			"items-end"
+		}));
+	View()
+		.class("gap-1")
+		.child(calm::spoken(comparison, words.clone()))
+		.child(
+			Text(words)
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(tone_class("text", INK_2)),
+		)
 }
 
 /// Distinct hand-drawn icon per account kind so accounts with matching initials
@@ -879,7 +960,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 						crate::components::calm_forms::account_row(
 							&account.name,
 							&figure,
-							overdrawn,
+							overdrawn.filter(|_| account.kind != "creditCard"),
 							Some(calm::account_kind_name(&account.kind).to_owned()),
 							false,
 						)
@@ -1054,7 +1135,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		Balances::Failed => (Some(account.balance_minor), None, None),
 	};
 	let working_balance = View()
-		.class("min-w-0 gap-1")
+		.class("min-w-0 gap-1 max-[599px]:flex-row max-[599px]:flex-wrap max-[599px]:items-center")
 		.child(
 			Text("BALANCE")
 				.class("text-[0.8125rem] font-bold tracking-wider")
@@ -1084,7 +1165,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		);
 	let mut strip = View()
 		.test_id("register-balances")
-		.class("flex-row flex-wrap items-end justify-between gap-x-8 min-[900px]:gap-x-12 gap-y-2 px-4 py-3 min-[900px]:px-5 min-[900px]:py-3.5")
+		.class("flex-row flex-wrap items-end justify-between gap-x-8 min-[900px]:gap-x-12 gap-y-0.5 px-4 py-1.5 min-[360px]:gap-y-2 min-[360px]:py-3 min-[900px]:px-5 min-[900px]:py-3.5")
 		.child(working_balance);
 	if !matches!(state, Balances::Failed) {
 		strip = strip.child(
@@ -1101,6 +1182,13 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		));
 	}
 	crate::components::sketch::sticker(hue, 74, strip)
+}
+
+fn disclosure(label: &str, expanded: bool) -> Element {
+	let icon = if expanded { Icon::Down } else { Icon::Right };
+	ledger_layout::quiet_action(label, icon)
+		.aria_expanded(expanded)
+		.class(tone_class("bg", if expanded { SELECT } else { MIST }))
 }
 
 fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
@@ -1173,19 +1261,28 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		}
 	});
 
-	let register = View()
-		.test_id("account-register")
-		.on_key(move |key| keyboard.keyboard(key))
-		.class("min-h-0 min-w-0 flex-1")
+	let phone = crate::navigation::phone_width();
+	let actions = remember_keyed(&key, || false);
+	let controls = View()
+		.class("shrink-0")
 		.child(
 			View()
-				.class("shrink-0 gap-2 px-4 pt-3 min-[600px]:px-6")
+				.class("shrink-0 gap-0.5 px-4 min-[360px]:gap-1 min-[360px]:pt-1 min-[600px]:gap-2 min-[600px]:pt-3 min-[600px]:px-6")
 				.child(
-					Pressable("Back to accounts")
-						.class("min-h-11 self-start flex-row items-center gap-1 min-[900px]:hidden")
-						.child(Icon::Left.draw("size-4", BALLPOINT))
-						.child(Text("Accounts").class(BODY))
-						.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
+					View()
+						.class("flex-row flex-wrap items-center justify-between min-[900px]:hidden")
+						.child(
+							Pressable("Back to accounts")
+								.class("min-h-11 flex-row items-center gap-1")
+								.child(Icon::Left.draw("size-4", BALLPOINT))
+								.child(Text("Accounts").class(BODY))
+								.on_press(move || crate::navigation::return_to(&nav, parent.clone())),
+						)
+						.children((phone && writable).then(|| {
+							disclosure("Actions", actions.get())
+								.aria_description("Reconcile, transfer or import transactions.")
+								.on_press(move || actions.update(|open| *open = !*open))
+						})),
 				)
 				.child(
 					View()
@@ -1230,7 +1327,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						.focus_on(add_focus)
 						.on_press(move || add.open_sheet(add_route.clone(), add_focus))
 				}))
-				.children(writable.then(|| {
+				.children((writable && (!phone || actions.get())).then(|| {
 					View()
 						.class("flex-row flex-wrap gap-x-2")
 						.child(
@@ -1256,10 +1353,18 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 						)
 				})),
 		)
-		.child(ledger.toolbar())
+		.child(ledger.toolbar(phone))
 		.child(ledger.notice())
-		.children(ledger.bulk_bar())
-		.child(ledger.table((adding && wide).then(|| entry::form(&ledger, true))))
+		.children(ledger.bulk_bar());
+	let register = View()
+		.test_id("account-register")
+		.on_key(move |key| keyboard.keyboard(key))
+		.class("min-h-0 min-w-0 flex-1")
+		.child(ledger.table(
+			controls,
+			(adding && wide).then(|| entry::form(&ledger, true)),
+			phone,
+		))
 		.children((adding && !wide).then(|| entry::form(&ledger, false)));
 	let sheet = ctx.route.sheet.as_deref();
 	let details = selected.as_ref().map(|row| ledger.details(row));

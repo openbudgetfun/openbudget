@@ -372,8 +372,14 @@ fn kpi_card(
 	note: String,
 	alert: bool,
 ) -> Element {
+	// Keep the sign, currency and every digit together on a narrow sticker.
+	let size = match figure.chars().count() {
+		0..=13 => "text-xl min-[600px]:text-2xl",
+		14..=19 => "text-lg",
+		_ => "text-sm",
+	};
 	let face = View()
-		.class("gap-1 px-3 py-2.5 min-[600px]:px-4 min-[600px]:py-3.5")
+		.class("min-w-0 gap-1 px-3 py-2.5 min-[600px]:py-3.5")
 		.child(
 			View()
 				.class("flex-row items-center gap-1.5")
@@ -382,14 +388,14 @@ fn kpi_card(
 				}))
 				.child(
 					Text(label.to_uppercase())
-						.class("text-[0.8125rem] font-bold tracking-wider")
+						.class("min-w-0 shrink text-[0.8125rem] font-bold tracking-wider")
 						.class(tone_class("text", hue.pen)),
 				),
 		)
 		.child(
 			Text(figure)
 				.class(FIGURES)
-				.class("text-xl min-[600px]:text-2xl")
+				.class(size)
 				.class(crate::theme::LARGE_LEADING),
 		)
 		.child(
@@ -431,8 +437,8 @@ fn list(screen: &Screen, state: &State) -> Element {
 		})
 		.collect();
 	if !owed_totals.is_empty() {
-		let mut cards = Vec::new();
 		for (idx, total) in owed_totals.iter().enumerate() {
+			let mut cards = Vec::new();
 			let code = total.currency_code.as_str();
 			let seed = 113 + idx as i64 * 17;
 			let owed_note = if total.overdue_minor > 0 {
@@ -484,30 +490,25 @@ fn list(screen: &Screen, state: &State) -> Element {
 					false,
 				));
 			}
+			// Wrap within each currency using the space left by the navigation.
+			// Four stickers fit the full list, one fits a small phone.
+			body = body.child(
+				View()
+					.role(Role::Group)
+					.aria_label(code.to_owned())
+					.class("w-full gap-2")
+					.children((owed_totals.len() > 1).then(|| calm::section_heading(code)))
+					.child(
+						View()
+							.class("w-full flex-row flex-wrap items-stretch gap-3")
+							.children(cards.into_iter().map(|card| {
+								View()
+									.class("relative min-w-0 grow shrink basis-[16rem]")
+									.child(card)
+							})),
+					),
+			);
 		}
-		let grid = if wide {
-			View()
-				.class("w-full flex-row items-stretch gap-3.5")
-				.children(
-					cards
-						.into_iter()
-						.map(|card| View().class("relative min-w-0 flex-1").child(card)),
-				)
-		} else {
-			let mut rows = View().class("w-full gap-3");
-			let mut iter = cards.into_iter();
-			while let Some(first) = iter.next() {
-				let mut pair = View()
-					.class("w-full flex-row items-stretch gap-3")
-					.child(View().class("relative min-w-0 flex-1").child(first));
-				if let Some(second) = iter.next() {
-					pair = pair.child(View().class("relative min-w-0 flex-1").child(second));
-				}
-				rows = rows.child(pair);
-			}
-			rows
-		};
-		body = body.child(grid);
 	}
 	if list.items.is_empty() {
 		return body.child(calm::empty_card(

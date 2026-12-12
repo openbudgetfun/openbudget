@@ -2,6 +2,7 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::EntityKind;
 
@@ -72,11 +73,15 @@ pub(crate) fn on_sign_out(
 	})
 }
 
+/// More's shortcuts keep their captions across layouts. The extra phone
+/// links and the import action stay compact, even in a wide window.
 pub(crate) fn navigation_row(
 	navigation: &Navigation,
 	label: impl Into<String>,
 	route: impl Into<Route>,
+	description: Option<&str>,
 ) -> Element {
+	let card = description.is_some() && crate::navigation::table_width();
 	let label = label.into();
 	let route = route.into();
 	// A screen that has a section colour shows it here too, on a small
@@ -91,26 +96,45 @@ pub(crate) fn navigation_row(
 		Route::Goals(_) => Some((Icon::Check, crate::theme::LIME)),
 		Route::WhatIf(_) => Some((Icon::Help, crate::theme::ORANGE)),
 		Route::Imagine(_) => Some((Icon::ArrowRight, crate::theme::GRAPE)),
-		Route::Invoices(_) => Some((Icon::Books, crate::theme::INDIGO)),
-		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
+		Route::Invoices(_) => Some((Icon::Invoice, crate::theme::INDIGO)),
+		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::CORAL)),
+		Route::AppImport(_) => Some((Icon::Import, crate::theme::SKY)),
 		_ => None,
 	};
-	navigation
+	let link = navigation
 		.link(route, label.clone())
 		.role(Role::Link)
 		.test_id("budget-nav-link")
-		.class("min-h-11 flex-row items-center justify-between gap-3 py-2")
-		.child(calm::row_rule(calm::Rule::Light))
-		.children(mark.map(|(icon, hue)| {
-			View()
-				.aria_hidden(true)
-				.class("size-8 shrink-0 items-center justify-center rounded-lg border-2")
-				.class(leptoskit_skribble::ink::tone_class("bg", hue.wash))
-				.class(leptoskit_skribble::ink::tone_class("border", hue.pen))
-				.child(icon.draw("size-5", hue.pen))
-		}))
-		.child(Text(label).class("min-w-0 flex-1 text-base"))
-		.child(Icon::Right.draw("size-4", crate::theme::INK_2))
+		.class("relative flex-row items-center gap-3")
+		.class(tone_class("hover:bg", crate::theme::MIST));
+	let link = if card {
+		link.class("min-h-[4.5rem] rounded-lg border-2 px-4 py-3")
+			.class(tone_class("border", crate::theme::CONTROL))
+			.class(tone_class("bg", crate::theme::PAPER))
+	} else {
+		link.class("min-h-11 py-1")
+			.child(calm::row_rule(calm::Rule::Light))
+	};
+	link.children(mark.map(|(icon, hue)| {
+		View()
+			.aria_hidden(true)
+			.class(if card { "size-10" } else { "size-9" })
+			.class("shrink-0 items-center justify-center rounded-lg border-2")
+			.class(tone_class("bg", hue.wash))
+			.class(tone_class("border", hue.pen))
+			.child(icon.draw("size-5", hue.pen))
+	}))
+	.child(
+		View()
+			.class("min-w-0 flex-1 min-[900px]:gap-0.5")
+			.child(Text(label).class("text-base font-bold max-[899px]:leading-5"))
+			.children(description.map(|text| {
+				Text(text.to_owned())
+					.class("text-[0.8125rem] max-[899px]:leading-4")
+					.class(tone_class("text", crate::theme::INK_2))
+			})),
+	)
+	.child(Icon::Right.draw("size-4 shrink-0", crate::theme::INK_3))
 }
 
 pub(crate) fn back_to_more(navigation: &Navigation, entity_id: &str) -> Element {

@@ -175,13 +175,16 @@ fn welcome_fits_every_surface_with_one_primary_action() -> Result<(), Box<dyn st
 #[test]
 fn sign_in_renders_a_labeled_password_control_on_the_web() {
 	use leptos::prelude::RenderHtml;
-	use openbudget_kit_app::routes::Navigation;
-	use openbudget_kit_app::routes::Route;
-	use openbudget_kit_app::routes::login::Page;
 
 	let html = leptos::prelude::Owner::new().with(|| {
-		let navigation = Navigation::new(Route::Login);
-		leptoskit::web::render(Page(&navigation)).to_html()
+		// The app owns the session and remembered fields that Login needs.
+		let screen = std::sync::Arc::new(openbudget_kit_app::screen());
+		let render = screen.clone();
+		let mut tester = WidgetTester::new(move || render(), 390.0, 844.0).unwrap();
+		tester
+			.tap(&Finder::aria_role(Role::Link, "I already have an account"))
+			.unwrap();
+		leptoskit::web::render(screen()).to_html()
 	});
 	let password = html
 		.split("<input")

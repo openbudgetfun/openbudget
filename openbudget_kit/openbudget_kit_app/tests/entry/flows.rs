@@ -817,6 +817,74 @@ fn register_list(entity: &str, id: &str) -> (&'static str, Value, &'static str, 
 	)
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn short_phone_register_keeps_the_first_transaction_and_actions_reachable() {
+	let mut card = account("card", "home", "Travel", "GBP");
+	card["kind"] = json!("creditCard");
+	card["balanceMinor"] = json!(-1000);
+	let mut list = register_list("home", "bank");
+	list.3["items"] = json!([posted("bank", "Everyday", "GBP", -400, "Market")]);
+	let mut balance = register_balance("bank", "GBP");
+	balance.3["balanceMinor"] = json!(10000);
+	balance.3["clearedMinor"] = json!(8000);
+	balance.3["unclearedMinor"] = json!(2000);
+	let (session, server) = fixture_requests(
+		vec![
+			ok(
+				"account/list",
+				json!({"entityId":"home"}),
+				json!([account("bank", "home", "Everyday", "GBP"), card]),
+			),
+			balance,
+			ok("envelope/list", json!({"entityId":"home"}), json!([])),
+			list,
+		],
+		false,
+	);
+	session.sign_in(serde_json::from_value(credentials()).unwrap());
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			crate::navigation::TEST_WIDTH.set(320.0);
+			let nav = Navigation::new(crate::routes::Accounts::new("home"));
+			let mut tester = mount(nav, session);
+			tester.resize(320.0, 568.0).unwrap();
+			wait_for(&mut tester, &button("Everyday")).await;
+			let card = tester.get(&button("Travel")).unwrap();
+			assert!(card.props.aria().description.is_none());
+			tester.tap(&button("Everyday")).unwrap();
+			let row = Finder::test_id("register-row-purchase");
+			wait_for(&mut tester, &row).await;
+			wait_for(&mut tester, &Finder::text("£20.00")).await;
+			let scroll = tester.get(&Finder::test_id("register-scroll")).unwrap().frame;
+			let tabs = tester.get(&Finder::test_id("budget-tabs")).unwrap().frame;
+			let first = tester.get(&row).unwrap().frame;
+			assert!(first.height >= 44.0 && first.y >= scroll.y);
+			assert!(first.y + first.height <= scroll.y + scroll.height + 0.5, "{first:?}");
+			assert!(scroll.y + scroll.height <= tabs.y + 0.5);
+			for label in ["Actions", "Filters"] {
+				let toggle = button(label);
+				assert_eq!(tester.get(&toggle).unwrap().props.aria().expanded, Some(false));
+				tester.tap(&toggle).unwrap();
+				assert_eq!(tester.get(&toggle).unwrap().props.aria().expanded, Some(true));
+				let labels = if label == "Actions" {
+					["Reconcile", "Transfer", "Import"]
+				} else {
+					["All", "This month", "Transfers"]
+				};
+				for name in labels {
+					let frame = tester.get(&button(name)).unwrap().frame;
+					assert!(frame.height >= 44.0 && frame.width >= 44.0, "{name}: {frame:?}");
+					assert!(frame.x >= 0.0 && frame.x + frame.width <= 320.5);
+				}
+				tester.tap(&toggle).unwrap();
+			}
+			tester.tap(&row).unwrap();
+			tester.get(&Finder::test_id("register-detail-sheet")).unwrap();
+		})
+		.await;
+	server.join().unwrap();
+}
+
 fn login_request() -> (&'static str, Value, &'static str, Value) {
 	ok(
 		"emailIdp/login",
@@ -2473,6 +2541,8 @@ async fn plan_filters_collapse_and_keep_the_month_in_the_address() {
 		.run_until(async {
 			let navigation = plan_navigation();
 			let mut tester = mount(navigation.clone(), session);
+			wait_for(&mut tester, &button("Filters")).await;
+			tester.tap(&button("Filters")).unwrap();
 			wait_for(&mut tester, &button("All (3)")).await;
 			assert!(navigation.current().href().as_str().contains("m="));
 			tester.get(&button("Needs money (2)")).unwrap();
@@ -2496,6 +2566,7 @@ async fn plan_filters_collapse_and_keep_the_month_in_the_address() {
 			);
 			tester.tap(&button("Everyday")).unwrap();
 			tester.get(&Finder::test_id("plan-row-eating")).unwrap();
+			tester.tap(&button("Overspent")).unwrap();
 			tester.tap(&button("All (3)")).unwrap();
 			tester.get(&Finder::test_id("plan-row-groceries")).unwrap();
 		})

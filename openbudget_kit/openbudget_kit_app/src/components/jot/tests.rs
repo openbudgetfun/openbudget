@@ -2240,6 +2240,115 @@ mod screen {
 			.await;
 	}
 
+	/// Measure the visible control itself, including its full width on the sheet.
+	fn phone_target(tester: &WidgetTester, finder: &Finder) {
+		let frame = tester.get(finder).unwrap().frame;
+		let panel = tester.get(&Finder::test_id("jot-pad-panel")).unwrap().frame;
+		assert!(
+			frame.width >= 44.0
+				&& frame.height >= 44.0
+				&& frame.x >= panel.x
+				&& frame.x + frame.width <= panel.x + panel.width
+				&& frame.y >= panel.y
+				&& frame.y + frame.height <= panel.y + panel.height,
+			"{finder:?}: {frame:?} in {panel:?}"
+		);
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn phone_targets_on_a_compact_jot_pad() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = serve(vec![("coffee", "Coffee", 1000), ("x", "X", 0)]).await;
+				let (navigation, mut tester) = mount(register(), session.clone(), 320.0);
+				tester.resize(320.0, 568.0).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-tab")).await;
+				// Open the empty pad as Search does. The tab opens the camera instead.
+				super::super::open(&session, &navigation, "", None);
+				appeared(&mut tester, &Finder::test_id("jot-try")).await;
+				for label in [
+					"Add a transaction by hand",
+					"Choose a file",
+					"Try coffee 4.50",
+					"Try go to March",
+					"Try cover my overspending",
+				] {
+					phone_target(&tester, &button(label));
+				}
+				tester.tap(&button("Try coffee 4.50")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-add")).await;
+				for id in [
+					"jot-blank-amount",
+					"jot-blank-category",
+					"jot-blank-account",
+					"jot-blank-date",
+				] {
+					phone_target(&tester, &Finder::test_id(id));
+				}
+				// A taller button must not lift its value off the sentence's line.
+				let spent = tester.get(&Finder::text("Spent")).unwrap().frame;
+				let amount = tester.get(&Finder::text("£4.50")).unwrap().frame;
+				assert!((spent.y - amount.y).abs() <= 1.0, "{spent:?} {amount:?}");
+				tester.tap(&Finder::test_id("jot-blank-amount")).unwrap();
+				phone_target(&tester, &Finder::test_id("jot-chooser-input"));
+				tester.tap(&Finder::test_id("jot-chooser-done")).unwrap();
+				tester.tap(&Finder::test_id("jot-blank-category")).unwrap();
+				// Even a one-letter category needs the full width in both places.
+				phone_target(&tester, &button("X"));
+				tester.tap(&button("X")).unwrap();
+				phone_target(&tester, &button("Category: X. Change"));
+				tester.enter_text(&Finder::label(INPUT), "4.50").unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-question")).await;
+				phone_target(&tester, &Finder::test_id("jot-answer-0"));
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn phone_targets_in_the_scrolling_plan_half_sheet() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = overspent_server().await;
+				let (_, mut tester) = mount(crate::routes::Plan::new(HOME).into(), session, 390.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-eating")).await;
+				tester.tap(&Finder::test_id("jot-tab")).unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-pad")).await;
+				tester
+					.enter_text(
+						&Finder::label(INPUT),
+						"cover my overspending from groceries",
+					)
+					.unwrap();
+				appeared(&mut tester, &Finder::test_id("jot-move")).await;
+				let tick = Finder::aria_role(Role::Checkbox, "Cover Eating out");
+				phone_target(&tester, &tick);
+				let frame = tester.get(&tick).unwrap().frame;
+				let footer = tester.get(&Finder::test_id("sheet-footer")).unwrap().frame;
+				assert!(frame.y + frame.height <= footer.y, "{frame:?} {footer:?}");
+				tester.tap(&tick).unwrap();
+				assert_eq!(
+					tester.get(&tick).unwrap().props.aria().checked,
+					Some(false.into())
+				);
+
+				// The host does not emulate scrolling. Check the overflow belongs
+				// to a scroll view, with the action still in reach on a short screen.
+				tester.resize(390.0, 568.0).unwrap();
+				let surface = tester.surface();
+				let note = node(&tester, "jot-note");
+				let pane = surface.parent(note).unwrap();
+				assert_eq!(
+					surface.kind(pane),
+					leptoskit::native::NativeKind::ScrollView
+				);
+				assert!(surface.layout(note).height > surface.layout(pane).height);
+				phone_target(&tester, &Finder::test_id("jot-primary"));
+				let input = tester.get(&Finder::test_id("jot-input")).unwrap().frame;
+				assert!(input.y > 568.0 / 3.0, "{input:?}");
+			})
+			.await;
+	}
+
 	#[tokio::test(flavor = "current_thread")]
 	async fn a_phone_opens_jot_from_its_centre_tab_as_a_sheet() {
 		tokio::task::LocalSet::new()

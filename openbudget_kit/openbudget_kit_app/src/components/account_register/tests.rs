@@ -94,6 +94,10 @@ fn month() -> Value {
 }
 
 async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
+	fixture_with_bank(reject_first_create, account("bank", "Everyday", "GBP")).await
+}
+
+async fn fixture_with_bank(reject_first_create: bool, bank: Value) -> (session::Session, Requests) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let url = format!("http://{}", listener.local_addr().unwrap());
 	let requests: Requests = Arc::default();
@@ -134,10 +138,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				// A budget with no accounts yet.
 				"/account/list" if body["entityId"] == json!("empty") => json!([]),
 				"/account/list" => {
-					json!([
-						account("bank", "Everyday", "GBP"),
-						account("usd", "Dollars", "USD")
-					])
+					json!([bank, account("usd", "Dollars", "USD")])
 				}
 				"/entity/list" => {
 					json!([entity("budget", "Household"), entity("travel", "Travel")])
@@ -145,7 +146,8 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				"/account/listAll" => {
 					let mut dollars = account("usd", "Dollars", "USD");
 					dollars["entityId"] = json!("travel");
-					let mut second = account("travel-gbp", "Travel cash", "GBP");
+					let mut second =
+						account("travel-gbp", "Travel cash for the summer holidays", "GBP");
 					second["entityId"] = json!("travel");
 					let mut closed = account("closed", "Closed", "USD");
 					closed["closedAt"] = json!(TRANSACTION_DATE);
@@ -153,14 +155,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					valuation["balanceSource"] = json!("valuations");
 					let mut unauthorised = account("unowned", "Unowned", "USD");
 					unauthorised["entityId"] = json!("outside");
-					json!([
-						account("bank", "Everyday", "GBP"),
-						dollars,
-						second,
-						closed,
-						valuation,
-						unauthorised
-					])
+					json!([bank, dollars, second, closed, valuation, unauthorised])
 				}
 				"/account/update" => {
 					let mut result = account("bank", body["name"].as_str().unwrap(), "GBP");
@@ -937,6 +932,264 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 	}).await;
 }
 
+const REVIEW_SIZES: [(bool, f32, f32); 4] = [
+	(false, 320.0, 568.0),
+	(true, 320.0, 568.0),
+	(false, 390.0, 844.0),
+	(false, 1440.0, 900.0),
+];
+
+fn assert_review_footer(
+	tester: &WidgetTester,
+	width: f32,
+	height: f32,
+	action: &str,
+	context: &str,
+) {
+	let footer = tester.get(&Finder::test_id("sheet-footer")).unwrap().frame;
+	assert_eq!(footer.width, width.min(420.0));
+	assert!((footer.x + footer.width - width).abs() < 0.5, "{footer:?}");
+	assert!(
+		(footer.y + footer.height - height).abs() < 0.5,
+		"{footer:?}"
+	);
+	let control = tester.get(&button(action)).unwrap().frame;
+	assert!(control.height >= 44.0);
+	for frame in [control, tester.get_by_text(context).unwrap().frame] {
+		assert!(
+			frame.x >= footer.x && frame.x + frame.width <= width + 0.5,
+			"{frame:?}"
+		);
+		assert!(
+			frame.y >= footer.y && frame.y + frame.height <= height + 0.5,
+			"{frame:?}"
+		);
+	}
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_names_the_overdraft_and_keeps_the_full_confirmation_accessible() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path().with_sheet("transfer"), session, 320.0, 568.0);
+			let target = Finder::test_id("register-transfer-To-travel-gbp");
+			appeared(&mut tester, &target).await;
+			let warning = Finder::text("After · overdrawn");
+			let source = button("From: Everyday · GBP");
+			enter(&mut tester, "Amount sent · GBP", "1234567.89");
+			assert!(tester.query(&warning).unwrap().is_none());
+			tester.tap(&target).unwrap();
+			tester.get(&warning).unwrap();
+			let from = tester.get(&source).unwrap();
+			assert_eq!(
+				from.props.aria().description.as_deref(),
+				Some("GBP £120.00 becomes GBP -£1,234,447.89, overdrawn")
+			);
+			let full = "Transfer £1,234,567.89 to Travel cash for the summer holidays";
+			let short = "Transfer £1,234,567.89";
+			assert_review_footer(&tester, 320.0, 568.0, full, short);
+			let caption = tester.get_by_text(short).unwrap().frame;
+			assert!(caption.width > 1.0 && caption.height > 1.0);
+			tester
+				.get_by_text("To · Travel cash for the summer holidays")
+				.unwrap();
+			for value in ["120", "0", ""] {
+				enter(&mut tester, "Amount sent · GBP", value);
+				assert!(tester.query(&warning).unwrap().is_none());
+				let from = tester.get(&source).unwrap();
+				let description = from.props.aria().description.as_deref().unwrap();
+				assert!(!description.contains("overdrawn"));
+			}
+			enter(&mut tester, "Amount sent · GBP", "120.01");
+			tester.get(&warning).unwrap();
+			tester
+				.press_key(
+					&Finder::label("Amount sent · GBP"),
+					KeyPress {
+						ctrl: true,
+						..KeyPress::new("Enter")
+					},
+				)
+				.unwrap();
+			notice(
+				&mut tester,
+				"Transferred £120.01 to Travel cash for the summer holidays. Everyday has -£0.01.",
+			)
+			.await;
+			let posted = requests_for(&requests, "/transaction/createTransfer");
+			assert_eq!(posted.len(), 1);
+			assert_eq!(posted[0]["input"]["fromAmountMinor"], 12001);
+			assert_eq!(posted[0]["input"]["toAccountId"], "travel-gbp");
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_keeps_card_debt_distinct_from_an_overdraft() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut card = account("bank", "Everyday card", "GBP");
+			card["kind"] = json!("creditCard");
+			card["balanceMinor"] = json!(-2500);
+			let (session, _) = fixture_with_bank(false, card).await;
+			let (_, mut tester) = mount(path().with_sheet("transfer"), session, 390.0, 844.0);
+			let target = Finder::test_id("register-transfer-To-travel-gbp");
+			appeared(&mut tester, &target).await;
+			tester.tap(&target).unwrap();
+			enter(&mut tester, "Amount sent · GBP", "12");
+			tester.get_by_text("GBP £37.00 owed").unwrap();
+			let warning = Finder::text("After · overdrawn");
+			assert!(tester.query(&warning).unwrap().is_none());
+			let full = "Transfer £12.00 to Travel cash for the summer holidays";
+			tester.get(&button(full)).unwrap();
+			assert!(tester.get_by_text(full).unwrap().frame.height > 1.0);
+			let source = tester.get(&button("From: Everyday card · GBP")).unwrap();
+			assert_eq!(
+				source.props.aria().description.as_deref(),
+				Some("GBP £25.00 owed becomes GBP £37.00 owed")
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn transfer_stacks_balances_above_the_pinned_confirmation() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (in_app, width, height) in REVIEW_SIZES {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, _) = fixture(false).await;
+				let (nav, mut tester) =
+					mount(path().with_sheet("transfer"), session, width, height);
+				let target = Finder::test_id("register-transfer-To-travel-gbp");
+				appeared(&mut tester, &target).await;
+				tester.tap(&target).unwrap();
+				assert_review_footer(
+					&tester,
+					width,
+					height,
+					"Transfer money",
+					"Type the amount that left the account.",
+				);
+				enter(&mut tester, "Amount sent · GBP", "1234567.89");
+				let action = "Transfer £1,234,567.89 to Travel cash for the summer holidays";
+				let caption = if width < 360.0 {
+					"Transfer £1,234,567.89"
+				} else {
+					action
+				};
+				assert_review_footer(&tester, width, height, action, caption);
+				let frame = tester.get_by_text(caption).unwrap().frame;
+				assert!(frame.width > 1.0 && frame.height > 1.0, "{frame:?}");
+				let from = tester.get_by_text("GBP -£1,234,447.89").unwrap().frame;
+				let name = tester
+					.get_by_text("To · Travel cash for the summer holidays")
+					.unwrap()
+					.frame;
+				let to = tester.get_by_text("GBP £1,234,687.89").unwrap().frame;
+				assert!(from.y + from.height <= name.y && name.y + name.height <= to.y);
+				for frame in [from, name, to] {
+					assert!(
+						frame.x >= width - width.min(420.0) && frame.x + frame.width <= width,
+						"{frame:?}"
+					);
+				}
+				assert_eq!(from.height, to.height);
+				assert!(name.height > to.height, "long name should wrap at {width}");
+				// Changing the destination keeps the debit and updates the credit.
+				tap(&mut tester, "To: Travel cash for the summer holidays · GBP");
+				tester
+					.tap(&Finder::test_id("register-transfer-To-usd"))
+					.unwrap();
+				enter(&mut tester, "Amount received · USD", "1500000.45");
+				tester.get_by_text("GBP -£1,234,447.89").unwrap();
+				tester.get_by_text("USD $1,500,120.45").unwrap();
+				tester
+					.press_key(
+						&button("Transfer £1,234,567.89 to Dollars"),
+						KeyPress::new("Escape"),
+					)
+					.unwrap();
+				assert!(matches!(nav.current(), Route::Accounts(route) if route.sheet.is_none()));
+			}
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn csv_review_focuses_the_summary_and_keeps_selection_in_reach() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			for (in_app, width, height) in REVIEW_SIZES {
+				crate::components::ledger_layout::IN_APP_SHEETS.set(in_app);
+				let (session, requests) = fixture(false).await;
+				let (_, mut tester) = mount(path().with_sheet("import"), session, width, height);
+				appeared(&mut tester, &Finder::label("Paste CSV")).await;
+				let csv = format!(
+					"Date,Description,Amount\n2026-12-08,North Coast Railway Company,-1234567.89\n{}",
+					"2026-12-02,Corner Fresh,-4\n".repeat(9)
+				);
+				enter(&mut tester, "Paste CSV", &csv);
+				assert_review_footer(&tester, width, height, "Review import", "Review import");
+				tester
+					.press_key(
+						&Finder::label("Paste CSV"),
+						KeyPress {
+							ctrl: true,
+							..KeyPress::new("Enter")
+						},
+					)
+					.unwrap();
+				appeared(&mut tester, &button("Import 1")).await;
+				let summary = tester.get_by_text("1 of 10 selected").unwrap();
+				assert!(summary.props.focus_request.is_some());
+				assert!(summary.props.reveal.is_some());
+				assert!(
+					tester
+						.get(&button("Import 1"))
+						.unwrap()
+						.props
+						.focus_request
+						.is_none()
+				);
+				assert_review_footer(&tester, width, height, "Import 1", "Into Everyday · GBP");
+				let payee = tester
+					.get_by_text("North Coast Railway Company")
+					.unwrap()
+					.frame;
+				let date = tester.get_by_text("8 Dec").unwrap().frame;
+				let money = tester.get_by_text("-£1,234,567.89").unwrap().frame;
+				assert!(payee.y + payee.height <= date.y && payee.y + payee.height <= money.y);
+				assert!(date.x + date.width <= money.x && money.x + money.width <= width);
+				let check =
+					Finder::label("Include North Coast Railway Company, 8 Dec, -£1,234,567.89");
+				tester.tap(&check).unwrap();
+				assert_eq!(
+					tester
+						.get_by_text("0 of 10 selected")
+						.unwrap()
+						.props
+						.focus_request,
+					summary.props.focus_request,
+					"changing selection must not pull focus back to the summary"
+				);
+				assert_review_footer(
+					&tester,
+					width,
+					height,
+					"Import 0",
+					"Include a transaction first.",
+				);
+				assert!(tester.tap(&button("Import 0")).is_err());
+				tester.tap(&check).unwrap();
+				assert_review_footer(&tester, width, height, "Import 1", "Into Everyday · GBP");
+				assert!(requests_for(&requests, "/transaction/importRows").is_empty());
+			}
+		})
+		.await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn import_can_change_its_target_without_losing_the_csv() {
 	tokio::task::LocalSet::new().run_until(async {
@@ -1273,6 +1526,10 @@ async fn desktop_register_text_stays_in_its_column_with_or_without_selection() {
 						})
 						.collect::<Vec<_>>();
 					assert_eq!(cells.len(), 7);
+					if width == 1440.0 && !selected {
+						let payee = surface.frame(cells[1]).unwrap();
+						assert!(payee.width >= 380.0, "payee and memo: {payee:?}");
+					}
 					let mut tested = 0;
 					for cell in cells {
 						let cell_frame = surface.frame(cell).unwrap();
@@ -1705,8 +1962,11 @@ async fn a_desktop_overview_draws_net_worth_from_the_first_month_with_money() {
 			let (_, mut tester) = mount(Accounts::new("budget"), session, 1440.0, 900.0);
 			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
 			super::READS_NET_WORTH.set(false);
-			// The empty month before any money is left out of the line.
+			// The empty month before any money is left out of the comparison.
 			tester.get_by_text("Net worth since Jan").unwrap();
+			for label in ["31 Jan 2026", "14 Feb 2026", "£1,000.00", "£1,300.00", "up £300.00"] {
+				tester.get_by_text(label).unwrap();
+			}
 			tester
 				.get_by_text("Net worth was £1,000.00 at the end of Jan and is £1,300.00 today, up £300.00 since then.")
 				.unwrap();
@@ -1727,8 +1987,53 @@ async fn a_phone_overview_pictures_the_money_too() {
 			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
 			appeared(&mut tester, &Finder::test_id("accounts-net-worth")).await;
 			super::READS_NET_WORTH.set(false);
-			// The phone draws the same line as a desk, under the accounts.
+			// The comparison fits between the phone's page gutters.
 			tester.get_by_text("Net worth since Jan").unwrap();
+			let trend = tester.get(&Finder::test_id("net-worth-trend")).unwrap().frame;
+			assert!(trend.width <= 358.0 && trend.height < 100.0, "{trend:?}");
+			tester
+				.get(&Finder::aria_role(
+					Role::Img,
+					"Net worth was £1,000.00 at the end of Jan and is £1,300.00 today, up £300.00 since then.",
+				))
+				.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn including_a_csv_duplicate_reveals_its_category_and_keeps_the_choice() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path().with_sheet("import"), session, 320.0, 568.0);
+			appeared(&mut tester, &Finder::label("Paste CSV")).await;
+			enter(
+				&mut tester,
+				"Paste CSV",
+				"Date,Description,Amount\n2026-12-02,Corner Fresh,-4\n",
+			);
+			tap(&mut tester, "Review import");
+			let check = Finder::label("Include Corner Fresh, 2 Dec, -£4.00");
+			let category = button("Category for Corner Fresh, 2 Dec: Uncategorised");
+			appeared(&mut tester, &check).await;
+			tester.get_by_text("Already here: 2 Dec, -£4.00").unwrap();
+			assert!(tester.query(&category).unwrap().is_none());
+			tester.tap(&check).unwrap();
+			tester.get_by_text("1 of 1 selected").unwrap();
+			tester.tap(&category).unwrap();
+			enter(&mut tester, "Search categories", "gro");
+			tester
+				.press_key(&Finder::label("Search categories"), KeyPress::new("Enter"))
+				.unwrap();
+			let chosen = button("Category for Corner Fresh, 2 Dec: Groceries");
+			tester.get(&chosen).unwrap();
+			tester.tap(&check).unwrap();
+			assert!(tester.query(&chosen).unwrap().is_none());
+			tester.get_by_text("0 of 1 selected").unwrap();
+			tester.tap(&check).unwrap();
+			tester.get(&chosen).unwrap();
+			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
 		})
 		.await;
 }

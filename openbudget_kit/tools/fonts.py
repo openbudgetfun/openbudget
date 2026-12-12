@@ -37,12 +37,10 @@ STYLESHEET = "assets/app.css"
 BEGIN = "/* Web faces: written by tools/fonts.py. */"
 END = "/* End of web faces. */"
 
-# (family, weight, TrueType file). Keep in step with `[theme.fonts]` in
-# leptoskit.toml: Noto reads, and Linear Playful Bold is the text family's
-# bold, because Noto ships one weight.
+# (family, weight, TrueType file). Only Noto is used by the theme. Keep
+# the legacy Playful slices under their own family for asset compatibility.
 FACES = [
-    ("OpenBudget Text", 400, "SkribbleNoto-Regular.ttf"),
-    ("OpenBudget Text", 700, "SkribbleLinearPlayful-Bold.ttf"),
+    ("Skribble Noto", 400, "SkribbleNoto-Regular.ttf"),
     ("Skribble Linear Playful", 400, "SkribbleLinearPlayful-Regular.ttf"),
     ("Skribble Linear Playful", 700, "SkribbleLinearPlayful-Bold.ttf"),
 ]

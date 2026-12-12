@@ -2,6 +2,7 @@
 //! Apply or Not now, a money move can be undone, leaving mid-request is
 //! safe, and the composer and its guidance line stay pinned at every width.
 
+use leptoskit::native::Tristate;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -151,7 +152,7 @@ impl Fixture {
 				json!({"entityId": "studio", "month": 202612}),
 			)
 			.await
-			.reply(december(12_000, 1_000));
+			.reply(december(12_345_678_901, 1_000));
 		}
 	}
 }
@@ -171,6 +172,10 @@ async fn ready(api: &mut Fixture, waiting: bool) -> (WidgetTester, Navigation) {
 		.await
 		.reply(json!([{"id": "c1", "entityId": "studio", "title": "Holiday money"}]));
 	api.suggestions(waiting).await;
+	if waiting {
+		// The suggestion precedes the starter questions in the scroll view.
+		resize(&mut tester, 390.0, 2000.0);
+	}
 	wait_for(&mut tester, "What’s overspent?").await;
 	(tester, navigation)
 }
@@ -190,7 +195,9 @@ async fn a_suggestion_changes_nothing_until_apply_and_its_move_can_be_undone() {
 				.unwrap();
 			// Now → After, read from the month the server sent.
 			tester
-				.find(&Finder::label("Groceries: now £120.00, after £70.00"))
+				.find(&Finder::label(
+					"Groceries: now £123,456,789.01, after £123,456,739.01",
+				))
 				.unwrap();
 			tester
 				.find(&Finder::label("Holidays: now £10.00, after £60.00"))
@@ -227,7 +234,7 @@ async fn a_suggestion_changes_nothing_until_apply_and_its_move_can_be_undone() {
 				}),
 			)
 			.await
-			.reply(december(12_000, 1_000));
+			.reply(december(12_345_678_901, 1_000));
 			wait_for(&mut tester, "Undone. £50.00 is back in Groceries.").await;
 			api.suggestions(false).await;
 			absent(&tester, &button("Undo the move"));
@@ -362,6 +369,35 @@ async fn phones_keep_the_conversations_behind_a_control() {
 			tester
 				.find(&Finder::text("Information only, not tax, legal or investment advice, and it doesn't recommend any investment, pension or ISA product. Rules change, so check with a qualified professional."))
 				.unwrap();
+
+			resize(&mut tester, 320.0, 844.0);
+			let field = Finder::label("Message Money Guide");
+			let draft = "How much should I save?";
+			tester.enter_text(&field, draft).unwrap();
+			tester.tap(&button("Conversations (1)")).unwrap();
+			absent(&tester, &Finder::test_id("guide-stream"));
+			absent(&tester, &Finder::test_id("guide-composer"));
+			absent(&tester, &field);
+			absent(&tester, &button("Send"));
+			assert_eq!(
+				tester.find(&button("Holiday money")).unwrap().props.aria().pressed,
+				Some(Tristate::True)
+			);
+
+			// The same list sits beside the open conversation on a wide screen.
+			resize(&mut tester, 1024.0, 844.0);
+			tester.find(&button("Holiday money")).unwrap();
+			tester.find(&button("Send")).unwrap();
+			tester.find(&Finder::text("Can I afford it?")).unwrap();
+			absent(&tester, &button("Back to chat"));
+
+			resize(&mut tester, 320.0, 844.0);
+			tester.tap(&button("Back to chat")).unwrap();
+			absent(&tester, &button("Holiday money"));
+			tester.find(&Finder::text("Holiday money")).unwrap();
+			tester.find(&Finder::text("Can I afford it?")).unwrap();
+			tester.find(&button("Send")).unwrap();
+			assert_eq!(tester.find(&field).unwrap().props.value.as_deref(), Some(draft));
 			api.quiet().await;
 		})
 		.await;
@@ -576,6 +612,23 @@ async fn the_composer_and_its_guidance_stay_pinned_at_every_width() {
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = ready(&mut api, true).await;
+			// The phone card and the wide window's dock both have narrow rows.
+			for width in [320.0, 1440.0] {
+				resize(&mut tester, width, 2000.0);
+				let row = tester
+					.find(&Finder::label(
+						"Groceries: now £123,456,789.01, after £123,456,739.01",
+					))
+					.unwrap()
+					.frame;
+				let now = tester.find(&Finder::text("£123,456,789.01")).unwrap().frame;
+				let after = tester.find(&Finder::text("£123,456,739.01")).unwrap().frame;
+				assert!(now.y + now.height <= after.y + 0.5, "{width}: {row:?}");
+				for value in [now, after] {
+					assert!(value.x >= row.x && value.x + value.width <= row.x + row.width + 0.5);
+					assert!(value.height <= 22.0, "{width}: {value:?}");
+				}
+			}
 			for width in WIDTHS {
 				let height = if width < 700.0 { 844.0 } else { 1100.0 };
 				resize(&mut tester, width, height);

@@ -165,15 +165,17 @@ impl Selection {
 
 // The column widths that make up the table's minimum in `widths`: a fixed
 // category column, a target column that takes what is left but never less
-// than 15rem, and money columns wide enough for "−£12,345.67".
+// than 15rem. Within the same 312 points, the two plain figures keep
+// 92 points each after padding, leaving room for Available's status icon.
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12.5rem] min-[1920px]:w-[15.5rem]";
+	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12rem] min-[1920px]:w-[15.5rem]";
 const PROGRESS: &str =
 	"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[15rem]";
 const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
 const DESKTOP: &str = "hidden min-[900px]:flex";
 const MONEY_COLUMN: &str =
-	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1920px]:w-[7.5rem]";
+	"min-w-0 shrink-0 min-[900px]:w-[6rem] min-[900px]:pl-1 min-[1920px]:w-[7.5rem]";
+const AVAILABLE: &str = "min-w-0 shrink-0 min-[900px]:w-[7.5rem] min-[900px]:pl-1";
 const ROW: &str =
 	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
 
@@ -207,7 +209,7 @@ impl Filter {
 		}
 	}
 
-	fn label(self) -> &'static str {
+	pub(crate) fn label(self) -> &'static str {
 		match self {
 			Self::All => "All",
 			Self::Needs => "Needs money",
@@ -288,10 +290,7 @@ pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection
 		.collect()
 }
 
-fn filter_chip(choice: Filter, count: usize, active: Filter, selection: &Selection) -> Element {
-	let select = selection.clone();
-	let label = format!("{} ({count})", choice.label());
-	let selected = choice == active;
+pub(crate) fn filter_count(choice: Filter, count: usize) -> Element {
 	// A filter with nothing in it goes grey: a coloured "0" reads as
 	// a warning that isn't there.
 	let badge = match choice {
@@ -299,20 +298,24 @@ fn filter_chip(choice: Filter, count: usize, active: Filter, selection: &Selecti
 		Filter::Overspent if count > 0 => MoneyState::Overspent.marker(),
 		_ => MIST_2,
 	};
+	View()
+		.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
+		.class(tone_class("bg", badge))
+		.child(
+			Text(count.to_string())
+				.class("text-[0.8125rem] font-bold")
+				.class(tone_class("text", OPENBUDGET.on(badge))),
+		)
+}
+
+fn filter_chip(choice: Filter, count: usize, active: Filter, selection: &Selection) -> Element {
+	let select = selection.clone();
+	let label = format!("{} ({count})", choice.label());
 	chip(
 		choice.label(),
 		label,
-		selected,
-		Some(
-			View()
-				.class("min-w-5 items-center rounded-[0.4375rem] px-1.5")
-				.class(tone_class("bg", badge))
-				.child(
-					Text(count.to_string())
-						.class("text-[0.8125rem] font-bold")
-						.class(tone_class("text", OPENBUDGET.on(badge))),
-				),
-		),
+		choice == active,
+		Some(filter_count(choice, count)),
 	)
 	.on_press(move || {
 		select.navigation.replace(Plan {
@@ -358,7 +361,7 @@ fn header(has_targets: bool) -> Element {
 				.children(has_targets.then(|| column("Target", TARGET, true)))
 				.child(column("Assigned", MONEY_COLUMN, true))
 				.child(column("Activity", MONEY_COLUMN, true))
-				.child(column("Available", MONEY_COLUMN, true)),
+				.child(column("Available", AVAILABLE, true)),
 		)
 		.child(calm::rule(Rule::Light))
 }
@@ -533,7 +536,7 @@ pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
 		.child(layer(&drawing))
 }
 
-fn row_name(name: &str, hue: crate::theme::Hue, letters: String) -> Element {
+fn row_name(name: &str, hue: crate::theme::Hue, letters: String, wrap: bool) -> Element {
 	let first = name.chars().next().unwrap_or_default();
 	let emoji = matches!(first, '\u{1f000}'..='\u{1faff}' | '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}');
 	let (mark, label) = if emoji {
@@ -560,7 +563,11 @@ fn row_name(name: &str, hue: crate::theme::Hue, letters: String) -> Element {
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
 		.child(icon)
-		.child(calm::one_line(label, Line::Body, ""))
+		.child(if wrap {
+			Text(label.to_owned()).class("min-w-0 shrink text-sm leading-5")
+		} else {
+			calm::one_line(label, Line::Body, "")
+		})
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
@@ -639,11 +646,9 @@ fn category(
 		phrase.push_str(mark);
 	}
 	let category_marker = || {
-		let mut marker = calm::money_marker(
+		let mut marker = calm::plan_money_marker(
 			state(row),
 			&available,
-			"text-sm",
-			"size-3.5",
 			60 + i64::from(row.envelope.sort_order),
 		);
 		if mark.is_some() {
@@ -658,7 +663,7 @@ fn category(
 			let select = selection.clone();
 			let cover_name = name.clone();
 			Pressable(format!("Cover the overspending on {name}"))
-				.class("min-h-11 justify-center items-end min-[900px]:min-h-9")
+				.class("min-h-11 justify-center items-end min-[900px]:min-h-9 min-[900px]:w-full")
 				.child(marker.test_id("plan-button-marker"))
 				.on_press(move || select.cover(&id, &cover_name))
 		} else {
@@ -693,9 +698,11 @@ fn category(
 		.copied()
 		.unwrap_or_else(|| hue_for(name));
 	let letters = crate::theme::category_mark(name, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+	let settled = paid(row) && mark.is_none();
 	let selector = |class: &str, responsive: &str, desktop: bool| {
+		let title = row_name(name, hue, letters.clone(), !desktop && !settled);
 		let Some(id) = id.clone() else {
-			return row_name(name, hue, letters.clone()).class(class).class(responsive);
+			return title.class(class).class(responsive);
 		};
 		let selection = selection.clone();
 		let keys = selection.clone();
@@ -709,7 +716,7 @@ fn category(
 			.class("min-h-11 justify-center min-[900px]:min-h-9")
 			.tab_index(if tab { 0 } else { -1 })
 			.test_id(format!("plan-category-{id}"))
-			.child(row_name(name, hue, letters.clone()));
+			.child(title);
 		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
 		} else if !tab {
@@ -870,13 +877,12 @@ fn category(
 			)
 		})
 	};
-	let settled = paid(row) && mark.is_none();
 	let mut content = View().role(Role::Row).aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
 		.class(tone_class("hover:bg", if selected { SELECT } else { MIST_2 }))
 
-		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
+		.class(ROW).class("max-[899px]:min-h-[60px] max-[899px]:flex-col max-[899px]:items-stretch max-[899px]:justify-center max-[899px]:gap-0.5 max-[899px]:pb-2")
 		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
 			.test_id("plan-phone-row-heading")
 			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
@@ -891,14 +897,14 @@ fn category(
 			}))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
-		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center gap-1.5").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
-		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
+		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center").child(selector("min-w-0 flex-1", "max-[899px]:hidden", true)).children(menu(true)))
+		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[899px]:hidden" } else { "" }))
 		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
 		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(activity_figure(row.activity_minor, currency))).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(
+		.child(cell(MONEY_COLUMN, Some(activity_figure(row.activity_minor, currency))).class(DESKTOP).test_id("plan-cell-activity"))
+		.child(cell(AVAILABLE, Some(
 			View().class("w-full flex-row items-center justify-end").child(category_marker())
-		)).class(DESKTOP));
+		)).class(DESKTOP).test_id("plan-cell-available"));
 	if let Some(id) = id.clone() {
 		let select = selection.clone();
 		content = content.on_press(move || select.open(&id));
@@ -949,6 +955,7 @@ pub(crate) fn table(
 	selection: &Selection,
 	money: &Money,
 	marks: &[(String, String)],
+	intro: Option<Element>,
 ) -> Element {
 	let currency = &month.currency_code;
 	let has_targets = rows(month).any(|row| row.goal.is_some());
@@ -1119,7 +1126,7 @@ pub(crate) fn table(
 							.class(DESKTOP),
 						)
 						.child(cell(
-							MONEY_COLUMN,
+							AVAILABLE,
 							Some(figure(sum(|row| row.available_minor), currency)),
 						))
 						.children(make_menu(false).map(|el| el.class("min-[900px]:hidden"))),
@@ -1152,21 +1159,23 @@ pub(crate) fn table(
 			}));
 		}
 	}
-	View()
+	let rows = if matching.is_empty() && filter != Filter::All {
+		calm::empty("No categories match this filter.", None).class("p-3")
+	} else {
+		groups
+	};
+	let scroll = ScrollView().test_id("plan-list").class("min-h-0 flex-1");
+	let table = View()
 		.role(Role::Table)
-		.aria_label("Categories")
-		.class("min-h-0 min-w-0 flex-1")
-		.child(header(has_targets))
-		.child(
-			ScrollView()
-				.test_id("plan-list")
-				.class("min-h-0 flex-1")
-				.child(if matching.is_empty() && filter != Filter::All {
-					calm::empty("No categories match this filter.", None).class("p-3")
-				} else {
-					groups
-				}),
-		)
+		.aria_label("Categories");
+	if let Some(intro) = intro {
+		scroll.child(intro).child(table.class("shrink-0 min-w-0").child(rows))
+	} else {
+		table
+			.class("min-h-0 min-w-0 flex-1")
+			.child(header(has_targets))
+			.child(scroll.child(rows))
+	}
 }
 
 pub(crate) fn pencil() -> Element {

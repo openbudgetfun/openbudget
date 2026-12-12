@@ -770,24 +770,25 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 		)),
 		Load::Idle => None,
 	};
-	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[44rem]")
-			.class(GUTTER)
-			.class("gap-4")
-			.child(calm::page_head(
-				Some(back),
-				calm::title_in(En.receipt_inbox_title(), crate::theme::GRAPE),
-			))
-			.children(writable.then(|| scan_actions(&screen)))
-			.children(
-				state
-					.saved
-					.as_ref()
-					.map(|name| Status(En.documents_saved(name)).class("text-base")),
-			)
-			.children((!state.rows.is_empty()).then_some(list))
-			.children(paging),
-	)
+	// The budget shell stretches the scroll view's direct child to full width.
+	let content = calm::column("max-w-[40rem]")
+		.class("gap-4")
+		.child(calm::page_head(
+			Some(back),
+			calm::title_in(En.receipt_inbox_title(), crate::theme::GRAPE),
+		))
+		.children(writable.then(|| scan_actions(&screen)))
+		.children(
+			state
+				.saved
+				.as_ref()
+				.map(|name| Status(En.documents_saved(name)).class("text-base")),
+		)
+		.children((!state.rows.is_empty()).then_some(list))
+		.children(paging);
+	ScrollView()
+		.class("h-full w-full shrink-0")
+		.child(View().class("w-full").child(content))
 }
 
 /// Scan pages, and add existing photos as pages.
@@ -1041,6 +1042,7 @@ fn row(
 		} else {
 			En.documents_manage_named(&name)
 		})
+		.aria_expanded(detail.is_some())
 		.on_press(move || screen.toggle(id.clone()))
 	};
 	View()
@@ -1055,7 +1057,7 @@ fn row(
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-0.5")
-				.child(Text(name.clone()).class("text-base"))
+				.child(Text(name).class("text-base font-semibold"))
 				.children((!facts.is_empty()).then(|| {
 					Text(facts.join(" · "))
 						.class("text-sm")
@@ -1064,7 +1066,8 @@ fn row(
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-2")
+				.class("w-full min-[600px]:w-auto flex-row flex-wrap items-center gap-x-2")
+				.class("max-[599px]:pl-6")
 				.children(opening.then(|| calm::status(En.receipt_inbox_opening())))
 				.child(
 					calm::action(En.receipt_inbox_open())
@@ -1187,8 +1190,8 @@ fn details(screen: &Screen, receipt: &InboxReceipt, detail: &Detail) -> Element 
 						.class("flex-row flex-wrap items-center gap-x-3")
 						.child(Text(text).class("min-w-0 flex-1 text-base"))
 						.child(
-							calm::action(En.documents_attach())
-								.aria_label(En.documents_attach_named(&label))
+							calm::action(En.documents_attach_named(&label))
+								.class("max-w-[50%]")
 								.enabled(!detail.busy)
 								.on_press(move || {
 									screen.attach(id.clone(), transaction_id.clone(), false)
@@ -1315,8 +1318,8 @@ fn suggestion_row(
 				})),
 		)
 		.child(
-			calm::action(En.documents_attach())
-				.aria_label(En.documents_attach_named(&suggestion.label))
+			calm::action(En.documents_attach_named(&suggestion.label))
+				.class("max-w-[50%]")
 				.enabled(!busy)
 				.on_press(move || screen.attach(id.clone(), transaction_id.clone(), true)),
 		)
@@ -1338,4 +1341,85 @@ fn short_date(date: &str) -> String {
 	date.get(..10)
 		.and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
 		.map_or_else(|| date.to_owned(), date_label)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn long_receipt_names_keep_their_space_while_opening() {
+	use leptoskit_testing::Finder;
+	use serde_json::json;
+
+	use crate::test_api::*;
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			api.session
+				.remember_entities([serde_json::from_value(json!({
+					"id":"home", "ownerId":"test-user", "name":"Household", "kind":"individual",
+					"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"UTC",
+					"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
+					"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
+				}))
+				.unwrap()]);
+			let name = "Home-insurance-renewal-invoice-and-proof-of-payment-2026-11-01.pdf";
+			let route = InboxReceipts {
+				entity_id: "home".into(),
+			};
+			let (mut tester, _) = mount(api.session.clone(), route);
+			api.expect(
+				"receipt/listInbox",
+				Some("test-token"),
+				json!({"entityId":"home"}),
+			)
+			.await
+			.reply(json!([{
+				"id":"r", "fileName":name, "mimeType":"application/pdf", "sizeBytes":123,
+				"keptAt":"2026-11-01T12:00:00Z"
+			}]));
+			let open = button(&En.receipt_inbox_open_named(name));
+			let manage = button(&En.documents_manage_named(name));
+			wait_for_widget(&mut tester, &open).await;
+			assert_eq!(
+				tester.find(&manage).unwrap().props.aria().expanded,
+				Some(false)
+			);
+			for opening in [false, true] {
+				if opening {
+					tester.tap(&open).unwrap();
+					wait_for(&mut tester, En.receipt_inbox_opening()).await;
+				}
+				for width in [320.0, 390.0, 834.0, 1440.0] {
+					resize(&mut tester, width, 900.0);
+					let title = tester.find(&Finder::text(name)).unwrap().frame;
+					let list = tester
+						.find(&Finder::aria_role(Role::List, En.receipt_inbox_title()))
+						.unwrap()
+						.frame;
+					assert!(list.width <= 600.0, "{list:?}");
+					assert!(
+						title.width >= 200.0 && title.x + title.width <= width,
+						"{title:?}"
+					);
+					for action in [&open, &manage] {
+						let frame = tester.find(action).unwrap().frame;
+						assert!(frame.x + frame.width <= width && frame.height >= 44.0);
+						assert!(frame.x + frame.width <= list.x + list.width + 1.0);
+						if width < 600.0 {
+							assert!(frame.y >= title.y + title.height - 1.0);
+						} else {
+							assert!(frame.x >= title.x + title.width - 1.0);
+						}
+					}
+					if width < 600.0 && !opening {
+						let label = tester
+							.find(&Finder::text(En.receipt_inbox_open()))
+							.unwrap()
+							.frame;
+						assert!((label.x - title.x).abs() <= 1.0, "{label:?} {title:?}");
+					}
+				}
+			}
+		})
+		.await;
 }

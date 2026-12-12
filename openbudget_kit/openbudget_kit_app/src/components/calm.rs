@@ -450,7 +450,7 @@ pub(crate) fn money_marker(
 	icon_size: &str,
 	seed: i64,
 ) -> Element {
-	marker_with(state, figure, size, icon_size, seed, true)
+	marker_with(state, figure, size, icon_size, seed, true, "px-1")
 }
 
 /// A money figure on its state's highlighter with no tick: money that is
@@ -463,7 +463,20 @@ pub(crate) fn money_marker_unticked(
 	icon_size: &str,
 	seed: i64,
 ) -> Element {
-	marker_with(state, figure, size, icon_size, seed, false)
+	marker_with(state, figure, size, icon_size, seed, false, "px-1")
+}
+
+/// The Available column already separates the marker from Activity.
+pub(super) fn plan_money_marker(state: MoneyState, figure: &str, seed: i64) -> Element {
+	marker_with(
+		state,
+		figure,
+		"text-sm",
+		"size-3.5",
+		seed,
+		true,
+		"max-[899px]:px-1",
+	)
 }
 
 fn marker_with(
@@ -473,6 +486,7 @@ fn marker_with(
 	icon_size: &str,
 	seed: i64,
 	tick: bool,
+	padding: &str,
 ) -> Element {
 	// Mint means done, so money still waiting for a job wears the coin's
 	// yellow instead.
@@ -497,7 +511,8 @@ fn marker_with(
 			Fragment::new().with(
 				View()
 					.test_id(format!("money-{}", state.name()))
-					.class("flex-row items-center gap-1 px-1")
+					.class("flex-row items-center gap-1")
+					.class(padding)
 					.children(icon.map(|icon| icon.draw(icon_size, ink)))
 					.child(
 						// An amount never wraps.

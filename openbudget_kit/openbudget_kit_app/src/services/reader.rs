@@ -426,6 +426,24 @@ fn origin() -> Option<String> {
 		.map(|url| format!("{}/", url.trim_end_matches('/')));
 }
 
+/// Only a typed view on the configured reader origin can leave the app.
+/// The browser signs in separately. Never forward the render request's token.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+))]
+pub(crate) fn saved_view_url(view: Uuid) -> Option<String> {
+	use leptoskit_router::Routable;
+
+	let origin = origin()?;
+	openbudget_reader_client::Client::new(&origin).ok()?;
+	let path = crate::routes::Route::SavedView(crate::routes::SavedView {
+		view_id: view.to_string(),
+	})
+	.href();
+	Some(format!("{}{}", origin.trim_end_matches('/'), path.as_str()))
+}
+
 fn client() -> Option<openbudget_reader_client::Client> {
 	let origin = origin()?;
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]

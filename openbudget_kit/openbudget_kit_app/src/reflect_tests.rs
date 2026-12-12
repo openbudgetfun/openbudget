@@ -438,6 +438,22 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 				.unwrap();
 			tester.get_by_text("Left to assign").unwrap();
 			tester.get_by_text("All figures in GBP").unwrap();
+			// A short breakdown gives the chart more space and its bars
+			// a separate line under each category's figures.
+			let chart = tester.find(&Finder::test_id("reflect-chart")).unwrap().frame;
+			let rent = tester
+				.find(&link("Rent, £5,400.00, 88% of spending"))
+				.unwrap()
+				.frame;
+			assert!(
+				chart.x + chart.width <= rent.x && chart.width > rent.width,
+				"{chart:?} {rent:?}"
+			);
+			let bars = tester.find_all(&Finder::test_id("reflect-share-bar"));
+			assert_eq!(bars.len(), 3);
+			let bar = bars[0].frame;
+			let amount = tester.find(&Finder::text("£5,400.00")).unwrap().frame;
+			assert!(bar.y >= amount.y + amount.height && bar.width > rent.width * 0.9, "{bar:?} {rent:?}");
 			// The four cards stand the same height, whatever their notes say.
 			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
 			assert_eq!(cards.len(), 4);
@@ -445,6 +461,115 @@ async fn reflect_reads_six_months_and_says_what_the_chart_draws() {
 				assert!((card.frame.height - cards[0].frame.height).abs() < 0.5, "{cards:?}");
 			}
 			calm::assert_disabled_controls_say_why(&tester);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_keeps_periods_and_figures_above_the_phone_tabs() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+			for (width, height) in [(320.0, 568.0), (390.0, 844.0)] {
+				resize(&mut tester, width, height);
+				let tabs = tester.find(&Finder::test_id("budget-tabs")).unwrap().frame;
+				let period = tester.find(&Finder::test_id("reflect-period")).unwrap().frame;
+				let mut edge = period.x;
+				for name in ["This month", "Last 6 months", "This year", "Custom"] {
+					let chip = tester.find(&button(name)).unwrap().frame;
+					assert!(chip.width >= 44.0 && chip.height >= 44.0, "{name} {chip:?}");
+					assert!(
+						(chip.y - period.y).abs() < 0.5 && chip.x >= edge,
+						"{name} {chip:?}"
+					);
+					edge = chip.x + chip.width;
+				}
+				assert!(edge <= period.x + period.width + 0.5, "{edge} {period:?}");
+				let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+				assert_eq!(cards.len(), 4);
+				let values = ["£16,000.00", "£6,115.00", "+£9,885.00", "£2,500.00"];
+				for (card, value) in cards.iter().zip(values) {
+					let amount = tester.find(&Finder::text(value)).unwrap().frame;
+					let face = card.frame;
+					assert!(
+						amount.x >= face.x && amount.x + amount.width <= face.x + face.width + 0.5,
+						"{amount:?} {face:?}"
+					);
+					assert!(amount.height <= 30.0, "{value} {amount:?}");
+					assert!(amount.y + amount.height <= tabs.y, "{value} {amount:?} {tabs:?}");
+				}
+				if width == 320.0 {
+					for label in ["Still under way", "More out than in"] {
+						let key = tester.find(&Finder::text(label)).unwrap().frame;
+						assert!(key.y + key.height <= tabs.y, "{label} {key:?} {tabs:?}");
+					}
+				}
+				if width == 390.0 {
+					let december = tester.find(&Finder::text("Dec")).unwrap().frame;
+					assert!(december.y + december.height <= tabs.y, "{december:?} {tabs:?}");
+				}
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reflect_gives_long_figures_and_category_names_room_on_phones() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			resize(&mut tester, 320.0, 2600.0);
+			api.current_month(
+				"current",
+				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+			)
+			.await;
+			let name = "School fees and after-school activities";
+			let (_, months) = six_months();
+			api.reports("home", "current", 202607, 202612).await.reply(
+				json!([
+					spending(Some("school"), name, 202612, -120_000, 0),
+					spending(Some("food"), "Food", 202612, -30_000, 0)
+				]),
+				months,
+				json!([account("everyday", "GBP", 12_345_678_901, false)]),
+			);
+			wait_for(&mut tester, "£123,456,789.01").await;
+			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+			assert_eq!(cards.len(), 4);
+			for pair in cards.windows(2) {
+				let (a, b) = (pair[0].frame, pair[1].frame);
+				assert!(
+					a.y + a.height <= b.y && (a.x - b.x).abs() < 0.5,
+					"{cards:?}"
+				);
+			}
+			let worth = tester.find(&Finder::text("£123,456,789.01")).unwrap().frame;
+			let card = cards[3].frame;
+			assert!(worth.x >= card.x && worth.x + worth.width <= card.x + card.width + 0.5);
+			assert!(worth.height <= 30.0, "{worth:?}");
+			let label = tester.find(&Finder::text(name)).unwrap().frame;
+			let amount = tester.find(&Finder::text("£1,200.00")).unwrap().frame;
+			let share = tester.find(&Finder::text("80%")).unwrap().frame;
+			assert!(label.y + label.height <= amount.y.min(share.y) + 0.5);
+			assert!(amount.x + amount.width <= share.x && share.x + share.width <= 320.0);
+			tester
+				.find(&link(&format!("{name}, £1,200.00, 80% of spending")))
+				.unwrap();
+
+			resize(&mut tester, 1440.0, 2000.0);
+			let cards = tester.find_all(&Finder::test_id("reflect-figure"));
+			assert_eq!(cards.len(), 4);
+			for pair in cards.windows(2) {
+				let (a, b) = (pair[0].frame, pair[1].frame);
+				assert!(a.x + a.width <= b.x && (a.y - b.y).abs() < 0.5, "{cards:?}");
+			}
+			let label = tester.find(&Finder::text(name)).unwrap().frame;
+			let amount = tester.find(&Finder::text("£1,200.00")).unwrap().frame;
+			assert!(label.x + label.width <= amount.x && amount.y < label.y + label.height);
 		})
 		.await;
 }

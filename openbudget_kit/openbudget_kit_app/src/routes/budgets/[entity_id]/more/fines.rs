@@ -367,7 +367,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 	});
 	let miss = miss_line(&outlook, today, currency);
 
-	// Visual stepped price escalation ladder using the shared StageStrip chart.
+	// Below the rail breakpoint, give each price and date its own line.
 	let current_stage = prices.iter().position(|price| price.now).unwrap_or(0);
 	let stage_strip = (notice.stages.len() > 1).then(|| {
 		let stages = notice
@@ -394,6 +394,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			current: current_stage,
 		}
 		.render()
+		.class("hidden min-[600px]:flex")
 	});
 
 	let deadlines = notice
@@ -420,11 +421,11 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			};
 			View()
 				.role(Role::ListItem)
-				.class("relative flex-row flex-wrap items-center justify-between gap-2 py-1.5")
+				.class("relative gap-1 py-1.5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-2")
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					View()
-						.class("min-w-0 flex-1 gap-0.5")
+						.class("min-w-0 gap-0.5 min-[600px]:flex-1")
 						.child(
 							Text(En.notices_deadline(
 								notices::action_label(deadline.action),
@@ -440,7 +441,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 				)
 				.child(
 					View()
-						.class("shrink-0 rounded-md px-2.5 py-0.5")
+						.class("self-start shrink-0 rounded-md px-2.5 py-0.5 min-[600px]:self-center")
 						.class(tone_class("bg", badge_bg))
 						.child(
 							Text(left)
@@ -515,18 +516,18 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 	);
 
 	let (urgency_bg, urgency_ink) = crate::theme::CORAL.badge();
-	let has_stage_strip = stage_strip.is_some();
+	let show_phone_prices = stage_strip.is_some() && !prices.is_empty();
 	let card = View()
 		.class("relative w-full overflow-hidden rounded-lg border-2")
 		.class(tone_class("border", crate::theme::CORAL.pen))
 		.class(tone_class("bg", crate::theme::PAPER))
 		.child(
 			View()
-				.class("flex-row flex-wrap items-start justify-between gap-3 px-5 py-3")
+				.class("gap-2 px-3 py-3 min-[600px]:flex-row min-[600px]:items-start min-[600px]:gap-3 min-[600px]:px-5")
 				.class(tone_class("bg", crate::theme::CORAL.wash))
 				.child(
 					View()
-						.class("min-w-0 flex-1 gap-0.5")
+						.class("min-w-0 gap-0.5 min-[600px]:flex-1")
 						.child(
 							Heading(2, notice.issuer.clone())
 								.class(crate::theme::DISPLAY)
@@ -551,17 +552,17 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 				.children(outlook.due_now.map(|minor| {
 					let due_ink = crate::theme::OPENBUDGET.on(crate::theme::WAITING_MARKER);
 					View()
-						.class("items-end gap-1")
+						.class("flex-row flex-wrap items-center justify-between gap-1 min-[600px]:flex-col min-[600px]:items-end")
 						.child(
 							View()
-								.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-0.5")
+								.class("max-w-full flex-row items-center gap-1.5 rounded-md border px-2.5 py-0.5")
 								.class(tone_class("border", crate::theme::SUN.pen))
 								.class(tone_class("bg", crate::theme::WAITING_MARKER))
 								.child(Icon::Alert.draw("size-4 shrink-0", due_ink))
 								.child(
 									Text(money(minor, outlook.due_now_up_to))
 										.class(crate::theme::FIGURES)
-										.class("text-xl font-bold")
+										.class("min-w-0 shrink text-lg font-bold min-[600px]:text-xl")
 										.class(crate::theme::LARGE_LEADING)
 										.class(tone_class("text", due_ink)),
 								),
@@ -581,7 +582,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 		.child(calm::rule(Rule::Light))
 		.child(
 			View()
-				.class("gap-2.5 px-5 py-3")
+				.class("gap-2.5 px-3 py-3 min-[600px]:px-5")
 				.children(
 					(notice.status == NoticeStatus::Challenged)
 						.then(|| Text(En.notices_challenged_status()).class("text-base font-semibold")),
@@ -602,17 +603,17 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						})),
 				)
 				.children(stage_strip)
-				.children((!has_stage_strip && prices.len() > 1).then(|| {
+				.children(show_phone_prices.then(|| {
 					View()
 						.role(Role::List)
 						.aria_label(En.notice_prices_heading())
-						.class("rounded-lg border px-3.5 py-2.5 gap-1")
+						.class("rounded-lg border px-3.5 py-2.5 gap-2 min-[600px]:hidden")
 						.class(tone_class("border", crate::theme::RULE))
 						.class(tone_class("bg", crate::theme::MIST))
 						.children(prices.iter().map(|price| {
 							View()
 								.role(Role::ListItem)
-								.class("flex-row items-center justify-between gap-3 py-0.5")
+								.class("gap-0.5")
 								.child(
 									Text(if price.now {
 										format!("{} ({})", price.when, En.notice_price_now())
@@ -675,7 +676,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 				.child(calm::rule(Rule::Light))
 				.child(
 					View()
-						.class("flex-row flex-wrap items-center gap-2")
+						.class("gap-2 min-[600px]:flex-row min-[600px]:flex-wrap min-[600px]:items-center")
 						.child(paid)
 						.children(challenged)
 						.child(act_quiet(
@@ -772,4 +773,127 @@ fn savings(review: &FineReview) -> Element {
 				.class(tone_class("text", INK_2))
 		}));
 	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+	use openbudget_serverpod_client::Client;
+	use openbudget_serverpod_client::Environment;
+
+	use super::*;
+
+	const ISSUER: &str = "North Borough Council Parking and Traffic Enforcement Services";
+
+	fn card(width: f32) -> WidgetTester {
+		let notice: Notice = serde_json::from_value(serde_json::json!({
+			"id": "pcn", "entityId": "home", "kind": "councilPcn", "status": "open",
+			"issuer": ISSUER, "reference": "PCN-2026-1234567890-9876543210",
+			"currencyCode": "GBP", "fullAmountMinor": 2469134, "issuedOn": "2026-12-01",
+			"remindByEmail": true,
+			"stages": [
+				{"amountMinor": 1234567, "until": "2026-12-14"},
+				{"amountMinor": 2469134, "until": "2026-12-28"},
+				{"amountMinor": 3703701, "upTo": true}
+			],
+			"deadlines": [
+				{"action": "challenge", "dueOn": "2026-12-28", "fromLetter": true},
+				{"action": "pay", "dueOn": "2026-12-28"}
+			]
+		}))
+		.unwrap();
+		let owner = reactive_graph::owner::Owner::new();
+		let route = FinesAndFees {
+			entity_id: notice.entity_id.clone(),
+		};
+		let screen = Screen {
+			navigation: Navigation::new(route.clone()),
+			route,
+			session: session::Session::new(
+				Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap(),
+			),
+			generation: 0,
+			today: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+			state: owner.with(|| RwSignal::new(State::default())),
+		};
+		// Use the page gutters and enough height to inspect the whole scrolling card.
+		WidgetTester::new(
+			move || {
+				owner.with(|| {
+					View()
+						.class(GUTTER)
+						.child(letter(&screen, &notice, &State::default()))
+				})
+			},
+			width,
+			2400.0,
+		)
+		.unwrap()
+	}
+
+	#[test]
+	fn phone_notice_keeps_the_heading_prices_deadlines_and_actions_in_bounds() {
+		for width in [320.0, 390.0] {
+			let tester = card(width);
+			let frame = |finder| {
+				let frame = tester.find(&finder).unwrap().frame;
+				assert!(
+					frame.x >= 0.0 && frame.x + frame.width <= width,
+					"{finder:?} {frame:?}"
+				);
+				frame
+			};
+			let text = |words: &str| frame(Finder::text(words));
+			let heading = frame(Finder::aria_role(Role::Heading, ISSUER));
+			let reference =
+				text("Parking penalty from a council · Reference PCN-2026-1234567890-9876543210");
+			assert!(heading.width >= width - 80.0);
+			let days = text("2 days left");
+			assert!(days.y >= reference.y + reference.height);
+			assert!(
+				tester
+					.find_all(&Finder::test_id("notice-stages-pcn"))
+					.is_empty()
+			);
+			frame(Finder::aria_role(Role::List, En.notice_prices_heading()));
+			let amounts = tester.find_all(&Finder::text("£12,345.67"));
+			assert_eq!(amounts.len(), 2);
+			assert!(amounts[0].frame.y >= reference.y + reference.height);
+			assert!(amounts[1].frame.y > text("Until Monday 14 December (now)").y);
+			assert!(text("£24,691.34").y > text("Until Monday 28 December").y);
+			assert!(text("up to £37,037.01").y > text("After that").y);
+			let challenge = text("Challenge it by Monday 28 December");
+			let pay = text("Pay it by Monday 28 December");
+			assert!(pay.y >= challenge.y + challenge.height);
+			let mut bottom = pay.y + pay.height;
+			for label in [
+				"I've paid £12,345.67",
+				En.notices_challenged(),
+				En.notices_cancelled(),
+				En.notices_remind_on(),
+				En.notices_stop(),
+			] {
+				let button = frame(Finder::aria_role(Role::Button, label));
+				assert!(
+					button.y >= bottom && button.height >= 44.0,
+					"{label} {button:?}"
+				);
+				bottom = button.y + button.height;
+			}
+		}
+	}
+
+	#[test]
+	fn wider_notices_show_the_chart_without_a_duplicate_price_list() {
+		for width in [600.0, 1280.0] {
+			let tester = card(width);
+			tester.find(&Finder::test_id("notice-stages-pcn")).unwrap();
+			assert!(
+				tester
+					.find_all(&Finder::aria_role(Role::List, En.notice_prices_heading()))
+					.is_empty()
+			);
+		}
+	}
 }

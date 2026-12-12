@@ -16,13 +16,16 @@ use super::changes::Mutation;
 use super::entry::amount;
 use super::table::Ledger;
 use super::table::{self};
-use crate::components::balances::budget_amount;
 use crate::components::balances::account_figure;
+use crate::components::balances::budget_amount;
+use crate::components::balances::named_amount;
+use crate::components::balances::owed_or;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::responsive_primary;
 use crate::services::register;
 use crate::services::tasks;
 use crate::theme::*;
@@ -257,31 +260,34 @@ fn envelope_picker(
 fn picker(
 	side: Side,
 	accounts: &[AccountChoice],
-	chosen: &str,
-	other: Option<&Account>,
+	pair: (Option<&Account>, Option<&Account>),
+	change: Option<i64>,
 	entity_id: &str,
 	active: RwSignal<Option<Side>>,
 	pick: impl Fn(String) + Send + Sync + Clone + 'static,
 ) -> Element {
 	let label = side.label();
 	let open = active.get() == Some(side);
-	let picked = accounts
-		.iter()
-		.find(|choice| choice.account.id.as_deref() == Some(chosen))
-		.map(|choice| format!("{} · {}", choice.account.name, choice.account.currency_code));
+	let (chosen, other) = match side {
+		Side::From => pair,
+		Side::To => (pair.1, pair.0),
+	};
 	// With nothing chosen and the accounts already listed, the list is the
 	// question: a row saying "Choose account" above it would ask twice.
-	let head = match (&picked, open) {
-		(None, true) => Text(label.to_owned())
-			.class("pt-3 text-base font-bold")
-			.test_id(format!("register-transfer-{label}-heading")),
+	let head = match (chosen, open) {
+		(None, true) => {
+			Text(label.to_owned())
+				.class("pt-3 text-base font-bold")
+				.test_id(format!("register-transfer-{label}-heading"))
+		}
 		_ => {
-			let value = picked.unwrap_or_else(|| "Choose account".into());
-			calm_forms::picker_row(label, &value)
-				.aria_expanded(open)
-				.on_press(move || {
-					active.set(if open { None } else { Some(side) });
-				})
+			let row = match chosen {
+				Some(account) => outcome(side, account, change),
+				None => calm_forms::picker_row(label, "Choose account"),
+			};
+			row.aria_expanded(open).on_press(move || {
+				active.set(if open { None } else { Some(side) });
+			})
 		}
 	};
 	View()
@@ -291,7 +297,7 @@ fn picker(
 			let choices = accounts.iter().filter_map(|choice| {
 				let account = &choice.account;
 				let id = account.id.clone()?;
-				let selected = chosen == id;
+				let selected = chosen.and_then(|account| account.id.as_ref()) == Some(&id);
 				let enabled = other.is_none_or(|other| {
 					other.id.as_ref() != Some(&id)
 						&& (other.entity_id == entity_id || account.entity_id == entity_id)
@@ -303,11 +309,11 @@ fn picker(
 				let description = format!(
 					"{} · Balance {}",
 					choice.budget,
-					crate::components::balances::owed_or(
+					owed_or(
 						&account.kind,
 						account.balance_minor,
 						&account.currency_code,
-						|minor, code| openbudget_money::format_minor_for_code(minor, code),
+						openbudget_money::format_minor_for_code,
 					)
 				);
 				Some(
@@ -450,7 +456,8 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 	};
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
-	let mut body = View().class("gap-3").child(
+	let mut confirmation = None;
+	let mut body = View().class("gap-2 min-[360px]:gap-5 min-[900px]:gap-2").child(
 		View()
 			.class("flex-row items-center justify-between")
 			.child(calm::sheet_title(title))
@@ -544,19 +551,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				.busy()
 				.then(|| "Resolve the pending transaction first.".into())
 		};
-		let submit_label = if existing.is_some() {
-			"Save transfer".into()
-		} else {
-			// The button says the whole move, so it reads back what is about
-			// to happen: "Transfer £250.00 to Marcus savings".
-			match (sent.zip(from_code), to) {
-				(Some((amount, code)), Some(to)) => {
-					format!("Transfer {} to {}", budget_amount(amount, code), to.name)
-				}
-				(Some((amount, code)), None) => format!("Transfer {}", budget_amount(amount, code)),
-				(None, _) => "Transfer money".into(),
-			}
-		};
 		let rate = if foreign && value.received.is_some() {
 			sent.zip(received)
 				.zip(from_code.zip(to_code))
@@ -611,12 +605,24 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				))
 			})
 			.unwrap_or_default();
+		// An edit already counts in both balances. Project a new transfer
+		// only once both endpoints are known.
+		let (outgoing, incoming) = if existing.is_none() && can_pair {
+			let arrives = if foreign {
+				received.or(estimated.map(|(minor, _)| minor))
+			} else {
+				sent
+			};
+			(sent.map(|sent| -sent), arrives)
+		} else {
+			(None, None)
+		};
 		body = body
 			.child(picker(
 				Side::From,
 				accounts,
-				&value.from,
-				to,
+				(from, to),
+				outgoing,
 				&ledger.ctx.route.entity_id,
 				active,
 				move |id| {
@@ -631,8 +637,8 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			.child(picker(
 				Side::To,
 				accounts,
-				&value.to,
-				from,
+				(from, to),
+				incoming,
 				&ledger.ctx.route.entity_id,
 				active,
 				move |id| {
@@ -643,11 +649,6 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					})
 				},
 			))
-			.children(outcome(from, to, sent, if foreign {
-				received.or(estimated.map(|(minor, _)| minor))
-			} else {
-				sent
-			}, existing.is_some()))
 			.child(sketch_field(
 				&sent_label,
 				41,
@@ -695,97 +696,127 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					.value(value.memo.clone())
 					.placeholder("What's it for? (optional)")
 					.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned())),
-			))
-			.child(calm::primary_with_reason(
-				SketchPrimary(submit_label)
-					.enabled(reason.is_none())
-					.on_press({
-						let save = save.clone();
-						move || save()
-					}),
-				// An untouched form dims its button rather than opening
-				// with a complaint.
-				reason.filter(|_| !value.sent.is_empty()),
-			))
-			.on_key(move |key| {
-				if key.key == "Enter" && (key.meta || key.ctrl) {
-					save();
-					EventOutcome::Handled
-				} else {
-					EventOutcome::Unhandled
-				}
-			});
+			));
+		let button = if existing.is_some() {
+			SketchPrimary("Save transfer")
+		} else if let Some((amount, code)) = sent.zip(from_code) {
+			transfer_button(&budget_amount(amount, code), to)
+		} else {
+			SketchPrimary("Transfer money")
+		}
+		.on_press({
+			let save = save.clone();
+			move || save()
+		});
+		confirmation = Some((calm::primary_with_reason(button, reason), save));
 	}
+	let parts = ledger_layout::Parts::titled(body);
+	let (parts, save) = match confirmation {
+		Some((footer, save)) => (parts.footer(footer), Some(save)),
+		None => (parts, None),
+	};
 	ledger_layout::sheet(
 		title,
 		"register-transfer-sheet",
 		ledger_layout::Form::Full,
-		ledger_layout::Parts::titled(body),
+		parts,
 		move || close.close_sheet(),
 	)
+	.on_key(move |key| {
+		if key.key == "Enter"
+			&& (key.meta || key.ctrl)
+			&& let Some(save) = &save
+		{
+			save();
+			EventOutcome::Handled
+		} else {
+			EventOutcome::Unhandled
+		}
+	})
 }
 
-/// The two accounts side by side, each on a sticker in its own colour with
-/// an arrow between them: what each holds now and, once an amount is typed,
-/// what it will hold after. An edit already counts in both balances, so it
-/// shows them as they are.
-fn outcome(
-	from: Option<&Account>,
-	to: Option<&Account>,
-	sent: Option<i64>,
-	arrives: Option<i64>,
-	editing: bool,
-) -> Option<Element> {
-	let (from, to) = (from?, to?);
-	let (sent, arrives) = if editing { (None, None) } else { (sent, arrives) };
-	let side = |caption: &str, account: &Account, change: Option<i64>, pen, seed| {
-		let now = account_figure(&account.kind, account.balance_minor, &account.currency_code);
-		let after = change.map(|change| {
-			account_figure(
-				&account.kind,
-				account.balance_minor.saturating_add(change),
-				&account.currency_code,
-			)
-		});
-		crate::components::sketch::sticker(
+/// Keep one focusable button with the full move as its accessible name.
+/// Below 360 points a long destination can take two extra lines in the
+/// pinned footer. It is already spelled out in the To picker.
+fn transfer_button(amount: &str, to: Option<&Account>) -> Element {
+	let short = format!("Transfer {amount}");
+	let Some(to) = to else {
+		return SketchPrimary(short);
+	};
+	let full = format!("{short} to {}", to.name);
+	if to.name.chars().count() > 24 {
+		responsive_primary(full, short)
+	} else {
+		SketchPrimary(full)
+	}
+}
+
+/// The picker is also the balance preview. The name can wrap without
+/// competing with the figure for the width of the sheet.
+fn outcome(side: Side, account: &Account, change: Option<i64>) -> Element {
+	let (pen, seed) = match side {
+		Side::From => (OVERSPENT_PEN, 141),
+		Side::To => (FUNDED_PEN, 143),
+	};
+	let label = side.label();
+	let figure = |minor| owed_or(&account.kind, minor, &account.currency_code, named_amount);
+	let now = figure(account.balance_minor);
+	let projected = change.and_then(|delta| account.balance_minor.checked_add(delta));
+	let after = projected.map(figure);
+	let overdrawn = side == Side::From
+		&& matches!(account.kind.as_str(), "checking" | "savings" | "cash")
+		&& projected.is_some_and(|balance| balance < 0);
+	let (when, ink) = if overdrawn {
+		("After · overdrawn", pen)
+	} else if after.is_some() {
+		("After", pen)
+	} else {
+		("Now", INK)
+	};
+	let title = format!("{label}: {} · {}", account.name, account.currency_code);
+	Pressable(title)
+		.class("min-w-0 w-full")
+		.aria_description(match &after {
+			Some(after) if overdrawn => format!("{now} becomes {after}, overdrawn"),
+			Some(after) => format!("{now} becomes {after}"),
+			None => format!("Balance {now}"),
+		})
+		.child(crate::components::sketch::sticker(
 			crate::theme::hue_for(&account.name),
 			seed,
-			// One line each: the name, then what it will hold, in the
-			// pen of the way money moves, or what it holds now.
 			View()
-				.class("min-w-0 flex-row items-center gap-2 px-3 py-1.5")
-				.aria_label(match &after {
-					Some(after) => format!("{caption} {}: {now} becomes {after}", account.name),
-					None => format!("{caption} {}: {now}", account.name),
-				})
+				.class("min-w-0 gap-1 px-3 py-2")
 				.child(
-					Text(account.name.clone())
-						.aria_hidden(true)
-						.class("min-w-0 flex-1 truncate text-sm font-semibold"),
+					View()
+						.class("flex-row items-center gap-2")
+						.child(
+							Text(format!("{label} · {}", account.name))
+								.class("min-w-0 flex-1 text-base font-semibold"),
+						)
+						.child(calm::chevron()),
 				)
+				.children(after.is_some().then(|| {
+					View()
+						.class("hidden min-[360px]:flex text-sm")
+						.class("flex-row flex-wrap items-center justify-between gap-x-2")
+						.class(tone_class("text", INK_2))
+						.child(Text("Now"))
+						.child(Text(now.clone()).class("min-w-0 tabular-nums"))
+				}))
 				.child(
-					Text(after.clone().unwrap_or_else(|| now.clone()))
-						.aria_hidden(true)
-						.class(FIGURES)
-						.class("shrink-0 text-base")
-						.class(tone_class("text", if after.is_some() { pen } else { INK })),
+					View()
+						.role(leptoskit::native::Role::Status)
+						.test_id(format!("register-transfer-outcome-{label}"))
+						.class("flex-row flex-wrap items-center justify-between gap-x-2")
+						.child(Text(when).class("text-sm").class(tone_class("text", INK_2)))
+						.child(
+							Text(after.unwrap_or(now))
+								.class(FIGURES)
+								.class("min-w-0 text-lg")
+								.class(tone_class("text", ink)),
+						),
 				),
-		)
-		.class("min-w-0 flex-1 basis-0")
-	};
-	Some(
-		View()
-			.role(leptoskit::native::Role::Status)
-			.test_id("register-transfer-outcome")
-			.aria_label(match sent {
-				Some(_) => "After this transfer".to_owned(),
-				None => format!("From {} to {}", from.name, to.name),
-			})
-			.class("flex-row items-center gap-2")
-			.child(side("From", from, sent.map(|sent| -sent), OVERSPENT_PEN, 141))
-			.child(Icon::ArrowRight.draw("size-5 shrink-0", INK_2))
-			.child(side("To", to, arrives, FUNDED_PEN, 143)),
-	)
+		))
 }
 
 fn estimate(

@@ -359,19 +359,12 @@ impl Shell<'_> {
 			focus_framed(link, 11, key)
 		};
 
-		link.child(icon.draw(size, icon_ink)).child(
-			Text(label)
-				.class(if mode == NavMode::Sidebar {
-					"text-sm"
-				} else {
-					"text-[0.8125rem] text-center leading-4"
-				})
-				.class(if selected {
-					"font-bold"
-				} else {
-					"font-semibold"
-				}),
-		)
+		link.child(icon.draw(size, icon_ink))
+			.child(Text(label).class(mode.label_classes()).class(if selected {
+				"font-bold"
+			} else {
+				"font-semibold"
+			}))
 	}
 
 	/// Jot in the rail and the tab bar: the primary action, a drawn
@@ -392,33 +385,19 @@ impl Shell<'_> {
 			.class(mode.classes())
 			.class(tone_class("text", INK))
 			.class(tone_class("hover:bg", MIST_2))
-			// The primary action keeps its neighbours' icon box, so it shares
-			// their centre line and label baseline. A drawn brand-blue disc,
-			// inked like the app's other primary buttons, spills a little
-			// past the box without moving anything or reaching the bar's rule.
+			// Keep the icon slot in flow so raising the disc leaves the label in place.
 			.child(
 				View()
-					// On the phone's tab bar Jot is the centrepiece: a bigger
-					// disc raised above its neighbours' icons, the label still
-					// on their baseline.
 					.class(if mode == NavMode::Tab {
-						"relative -top-3 size-[22px] items-center justify-center"
+						"relative -top-[5px] size-[22px] items-center justify-center"
 					} else {
 						"relative size-[22px] items-center justify-center"
 					})
 					.test_id("jot-mark")
-					.children((mode == NavMode::Tab).then(|| {
-						// Knockout halo in the page surface so the tab bar's
-						// top rule breaks cleanly around the raised Jot disc.
-						View()
-							.class("absolute -inset-[15px]")
-							.aria_hidden(true)
-							.child(disc(PAPER, PAPER, 40))
-					}))
 					.child(
 						View()
 							.class(if mode == NavMode::Tab {
-								"absolute -inset-3"
+								"absolute -inset-[5px]"
 							} else {
 								"absolute -inset-1"
 							})
@@ -444,7 +423,7 @@ impl Shell<'_> {
 			)
 			.child(
 				Text(En.jot_name())
-					.class("text-[0.8125rem] text-center leading-4")
+					.class(mode.label_classes())
 					.class("font-bold"),
 			)
 			.on_press(move || jot::capture(&session, &navigation, opener));
@@ -486,7 +465,7 @@ impl Shell<'_> {
 				.child(
 					View()
 						.class("min-w-0 flex-1")
-						.child(Text(name.to_owned()).class("truncate text-sm font-bold"))
+						.child(calm::one_line(name.to_owned(), calm::Line::Body, "font-bold"))
 						.children(detail.map(|detail| {
 							Text(detail)
 								.class("text-[0.8125rem]")
@@ -545,7 +524,7 @@ impl Shell<'_> {
 					.child(self.switcher(NavMode::Tab))
 					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
-							.class("relative size-10 shrink-0 items-center justify-center")
+							.class("relative size-11 shrink-0 items-center justify-center")
 							.child(icon.draw("size-5", INK_2)),
 						16,
 						"Budget options",
@@ -559,7 +538,7 @@ impl Shell<'_> {
 			.role(Role::Navigation)
 			.aria_label("Budget tabs")
 			.class(PHONE)
-			.class("shrink-0 px-2 pt-1 pb-safe-offset-1")
+			.class("shrink-0 pt-1 pb-safe-offset-1")
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
 			.child(View().class("flex-row items-end").children([
@@ -861,7 +840,7 @@ impl Shell<'_> {
 			View()
 				.class("min-w-0 flex-1 flex-row items-center gap-1.5")
 				.child(Icon::Wallet.draw("size-4", INK_3))
-				.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm")),
+				.child(calm::one_line(account.name.clone(), calm::Line::Body, "").class("flex-1")),
 		)
 		.child(
 			Text(value)
@@ -916,7 +895,7 @@ impl Shell<'_> {
 		{
 			item = item.aria_description(description);
 		}
-		item.child(Text(account.name.clone()).class("min-w-0 flex-1 truncate text-sm"))
+		item.child(calm::one_line(account.name.clone(), calm::Line::Body, "").class("flex-1"))
 			.child(
 				Text(shown_balance)
 					.class(FIGURES)
@@ -1015,14 +994,22 @@ enum NavMode {
 impl NavMode {
 	fn classes(self) -> &'static str {
 		match self {
-			// The extra room on top keeps Add's disc clear of the focus ring.
+			// Give each label the full fifth of the bar, even at 320 points.
 			Self::Tab => {
-				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 pt-2 pb-1"
+				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 pt-2 pb-1"
 			}
 			Self::Rail => {
 				"relative min-h-11 w-full items-center justify-center gap-0.5 px-0.5 py-1.5"
 			}
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
+		}
+	}
+
+	fn label_classes(self) -> &'static str {
+		match self {
+			Self::Tab => "w-full text-[0.8125rem] text-center leading-4",
+			Self::Rail => "text-[0.8125rem] text-center leading-4",
+			Self::Sidebar => "text-sm",
 		}
 	}
 }

@@ -29,7 +29,11 @@ pub struct SavedView {
 #[derive(Clone, Debug, PartialEq)]
 enum Shown {
 	Loading,
-	Ready { title: String, made_by: String },
+	Ready {
+		view: Uuid,
+		title: String,
+		made_by: String,
+	},
 	Problem(ViewProblem),
 }
 
@@ -46,7 +50,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		_ => None,
 	};
 	let Some(view) = view else {
-		return page(navigation, Shown::Problem(ViewProblem::Missing), None);
+		return page(navigation, Shown::Problem(ViewProblem::Missing));
 	};
 
 	let key = format!("{}:{view}", session.generation());
@@ -61,6 +65,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 				}
 				shown.set(match &first {
 					Ok(drawn) => Shown::Ready {
+						view,
 						title: text(drawn, "title").unwrap_or_else(|| "View".to_owned()),
 						made_by: text(drawn, "appName").unwrap_or_else(|| "an AI app".to_owned()),
 					},
@@ -74,7 +79,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 			true
 		})
 	};
-	page(navigation, shown.get(), Some(view))
+	page(navigation, shown.get())
 }
 
 fn text(drawn: &serde_json::Value, key: &str) -> Option<String> {
@@ -85,24 +90,35 @@ fn text(drawn: &serde_json::Value, key: &str) -> Option<String> {
 		.map(str::to_owned)
 }
 
-fn page(navigation: &Navigation, shown: Shown, view: Option<Uuid>) -> Element {
+fn page(navigation: &Navigation, shown: Shown) -> Element {
 	let heading = match &shown {
 		Shown::Ready { title, .. } => title.clone(),
 		_ => "View".to_owned(),
 	};
 	let body = match shown {
 		Shown::Loading => calm::status("Drawing the view…"),
-		Shown::Ready { made_by, .. } => View()
-			.class("gap-3")
-			.child(
-				Text(format!(
-					"Made for you by {made_by}. It shows your numbers as they were when it was \
-					 made. This is guidance, not financial advice."
-				))
-				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+		Shown::Ready { view, made_by, .. } => {
+			let note = Text(format!(
+				"Made for you by {made_by}. It shows your numbers as they were when it was \
+				 made. This is guidance, not financial advice."
+			))
+			.class("text-sm")
+			.class(tone_class("text", INK_2));
+			#[cfg(any(
+				test,
+				all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+			))]
+			return browser_page(navigation, view, &heading, note);
+			#[cfg(not(any(
+				test,
+				all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+			)))]
+			View().class("gap-3").child(note).child(
+				View()
+					.id(format!("openbudget-view-{view}"))
+					.class("w-full min-h-48"),
 			)
-			.child(frame(view)),
+		}
 		Shown::Problem(ViewProblem::Missing) => Alert(
 			"This view is not yours, has expired or was deleted. Ask your AI app to make it again.",
 		)
@@ -127,8 +143,80 @@ fn page(navigation: &Navigation, shown: Shown, view: Option<Uuid>) -> Element {
 		.child(body)
 }
 
-/// Where the widget's frame goes, once the first drawing is in.
-fn frame(view: Option<Uuid>) -> Element {
-	let id = view.map_or_else(String::new, |view| format!("openbudget-view-{view}"));
-	View().id(id).class("w-full min-h-48")
+/// The interactive widget needs a browser. Keep the saved view in place
+/// while the browser opens, so dismissing it comes back to the same page.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+))]
+fn browser_page(navigation: &Navigation, view: Uuid, title: &str, note: Element) -> Element {
+	use crate::components::sketch::SketchPrimary;
+	use crate::routes::index::brand_mark;
+	use crate::routes::index::entry_page;
+	use crate::routes::index::entry_title;
+
+	#[derive(Clone, Copy, PartialEq)]
+	enum Browser {
+		Idle,
+		Opening,
+		Failed,
+	}
+
+	let state = remember_keyed(&view, || Browser::Idle);
+	let browser = state.get();
+	let intro = View()
+		.class("gap-3 md:gap-4")
+		.child(calm::back(navigation, "Home", Home))
+		.child(
+			View()
+				.class("flex-row items-center gap-3")
+				.child(brand_mark("size-9 md:size-12"))
+				.child(
+					entry_title(title)
+						.class("min-w-0 flex-1 text-3xl md:text-4xl")
+						.class(crate::theme::LARGE_LEADING),
+				),
+		)
+		.child(note);
+	let main = View()
+		.class("gap-4")
+		.child(
+			Text(
+				"This interactive view opens in your browser. If asked, sign in with the same \
+				 OpenBudget account.",
+			)
+			.class("text-base md:text-lg"),
+		)
+		.child(
+			SketchPrimary("Open in browser")
+				.enabled(browser != Browser::Opening)
+				.on_press(move || {
+					if !matches!(
+						state.try_get_untracked(),
+						Some(Browser::Idle | Browser::Failed)
+					) {
+						return;
+					}
+					state.set(Browser::Opening);
+					tasks::spawn(async move {
+						let opened = match reader::saved_view_url(view) {
+							Some(url) => crate::receipt_entry::open_link(&url).await.is_ok(),
+							None => false,
+						};
+						let _ = state.try_set(if opened {
+							Browser::Idle
+						} else {
+							Browser::Failed
+						});
+					});
+				}),
+		)
+		.children(match browser {
+			Browser::Idle => None,
+			Browser::Opening => Some(calm::status("Opening browser…")),
+			Browser::Failed => {
+				Some(Alert("Could not open your browser. Try again.").class("text-base"))
+			}
+		});
+	entry_page(intro, main, None)
 }

@@ -705,6 +705,9 @@ fn hints(note: &Note) -> Element {
 		.child(hint("esc", En.jot_hint_close()))
 }
 
+// Below the rail breakpoint, give even a one-letter choice a thumb-sized target.
+const PHONE_TARGET: &str = "max-[600px]:min-h-11 max-[600px]:min-w-11";
+
 fn body(
 	jot: &Jot,
 	session: &Session,
@@ -752,12 +755,13 @@ fn body(
 					let jot = jot.clone();
 					Pressable(En.jot_try_example(text))
 						.test_id("jot-try-example")
-						.class("min-h-9 flex-row items-center rounded-lg border px-3 py-1")
+						.class("min-h-9 max-w-full flex-row items-center rounded-lg border px-3 py-1")
+						.class(PHONE_TARGET)
 						.class(tone_class("bg", hue.wash))
 						.class(tone_class("border", hue.pen))
 						.child(
 							Text(format!("“{text}”"))
-								.class("text-sm font-semibold")
+								.class("min-w-0 shrink text-sm font-semibold")
 								.class(tone_class("text", OPENBUDGET.on(hue.wash))),
 						)
 						.on_press(move || act::type_text(&jot, text))
@@ -791,6 +795,7 @@ fn rows(
 					let item = Pressable(row.label.clone())
 						.test_id(IDS[index])
 						.class("relative min-h-10 flex-row items-center gap-3 rounded-lg px-2")
+						.class(PHONE_TARGET)
 						.class(tone_class("hover:bg", MIST_2))
 						.class(if lit {
 							tone_class("bg", MIST_2)
@@ -960,7 +965,7 @@ fn sentence(session: &Session, pad: &Pad, note: &Note) -> Element {
 				flush(&mut tokens, &mut glue);
 				glue = Some(
 					View()
-						.class("flex-row items-center")
+						.class("max-w-full flex-row items-center")
 						.child(blank(session, pad, *field, value)),
 				);
 			}
@@ -998,7 +1003,8 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 		.test_id(id)
 		.focus_on(focus)
 		.aria_expanded(open)
-		.class("relative rounded-[3px] px-0.5")
+		.class("relative shrink justify-center rounded-[3px] px-0.5")
+		.class(PHONE_TARGET)
 		.class(tone_class("hover:bg", SELECT))
 		.class(if open {
 			tone_class("bg", SELECT)
@@ -1007,14 +1013,16 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 		})
 		.child(
 			Text(value.to_owned())
-				.class("text-[1.125rem] leading-8 font-bold")
+				.class("text-center text-[1.125rem] leading-8 font-bold")
 				.class(if field == Field::Amount { FIGURES } else { "" })
 				.class(tone_class("text", INK)),
 		)
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("absolute left-0 right-0 -bottom-0.5 h-2")
+				// The 32-point line is centred in the 44-point button. Keep the
+				// stroke tucked under the letters, six points above the new edge.
+				.class("absolute left-0 right-0 -bottom-0.5 h-2 max-[600px]:bottom-1")
 				.child(layer(&underline.drawing()))
 				.child(outline.indicator()),
 		)
@@ -1053,6 +1061,7 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 		"jot-tick-6",
 		"jot-tick-7",
 	];
+	const TICK_SIZE: &str = "size-11 shrink-0 min-[600px]:size-6";
 	let ticks = note.affected.iter().any(|row| row.ticked.is_some());
 	View()
 		.test_id("jot-affected")
@@ -1078,11 +1087,13 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 					.test_id(id_key)
 					.role(Role::Checkbox)
 					.aria_checked(on)
-					.class("relative size-6 items-center justify-center")
+					.class("relative items-center justify-center")
+					.class(TICK_SIZE)
 					.child(
 						View()
 							.aria_hidden(true)
-							.class("absolute inset-0.5")
+							// Keep the drawn box at 20 points on both surfaces.
+							.class("absolute inset-3 min-[600px]:inset-0.5")
 							.child(layer(&ink.drawing()))
 							.child(focus.indicator()),
 					)
@@ -1108,7 +1119,7 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 				.aria_label(En.jot_affected_row(&row.name, &row.before, &row.after))
 				.class("relative min-h-10 flex-row items-center gap-2")
 				.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
-				.children(tick.or_else(|| ticks.then(|| View().class("size-6"))))
+				.children(tick.or_else(|| ticks.then(|| View().class(TICK_SIZE))))
 				.child(
 					Text(row.name.clone())
 						.aria_hidden(true)
@@ -1144,7 +1155,8 @@ fn chooser(
 			let element = Pressable(label.clone())
 				.test_id(id)
 				.aria_pressed(chosen)
-				.class("relative min-h-9 justify-center rounded-[14px] border px-3")
+				.class("relative min-h-9 max-w-full justify-center rounded-[14px] border px-3")
+				.class(PHONE_TARGET)
 				.class(tone_class(
 					"border",
 					if chosen { BALLPOINT } else { CONTROL },
@@ -1310,6 +1322,7 @@ fn chooser(
 				.value(value)
 				.focus_on(focus)
 				.class("min-h-9 w-40 border-0 px-2 text-base")
+				.class(PHONE_TARGET)
 				.class(tone_class("bg", TRANSPARENT))
 				.class(tone_class("text", INK))
 				.on_change(move |text| {
@@ -1367,7 +1380,8 @@ fn answers(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> El
 					let run = run.clone();
 					let element = Pressable(answer.label.clone())
 						.test_id(IDS[index])
-						.class("relative min-h-10 justify-center rounded-[18px] border px-3.5")
+						.class("relative min-h-10 max-w-full justify-center rounded-[18px] border px-3.5")
+						.class(PHONE_TARGET)
 						.class(tone_class("border", CONTROL))
 						.class(tone_class("hover:bg", MIST_2))
 						.child(Text(answer.label.clone()).class("text-sm font-bold"))

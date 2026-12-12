@@ -163,11 +163,17 @@ fn answer(path: &str, body: &Value) -> Value {
 }
 
 /// Answers every read until `ready` is on screen.
-async fn settle(tester: &mut WidgetTester, api: &mut Fixture, ready: &Finder, screen: &str) {
+async fn settle(
+	tester: &mut WidgetTester,
+	api: &mut Fixture,
+	ready: &Finder,
+	screen: &str,
+	respond: impl Fn(&str, &Value) -> Value,
+) {
 	tokio::time::timeout(WAIT, async {
 		loop {
 			while let Ok(request) = api.requests.try_recv() {
-				let body = answer(&request.path, &request.body);
+				let body = respond(&request.path, &request.body);
 				request.reply(body);
 			}
 			tester.pump();
@@ -279,7 +285,7 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 				let (mut tester, _) = mount(api.session.clone(), route);
 				// The width the layout reads is shared: start each screen narrow.
 				resize(&mut tester, 390.0, 844.0);
-				settle(&mut tester, &mut api, &ready, screen).await;
+				settle(&mut tester, &mut api, &ready, screen, answer).await;
 				assert_accessible(&tester, screen);
 				// The widest window docks the shell's sidebar, which reads
 				// its own accounts; answer them before the guard looks.
@@ -287,6 +293,61 @@ async fn every_business_screen_passes_the_guard_and_names_its_controls_at_every_
 				answer_for(&mut tester, &mut api, Duration::from_millis(60)).await;
 				guard(&mut tester, screen);
 				assert_accessible(&tester, screen);
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn bank_line_keeps_description_amount_and_duplicate_reference_inside_the_button() {
+	const NAME: &str = "Hale Paper and Stationery wholesale order";
+	const REFERENCE: &str = "HALE-2026-DECEMBER-WHOLESALE-00491";
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let route = Route::parse("/budgets/book/books/journals/new/bank").unwrap();
+			let (mut tester, _) = mount(api.session.clone(), route);
+			resize(&mut tester, 320.0, 1000.0);
+			let row = button(NAME);
+			settle(&mut tester, &mut api, &row, "Bank lines", |path, body| {
+				if path != "ledger/listBankTransactions" {
+					return answer(path, body);
+				}
+				json!({"items": [{
+					"transaction": {"id": "paper", "accountId": "bank", "revision": 1,
+						"date": "2026-11-25T00:00:00.000Z", "amountMinor": -123_456_789_012_345_i64,
+						"description": NAME},
+					"accountName": "Checking", "accountCurrencyCode": "GBP", "lines": [],
+					"suggestedJournalId": "hand", "suggestedJournalReference": REFERENCE
+				}]})
+			})
+			.await;
+
+			for width in [320.0, 390.0, 1440.0] {
+				resize(&mut tester, width, 1000.0);
+				let line = tester.get(&row).unwrap().frame;
+				let name = tester.get_by_text(NAME).unwrap().frame;
+				let money = tester.get_by_text("−£1,234,567,890,123.45").unwrap().frame;
+				let date = tester.get_by_text("25 Nov 2026").unwrap().frame;
+				let tag = tester.get_by_text(&format!("≈ {REFERENCE}")).unwrap().frame;
+				assert!(line.x >= 0.0 && line.x + line.width <= width + 0.5);
+				for text in [name, money, date, tag] {
+					assert!(text.x >= line.x && text.x + text.width <= line.x + line.width + 0.5);
+					assert!(text.y >= line.y && text.y + text.height <= line.y + line.height + 0.5);
+				}
+				assert!(
+					name.width >= 140.0 && money.width >= 150.0,
+					"{width}: {name:?} {money:?}"
+				);
+				assert!(money.height <= 26.0, "wrapped amount at {width}: {money:?}");
+				assert!(money.y + money.height <= tag.y + 0.5);
+				for (left, right) in [(name, money), (date, tag)] {
+					assert!(
+						left.x + left.width <= right.x + 0.5
+							|| left.y + left.height <= right.y + 0.5,
+						"{width}: {left:?} overlaps {right:?}"
+					);
+				}
 			}
 		})
 		.await;

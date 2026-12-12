@@ -327,14 +327,12 @@ pub(crate) fn sign_in_form(
 			},
 		))
 		.children(form_error.map(error_text))
-		.children(browser_persistence(session))
-		// Whether this browser can keep a sign-in is known once the restore
-		// has read its storage. Until then the form draws as the server does,
-		// which cannot tell.
-		.children(
-			(session.memory_only() && !session.restoring())
-				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
-		)
+		// Match the server until restore tells us whether storage is available.
+		.children(if session.memory_only() && !session.restoring() {
+			Some(Text("This session lasts until you close OpenBudget.").class("text-sm"))
+		} else {
+			browser_persistence(session)
+		})
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))
 }
 

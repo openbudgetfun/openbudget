@@ -36,9 +36,11 @@ use crate::theme::DISPLAY;
 use crate::theme::ENVELOPE_OPEN;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
+use crate::theme::INK;
 use crate::theme::MIST_2;
 use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
+use crate::theme::PRIMARY_SHADOW;
 
 /// The envelopes the visitor fills, in order.
 pub(crate) const ENVELOPES: [&str; 3] = ["Rent", "Food", "Fun"];
@@ -393,13 +395,13 @@ fn nudge(money: Money) -> Element {
 		.test_id("demo-nudge")
 		.child(
 			Text(format!("Pick an envelope to give it {}.", money.slices(1)))
-				.class(tone_class("text", BALLPOINT))
-				.class("text-base font-medium lg:text-lg"),
+				.class(tone_class("text", INK))
+				.class("text-base font-medium max-[360px]:text-sm lg:text-lg"),
 		)
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("absolute -bottom-7 left-14 size-7 lg:left-20")
+				.class("absolute -bottom-7 left-10 size-7 lg:left-16")
 				.child(Icon::Nudge.draw("size-7", BALLPOINT)),
 		)
 }
@@ -432,6 +434,15 @@ fn slip(waiting: bool, seed: i64) -> Element {
 fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 	let held = jobs.held(index);
 	let holds = money.slices(held);
+	// Leave room for a long currency prefix even during the arrival bounce.
+	let (size, scale) = if holds.chars().count() > 7 {
+		(
+			"text-sm max-[360px]:text-[0.8125rem] md:text-base lg:text-xl",
+			1.08,
+		)
+	} else {
+		("text-sm md:text-base lg:text-xl", 1.3)
+	};
 	let label = if jobs.is_done() {
 		format!("{name} holds {holds}.")
 	} else {
@@ -463,10 +474,15 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 		.class("relative min-w-0 flex-1 aspect-square active:scale-95")
 		.class(tone_class("hover:bg", MIST_2))
 		.test_id(format!("envelope-{}", name.to_lowercase()))
-		.child(sketch(envelope_back(front), front, seed + 1))
-		.child(sketch(envelope_lining(accent), accent, seed + 3))
+		// Like the primary button, only a pocket that can be pressed is raised.
+		.children((!jobs.is_done()).then(|| {
+			sketch(envelope_pocket(PRIMARY_SHADOW, 3.0), PRIMARY_SHADOW, seed + 2)
+				.test_id("envelope-shadow")
+		}))
+		.child(sketch(envelope_back(front), front_ink, seed + 1))
+		.child(sketch(envelope_lining(accent), OPENBUDGET.on(accent), seed + 3))
 		.children(notes)
-		.child(sketch(envelope_pocket(front), front, seed + 2))
+		.child(sketch(envelope_pocket(front, 0.0), front_ink, seed + 2))
 		.child(
 			View()
 				.aria_hidden(true)
@@ -489,9 +505,10 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 					Text(holds)
 						.class(tone_class("text", front_ink))
 						.class(FIGURES)
-						.class("text-sm leading-5 md:text-base lg:text-xl lg:leading-7")
+						.class(size)
+						.class("leading-5 lg:leading-7")
 						.motion(
-							Motion::enter(Pose::new().scale(1.3))
+							Motion::enter(Pose::new().scale(scale))
 								.spring(Spring::BOUNCY)
 								.key(u64::from(held)),
 						),
@@ -589,25 +606,23 @@ fn envelope_back(front: Tone) -> Scribble {
 
 /// The pocket in front of the notes, filled so it hides their lower half.
 /// It is left plain so the name and amount written on it stay clear.
-fn envelope_pocket(front: Tone) -> Scribble {
+fn envelope_pocket(front: Tone, offset: f64) -> Scribble {
 	Scribble {
 		fill_style: FillStyle::Solid,
 		fill: front,
 		..Scribble::new(
 			ENVELOPE,
 			ENVELOPE,
-			vec![Shape::rectangle(4.0, 43.0, 112.0, 73.0)],
+			vec![Shape::rectangle(4.0 + offset, 43.0 + offset, 112.0, 73.0)],
 		)
 	}
 }
 
-/// `scribble` drawn over its whole parent, outlined at full strength in the
-/// ink that reads on `paper`: dark ink on green or white, light ink on the
-/// open slate of a dark-mode envelope.
-fn sketch(scribble: Scribble, paper: Tone, seed: i64) -> Element {
+/// Draw the layer over the whole envelope with the supplied outline ink.
+fn sketch(scribble: Scribble, stroke: Tone, seed: i64) -> Element {
 	let scribble = Scribble {
 		seed,
-		stroke: OPENBUDGET.on(paper),
+		stroke,
 		theme: OPENBUDGET,
 		..scribble
 	};
@@ -757,6 +772,8 @@ mod tests {
 		);
 		let nudge = Finder::test_id("demo-nudge");
 		tester.get(&nudge).unwrap();
+		let shadows = Finder::test_id("envelope-shadow");
+		assert_eq!(tester.find_all(&shadows).len(), ENVELOPES.len());
 
 		for (name, left) in [
 			("Rent", "£80.00"),
@@ -793,6 +810,7 @@ mod tests {
 			))
 			.unwrap();
 		assert!(tester.query_by_text("to give a job").unwrap().is_none());
+		assert!(tester.find_all(&shadows).is_empty());
 		assert_eq!(accessible_name(&tester, "Rent"), "Rent holds £40.00.");
 		assert_eq!(accessible_name(&tester, "Food"), "Food holds £40.00.");
 		assert_eq!(accessible_name(&tester, "Fun"), "Fun holds £20.00.");
@@ -806,6 +824,7 @@ mod tests {
 			.unwrap();
 		tester.get(&status).unwrap();
 		tester.get(&nudge).unwrap();
+		assert_eq!(tester.find_all(&shadows).len(), ENVELOPES.len());
 		for name in ENVELOPES {
 			assert_eq!(
 				accessible_name(&tester, name),
@@ -929,6 +948,33 @@ mod tests {
 					"{appearance:?} {name} is funded at the end"
 				);
 			}
+		}
+	}
+
+	#[test]
+	fn long_currency_amounts_fit_one_line_on_a_small_phone() {
+		let jobs = (0..SLICES).fold(Jobs::default(), |jobs, _| jobs.give(0));
+		for code in ["CHF", "KES"] {
+			let money = Money::new(code);
+			let tester = WidgetTester::new(
+				move || {
+					View()
+						.class("flex-row gap-3 px-3")
+						.children(ENVELOPES.iter().enumerate().map(|(index, name)| {
+							envelope(index, name, jobs, money)
+						}))
+				},
+				320.0,
+				568.0,
+			)
+			.unwrap();
+			let rent = tester.get(&envelope_named("Rent")).unwrap().frame;
+			let amount = tester.get_by_text(&money.slices(SLICES)).unwrap().frame;
+			assert!(amount.height > 0.0 && amount.height <= 20.5, "{code}: {amount:?}");
+			assert!(
+				amount.x >= rent.x && amount.x + amount.width <= rent.x + rent.width,
+				"{code}: {amount:?} outside {rent:?}"
+			);
 		}
 	}
 

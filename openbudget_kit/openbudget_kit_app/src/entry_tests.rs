@@ -185,6 +185,8 @@ async fn a_refused_sign_in_keeps_what_was_typed_and_leads_to_a_reset() {
 			assert_eq!(navigation.current(), ResetPassword.into());
 			wait_for_widget(&mut tester, &Finder::label("Email")).await;
 			assert_eq!(value(&tester, "Email").as_deref(), Some(EMAIL));
+			tester.tap(&button("Back to Sign in")).unwrap();
+			assert_eq!(navigation.current(), Login.into());
 		})
 		.await;
 }
@@ -678,6 +680,24 @@ async fn every_entry_screen_keeps_one_primary_and_fits_at_every_width() {
 
 // ── Your budgets ─────────────────────────────────────────────────────────
 
+// Each card loads independently. The first card (or the personal total)
+// can appear while the last response is still in flight.
+async fn wait_for_cards(tester: &mut WidgetTester, count: usize) {
+	tokio::time::timeout(WAIT, async {
+		while tester.find_all(&Finder::text("TO ASSIGN")).len() != count {
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+			tester.pump();
+		}
+	})
+	.await
+	.unwrap_or_else(|_| {
+		panic!(
+			"Expected {count} loaded budget cards\n{}",
+			tester.describe()
+		)
+	});
+}
+
 #[tokio::test]
 async fn a_phone_budget_card_says_what_is_left_to_assign_and_spent_this_month() {
 	LocalSet::new()
@@ -703,7 +723,7 @@ async fn a_phone_budget_card_says_what_is_left_to_assign_and_spent_this_month() 
 					"readyToAssignMinor": 4_000, "availableMinor": 0
 				}]));
 			}
-			wait_for_widget(&mut tester, &Finder::text("TO ASSIGN")).await;
+			wait_for_cards(&mut tester, 2).await;
 			assert_eq!(tester.find_all(&Finder::text("£125.00")).len(), 2);
 			assert_eq!(tester.find_all(&Finder::text("£40.00")).len(), 2);
 			crate::components::budget_picker::PHONE_FIGURES.with(|reads| reads.set(false));
@@ -742,6 +762,7 @@ async fn a_desk_adds_up_personal_budgets_in_one_currency_above_the_cards() {
 				}]));
 			}
 			wait_for_widget(&mut tester, &Finder::test_id("budgets-totals")).await;
+			wait_for_cards(&mut tester, 3).await;
 			// The two personal budgets added up, never the company's money.
 			tester.find(&Finder::text("To assign across 2 personal budgets")).unwrap();
 			tester.find(&Finder::text("£80.00")).unwrap();
@@ -751,4 +772,63 @@ async fn a_desk_adds_up_personal_budgets_in_one_currency_above_the_cards() {
 			assert_eq!(tester.find_all(&Finder::text("CAME IN")).len(), 3);
 		})
 		.await;
+}
+
+#[tokio::test]
+async fn account_steps_and_links_stay_in_their_own_columns() {
+	LocalSet::new()
+		.run_until(async {
+			for (route, sign_in) in [
+				(Route::from(Register), "Already have an account? Sign in"),
+				(Route::from(ResetPassword), "Remembered it? Sign in"),
+			] {
+				let api = Fixture::signed_out().await;
+				let (mut tester, _) = entry(&api, route).await;
+				for width in [320., 390., 767., 768., 834., 1024., 1440.] {
+					resize(&mut tester, width, 900.);
+					let steps = tester.get_by_test_id("entry-steps").unwrap().frame;
+					for label in ["1", "2", "3", "Your email"] {
+						let item = tester.get_by_text(label).unwrap().frame;
+						assert!(
+							item.width > 0.
+								&& item.x >= steps.x && item.x + item.width
+								<= steps.x + steps.width + 0.5,
+							"{width}: {label} {item:?} outside {steps:?}"
+						);
+					}
+					let submit = tester.get(&button("Send a code")).unwrap().frame;
+					let link = tester.get(&link(sign_in)).unwrap().frame;
+					assert!(
+						link.x >= submit.x && link.x + link.width <= submit.x + submit.width + 0.5,
+						"{width}: {sign_in} {link:?} outside the form {submit:?}"
+					);
+					let email = tester.get_by_label("Email").unwrap().frame;
+					assert!(
+						email.width >= 230. && email.height >= 44.,
+						"{width}: {email:?}"
+					);
+				}
+			}
+		})
+		.await;
+}
+
+#[test]
+fn only_the_matching_brand_mark_takes_space_in_each_appearance() {
+	use leptoskit::native::tailwind::StyleContext;
+	use leptoskit::yoga::Display;
+
+	for (dark, expected) in [(false, "brand-mark-light"), (true, "brand-mark-dark")] {
+		let mark = crate::routes::index::brand_mark("size-8").resolved(&StyleContext {
+			dark,
+			..StyleContext::default()
+		});
+		let visible: Vec<_> = mark
+			.children
+			.iter()
+			.filter(|child| child.style.display != Display::None)
+			.map(|child| child.props.test_id())
+			.collect();
+		assert_eq!(visible, [Some(expected)]);
+	}
 }
