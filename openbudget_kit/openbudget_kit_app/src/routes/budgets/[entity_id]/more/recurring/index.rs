@@ -13,6 +13,7 @@
 //! asks for a fresh read before anything else is sent, so nothing is ever
 //! posted or skipped twice.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -172,15 +173,6 @@ fn name(schedule: &RecurringTransaction) -> &str {
 	}
 }
 
-/// A category's leading emoji, which marks its schedules on the calendar.
-fn emoji(name: &str) -> Option<&str> {
-	let (first, _) = name.trim().split_once(' ')?;
-	first
-		.chars()
-		.all(|character| !character.is_ascii() && !character.is_alphanumeric())
-		.then_some(first)
-}
-
 pub(super) fn frequency_label(frequency: RecurrenceFrequency) -> &'static str {
 	match frequency {
 		RecurrenceFrequency::Daily => "Daily",
@@ -213,7 +205,7 @@ fn shown(schedule: &RecurringTransaction, account: Option<&Account>) -> String {
 }
 
 /// The ink of a schedule's shown amount: green for money coming in, and
-/// the sky blue of money kept for a top-up into savings, as on the calendar.
+/// the sky blue of money kept for a top-up into savings.
 fn shown_ink(schedule: &RecurringTransaction) -> leptoskit_skribble::Tone {
 	if tops_up(schedule) {
 		crate::theme::SKY.pen
@@ -1537,25 +1529,21 @@ enum Filter {
 	TopUps,
 }
 
-/// Money a schedule moves into one of the budget's own categories, such as a
-/// monthly top-up of savings: neither income to assign nor spending.
-/// A day's total on the calendar: exact below a thousand, whole units
-/// below ten thousand (£1,960, never "£2.0k" for a salary), then the short
-/// form with a "k".
+/// Keep every minor unit, omitting only a wholly zero fractional part.
 fn day_figure(minor: i128, currency: &str) -> String {
-	let scale = 10_i128.pow(u32::from(openbudget_money::currency_decimals_for_code(currency)));
-	if minor.abs() < 1_000 * scale || minor.abs() >= 10_000 * scale {
-		return crate::components::charts::short_figure(minor, currency);
+	let exact = openbudget_money::format_minor_total_for_code(minor, currency);
+	let decimals = openbudget_money::currency_decimals_for_code(currency);
+	if decimals > 0 {
+		let suffix = format!(".{}", "0".repeat(decimals as usize));
+		if let Some(whole) = exact.strip_suffix(&suffix) {
+			return whole.to_owned();
+		}
 	}
-	let whole = (minor.abs() + scale / 2) / scale * scale;
-	let exact = openbudget_money::format_minor_total_for_code(whole, currency);
-	let trimmed = match exact.rfind('.') {
-		Some(dot) => exact[..dot].to_owned(),
-		None => exact,
-	};
-	if minor < 0 { format!("-{trimmed}") } else { trimmed }
+	exact
 }
 
+/// Money a schedule moves into one of the budget's own categories, such as a
+/// monthly top-up of savings: neither income to assign nor spending.
 fn tops_up(row: &RecurringTransaction) -> bool {
 	row.amount_minor > 0 && row.envelope_id.is_some()
 }
@@ -1665,7 +1653,169 @@ fn month_of(route: &Recurring, today: NaiveDate) -> NaiveDate {
 		.unwrap_or_else(|| today.with_day(1).unwrap_or(today))
 }
 
-fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
+/// Widen before negating or summing. Even a full vector of i64 amounts fits in i128.
+#[derive(Default)]
+struct CalendarTotals {
+	out: i128,
+	income: i128,
+	savings: i128,
+}
+
+fn calendar_totals<'a>(
+	snapshot: &Snapshot,
+	items: impl Iterator<Item = &'a Schedule>,
+	daily: bool,
+) -> Element {
+	let mut totals = BTreeMap::<&str, CalendarTotals>::new();
+	let mut incomplete = false;
+	for schedule in items {
+		let Some(currency) = snapshot
+			.account(schedule)
+			.and_then(|account| currency_for_code(&account.currency_code))
+		else {
+			incomplete = true;
+			continue;
+		};
+		let total = totals.entry(currency.code).or_default();
+		let minor = i128::from(schedule.row.amount_minor);
+		if tops_up(&schedule.row) {
+			total.savings += minor;
+		} else if minor < 0 {
+			total.out -= minor;
+		} else {
+			total.income += minor;
+		}
+	}
+
+	let mut lines = View().class("w-full gap-1");
+	for (code, total) in totals {
+		let line = |label: &str, sign: &str, minor: i128| {
+			View()
+				.class("w-full flex-row flex-wrap items-center justify-between gap-1")
+				.child(
+					Text(format!("{label} · {code}"))
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				)
+				.child(
+					View()
+						.class("flex-row items-center gap-1")
+						.children(
+							(!sign.is_empty())
+								.then(|| Text(sign.to_owned()).class("text-base font-semibold")),
+						)
+						.child(
+							Text(day_figure(minor, code))
+								.class(FIGURES)
+								.class("text-base"),
+						),
+				)
+		};
+		if daily {
+			if total.income != 0 || total.out != 0 {
+				let net = total.income - total.out;
+				let sign = if net > 0 {
+					"+"
+				} else if net < 0 {
+					"−"
+				} else {
+					"="
+				};
+				lines = lines.child(line("Daily net", sign, net.abs()));
+			}
+			if total.savings > 0 {
+				lines = lines.child(line("To savings", "→", total.savings));
+			}
+		} else {
+			if total.out > 0 {
+				lines = lines.child(line("Going out", "", total.out));
+			}
+			if total.income > 0 {
+				lines = lines.child(line("Coming in", "", total.income));
+			}
+		}
+	}
+	lines.children(incomplete.then(|| {
+		Text("Totals exclude items with an unavailable account or currency.")
+			.class("text-sm")
+			.class(tone_class("text", INK_2))
+	}))
+}
+
+fn agenda_row(
+	screen: &Screen,
+	snapshot: &Snapshot,
+	schedule: &Schedule,
+	date: Option<NaiveDate>,
+	paid: bool,
+) -> Option<Element> {
+	let row = &schedule.row;
+	let id = row.id.clone()?;
+	let account = snapshot.account(schedule);
+	let figure = amount(row, account);
+	let mut label = format!("{}, {}", name(row), calm::spoken_amount(&figure));
+	if let Some(date) = date {
+		label.push_str(&format!(", {}", full_day(date)));
+	}
+	if paid {
+		label.push_str(", paid");
+	}
+	let value = match account.and_then(|account| currency_for_code(&account.currency_code)) {
+		Some(currency) => {
+			let sign = if row.amount_minor > 0 && !tops_up(row) {
+				"+"
+			} else {
+				""
+			};
+			format!("{} {sign}{figure}", currency.code)
+		}
+		None => figure,
+	};
+	Some(
+		screen
+			.navigation
+			.link_replace(
+				Recurring {
+					id: Some(id),
+					sheet: None,
+					..screen.current()
+				},
+				label,
+			)
+			.role(Role::Link)
+			.test_id("recurring-agenda-row")
+			.class("relative w-full min-h-11 flex-row items-center gap-2 rounded-lg")
+			.class(tone_class("hover:bg", MIST))
+			.child(calm::row_rule(Rule::Light))
+			.children(date.map(|date| {
+				Text(day(date))
+					.class("w-14 shrink-0 text-sm")
+					.class(tone_class("text", INK_2))
+			}))
+			.child(
+				View()
+					.class("min-w-0 flex-1")
+					.child(calm::one_line(name(row), calm::Line::Body, "font-semibold"))
+					.children(paid.then(|| {
+						Text("Paid")
+							.class("text-sm")
+							.class(tone_class("text", INK_2))
+					}))
+					.children(tops_up(row).then(|| {
+						Text("To savings")
+							.class("text-sm")
+							.class(tone_class("text", INK_2))
+					})),
+			)
+			.child(
+				Text(value)
+					.class(FIGURES)
+					.class("shrink-0 max-w-[60%] text-end text-sm"),
+			),
+	)
+}
+
+fn calendar(screen: &Screen, snapshot: &Snapshot) -> Element {
 	let route = screen.current();
 	let month = month_of(&route, snapshot.today);
 	let last = month
@@ -1673,6 +1823,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.and_then(|next| next.pred_opt())
 		.unwrap_or(month);
 	let mut days: Vec<Vec<&Schedule>> = vec![Vec::new(); last.day() as usize];
+	let mut paid: Vec<Vec<&Schedule>> = vec![Vec::new(); last.day() as usize];
 	for schedule in snapshot
 		.schedules
 		.iter()
@@ -1681,15 +1832,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		for date in schedule.dates(month, last) {
 			days[date.day0() as usize].push(schedule);
 		}
-	}
-	// What already came out this month stays on its day, ticked, so the
-	// month's bills do not vanish from the calendar once they are paid.
-	let mut paid: Vec<Vec<&Schedule>> = vec![Vec::new(); last.day() as usize];
-	for schedule in snapshot
-		.schedules
-		.iter()
-		.filter(|schedule| schedule.row.is_active)
-	{
+		// Keep the last posted occurrence visible on its original date.
 		if let Some(date) = schedule.last_posted()
 			&& date >= month
 			&& date <= last
@@ -1729,20 +1872,32 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 	};
 	let this_month = month == snapshot.today.with_day(1).unwrap_or(snapshot.today);
 	let header = View()
-		.class("min-h-11 flex-row items-center justify-between gap-2")
-		.child(calm::section_heading(&month.format("%B %Y").to_string()))
+		.class("min-h-11 flex-row items-center justify-between")
+		.child(
+			Heading(2, month.format("%B %Y").to_string())
+				.class(DISPLAY)
+				.class("min-w-0 shrink text-xl max-[360px]:text-base"),
+		)
 		.child(
 			View()
 				.class("flex-row items-center")
 				.children((!this_month).then(|| {
 					let navigation = screen.navigation.clone();
 					let route = route.clone();
-					quiet_action("This month", Icon::Circle).on_press(move || {
-						navigation.replace(Recurring {
-							month: None,
-							..route.clone()
+					Pressable("This month")
+						.class("min-h-11 min-w-11 items-center justify-center rounded-lg")
+						.class(tone_class("hover:bg", MIST))
+						.child(
+							Text("This month")
+								.class("text-sm font-semibold max-[360px]:text-[0.8125rem]")
+								.class(tone_class("text", BALLPOINT)),
+						)
+						.on_press(move || {
+							navigation.replace(Recurring {
+								month: None,
+								..route.clone()
+							})
 						})
-					})
 				}))
 				.child(step(-1))
 				.child(step(1)),
@@ -1753,42 +1908,44 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.day
 		.get()
 		.filter(|date| date.with_day(1) == Some(month));
-	let cell_height = if wide { "min-h-[4.5rem]" } else { "min-h-12" };
+	// Borrow the phone gutters to fit seven 44-point targets even at 320.
+	let column = "min-w-11 flex-1 items-center justify-center";
 	let weekdays = View().class("w-full flex-row").aria_hidden(true).children(
 		["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(|name| {
-			View().class("min-w-0 flex-1 items-center py-1.5").child(
-				Text(name)
-					.class("text-[0.8125rem] font-bold")
-					.class(tone_class("text", INK_2)),
-			)
+			View()
+				.class(column)
+				.class("h-8")
+				.test_id(format!("recurring-{name}"))
+				.child(
+					Text(name)
+						.class("text-[0.8125rem] font-bold")
+						.class(tone_class("text", INK_2)),
+				)
 		}),
 	);
 	let grid = View()
 		.role(Role::Group)
 		.aria_label(format!("{} calendar", month.format("%B %Y")))
 		.test_id("recurring-calendar")
-		.class("w-full gap-1 rounded-xl border-2 p-2 min-[600px]:p-3")
-		.class(tone_class("border", RULE))
-		.class(tone_class("bg", PAPER))
+		.class("max-[360px]:-mx-3")
 		.child(weekdays)
-		.child(calm::rule(Rule::Light))
 		.children((0..weeks).map(|week| {
 			View()
-				.class("w-full flex-row gap-1")
+				.class("w-full flex-row")
 				.children((0..7).map(|weekday| {
 					let slot = week * 7 + weekday;
-					let Some(index) = slot.checked_sub(offset).filter(|index| *index < last.day())
+					let Some(date) = slot
+						.checked_sub(offset)
+						.and_then(|index| month.with_day(index + 1))
 					else {
-						return View()
-							.class("min-w-0 flex-1")
-							.class(cell_height)
-							.aria_hidden(true);
+						return View().class(column).class("h-11").aria_hidden(true);
 					};
-					let date = month.with_day(index + 1).unwrap_or(month);
-					let landing = &days[index as usize];
-					let names = landing
-						.iter()
-						.map(|schedule| {
+					let landing = &days[date.day0() as usize];
+					let settled = &paid[date.day0() as usize];
+					let active = !landing.is_empty() || !settled.is_empty();
+					let mut label = date.format("%A %-d %B").to_string();
+					if active {
+						let names = landing.iter().map(|schedule| {
 							format!(
 								"{} {}",
 								name(&schedule.row),
@@ -1797,227 +1954,133 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 									snapshot.account(schedule)
 								))
 							)
-						})
-						.collect::<Vec<_>>();
-					let settled = &paid[index as usize];
-					let paid_names = settled
-						.iter()
-						.map(|schedule| format!("{} paid", name(&schedule.row)))
-						.collect::<Vec<_>>();
-					let label = match (names.len(), paid_names.len()) {
-						(0, 0) => format!("{}, nothing scheduled", date.format("%A %-d %B")),
-						_ => format!(
-							"{}: {}",
-							date.format("%A %-d %B"),
-							names.into_iter().chain(paid_names).collect::<Vec<_>>().join(", ")
-						),
-					};
+						});
+						let paid_names = settled
+							.iter()
+							.map(|schedule| format!("{} paid", name(&schedule.row)));
+						label.push_str(": ");
+						label.push_str(&names.chain(paid_names).collect::<Vec<_>>().join(", "));
+					} else {
+						label.push_str(", nothing scheduled");
+					}
 					let today = date == snapshot.today;
 					let selected = chosen == Some(date);
-					let marks = landing.iter().take(3).map(|schedule| {
-						let category = snapshot
-							.envelope(schedule.row.envelope_id.as_deref())
-							.and_then(|envelope| emoji(&envelope.envelope.name));
-						match category {
-							Some(icon) => Text(icon.to_owned()).class("text-[0.8125rem] leading-4"),
-							None => Icon::Recurring.draw(
-								"size-3",
-								if tops_up(&schedule.row) {
-									INK_2
-								} else if schedule.row.amount_minor > 0 {
-									crate::theme::MINT.pen
-								} else {
-									crate::theme::CORAL.pen
-								},
-							),
-						}
-					});
-					// The day's net excludes transfers into savings.
-					let counted: Vec<_> = landing.iter().filter(|schedule| !tops_up(&schedule.row)).collect();
-					let net: i128 = counted.iter().map(|schedule| i128::from(schedule.row.amount_minor)).sum();
-					let currency = snapshot.month.as_ref().map(|month| month.currency_code.as_str()).unwrap_or_default();
-					// A day of only transfers to savings still shows what moves,
-					// in the sky blue that means money kept, not spent.
-					let moved: i128 = landing
-						.iter()
-						.filter(|schedule| tops_up(&schedule.row))
-						.map(|schedule| i128::from(schedule.row.amount_minor).abs())
-						.sum();
-					let (marker, total) = (!currency.is_empty()
-						&& (!counted.is_empty() || moved > 0))
-						.then(|| {
-							// Keep the sign with the icons so it never splits the amount.
-							let (figure, sign, hue) = if counted.is_empty() {
-								(moved, "→", crate::theme::SKY.pen)
-							} else if net > 0 {
-								(net, "+", crate::theme::MINT.pen)
-							} else if net < 0 {
-								(net.abs(), "−", crate::theme::CORAL.pen)
-							} else {
-								(0, "=", INK_2)
-							};
-							let marker = Text(sign)
-								.class("text-sm leading-4 font-bold")
-								.class(tone_class("text", hue));
-							let total = Text(day_figure(figure, currency))
-								.class(FIGURES)
-								.class("text-[0.8125rem] leading-4 font-semibold")
-								.class(tone_class("text", hue));
-							(marker, total)
-						})
-						.unzip();
-					let past = date < snapshot.today;
-					let ticks = settled
-						.iter()
-						.take(3usize.saturating_sub(landing.len()))
-						.map(|_| Icon::Check.draw("size-3", INK_3));
-					let more = (landing.len() + settled.len() > 3).then(|| {
-						Text(format!("+{}", landing.len() + settled.len() - 3))
-							.class("text-[0.8125rem] leading-4")
-							.class(tone_class("text", INK_2))
-					});
-					let mut cell = Pressable(label)
+					let mut number = View().class("size-8 rounded-xl items-center justify-center");
+					if active {
+						number = number.class(tone_class("bg", SELECT));
+					}
+					if today {
+						number = number
+							.class("border-2")
+							.class(tone_class("border", BALLPOINT));
+					}
+					Pressable(label)
+						.test_id(format!("recurring-day-{date}"))
 						.aria_pressed(selected)
-						.class("min-w-0 flex-1 items-center gap-1 rounded-lg py-1.5")
-						.class(cell_height)
+						.class(column)
+						.class("relative h-11 rounded-lg")
 						.class(tone_class("hover:bg", MIST))
 						.child(
-							View()
-								.class("size-7 items-center justify-center rounded-md")
-								.class(if today { "border-2" } else { "" })
-								.class(if today { tone_class("bg", SKY.wash) } else { String::new() })
-								.class(tone_class("border", BALLPOINT))
-								.child(
-									Text(date.day().to_string())
-										.class(FIGURES)
-										.class("text-sm")
-										.class(if today { "font-bold" } else { "" })
-										.class(tone_class("text", if today { BALLPOINT } else if past { INK_3 } else { INK })),
-								),
+							number.child(
+								Text(date.day().to_string())
+									.class("text-base tabular-nums")
+									.class(if active || today || selected {
+										"font-bold"
+									} else {
+										""
+									})
+									.class(tone_class(
+										"text",
+										if date < snapshot.today && !active {
+											INK_3
+										} else {
+											INK
+										},
+									)),
+							),
 						)
-						.child(
+						.children(selected.then(|| {
 							View()
 								.aria_hidden(true)
-								.class("flex-row flex-wrap items-center justify-center gap-1 pt-0.5")
-								.children(marker)
-								.children(marks)
-								.children(ticks)
-								.children(more),
-						)
-						.children(total.map(|total| total.aria_hidden(true)))
+								.class("absolute bottom-0.5 self-center h-0.5 w-5 rounded-md")
+								.class(tone_class("bg", BALLPOINT))
+						}))
 						.on_press({
 							let day = screen.day;
 							move || day.set((!selected).then_some(date))
-						});
-					if selected {
-						cell = cell.class(tone_class("bg", SELECT));
-					}
-					cell
+						})
 				}))
 		}));
-	let detail = match chosen {
-		None => {
-			Text("Choose a day to see what lands on it.")
-				.class("text-sm")
-				.class(tone_class("text", INK_2))
-		}
-		Some(date) => {
-			let landing = &days[date.day0() as usize];
-			let settled = &paid[date.day0() as usize];
-			View()
-				.class("gap-1")
-				.child(
-					Heading(3, date.format("%A %-d %B").to_string()).class("text-base font-bold"),
-				)
-				.children((landing.is_empty() && settled.is_empty()).then(|| {
-					Text("Nothing lands on this day.")
-						.class("text-sm")
-						.class(tone_class("text", INK_2))
-				}))
-				.children(landing.iter().map(|schedule| (schedule, false)).chain(settled.iter().map(|schedule| (schedule, true))).filter_map(|(schedule, done)| {
-					let id = schedule.row.id.clone()?;
-					let figure = amount(&schedule.row, snapshot.account(schedule));
-					Some(
-						screen
-							.navigation
-							.link_replace(
-								Recurring {
-									id: Some(id),
-									sheet: None,
-									..route.clone()
-								},
-								format!(
-									"{}, {}{}",
-									name(&schedule.row),
-									calm::spoken_amount(&figure),
-									if done { ", paid" } else { "" }
-								),
-							)
-							.role(Role::Link)
-							.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2")
-							.class(tone_class("hover:bg", MIST))
-							.child(calm::row_rule(Rule::Light))
-							.child(calm::one_line(
-								name(&schedule.row).to_owned(),
-								calm::Line::Body,
-								"",
-							))
-							.child(View().class("flex-1"))
-							.children(done.then(|| {
-								View()
-									.class("shrink-0 flex-row items-center gap-1")
-									.child(Icon::Check.draw("size-3.5", INK_3))
-									.child(Text("Paid").class("text-sm").class(tone_class("text", INK_2)))
-							}))
-							.child(
-								Text(shown(&schedule.row, snapshot.account(schedule)))
-									.class(FIGURES)
-									.class("shrink-0 text-sm")
-									.class(tone_class("text", shown_ink(&schedule.row))),
-							),
-					)
-				}))
-		}
+	let mut agenda = View().class("w-full").test_id("recurring-agenda");
+	let empty = |message: &str| {
+		Text(message.to_owned())
+			.class("text-sm py-2")
+			.class(tone_class("text", INK_2))
 	};
-	// What the month's schedules take and bring, as two chips over the grid.
-	let totals = snapshot.month.as_ref().map(|budget| {
-		let currency = budget.currency_code.as_str();
-		let (out, inward) = days.iter().chain(paid.iter()).flatten().filter(|schedule| !tops_up(&schedule.row)).fold((0_i64, 0_i64), |(out, inward), schedule| {
-			let minor = schedule.row.amount_minor;
-			if minor < 0 { (out.saturating_add(-minor), inward) } else { (out, inward.saturating_add(minor)) }
-		});
-		let chip = |label: &str, minor: i64, hue: Hue| {
-			View()
-				.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-1")
-				.class(tone_class("border", hue.pen))
-				.class(tone_class("bg", hue.wash))
-				.child(Text(label.to_owned()).class("text-sm font-semibold").class(tone_class("text", INK)))
-				.child(
-					Text(format_minor_for_code(minor, currency))
-						.class(FIGURES)
-						.class("text-sm font-bold")
-						.class(tone_class("text", hue.pen)),
-				)
-		};
-		View()
-			.class("flex-row flex-wrap gap-2")
-			.test_id("recurring-month-totals")
-			.child(chip("Going out", out, CORAL))
-			.child(chip("Coming in", inward, MINT))
-	});
-	View()
-		.class("w-full min-w-0 gap-3")
-		.child(header)
-		.child(
-			Text(
-				"Daily net (+ in, − out, = even) or top-ups only (→). Paid items (✓) are in Accounts.",
+	if let Some(date) = chosen {
+		let landing = &days[date.day0() as usize];
+		let settled = &paid[date.day0() as usize];
+		agenda = agenda
+			.child(Heading(3, date.format("%A %-d %B").to_string()).class("text-base font-bold"))
+			.children(
+				(landing.is_empty() && settled.is_empty())
+					.then(|| empty("Nothing lands on this day.")),
 			)
-			.class("text-sm")
-			.class(tone_class("text", INK_2)),
-		)
-		.children(totals)
+			.children(
+				landing
+					.iter()
+					.filter_map(|schedule| agenda_row(screen, snapshot, schedule, None, false)),
+			)
+			.children(
+				settled
+					.iter()
+					.filter_map(|schedule| agenda_row(screen, snapshot, schedule, None, true)),
+			)
+			.children(
+				(!landing.is_empty()).then(|| {
+					calendar_totals(snapshot, landing.iter().copied(), true).class("pt-2")
+				}),
+			);
+	} else {
+		let upcoming = days
+			.iter()
+			.enumerate()
+			.flat_map(|(index, items)| items.iter().map(move |schedule| (index, schedule)))
+			.filter_map(|(index, schedule)| {
+				let date = month.with_day(index as u32 + 1)?;
+				if date < snapshot.today {
+					return None;
+				}
+				agenda_row(screen, snapshot, schedule, Some(date), false)
+			})
+			.take(3)
+			.collect::<Vec<_>>();
+		agenda = agenda
+			.child(Heading(3, "Upcoming").class("text-base font-bold"))
+			.children(
+				upcoming
+					.is_empty()
+					.then(|| empty("No upcoming items in this month.")),
+			)
+			.children(upcoming);
+	}
+	let all = days.iter().chain(&paid).flatten().copied();
+	let totals = all
+		.clone()
+		.any(|schedule| !tops_up(&schedule.row))
+		.then(|| {
+			View()
+				.class("w-full gap-1")
+				.test_id("recurring-month-totals")
+				.child(Heading(3, "Month totals").class("text-base font-bold"))
+				.child(calendar_totals(snapshot, all, false))
+		});
+	View()
+		.class("w-full min-w-0")
+		.child(header)
 		.child(grid)
-		.child(detail)
+		.child(agenda.class("pt-3"))
+		.children(totals.map(|totals| totals.class("pt-3")))
 }
 
 // ── The inspector ───────────────────────────────────────────────────────
@@ -2971,7 +3034,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 							View()
 								.class("w-full max-w-[40rem] min-w-0")
 								.class(calendar_width)
-								.child(calendar(&screen, snapshot, wide)),
+								.child(calendar(&screen, snapshot)),
 						),
 				)
 		}
@@ -3060,11 +3123,11 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 #[cfg(test)]
 mod day_figure_tests {
 	#[test]
-	fn a_calendar_day_shows_whole_pounds_below_ten_thousand() {
+	fn calendar_totals_keep_every_penny() {
 		assert_eq!(super::day_figure(1_999, "GBP"), "£19.99");
 		assert_eq!(super::day_figure(196_000, "GBP"), "£1,960");
-		assert_eq!(super::day_figure(284_443, "GBP"), "£2,844");
-		assert_eq!(super::day_figure(1_250_000, "GBP"), "£12.5k");
+		assert_eq!(super::day_figure(284_443, "GBP"), "£2,844.43");
+		assert_eq!(super::day_figure(1_250_000, "GBP"), "£12,500");
 	}
 }
 

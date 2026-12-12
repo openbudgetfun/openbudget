@@ -73,3 +73,53 @@ fn the_native_faces_stay_compact() {
 		"the TrueType faces are {bytes} bytes; run python3 tools/fonts.py"
 	);
 }
+
+/// The iOS, Android, macOS, Windows and Linux targets share one font table.
+/// Its family must match the name embedded in the bundled TrueType face.
+#[test]
+fn mobile_and_desktop_use_only_noto_regular_for_every_role() {
+	let manifest = include_str!("../leptoskit.toml");
+	for role in ["body", "display", "figures"] {
+		let section = format!("[theme.fonts.{role}]");
+		let (_, rest) = manifest
+			.split_once(&section)
+			.unwrap_or_else(|| panic!("missing {section}"));
+		let table = rest.split("\n[").next().unwrap();
+		assert!(table.contains(r#"family = "Skribble Noto""#), "{section}");
+		assert!(
+			table.contains(r#"faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]"#),
+			"{section}"
+		);
+	}
+}
+
+#[test]
+fn web_roles_share_noto_without_a_substitute_bold_face() {
+	let css = stylesheet();
+	let root = css.split_once(":root {").unwrap().1.split_once('}').unwrap().0;
+	for role in ["body", "display", "figures"] {
+		let alias = format!("--{role}: ");
+		let family = root.split_once(&alias).unwrap().1.split_once(';').unwrap().0;
+		assert_eq!(family.split(',').next(), Some("\"Skribble Noto\""), "{role}");
+		assert!(!family.contains("Playful"), "{role}");
+	}
+
+	assert!(css.contains("font-synthesis-weight: auto;"));
+	let mut noto = BTreeSet::new();
+	for rule in css.split("@font-face {").skip(1) {
+		let face = rule.split_once('}').unwrap().0;
+		if face.contains("SkribbleLinearPlayful") {
+			assert!(face.contains(r#"font-family: "Skribble Linear Playful";"#));
+			continue;
+		}
+		assert!(face.contains(r#"font-family: "Skribble Noto";"#));
+		assert!(face.contains("font-weight: 400;"));
+		assert!(face.contains(r#"url("fonts/SkribbleNoto-Regular.ttf")"#));
+		let mut slices = urls(face, ".woff2").into_iter();
+		let slice = slices.next().expect("missing WOFF2 slice");
+		assert!(slices.next().is_none());
+		assert!(slice.starts_with("../fonts/SkribbleNoto-Regular."));
+		assert!(noto.insert(slice), "duplicate Noto slice");
+	}
+	assert!(noto.contains("../fonts/SkribbleNoto-Regular.latin.woff2"));
+}

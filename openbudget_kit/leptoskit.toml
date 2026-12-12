@@ -35,36 +35,21 @@ split = true
 wasm_opt = true
 precompress = true
 
-# Mirror the web declarations in assets/app.css for generated extension pages.
-# Every face is a Skribble font. Skribble Noto ships one weight and the native
-# hosts never synthesise bold, so the text family takes Skribble Linear
-# Playful Bold as its bold: a semibold or bold label draws in Playful Bold on
-# every host rather than falling back to regular on native and smearing on
-# the web. Noto's OFL is fonts/OFL-SkribbleNoto.txt; the Linear Playful faces
-# and fonts/OFL.txt come from openbudget_ui/assets/fonts.
+# All hosts use the family name embedded in the bundled font. Noto ships
+# only Regular. Leave heavier weights to renderers that support synthesis.
+# Keep the web aliases in assets/app.css in sync with these roles.
+# Noto is licensed under assets/fonts/OFL-SkribbleNoto.txt.
 [theme.fonts.body]
-family = "OpenBudget Text"
-faces = [
-  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
-  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
-]
+family = "Skribble Noto"
+faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]
 
-# Page titles: the text family, declared on its own so titles can change face
-# without touching body copy.
 [theme.fonts.display]
-family = "OpenBudget Text"
-faces = [
-  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
-  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
-]
+family = "Skribble Noto"
+faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]
 
-# Money: Linear Playful's figures all share one width, so amounts line up.
 [theme.fonts.figures]
-family = "Skribble Linear Playful"
-faces = [
-  { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
-  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
-]
+family = "Skribble Noto"
+faces = [{ file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 }]
 
 [native]
 update_contract = "mobile-v1"

@@ -454,16 +454,18 @@ async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 				envelope("bills", "Phone and internet", 1_000),
 				envelope("travel", "Travel", 5_000),
 			]);
-			let (tester, _) =
+			let (mut tester, _) =
 				ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
 			let back = next.checked_sub_months(Months::new(1)).unwrap();
 			let words = format!("Paid {}", day(back));
 			assert_eq!(tester.query_all_by_text(&words).len(), 1);
 			assert!(tester.query_all_by_text("Needs £900.00").is_empty());
-			// The calendar keeps it on the day it came out, ticked.
+			// The calendar keeps it on the day it came out.
 			tester
-				.find(&Finder::label(format!("{}: Rent paid", back.format("%A %-d %B"))))
+				.tap(&Finder::label(format!("{}: Rent paid", back.format("%A %-d %B"))))
 				.unwrap();
+			tester.find(&link(&format!("Rent, {}, paid", spoken(-90_000, "GBP")))).unwrap();
+			tester.find(&Finder::text("Paid")).unwrap();
 			// Without its creation date nothing says it was posted, so the
 			// next charge is still weighed against this month's money.
 			let mut fresh = household.row("rent");
@@ -1162,6 +1164,111 @@ async fn the_address_brings_back_the_old_calendar_and_an_open_edit_sheet() {
 }
 
 #[tokio::test]
+async fn calendar_aligns_dates_and_previews_the_next_three_in_their_own_currencies() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let first = today().with_day(1).unwrap() + Months::new(1);
+			let second = first + Days::new(1);
+			let mut home = Household::full();
+			home.schedules = json!([
+				schedule("rent", "everyday", "Rent", -90_000, second),
+				schedule("phone", "everyday", "Phone", -2_500, first),
+				schedule("insurance", "dollars", "Insurance", -1_200, second),
+				schedule(
+					"salary",
+					"everyday",
+					"Salary",
+					240_000,
+					first + Days::new(3)
+				),
+				schedule("unknown", "missing", "Unknown", -500, first + Days::new(3)),
+			]);
+			let route = Recurring {
+				month: Some(first.format("%Y-%m").to_string()),
+				..Recurring::new("home")
+			};
+			let (mut tester, _) = ready(&mut api, route, 320.0, &home).await;
+			for width in [320.0, 390.0, 1440.0] {
+				resize(&mut tester, width, 2600.0);
+				let frame = |id: &str| tester.find(&Finder::test_id(id)).unwrap().frame;
+				let grid = frame("recurring-calendar");
+				let agenda = frame("recurring-agenda");
+				assert!(agenda.y >= grid.y + grid.height - 1.0);
+				assert!((agenda.x + agenda.width / 2.0 - grid.x - grid.width / 2.0).abs() <= 1.0);
+				for index in 0..14 {
+					let date = first + Days::new(index);
+					let cell = frame(&format!("recurring-day-{date}"));
+					let header = frame(&format!("recurring-{}", date.format("%a")));
+					assert!(
+						(cell.x - header.x).abs() <= 1.0
+							&& (cell.width - header.width).abs() <= 1.0
+					);
+					assert!((cell.width - grid.width / 7.0).abs() <= 1.0);
+					assert!(
+						cell.width >= 44.0 && cell.height == 44.0,
+						"{width} {cell:?}"
+					);
+					assert!(cell.x >= 0.0 && cell.x + cell.width <= width + 1.0);
+					let week = (first.weekday().num_days_from_monday() + date.day0()) / 7;
+					assert!((cell.y - header.y - header.height - week as f32 * 44.0).abs() <= 1.0);
+				}
+				let rows = tester.find_all(&Finder::test_id("recurring-agenda-row"));
+				assert_eq!(rows.len(), 3);
+				for (name, date, minor, code, value) in [
+					("Phone", first, -2_500, "GBP", "GBP -£25.00"),
+					("Insurance", second, -1_200, "USD", "USD -$12.00"),
+					("Rent", second, -90_000, "GBP", "GBP -£900.00"),
+				] {
+					let label = format!("{name}, {}, {}", spoken(minor, code), full_day(date));
+					let row = tester.find(&link(&label)).unwrap().frame;
+					let amount = tester.find(&Finder::text(value)).unwrap().frame;
+					assert!(row.height >= 44.0 && row.y >= agenda.y);
+					assert!(
+						(row.x - agenda.x).abs() <= 1.0 && (row.width - agenda.width).abs() <= 1.0
+					);
+					assert!(
+						amount.y >= row.y && amount.y + amount.height <= row.y + row.height + 1.0
+					);
+					assert!((amount.x + amount.width - row.x - row.width).abs() <= 1.0);
+				}
+			}
+			for text in [
+				"Going out · GBP",
+				"£925",
+				"Going out · USD",
+				"$12",
+				"£2,400",
+				"Totals exclude items with an unavailable account or currency.",
+			] {
+				tester.find(&Finder::text(text)).unwrap();
+			}
+			absent(&tester, &Finder::text("£937"));
+			tester
+				.tap(&Finder::test_id(format!("recurring-day-{second}")))
+				.unwrap();
+			for text in ["Daily net · GBP", "Daily net · USD", "£900"] {
+				tester.find(&Finder::text(text)).unwrap();
+			}
+			assert_eq!(tester.query_all_by_text("$12").len(), 2);
+			assert_eq!(tester.query_all_by_text("−").len(), 2);
+			let empty = Finder::test_id(format!("recurring-day-{}", first + Days::new(2)));
+			tester.tap(&empty).unwrap();
+			tester
+				.find(&Finder::text("Nothing lands on this day."))
+				.unwrap();
+			tester.tap(&empty).unwrap();
+			tester.find(&Finder::text("Upcoming")).unwrap();
+			tester.tap(&button("Earlier month")).unwrap();
+			tester
+				.find(&Finder::text("No upcoming items in this month."))
+				.unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn calendar_marks_the_daily_net_separately_from_the_amount() {
 	LocalSet::new()
 		.run_until(async {
@@ -1183,14 +1290,27 @@ async fn calendar_marks_the_daily_net_separately_from_the_amount() {
 				..Recurring::new("home")
 			};
 			let (mut tester, _) = ready(&mut api, route, 320.0, &home).await;
-			for width in [320.0, 1440.0] {
+			for width in [320.0, 390.0, 1440.0] {
 				resize(&mut tester, width, 2600.0);
-				for (sign, total) in [("+", "£20"), ("−", "£10"), ("→", "£5"), ("=", "£0")]
+				for (index, (sign, total)) in [("+", "£20"), ("−", "£10"), ("→", "£5"), ("=", "£0")]
+					.into_iter()
+					.enumerate()
 				{
+					let date = first + Days::new(index as u64);
+					let cell = Finder::test_id(format!("recurring-day-{date}"));
+					tester.tap(&cell).unwrap();
 					let mark = tester.find(&Finder::text(sign)).unwrap().frame;
 					let amount = tester.find(&Finder::text(total)).unwrap().frame;
-					assert!(mark.y + mark.height <= amount.y + 1.0, "{width} {sign}");
+					let agenda = tester
+						.find(&Finder::test_id("recurring-agenda"))
+						.unwrap()
+						.frame;
+					assert!(mark.y >= agenda.y, "{width} {sign}");
+					assert!((mark.y - amount.y).abs() <= 2.0, "{width} {sign}");
+					assert!(mark.x + mark.width <= amount.x + 1.0, "{width} {sign}");
 					assert!((mark.x - amount.x).abs() < 24.0, "{width} {sign}");
+					tester.tap(&cell).unwrap();
+					absent(&tester, &Finder::text(sign));
 				}
 			}
 		})

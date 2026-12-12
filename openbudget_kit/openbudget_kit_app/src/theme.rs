@@ -6,22 +6,16 @@ use leptoskit_skribble::Tone;
 use leptoskit_skribble::colorway::Rgba;
 use leptoskit_skribble::ink::tone_class;
 
-/// The text voice: Skribble Noto for body copy, tables, forms, navigation
-/// and buttons, everywhere a person reads.
-///
-/// Noto ships one weight, and the native hosts never synthesise bold, so the
-/// family takes Skribble Linear Playful Bold as its bold (see
-/// `leptoskit.toml`). `font-semibold` and `font-bold` therefore draw strong
-/// labels, row titles and button labels in Playful Bold on every host: the
-/// regular weight reads, the bold one marks.
+/// Skribble Noto for body copy, controls and labels. Keep weight requests
+/// for hosts that can synthesise emphasis. On native hosts with only Regular,
+/// size, spacing and colour carry the hierarchy.
 pub const BODY: &str = "font-[var(--body)]";
 
 /// Page titles and headlines: the text family at its regular weight, so a
 /// title is set apart by size, never by a heavier pen.
 pub const DISPLAY: &str = "font-[var(--display)] font-normal";
 
-/// Amounts of money: Skribble Linear Playful Bold, whose figures all share
-/// one width, so a column of amounts lines up digit for digit.
+/// Amounts use the same Noto face, requesting bold and tabular digits.
 pub const FIGURES: &str = "font-[var(--figures)] font-bold tabular-nums";
 
 /// Room above and below large text: the hand-drawn faces reach past their
