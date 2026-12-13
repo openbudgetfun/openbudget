@@ -1,0 +1,14 @@
+### Immutable owner-local catalogue identities shared across private decisions.
+class: PurchaseReference
+serverOnly: true
+table: purchase_reference
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  reference: String
+  detailsJson: String
+indexes:
+  purchase_reference_idx:
+    fields: userId, entityId, reference
+    unique: true

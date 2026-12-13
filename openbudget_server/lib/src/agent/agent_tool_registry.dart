@@ -80,7 +80,7 @@ class AgentToolRegistry {
   }) => [
     if (scopedViews) ...[
       for (final spec in ProjectTools.specs)
-        if (canPropose || spec.name != ProjectTools.save)
+        if (canPropose || spec.readOnly)
           _tool(
             name: spec.name,
             description: spec.description,

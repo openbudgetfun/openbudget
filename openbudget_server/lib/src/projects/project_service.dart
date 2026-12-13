@@ -17,6 +17,32 @@ abstract final class ProjectService {
     throw const FormatException('Expected a small project object.');
   }
 
+  // Projections are server-owned. Neither a project edit nor a new draft
+  // copied from the editable fields can create or overwrite them.
+  static ProjectJson withPurchases(ProjectJson plan, ProjectJson projections) {
+    if (projections.isEmpty) return plan;
+    if (plan['flows'] is! List || (plan['flows']! as List).isEmpty) {
+      throw const FormatException('Keep at least one project item.');
+    }
+    return {
+      ...plan,
+      'flows': [
+        ...plan['flows']! as List,
+        for (final value in projections.values)
+          ...(value! as ProjectJson)['flows']! as List,
+      ],
+    };
+  }
+
+  static String encode(ProjectJson plan, ProjectJson projections) {
+    final value = jsonEncode({
+      ...plan,
+      if (projections.isNotEmpty) 'purchases': projections,
+    });
+    if (value.length > 65536) throw const FormatException('Draft too large.');
+    return value;
+  }
+
   static Future<ProjectJson> run(
     Session session,
     UuidValue owner,
@@ -78,19 +104,23 @@ abstract final class ProjectService {
       );
       if (row == null) throw NotFoundException(message: 'Project not found.');
       final plan = decode(row.planJson);
+      final purchases = plan.remove('purchases') as ProjectJson? ?? {};
       return {
         'projectId': id,
         'revision': row.revision,
         'plan': plan,
-        'report': ProjectForecast.calculate(plan, currency),
+        'purchases': purchases,
+        'report': ProjectForecast.calculate(
+          withPurchases(plan, purchases),
+          currency,
+        ),
       };
     }
     final plan = request['plan'];
     if (plan is! ProjectJson ||
         !{'simulate', 'save'}.contains(operation) ||
         !(keys.length == 1 ||
-            (operation == 'save' &&
-                keys.length == 3 &&
+            (keys.length == 3 &&
                 id is String &&
                 revision is int &&
                 revision > 0))) {
@@ -98,10 +128,30 @@ abstract final class ProjectService {
         'Use a plan alone or save with both projectId and revision.',
       );
     }
-    final report = ProjectForecast.calculate(plan, currency);
-    if (operation == 'simulate') return {'plan': plan, 'report': report};
+    var purchases = <String, Object?>{};
+    if (id is String && revision is int) {
+      final existing = await ProjectDraft.db.findFirstRow(
+        session,
+        where: (t) =>
+            t.id.equals(UuidValue.withValidation(id)) &
+            t.userId.equals(owner) &
+            t.entityId.equals(budget) &
+            t.revision.equals(revision),
+      );
+      if (existing == null)
+        throw ValidationException(
+          message: 'Project missing or changed. Reopen before editing.',
+        );
+      purchases = decode(existing.planJson)['purchases'] as ProjectJson? ?? {};
+    }
+    final report = ProjectForecast.calculate(
+      withPurchases(plan, purchases),
+      currency,
+    );
+    if (operation == 'simulate')
+      return {'plan': plan, 'purchases': purchases, 'report': report};
     final title = plan['title']! as String;
-    final json = jsonEncode(plan);
+    final json = encode(plan, purchases);
     final ProjectDraft saved;
     if (id is String && revision is int) {
       final uuid = UuidValue.withValidation(id);
@@ -140,6 +190,7 @@ abstract final class ProjectService {
     return {
       'projectId': saved.id.toString(),
       'revision': saved.revision,
+      'purchases': purchases,
       'plan': plan,
       'report': report,
     };

@@ -1,5 +1,7 @@
 import 'dart:math';
 
+part 'planned_purchase.dart';
+
 typedef ProjectJson = Map<String, Object?>;
 typedef _Flow = ({
   String date,
@@ -50,7 +52,11 @@ abstract final class ProjectForecast {
     throw const FormatException('Unexpected project fields.');
   }
 
-  static ProjectJson calculate(ProjectJson plan, String currency) {
+  static ProjectJson calculate(
+    ProjectJson plan,
+    String currency, {
+    bool allowEmpty = false,
+  }) {
     _object(plan, {
       'title',
       'scenario',
@@ -70,7 +76,7 @@ abstract final class ProjectForecast {
     final opening = _int(plan['openingMinor'], min: -maxMoney);
     final buffer = _int(plan['bufferMinor']);
     final raw = plan['flows'];
-    if (raw is! List || raw.isEmpty || raw.length > maxFlows) {
+    if (raw is! List || (raw.isEmpty && !allowEmpty) || raw.length > maxFlows) {
       throw const FormatException('Add 1–60 dated items.');
     }
     final flows = <_Flow>[];

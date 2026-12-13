@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:openbudget_server/src/agent/agent_access.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/projects/project_service.dart';
+import 'package:openbudget_server/src/projects/purchase_service.dart';
 import 'package:serverpod/serverpod.dart';
 
 class ProjectEndpoint extends Endpoint {
@@ -16,6 +17,17 @@ class ProjectEndpoint extends Endpoint {
     String request,
   ) async {
     try {
+      if (operation.startsWith('purchase.')) {
+        return jsonEncode(
+          await PurchaseService.run(
+            session,
+            requireAgentUserId(session),
+            entityId,
+            operation.substring('purchase.'.length),
+            ProjectService.decode(request),
+          ),
+        );
+      }
       return jsonEncode(
         await ProjectService.run(
           session,

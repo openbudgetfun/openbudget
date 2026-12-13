@@ -1,0 +1,17 @@
+### Owner-private purchase drafts. Views expire independently.
+class: PurchaseDecision
+serverOnly: true
+table: purchase_decision
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  userId: UuidValue, relation(parent=serverpod_auth_core_user, onDelete=Cascade)
+  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
+  title: String
+  projectId: UuidValue?, relation(parent=project_draft, onDelete=Cascade)
+  selectedPlan: String?
+  planJson: String
+  revision: int
+  updatedAt: DateTime, default=now
+indexes:
+  purchase_owner_idx:
+    fields: userId, entityId, updatedAt

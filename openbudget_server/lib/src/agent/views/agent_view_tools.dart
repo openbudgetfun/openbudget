@@ -200,6 +200,7 @@ class AgentViewTools {
       name == showView ||
       name == forecastWhatIf ||
       name == ProjectTools.simulate ||
+      name == PurchaseTools.compare ||
       decorates(name);
 
   /// Adds a saved view, its `url` and the `view` object to [text], the

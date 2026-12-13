@@ -6,7 +6,10 @@ import 'package:openbudget_server/src/agent/mcp/agent_control_tools.dart';
 import 'package:openbudget_server/src/agent/views/agent_view_service.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/projects/project_service.dart';
+import 'package:openbudget_server/src/projects/purchase_service.dart';
 import 'package:serverpod/serverpod.dart';
+
+part 'purchase_tools.dart';
 
 abstract final class ProjectTools {
   static const baseline = 'project_baseline';
@@ -100,6 +103,7 @@ abstract final class ProjectTools {
     },
   };
   static const specs = [
+    ...PurchaseTools.specs,
     AgentToolSpec(
       name: baseline,
       title: 'Read project starting cash',
@@ -139,7 +143,8 @@ abstract final class ProjectTools {
     ProjectJson args, {
     String? appName,
   }) async {
-    if (name == save && !context.canPropose) throw ForbiddenException();
+    if ((name == save || name == PurchaseTools.save) && !context.canPropose)
+      throw ForbiddenException();
     final request = {...args};
     final raw = request.remove('entityId');
     if (raw is! String) throw const FormatException('A budget is required.');
@@ -148,23 +153,34 @@ abstract final class ProjectTools {
       throw NotFoundException(message: 'Budget not found.');
     }
     final operation = switch (name) {
+      PurchaseTools.list => 'list',
+      PurchaseTools.save => 'save',
+      PurchaseTools.compare =>
+        request.containsKey('decision') ? 'simulate' : 'open',
       baseline => 'baseline',
       save => 'save',
       simulate => request.containsKey('projectId') ? 'open' : 'simulate',
       _ => throw const FormatException('Unknown project operation.'),
     };
-    final result = await ProjectService.run(
+    final purchase = PurchaseTools.specs.any((s) => s.name == name);
+    final run = purchase ? PurchaseService.run : ProjectService.run;
+    final result = await run(
       context.session,
       context.userId,
       entity,
       operation,
       request,
     );
-    if (name == simulate) {
-      final view = reportView(
-        result['plan']! as ProjectJson,
-        result['report']! as ProjectJson,
-      );
+    if (name == simulate || name == PurchaseTools.compare) {
+      final view = purchase
+          ? PurchaseTools.view(
+              result['decision']! as ProjectJson,
+              result['report']! as ProjectJson,
+            )
+          : reportView(
+              result['plan']! as ProjectJson,
+              result['report']! as ProjectJson,
+            );
       final saved = await AgentViewService().save(
         context.session,
         userId: context.userId,
