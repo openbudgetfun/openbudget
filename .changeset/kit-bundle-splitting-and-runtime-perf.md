@@ -3,7 +3,7 @@ openbudget_app: perf
 openbudget_server: chore
 ---
 
-# Reduce OpenBudget Kit bundle size, migrate to LeptosKit v0.5, and optimize runtime rendering
+# Reduce OpenBudget Kit bundle size and optimize runtime rendering
 
 Cuts initial web wire transfer on `/login` by 74% (2.01 MB to 508 KiB), first WebAssembly download by 40.6% raw / 27.8% brotli (1.83 MiB to 1.09 MiB; 547 KiB to 395 KiB brotli), and total WebAssembly size by 31%, while removing over 4,200 net lines of code:
 
