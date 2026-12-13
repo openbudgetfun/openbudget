@@ -646,7 +646,7 @@ mod route_tests {
 	use leptoskit_testing::WidgetTester;
 	use openbudget_serverpod_client::Client;
 	use openbudget_serverpod_client::Environment;
-	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::Owner;
 	use serde_json::Value;
 	use serde_json::json;
 

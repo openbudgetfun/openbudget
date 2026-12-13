@@ -677,7 +677,7 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 	let key = (
 		&route.entity_id,
 		generation,
-		session.jot.receipts_revision(),
+		session.jot().receipts_revision(),
 	);
 	let screen = Screen {
 		route: route.clone(),

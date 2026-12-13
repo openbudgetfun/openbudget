@@ -159,7 +159,7 @@ impl Scan {
 	}
 
 	/// The PDF's size before it is written, within a few hundred bytes.
-	pub fn estimated_bytes(&self) -> usize {
+	fn estimated_bytes(&self) -> usize {
 		DOCUMENT_OVERHEAD_BYTES + self.pages.iter().map(Page::cost).sum::<usize>()
 	}
 

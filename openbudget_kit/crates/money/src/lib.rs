@@ -2,8 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use num_bigint::BigUint;
-
 /// Largest minor-unit amount accepted by the Dart ledger and exact on the web.
 pub const MAX_SAFE_MINOR: i64 = 9_007_199_254_740_991;
 
@@ -25,8 +23,19 @@ pub fn normalize_currency_code(code: &str) -> String {
 
 /// Find a supported currency after normalizing its code.
 pub fn currency_for_code(code: &str) -> Option<&'static Currency> {
-	let code = normalize_currency_code(code);
-	CURRENCIES.iter().find(|currency| currency.code == code)
+	let bytes = code.trim().as_bytes();
+	if bytes.len() != 3 {
+		return None;
+	}
+	let key = [
+		bytes[0].to_ascii_uppercase(),
+		bytes[1].to_ascii_uppercase(),
+		bytes[2].to_ascii_uppercase(),
+	];
+	CURRENCIES
+		.binary_search_by(|currency| currency.code.as_bytes().cmp(&key))
+		.ok()
+		.map(|index| &CURRENCIES[index])
 }
 
 /// Return a currency's precision, or two decimals for an unknown code.
@@ -48,22 +57,33 @@ pub fn parse_money_input(text: &str, decimals: u8, allow_negative: bool) -> Opti
 		Some(_) => return None,
 		None => (false, text),
 	};
-	let cleaned: String = text.chars().filter(|c| *c != ',' && *c != ' ').collect();
-	let (whole, fraction) = cleaned.split_once('.').unwrap_or((&cleaned, ""));
-	if (whole.is_empty() && fraction.is_empty())
-		|| !whole.bytes().all(|c| c.is_ascii_digit())
-		|| !fraction.bytes().all(|c| c.is_ascii_digit())
-		|| fraction.len() > usize::from(decimals)
-	{
+	let mut magnitude = 0u64;
+	let mut has_digit = false;
+	let mut seen_dot = false;
+	let mut frac_digits = 0u8;
+	for byte in text.bytes() {
+		match byte {
+			b',' | b' ' => continue,
+			b'.' if !seen_dot => seen_dot = true,
+			b'0'..=b'9' => {
+				if seen_dot {
+					if frac_digits >= decimals {
+						return None;
+					}
+					frac_digits += 1;
+				}
+				has_digit = true;
+				magnitude = magnitude
+					.checked_mul(10)?
+					.checked_add(u64::from(byte - b'0'))?;
+			}
+			_ => return None,
+		}
+	}
+	if !has_digit {
 		return None;
 	}
-	let mut magnitude = 0u64;
-	for digit in whole.bytes().chain(fraction.bytes()) {
-		magnitude = magnitude
-			.checked_mul(10)?
-			.checked_add(u64::from(digit - b'0'))?;
-	}
-	for _ in fraction.len()..usize::from(decimals) {
+	for _ in frac_digits..decimals {
 		magnitude = magnitude.checked_mul(10)?;
 	}
 	if negative {
@@ -80,6 +100,20 @@ pub fn parse_money_input(text: &str, decimals: u8, allow_negative: bool) -> Opti
 /// Parse a non-negative plain amount into minor units.
 pub fn parse_minor_units(text: &str, decimals: u8) -> Option<i64> {
 	parse_money_input(text, decimals, false)
+}
+
+fn trim_leading_zeros(mut bytes: &[u8]) -> &[u8] {
+	while let [b'0', rest @ ..] = bytes {
+		bytes = rest;
+	}
+	bytes
+}
+
+fn trim_trailing_zeros(mut bytes: &[u8]) -> &[u8] {
+	while let [rest @ .., b'0'] = bytes {
+		bytes = rest;
+	}
+	bytes
 }
 
 /// Convert at an exact positive decimal rate, rounding half up on magnitude.
@@ -109,21 +143,85 @@ pub fn convert_minor_units(
 		return None;
 	}
 
-	let numerator = BigUint::parse_bytes(format!("{whole}{fraction}").as_bytes(), 10)?;
-	if numerator == BigUint::ZERO {
+	let whole = trim_leading_zeros(whole.as_bytes());
+	let fraction = trim_trailing_zeros(fraction.as_bytes());
+	if whole.is_empty() && fraction.is_empty() {
 		return None;
 	}
 
-	let ten = BigUint::from(10u8);
-	let scale = u32::try_from(fraction.len())
-		.ok()?
-		.checked_add(u32::from(from_decimals))?;
-	let denominator = ten.pow(scale);
-	let scaled = BigUint::from(minor.unsigned_abs()) * numerator * ten.pow(u32::from(to_decimals));
-	let rounded = (scaled + &denominator / 2u8) / denominator;
-	let magnitude = i64::try_from(rounded)
-		.ok()
-		.filter(|&amount| amount <= MAX_SAFE_MINOR)?;
+	if minor == 0 {
+		return Some(0);
+	}
+
+	let whole_len = whole.len();
+	let total_len = whole_len + fraction.len();
+	let (int_digits, trailing_int_zeros, leading_frac_zeros) = if to_decimals >= from_decimals {
+		let shift = usize::from(to_decimals - from_decimals);
+		if shift <= fraction.len() {
+			(whole_len + shift, 0, 0)
+		} else {
+			(total_len, shift - fraction.len(), 0)
+		}
+	} else {
+		let shift = usize::from(from_decimals - to_decimals);
+		if shift <= whole_len {
+			(whole_len - shift, 0, 0)
+		} else {
+			(0, 0, shift - whole_len)
+		}
+	};
+
+	let digit_at = |idx: usize| -> u8 {
+		if idx < whole_len {
+			whole[idx] - b'0'
+		} else {
+			fraction[idx - whole_len] - b'0'
+		}
+	};
+
+	// Exact right-to-left fractional pass: finishing at tenths (p = -1) leaves
+	// `carry == floor(minor_abs * frac_part)` and `last_digit == floor(10 * frac(product))`,
+	// so `last_digit >= 5` matches exact half-up rounding for arbitrary precision.
+	let minor_abs = u128::from(minor.unsigned_abs());
+	let mut carry = 0u128;
+	let mut last_digit = 0u8;
+	for idx in (int_digits..total_len).rev() {
+		let value = carry + minor_abs * u128::from(digit_at(idx));
+		last_digit = (value % 10) as u8;
+		carry = value / 10;
+	}
+	for _ in 0..leading_frac_zeros {
+		if carry == 0 {
+			last_digit = 0;
+			break;
+		}
+		last_digit = (carry % 10) as u8;
+		carry /= 10;
+	}
+
+	let max_safe = MAX_SAFE_MINOR as u128;
+	let mut total = 0u128;
+	for idx in 0..int_digits {
+		total = total
+			.checked_mul(10)?
+			.checked_add(minor_abs * u128::from(digit_at(idx)))?;
+		if total > max_safe {
+			return None;
+		}
+	}
+	for _ in 0..trailing_int_zeros {
+		total = total.checked_mul(10)?;
+		if total > max_safe {
+			return None;
+		}
+	}
+	total = total
+		.checked_add(carry)?
+		.checked_add(u128::from(last_digit >= 5))?;
+	if total > max_safe {
+		return None;
+	}
+	let magnitude = i64::try_from(total).ok()?;
 	Some(if minor < 0 { -magnitude } else { magnitude })
 }
 
@@ -141,27 +239,96 @@ pub fn money_input_error<'a>(
 	}
 }
 
-fn format_amount(minor: i128, decimals: u8, grouping: bool) -> String {
-	let digits = minor.unsigned_abs().to_string();
-	let precision = usize::from(decimals);
-	let padded = format!("{:0>width$}", digits, width = precision + 1);
-	let split = padded.len() - precision;
-	let whole = &padded[..split];
-	let mut output = String::new();
-	if minor < 0 {
-		output.push('-');
-	}
-	for (index, digit) in whole.bytes().enumerate() {
-		if grouping && index > 0 && (whole.len() - index) % 3 == 0 {
-			output.push(',');
+/// Format an unsigned minor-unit magnitude right-to-left into a 64-byte stack
+/// buffer. Caller must guarantee `decimals <= 62` so the ASCII output fits.
+fn format_unsigned_to_buf(
+	mut abs: u128,
+	decimals: u8,
+	grouping: bool,
+	buf: &mut [u8; 64],
+) -> &str {
+	let mut pos = buf.len();
+	if decimals > 0 {
+		for _ in 0..decimals {
+			pos -= 1;
+			buf[pos] = b'0' + (abs % 10) as u8;
+			abs /= 10;
 		}
-		output.push(char::from(digit));
+		pos -= 1;
+		buf[pos] = b'.';
 	}
-	if precision > 0 {
-		output.push('.');
-		output.push_str(&padded[split..]);
+	let mut group_count = 0u8;
+	loop {
+		if grouping && group_count == 3 {
+			pos -= 1;
+			buf[pos] = b',';
+			group_count = 0;
+		}
+		pos -= 1;
+		buf[pos] = b'0' + (abs % 10) as u8;
+		abs /= 10;
+		group_count += 1;
+		if abs == 0 {
+			break;
+		}
 	}
-	output
+	std::str::from_utf8(&buf[pos..]).expect("ASCII digits")
+}
+
+fn format_signed_amount(minor: i128, symbol: &str, decimals: u8, grouping: bool) -> String {
+	let neg = minor < 0;
+	let abs = minor.unsigned_abs();
+	let mut buf = [0u8; 64];
+	if decimals <= 62 {
+		let digits = format_unsigned_to_buf(abs, decimals, grouping, &mut buf);
+		let mut output = String::with_capacity(usize::from(neg) + symbol.len() + digits.len());
+		if neg {
+			output.push('-');
+		}
+		output.push_str(symbol);
+		output.push_str(digits);
+		output
+	} else {
+		let mut pos = buf.len();
+		let mut rem = abs;
+		while rem > 0 {
+			pos -= 1;
+			buf[pos] = b'0' + (rem % 10) as u8;
+			rem /= 10;
+		}
+		let digits = std::str::from_utf8(&buf[pos..]).expect("ASCII digits");
+		let zeros = usize::from(decimals) - digits.len();
+		let mut output =
+			String::with_capacity(usize::from(neg) + symbol.len() + 2 + usize::from(decimals));
+		if neg {
+			output.push('-');
+		}
+		output.push_str(symbol);
+		output.push_str("0.");
+		for _ in 0..zeros {
+			output.push('0');
+		}
+		output.push_str(digits);
+		output
+	}
+}
+
+fn push_uppercase(output: &mut String, text: &str) {
+	if text.is_ascii() {
+		for byte in text.bytes() {
+			output.push(char::from(byte.to_ascii_uppercase()));
+		}
+	} else {
+		for ch in text.chars() {
+			for upper in ch.to_uppercase() {
+				output.push(upper);
+			}
+		}
+	}
+}
+
+fn format_amount(minor: i128, decimals: u8, grouping: bool) -> String {
+	format_signed_amount(minor, "", decimals, grouping)
 }
 
 /// Format minor units for editing, without a symbol or grouping.
@@ -175,11 +342,7 @@ pub fn format_minor(minor: i64, currency: &Currency) -> String {
 }
 
 fn format_currency_amount(minor: i128, currency: &Currency) -> String {
-	let amount = format_amount(minor, currency.decimals, true);
-	match amount.strip_prefix('-') {
-		Some(unsigned) => format!("-{}{unsigned}", currency.symbol),
-		None => format!("{}{amount}", currency.symbol),
-	}
+	format_signed_amount(minor, currency.symbol, currency.decimals, true)
 }
 
 /// Format a grouped, two-decimal amount without a currency symbol.
@@ -197,13 +360,21 @@ pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
 		return format_currency_amount(minor, currency);
 	}
-	let code = normalize_currency_code(code);
-	let amount = format_amount(minor, 2, true);
-	if code.is_empty() {
-		amount
-	} else {
-		format!("{code} {amount}")
+	let trimmed = code.trim();
+	if trimmed.is_empty() {
+		return format_amount(minor, 2, true);
 	}
+	let neg = minor < 0;
+	let mut buf = [0u8; 64];
+	let digits = format_unsigned_to_buf(minor.unsigned_abs(), 2, true, &mut buf);
+	let mut output = String::with_capacity(trimmed.len() + 1 + usize::from(neg) + digits.len());
+	push_uppercase(&mut output, trimmed);
+	output.push(' ');
+	if neg {
+		output.push('-');
+	}
+	output.push_str(digits);
+	output
 }
 
 /// Aggregate signed minor units by normalized code. Returns `None` on overflow.
@@ -212,8 +383,23 @@ pub fn aggregate_minor_by_currency<'a>(
 ) -> Option<BTreeMap<String, i64>> {
 	let mut totals = BTreeMap::<String, i64>::new();
 	for (code, amount) in items {
-		let total = totals.entry(normalize_currency_code(code)).or_default();
-		*total = total.checked_add(amount)?;
+		let trimmed = code.trim();
+		if trimmed.is_ascii() && trimmed.len() <= 32 {
+			let mut buf = [0u8; 32];
+			for (dst, src) in buf.iter_mut().zip(trimmed.bytes()) {
+				*dst = src.to_ascii_uppercase();
+			}
+			let key = std::str::from_utf8(&buf[..trimmed.len()]).expect("ASCII code");
+			if let Some(total) = totals.get_mut(key) {
+				*total = total.checked_add(amount)?;
+			} else {
+				totals.insert(key.to_owned(), amount);
+			}
+		} else {
+			let key = trimmed.to_uppercase();
+			let total = totals.entry(key).or_default();
+			*total = total.checked_add(amount)?;
+		}
 	}
 	Some(totals)
 }
@@ -224,16 +410,46 @@ pub fn format_currency_breakdown(
 	include_currency_code: bool,
 	separator: &str,
 ) -> String {
-	totals
-		.iter()
-		.map(|(code, minor)| {
-			let amount = format_minor_for_code(*minor, code);
-			if include_currency_code && !code.is_empty() && currency_for_code(code).is_some() {
-				format!("{code} {amount}")
-			} else {
-				amount
+	if totals.is_empty() {
+		return String::new();
+	}
+	let mut output = String::with_capacity(totals.len() * (16 + separator.len()));
+	let mut buf = [0u8; 64];
+	for (index, (code, &minor)) in totals.iter().enumerate() {
+		if index > 0 {
+			output.push_str(separator);
+		}
+		if let Some(currency) = currency_for_code(code) {
+			if include_currency_code && !code.is_empty() {
+				output.push_str(code);
+				output.push(' ');
 			}
-		})
-		.collect::<Vec<_>>()
-		.join(separator)
+			if minor < 0 {
+				output.push('-');
+			}
+			output.push_str(currency.symbol);
+			output.push_str(format_unsigned_to_buf(
+				minor.unsigned_abs().into(),
+				currency.decimals,
+				true,
+				&mut buf,
+			));
+		} else {
+			let trimmed = code.trim();
+			if !trimmed.is_empty() {
+				push_uppercase(&mut output, trimmed);
+				output.push(' ');
+			}
+			if minor < 0 {
+				output.push('-');
+			}
+			output.push_str(format_unsigned_to_buf(
+				minor.unsigned_abs().into(),
+				2,
+				true,
+				&mut buf,
+			));
+		}
+	}
+	output
 }

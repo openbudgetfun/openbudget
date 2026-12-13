@@ -1,20 +1,19 @@
 //! Per-response browser policy for the SSR shell.
 
-use base64::Engine as _;
 use leptoskit::reactive::use_context;
+use leptoskit::server::ResponseOptions;
 use leptoskit::server::axum::http::HeaderValue;
 use leptoskit::server::axum::http::header::CONTENT_SECURITY_POLICY;
 
-/// Generates a fresh cryptographic CSP nonce for one SSR response.
-pub fn generate_nonce() -> String {
-	base64::engine::general_purpose::STANDARD_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
-}
-
-pub fn install(nonce: Option<&str>) {
-	let Some(response) = use_context::<leptoskit::server::ResponseOptions>() else {
+pub(super) fn install() {
+	let Some(response) = use_context::<ResponseOptions>() else {
 		return;
 	};
-	let policy = content_security_policy(&crate::services::configured_serverpod_api_url(), nonce);
+	let nonce = use_context::<crate::CspNonce>().map(|nonce| nonce.0);
+	let policy = content_security_policy(
+		&crate::services::configured_serverpod_api_url(),
+		nonce.as_deref(),
+	);
 	response.insert_header(CONTENT_SECURITY_POLICY, policy);
 }
 

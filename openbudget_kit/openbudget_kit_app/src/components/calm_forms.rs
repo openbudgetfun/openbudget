@@ -111,7 +111,13 @@ pub(crate) fn amount_keyboard(currency_code: &str) -> Keyboard {
 
 /// The last field of a form: Enter in it does what the form's primary
 /// button does, so a keyboard user need not leave the field to save.
+#[inline]
 pub(crate) fn submits(field: Element, submit: impl Fn() + Send + Sync + 'static) -> Element {
+	submits_inner(field, Box::new(submit))
+}
+
+#[inline(never)]
+fn submits_inner(field: Element, submit: Box<dyn Fn() + Send + Sync>) -> Element {
 	field.on(NativeEventSlot::Submit, move |_| {
 		submit();
 		EventOutcome::Handled
@@ -167,6 +173,7 @@ pub(crate) struct Choice {
 
 impl Choice {
 	/// Runs when this option is chosen by a press or an arrow key.
+	#[inline]
 	pub(crate) fn on_press(mut self, on_select: impl Fn() + Send + Sync + 'static) -> Self {
 		self.on_select = Some(Arc::new(on_select));
 		self
@@ -174,14 +181,16 @@ impl Choice {
 
 	/// Names the option for assistive technology when its visible label needs
 	/// its question to make sense.
+	#[inline]
 	pub(crate) fn aria_label(mut self, label: impl Into<String>) -> Self {
 		self.row = self.row.aria_label(label.into());
 		self
 	}
 
 	/// A stable identifier for tests.
+	#[inline]
 	pub(crate) fn test_id(mut self, id: impl Into<String>) -> Self {
-		self.row = self.row.test_id(id);
+		self.row = self.row.test_id(id.into());
 		self
 	}
 
@@ -207,30 +216,33 @@ pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Choice
 }
 
 /// Lay out short choices together when they fit comfortably on a phone.
+#[inline]
 #[track_caller]
 pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Choice>) -> Element {
-	let options: Vec<_> = options.into_iter().collect();
-	let lengths: Option<Vec<_>> = options
-		.iter()
-		.map(|option| {
-			option
+	choice_group_inner(label, options.into_iter().collect())
+}
+
+#[inline(never)]
+#[track_caller]
+fn choice_group_inner(label: &str, options: Vec<Choice>) -> Element {
+	let mut sum = 0usize;
+	let inline = !options.is_empty()
+		&& options.len() <= 3
+		&& options.iter().all(|option| {
+			let Some(text) = option
 				.row
 				.children
-				.last()?
-				.props
-				.text
-				.as_ref()
-				.map(|text| text.chars().count())
-		})
-		.collect();
-	let inline = lengths.is_some_and(|lengths| {
-		!lengths.is_empty()
-			&& lengths.len() <= 3
-			&& lengths.iter().all(|length| *length <= 12)
-			&& lengths.iter().sum::<usize>() <= 16
-	});
-	radio_group(
-		label,
+				.last()
+				.and_then(|child| child.props.text.as_ref())
+			else {
+				return false;
+			};
+			let len = text.chars().count();
+			sum += len;
+			len <= 12 && sum <= 16
+		});
+	radio_group_inner(
+		label.to_owned(),
 		if inline { "flex-row gap-4" } else { "gap-2" },
 		options,
 	)
@@ -239,14 +251,20 @@ pub(crate) fn choice_group(label: &str, options: impl IntoIterator<Item = Choice
 /// A radio group with one tab stop: Tab reaches the chosen option (or the
 /// first one that can be chosen), and the arrow keys, Home and End choose
 /// another and move focus to it, wrapping at the ends.
+#[inline]
 #[track_caller]
 pub(crate) fn radio_group(
 	label: impl Into<String>,
 	class: &str,
 	options: impl IntoIterator<Item = Choice>,
 ) -> Element {
+	radio_group_inner(label.into(), class, options.into_iter().collect())
+}
+
+#[inline(never)]
+#[track_caller]
+fn radio_group_inner(label: String, class: &str, options: Vec<Choice>) -> Element {
 	let focus = FocusRequest::new();
-	let options: Vec<_> = options.into_iter().collect();
 	let selected = options.iter().position(|option| option.selected);
 	let stop = selected
 		.or_else(|| options.iter().position(|option| option.enabled))
@@ -272,7 +290,7 @@ pub(crate) fn radio_group(
 	});
 	View()
 		.role(Role::RadioGroup)
-		.aria_label(label.into())
+		.aria_label(label)
 		.class(class)
 		.children(rows)
 		.on_key(move |key| {
@@ -335,12 +353,21 @@ fn choice_mark(selected: bool, focus: &FocusOutline) -> Element {
 /// A hand-drawn checkbox with a touch-sized target: the box is drawn at a
 /// fixed size in `rem`, and the control around it is 44 points square, so a
 /// thumb finds it on a phone. `name` is what is kept or included.
+#[inline]
 pub(crate) fn check(
 	name: impl Into<String>,
 	checked: bool,
 	toggle: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
-	let name = name.into();
+	check_inner(name.into(), checked, Box::new(toggle))
+}
+
+#[inline(never)]
+fn check_inner(
+	name: String,
+	checked: bool,
+	toggle: Box<dyn Fn(bool) + Send + Sync>,
+) -> Element {
 	let ink = components::checkbox(checked, 5, OPENBUDGET);
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
@@ -623,11 +650,11 @@ mod tests {
 	fn a_radio_group_is_one_tab_stop_and_arrows_choose_and_move_focus() {
 		use leptoskit::native::KeyPress;
 		use leptoskit::remember::ScreenState;
-		use leptoskit::reactive::owner::Owner;
-		use leptoskit::reactive::signal::RwSignal;
-		use leptoskit::reactive::traits::Get;
-		use leptoskit::reactive::traits::GetUntracked;
-		use leptoskit::reactive::traits::Set;
+		use leptoskit::reactive::Owner;
+		use leptoskit::reactive::RwSignal;
+		use leptoskit::reactive::Get;
+		use leptoskit::reactive::GetUntracked;
+		use leptoskit::reactive::Set;
 
 		let owner = Owner::new();
 		let screen = owner.with(ScreenState::new);
@@ -722,10 +749,10 @@ mod tests {
 	fn a_choice_that_moves_focus_elsewhere_keeps_it_there() {
 		use leptoskit::native::KeyPress;
 		use leptoskit::remember::ScreenState;
-		use leptoskit::reactive::owner::Owner;
-		use leptoskit::reactive::signal::RwSignal;
-		use leptoskit::reactive::traits::Get;
-		use leptoskit::reactive::traits::Set;
+		use leptoskit::reactive::Owner;
+		use leptoskit::reactive::RwSignal;
+		use leptoskit::reactive::Get;
+		use leptoskit::reactive::Set;
 
 		let owner = Owner::new();
 		let screen = owner.with(ScreenState::new);

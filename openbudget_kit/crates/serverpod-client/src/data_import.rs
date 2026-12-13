@@ -20,9 +20,6 @@ pub const DATA_IMPORT_PART_BYTES: usize = 300 * 1024;
 /// The most files one import takes.
 pub const DATA_IMPORT_MAX_FILES: usize = 12;
 
-/// The most bytes all of an import's files may hold together.
-pub const DATA_IMPORT_MAX_BYTES: usize = 40 * 1024 * 1024;
-
 /// The app an import reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +42,7 @@ pub enum DataImportSource {
 }
 
 /// Where an import stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataImportStatus {
 	Collecting,
@@ -57,7 +54,7 @@ pub enum DataImportStatus {
 }
 
 /// Something an import left out or changed, said once with a count.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataImportNote {
 	pub code: String,
@@ -66,7 +63,7 @@ pub struct DataImportNote {
 }
 
 /// One account an import will create or reuse.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataImportAccountView {
 	pub name: String,
@@ -75,18 +72,14 @@ pub struct DataImportAccountView {
 	pub on_budget: bool,
 	pub closed: bool,
 	pub transaction_count: i64,
-	#[serde(default)]
-	pub source_balance_minor: Option<i64>,
 	pub already_imported: bool,
 }
 
 /// What a preview found, before anything is written.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataImportSummary {
 	pub title: String,
-	#[serde(default)]
-	pub plan_currency_code: Option<String>,
 	pub accounts: Vec<DataImportAccountView>,
 	pub category_count: i64,
 	pub envelope_count: i64,
@@ -105,7 +98,7 @@ pub struct DataImportSummary {
 }
 
 /// How far applying an import has got.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataImportProgress {
 	/// accounts, plan, transactions, transfers, allocations, documents,
@@ -127,7 +120,7 @@ pub struct DataImportProgress {
 }
 
 /// One import, from its first file to the last record written.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataImport {
 	pub id: String,
@@ -144,12 +137,10 @@ pub struct DataImport {
 	#[serde(default)]
 	pub error: Option<String>,
 	pub created_at: String,
-	#[serde(default)]
-	pub applied_at: Option<String>,
 }
 
 /// A YNAB plan a token can read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YnabPlanChoice {
 	pub id: String,
@@ -159,7 +150,7 @@ pub struct YnabPlanChoice {
 }
 
 /// The plans a YNAB token can read, or why none could be read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YnabPlanList {
 	pub plans: Vec<YnabPlanChoice>,

@@ -414,8 +414,10 @@ fn missing_rate(own: String, currency: &str, budget: &str) -> Worth {
 /// How long ago `at` was, as a sentence ends: "just now", "5 minutes ago",
 /// "on 2 Dec 2026". `None` for a time that can't be read.
 pub(super) fn ago(at: &str, now_ms: i64) -> Option<String> {
-	let at: jiff::Timestamp = at.parse().ok()?;
-	let seconds = (now_ms - at.as_millisecond()) / 1000;
+	let at = chrono::DateTime::parse_from_rfc3339(at)
+		.ok()?
+		.with_timezone(&chrono::Utc);
+	let seconds = (now_ms - at.timestamp_millis()) / 1000;
 	let count = |n: i64, unit: &str| {
 		if n == 1 {
 			format!("1 {unit} ago")
@@ -428,7 +430,7 @@ pub(super) fn ago(at: &str, now_ms: i64) -> Option<String> {
 		60..3_600 => count(seconds / 60, "minute"),
 		3_600..86_400 => count(seconds / 3_600, "hour"),
 		86_400..604_800 => count(seconds / 86_400, "day"),
-		_ => format!("on {}", at.strftime("%-d %b %Y")),
+		_ => format!("on {}", at.format("%-d %b %Y")),
 	})
 }
 
@@ -497,8 +499,8 @@ pub(super) fn price_marker(holding: &WalletHolding, now: i64) -> Option<String> 
 	}
 	let at = holding.price_as_of.as_deref();
 	let age = at
-		.and_then(|at| at.parse::<jiff::Timestamp>().ok())
-		.map(|at| now - at.as_millisecond());
+		.and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+		.map(|at| now - at.timestamp_millis());
 	let old = holding.price_quality == PriceQuality::Cached
 		|| age.is_some_and(|age| age > STALE_PRICE_MS);
 	if !old {
@@ -964,7 +966,9 @@ mod tests {
 	const NOW: &str = "2026-12-03T12:00:00Z";
 
 	fn now() -> i64 {
-		NOW.parse::<jiff::Timestamp>().unwrap().as_millisecond()
+		chrono::DateTime::parse_from_rfc3339(NOW)
+			.unwrap()
+			.timestamp_millis()
 	}
 
 	fn holding(value: Option<i64>, quality: PriceQuality, as_of: Option<&str>) -> WalletHolding {

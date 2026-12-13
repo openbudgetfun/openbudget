@@ -34,7 +34,7 @@ pub enum InvoiceTaxRounding {
 }
 
 /// What is stored: an invoice is a draft until it is issued.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InvoiceStatus {
 	#[default]
@@ -44,7 +44,7 @@ pub enum InvoiceStatus {
 }
 
 /// What the owner sees, worked out from status, sends, payments and dates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InvoiceState {
 	#[default]
@@ -57,7 +57,7 @@ pub enum InvoiceState {
 	Voided,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InvoiceDeliveryKind {
 	#[default]
@@ -83,7 +83,6 @@ pub struct InvoiceProfile {
 	pub payment_details: Option<String>,
 	pub footer: Option<String>,
 	pub accent_color: String,
-	pub logo_mime_type: Option<String>,
 	pub payment_terms_days: i64,
 	pub default_tax_rate_basis_points: i64,
 	pub tax_rounding: InvoiceTaxRounding,
@@ -99,7 +98,6 @@ pub struct InvoiceProfileView {
 	pub profile: InvoiceProfile,
 	/// False until the owner saves details for the first time.
 	pub saved: bool,
-	pub next_number_preview: String,
 	/// The next number cannot go below this: numbers already used.
 	pub lowest_next_number: i64,
 	pub logo_url: Option<String>,
@@ -166,9 +164,7 @@ pub struct Contact {
 	pub phone: Option<String>,
 	pub tax_number: Option<String>,
 	pub address_lines: Option<String>,
-	pub city: Option<String>,
 	pub region: Option<String>,
-	pub postal_code: Option<String>,
 	pub country_code: Option<String>,
 }
 
@@ -232,7 +228,6 @@ pub struct Invoice {
 	pub due_date: String,
 	pub tax_inclusive: bool,
 	pub tax_registered: bool,
-	pub subtotal_minor: i64,
 	pub tax_minor: i64,
 	pub total_minor: i64,
 	pub paid_minor: i64,
@@ -241,9 +236,7 @@ pub struct Invoice {
 	pub customer_address: Option<String>,
 	pub notes: Option<String>,
 	pub reminders_enabled: bool,
-	pub reminders_sent: i64,
 	pub first_sent_at: Option<String>,
-	pub voided_at: Option<String>,
 	pub void_reason: Option<String>,
 }
 
@@ -260,7 +253,6 @@ pub struct InvoiceLine {
 	pub tax_rate_basis_points: i64,
 	pub net_minor: i64,
 	pub tax_minor: i64,
-	pub gross_minor: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -343,19 +335,6 @@ pub struct InvoiceDraftInput {
 	pub tax_inclusive: bool,
 	pub reminders_enabled: Option<bool>,
 	pub lines: Vec<InvoiceLineInput>,
-}
-
-/// Money an issued invoice is still expected to bring in.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ExpectedInvoiceIncome {
-	pub invoice_id: String,
-	pub number: Option<String>,
-	pub customer_name: Option<String>,
-	pub currency_code: String,
-	pub amount_minor: i64,
-	pub expected_on: String,
-	pub late: bool,
 }
 
 fn midnight(date: &str) -> String {
@@ -634,20 +613,6 @@ impl Client {
 			"invoice",
 			"voidInvoice",
 			&json!({"invoiceId": invoice_id, "reason": reason}),
-			Some(token),
-		)
-		.await
-	}
-
-	pub async fn expected_invoice_income(
-		&self,
-		token: &str,
-		entity_id: &str,
-	) -> Result<Vec<ExpectedInvoiceIncome>, Error> {
-		self.call(
-			"invoice",
-			"expectedIncome",
-			&json!({"entityId": entity_id}),
 			Some(token),
 		)
 		.await

@@ -7,6 +7,7 @@ use openbudget_agent_views::Envelopes;
 use openbudget_agent_views::ReplyView;
 use openbudget_agent_views::Widgets;
 use serde_json::Value;
+use sha2::Digest as _;
 
 use super::assistant_document;
 use crate::components::calm;
@@ -48,13 +49,15 @@ enum ViewKind {
 
 /// A view with server data and model-authored document kept separate.
 struct BudgetView {
-	rows: Vec<(String, Vec<(String, String)>)>,
+	rows: Vec<(String, Vec<(&'static str, String)>)>,
+	/// Model document already checked with `assistant_document::inspect`.
 	document: Option<String>,
 	envelopes: Envelopes,
-	data_key: String,
+	/// Length-prefixed SHA-256 of `data.envelopes`, avoiding JSON re-serialization.
+	data_fingerprint: [u8; 32],
 	fallback: String,
 	truncated: bool,
-	month: i32,
+	month_label: String,
 	currency: String,
 }
 
@@ -62,6 +65,7 @@ struct BudgetView {
 struct QuestionView {
 	question: String,
 	fallback: String,
+	/// Model document already checked with `assistant_document::inspect`.
 	document: Option<String>,
 }
 
@@ -90,6 +94,25 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	Some(ValidatedView { kind })
 }
 
+fn envelopes_fingerprint(rows: &[Value]) -> [u8; 32] {
+	let mut hasher = sha2::Sha256::new();
+	hasher.update((rows.len() as u64).to_le_bytes());
+	for row in rows {
+		if let Some(map) = row.as_object() {
+			hasher.update((map.len() as u64).to_le_bytes());
+			for (key, value) in map {
+				hasher.update((key.len() as u64).to_le_bytes());
+				hasher.update(key.as_bytes());
+				if let Some(text) = value.as_str() {
+					hasher.update((text.len() as u64).to_le_bytes());
+					hasher.update(text.as_bytes());
+				}
+			}
+		}
+	}
+	hasher.finalize().into()
+}
+
 fn budget(value: &Value, context: &ViewContext) -> Option<BudgetView> {
 	if value.get("currencyCode")?.as_str()? != context.currency {
 		return None;
@@ -102,54 +125,63 @@ fn budget(value: &Value, context: &ViewContext) -> Option<BudgetView> {
 	if fields.is_empty() || fields.len() > 3 {
 		return None;
 	}
-	let mut names = Vec::new();
+	let mut names = Vec::with_capacity(fields.len());
 	for field in fields {
-		let (key, label) = match field.as_str()? {
-			"assignedMinor" => ("assignedDisplay", "Assigned"),
-			"availableMinor" => ("availableDisplay", "Available"),
-			"goalUnderfundedMinor" => ("goalUnderfundedDisplay", "Goal underfunded"),
+		let (minor_key, display_key, label) = match field.as_str()? {
+			"assignedMinor" => ("assignedMinor", "assignedDisplay", "Assigned"),
+			"availableMinor" => ("availableMinor", "availableDisplay", "Available"),
+			"goalUnderfundedMinor" => {
+				("goalUnderfundedMinor", "goalUnderfundedDisplay", "Goal underfunded")
+			}
 			_ => return None,
 		};
-		if names.iter().any(|(existing, _)| *existing == key) {
+		if names.iter().any(|(_, existing, _)| *existing == display_key) {
 			return None;
 		}
-		names.push((key, label));
+		names.push((minor_key, display_key, label));
 	}
 	let raw_rows = value.get("data")?.get("envelopes")?;
-	let envelopes = Envelopes::from_json(raw_rows).ok()?;
-	let data_key = serde_json::to_string(raw_rows).ok()?;
-	let fallback = value.get("textFallback")?.as_str()?;
-	if fallback.len() > 16_384 {
-		return None;
-	}
 	let data = raw_rows.as_array()?;
 	if data.len() > 50 {
 		return None;
 	}
-	let mut rows = Vec::new();
+	let envelopes = Envelopes::from_json(raw_rows).ok()?;
+	let fallback = value.get("textFallback")?.as_str()?;
+	if fallback.len() > 16_384 {
+		return None;
+	}
+	let mut rows = Vec::with_capacity(data.len());
 	for row in data {
 		let name = row.get("name")?.as_str()?;
 		if name.is_empty() || row.get("id")?.as_str()?.is_empty() {
 			return None;
 		}
-		let mut cells = Vec::new();
-		for (key, label) in &names {
-			let display = row.get(*key)?.as_str()?;
-			let minor = key.replace("Display", "Minor");
-			row.get(&minor)?.as_str()?;
-			cells.push(((*label).to_owned(), display.to_owned()));
+		let mut cells = Vec::with_capacity(names.len());
+		for &(minor_key, display_key, label) in &names {
+			let display = row.get(display_key)?.as_str()?;
+			row.get(minor_key)?.as_str()?;
+			cells.push((label, display.to_owned()));
 		}
 		rows.push((name.to_owned(), cells));
 	}
-	let document = document(value)?;
+	let truncated = value.get("truncated")?.as_bool()?;
+	let document = document(value)?.filter(|doc| assistant_document::inspect(doc).supported);
+	let data_fingerprint = if document.is_some() {
+		envelopes_fingerprint(data)
+	} else {
+		[0; 32]
+	};
+	let month_label = chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1)
+		.map(|date| date.format("%B %Y").to_string())
+		.unwrap_or_default();
 	Some(BudgetView {
 		rows,
 		document,
 		envelopes,
-		data_key,
+		data_fingerprint,
 		fallback: fallback.to_owned(),
-		truncated: value.get("truncated")?.as_bool()?,
-		month,
+		truncated,
+		month_label,
 		currency: context.currency.clone(),
 	})
 }
@@ -163,10 +195,11 @@ fn question(value: &Value) -> Option<QuestionView> {
 	if fallback.is_empty() || fallback.len() > 2_000 {
 		return None;
 	}
+	let document = document(value)?.filter(|doc| assistant_document::inspect(doc).asks);
 	Some(QuestionView {
 		question: question.to_owned(),
 		fallback: fallback.to_owned(),
-		document: document(value)?,
+		document,
 	})
 }
 
@@ -180,31 +213,33 @@ fn document(value: &Value) -> Option<Option<String>> {
 
 /// Render trusted rows independently of a model document and its local inputs.
 pub fn render(view: ValidatedView, key: &str, ask: &Ask) -> Element {
-	match view.kind {
+	render_ref(&view, key, ask)
+}
+
+/// Render a pre-validated view by reference without re-validating or cloning
+/// its outer container.
+pub(crate) fn render_ref(view: &ValidatedView, key: &str, ask: &Ask) -> Element {
+	match &view.kind {
 		ViewKind::Budget(view) => render_budget(view, key, ask),
 		ViewKind::Question(view) => render_question(view, key, ask),
 	}
 }
 
-fn render_budget(view: BudgetView, key: &str, ask: &Ask) -> Element {
+fn render_budget(view: &BudgetView, key: &str, ask: &Ask) -> Element {
 	let mut card = View()
 		.class("gap-2")
 		.child(calm::section_heading("Budget data"))
-		.child(Text(
-			chrono::NaiveDate::from_ymd_opt(view.month / 100, (view.month % 100) as u32, 1)
-				.map(|date| date.format("%B %Y").to_string())
-				.unwrap_or_default(),
-		))
+		.child(Text(view.month_label.clone()))
 		.child(Text(view.currency.clone()));
 	if view.rows.is_empty() {
 		card = card.child(Text("No envelopes match."));
 	}
-	for (name, cells) in view.rows {
+	for (name, cells) in &view.rows {
 		let mut row = View()
 			.class("gap-1")
-			.child(Text(name).class("font-semibold"));
+			.child(Text(name.clone()).class("font-semibold"));
 		for (label, value) in cells {
-			row = row.child(calm::data_row(&label, None, &value));
+			row = row.child(calm::data_row(label, None, value));
 		}
 		card = card.child(row);
 	}
@@ -212,28 +247,24 @@ fn render_budget(view: BudgetView, key: &str, ask: &Ask) -> Element {
 		card = card.child(Text("Showing the first 50 matches."));
 	}
 	let mut rendered_document = None;
-	if let Some(document) = view
-		.document
-		.filter(|document| assistant_document::supported(document))
-	{
-		let initial = view.envelopes.clone();
-		let initial_key = view.data_key.clone();
-		let handler = ask.clone();
+	if let Some(document) = view.document.as_deref() {
+		let fingerprint = view.data_fingerprint;
 		let remembered = remember_keyed(&key, || {
+			let handler = ask.clone();
 			(
-				ReplyView::new(initial, Widgets::All)
+				ReplyView::new(view.envelopes.clone(), Widgets::All)
 					.on_ask(move |text| handler.answer(text)),
-				initial_key,
+				fingerprint,
 			)
 		});
-		let (reply, previous_key) = remembered.get_untracked();
-		if previous_key != view.data_key {
-			reply.set_envelopes(view.envelopes);
-			remembered.set((reply.clone(), view.data_key));
+		let (reply, previous_fingerprint) = remembered.get_untracked();
+		if previous_fingerprint != fingerprint {
+			reply.set_envelopes(view.envelopes.clone());
+			remembered.set((reply.clone(), fingerprint));
 		}
-		let rendered = reply.render(&document);
+		let rendered = reply.render(document);
 		if !rendered.partial && rendered.diagnostics.is_empty() {
-			rendered_document = Some(reply.view(move || document.clone()));
+			rendered_document = Some(rendered.element);
 		}
 	}
 	if let Some(document) = rendered_document {
@@ -243,35 +274,30 @@ fn render_budget(view: BudgetView, key: &str, ask: &Ask) -> Element {
 	} else {
 		card = card
 			.child(calm::section_heading("Budget summary"))
-			.child(Text(view.fallback));
+			.child(Text(view.fallback.clone()));
 	}
 	card
 }
 
-fn render_question(view: QuestionView, key: &str, ask: &Ask) -> Element {
-	let QuestionView {
-		question,
-		fallback,
-		document,
-	} = view;
-	if let Some(document) = document.filter(|document| assistant_document::asks(document)) {
-		let handler = ask.clone();
+fn render_question(view: &QuestionView, key: &str, ask: &Ask) -> Element {
+	if let Some(document) = view.document.as_deref() {
 		let remembered = remember_keyed(&key, || {
+			let handler = ask.clone();
 			ReplyView::new(Envelopes::empty(), Widgets::All)
 				.on_ask(move |text| handler.answer(text))
 		});
 		let reply = remembered.get_untracked();
-		let rendered = reply.render(&document);
+		let rendered = reply.render(document);
 		if !rendered.partial && rendered.diagnostics.is_empty() {
 			return View()
 				.class("gap-2")
 				.child(calm::section_heading("Choose an answer"))
-				.child(reply.view(move || document.clone()));
+				.child(rendered.element);
 		}
 	}
 	View()
 		.class("gap-2")
 		.child(calm::section_heading("One question"))
-		.child(Text(question))
-		.child(Text(fallback))
+		.child(Text(view.question.clone()))
+		.child(Text(view.fallback.clone()))
 }

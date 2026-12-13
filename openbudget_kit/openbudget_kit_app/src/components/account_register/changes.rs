@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use leptoskit::prelude::*;
+use leptoskit::reactive::ArcRwSignal;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionView;
-use leptoskit::reactive::signal::ArcRwSignal;
 
 use super::entry::Draft;
 use super::table::Ledger;
@@ -234,6 +234,7 @@ impl Ledger {
 	}
 
 	/// Whether [`Self::undo`] has something to undo now, for the Edit menu.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	pub(super) fn can_undo(&self) -> bool {
 		!self.busy()
 			&& self.ctx.memory.with(|state| {
@@ -566,8 +567,7 @@ impl Ledger {
 async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	use std::cell::RefCell;
 
-	use wasm_bindgen::JsCast as _;
-	use wasm_bindgen::closure::Closure;
+	use crate::navigation::WindowListener;
 
 	let Some(window) = web_sys::window() else {
 		return false;
@@ -579,17 +579,15 @@ async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	waiting();
 	let (send, receive) = futures::channel::oneshot::channel();
 	let send = RefCell::new(Some(send));
-	let listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
+	let listener = WindowListener::new("online", move |_| {
 		if let Some(send) = send.take() {
 			let _ = send.send(());
 		}
 	});
-	let _ = window.add_event_listener_with_callback("online", listener.as_ref().unchecked_ref());
 	if !online() {
 		let _ = receive.await;
 	}
-	let _ =
-		window.remove_event_listener_with_callback("online", listener.as_ref().unchecked_ref());
+	listener.remove();
 	true
 }
 

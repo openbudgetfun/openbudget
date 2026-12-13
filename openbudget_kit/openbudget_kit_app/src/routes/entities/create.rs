@@ -110,7 +110,7 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
 	};
-	let memory = session.setup.clone();
+	let memory = session.setup();
 
 	if !session.is_signed_in() {
 		let navigation = navigation.clone();

@@ -136,4 +136,167 @@ fn report_totals_keep_exact_digits_beyond_i64() {
 		format_minor_total_for_code(beyond_i64, "JPY"),
 		"¥9,223,372,036,854,775,809"
 	);
+	assert_eq!(
+		format_minor_total_for_code(i128::MIN, "USD"),
+		"-$1,701,411,834,604,692,317,316,873,037,158,841,057.28"
+	);
+}
+
+#[test]
+fn currencies_are_sorted_and_lookup_handles_edge_cases() {
+	assert!(
+		CURRENCIES.windows(2).all(|pair| pair[0].code < pair[1].code),
+		"CURRENCIES must be strictly sorted by ASCII uppercase code"
+	);
+	for currency in CURRENCIES {
+		assert_eq!(currency_for_code(currency.code), Some(currency));
+		assert_eq!(
+			currency_for_code(&currency.code.to_ascii_lowercase()),
+			Some(currency)
+		);
+	}
+	for invalid in ["", "US", "USDA", "123", "éa", "us d"] {
+		assert_eq!(currency_for_code(invalid), None, "{invalid}");
+	}
+	assert_eq!(currency_for_code("\tusd\n").map(|c| c.code), Some("USD"));
+}
+
+#[test]
+fn convert_minor_units_handles_edge_cases_and_precision_limits() {
+	// Zero minor units: valid rates yield 0 even with huge scale; invalid/zero rates yield None.
+	assert_eq!(convert_minor_units(0, "1.2345", 2, 8), Some(0));
+	assert_eq!(
+		convert_minor_units(0, "999999999999999999999999999999", 0, 255),
+		Some(0)
+	);
+	for invalid in ["", "0", "0.000", ".5", "2.", "-1", "bad"] {
+		assert_eq!(convert_minor_units(0, invalid, 2, 2), None, "{invalid}");
+	}
+
+	// Large positive shift (including trailing implicit integer zeros and 31+ decimal places).
+	assert_eq!(
+		convert_minor_units(1, "1", 0, 15),
+		Some(1_000_000_000_000_000)
+	);
+	assert_eq!(convert_minor_units(1, "1", 0, 16), None);
+	assert_eq!(convert_minor_units(42, "1.5", 0, 3), Some(63_000));
+	assert_eq!(
+		convert_minor_units(1, "0.000000000000000000000000000000001", 0, 33),
+		Some(1)
+	);
+	assert_eq!(
+		convert_minor_units(1, "0.000000000000000000000000000000001", 0, 48),
+		Some(1_000_000_000_000_000)
+	);
+	assert_eq!(
+		convert_minor_units(1, "0.000000000000000000000000000000001", 0, 49),
+		None
+	);
+
+	// Negative shift (including implicit leading fractional zeros and max u8 shift).
+	assert_eq!(convert_minor_units(500, "0.1", 2, 0), Some(1));
+	assert_eq!(convert_minor_units(-500, "0.1", 2, 0), Some(-1));
+	assert_eq!(convert_minor_units(499, "0.1", 2, 0), Some(0));
+	assert_eq!(convert_minor_units(5, "0.1", 2, 0), Some(0));
+	assert_eq!(convert_minor_units(MAX_SAFE_MINOR, "1", 255, 0), Some(0));
+	assert_eq!(convert_minor_units(MAX_SAFE_MINOR, "1", 15, 0), Some(9));
+	assert_eq!(
+		convert_minor_units(8_500_000_000_000_000, "1", 15, 0),
+		Some(9)
+	);
+	assert_eq!(
+		convert_minor_units(-8_500_000_000_000_000, "1", 15, 0),
+		Some(-9)
+	);
+	assert_eq!(
+		convert_minor_units(8_499_999_999_999_999, "1", 15, 0),
+		Some(8)
+	);
+
+	// Exact .5, 0.4999... (36+ decimals), negative minor, and leading/trailing zeros.
+	assert_eq!(convert_minor_units(1, "0.5", 0, 0), Some(1));
+	assert_eq!(convert_minor_units(-1, "0.5", 0, 0), Some(-1));
+	assert_eq!(convert_minor_units(2, "0.25", 0, 0), Some(1));
+	assert_eq!(
+		convert_minor_units(1, "0.499999999999999999999999999999999999", 0, 0),
+		Some(0)
+	);
+	assert_eq!(
+		convert_minor_units(-1, "0.499999999999999999999999999999999999", 0, 0),
+		Some(0)
+	);
+	assert_eq!(
+		convert_minor_units(2, "0.499999999999999999999999999999999999", 0, 0),
+		Some(1)
+	);
+	assert_eq!(
+		convert_minor_units(3, "0.499999999999999999999999999999999999", 0, 0),
+		Some(1)
+	);
+	assert_eq!(
+		convert_minor_units(1, "0.500000000000000000000000000000000001", 0, 0),
+		Some(1)
+	);
+	assert_eq!(convert_minor_units(1, "0001.500000", 0, 0), Some(2));
+	assert_eq!(convert_minor_units(123, " 0.0205 ", 0, 3), Some(2522));
+
+	// Boundary and overflow past MAX_SAFE_MINOR (including rounding-induced overflow).
+	assert_eq!(
+		convert_minor_units(1, "9007199254740991", 0, 0),
+		Some(MAX_SAFE_MINOR)
+	);
+	assert_eq!(
+		convert_minor_units(-1, "9007199254740991", 0, 0),
+		Some(-MAX_SAFE_MINOR)
+	);
+	assert_eq!(
+		convert_minor_units(1, "9007199254740990.5", 0, 0),
+		Some(MAX_SAFE_MINOR)
+	);
+	assert_eq!(
+		convert_minor_units(-1, "9007199254740990.5", 0, 0),
+		Some(-MAX_SAFE_MINOR)
+	);
+	assert_eq!(
+		convert_minor_units(
+			1,
+			"9007199254740991.49999999999999999999999999999999",
+			0,
+			0
+		),
+		Some(MAX_SAFE_MINOR)
+	);
+	assert_eq!(convert_minor_units(1, "9007199254740991.5", 0, 0), None);
+	assert_eq!(convert_minor_units(-1, "9007199254740991.5", 0, 0), None);
+	assert_eq!(convert_minor_units(1, "9007199254740992", 0, 0), None);
+	assert_eq!(
+		convert_minor_units(MAX_SAFE_MINOR, "1.00000000000000005", 0, 0),
+		Some(MAX_SAFE_MINOR)
+	);
+	assert_eq!(
+		convert_minor_units(MAX_SAFE_MINOR, "1.00000000000000006", 0, 0),
+		None
+	);
+	assert_eq!(convert_minor_units(-MAX_SAFE_MINOR - 1, "0.5", 0, 0), None);
+	assert_eq!(convert_minor_units(i64::MIN, "0.5", 0, 0), None);
+	assert_eq!(
+		convert_minor_units(1, "9999999999999999999999999999999999999999", 0, 0),
+		None
+	);
+}
+
+#[test]
+fn formats_high_precision_and_parses_spaced_inputs() {
+	assert_eq!(
+		format_minor_units(42, 65),
+		format!("0.{}42", "0".repeat(63))
+	);
+	assert_eq!(
+		format_minor_units(-42, 65),
+		format!("-0.{}42", "0".repeat(63))
+	);
+	assert_eq!(format_minor_units(0, 65), format!("0.{}", "0".repeat(65)));
+	assert_eq!(parse_money_input("- 1,234.50", 2, true), Some(-123450));
+	assert_eq!(parse_money_input(", . ,", 2, true), None);
+	assert_eq!(parse_money_input("0", 255, false), Some(0));
 }

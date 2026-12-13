@@ -10,6 +10,7 @@
 //!
 //! The view, the date and the chosen account live in the address, so a
 //! reload, a shared link and the back button all land on the same report.
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -168,7 +169,7 @@ fn statement(report: &TrialBalance) -> Element {
 					Text("Balanced")
 						.class(BODY)
 						.class("text-base font-bold")
-						.class(tone_class("text", FUNDED_PEN)),
+						.class(TEXT_FUNDED_PEN),
 				)
 		}
 		Verdict::OutBy(out) => {
@@ -194,7 +195,7 @@ fn problem(message: String) -> Element {
 		.child(
 			Alert(message)
 				.class("min-w-0 shrink text-base font-semibold")
-				.class(tone_class("text", OVERSPENT_PEN)),
+				.class(TEXT_OVERSPENT_PEN),
 		)
 }
 
@@ -217,6 +218,37 @@ fn normal_balance(kind: &str, row: &TrialBalanceRow) -> i64 {
 	}
 }
 
+struct ReportIndex<'a> {
+	rows_by_id: HashMap<&'a str, &'a TrialBalanceRow>,
+}
+
+impl<'a> ReportIndex<'a> {
+	fn new(report: &'a TrialBalance) -> Self {
+		let rows_by_id = report
+			.rows
+			.iter()
+			.map(|row| (row.ledger_account_id.as_str(), row))
+			.collect();
+		Self { rows_by_id }
+	}
+
+	fn row_by_id(&self, id: &str) -> Option<&'a TrialBalanceRow> {
+		self.rows_by_id.get(id).copied()
+	}
+
+	fn row_of(&self, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
+		account
+			.id
+			.as_deref()
+			.and_then(|id| self.row_by_id(id))
+	}
+
+	fn is_unused(&self, account: &LedgerAccount) -> bool {
+		self.row_of(account)
+			.is_none_or(|row| normal_balance(&account.account_type, row) == 0)
+	}
+}
+
 struct Group<'a> {
 	heading: &'static str,
 	kind: &'a str,
@@ -226,7 +258,7 @@ struct Group<'a> {
 	balance: Option<i64>,
 }
 
-fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group<'a>> {
+fn groups<'a>(accounts: &'a [LedgerAccount], index: &ReportIndex<'_>) -> Vec<Group<'a>> {
 	let mut groups: Vec<Group<'a>> = GROUPS
 		.iter()
 		.map(|(kind, heading)| {
@@ -250,7 +282,7 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 			.find(|group| group.kind == account.account_type)
 			.unwrap_or(&mut other);
 		group.accounts.push(account);
-		if let Some(row) = row_of(report, account) {
+		if let Some(row) = index.row_of(account) {
 			let balance = normal_balance(&account.account_type, row);
 			group.balance = Some(group.balance.unwrap_or(0) + balance);
 		}
@@ -267,17 +299,20 @@ fn groups<'a>(accounts: &'a [LedgerAccount], report: &TrialBalance) -> Vec<Group
 /// them: bank lines nobody has booked yet. Only accounts in the books'
 /// currency count, and only against today's trial balance, because a bank
 /// balance is always today's. Zero when everything is booked.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn unbooked(bank: &[Account], report: &TrialBalance) -> i64 {
+	unbooked_with_index(bank, report, &ReportIndex::new(report))
+}
+
+fn unbooked_with_index(bank: &[Account], report: &TrialBalance, index: &ReportIndex<'_>) -> i64 {
 	bank.iter()
 		.filter(|account| {
 			account.closed_at.is_none() && account.currency_code == report.currency_code
 		})
 		.filter_map(|account| {
 			let ledger = account.ledger_account_id.as_deref()?;
-			let booked = report
-				.rows
-				.iter()
-				.find(|row| row.ledger_account_id == ledger)
+			let booked = index
+				.row_by_id(ledger)
 				.map_or(0, |row| row.debit_minor - row.credit_minor);
 			Some(account.balance_minor - booked)
 		})
@@ -288,14 +323,14 @@ pub(crate) fn unbooked(bank: &[Account], report: &TrialBalance) -> i64 {
 /// what came in and what it kept after costs, each on its own sticker so the
 /// page answers "how are we doing" before anyone reads a table.
 fn summary(
-	accounts: &[LedgerAccount],
+	grouped: &[Group<'_>],
 	report: &TrialBalance,
 	wide: bool,
 	gap: i64,
 	book: Option<Element>,
 ) -> Element {
 	let balance = |kind: &str| -> i64 {
-		groups(accounts, report)
+		grouped
 			.iter()
 			.find(|group| group.kind == kind)
 			.and_then(|group| group.balance)
@@ -347,7 +382,7 @@ fn summary(
 					Text(label.to_uppercase())
 						.aria_hidden(true)
 						.class("text-[0.8125rem] font-bold tracking-wider")
-						.class(tone_class("text", INK)),
+						.class(TEXT_INK),
 				)
 				.child(
 					Text(value)
@@ -362,7 +397,7 @@ fn summary(
 					Text(note)
 						.aria_hidden(true)
 						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(TEXT_INK_2)
 				}));
 			let content = match (index, &book) {
 				(0, Some(book)) => View()
@@ -406,12 +441,16 @@ fn summary(
 
 /// Where the costs went: each expense account's share of the costs, as one
 /// hand-drawn bar with its key, so the biggest cost shows at a glance.
-fn costs_chart(accounts: &[LedgerAccount], report: &TrialBalance) -> Option<Element> {
+fn costs_chart(
+	accounts: &[LedgerAccount],
+	report: &TrialBalance,
+	index: &ReportIndex<'_>,
+) -> Option<Element> {
 	let mut costs: Vec<(String, i64)> = accounts
 		.iter()
 		.filter(|account| account.account_type == "expense")
 		.filter_map(|account| {
-			let minor = normal_balance("expense", row_of(report, account)?);
+			let minor = normal_balance("expense", index.row_of(account)?);
 			(minor > 0).then(|| (account.name.clone(), minor))
 		})
 		.collect();
@@ -644,13 +683,6 @@ fn profit_notes(figures: &[(i64, i64)], currency: &str) -> Vec<Option<(String, l
 		.collect()
 }
 
-fn row_of<'a>(report: &'a TrialBalance, account: &LedgerAccount) -> Option<&'a TrialBalanceRow> {
-	report
-		.rows
-		.iter()
-		.find(|row| Some(&row.ledger_account_id) == account.id.as_ref())
-}
-
 /// The account's own currency, named only when it is not the books'.
 fn foreign<'a>(account: &'a LedgerAccount, report: &TrialBalance) -> Option<&'a str> {
 	account
@@ -663,11 +695,13 @@ fn foreign<'a>(account: &'a LedgerAccount, report: &TrialBalance) -> Option<&'a 
 /// it: the trial balance, then the chart of accounts.
 #[component]
 pub fn Overview(accounts: Vec<LedgerAccount>, report: TrialBalance) -> Element {
+	let index = ReportIndex::new(&report);
+	let grouped = groups(&accounts, &index);
 	View().class("gap-6").child(trial_list(&report)).child(
 		View()
 			.class("gap-2")
 			.child(calm::section_heading("Chart of accounts"))
-			.child(chart_list(&accounts, &report, None)),
+			.child(chart_list(&accounts, &report, &index, &grouped, None)),
 	)
 }
 
@@ -700,14 +734,20 @@ fn trial_list(report: &TrialBalance) -> Element {
 
 /// The chart of accounts on a phone: a heading per group with its balance,
 /// then its accounts. `open` marks the account whose details are open.
-fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&Open>) -> Element {
+fn chart_list(
+	accounts: &[LedgerAccount],
+	report: &TrialBalance,
+	index: &ReportIndex<'_>,
+	grouped: &[Group<'_>],
+	open: Option<&Open>,
+) -> Element {
 	if accounts.is_empty() {
 		return calm::empty("No accounts yet.", None);
 	}
 	let currency = &report.currency_code;
 	View()
 		.class("gap-5")
-		.children(groups(accounts, report).into_iter().map(|group| {
+		.children(grouped.iter().map(|group| {
 			let total = Some(amount(group.balance.unwrap_or(0), currency));
 			let heading = View()
 				.class("flex-row flex-wrap items-end justify-between gap-x-3")
@@ -716,10 +756,11 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 					Text(total)
 						.class(FIGURES)
 						.class("text-sm font-semibold")
-						.class(tone_class("text", INK_2))
+						.class(TEXT_INK_2)
 				}));
-			let rows = group.accounts.into_iter().map(|account| {
-				let figure = row_of(report, account)
+			let rows = group.accounts.iter().map(|&account| {
+				let figure = index
+					.row_of(account)
 					.map(|row| amount(normal_balance(&account.account_type, row), currency));
 				let mut phrase = format!("{} {}", account.code, account.name);
 				if let Some(code) = foreign(account, report) {
@@ -742,7 +783,7 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 							.children(foreign(account, report).map(|code| {
 								Text(code.to_owned())
 									.class("text-sm")
-									.class(tone_class("text", INK_3))
+									.class(TEXT_INK_3)
 							})),
 					)
 					.child(match figure {
@@ -752,7 +793,7 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 						None => Text(amount(0, currency))
 							.class(FIGURES)
 							.class("ml-auto text-base text-end")
-							.class(tone_class("text", INK_3)),
+							.class(TEXT_INK_3),
 					});
 				match (open, &account.id) {
 					(Some(open), Some(id)) => {
@@ -768,10 +809,10 @@ fn chart_list(accounts: &[LedgerAccount], report: &TrialBalance, open: Option<&O
 							)
 							.role(Role::Link)
 							.class("rounded-lg px-1")
-							.class(tone_class("hover:bg", MIST))
+							.class(HOVER_BG_MIST)
 							.child(content);
 						if selected {
-							row.class(tone_class("bg", SELECT))
+							row.class(BG_SELECT)
 						} else {
 							row
 						}
@@ -816,7 +857,7 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 	let head = View()
 		.role(Role::Row)
 		.class("relative min-h-9 flex-row items-center gap-3 px-2")
-		.class(tone_class("bg", MIST))
+		.class(BG_MIST)
 		.child(ledger_layout::column("Code", "w-16", false))
 		.child(ledger_layout::column("Account", "min-w-0 flex-1", false))
 		.child(ledger_layout::column("Type", "w-24", false))
@@ -844,7 +885,7 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 		let line = View()
 			.role(Role::Row)
 			.class("relative min-h-11 flex-row items-center gap-3 px-2")
-			.class(tone_class("hover:bg", MIST))
+			.class(HOVER_BG_MIST)
 			.child(calm::row_rule(Rule::Light))
 			.child(cell("w-16", false, row.account_code.clone(), FIGURES))
 			.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
@@ -862,7 +903,7 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 				FIGURES,
 			));
 		if selected {
-			line.class(tone_class("bg", SELECT))
+			line.class(BG_SELECT)
 		} else {
 			line
 		}
@@ -900,9 +941,22 @@ fn trial_table(report: &TrialBalance, open: &Open) -> Element {
 		.child(statement(report))
 }
 
+#[cfg(test)]
+fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -> Element {
+	let index = ReportIndex::new(report);
+	let grouped = groups(accounts, &index);
+	chart_table_indexed(accounts, report, &index, &grouped, open)
+}
+
 /// The chart of accounts as a compact table, grouped, with each group's
 /// balance on the report's date.
-fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -> Element {
+fn chart_table_indexed(
+	accounts: &[LedgerAccount],
+	report: &TrialBalance,
+	index: &ReportIndex<'_>,
+	grouped: &[Group<'_>],
+	open: &Open,
+) -> Element {
 	if accounts.is_empty() {
 		return calm::empty("No accounts yet.", None);
 	}
@@ -910,15 +964,15 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 	let head = View()
 		.role(Role::Row)
 		.class("relative min-h-9 flex-row items-center gap-3 px-2")
-		.class(tone_class("bg", MIST))
+		.class(BG_MIST)
 		.child(ledger_layout::column("Code", "w-16", false))
 		.child(ledger_layout::column("Account", "min-w-0 flex-1", false))
 		.child(ledger_layout::column("Balance", "w-32", true));
 	let show_unused = open.unused.get();
 	let hidden = accounts
 		.iter()
-		.filter(|account| unused(report, account))
 		.filter(|account| account.id.is_some() && account.id != open.account)
+		.filter(|account| index.is_unused(account))
 		.count();
 	let mut table = View()
 		.role(Role::Table)
@@ -927,7 +981,6 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 		.class("w-full")
 		.child(head)
 		.child(calm::rule(Rule::Light));
-	let grouped = groups(accounts, report);
 	let balance_of = |kind: &str| {
 		grouped
 			.iter()
@@ -973,19 +1026,22 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 					let total = group.balance.unwrap_or(0);
 					// A zero total reads as quietly as a zero row.
 					let style = if total == 0 {
-						format!("{FIGURES} {}", tone_class("text", INK_3))
+						format!("{FIGURES} {TEXT_INK_3}")
 					} else {
 						format!("{FIGURES} font-bold")
 					};
 					cell("w-32", true, amount(total, currency), &style)
 				}),
 		);
-		for account in group.accounts {
+		for &account in &group.accounts {
 			let Some(id) = account.id.clone() else {
 				continue;
 			};
 			let selected = open.account.as_deref() == Some(id.as_str());
-			if !show_unused && !selected && unused(report, account) {
+			let balance = index
+				.row_of(account)
+				.map(|row| normal_balance(&account.account_type, row));
+			if !show_unused && !selected && balance.is_none_or(|minor| minor == 0) {
 				continue;
 			}
 			let name = open
@@ -1008,33 +1064,28 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.children(foreign(account, report).map(|code| {
 					Text(code.to_owned())
 						.class("text-[0.8125rem] font-semibold")
-						.class(tone_class("text", INK_3))
+						.class(TEXT_INK_3)
 				}));
 			let line = View()
 				.role(Role::Row)
 				.class("relative min-h-11 flex-row items-center gap-3 px-2")
-				.class(tone_class("hover:bg", MIST))
+				.class(HOVER_BG_MIST)
 				.child(calm::row_rule(Rule::Light))
 				.child(cell("w-16", false, account.code.clone(), FIGURES))
 				.child(View().role(Role::Cell).class("min-w-0 flex-1").child(name))
-				.child(match row_of(report, account) {
-					Some(row) => cell(
-						"w-32",
-						true,
-						amount(normal_balance(&account.account_type, row), currency),
-						FIGURES,
-					),
+				.child(match balance {
+					Some(minor) => cell("w-32", true, amount(minor, currency), FIGURES),
 					// An account nothing has touched reads as a quiet zero,
 					// not a gap.
 					None => cell(
 						"w-32",
 						true,
 						amount(0, currency),
-						&format!("{FIGURES} {}", tone_class("text", INK_3)),
+						&format!("{FIGURES} {TEXT_INK_3}"),
 					),
 				});
 			table = table.child(if selected {
-				line.class(tone_class("bg", SELECT))
+				line.class(BG_SELECT)
 			} else {
 				line
 			});
@@ -1089,7 +1140,7 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 				.child(
 					calm::action(label)
 						.test_id("books-chart-unused")
-						.class(tone_class("text", INK_2))
+						.class(TEXT_INK_2)
 						.on_press(move || unused.update(|shown| *shown = !*shown)),
 				)
 		}))
@@ -1097,13 +1148,15 @@ fn chart_table(accounts: &[LedgerAccount], report: &TrialBalance, open: &Open) -
 
 /// An account nothing has moved by the report's date: no row, or a row
 /// that nets to nothing.
+#[cfg(test)]
 fn unused(report: &TrialBalance, account: &LedgerAccount) -> bool {
-	row_of(report, account).is_none_or(|row| normal_balance(&account.account_type, row) == 0)
+	ReportIndex::new(report).is_unused(account)
 }
 
 /// One account's details: what it is and where it stood on the date.
 fn account_detail(
 	snapshot: &Snapshot,
+	index: &ReportIndex<'_>,
 	id: &str,
 	route: &Books,
 	navigation: &Navigation,
@@ -1113,7 +1166,7 @@ fn account_detail(
 		.accounts
 		.iter()
 		.find(|account| account.id.as_deref() == Some(id));
-	let row = report.rows.iter().find(|row| row.ledger_account_id == id);
+	let row = index.row_by_id(id);
 	let (code, name, kind) = match (account, row) {
 		(Some(account), _) => (&account.code, &account.name, &account.account_type),
 		(None, Some(row)) => (&row.account_code, &row.account_name, &row.account_type),
@@ -1139,7 +1192,7 @@ fn account_detail(
 					Text(code.clone())
 						.class(FIGURES)
 						.class("text-sm")
-						.class(tone_class("text", INK_3)),
+						.class(TEXT_INK_3),
 				)
 				.child(Heading(2, name.clone()).class(DISPLAY).class("text-xl")),
 		)
@@ -1155,7 +1208,7 @@ fn account_detail(
 				.child(
 					Text(label.to_owned())
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(TEXT_INK_2),
 				)
 				.child(Text(value.clone()).class("text-base")),
 			format!("{label}: {value}"),
@@ -1198,7 +1251,7 @@ fn account_detail(
 			body.child(
 				Text(format!("Nothing posted to this account by {date}."))
 					.class("py-2 text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(TEXT_INK_2),
 			)
 		}
 	};
@@ -1212,7 +1265,7 @@ fn account_detail(
 		View().class("pt-3 gap-1").child(entries).child(
 			Text("Entries lists every account's entries together.")
 				.class("text-sm")
-				.class(tone_class("text", INK_3)),
+				.class(TEXT_INK_3),
 		),
 	);
 	Some((header, body))
@@ -1372,20 +1425,20 @@ fn date_tools(screen: &Screen, snapshot: &Snapshot, request: ReportRequest) -> E
 		.enabled(!matches!(request, ReportRequest::Loading))
 		.class(BODY)
 		.class("min-h-11 min-[900px]:min-h-9 flex-row items-center gap-2 rounded-lg border px-3")
-		.class(tone_class("border", CONTROL))
-		.class(tone_class("bg", PAPER))
-		.class(tone_class("hover:bg", MIST))
+		.class(BORDER_CONTROL)
+		.class(BG_PAPER)
+		.class(HOVER_BG_MIST)
 		.on_press(move || calendar.open(date))
 		.child(
 			Text("As of")
 				.class("text-sm font-medium")
-				.class(tone_class("text", INK_2)),
+				.class(TEXT_INK_2),
 		)
 		.child(
 			Text(shown)
 				.class(FIGURES)
 				.class("text-sm font-semibold")
-				.class(tone_class("text", INK)),
+				.class(TEXT_INK),
 		)
 		.child(calm::chevron());
 	let mut tools = View()
@@ -1519,15 +1572,17 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			})
 		}
 		State::Ready(snapshot, _) => {
+			let report = &snapshot.report;
+			let accounts = &snapshot.accounts;
+			let index = ReportIndex::new(report);
+			let grouped = groups(accounts, &index);
 			detail = route
 				.account
 				.as_deref()
-				.and_then(|id| account_detail(snapshot, id, route, navigation));
-			let report = &snapshot.report;
-			let accounts = &snapshot.accounts;
+				.and_then(|id| account_detail(snapshot, &index, id, route, navigation));
 			let in_words = Text(format!("All figures in {}", report.currency_code))
 				.class("text-sm")
-				.class(tone_class("text", INK_2));
+				.class(TEXT_INK_2);
 			// The four figures lead on every width: two by two on a phone,
 			// in a row on a desk.
 			let glance = matches!(segment, Segment::TrialBalance | Segment::Chart)
@@ -1542,7 +1597,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					}
 					let gap = match bank.state() {
 						AccountsState::Ready(bank) if snapshot.date == snapshot.today => {
-							unbooked(&bank, report)
+							unbooked_with_index(&bank, report, &index)
 						}
 						_ => 0,
 					};
@@ -1574,7 +1629,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 								})
 							})
 					});
-					summary(accounts, report, wide, gap, book)
+					summary(&grouped, report, wide, gap, book)
 				});
 			let balanced = report.total_debit_minor == report.total_credit_minor
 				&& (report.total_debit_minor != 0 || report.rows.is_empty());
@@ -1591,7 +1646,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 							.child(
 								Text("Balanced")
 									.class("text-[0.8125rem] font-semibold")
-									.class(tone_class("text", INK)),
+									.class(TEXT_INK),
 							)
 					}))
 			};
@@ -1603,7 +1658,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					.children((count > 0).then(|| {
 						View()
 							.class("rounded-md px-2 py-0.5")
-							.class(tone_class("bg", MIST_2))
+							.class(BG_MIST_2)
 							.child(
 								Text(if count == 1 {
 									"1 account".to_owned()
@@ -1611,7 +1666,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 									format!("{count} accounts")
 								})
 								.class("text-[0.8125rem] font-semibold")
-								.class(tone_class("text", INK_2)),
+								.class(TEXT_INK_2),
 							)
 					}))
 			};
@@ -1645,7 +1700,10 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 								.child(trial_heading())
 								.child(in_words)
 								.child(trial_table(report, &open))
-								.children(costs_chart(accounts, report).map(|chart| chart.class("pt-6"))),
+								.children(
+									costs_chart(accounts, report, &index)
+										.map(|chart| chart.class("pt-6")),
+								),
 						)
 						.child(
 							View()
@@ -1655,9 +1713,11 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 								.child(
 									Text("Balances on the same date")
 										.class("text-sm")
-										.class(tone_class("text", INK_2)),
+										.class(TEXT_INK_2),
 								)
-								.child(chart_table(accounts, report, &open)),
+								.child(chart_table_indexed(
+									accounts, report, &index, &grouped, &open,
+								)),
 						)
 				}
 				(Segment::Chart, true) => {
@@ -1665,7 +1725,9 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						.class("w-full gap-2")
 						.child(calm::section_heading("Chart of accounts"))
 						.child(in_words)
-						.child(chart_table(accounts, report, &open))
+						.child(chart_table_indexed(
+							accounts, report, &index, &grouped, &open,
+						))
 				}
 				(Segment::TrialBalance, false) => {
 					View()
@@ -1679,7 +1741,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						.class("w-full gap-2")
 						.child(calm::section_heading("Chart of accounts"))
 						.child(in_words)
-						.child(chart_list(accounts, report, Some(&open)))
+						.child(chart_list(accounts, report, &index, &grouped, Some(&open)))
 				}
 				(Segment::Entries | Segment::Receipts, _) => View(),
 			};
@@ -1714,7 +1776,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					View()
 						.aria_hidden(true)
 						.class("absolute top-0 bottom-0 left-0 w-px")
-						.class(tone_class("bg", RULE)),
+						.class(BG_RULE),
 				)
 				.child(ledger_layout::docked_header(header.clone()))
 				.child(ledger_layout::pane(detail.clone()).class("grow")),
@@ -1743,7 +1805,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(BG_PAPER)
 		.child(
 			View()
 				.class("min-h-0 min-w-0 flex-1 flex-row")

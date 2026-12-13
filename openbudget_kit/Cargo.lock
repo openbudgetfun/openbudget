@@ -3218,7 +3218,6 @@ dependencies = [
  "leptoskit_reactive",
  "leptoskit_rive",
  "leptoskit_yoga",
- "roxmltree",
  "serde",
  "serde_json",
 ]
@@ -4396,7 +4395,6 @@ dependencies = [
 name = "openbudget-money"
 version = "0.1.0"
 dependencies = [
- "num-bigint",
  "serde_json",
 ]
 
@@ -4406,11 +4404,11 @@ version = "0.1.0"
 dependencies = [
  "leptoskit_plugin_http",
  "openbudget-reader-types",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "url",
  "uuid",
 ]
 
@@ -4442,18 +4440,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "url",
 ]
 
 [[package]]
 name = "openbudget_kit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "leptoskit",
  "leptoskit_router",
+ "leptoskit_web",
  "openbudget_kit_app",
  "openbudget_kit_backend",
  "tower-http",
+ "uuid",
 ]
 
 [[package]]
@@ -4482,7 +4482,6 @@ dependencies = [
  "leptoskit",
  "leptoskit_bridge",
  "leptoskit_build",
- "leptoskit_l10n",
  "leptoskit_plugin_document_picker",
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_linking",
@@ -4623,7 +4622,6 @@ dependencies = [
 name = "openbudget_messages"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "leptoskit_l10n",
  "leptoskit_l10n_codegen",
  "serde_json",
@@ -5402,15 +5400,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f35ee2729c56bb610f6dba436bf78135f728b7373bdffae2ec815b2d3eb98cc3"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "roxmltree"
-version = "0.21.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
-dependencies = [
- "memchr",
 ]
 
 [[package]]

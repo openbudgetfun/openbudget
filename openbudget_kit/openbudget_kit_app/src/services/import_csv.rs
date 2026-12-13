@@ -38,79 +38,117 @@ enum Field {
 
 type Record = (usize, Result<Vec<String>, &'static str>);
 
-fn records(csv: &str) -> Vec<Record> {
-	let csv = csv.strip_prefix('\u{feff}').unwrap_or(csv);
-	let normalized = csv.replace("\r\n", "\n").replace('\r', "\n");
-	let mut chars = normalized.chars().peekable();
-	let (mut line, mut start) = (1, 1);
-	let mut records = Vec::new();
-	let mut columns = Vec::new();
-	let mut value = String::new();
-	let mut field = Field::Start;
-	let mut malformed = false;
+struct Records<'a> {
+	chars: std::iter::Peekable<std::str::Chars<'a>>,
+	line: usize,
+	value: String,
+	done: bool,
+}
 
-	while let Some(ch) = chars.next() {
-		if matches!(field, Field::Quoted) {
-			match ch {
-				'"' if chars.next_if_eq(&'"').is_some() => value.push('"'),
-				'"' => field = Field::AfterQuote,
-				'\n' => {
-					value.push(ch);
-					line += 1;
+impl<'a> Records<'a> {
+	fn new(csv: &'a str) -> Self {
+		let csv = csv.strip_prefix('\u{feff}').unwrap_or(csv);
+		Self {
+			chars: csv.chars().peekable(),
+			line: 1,
+			value: String::new(),
+			done: false,
+		}
+	}
+}
+
+impl Iterator for Records<'_> {
+	type Item = Record;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		if self.done {
+			return None;
+		}
+		let mut start = self.line;
+		let mut columns = Vec::new();
+		let mut field = Field::Start;
+		let mut malformed = false;
+		self.value.clear();
+
+		while let Some(ch) = self.chars.next() {
+			if matches!(field, Field::Quoted) {
+				match ch {
+					'"' if self.chars.next_if_eq(&'"').is_some() => self.value.push('"'),
+					'"' => field = Field::AfterQuote,
+					'\r' | '\n' => {
+						if ch == '\r' {
+							self.chars.next_if_eq(&'\n');
+						}
+						self.value.push('\n');
+						self.line += 1;
+					}
+					_ => self.value.push(ch),
 				}
-				_ => value.push(ch),
+				continue;
 			}
-			continue;
+
+			match ch {
+				',' => {
+					columns.push(self.value.trim().to_owned());
+					self.value.clear();
+					field = Field::Start;
+				}
+				'\r' | '\n' => {
+					if ch == '\r' {
+						self.chars.next_if_eq(&'\n');
+					}
+					self.line += 1;
+					if let Some(record) =
+						finish_record(start, &mut columns, &self.value, &field, malformed)
+					{
+						self.value.clear();
+						return Some(record);
+					}
+					self.value.clear();
+					start = self.line;
+					field = Field::Start;
+					malformed = false;
+				}
+				'"' if matches!(field, Field::Start) && !malformed => field = Field::Quoted,
+				ch if ch.is_whitespace() && matches!(field, Field::Start | Field::AfterQuote) => {}
+				'"' => malformed = true,
+				_ => {
+					malformed |= matches!(field, Field::AfterQuote);
+					field = Field::Unquoted;
+					self.value.push(ch);
+				}
+			}
 		}
 
-		match ch {
-			',' => {
-				columns.push(value.trim().to_owned());
-				value.clear();
-				field = Field::Start;
-			}
-			'\n' => {
-				finish_record(&mut records, start, &mut columns, &value, &field, malformed);
-				value.clear();
-				line += 1;
-				start = line;
-				field = Field::Start;
-				malformed = false;
-			}
-			'"' if matches!(field, Field::Start) && !malformed => field = Field::Quoted,
-			ch if ch.is_whitespace() && matches!(field, Field::Start | Field::AfterQuote) => {}
-			'"' => malformed = true,
-			_ => {
-				malformed |= matches!(field, Field::AfterQuote);
-				field = Field::Unquoted;
-				value.push(ch);
-			}
+		self.done = true;
+		if matches!(field, Field::Quoted) {
+			Some((start, Err("Unclosed quoted field.")))
+		} else {
+			finish_record(start, &mut columns, &self.value, &field, malformed)
 		}
 	}
-
-	if matches!(field, Field::Quoted) {
-		records.push((start, Err("Unclosed quoted field.")));
-	} else {
-		finish_record(&mut records, start, &mut columns, &value, &field, malformed);
-	}
-	records
 }
 
 fn finish_record(
-	records: &mut Vec<Record>,
 	line: usize,
 	columns: &mut Vec<String>,
 	value: &str,
 	field: &Field,
 	malformed: bool,
-) {
+) -> Option<Record> {
 	if malformed {
 		columns.clear();
-		records.push((line, Err("Invalid CSV quoting.")));
+		Some((line, Err("Invalid CSV quoting.")))
 	} else if !columns.is_empty() || !matches!(field, Field::Start) {
 		columns.push(value.trim().to_owned());
-		records.push((line, Ok(std::mem::take(columns))));
+		Some((line, Ok(std::mem::take(columns))))
+	} else {
+		None
 	}
+}
+
+fn first_record(csv: &str) -> Option<Record> {
+	Records::new(csv).next()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -172,9 +210,9 @@ impl DateOrder {
 }
 
 pub(crate) fn detected_columns(csv: &str) -> Option<Vec<(String, Column)>> {
-	let (_, header) = records(csv).into_iter().next()?;
+	let (_, header) = first_record(csv)?;
 	let header = header.ok()?;
-	let columns = Columns::from_header(header.clone());
+	let columns = Columns::from_header(&header);
 	Some(
 		header
 			.into_iter()
@@ -214,8 +252,8 @@ struct Columns {
 }
 
 impl Columns {
-	fn from_header(header: Vec<String>) -> Self {
-		let header: Vec<_> = header.into_iter().map(|cell| cell.to_lowercase()).collect();
+	fn from_header(header: &[String]) -> Self {
+		let header: Vec<_> = header.iter().map(|cell| cell.to_lowercase()).collect();
 		let find = |names: &[&str]| {
 			header
 				.iter()
@@ -262,7 +300,7 @@ impl Columns {
 		&self,
 		line: usize,
 		fields: &[String],
-		currency: &Currency,
+		amount_format: &AmountFormat<'_>,
 		order: DateOrder,
 	) -> Result<PreviewRow, &'static str> {
 		if fields.len() > self.width {
@@ -272,12 +310,12 @@ impl Columns {
 		let date = date_in_order(get(self.date), order).ok_or("Enter a valid calendar date.")?;
 
 		let amount = if let Some(index) = self.amount {
-			parse_amount(get(index), currency)
+			parse_amount(get(index), amount_format)
 		} else {
 			let leg = |index: Option<usize>, error| {
 				match index.map(get).unwrap_or("") {
 					"" => Ok(0),
-					value => parse_amount(value, currency).ok_or(error),
+					value => parse_amount(value, amount_format).ok_or(error),
 				}
 			};
 			let inflow = leg(self.inflow, "Enter a valid received amount.")?;
@@ -331,7 +369,7 @@ pub(crate) struct Sniff {
 /// Reads a CSV's shape: `None` unless it has a header of at least two
 /// columns and at least one record under it.
 pub(crate) fn sniff(csv: &str) -> Option<Sniff> {
-	let mut records = records(csv).into_iter();
+	let mut records = Records::new(csv);
 	let (_, header) = records.next()?;
 	let header = header.ok()?;
 	if header.len() < 2 {
@@ -383,7 +421,7 @@ pub(crate) fn parse_with(
 		rows: Vec::new(),
 		errors: Vec::new(),
 	};
-	let mut records = records(csv).into_iter().peekable();
+	let mut records = Records::new(csv).peekable();
 	let Some((line, header)) = records.next() else {
 		preview
 			.errors
@@ -391,7 +429,7 @@ pub(crate) fn parse_with(
 		return preview;
 	};
 	let header = match header {
-		Ok(cells) if columns.is_empty() => Columns::from_header(cells),
+		Ok(cells) if columns.is_empty() => Columns::from_header(&cells),
 		Ok(_) => {
 			let Some(columns) = Columns::overridden(columns) else {
 				preview.errors.push("Choose Date, Description, and either Amount or the paid-in and paid-out columns.".into());
@@ -409,8 +447,9 @@ pub(crate) fn parse_with(
 			.errors
 			.push("Paste at least one transaction below the header.".into());
 	}
+	let amount_format = AmountFormat::new(currency);
 	for (line, record) in records {
-		match record.and_then(|fields| header.row(line, &fields, currency, order)) {
+		match record.and_then(|fields| header.row(line, &fields, &amount_format, order)) {
 			Ok(row) => preview.rows.push(row),
 			Err(reason) => preview.errors.push(format!("Row {line}: {reason}")),
 		}
@@ -463,12 +502,56 @@ fn parse_date(value: &str) -> Option<NaiveDate> {
 	(1..=9999).contains(&date.year()).then_some(date)
 }
 
-fn parse_amount(value: &str, currency: &Currency) -> Option<i64> {
-	let symbol = currency.symbol.to_uppercase();
-	let decoration = [currency.code, symbol.as_str()];
-	let upper = value.trim().to_uppercase();
+/// Currency metadata precomputed once per CSV parse so row amount parsing avoids
+/// repeated `to_uppercase()` allocations.
+struct AmountFormat<'a> {
+	code: &'a str,
+	symbol: &'a str,
+	upper_symbol: String,
+	decimals: u8,
+	code_is_ascii: bool,
+	symbol_is_ascii: bool,
+	symbol_has_unicode_case: bool,
+}
+
+impl<'a> AmountFormat<'a> {
+	fn new(currency: &'a Currency) -> Self {
+		let symbol_is_ascii = currency.symbol.is_ascii();
+		let upper_symbol = if symbol_is_ascii {
+			String::new()
+		} else {
+			currency.symbol.to_uppercase()
+		};
+		let symbol_has_unicode_case = !symbol_is_ascii
+			&& (upper_symbol != currency.symbol
+				|| currency.symbol.chars().any(char::is_alphabetic));
+		Self {
+			code: currency.code,
+			symbol: currency.symbol,
+			upper_symbol,
+			decimals: currency.decimals,
+			code_is_ascii: currency.code.is_ascii(),
+			symbol_is_ascii,
+			symbol_has_unicode_case,
+		}
+	}
+}
+
+fn parse_amount(value: &str, format: &AmountFormat<'_>) -> Option<i64> {
+	let trimmed = value.trim();
+	if let Some(minor) = parse_amount_str(trimmed, format) {
+		return Some(minor);
+	}
+	if format.symbol_has_unicode_case && !trimmed.is_ascii() {
+		let upper = trimmed.to_uppercase();
+		return parse_amount_str(&upper, format);
+	}
+	None
+}
+
+fn parse_amount_str(trimmed: &str, format: &AmountFormat<'_>) -> Option<i64> {
 	let (value, stripped_unit) =
-		strip_currency(&upper, &decoration).map_or((upper.as_str(), false), |value| (value, true));
+		strip_currency(trimmed, format).map_or((trimmed, false), |value| (value, true));
 	let value = value.trim();
 	let (sign, value) = match value.chars().next()? {
 		ch @ ('-' | '−') => (-1, &value[ch.len_utf8()..]),
@@ -478,7 +561,7 @@ fn parse_amount(value: &str, currency: &Currency) -> Option<i64> {
 	let value = if stripped_unit {
 		value
 	} else {
-		strip_currency(value, &decoration).unwrap_or(value)
+		strip_currency(value, format).unwrap_or(value)
 	}
 	.trim();
 	let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
@@ -495,19 +578,46 @@ fn parse_amount(value: &str, currency: &Currency) -> Option<i64> {
 	{
 		return None;
 	}
-	let minor = parse_money_input(value, currency.decimals, false)?;
+	let minor = parse_money_input(value, format.decimals, false)?;
 	(minor.unsigned_abs() <= MAX_SAFE_MINOR).then_some(sign * minor)
 }
 
-fn strip_currency<'a>(value: &'a str, units: &[&str]) -> Option<&'a str> {
+fn strip_prefix_ascii_ci<'a>(value: &'a str, unit: &str) -> Option<&'a str> {
+	let len = unit.len();
+	let head = value.as_bytes().get(..len)?;
+	head.eq_ignore_ascii_case(unit.as_bytes())
+		.then(|| &value[len..])
+}
+
+fn strip_suffix_ascii_ci<'a>(value: &'a str, unit: &str) -> Option<&'a str> {
+	let len = unit.len();
+	let start = value.len().checked_sub(len)?;
+	let tail = value.as_bytes().get(start..)?;
+	tail.eq_ignore_ascii_case(unit.as_bytes())
+		.then(|| &value[..start])
+}
+
+fn strip_unit<'a>(value: &'a str, unit: &str, is_ascii: bool) -> Option<&'a str> {
+	if unit.is_empty() {
+		return None;
+	}
+	if is_ascii {
+		strip_prefix_ascii_ci(value, unit).or_else(|| strip_suffix_ascii_ci(value, unit))
+	} else {
+		value
+			.strip_prefix(unit)
+			.or_else(|| value.strip_suffix(unit))
+	}
+}
+
+fn strip_currency<'a>(value: &'a str, format: &AmountFormat<'_>) -> Option<&'a str> {
 	let value = value.trim();
-	units
-		.iter()
-		.filter(|unit| !unit.is_empty())
-		.find_map(|unit| {
-			value
-				.strip_prefix(unit)
-				.or_else(|| value.strip_suffix(unit))
+	strip_unit(value, format.code, format.code_is_ascii)
+		.or_else(|| strip_unit(value, format.symbol, format.symbol_is_ascii))
+		.or_else(|| {
+			(!format.symbol_is_ascii && format.upper_symbol != format.symbol)
+				.then(|| strip_unit(value, &format.upper_symbol, false))
+				.flatten()
 		})
 }
 
@@ -711,6 +821,47 @@ mod tests {
 		assert_eq!(
 			parsed.errors,
 			["Row 2: Too many columns. Quote fields that contain commas.",]
+		);
+	}
+
+	#[test]
+	fn handles_bare_cr_line_endings_and_case_insensitive_currency_units() {
+		let csv = concat!(
+			"Date,Description,Amount\r",
+			"2026-01-15,\"Line one\rline two\",gbp 10.22\r",
+			"\r",
+			"2026-01-16,Tea,-12.50 gbp\r",
+		);
+		let parsed = preview(csv, "GBP");
+		assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+		assert_eq!(parsed.rows.len(), 2);
+		assert_eq!(parsed.rows[0].line, 2);
+		assert_eq!(parsed.rows[0].input.description, "Line one\nline two");
+		assert_eq!(parsed.rows[0].input.amount_minor, 1022);
+		assert_eq!(parsed.rows[1].line, 5);
+		assert_eq!(parsed.rows[1].input.amount_minor, -1250);
+
+		let sek = preview(
+			"Date,Description,Amount\n2026-01-01,A,kr\u{a0}12.34\n2026-01-02,B,KR\u{a0}5.00\n2026-01-03,C,Kr\u{a0}2.50",
+			"SEK",
+		);
+		assert!(sek.errors.is_empty(), "{:?}", sek.errors);
+		let amounts: Vec<_> = sek.rows.iter().map(|row| row.input.amount_minor).collect();
+		assert_eq!(amounts, [1234, 500, 250]);
+	}
+
+	#[test]
+	fn detected_columns_only_reads_the_header_row() {
+		let csv = "\u{feff}Date,Payee,Amount,Balance\r\n\"unclosed quote on body row";
+		let detected = detected_columns(csv).unwrap();
+		assert_eq!(
+			detected,
+			vec![
+				("Date".to_owned(), Column::Date),
+				("Payee".to_owned(), Column::Description),
+				("Amount".to_owned(), Column::Amount),
+				("Balance".to_owned(), Column::Balance),
+			]
 		);
 	}
 }

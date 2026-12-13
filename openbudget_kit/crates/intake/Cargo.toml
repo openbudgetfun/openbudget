@@ -5,13 +5,16 @@ edition = "2024"
 publish = false
 
 [features]
-live-eval = ["dep:anyhow", "dep:tempfile"]
+default = []
+schema = ["dep:schemars"]
+backend = []
+live-eval = ["schema", "backend", "dep:anyhow", "dep:tempfile"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
 openbudget-money = { path = "../money" }
-schemars = { version = "1", features = ["chrono04"] }
+schemars = { version = "1", features = ["chrono04"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = { version = "3", optional = true }
@@ -20,3 +23,8 @@ tempfile = { version = "3", optional = true }
 name = "intake-eval"
 path = "src/bin/eval/main.rs"
 required-features = ["live-eval"]
+
+[[test]]
+name = "shorthand"
+path = "tests/shorthand.rs"
+required-features = ["backend"]

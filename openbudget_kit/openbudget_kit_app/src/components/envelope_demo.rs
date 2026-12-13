@@ -198,6 +198,42 @@ pub(crate) fn currency_for_region(region: Option<&str>) -> &'static str {
 	}
 }
 
+/// Extracts the uppercased BCP-47 region subtag (such as `GB` from `en-GB`
+/// or `HK` from `zh-Hant-HK`).
+#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+fn bcp47_region(tag: &str) -> Option<String> {
+	let mut subtags = tag.trim().split(['-', '_']);
+	let language = subtags.next()?;
+	if !(2..=8).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+		return None;
+	}
+	let mut extlangs = 0u8;
+	let mut saw_script = false;
+	for subtag in subtags {
+		let len = subtag.len();
+		if len == 2 && subtag.bytes().all(|b| b.is_ascii_alphabetic()) {
+			return Some(subtag.to_ascii_uppercase());
+		}
+		if len == 3 && subtag.bytes().all(|b| b.is_ascii_digit()) {
+			return Some(subtag.to_owned());
+		}
+		if !saw_script && len == 4 && subtag.bytes().all(|b| b.is_ascii_alphabetic()) {
+			saw_script = true;
+			continue;
+		}
+		if !saw_script
+			&& extlangs < 3
+			&& len == 3
+			&& subtag.bytes().all(|b| b.is_ascii_alphabetic())
+		{
+			extlangs += 1;
+			continue;
+		}
+		return None;
+	}
+	None
+}
+
 /// The region of the browser's preferred language. Only the browser exposes
 /// one to this app; native hosts and the server answer `None`.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -206,17 +242,14 @@ pub(crate) fn host_region() -> Option<String> {
 	let language = js_sys::Reflect::get(&navigator, &"language".into())
 		.ok()?
 		.as_string()?;
-	leptoskit_l10n::Locale::new(&language)
-		.ok()?
-		.region()
-		.map(str::to_owned)
+	bcp47_region(&language)
 }
 
 /// Keeps what was played for the session: it is offered as the first
 /// categories after signing up.
 fn remember_play(jobs: Jobs) {
 	if let Some(session) = crate::services::session::current() {
-		session.setup.sketch.set(Some(jobs.play()));
+		session.setup().sketch.set(Some(jobs.play()));
 	}
 }
 
@@ -674,7 +707,7 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::Owner;
 
 	use super::*;
 
@@ -741,6 +774,19 @@ mod tests {
 		assert_eq!(currency_for_region(Some("AQ")), "GBP");
 		assert_eq!(Money::new("USD").finished(), "Every dollar has a job.");
 		assert_eq!(Money::new("CHF").finished(), "All of it has a job.");
+		assert_eq!(bcp47_region("en-GB").as_deref(), Some("GB"));
+		assert_eq!(bcp47_region("en-us").as_deref(), Some("US"));
+		assert_eq!(bcp47_region("en_ng").as_deref(), Some("NG"));
+		assert_eq!(bcp47_region("zh-Hant-HK").as_deref(), Some("HK"));
+		assert_eq!(bcp47_region("zh-yue-Hant-HK").as_deref(), Some("HK"));
+		assert_eq!(bcp47_region("es-419").as_deref(), Some("419"));
+		assert_eq!(bcp47_region("de-CH-1996").as_deref(), Some("CH"));
+		assert_eq!(bcp47_region("en"), None);
+		assert_eq!(bcp47_region("en-Latn"), None);
+		assert_eq!(bcp47_region("en-x-gb"), None);
+		assert_eq!(bcp47_region("en-u-ca-gregory"), None);
+		assert_eq!(bcp47_region(""), None);
+		assert_eq!(bcp47_region("12-GB"), None);
 	}
 
 	#[test]

@@ -20,7 +20,7 @@ pub enum AgentAccessLevel {
 }
 
 /// What the connect screen shows before the person approves an app.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentOAuthConsent {
 	/// The app's own name for itself. Untrusted: show it with the host.
@@ -29,20 +29,19 @@ pub struct AgentOAuthConsent {
 	pub redirect_host: String,
 	/// True when the app only returns to this computer.
 	pub loopback_only: bool,
-	pub requested_level: AgentAccessLevel,
 	pub suggested_level: AgentAccessLevel,
 	pub expires_at: String,
 }
 
 /// Where to send the browser after the person decides.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentOAuthDecision {
 	pub redirect_url: String,
 }
 
 /// One connected AI app.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConnection {
 	pub id: String,
@@ -50,9 +49,6 @@ pub struct AgentConnection {
 	pub kind: String,
 	pub name: String,
 	pub access_level: AgentAccessLevel,
-	pub created_at: String,
-	#[serde(default)]
-	pub last_used_at: Option<String>,
 	#[serde(default)]
 	pub revoked_at: Option<String>,
 }
@@ -168,6 +164,6 @@ mod tests {
 			"createdAt": "2026-12-04T12:00:00.000Z"
 		}))
 		.unwrap();
-		assert_eq!(connection.last_used_at, None);
+		assert_eq!(connection.revoked_at, None);
 	}
 }

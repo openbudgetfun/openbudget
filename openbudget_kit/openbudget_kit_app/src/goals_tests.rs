@@ -168,12 +168,39 @@ impl Fixture {
 	}
 
 	/// Answers the screen's three reads: templates, saved goals and ways
-	/// to earn more.
+	/// to earn more (fired concurrently).
 	async fn opened(&mut self, goals: Value) {
 		let home = json!({"entityId": "home"});
-		self.goal("goal/start", home.clone()).await.reply(start());
-		self.goal("goal/list", home.clone()).await.reply(goals);
-		self.goal("goal/incomeIdeas", home).await.reply(ideas());
+		let (mut got_start, mut got_list, mut got_ideas) = (false, false, false);
+		while !(got_start && got_list && got_ideas) {
+			let request = self.next().await;
+			match request.path.as_str() {
+				"entity/list" => request.reply(json!([household()])),
+				"account/list" => request.reply(json!([])),
+				"goal/start" => {
+					assert!(!got_start, "duplicate goal/start");
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, home, "body of goal/start");
+					got_start = true;
+					request.reply(start());
+				}
+				"goal/list" => {
+					assert!(!got_list, "duplicate goal/list");
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, home, "body of goal/list");
+					got_list = true;
+					request.reply(goals.clone());
+				}
+				"goal/incomeIdeas" => {
+					assert!(!got_ideas, "duplicate goal/incomeIdeas");
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, home, "body of goal/incomeIdeas");
+					got_ideas = true;
+					request.reply(ideas());
+				}
+				other => panic!("unexpected startup request {other}: {}", request.body),
+			}
+		}
 	}
 }
 

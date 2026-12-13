@@ -6,7 +6,6 @@ use leptoskit::native::EventOutcome;
 use leptoskit::native::KeyPress;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_money_input;
@@ -14,7 +13,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeGoalKind;
 use openbudget_serverpod_client::EnvelopeMonth;
 use openbudget_serverpod_client::Error;
-use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::amount_pad;
 use crate::components::amount_pad::AmountPad;
@@ -178,6 +177,22 @@ impl SessionHistory {
 	}
 }
 
+impl crate::services::session::SessionSlot for SessionHistory {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+
+	fn on_accept(&self, _switched: bool, _reauthenticated: bool) {
+		self.clear();
+	}
+}
+
+impl Session {
+	pub(crate) fn plan_history(&self) -> SessionHistory {
+		self.slot()
+	}
+}
+
 fn consume(stack: &mut Vec<Change>, count: usize, from_end: bool) {
 	if let Some(last) = stack.last_mut() {
 		if from_end {
@@ -225,7 +240,7 @@ impl Money {
 			pending: remember_keyed(&key, || None::<Change>),
 			failed: remember_keyed(&key, || None::<Failed>),
 			history: session
-				.plan_history
+				.plan_history()
 				.for_month(&month.entity_id, month.month),
 			notice: remember_keyed(&key, String::new),
 			progress: remember_keyed(&key, || None::<(usize, usize)>),
@@ -418,6 +433,7 @@ impl Money {
 
 	/// Whether [`Self::undo`] and [`Self::redo`] have something to do now,
 	/// for the Edit menu: Undo also puts back a change that failed to save.
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	pub(crate) fn offers(&self) -> (bool, bool) {
 		if self.read_only || self.pending.with(Option::is_some) {
 			return (false, false);
@@ -468,7 +484,7 @@ impl Money {
 				Text("Saving…")
 					.test_id("plan-saving")
 					.class("px-3 text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
+					.class(TEXT_INK_3),
 			);
 		}
 		let failure = self
@@ -480,7 +496,7 @@ impl Money {
 		Some(
 			View()
 				.class("flex-row flex-wrap items-center gap-x-2 px-3")
-				.class(tone_class("text", OVERSPENT_PEN))
+				.class(TEXT_OVERSPENT_PEN)
 				.child(
 					Text(if failure.retryable {
 						"Not saved."
@@ -617,12 +633,24 @@ impl Money {
 		}
 	}
 
+	#[inline]
 	pub(crate) fn edit_cell(
 		&self,
 		row: &EnvelopeMonth,
 		month: &BudgetMonth,
 		takes_focus: bool,
 		on_step: impl Fn(i32, bool) + Send + Sync + Clone + 'static,
+	) -> Element {
+		self.edit_cell_inner(row, month, takes_focus, std::sync::Arc::new(on_step))
+	}
+
+	#[inline(never)]
+	fn edit_cell_inner(
+		&self,
+		row: &EnvelopeMonth,
+		month: &BudgetMonth,
+		takes_focus: bool,
+		on_step: std::sync::Arc<dyn Fn(i32, bool) + Send + Sync>,
 	) -> Element {
 		let Some(id) = row.envelope.id.as_ref() else {
 			return View();
@@ -760,7 +788,7 @@ impl Money {
 		let shortcuts = if navigation::table_width() {
 			Text(hint)
 				.class("text-[0.8125rem]")
-				.class(tone_class("text", BALLPOINT))
+				.class(TEXT_BALLPOINT)
 		} else {
 			// The keypad has no letters: the shortcuts are buttons that type
 			// the figure they stand for.
@@ -799,7 +827,7 @@ impl Money {
 				Text(error)
 					.role(Role::Alert)
 					.class("text-sm")
-					.class(tone_class("text", OVERSPENT_PEN)),
+					.class(TEXT_OVERSPENT_PEN),
 			);
 		}
 		// On a phone the keypad's Done key saves, beside the digits; a

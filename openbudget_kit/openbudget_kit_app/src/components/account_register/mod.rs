@@ -14,6 +14,26 @@ mod transfer;
 mod wallet;
 
 pub(crate) use changes::RegisterMemory;
+
+impl crate::services::session::SessionSlot for RegisterMemory {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+
+	fn on_accept(&self, switched: bool, reauthenticated: bool) {
+		if switched {
+			self.clear();
+		} else if reauthenticated {
+			self.keep_drafts_after_expiry();
+		}
+	}
+}
+
+impl crate::services::session::Session {
+	pub(crate) fn register_memory(&self) -> RegisterMemory {
+		self.slot()
+	}
+}
 pub(crate) use entry::HandOver;
 pub(crate) use entry::hand_over_input;
 use leptoskit::native::Role;
@@ -23,7 +43,7 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::AccountBalancesView;
-use leptoskit::reactive::traits::UpdateUntracked;
+use leptoskit::reactive::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
 use crate::components::balances::named_amount;
@@ -47,7 +67,7 @@ struct Context {
 	navigation: Navigation,
 	session: session::Session,
 	accounts: BudgetAccounts,
-	memory: leptoskit::reactive::signal::ArcRwSignal<changes::RegisterState>,
+	memory: leptoskit::reactive::ArcRwSignal<changes::RegisterState>,
 }
 
 impl Context {
@@ -121,7 +141,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
-	let memory = session.register_memory.for_budget(&route.entity_id);
+	let memory = session.register_memory().for_budget(&route.entity_id);
 	let ctx = Context {
 		route: route.clone(),
 		navigation: navigation.clone(),
@@ -442,14 +462,14 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 								Text(budget_amount(account.balance_minor.saturating_abs(), &code))
 									.class(crate::theme::FIGURES)
 									.class("text-sm font-semibold")
-									.class(tone_class("text", OVERSPENT_PEN)),
+									.class(TEXT_OVERSPENT_PEN),
 							),
 					)
 					.child(
 						Text("—")
 							.aria_hidden(true)
 							.class("w-10 shrink-0 text-end text-[0.8125rem]")
-							.class(tone_class("text", INK_3)),
+							.class(TEXT_INK_3),
 					)
 			});
 			let phone_key = (!grid && shares.len() > 1).then(|| {
@@ -474,7 +494,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							.child(
 								Text(format!("{} {pct}%", share.label))
 									.class("text-[0.8125rem] font-medium")
-									.class(tone_class("text", INK_2)),
+									.class(TEXT_INK_2),
 							)
 					}))
 			});
@@ -536,7 +556,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					Text(note)
 						.aria_hidden(true)
 						.class("text-sm")
-						.class(tone_class("text", crate::theme::INK_2)),
+						.class(TEXT_INK_2),
 				))
 				.children(spread),
 		)
@@ -695,7 +715,7 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 			.children(incomplete.then(|| {
 				Text("Some balances had no exchange rate for a date and are left out there.")
 					.class("text-sm")
-					.class(tone_class("text", INK_2))
+					.class(TEXT_INK_2)
 			})),
 	)
 }
@@ -717,7 +737,7 @@ fn account_kind_tile(kind: &str, hue: crate::theme::Hue, box_size: &str, icon_si
 		.aria_hidden(true)
 		.class("shrink-0 items-center justify-center rounded-lg border-2")
 		.class(box_size)
-		.class(tone_class("bg", crate::theme::PAPER))
+		.class(BG_PAPER)
 		.class(tone_class("border", hue.pen))
 		.child(account_kind_icon(kind).draw(icon_size, hue.pen))
 }
@@ -915,7 +935,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 					.child(
 						Text("Tracked in net worth, outside envelopes.")
 							.class("min-w-0 max-w-full text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(TEXT_INK_2),
 					),
 			)
 			.child(body),
@@ -976,7 +996,7 @@ fn wallets_section(ctx: &Context, accounts: &[Account]) -> Element {
 						"Outside your budget"
 					})
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(TEXT_INK_2),
 				),
 		)
 		.children((!list.children.is_empty()).then_some(list))
@@ -1022,7 +1042,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 			.child(
 				Text(label.to_owned())
 					.class("text-[0.8125rem] font-semibold")
-					.class(tone_class("text", INK_2)),
+					.class(TEXT_INK_2),
 			)
 			.children(value.map(|minor| {
 				let pen = if emphasize_negative && minor < 0 {
@@ -1074,7 +1094,7 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 				.children(calm::overdrawn(minor, currency).map(|meaning| {
 					Text(meaning)
 						.class("text-[0.8125rem]")
-						.class(tone_class("text", OVERSPENT_PEN))
+						.class(TEXT_OVERSPENT_PEN)
 				}))
 		}))
 		.children(
@@ -1197,7 +1217,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 								.child(
 									View()
 										.class("shrink-0 rounded-md px-2 py-1")
-										.class(tone_class("bg", MIST_2))
+										.class(BG_MIST_2)
 										.child(
 											Text(account.currency_code.clone())
 												.class("text-[0.8125rem] font-bold"),

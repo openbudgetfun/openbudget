@@ -2,13 +2,12 @@
 //! attested enclave through OpenBudget's relay, which cannot read it.
 
 use serde::Deserialize;
-use serde::Serialize;
 
 use crate::Client;
 use crate::Error;
 
 /// Whether privacy mode can be offered, is paid for and is on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrivateAiStatus {
 	/// The server has an enclave provider configured.
@@ -17,25 +16,20 @@ pub struct PrivateAiStatus {
 	pub entitled: bool,
 	/// The person turned privacy mode on.
 	pub enabled: bool,
-	pub default_model: String,
 	pub models: Vec<String>,
-	pub transcription_model: String,
 	pub max_output_tokens: i32,
 	/// Path of the relay on the web server, such as `/private-ai`.
 	pub relay_path: String,
-	/// Enclaves must be on this host or a subdomain of it.
-	pub enclave_host: String,
 }
 
 /// What the device needs to run the guide itself.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrivateGuide {
 	/// The system messages, a JSON array of chat messages.
 	pub system_messages_json: String,
 	/// The function tools, a JSON array in the chat completions format.
 	pub tools_json: String,
-	pub can_propose: bool,
 	pub model: String,
 }
 
@@ -143,7 +137,7 @@ mod tests {
 			"model": "deepseek-v4-1-flash"
 		}))
 		.unwrap();
-		assert!(!guide.can_propose);
+		assert_eq!(guide.model, "deepseek-v4-1-flash");
 	}
 
 	#[test]

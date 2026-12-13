@@ -22,6 +22,7 @@ mod proposals;
 mod purchase;
 mod recurring;
 mod register;
+mod url_parse;
 mod wallet;
 use std::fmt;
 
@@ -34,7 +35,6 @@ pub use goals::*;
 pub use imagine::*;
 pub use members::*;
 pub use notices::*;
-pub use payee::Payee;
 pub use private_ai::*;
 pub use proposals::*;
 pub use purchase::*;
@@ -43,7 +43,6 @@ pub use register::*;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use url::Url;
 pub use wallet::*;
 
 /// Default deployment to use when no API URL override is supplied.
@@ -91,7 +90,7 @@ pub enum ServerException {
 }
 
 /// The identity provider's reason for rejecting a password reset step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PasswordResetReason {
 	Expired,
@@ -100,6 +99,17 @@ pub enum PasswordResetReason {
 	TooManyAttempts,
 	#[serde(other)]
 	Unknown,
+}
+
+/// A page a goal, purchase plan or imagined future cites or signposts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceView {
+	pub title: String,
+	pub url: String,
+	/// `primary`, or `secondary` when read through someone's summary.
+	#[serde(default)]
+	pub grade: String,
 }
 
 /// An authentication result. Its debug representation never exposes tokens.
@@ -143,12 +153,8 @@ pub struct Entity {
 	pub accounting_mode: String,
 	pub fiscal_year_end_month: i32,
 	pub fiscal_year_end_day: i32,
-	pub include_in_net_worth: bool,
 	pub linked_personal_entity_id: Option<String>,
-	pub sort_order: i32,
 	pub archived_at: Option<String>,
-	pub created_at: String,
-	pub updated_at: String,
 }
 
 /// An entity and the current budget month in its own time zone.
@@ -203,10 +209,7 @@ pub struct Category {
 	pub id: Option<String>,
 	pub entity_id: String,
 	pub name: String,
-	pub sort_order: i32,
 	pub is_hidden: bool,
-	pub created_at: String,
-	pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -232,10 +235,7 @@ pub struct Envelope {
 	pub sort_order: i32,
 	pub note: Option<String>,
 	pub tax_category_code: Option<String>,
-	pub default_ledger_account_id: Option<String>,
 	pub is_hidden: bool,
-	pub created_at: String,
-	pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -247,8 +247,6 @@ pub struct EnvelopeGoal {
 	pub kind: EnvelopeGoalKind,
 	pub amount_minor: i64,
 	pub target_date: Option<String>,
-	pub created_at: String,
-	pub updated_at: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -266,11 +264,8 @@ pub struct BudgetSummary {
 	pub month: i32,
 	pub income_minor: i64,
 	pub uncategorized_minor: i64,
-	pub fx_difference_minor: i64,
 	pub allocated_minor: i64,
 	pub activity_minor: i64,
-	pub overspent_last_month_minor: i64,
-	pub assigned_in_future_minor: i64,
 	pub ready_to_assign_minor: i64,
 	pub available_minor: i64,
 }
@@ -313,7 +308,6 @@ pub struct SpendingRow {
 	pub name: String,
 	pub month: Option<i32>,
 	pub outflow_minor: i64,
-	pub inflow_minor: i64,
 	pub transaction_count: i64,
 }
 
@@ -344,11 +338,11 @@ pub struct AgentMessage {
 /// accidental sharing of one user's session with another server-side request.
 #[derive(Clone)]
 pub struct Client {
-	base_url: Url,
+	base_url: url_parse::BaseUrl,
 	#[cfg(not(target_arch = "wasm32"))]
 	http: reqwest::Client,
-	#[cfg(target_arch = "wasm32")]
-	http: leptoskit_plugin_http::Client,
+	#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+	http: Option<leptoskit_plugin_http::Client>,
 	#[cfg(all(target_arch = "wasm32", feature = "leptoskit-guest"))]
 	guest: Option<leptoskit_plugin_http::guest::HttpClient>,
 }
@@ -397,62 +391,53 @@ impl Client {
 
 	/// Uses the Flutter app's staging/production defaults and URL override rules.
 	pub fn new(environment: Environment, override_url: Option<&str>) -> Result<Self, Error> {
-		let fallback = match environment {
-			Environment::Dev => "https://api-staging.openbudget.app/",
-			Environment::Prod => "https://api.openbudget.app/",
-		};
-		let value = override_url
-			.filter(|v| !v.is_empty())
-			.unwrap_or(fallback)
-			.trim();
-		let mut base_url = Url::parse(value).map_err(|_| Error::InvalidUrl)?;
-		if !matches!(base_url.scheme(), "http" | "https")
-			|| base_url.host_str().is_none()
-			|| !base_url.username().is_empty()
-			|| base_url.password().is_some()
-			|| base_url.query().is_some()
-			|| base_url.fragment().is_some()
-		{
-			return Err(Error::InvalidUrl);
-		}
-		if !base_url.path().ends_with('/') {
-			base_url.set_path(&format!("{}/", base_url.path()));
-		}
+		let base_url = parse_base_url(environment, override_url)?;
 		#[cfg(not(target_arch = "wasm32"))]
-		let http = reqwest::Client::builder()
-			.redirect(reqwest::redirect::Policy::none())
-			.timeout(std::time::Duration::from_secs(180))
-			.build()
-			.map_err(|_| Error::Transport)?;
-		#[cfg(target_arch = "wasm32")]
-		let http = {
-			let mut config =
-				leptoskit_plugin_http::Config::new([base_url.origin().ascii_serialization()])
-					.map_err(|_| Error::InvalidUrl)?;
+		{
+			let http = reqwest::Client::builder()
+				.redirect(reqwest::redirect::Policy::none())
+				.timeout(std::time::Duration::from_secs(180))
+				.build()
+				.map_err(|_| Error::Transport)?;
+			Ok(Self { base_url, http })
+		}
+		#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+		{
+			let mut config = leptoskit_plugin_http::Config::new([base_url.origin()])
+				.map_err(|_| Error::InvalidUrl)?;
 			config.timeout = std::time::Duration::from_secs(180);
 			// A browser sends a receipt upload straight from memory. The
 			// server accepts up to 12 MB, so the old plugin default of 8 MB
 			// must not decide this before the server does.
 			config.max_body_bytes = receipt::MAX_RECEIPT_BYTES;
-			leptoskit_plugin_http::Client::new(config).map_err(|_| Error::Transport)?
-		};
-		Ok(Self {
-			base_url,
-			http,
-			#[cfg(all(target_arch = "wasm32", feature = "leptoskit-guest"))]
-			guest: None,
-		})
+			let http = leptoskit_plugin_http::Client::new(config).map_err(|_| Error::Transport)?;
+			Ok(Self {
+				base_url,
+				http: Some(http),
+				#[cfg(feature = "leptoskit-guest")]
+				guest: None,
+			})
+		}
+		#[cfg(all(target_arch = "wasm32", not(feature = "browser")))]
+		{
+			let _ = base_url;
+			Err(Error::Transport)
+		}
 	}
 
 	/// Connects the LeptosKit native guest HTTP bridge. The host must install
 	/// the HTTP plugin and allow the selected API origin.
 	#[cfg(all(target_arch = "wasm32", feature = "leptoskit-guest"))]
 	pub fn new_guest(environment: Environment, override_url: Option<&str>) -> Result<Self, Error> {
-		let mut client = Self::new(environment, override_url)?;
-		client.guest = Some(
-			leptoskit_plugin_http::guest::HttpClient::connect().map_err(|_| Error::Transport)?,
-		);
-		Ok(client)
+		let base_url = parse_base_url(environment, override_url)?;
+		let guest =
+			leptoskit_plugin_http::guest::HttpClient::connect().map_err(|_| Error::Transport)?;
+		Ok(Self {
+			base_url,
+			#[cfg(feature = "browser")]
+			http: None,
+			guest: Some(guest),
+		})
 	}
 
 	/// Calls a Serverpod endpoint with JSON arguments and a typed response.
@@ -464,8 +449,9 @@ impl Client {
 		args: &A,
 		token: Option<&str>,
 	) -> Result<T, Error> {
-		let bytes = self.request(endpoint, method, args, token).await?;
-		serde_json::from_slice(&bytes).map_err(|_| Error::InvalidPayload)
+		let body = serde_json::to_vec(args).map_err(|_| Error::InvalidPayload)?;
+		let bytes = self.request_bytes(endpoint, method, body, token).await?;
+		decode_json(&bytes)
 	}
 
 	async fn request<A: Serialize + ?Sized>(
@@ -475,32 +461,45 @@ impl Client {
 		args: &A,
 		token: Option<&str>,
 	) -> Result<Vec<u8>, Error> {
-		if endpoint.is_empty()
-			|| method.is_empty()
-			|| !endpoint
-				.bytes()
-				.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
-			|| !method
-				.bytes()
-				.all(|c| c.is_ascii_alphanumeric() || c == b'_')
-		{
-			return Err(Error::InvalidUrl);
+		let body = serde_json::to_vec(args).map_err(|_| Error::InvalidPayload)?;
+		self.request_bytes(endpoint, method, body, token).await
+	}
+
+	async fn request_bytes(
+		&self,
+		endpoint: &str,
+		method: &str,
+		body: Vec<u8>,
+		token: Option<&str>,
+	) -> Result<Vec<u8>, Error> {
+		let url = self.base_url.join_rpc(endpoint, method)?;
+		let (status, response_body) = self
+			.send_post(url, "application/json", body, token, 8 * 1024 * 1024)
+			.await?;
+		if status != 200 {
+			let exception = parse_server_exception(&response_body);
+			return Err(Error::Server { status, exception });
 		}
-		let url = self
-			.base_url
-			.join(&format!("{endpoint}/{method}"))
-			.map_err(|_| Error::InvalidUrl)?;
+		Ok(response_body)
+	}
 
-		let payload = serde_json::to_vec(args).map_err(|_| Error::InvalidPayload)?;
-
+	pub(crate) async fn send_post(
+		&self,
+		url: String,
+		content_type: &'static str,
+		body: Vec<u8>,
+		token: Option<&str>,
+		max_response_bytes: usize,
+	) -> Result<(u16, Vec<u8>), Error> {
 		#[cfg(target_arch = "wasm32")]
-		let (status, body) = {
+		{
 			use leptoskit_plugin_http::Header;
 			use leptoskit_plugin_http::Method;
 			use leptoskit_plugin_http::Request;
+
 			let mut headers = vec![Header {
 				name: "content-type".into(),
-				value: b"application/json".to_vec(),
+				value: content_type.as_bytes().to_vec(),
 			}];
 			if let Some(token) = token {
 				headers.push(Header {
@@ -510,93 +509,55 @@ impl Client {
 			}
 			let request = Request {
 				method: Method::Post,
-				url: url.to_string(),
+				url,
 				headers,
-				body: payload,
+				body,
 			};
-			#[cfg(feature = "leptoskit-guest")]
-			let response = if let Some(guest) = self.guest {
-				guest.execute(request).await.map_err(|_| Error::Transport)?
-			} else {
-				self.http
-					.execute(request)
-					.await
-					.map_err(|_| Error::Transport)?
-			};
-			#[cfg(not(feature = "leptoskit-guest"))]
-			let response = self
-				.http
-				.execute(request)
-				.await
-				.map_err(|_| Error::Transport)?;
-			(response.status, response.body)
-		};
+			let response = self.execute_wasm(request).await?;
+			let _ = max_response_bytes;
+			Ok((response.status, response.body))
+		}
 		#[cfg(not(target_arch = "wasm32"))]
-		let (status, body) = {
+		{
 			let mut request = self
 				.http
 				.post(url)
-				.header("content-type", "application/json")
-				.body(payload);
+				.header("content-type", content_type)
+				.body(body);
 			if let Some(token) = token {
 				request = request.bearer_auth(token);
 			}
 			let mut response = request.send().await.map_err(|_| Error::Transport)?;
 			let status = response.status().as_u16();
-			let mut body = Vec::new();
-			while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
-				if chunk.len() > 8 * 1024 * 1024 - body.len() {
-					return Err(Error::InvalidPayload);
+			let mut response_body = Vec::new();
+			if max_response_bytes > 0 {
+				while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
+					if chunk.len() > max_response_bytes - response_body.len() {
+						return Err(Error::InvalidPayload);
+					}
+					response_body.extend_from_slice(&chunk);
 				}
-				body.extend_from_slice(&chunk);
 			}
-			(status, body)
-		};
-		if status != 200 {
-			let exception = serde_json::from_slice::<serde_json::Value>(&body)
-				.ok()
-				.and_then(|v| {
-					let name = v
-						.get("className")
-						.or_else(|| v.get("__className__"))?
-						.as_str()?;
-					Some(match name {
-						"serverpod_auth_core.RefreshTokenExpiredException" => {
-							ServerException::RefreshTokenExpired
-						}
-						"serverpod_auth_core.RefreshTokenNotFoundException" => {
-							ServerException::RefreshTokenNotFound
-						}
-						"serverpod_auth_core.RefreshTokenMalformedException" => {
-							ServerException::RefreshTokenMalformed
-						}
-						"serverpod_auth_core.RefreshTokenInvalidSecretException" => {
-							ServerException::RefreshTokenInvalidSecret
-						}
-						"FxRateUnavailableException" => ServerException::FxRateUnavailable,
-						"JournalDraftChangedException" => ServerException::JournalDraftChanged,
-						"WalletPreviewRateLimitedException" => {
-							ServerException::WalletPreviewRateLimited
-						}
-						"serverpod_auth_idp.EmailAccountPasswordResetException" => {
-							let reason = v.get("data").unwrap_or(&v).get("reason");
-							let reason = reason
-								.and_then(|reason| PasswordResetReason::deserialize(reason).ok())
-								.unwrap_or(PasswordResetReason::Unknown);
-							ServerException::PasswordReset(reason)
-						}
-						"ValidationException" => ServerException::Validation,
-						"NotFoundException" => ServerException::NotFound,
-						"ForbiddenException" => ServerException::Forbidden,
-						"AuthenticationRequiredException" => {
-							ServerException::AuthenticationRequired
-						}
-						_ => ServerException::Other,
-					})
-				});
-			return Err(Error::Server { status, exception });
+			Ok((status, response_body))
 		}
-		Ok(body)
+	}
+
+	#[cfg(target_arch = "wasm32")]
+	async fn execute_wasm(
+		&self,
+		request: leptoskit_plugin_http::Request,
+	) -> Result<leptoskit_plugin_http::Response, Error> {
+		#[cfg(feature = "leptoskit-guest")]
+		if let Some(guest) = self.guest {
+			return guest.execute(request).await.map_err(|_| Error::Transport);
+		}
+		#[cfg(feature = "browser")]
+		if let Some(http) = &self.http {
+			return http.execute(request).await.map_err(|_| Error::Transport);
+		}
+		#[cfg(not(any(feature = "leptoskit-guest", feature = "browser")))]
+		let _ = request;
+		Err(Error::Transport)
 	}
 
 	pub async fn sign_in(&self, email: &str, password: &str) -> Result<AuthSuccess, Error> {
@@ -879,6 +840,60 @@ impl Client {
 		)
 		.await
 	}
+}
+
+fn parse_base_url(
+	environment: Environment,
+	override_url: Option<&str>,
+) -> Result<url_parse::BaseUrl, Error> {
+	let fallback = match environment {
+		Environment::Dev => "https://api-staging.openbudget.app/",
+		Environment::Prod => "https://api.openbudget.app/",
+	};
+	let value = override_url
+		.filter(|v| !v.is_empty())
+		.unwrap_or(fallback)
+		.trim();
+	url_parse::BaseUrl::parse(value)
+}
+
+fn decode_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
+	serde_json::from_slice(bytes).map_err(|_| Error::InvalidPayload)
+}
+
+fn parse_server_exception(body: &[u8]) -> Option<ServerException> {
+	let v = serde_json::from_slice::<serde_json::Value>(body).ok()?;
+	let name = v
+		.get("className")
+		.or_else(|| v.get("__className__"))?
+		.as_str()?;
+	Some(match name {
+		"serverpod_auth_core.RefreshTokenExpiredException" => ServerException::RefreshTokenExpired,
+		"serverpod_auth_core.RefreshTokenNotFoundException" => {
+			ServerException::RefreshTokenNotFound
+		}
+		"serverpod_auth_core.RefreshTokenMalformedException" => {
+			ServerException::RefreshTokenMalformed
+		}
+		"serverpod_auth_core.RefreshTokenInvalidSecretException" => {
+			ServerException::RefreshTokenInvalidSecret
+		}
+		"FxRateUnavailableException" => ServerException::FxRateUnavailable,
+		"JournalDraftChangedException" => ServerException::JournalDraftChanged,
+		"WalletPreviewRateLimitedException" => ServerException::WalletPreviewRateLimited,
+		"serverpod_auth_idp.EmailAccountPasswordResetException" => {
+			let reason = v.get("data").unwrap_or(&v).get("reason");
+			let reason = reason
+				.and_then(|reason| PasswordResetReason::deserialize(reason).ok())
+				.unwrap_or(PasswordResetReason::Unknown);
+			ServerException::PasswordReset(reason)
+		}
+		"ValidationException" => ServerException::Validation,
+		"NotFoundException" => ServerException::NotFound,
+		"ForbiddenException" => ServerException::Forbidden,
+		"AuthenticationRequiredException" => ServerException::AuthenticationRequired,
+		_ => ServerException::Other,
+	})
 }
 
 #[cfg(test)]

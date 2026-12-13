@@ -1,4 +1,5 @@
 //! Restricts model documents to read-only views and bounded local controls.
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -7,6 +8,35 @@ use markdown::ParseOptions;
 use markdown::mdast::AttributeContent;
 use markdown::mdast::AttributeValue;
 use markdown::mdast::Node;
+
+const CACHE_LIMIT: usize = 64;
+const MAX_CACHED_BYTES: usize = 8192;
+
+/// Result of inspecting a model document once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inspection {
+	pub supported: bool,
+	pub asks: bool,
+}
+
+struct CacheEntry {
+	hash: u64,
+	source: Box<str>,
+	result: Inspection,
+}
+
+thread_local! {
+	static CACHE: RefCell<Vec<CacheEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+	let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+	for &byte in bytes {
+		hash ^= u64::from(byte);
+		hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+	}
+	hash
+}
 
 fn attribute<'a>(attributes: &'a [AttributeContent], name: &str) -> Option<&'a AttributeValue> {
 	attributes.iter().find_map(|attribute| {
@@ -18,12 +48,14 @@ fn attribute<'a>(attributes: &'a [AttributeContent], name: &str) -> Option<&'a A
 		}
 	})
 }
+
 fn literal<'a>(attributes: &'a [AttributeContent], name: &str) -> Option<&'a str> {
 	match attribute(attributes, name)? {
 		AttributeValue::Literal(value) => Some(value),
 		_ => None,
 	}
 }
+
 fn number(attributes: &[AttributeContent], name: &str) -> Option<f64> {
 	let text = match attribute(attributes, name)? {
 		AttributeValue::Literal(value) => value.as_str(),
@@ -33,20 +65,47 @@ fn number(attributes: &[AttributeContent], name: &str) -> Option<f64> {
 	(value.is_finite() && value.abs() <= 1_000_000_000_000.0).then_some(value)
 }
 
-/// Whether a document asks the reader a question with a button.
-///
-/// A question needs at least one `ask` button; without one it is only text.
-pub fn asks(source: &str) -> bool {
-	inspect_document(source).is_some_and(|asks| asks > 0)
+/// Reject unsupported widgets, dynamic bounds, disallowed actions and links,
+/// and report whether the document asks a question with at least one `ask`
+/// button — all in one cached Markdown parse.
+pub fn inspect(source: &str) -> Inspection {
+	if source.len() > MAX_CACHED_BYTES {
+		return inspect_uncached(source);
+	}
+	let hash = fnv1a_64(source.as_bytes());
+	if let Some(hit) = CACHE.with(|cache| {
+		let mut entries = cache.borrow_mut();
+		let pos = entries.iter().rposition(|entry| {
+			entry.hash == hash
+				&& entry.source.len() == source.len()
+				&& entry.source.as_ref() == source
+		})?;
+		let result = entries[pos].result;
+		if pos + 1 != entries.len() {
+			let entry = entries.remove(pos);
+			entries.push(entry);
+		}
+		Some(result)
+	}) {
+		return hit;
+	}
+	let result = inspect_uncached(source);
+	CACHE.with(|cache| {
+		let mut entries = cache.borrow_mut();
+		if entries.len() >= CACHE_LIMIT {
+			entries.remove(0);
+		}
+		entries.push(CacheEntry {
+			hash,
+			source: source.into(),
+			result,
+		});
+	});
+	result
 }
 
-/// Reject unsupported widgets, dynamic bounds, disallowed actions and links.
-pub fn supported(source: &str) -> bool {
-	inspect_document(source).is_some()
-}
-
-/// The number of `ask` buttons in a supported document, when it is valid.
-fn inspect_document(source: &str) -> Option<usize> {
+/// Parses and validates `source` in a single AST walk.
+fn inspect_uncached(source: &str) -> Inspection {
 	let options = ParseOptions {
 		constructs: Constructs {
 			code_indented: false,
@@ -60,29 +119,67 @@ fn inspect_document(source: &str) -> Option<usize> {
 		},
 		..ParseOptions::gfm()
 	};
-	let root = markdown::to_mdast(source, &options).ok()?;
-	let mut variables = HashMap::new();
-	let mut controls = Vec::new();
+	let Ok(root) = markdown::to_mdast(source, &options) else {
+		return Inspection {
+			supported: false,
+			asks: false,
+		};
+	};
+	let mut variables: HashMap<&str, Option<f64>> = HashMap::new();
+	let mut controls: Vec<(&str, f64, f64)> = Vec::new();
 	let mut asks = 0;
-	if !inspect(&root, &mut variables, &mut controls, &mut asks) {
-		return None;
+	if !walk(&root, &mut variables, &mut controls, &mut asks) {
+		return Inspection {
+			supported: false,
+			asks: false,
+		};
 	}
-	let mut used = HashSet::new();
+	let mut used: HashSet<&str> = HashSet::with_capacity(controls.len());
 	if !controls.into_iter().all(|(name, min, max)| {
-		used.insert(name.clone())
+		used.insert(name)
 			&& variables
-				.get(&name)
+				.get(name)
 				.is_some_and(|value| value.is_some_and(|value| value >= min && value <= max))
 	}) {
-		return None;
+		return Inspection {
+			supported: false,
+			asks: false,
+		};
 	}
-	Some(asks)
+	Inspection {
+		supported: true,
+		asks: asks > 0,
+	}
 }
 
-fn inspect(
-	node: &Node,
-	variables: &mut HashMap<String, Option<f64>>,
-	controls: &mut Vec<(String, f64, f64)>,
+fn has_valid_unique_attributes(attributes: &[AttributeContent]) -> bool {
+	if attributes.len() <= 16 {
+		for (index, attribute) in attributes.iter().enumerate() {
+			let AttributeContent::Property(property) = attribute else {
+				return false;
+			};
+			if attributes[..index].iter().any(|previous| {
+				matches!(previous, AttributeContent::Property(other) if other.name == property.name)
+			}) {
+				return false;
+			}
+		}
+		true
+	} else {
+		let mut keys = HashSet::with_capacity(attributes.len());
+		attributes.iter().all(|attribute| {
+			match attribute {
+				AttributeContent::Property(property) => keys.insert(property.name.as_str()),
+				AttributeContent::Expression(_) => false,
+			}
+		})
+	}
+}
+
+fn walk<'a>(
+	node: &'a Node,
+	variables: &mut HashMap<&'a str, Option<f64>>,
+	controls: &mut Vec<(&'a str, f64, f64)>,
 	asks: &mut usize,
 ) -> bool {
 	let tag = match node {
@@ -98,13 +195,7 @@ fn inspect(
 		_ => None,
 	};
 	if let Some((name, attributes)) = tag {
-		let mut keys = HashSet::new();
-		if attributes.iter().any(|attribute| {
-			match attribute {
-				AttributeContent::Property(property) => !keys.insert(&property.name),
-				AttributeContent::Expression(_) => true,
-			}
-		}) {
+		if !has_valid_unique_attributes(attributes) {
 			return false;
 		}
 		if attributes
@@ -138,7 +229,7 @@ fn inspect(
 					return false;
 				}
 				let value = number(attributes, "value");
-				if variables.insert(name.to_owned(), value).is_some() {
+				if variables.insert(name, value).is_some() {
 					return false;
 				}
 			}
@@ -159,7 +250,7 @@ fn inspect(
 				{
 					return false;
 				}
-				controls.push((name.to_owned(), min, max));
+				controls.push((name, min, max));
 			}
 			Some(
 				"Button" | "Callout" | "Card" | "Chart" | "Choice" | "DataTable" | "Divider" | "Let"
@@ -172,6 +263,6 @@ fn inspect(
 	node.children().is_none_or(|children| {
 		children
 			.iter()
-			.all(|child| inspect(child, variables, controls, asks))
+			.all(|child| walk(child, variables, controls, asks))
 	})
 }

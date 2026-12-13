@@ -18,7 +18,7 @@ fn tax_routes_accept_deep_links() {
 }
 #[test]
 fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error::Error>> {
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let form = owner.with(|| RwSignal::new(Form::from_json(false, 3, 31, None).unwrap()));
 	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	tester.get_by_text("Filing as an individual")?;
@@ -32,7 +32,7 @@ fn personal_form_renders_and_changes_answers() -> Result<(), Box<dyn std::error:
 }
 #[test]
 fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error>> {
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let form = owner.with(|| {
 		RwSignal::new(Form::from_json(true, 12, 31, Some(r#"{"associatedCompanies":2}"#)).unwrap())
 	});
@@ -98,7 +98,7 @@ fn profile_defaults_and_calendar_match_server_contract() {
 /// field's value and both hosts show 0; saving 0 still omits the key.
 #[test]
 fn associated_companies_start_at_zero_as_a_value() -> Result<(), Box<dyn std::error::Error>> {
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let form = owner.with(|| RwSignal::new(Form::from_json(true, 12, 31, None).unwrap()));
 	let tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	let field = tester.find(&Finder::label("Associated companies"))?;

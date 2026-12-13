@@ -134,7 +134,6 @@ pub struct FineReviewLine {
 	pub kind: NoticeKind,
 	pub count: i64,
 	pub spent_minor: i64,
-	pub saving_up_to_minor: Option<i64>,
 	pub assumption: String,
 }
 
@@ -162,7 +161,6 @@ pub struct FineReview {
 	pub currencies: Vec<FineReviewCurrency>,
 	#[serde(default)]
 	pub assumptions: Vec<String>,
-	pub disclaimer_key: String,
 }
 
 impl Client {
@@ -298,6 +296,6 @@ mod tests {
 		)
 		.unwrap();
 		assert_eq!(review.currencies.len(), 2);
-		assert_eq!(review.currencies[0].lines[0].saving_up_to_minor, Some(7000));
+		assert_eq!(review.currencies[0].lines[0].spent_minor, 14000);
 	}
 }
