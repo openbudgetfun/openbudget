@@ -15,9 +15,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 hmac = "0.12"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-leptoskit_agent_ui = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de" }
-leptoskit_email = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de" }
-leptoskit_mcp = { git = "https://github.com/leptoskit/leptoskit", rev = "f50327d624c380005ee11c5ddee2493d5f2d48de", features = ["agent-ui", "server"] }
+leptoskit_agent_ui = "0.5.0"
+leptoskit_email = "0.5.0"
+leptoskit_mcp = { version = "0.5.0", features = ["agent-ui", "server"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
 openbudget-intake = { path = "../crates/intake" }
