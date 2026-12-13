@@ -205,6 +205,7 @@ impl Book {
 				if self
 					.list("allocation")
 					.chain(self.list("envelopeGoal"))
+					.chain(self.list("lifeGoal"))
 					.chain(self.list("template").flat_map(lines))
 					.any(|v| v["envelopeId"] == *key)
 					|| self

@@ -108,6 +108,23 @@ impl BudgetAccounts {
 		self.0.set(AccountsState::Ready(accounts));
 	}
 
+	/// A register refresh may finish after a rename. Update only its working
+	/// balance and leave the current account details alone.
+	pub(crate) fn sync_balance(self, id: &str, minor: i64) {
+		if self.0.try_with_untracked(|state| matches!(state, AccountsState::Ready(rows)
+			if rows.iter().any(|row| row.id.as_deref() == Some(id) && row.balance_minor != minor))) != Some(true)
+		{
+			return;
+		}
+		let _ = self.0.try_update(|state| {
+			if let AccountsState::Ready(rows) = state
+				&& let Some(row) = rows.iter_mut().find(|row| row.id.as_deref() == Some(id))
+			{
+				row.balance_minor = minor;
+			}
+		});
+	}
+
 	pub(crate) fn update(self, account: Account) {
 		self.0.update(|state| {
 			if let AccountsState::Ready(accounts) = state

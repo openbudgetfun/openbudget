@@ -1,0 +1,1024 @@
+{
+  "templates": [
+    {
+      "kind": "travel",
+      "title": "Travel more",
+      "example": "Visit 10 countries this year",
+      "defaultMonths": 12,
+      "inputs": [
+        {
+          "id": "trips",
+          "label": "How many trips or countries",
+          "kind": "count",
+          "defaultValue": 10,
+          "optional": false
+        },
+        {
+          "id": "costPerTrip",
+          "label": "What one trip costs: travel, stay and spending",
+          "kind": "money",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "kind": "invest",
+      "title": "Invest in the stock market",
+      "example": "Build up money invested over five years",
+      "defaultMonths": 60,
+      "inputs": [
+        {
+          "id": "target",
+          "label": "How much you want to have put in",
+          "kind": "money",
+          "help": "The plan counts what you pay in. Growth is shown separately as an illustration, because investments can fall as well as rise.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "kind": "savingsTarget",
+      "title": "Reach a savings target",
+      "example": "Reach 1 million in savings",
+      "defaultMonths": 120,
+      "inputs": [
+        {
+          "id": "target",
+          "label": "How much you want",
+          "kind": "money",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "kind": "homeForFamily",
+      "title": "Buy a house for my parents",
+      "example": "Save the deposit and costs for a home for family",
+      "defaultMonths": 60,
+      "inputs": [
+        {
+          "id": "price",
+          "label": "Price of the home",
+          "kind": "money",
+          "optional": false
+        },
+        {
+          "id": "depositPercent",
+          "label": "Deposit",
+          "kind": "percent",
+          "defaultValue": 2500,
+          "help": "A home you will not live in usually counts as an additional property, which needs a bigger deposit and pays higher stamp duty.",
+          "optional": false
+        },
+        {
+          "id": "costs",
+          "label": "Fees, tax and moving costs",
+          "kind": "money",
+          "optional": true,
+          "help": "Stamp duty, legal fees and surveys. \"What if I bought…\" works these out for a home in England or Northern Ireland."
+        }
+      ]
+    },
+    {
+      "kind": "firstHome",
+      "title": "Buy my first home",
+      "example": "Save a 10% deposit and the costs of buying",
+      "defaultMonths": 48,
+      "inputs": [
+        {
+          "id": "price",
+          "label": "Price of the home",
+          "kind": "money",
+          "optional": false
+        },
+        {
+          "id": "depositPercent",
+          "label": "Deposit",
+          "kind": "percent",
+          "defaultValue": 1000,
+          "optional": false
+        },
+        {
+          "id": "costs",
+          "label": "Fees, tax and moving costs",
+          "kind": "money",
+          "optional": true,
+          "help": "Stamp duty, legal fees and surveys. \"What if I bought…\" works these out for a home in England or Northern Ireland."
+        }
+      ]
+    },
+    {
+      "kind": "emergencyFund",
+      "title": "Build a safety net",
+      "example": "Keep three months of bills and needs set aside",
+      "defaultMonths": 12,
+      "inputs": [
+        {
+          "id": "months",
+          "label": "Months of bills and needs",
+          "kind": "count",
+          "defaultValue": 3,
+          "help": "MoneyHelper suggests at least three months of essential costs.",
+          "optional": false
+        }
+      ]
+    },
+    {
+      "kind": "custom",
+      "title": "Something else",
+      "example": "Name it in your own words",
+      "defaultMonths": 24,
+      "inputs": [
+        {
+          "id": "target",
+          "label": "How much you want",
+          "kind": "money",
+          "optional": false
+        }
+      ]
+    }
+  ],
+  "ideas": [
+    {
+      "id": "pay-review",
+      "category": "career",
+      "title": "Ask for a pay review",
+      "question": "Do you enjoy the work you do now?",
+      "topic": "work",
+      "earnings": "Compare your pay with the median for your kind of work and your industry in the pay figures here.",
+      "ukEarnings": "Compare your pay with the median for your kind of work and your industry. The ONS's 2026 survey puts the UK median for full-time employees at £40,911 a year.",
+      "firstSteps": [
+        "Find the median for your work in the pay figures here.",
+        "Write down what you have taken on since your last raise.",
+        "Ask for a review meeting rather than raising it in passing."
+      ],
+      "watchOut": "Medians are a middle, not a promise: pay varies with region, experience and employer.",
+      "sourceIds": [
+        "ons-ashe-2026",
+        "ons-ashe-2026-tables",
+        "ncs-job-profiles"
+      ],
+      "questionKey": "income.pay-review"
+    },
+    {
+      "id": "new-role",
+      "category": "career",
+      "title": "Move to a better-paid role in your field",
+      "question": "Would you enjoy taking on more responsibility at work?",
+      "topic": "work",
+      "earnings": "The pay figures here show the median for each kind of work and industry: a guide to what a step up pays.",
+      "ukEarnings": "The pay figures here show the median for each kind of work and industry. National Careers Service job profiles give starting and experienced salaries for hundreds of jobs.",
+      "firstSteps": [
+        "Pick two or three roles a step up from yours.",
+        "Read their job profiles for the skills they ask for.",
+        "Ask whether your employer will train you towards one."
+      ],
+      "watchOut": "A new job can mean a probation period and losing benefits that build with time.",
+      "sourceIds": [
+        "ons-ashe-2026-tables",
+        "ncs-job-profiles",
+        "bls-oews-2025"
+      ],
+      "questionKey": "income.new-role"
+    },
+    {
+      "id": "extra-hours",
+      "category": "extraWork",
+      "title": "Extra hours or shifts",
+      "question": "Would you enjoy more hours at your current job?",
+      "topic": "work",
+      "earnings": "Paid at your own rate or an overtime rate.",
+      "ukEarnings": "Paid at your own rate or an overtime rate. In the UK nobody aged 21 or over may be paid less than £12.71 an hour (National Living Wage from April 2026).",
+      "firstSteps": [
+        "Ask your manager whether overtime or extra shifts are offered.",
+        "Work out your take-home pay for the extra hours before agreeing."
+      ],
+      "watchOut": "Tiredness adds up: count the hours you would give up.",
+      "sourceIds": [
+        "gov-nlw-2026"
+      ],
+      "questionKey": "income.extra-hours"
+    },
+    {
+      "id": "tutoring",
+      "category": "teaching",
+      "title": "Tutor a subject or skill",
+      "question": "Do you enjoy explaining things to people?",
+      "topic": "work",
+      "earnings": "Rates depend on the subject and level: look at what tutors near you and online advertise.",
+      "ukEarnings": "Advertised UK rates have a median of £20 an hour in person and £24 online, across 38,602 listings in 2026.",
+      "firstSteps": [
+        "Pick the subject or skill you know best.",
+        "Start with one or two learners a week, online or nearby."
+      ],
+      "watchOut": "Advertised rates are not always what is agreed. Working with children may need a background check (a DBS check in the UK).",
+      "sourceIds": [
+        "findtutors-2026",
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Income from selling, services and online content counts together. Over £1,000 in a tax year (the trading allowance), tell HMRC. Platforms may report what they pay you to HMRC.",
+      "questionKey": "income.tutoring"
+    },
+    {
+      "id": "streaming",
+      "category": "creating",
+      "title": "Stream live on Twitch or similar",
+      "question": "Do you enjoy being on camera and chatting with people live?",
+      "topic": "enjoyment",
+      "earnings": "Twitch pays out only to Affiliates and Partners. Becoming an Affiliate takes 25 followers, 4 hours streamed on 4 days and 3 average viewers, and payouts start at $50. Most creators earn little: 67% of 5,095 surveyed made under $10,000 a year from content.",
+      "firstSteps": [
+        "Stream something you would do anyway, on a regular schedule.",
+        "Count it as a hobby that may pay until it does."
+      ],
+      "watchOut": "It can take months of unpaid hours to earn anything, and income swings from month to month.",
+      "sourceIds": [
+        "twitch-monetization-2026",
+        "creatoriq-2026",
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Income from selling, services and online content counts together. Over £1,000 in a tax year (the trading allowance), tell HMRC. Platforms may report what they pay you to HMRC.",
+      "questionKey": "income.streaming"
+    },
+    {
+      "id": "video",
+      "category": "creating",
+      "title": "Make videos for YouTube or short-video apps",
+      "question": "Do you enjoy making and editing videos?",
+      "topic": "enjoyment",
+      "earnings": "YouTube's fan-funding tier needs 500 subscribers, 3 uploads in 90 days and 3,000 watch hours in a year; ads need 1,000 subscribers and 4,000 watch hours. From 1 February 2027 new ad applicants need 8,000 hours. Most creators earn under $10,000 a year from content.",
+      "firstSteps": [
+        "Choose one topic you could make fifty videos about.",
+        "Post on a schedule and watch which videos people finish."
+      ],
+      "watchOut": "Equipment and editing time cost money before anything pays.",
+      "sourceIds": [
+        "youtube-ypp-2026",
+        "creatoriq-2026",
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Income from selling, services and online content counts together. Over £1,000 in a tax year (the trading allowance), tell HMRC. Platforms may report what they pay you to HMRC.",
+      "questionKey": "income.video"
+    },
+    {
+      "id": "freelance",
+      "category": "extraWork",
+      "title": "Freelance your skills",
+      "question": "Do you enjoy working for yourself on small projects?",
+      "topic": "freedom",
+      "earnings": "Price from what the skill earns as a job: the pay figures here are a floor to start from, before the tax and costs a freelancer pays themselves.",
+      "firstSteps": [
+        "Name the skill people already ask you for help with.",
+        "Do one small paid job for someone you know and ask for a review."
+      ],
+      "watchOut": "Check your employment contract allows work on the side, and keep money back for tax.",
+      "sourceIds": [
+        "ons-ashe-2026-tables",
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Income from selling, services and online content counts together. Over £1,000 in a tax year (the trading allowance), tell HMRC. Platforms may report what they pay you to HMRC.",
+      "questionKey": "income.freelance"
+    },
+    {
+      "id": "make-and-sell",
+      "category": "selling",
+      "title": "Make and sell things",
+      "question": "Do you enjoy making things by hand?",
+      "topic": "enjoyment",
+      "earnings": "Whatever buyers pay less materials, fees and postage: cost one item fully before pricing it.",
+      "firstSteps": [
+        "Make a small batch and sell to people you know first.",
+        "Write down every cost so the price covers your time."
+      ],
+      "watchOut": "Marketplace and payment fees come off every sale.",
+      "sourceIds": [
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Income from selling, services and online content counts together. Over £1,000 in a tax year (the trading allowance), tell HMRC. Platforms may report what they pay you to HMRC.",
+      "questionKey": "income.make-and-sell"
+    },
+    {
+      "id": "declutter",
+      "category": "selling",
+      "title": "Sell what you no longer use",
+      "question": "Would you enjoy clearing out things you no longer use?",
+      "topic": "other",
+      "earnings": "A one-off amount: what the things are worth second hand.",
+      "firstSteps": [
+        "Look up what the same item sold for recently, not what is asked.",
+        "Sell the most valuable few first."
+      ],
+      "watchOut": "It runs out: count it towards the goal once, not each month.",
+      "sourceIds": [
+        "hmrc-online-income"
+      ],
+      "ukTaxNote": "Selling your own things is usually not trading. One item sold for more than £6,000 may owe Capital Gains Tax.",
+      "questionKey": "income.declutter"
+    },
+    {
+      "id": "rent-a-room",
+      "category": "renting",
+      "title": "Rent out a spare room",
+      "question": "Would you be comfortable sharing your home with a lodger?",
+      "topic": "home",
+      "earnings": "What similar rooms nearby are let for, less the extra bills. Check how rent from a lodger is taxed where you live.",
+      "ukEarnings": "Up to £7,500 a year of rent from a furnished room in your own home is tax-free under the Rent a Room Scheme.",
+      "firstSteps": [
+        "Check your mortgage lender, landlord and insurer allow a lodger.",
+        "Look at what similar rooms nearby are let for."
+      ],
+      "watchOut": "A lodger shares your home: agree house rules in writing.",
+      "sourceIds": [
+        "hmrc-rent-a-room"
+      ],
+      "questionKey": "income.rent-a-room"
+    }
+  ],
+  "pay": [
+    {
+      "id": "gb.occupation.managers",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Managers, directors and senior officials",
+      "medianAnnualMinor": 6000000,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.professional",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Professional occupations",
+      "medianAnnualMinor": 5068300,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.associate-professional",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Associate professional occupations",
+      "medianAnnualMinor": 4000000,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.administrative",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Administrative and secretarial occupations",
+      "medianAnnualMinor": 3191800,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.skilled-trades",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Skilled trades occupations",
+      "medianAnnualMinor": 3741900,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.caring-leisure",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Caring, leisure and other service occupations",
+      "medianAnnualMinor": 2849700,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.sales-customer",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Sales and customer service occupations",
+      "medianAnnualMinor": 2827600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.process-plant",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Process, plant and machine operatives",
+      "medianAnnualMinor": 3493600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.occupation.elementary",
+      "countryCode": "GB",
+      "group": "occupation",
+      "label": "Elementary occupations",
+      "medianAnnualMinor": 2913500,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.finance-insurance",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Financial and insurance activities",
+      "medianAnnualMinor": 6165300,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.mining",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Mining and quarrying",
+      "medianAnnualMinor": 5898300,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.energy",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Electricity, gas, steam and air conditioning supply",
+      "medianAnnualMinor": 5651200,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.information-communication",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Information and communication",
+      "medianAnnualMinor": 5500000,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.professional-scientific",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Professional, scientific and technical activities",
+      "medianAnnualMinor": 4895100,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.construction",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Construction",
+      "medianAnnualMinor": 4457800,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.water-waste",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Water supply, sewerage and waste",
+      "medianAnnualMinor": 4315100,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.public-administration",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Public administration and defence",
+      "medianAnnualMinor": 4298600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.transport-storage",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Transportation and storage",
+      "medianAnnualMinor": 4178900,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.education",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Education",
+      "medianAnnualMinor": 4146400,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.manufacturing",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Manufacturing",
+      "medianAnnualMinor": 4035500,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.real-estate",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Real estate activities",
+      "medianAnnualMinor": 3789200,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.admin-support",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Administrative and support services",
+      "medianAnnualMinor": 3783600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.health-social",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Human health and social work",
+      "medianAnnualMinor": 3779600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.other-services",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Other service activities",
+      "medianAnnualMinor": 3500200,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.wholesale-retail",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Wholesale and retail trade",
+      "medianAnnualMinor": 3475200,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.agriculture",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Agriculture, forestry and fishing",
+      "medianAnnualMinor": 3398400,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.arts-recreation",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Arts, entertainment and recreation",
+      "medianAnnualMinor": 3394100,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "gb.industry.accommodation-food",
+      "countryCode": "GB",
+      "group": "industry",
+      "label": "Accommodation and food service",
+      "medianAnnualMinor": 3060600,
+      "currencyCode": "GBP",
+      "period": "April 2026",
+      "basis": "Median gross annual pay of full-time employees",
+      "sourceId": "ons-ashe-2026-tables"
+    },
+    {
+      "id": "us.occupation.all",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "All occupations",
+      "medianAnnualMinor": 5098080,
+      "hourlyMinor": 2451,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.management",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Management",
+      "medianAnnualMinor": 12652640,
+      "hourlyMinor": 6083,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.business-financial",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Business and financial operations",
+      "medianAnnualMinor": 8265920,
+      "hourlyMinor": 3974,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.computer-mathematical",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Computer and mathematical",
+      "medianAnnualMinor": 10928320,
+      "hourlyMinor": 5254,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.architecture-engineering",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Architecture and engineering",
+      "medianAnnualMinor": 9952800,
+      "hourlyMinor": 4785,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.science",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Life, physical and social science",
+      "medianAnnualMinor": 8253440,
+      "hourlyMinor": 3968,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.community-social",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Community and social service",
+      "medianAnnualMinor": 5830240,
+      "hourlyMinor": 2803,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.legal",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Legal",
+      "medianAnnualMinor": 10250240,
+      "hourlyMinor": 4928,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.education",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Educational instruction and library",
+      "medianAnnualMinor": 6056960,
+      "hourlyMinor": 2912,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.arts-media",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Arts, design, entertainment, sports and media",
+      "medianAnnualMinor": 6275360,
+      "hourlyMinor": 3017,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.healthcare-practitioners",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Healthcare practitioners and technical",
+      "medianAnnualMinor": 8652800,
+      "hourlyMinor": 4160,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.healthcare-support",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Healthcare support",
+      "medianAnnualMinor": 3833440,
+      "hourlyMinor": 1843,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.protective",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Protective service",
+      "medianAnnualMinor": 5008640,
+      "hourlyMinor": 2408,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.food",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Food preparation and serving",
+      "medianAnnualMinor": 3504800,
+      "hourlyMinor": 1685,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.cleaning-maintenance",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Building and grounds cleaning and maintenance",
+      "medianAnnualMinor": 3768960,
+      "hourlyMinor": 1812,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.personal-care",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Personal care and service",
+      "medianAnnualMinor": 3642080,
+      "hourlyMinor": 1751,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.sales",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Sales and related",
+      "medianAnnualMinor": 3852160,
+      "hourlyMinor": 1852,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.office-admin",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Office and administrative support",
+      "medianAnnualMinor": 4744480,
+      "hourlyMinor": 2281,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.farming",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Farming, fishing and forestry",
+      "medianAnnualMinor": 3662880,
+      "hourlyMinor": 1761,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.construction",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Construction and extraction",
+      "medianAnnualMinor": 5955040,
+      "hourlyMinor": 2863,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    },
+    {
+      "id": "us.occupation.installation-repair",
+      "countryCode": "US",
+      "group": "occupation",
+      "label": "Installation, maintenance and repair",
+      "medianAnnualMinor": 5961280,
+      "hourlyMinor": 2866,
+      "currencyCode": "USD",
+      "period": "May 2025",
+      "basis": "Median hourly wage of all employees times 2,080 hours",
+      "sourceId": "bls-oews-2025"
+    }
+  ],
+  "sources": [
+    {
+      "id": "ons-ashe-2026",
+      "title": "ONS: Employee earnings in the UK, 2026 (ASHE provisional, published 22 October 2026)",
+      "url": "https://www.ons.gov.uk/employmentandlabourmarket/peopleinwork/earningsandworkinghours/bulletins/annualsurveyofhoursandearnings/2026",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "ons-ashe-2026-tables",
+      "title": "ASHE 2026 Tables 14.7a and 4.7a (median full-time annual pay by occupation and industry), as summarised by CareerMetrics",
+      "url": "https://careermetrics.co.uk/blog/average-uk-salaries-2026/",
+      "checkedOn": "2026-12-06",
+      "grade": "secondary",
+      "countryCode": "GB"
+    },
+    {
+      "id": "bls-oews-2025",
+      "title": "US BLS: Occupational Employment and Wages, May 2025, table 1 (median hourly wage by major group)",
+      "url": "https://www.bls.gov/news.release/ocwage.t01.htm",
+      "checkedOn": "2026-12-06",
+      "countryCode": "US",
+      "grade": "primary"
+    },
+    {
+      "id": "gov-nlw-2026",
+      "title": "GOV.UK: National Living Wage rises to £12.71 an hour (April 2026)",
+      "url": "https://www.gov.uk/government/news/national-living-wage-increases-to-1271-per-hour",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "ncs-job-profiles",
+      "title": "National Careers Service: job profiles with typical salaries",
+      "url": "https://nationalcareers.service.gov.uk/explore-careers",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "hmrc-online-income",
+      "title": "GOV.UK: Check if you need to tell HMRC about income from online platforms (£1,000 trading allowance)",
+      "url": "https://www.gov.uk/guidance/check-if-you-need-to-tell-hmrc-about-your-income-from-online-platforms",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "hmrc-rent-a-room",
+      "title": "GOV.UK: Rent a room in your home (£7,500 tax-free a year)",
+      "url": "https://www.gov.uk/rent-room-in-your-home/the-rent-a-room-scheme",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "twitch-monetization-2026",
+      "title": "Twitch blog, 13 May 2026: Monetization for all (Affiliate needs 4 hours on 4 days, 25 followers, 3 average viewers; $50 payout threshold)",
+      "url": "https://blog.twitch.tv/en/2026/05/13/monetization-for-all/",
+      "checkedOn": "2026-12-06",
+      "grade": "primary"
+    },
+    {
+      "id": "youtube-ypp-2026",
+      "title": "AIR Media-Tech: YouTube Partner Program requirements 2026 (500 subscribers for fan funding, 1,000 and 4,000 watch hours for ads)",
+      "url": "https://air.io/en/monetization/youtube-partner-program-requirements-2026-the-complete-guide",
+      "checkedOn": "2026-12-06",
+      "grade": "secondary"
+    },
+    {
+      "id": "creatoriq-2026",
+      "title": "TheWrap on CreatorIQ and Influencers.club, State of Creators 2026: 67% of 5,095 creators earn under $10,000 a year from content",
+      "url": "https://thewrap.com/media-platforms/tv/creators-annual-salary-2026-study",
+      "checkedOn": "2026-12-06",
+      "grade": "secondary"
+    },
+    {
+      "id": "findtutors-2026",
+      "title": "FindTutors UK Private Tuition Price Report 2026: median £20 an hour in person, £24 online (38,602 listings)",
+      "url": "https://www.findtutors.co.uk/blog/tutoring-cost-statistics",
+      "checkedOn": "2026-12-06",
+      "grade": "secondary",
+      "countryCode": "GB"
+    },
+    {
+      "id": "fca-projection-rates",
+      "title": "FCA COBS 13 Annex 2 projection rates of 2%, 5% and 8% a year, as Quilter sets them out for illustrations",
+      "url": "https://www.quilter.com/investments/platform-funds/fund-research-and-information/growth-rates-used-in-illustrations/",
+      "checkedOn": "2026-12-06",
+      "grade": "secondary"
+    },
+    {
+      "id": "moneyhelper-emergency",
+      "title": "MoneyHelper: how much to save for an emergency",
+      "url": "https://www.moneyhelper.org.uk/en/savings/types-of-savings/emergency-savings-how-much-is-enough",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "moneyhelper-debt-save-invest",
+      "title": "MoneyHelper: pay off debt, save or invest first?",
+      "url": "https://www.moneyhelper.org.uk/en/blog/debt-help/pay-off-debt-save-or-invest-first",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "moneyhelper-investing-risks",
+      "title": "MoneyHelper: thinking about investing? Understand the risks",
+      "url": "https://www.moneyhelper.org.uk/en/savings/investing/thinking-about-investing-make-sure-you-understand-the-risks",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    },
+    {
+      "id": "moneyhelper-save-or-invest",
+      "title": "MoneyHelper: what's the difference between saving and investing?",
+      "url": "https://www.moneyhelper.org.uk/en/savings/how-to-save/should-i-save-or-invest",
+      "checkedOn": "2026-12-06",
+      "countryCode": "GB",
+      "grade": "primary"
+    }
+  ]
+}

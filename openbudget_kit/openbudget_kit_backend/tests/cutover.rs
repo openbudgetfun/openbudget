@@ -479,10 +479,93 @@ async fn synthetic_release() {
 			.contains("Supplies")
 	);
 	app.call(u, "agent/getMessages", query, 404).await;
+	let templates = call("goal/start", scope.clone()).await;
+	assert_eq!(templates["templates"].as_array().unwrap().len(), 7);
+	let ideas = call("goal/incomeIdeas", scope.clone()).await;
+	assert_eq!(ideas["ideas"].as_array().unwrap().len(), 10);
+	assert!(
+		ideas["payBenchmarks"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.all(|x| x["countryCode"] == "GB")
+	);
+	call(
+		"goal/answer",
+		json!({"entityId":b,"questionKey":"income.new-role","yes":true}),
+	)
+	.await;
+	assert_eq!(
+		call("goal/incomeIdeas", scope.clone()).await["ideas"][0]["id"],
+		"new-role"
+	);
+	let request = json!({"entityId":b,"request":{"kind":"travel","title":"Spring trip","answers":{"trips":2,"costPerTrip":12000},"months":6}});
+	let projection = call("goal/plan", request.clone()).await;
+	assert_eq!(projection["monthlyNeededMinor"], 4000);
+	app.call(u, "goal/save", request.clone(), 403).await;
+	let saved = call("goal/save", request.clone()).await;
+	let goal = &saved["goal"]["id"];
+	let bucket = &saved["goal"]["envelopeId"];
+	let separate=call("entity/create",json!({"name":"Other book","kind":"individual","baseCurrencyCode":"GBP","countryCode":"GB","timeZone":"Europe/London"})).await;
+	let mut forged = request.clone();
+	forged["entityId"] = separate["id"].clone();
+	forged["id"] = goal.clone();
+	app.call(t, "goal/save", forged, 404).await;
+	let this_month = call("entity/listSummaries", json!({}))
+		.await
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|v| v["entity"]["id"] == *b)
+		.unwrap()["month"]
+		.clone();
+	call("budget/setAllocations",json!({"entityId":b,"month":this_month,"allocations":[{"envelopeId":bucket,"allocatedMinor":6000}]})).await;
+	let list = call("goal/list", scope.clone()).await;
+	assert_eq!(list[0]["savedMinor"], 6000);
+	assert_eq!(list[0]["monthlyNeededMinor"], 3000);
+	call("goal/delete", json!({"entityId":b,"id":goal})).await;
+	assert!(
+		call("goal/list", scope.clone())
+			.await
+			.as_array()
+			.unwrap()
+			.is_empty()
+	);
+	let funded = call("budget/getMonth", json!({"entityId":b,"month":this_month})).await;
+	let row = funded["envelopes"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|v| v["envelope"]["id"] == *bucket)
+		.unwrap();
+	assert_eq!(row["availableMinor"], 6000);
+	assert!(row["goal"].is_null());
 	call(
 		"member/remove",
 		json!({"entityId":b,"userId":other["authUserId"]}),
 	)
 	.await;
 	app.call(u, "entity/get", scope, 404).await;
+}
+
+// The same config resolution step used by the 0.5.0 deploy command before
+// packing and uploading. Keep this test offline and independent of account state.
+#[test]
+fn cloud_configuration_resolves_without_a_live_target() {
+	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.parent()
+		.unwrap();
+	let app =
+		leptoskit_config::LeptoskitConfig::from_toml(include_str!("../../leptoskit.toml"), root)
+			.unwrap();
+	let cloud = app.cloud.as_ref().unwrap().resolved(&app).unwrap();
+	assert!(cloud.project.is_none());
+	assert!(!cloud.environments.is_empty());
+	for env in cloud.environments.values() {
+		assert_eq!(
+			env.database.dialect(),
+			Some(leptoskit_config::DbDialect::Postgres)
+		);
+		assert!(env.domains.is_empty());
+	}
 }

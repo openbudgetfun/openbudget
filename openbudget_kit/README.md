@@ -14,11 +14,20 @@ cargo check --locked -p openbudget_kit_app --features native --target wasm32-unk
 lk build --platform web --release
 export OPENBUDGET_TEST_BINARY="$PWD/target/release/openbudget_kit"
 cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture
+export OPENBUDGET_TEST_READER_WORKER="$OPENBUDGET_TEST_BINARY"
+cargo test --locked -p openbudget_kit_backend --lib -- --ignored
 # From a Python virtual environment with psycopg[binary] 3.x
 python recovery/rehearse.py --port 56493
 ```
 
 Keep the web host tests in their own Cargo invocation. The host enables SSR on the shared app crate. Its default UI suite expects the client renderer.
+
+For the browser check, use the same disposable database and a local Chromium installation. Run from a virtual environment outside the project tree. The script launches the release and an in-memory mail catcher on loopback. It uses a synthetic user and blocks requests to other origins. It verifies signup, creation of a budget and travel goal, a pasted CSV, register and sidebar balances across refresh, the local Guide and logout. These are optional test dependencies.
+
+```sh
+python -m pip install playwright==1.62.0 aiosmtpd==1.4.6
+python recovery/browser.py
+```
 
 To open the release locally, start a mail catcher first, then use a new development-only key. Retain that key securely for the lifetime of this disposable database.
 

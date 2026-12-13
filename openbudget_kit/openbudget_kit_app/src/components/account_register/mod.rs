@@ -1014,6 +1014,8 @@ enum Balances {
 fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) {
 	let session = ctx.session.clone();
 	let account_id = account_id.to_owned();
+	let accounts = ctx.accounts;
+	let selected = account_id.clone();
 	let generation = session.generation();
 	balances.set(Balances::Loading);
 	tasks::spawn(async move {
@@ -1025,7 +1027,10 @@ fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) 
 			.await;
 		if balances.try_get_untracked().is_some() && session.generation() == generation {
 			balances.set(match result {
-				Ok(value) => Balances::Ready(value),
+				Ok(value) => {
+					accounts.sync_balance(&selected, value.balance_minor);
+					Balances::Ready(value)
+				}
 				Err(_) => Balances::Failed,
 			});
 		}

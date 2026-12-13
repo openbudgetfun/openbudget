@@ -11,7 +11,7 @@ BEGIN
  THEN RAISE EXCEPTION 'target is not empty'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_temp.source_rows WHERE kind='entity')
  OR EXISTS (SELECT 1 FROM pg_temp.source_rows WHERE kind NOT IN
- ('entity','entity_member','account','category','envelope','envelope_goal','monthly_allocation','payee','budget_template','budget_template_line',
+ ('entity','entity_member','account','category','envelope','envelope_goal','life_goal','monthly_allocation','payee','budget_template','budget_template_line',
   'transaction','transaction_line','transfer','ledger_account','ledger_period_lock','journal','journal_line','agent_view'))
  THEN RAISE EXCEPTION 'empty extract or unsupported table'; END IF;
  IF EXISTS (SELECT 1 FROM pg_temp.source_rows WHERE data->>'id' IS NULL OR jsonb_typeof(data)<>'object')
@@ -51,9 +51,10 @@ INSERT INTO memberships(id,book_id,account_id,role)
 INSERT INTO entries(id,book_id,kind,payload)
  SELECT (data->>'id')::uuid,(data->>'entityId')::uuid,
  CASE kind WHEN 'ledger_account' THEN 'chart' WHEN 'ledger_period_lock' THEN 'lock'
- WHEN 'agent_view' THEN 'view' WHEN 'envelope_goal' THEN 'envelopeGoal'
+ WHEN 'life_goal' THEN 'lifeGoal' WHEN 'agent_view' THEN 'view' WHEN 'envelope_goal' THEN 'envelopeGoal'
  WHEN 'budget_template' THEN 'template' WHEN 'monthly_allocation' THEN 'allocation' ELSE kind END,
  (CASE kind
+ WHEN 'life_goal' THEN (data-'answersJson')||jsonb_build_object('answers',(data->>'answersJson')::jsonb)
  WHEN 'account' THEN data||'{"__className__":"Account"}'
  WHEN 'payee' THEN data||'{"__className__":"Payee"}'
  WHEN 'agent_view' THEN data||jsonb_build_object('userId',(SELECT kit FROM pg_temp.identity_map WHERE legacy=(data->>'userId')::uuid))
@@ -80,6 +81,19 @@ BEGIN
  ('journal',e.v->>'reversalOfJournalId')) f(kind,ref)
  WHERE ref IS NOT NULL AND NOT EXISTS(SELECT 1 FROM staged p WHERE p.id=ref::uuid AND p.book_id=e.book_id AND p.kind=f.kind))
  THEN RAISE EXCEPTION 'missing or cross-book parent'; END IF;
+ IF EXISTS (SELECT 1 FROM staged g JOIN books b ON b.id=g.book_id WHERE g.kind='lifeGoal' AND (
+   g.v->>'envelopeId' IS NULL OR jsonb_typeof(g.v->'answers') IS DISTINCT FROM 'object'
+   OR coalesce((g.v->>'growthBps')::integer,-1) NOT BETWEEN 0 AND 2000
+   OR coalesce((g.v->>'targetMinor')::bigint,0)<=0 OR coalesce(trim(g.v->>'title'),'')=''
+   OR g.v->>'currencyCode' IS DISTINCT FROM b.details::jsonb->>'baseCurrencyCode'
+   OR coalesce(g.v->>'kind','') NOT IN ('travel','invest','savingsTarget','homeForFamily','firstHome','emergencyFund','custom')
+   OR coalesce(g.v->>'targetDate','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T00:00:00([.]000)?Z)?$'
+   OR (g.v->>'targetDate')::date IS NULL
+   OR NOT EXISTS(SELECT 1 FROM staged t WHERE t.kind='envelopeGoal' AND t.book_id=g.book_id
+    AND t.v->>'envelopeId'=g.v->>'envelopeId' AND t.v->>'kind'='targetByDate'
+    AND t.v->>'targetDate'=g.v->>'targetDate' AND t.v->>'amountMinor'=g.v->>'targetMinor')))
+ OR EXISTS (SELECT 1 FROM staged WHERE kind IN ('lifeGoal','envelopeGoal') GROUP BY kind,v->>'envelopeId' HAVING count(*)>1)
+ THEN RAISE EXCEPTION 'invalid goal or target mismatch'; END IF;
  IF EXISTS (SELECT 1 FROM pg_temp.source_rows s WHERE kind='budget_template_line' AND
    (data->>'allocatedMinor' IS NULL OR NOT EXISTS (SELECT 1 FROM staged t JOIN staged e ON e.book_id=t.book_id
    WHERE t.kind='template' AND t.id=(s.data->>'templateId')::uuid AND e.kind='envelope' AND e.id=(s.data->>'envelopeId')::uuid)))

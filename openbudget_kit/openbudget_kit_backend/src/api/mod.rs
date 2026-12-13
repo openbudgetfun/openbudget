@@ -4,6 +4,7 @@ static FISCAL: std::sync::LazyLock<V> = std::sync::LazyLock::new(|| {
 	serde_json::from_str(include_str!("fiscal.json")).expect("fiscal defaults")
 });
 mod forecast;
+mod goals;
 #[cfg(test)]
 pub(crate) use guide::supports;
 // One transaction per command. Both app and agent calls enter through execute.
@@ -138,6 +139,7 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		"envelope",
 		"category",
 		"envelopeGoal",
+		"goal",
 		"payee",
 		"agent",
 		"privateAi",
@@ -370,6 +372,7 @@ impl Store {
 		let reply = match s {
 			"member" => book.members(tx, m, a).await?,
 			"agent" | "agentView" => book.agent(s, m, a).await?,
+			"goal" => book.goals(m, a)?,
 			"ledger" => book.ledger(m, a)?,
 			"recurringTransaction" => book.recurring(m, a)?,
 			"transaction" | "account" | "payee" => book.register(s, m, a)?,
