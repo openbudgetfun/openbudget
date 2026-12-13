@@ -193,7 +193,12 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(35));
+        expect(names, hasLength(37));
+        expect(
+          names,
+          containsAll(['list_purchase_decisions', 'compare_purchase']),
+        );
+        expect(names, isNot(contains('save_purchase_decision')));
         expect(names.toSet(), hasLength(names.length));
         expect(names, containsAll(['show_view', 'forecast_what_if']));
         expect(names, contains('list_accounts'));
@@ -234,7 +239,8 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(42));
+        expect(names, hasLength(45));
+        expect(names, contains('save_purchase_decision'));
         expect(names.toSet(), hasLength(names.length));
         expect(names, contains('dismiss_proposal'));
         expect(names, contains('propose_remember_preference'));
