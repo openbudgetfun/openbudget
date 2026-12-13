@@ -3341,6 +3341,607 @@
       "level": "write"
     },
     {
+      "name": "list_purchase_decisions",
+      "title": "List private purchase decisions",
+      "description": "Read your saved purchase IDs and revisions in this budget.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List private purchase decisions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
+      "name": "compare_purchase",
+      "title": "Compare purchase schedules",
+      "description": "Reopen by decisionId alone or simulate a decision. Supply projectId and phase OR start, openingMinor and bufferMinor. Use exact public sources, immutable product, variant and snapshot IDs and up to six plans. Principal covers price plus shipping. Use due and cash date. Enter every fee and interest explicitly, omit if unknown. Terms are unverified. Private view only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "decision": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "currency",
+              "offers"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "phase": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "ceilingMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "openingMinor": {
+                "type": "integer",
+                "minimum": -1000000000000,
+                "maximum": 1000000000000
+              },
+              "bufferMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "offers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "productId",
+                    "product",
+                    "variantId",
+                    "model",
+                    "size",
+                    "colour",
+                    "spec",
+                    "offerId",
+                    "seller",
+                    "capturedAt",
+                    "url",
+                    "currency",
+                    "priceMinor",
+                    "shippingMinor",
+                    "plans"
+                  ],
+                  "properties": {
+                    "productId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "product": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "variantId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "size": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "colour": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "spec": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "offerId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "seller": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "capturedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC ending in Z"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 1500
+                    },
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "priceMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    },
+                    "shippingMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    },
+                    "expires": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "availability": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "plans": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "planId",
+                          "kind",
+                          "purchaseDate",
+                          "payments"
+                        ],
+                        "properties": {
+                          "planId": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "upfront",
+                              "card",
+                              "storeCredit",
+                              "instalments"
+                            ]
+                          },
+                          "purchaseDate": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "terms": {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          "payments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "due",
+                                "date",
+                                "principalMinor"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "deposit",
+                                    "instalment",
+                                    "payoff",
+                                    "charge"
+                                  ]
+                                },
+                                "due": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "date": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "principalMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "interestMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "feeMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                }
+                              }
+                            },
+                            "minItems": 1,
+                            "maxItems": 24
+                          }
+                        }
+                      },
+                      "minItems": 1,
+                      "maxItems": 6
+                    }
+                  }
+                },
+                "minItems": 1,
+                "maxItems": 6
+              }
+            }
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Compare purchase schedules",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read",
+      "view": true
+    },
+    {
+      "name": "save_purchase_decision",
+      "title": "Save a private purchase decision",
+      "description": "Only when asked. Save comparison inputs, or replace an unselected draft with both decisionId and revision. Never applies a plan, buys, borrows or posts money.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "decision": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "currency",
+              "offers"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "phase": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "ceilingMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "openingMinor": {
+                "type": "integer",
+                "minimum": -1000000000000,
+                "maximum": 1000000000000
+              },
+              "bufferMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "offers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "productId",
+                    "product",
+                    "variantId",
+                    "model",
+                    "size",
+                    "colour",
+                    "spec",
+                    "offerId",
+                    "seller",
+                    "capturedAt",
+                    "url",
+                    "currency",
+                    "priceMinor",
+                    "shippingMinor",
+                    "plans"
+                  ],
+                  "properties": {
+                    "productId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "product": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "variantId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "size": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "colour": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "spec": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "offerId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                    },
+                    "seller": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "capturedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC ending in Z"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 1500
+                    },
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "priceMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    },
+                    "shippingMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    },
+                    "expires": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "availability": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "plans": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "planId",
+                          "kind",
+                          "purchaseDate",
+                          "payments"
+                        ],
+                        "properties": {
+                          "planId": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "upfront",
+                              "card",
+                              "storeCredit",
+                              "instalments"
+                            ]
+                          },
+                          "purchaseDate": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "terms": {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          "payments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "due",
+                                "date",
+                                "principalMinor"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "deposit",
+                                    "instalment",
+                                    "payoff",
+                                    "charge"
+                                  ]
+                                },
+                                "due": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "date": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "principalMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "interestMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
+                                "feeMinor": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                }
+                              }
+                            },
+                            "minItems": 1,
+                            "maxItems": 24
+                          }
+                        }
+                      },
+                      "minItems": 1,
+                      "maxItems": 6
+                    }
+                  }
+                },
+                "minItems": 1,
+                "maxItems": 6
+              }
+            }
+          }
+        },
+        "required": [
+          "entityId",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Save a private purchase decision",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose"
+          ]
+        }
+      ],
+      "level": "propose"
+    },
+    {
       "name": "project_baseline",
       "title": "Read project starting cash",
       "description": "Today in this budget, on-budget base currency cash, checking and savings only, and your private draft IDs. No scheduled flows are assumed.",
