@@ -163,3 +163,39 @@ pub struct ProjectDraft {
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
 }
+
+/// Private comparison, independent of any expiring interactive report.
+/// A linked decision and its project's scenario are updated atomically.
+#[table(name = "purchase_decision", index(user_id, entity_id, updated_at))]
+#[derive(Clone)]
+pub struct PurchaseDecision {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub project_id: Option<Id<ProjectDraft>>,
+	pub title: String,
+	pub plan_json: String,
+	pub selected_plan: Option<String>,
+	pub revision: i32,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// User-defined IDs are reusable only for the same product, variant or offer.
+/// A price change requires a new offer ID, even after editing a draft.
+#[table(name = "purchase_reference", unique(user_id, entity_id, reference))]
+#[derive(Clone)]
+pub struct PurchaseReference {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub reference: String,
+	pub details_json: String,
+}

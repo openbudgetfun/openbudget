@@ -1428,3 +1428,5 @@ async fn native_project_forecast_api_and_mcp_end_to_end() {
 	assert_ne!(updated["result"]["isError"], json!(true));
 	assert_eq!(updated["result"]["structuredContent"]["revision"], 2);
 }
+
+mod purchases;
