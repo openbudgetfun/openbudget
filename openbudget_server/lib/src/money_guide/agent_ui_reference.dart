@@ -113,6 +113,7 @@ A chart. `bar` compares amounts across categories, `line` and `area` show change
 - `name` (text): The name of that one series.
 - `title` (text): A title above the chart.
 - `format` (text), default `number`: How values show: `number`, `money`, or `percent` (of a fraction).
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 - `height` (number), default `180`: The plot's height, from 80 to 480.
 - Content: Any number of <Series> tags, up to 8.
 
@@ -145,6 +146,7 @@ A table of records, such as transactions from the application's data. For a tabl
 - `columns` (list): The fields to show, in order; every field of the first row when left out.
 - `headers` (list): Column titles, in the same order; the field names when left out.
 - `money` (list): Fields to show as amounts.
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 
 ```mdx
 <DataTable rows={transactions} columns={["date", "payee", "amount"]} money={["amount"]} />
@@ -201,6 +203,7 @@ A meter: how much of a total is used, such as a category's budget. It turns red 
 - `max` (number), default `100`: The total.
 - `label` (text): What is measured.
 - `format` (text), default `number`: How numbers show: `number`, `money`, or `percent` (of a fraction).
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 - `tone` (text), default `accent`: The fill: `accent`, `positive`, `warning`, or `negative`.
 
 ```mdx
@@ -250,6 +253,7 @@ Drags a number variable between `min` and `max`, and shows its value. Use it for
 - `step` (number): The smallest change; any value between `min` and `max` when left out.
 - `label` (text): What it changes.
 - `format` (text), default `number`: How numbers show: `number`, `money`, or `percent` (of a fraction).
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 
 ```mdx
 <Slider bind="saving" min={0} max={2000} step={50} label="Monthly saving" format="money" />
@@ -275,6 +279,7 @@ A headline number with a label, and optionally its change.
 - `label` (text), required: What the number is.
 - `value` (any), required: The number, or text such as `{money(left)}`.
 - `format` (text), default `number`: How numbers show: `number`, `money`, or `percent` (of a fraction).
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 - `delta` (any): The change, such as `{-120}` or `"+4% vs May"`; it shows an arrow.
 - `good` (text), default `up`: Which direction is good news: `up` or `down`.
 - `caption` (text): A quieter line under the number.
@@ -293,6 +298,7 @@ Changes a number variable in steps with − and + buttons, for small counts or e
 - `max` (number): The highest value.
 - `label` (text): What it changes.
 - `format` (text), default `number`: How numbers show: `number`, `money`, or `percent` (of a fraction).
+- `symbol` (text), default `$`: The currency symbol `money` shows, such as `£` or `€`.
 
 ```mdx
 <Stepper bind="rent" step={50} min={0} label="Rent" format="money" />

@@ -26,8 +26,8 @@ use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
-use reactive_graph::signal::ArcRwSignal;
-use reactive_graph::traits::UpdateUntracked;
+use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::traits::UpdateUntracked;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::calm;

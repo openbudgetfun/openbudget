@@ -1662,7 +1662,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	};
 	let month_key = table::date(&day).map(|day| day.year() * 100 + day.month() as i32);
 	let month = remember_keyed(&(&scope, month_key), || {
-		Arc::new(reactive_graph::signal::ArcRwSignal::new(
+		Arc::new(leptoskit::reactive::signal::ArcRwSignal::new(
 			None::<BudgetMonth>,
 		))
 	});

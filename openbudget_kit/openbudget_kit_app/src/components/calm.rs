@@ -1149,7 +1149,7 @@ mod tests {
 		// browser lays a heading out at its one-line width, so on the web
 		// only the title's own style lets it wrap on a phone: a zero basis
 		// that may shrink below its longest line.
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let state = owner.with(leptoskit::remember::ScreenState::new);
 		let title = owner.with(|| {
 			state.provide();
@@ -1176,9 +1176,9 @@ mod tests {
 	/// Builds `screen` inside a remembering screen, the way the renderers do.
 	fn remembering(
 		screen: impl Fn() -> Element + Send + Sync + 'static,
-	) -> (WidgetTester, reactive_graph::owner::Owner) {
+	) -> (WidgetTester, leptoskit::reactive::owner::Owner) {
 		use leptoskit::remember::ScreenState;
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let state = owner.with(ScreenState::new);
 		let build = owner.clone();
 		let tester = WidgetTester::new(
@@ -1197,11 +1197,11 @@ mod tests {
 
 	#[test]
 	fn the_title_takes_focus_once_when_a_page_is_reached() {
-		use reactive_graph::signal::RwSignal;
-		use reactive_graph::traits::Get;
-		use reactive_graph::traits::Set;
+		use leptoskit::reactive::signal::RwSignal;
+		use leptoskit::reactive::traits::Get;
+		use leptoskit::reactive::traits::Set;
 
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let page = owner.with(|| RwSignal::new("Accounts"));
 		let redraws = owner.with(|| RwSignal::new(0));
 		let loading = owner.with(|| RwSignal::new(false));
@@ -1248,12 +1248,12 @@ mod tests {
 	#[test]
 	fn escape_closes_what_is_open_then_is_left_for_the_page() {
 		use leptoskit::native::KeyPress;
-		use reactive_graph::signal::RwSignal;
-		use reactive_graph::traits::Get;
-		use reactive_graph::traits::GetUntracked;
-		use reactive_graph::traits::Set;
+		use leptoskit::reactive::signal::RwSignal;
+		use leptoskit::reactive::traits::Get;
+		use leptoskit::reactive::traits::GetUntracked;
+		use leptoskit::reactive::traits::Set;
 
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let open = owner.with(|| RwSignal::new(true));
 		let (mut tester, _owner) = remembering(move || {
 			let opener = FocusRequest::new();

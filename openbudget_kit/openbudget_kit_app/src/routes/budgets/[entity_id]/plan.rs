@@ -1225,7 +1225,7 @@ mod tests {
 	use leptoskit_testing::WidgetTester;
 	use openbudget_serverpod_client::Client;
 	use openbudget_serverpod_client::Environment;
-	use reactive_graph::owner::Owner;
+	use leptoskit::reactive::owner::Owner;
 
 	use super::*;
 	use crate::routes::More;

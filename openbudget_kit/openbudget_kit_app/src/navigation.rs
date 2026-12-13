@@ -23,14 +23,12 @@ use crate::services::session;
 /// it has passed. Only a change of band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(reactive_graph::signal::ArcRwSignal<(bool, bool, bool, bool)>);
+pub(crate) struct WideViewport(leptoskit::reactive::signal::ArcRwSignal<(bool, bool, bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
 	pub(crate) fn watch() -> Self {
-		use leptos::leptos_dom::helpers::window_event_listener_untyped;
-		use reactive_graph::owner::on_cleanup;
-		use reactive_graph::traits::GetUntracked;
+		use leptoskit::reactive::traits::GetUntracked;
 
 		let band = || {
 			let width = web_sys::window()
@@ -44,15 +42,14 @@ impl WideViewport {
 				width < widths::PHONE,
 			)
 		};
-		let state = reactive_graph::signal::ArcRwSignal::new(band());
+		let state = leptoskit::reactive::signal::ArcRwSignal::new(band());
 		let signal = state.clone();
-		let listener = window_event_listener_untyped("resize", move |_| {
+		leptoskit::web::window_event_listener("resize", move |_| {
 			let next = band();
 			if signal.get_untracked() != next {
 				signal.set(next);
 			}
 		});
-		on_cleanup(move || listener.remove());
 		Self(state)
 	}
 }
@@ -92,7 +89,7 @@ fn window_width() -> Option<f64> {
 pub(crate) fn full_sidebar_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
+		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -105,7 +102,7 @@ pub(crate) fn full_sidebar_width() -> bool {
 pub(crate) fn table_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().2)
+		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().2)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -118,7 +115,7 @@ pub(crate) fn table_width() -> bool {
 pub(crate) fn phone_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().3)
+		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().3)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -131,7 +128,7 @@ pub(crate) fn phone_width() -> bool {
 pub(crate) fn inspector_docks() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		reactive_graph::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
+		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -208,8 +205,8 @@ pub(crate) fn load_screens() {
 #[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
 mod later {
 	use futures::FutureExt as _;
-	use leptos::wasm_split::SplitLoaderError;
-	use reactive_graph::signal::ArcRwSignal;
+	use leptoskit::reactive::signal::ArcRwSignal;
+	use leptoskit::split::SplitLoaderError;
 
 	use super::*;
 	use crate::components::sketch::SketchButton;
@@ -233,7 +230,7 @@ mod later {
 		LOAD.with(Clone::clone)
 	}
 
-	#[leptos::lazy(fallible)]
+	#[leptoskit::lazy(fallible, preload = __preload_screen)]
 	fn screen(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		Ok(route.render(&navigation))
 	}

@@ -747,7 +747,8 @@ async fn a_desk_adds_up_personal_budgets_in_one_currency_above_the_cards() {
 			tester.find(&Finder::text("£80.00")).unwrap();
 			tester.find(&Finder::text("£600.00")).unwrap();
 			tester.find(&Finder::text("£250.00")).unwrap();
-			// Each card says what came in as well.
+			// Each card says what came in as well (wait for the company card's summary too).
+			wait_for_widget(&mut tester, &Finder::text("£4,000.00")).await;
 			assert_eq!(tester.find_all(&Finder::text("CAME IN")).len(), 3);
 		})
 		.await;

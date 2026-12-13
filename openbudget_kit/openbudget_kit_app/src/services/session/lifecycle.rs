@@ -1,4 +1,4 @@
-use reactive_graph::traits::GetUntracked;
+use leptoskit::reactive::traits::GetUntracked;
 
 use super::*;
 
@@ -399,12 +399,10 @@ impl Session {
 
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	pub(crate) fn watch_sign_out(&self, navigation: crate::routes::Navigation) {
-		use leptos::leptos_dom::helpers::window_event_listener_untyped;
-		use reactive_graph::owner::on_cleanup;
 		use wasm_bindgen::JsCast;
 
 		let session = self.clone();
-		let listener = window_event_listener_untyped("storage", move |event| {
+		leptoskit::web::window_event_listener("storage", move |event| {
 			let Some(event) = event.dyn_ref::<web_sys::StorageEvent>() else {
 				return;
 			};
@@ -420,7 +418,6 @@ impl Session {
 				navigation.replace(crate::routes::Login);
 			}
 		});
-		on_cleanup(move || listener.remove());
 	}
 
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]

@@ -290,7 +290,7 @@ mod tests {
 	use leptoskit::remember::ScreenState;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
-	use reactive_graph::owner::Owner;
+	use leptoskit::reactive::owner::Owner;
 
 	use super::DatePicker;
 

@@ -32,8 +32,8 @@ default = ["ssr"]
 ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]
 
 [dependencies]
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false, features = ["server", "rpc-ssr"] }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "0a322165561e26e3a34843b6bf711ebd26edfa4c", default-features = false }
+leptoskit = { version = "0.5.0", default-features = false, features = ["server", "rpc-ssr"] }
+leptoskit_router = { version = "0.5.0", default-features = false }
 openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
 # LeptosKit's own copy, with the compression its server leaves out: the

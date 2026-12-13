@@ -14,7 +14,7 @@ use openbudget_serverpod_client::BudgetMonth;
 use openbudget_serverpod_client::EnvelopeGoalKind;
 use openbudget_serverpod_client::EnvelopeMonth;
 use openbudget_serverpod_client::Error;
-use reactive_graph::signal::ArcRwSignal;
+use leptoskit::reactive::signal::ArcRwSignal;
 
 use crate::components::amount_pad;
 use crate::components::amount_pad::AmountPad;

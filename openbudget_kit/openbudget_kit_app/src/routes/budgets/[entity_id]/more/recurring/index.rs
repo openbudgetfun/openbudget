@@ -2766,7 +2766,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		let initial = screen.clone();
 		remember_keyed(&key, move || initial.load());
 	}
-	let add_focus = remember_keyed(&(key.clone(), "add"), FocusRequest::new).get_untracked();
+	let add_focus = FocusRequest::new();
 
 	let wide = navigation::table_width();
 	let stage = screen.stage.get();

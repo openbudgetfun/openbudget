@@ -430,6 +430,7 @@ const LIGHT: Palette = Palette {
 	muted_ink: INK_3.light,
 	marker: FUNDED_MARKER.light,
 	accent: BRAND.light,
+	active: BRAND.light,
 	washes: &[
 		FUNDED_MARKER.light,
 		BALLPOINT_MIST.light,
@@ -445,6 +446,7 @@ const DARK: Palette = Palette {
 	muted_ink: INK_3.dark,
 	marker: FUNDED_MARKER.dark,
 	accent: BRAND.dark,
+	active: BRAND.dark,
 	washes: &[
 		FUNDED_MARKER.dark,
 		BALLPOINT_MIST.dark,

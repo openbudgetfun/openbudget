@@ -23,7 +23,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
 use openbudget_serverpod_client::BudgetMonth;
-use reactive_graph::signal::ArcRwSignal;
+use leptoskit::reactive::signal::ArcRwSignal;
 
 use self::note::Edits;
 pub(crate) use self::note::Field;

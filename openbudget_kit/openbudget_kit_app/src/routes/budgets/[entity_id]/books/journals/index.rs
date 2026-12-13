@@ -9,7 +9,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ledger::Journal;
-use reactive_graph::signal::ArcRwSignal;
+use leptoskit::reactive::signal::ArcRwSignal;
 
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;
@@ -657,7 +657,7 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use reactive_graph::signal::ArcRwSignal;
+	use leptoskit::reactive::signal::ArcRwSignal;
 
 	use super::tools;
 	use crate::services::books::BooksState;

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use leptoskit::prelude::*;
 use openbudget_serverpod_client::TransactionInput;
 use openbudget_serverpod_client::TransactionView;
-use reactive_graph::signal::ArcRwSignal;
+use leptoskit::reactive::signal::ArcRwSignal;
 
 use super::entry::Draft;
 use super::table::Ledger;
@@ -566,7 +566,8 @@ impl Ledger {
 async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	use std::cell::RefCell;
 
-	use leptos::leptos_dom::helpers::window_event_listener_untyped;
+	use wasm_bindgen::JsCast as _;
+	use wasm_bindgen::closure::Closure;
 
 	let Some(window) = web_sys::window() else {
 		return false;
@@ -578,15 +579,17 @@ async fn wait_for_network(waiting: impl FnOnce()) -> bool {
 	waiting();
 	let (send, receive) = futures::channel::oneshot::channel();
 	let send = RefCell::new(Some(send));
-	let listener = window_event_listener_untyped("online", move |_| {
+	let listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
 		if let Some(send) = send.take() {
 			let _ = send.send(());
 		}
 	});
+	let _ = window.add_event_listener_with_callback("online", listener.as_ref().unchecked_ref());
 	if !online() {
 		let _ = receive.await;
 	}
-	listener.remove();
+	let _ =
+		window.remove_event_listener_with_callback("online", listener.as_ref().unchecked_ref());
 	true
 }
 

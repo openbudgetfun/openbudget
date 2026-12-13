@@ -2,19 +2,56 @@
 //! crates.
 //!
 //! Everything the server is built from comes through `leptoskit::server`:
-//! `axum`, `tokio`, and `leptos_axum` are re-exported there, so this package
-//! depends on `leptoskit` alone, apart from `tower-http`'s compression.
+//! `axum`, `tokio`, and `leptoskit_web::axum` are re-exported there, so this
+//! package depends on `leptoskit` alone, apart from `tower-http`'s compression.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use leptoskit::server::GracefulShutdown;
 use leptoskit::server::Readiness;
 use leptoskit::server::axum::Router;
-use leptoskit::server::leptos_axum::LeptosRoutes;
+use leptoskit::server::axum::body::Body;
+use leptoskit::server::axum::http::Request;
+use leptoskit::server::axum::routing::get;
+use leptoskit::server::normalize_axum_path;
+use leptoskit::server::render_app_async_with_parts;
 use leptoskit::server::tokio;
+use leptoskit::web::ShellOptions;
+use leptoskit::web::SsrOptions;
 use openbudget_kit_app::routes;
-use openbudget_kit_app::shell;
+use openbudget_kit_app::ssr_document;
+use openbudget_kit_app::web_security;
 use openbudget_kit_backend::DOCUMENT_WORKER_ARGUMENT;
 use openbudget_kit_backend::InvoiceMail;
 use openbudget_kit_backend::Reader;
+
+#[derive(Clone, Debug)]
+struct ServerConfig {
+	shell: ShellOptions,
+	site_root: PathBuf,
+	site_addr: SocketAddr,
+}
+
+impl ServerConfig {
+	fn from_env() -> Self {
+		let mut shell = ShellOptions::from_env();
+		"openbudget_kit_app".clone_into(&mut shell.output_name);
+		let site_root = std::env::var("LEPTOSKIT_SITE_ROOT")
+			.or_else(|_| std::env::var("LEPTOS_SITE_ROOT"))
+			.map_or_else(|_| PathBuf::from("dist"), PathBuf::from);
+		let site_addr = std::env::var("LEPTOSKIT_SITE_ADDR")
+			.or_else(|_| std::env::var("LEPTOS_SITE_ADDR"))
+			.ok()
+			.and_then(|addr| addr.parse().ok())
+			.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 3000)));
+		Self {
+			shell,
+			site_root,
+			site_addr,
+		}
+	}
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if std::env::args_os().nth(1).as_deref() == Some(DOCUMENT_WORKER_ARGUMENT.as_ref()) {
@@ -26,14 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	let reader = Reader::from_env()?;
-	let mut options = leptoskit::leptos::config::get_configuration(None)?.leptos_options;
-	options.output_name = "openbudget_kit_app".into();
-
-	if std::env::var_os("LEPTOS_SITE_ROOT").is_none() {
-		options.site_root = "dist".into();
-	}
-
-	let address = options.site_addr;
+	let config = ServerConfig::from_env();
+	let address = config.site_addr;
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
@@ -53,7 +84,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	if let Some(mail) = InvoiceMail::from_env()? {
 		backend = backend.merge(mail.router());
 	}
-	let app = app_router(options, &readiness, backend);
+	let app = app_router(config, &readiness, backend);
 	let listener = tokio::net::TcpListener::bind(address).await?;
 
 	println!("listening on http://{address}");
@@ -67,23 +98,22 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn app_router(
-	options: leptoskit::leptos::config::LeptosOptions,
+	config: ServerConfig,
 	readiness: &Readiness,
-	backend: Router<leptoskit::leptos::config::LeptosOptions>,
+	backend: Router,
 ) -> leptoskit::server::axum::Router {
-	let package_dir = format!("{}/{}", options.site_root, options.site_pkg_dir);
-	let assets_dir = format!("{}/assets", options.site_root);
+	let package_dir = config.site_root.join(&config.shell.site_pkg_dir);
+	let assets_dir = config.site_root.join("assets");
 	// The web typefaces' WOFF2 slices, which `public/` puts in the site root.
-	let fonts_dir = format!("{}/fonts", options.site_root);
+	let fonts_dir = config.site_root.join("fonts");
 	let routes = leptoskit_router::ssr::route_listings(
 		routes::axum_route_list()
 			.into_iter()
 			.map(axum_route_pattern),
 	);
-	let app_options = options.clone();
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
-	backend
+	let mut router = backend
 		.nest_service(
 			"/fonts",
 			leptoskit::server::static_files(fonts_dir.as_ref()),
@@ -95,11 +125,32 @@ fn app_router(
 		.nest_service(
 			"/assets",
 			leptoskit::server::static_files(assets_dir.as_ref()),
-		)
-		.leptos_routes(&options, routes, move || shell(app_options.clone()))
-		.with_state(options)
-		.merge(readiness.routes())
-		.layer(compress_pages())
+		);
+	for listing in routes {
+		let axum_path = normalize_axum_path(listing.path());
+		let base_shell = config.shell.clone();
+		router = router.route(
+			&axum_path,
+			get(move |request: Request<Body>| {
+				let mut options = SsrOptions::new(base_shell.clone());
+				async move {
+					let nonce = web_security::generate_nonce();
+					options.shell.csp_nonce = Some(nonce.clone());
+					let (parts, _) = request.into_parts();
+					render_app_async_with_parts(
+						options,
+						parts,
+						move || {
+							web_security::install(Some(&nonce));
+						},
+						ssr_document,
+					)
+					.await
+				}
+			}),
+		);
+	}
+	router.merge(readiness.routes()).layer(compress_pages())
 }
 
 /// Compresses the server-rendered pages. Built files already carry their
@@ -175,15 +226,13 @@ mod tests {
 		use tokio::io::AsyncReadExt;
 		use tokio::io::AsyncWriteExt;
 
-		let options = leptoskit::leptos::config::get_configuration(None)
-			.unwrap()
-			.leptos_options;
+		let config = ServerConfig::from_env();
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let server = tokio::spawn(
 			leptoskit::server::axum::serve(
 				listener,
-				app_router(options, &Readiness::new(), Router::new()),
+				app_router(config, &Readiness::new(), Router::new()),
 			)
 			.into_future(),
 		);
@@ -212,15 +261,13 @@ mod tests {
 		use tokio::io::AsyncReadExt;
 		use tokio::io::AsyncWriteExt;
 
-		let options = leptoskit::leptos::config::get_configuration(None)
-			.unwrap()
-			.leptos_options;
+		let config = ServerConfig::from_env();
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let server = tokio::spawn(
 			leptoskit::server::axum::serve(
 				listener,
-				app_router(options, &Readiness::new(), Router::new()),
+				app_router(config, &Readiness::new(), Router::new()),
 			)
 			.into_future(),
 		);

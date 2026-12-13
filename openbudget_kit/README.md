@@ -2,7 +2,7 @@
 
 OpenBudget Kit is the shared LeptosKit app. The Dart Serverpod API remains the system of record for budgets.
 
-Use the LeptosKit CLI built from revision `0a322165561e26e3a34843b6bf711ebd26edfa4c`, matching the Cargo dependencies. From this directory:
+Use the LeptosKit CLI `0.5.0` from its published release (`v0.5.0`), matching the Cargo dependencies. From this directory:
 
 ```sh
 lk targets

@@ -23,7 +23,7 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::Account;
 use openbudget_serverpod_client::AccountBalancesView;
-use reactive_graph::traits::UpdateUntracked;
+use leptoskit::reactive::traits::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
 use crate::components::balances::named_amount;
@@ -47,7 +47,7 @@ struct Context {
 	navigation: Navigation,
 	session: session::Session,
 	accounts: BudgetAccounts,
-	memory: reactive_graph::signal::ArcRwSignal<changes::RegisterState>,
+	memory: leptoskit::reactive::signal::ArcRwSignal<changes::RegisterState>,
 }
 
 impl Context {
