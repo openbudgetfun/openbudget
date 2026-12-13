@@ -90,6 +90,7 @@ INSERT INTO entries(id,book_id,kind,payload)
  WHEN 'life_goal' THEN (data-'answersJson')||jsonb_build_object('answers',(data->>'answersJson')::jsonb)
  WHEN 'account' THEN data||'{"__className__":"Account"}'
  WHEN 'payee' THEN data||'{"__className__":"Payee"}'
+ WHEN 'project_draft' THEN data||jsonb_build_object('userId',(SELECT kit FROM pg_temp.identity_map WHERE legacy=(data->>'userId')::uuid))
  WHEN 'agent_view' THEN data||jsonb_build_object('userId',(SELECT kit FROM pg_temp.identity_map WHERE legacy=(data->>'userId')::uuid))
  WHEN 'budget_template' THEN data||jsonb_build_object('lines',coalesce((SELECT jsonb_agg(l.data ORDER BY l.data->>'envelopeId')
  FROM pg_temp.source_rows l WHERE l.kind='budget_template_line' AND l.data->>'templateId'=s.data->>'id'),'[]'::jsonb))
@@ -120,9 +121,16 @@ BEGIN
  WHERE ref IS NOT NULL AND NOT EXISTS(SELECT 1 FROM staged p WHERE p.id=ref::uuid AND p.book_id=e.book_id AND p.kind=f.kind))
  THEN RAISE EXCEPTION 'missing or cross-book parent'; END IF;
  IF EXISTS (SELECT FROM staged e JOIN books b ON b.id=e.book_id
-   WHERE e.kind IN ('conversation','view') AND b.owner_id<>(e.v->>'userId')::uuid AND NOT EXISTS(
+   WHERE e.kind IN ('conversation','view','project') AND b.owner_id<>(e.v->>'userId')::uuid AND NOT EXISTS(
    SELECT FROM memberships m WHERE m.book_id=b.id AND m.account_id=(e.v->>'userId')::uuid))
  THEN RAISE EXCEPTION 'private record outside owner membership'; END IF;
+ IF EXISTS (SELECT FROM staged e JOIN books b ON b.id=e.book_id WHERE e.kind='project'
+   AND ((e.v->>'revision')::bigint<1 OR length(e.v->>'planJson')>65536
+     OR (e.v->>'planJson')::jsonb->>'currency' IS DISTINCT FROM b.details::jsonb->>'baseCurrencyCode'
+     OR (e.v->>'planJson')::jsonb->>'title' IS DISTINCT FROM e.v->>'title'
+     OR jsonb_typeof((e.v->>'planJson')::jsonb->'flows') IS DISTINCT FROM 'array'
+     OR jsonb_array_length((e.v->>'planJson')::jsonb->'flows') NOT BETWEEN 1 AND 60))
+ THEN RAISE EXCEPTION 'invalid project snapshot'; END IF;
  IF EXISTS (SELECT 1 FROM staged g JOIN books b ON b.id=g.book_id WHERE g.kind='lifeGoal' AND (
    g.v->>'envelopeId' IS NULL OR jsonb_typeof(g.v->'answers') IS DISTINCT FROM 'object'
    OR coalesce((g.v->>'growthBps')::integer,-1) NOT BETWEEN 0 AND 2000

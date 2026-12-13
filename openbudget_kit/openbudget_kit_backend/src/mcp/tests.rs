@@ -590,7 +590,7 @@ async fn view_tools_open_the_widget_and_render_in_it() {
 			.unwrap_or_else(|| panic!("{name} is listed"))
 			.clone()
 	};
-	for name in ["show_view", "forecast_what_if"] {
+	for name in ["show_view", "forecast_what_if", "forecast_project"] {
 		assert_eq!(
 			tool(name)["_meta"]["ui"]["resourceUri"],
 			"ui://openbudget/view",

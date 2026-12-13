@@ -1,4 +1,4 @@
--- Reviewed logical boundary at 84b6960. Every public application table must be
+-- Reviewed logical boundary at 707c4b5. Every public application table must be
 -- accounted for, including empty ones. Never select values from denied tables.
 -- u=UUID, t=text, b=boolean, i=bigint, d=UTC timestamp without zone. ?=nullable.
 CREATE TEMP TABLE inventory (
@@ -17,6 +17,7 @@ FROM (VALUES
  ('budget_template','template','entityId:u name:t createdAt:d updatedAt:d'),
  ('budget_template_line','template.line','templateId:u envelopeId:u allocatedMinor:i'),
  ('account','account','entityId:u name:t kind:t currencyCode:t balanceSource:t balanceMinor:i onBudget:b institutionId:u? plaidConnectionId:u? plaidAccountId:t? reportedBalanceMinor:i? reportedBalanceAt:d? ledgerAccountId:u? reconciledThroughDate:d? note:t? sortOrder:i closedAt:d? createdAt:d updatedAt:d'),
+ ('project_draft','project','userId:u entityId:u title:t planJson:t revision:i updatedAt:d'),
  ('payee','payee','entityId:u name:t createdAt:d'),
  ('transaction','transaction','entityId:u accountId:u date:d amountMinor:i baseAmountMinor:i fxRate:t fxRateDate:d fxRateSource:t kind:t status:t flag:t? payeeId:u? description:t memo:t? externalId:t? recurringTransactionId:u? revision:i createdAt:d updatedAt:d'),
  ('transaction_line','transaction.line','transactionId:u amountMinor:i baseAmountMinor:i envelopeId:u? ledgerAccountId:u? taxCategoryCode:t? businessUsePercent:i? salesTaxMinor:i? memo:t? sortOrder:i'),

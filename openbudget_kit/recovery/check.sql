@@ -1,8 +1,8 @@
 -- Independently expected fixture results after the first import.
 DO $$
 BEGIN
- IF (SELECT count(*) FROM books)<>2 OR (SELECT count(*) FROM entries)<>21
- OR (SELECT count(*) FROM inventory)<>63 OR (SELECT count(*) FROM source_rows)<>33
+ IF (SELECT count(*) FROM books)<>2 OR (SELECT count(*) FROM entries)<>22
+ OR (SELECT count(*) FROM inventory)<>64 OR (SELECT count(*) FROM source_rows)<>34
  OR EXISTS (SELECT FROM inventory i JOIN source_manifest m USING(kind)
             WHERE (i.target IS NULL)<>(m.quantity=0))
  OR (SELECT (payload::jsonb->>'targetMinor')::integer FROM entries WHERE kind='lifeGoal') IS DISTINCT FROM 15000
@@ -18,6 +18,7 @@ BEGIN
  OR (SELECT payload::jsonb->>'setBy' FROM entries WHERE kind='lock') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
  OR (SELECT (payload::jsonb->>'baseTotalMinor')::integer FROM entries WHERE kind='journal') IS DISTINCT FROM 12345
  OR (SELECT payload::jsonb->'messages'->1->>'content' FROM entries WHERE kind='conversation') IS DISTINCT FROM 'Check the plan.'
+ OR (SELECT payload::jsonb->>'userId' FROM entries WHERE kind='project') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
  OR (SELECT payload::jsonb->>'yes' FROM entries WHERE kind='preference') IS DISTINCT FROM 'true'
  THEN RAISE EXCEPTION 'fixture did not survive'; END IF;
 END $$;

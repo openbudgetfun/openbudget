@@ -25,7 +25,10 @@ CREATE TEMP VIEW changes AS
 DO $$
 BEGIN
  IF EXISTS (SELECT FROM pg_temp.changes WHERE kind NOT IN
-     ('account','category','envelope','monthly_allocation','transaction','transaction_line')
+     ('account','category','envelope','monthly_allocation','transaction','transaction_line','project_draft')
+   OR (kind='project_draft' AND (after_row IS NULL OR (before_row IS NOT NULL AND (
+       before_row->>'userId' IS DISTINCT FROM after_row->>'userId'
+       OR (before_row->>'revision')::bigint >= (after_row->>'revision')::bigint))))
    OR (kind='account' AND (before_row-ARRAY['balanceMinor','updatedAt'])
                   IS DISTINCT FROM (after_row-ARRAY['balanceMinor','updatedAt']))
    OR (before_row IS NOT NULL AND after_row IS NOT NULL AND

@@ -7,6 +7,7 @@ mod documents;
 mod journal_editor;
 mod invoices;
 mod navigation;
+mod projects;
 mod receipt_entry;
 pub mod routes;
 pub mod services;

@@ -5,6 +5,7 @@ static FISCAL: std::sync::LazyLock<V> = std::sync::LazyLock::new(|| {
 });
 mod forecast;
 mod goals;
+mod projects;
 #[cfg(test)]
 pub(crate) use guide::supports;
 // One transaction per command. Both app and agent calls enter through execute.
@@ -151,6 +152,7 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		"report",
 		"member",
 		"recurringTransaction",
+		"project",
 		"wallet",
 		"notice",
 		"purchase",
@@ -370,6 +372,7 @@ impl Store {
 		let prev = book.records.clone();
 		let details = book.details.clone();
 		let reply = match s {
+			"project" if m == "forecast" => book.project_endpoint(a)?,
 			"member" => book.members(tx, m, a).await?,
 			"agent" | "agentView" => book.agent(s, m, a).await?,
 			"goal" => book.goals(m, a)?,

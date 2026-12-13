@@ -1,4 +1,4 @@
-//! Monthly scenarios on main. Dated milestones in #471 remain separate.
+//! Monthly scenarios. See projects.rs for dated milestones.
 use super::*;
 impl Book {
 	pub(super) fn forecast(&self, a: &V) -> Result<V> {

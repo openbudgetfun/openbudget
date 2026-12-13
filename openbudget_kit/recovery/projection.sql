@@ -23,6 +23,7 @@ CREATE TEMP VIEW reconstructed AS
    WHEN 'template' THEN e.v-'lines'
    WHEN 'lock' THEN e.v||jsonb_build_object('setBy',i.legacy)
    WHEN 'conversation' THEN (e.v-'messages')||jsonb_build_object('userId',i.legacy)
+   WHEN 'project' THEN (e.v-'createdAt')||jsonb_build_object('userId',i.legacy)
    WHEN 'view' THEN e.v||jsonb_build_object('userId',i.legacy)
    WHEN 'preference' THEN e.v-'yes'
    WHEN 'lifeGoal' THEN (e.v-'answers')||jsonb_build_object('answersJson',

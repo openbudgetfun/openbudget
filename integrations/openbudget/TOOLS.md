@@ -44,3 +44,6 @@ The server also provides the Kit view guide. Levels are cumulative.
 | `delete_recurring` | Stop a scheduled transaction | write |
 | `list_notices` | Read fines, penalties and fee notices | read |
 | `list_preferences` | list_preferences | read |
+| `project_baseline` | Read starting cash and private project names | read |
+| `forecast_project` | Compare dated paths or reopen a private draft | read |
+| `save_project` | Save a new draft or replace its current revision on request | propose |

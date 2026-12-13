@@ -1,4 +1,4 @@
--- Synthetic tables only. Validate the 15 uniqueness rules and 43 references
+-- Synthetic tables only. Validate the 15 uniqueness rules and 44 references
 -- between application tables in the converted schemas after bulk loading.
 -- Historical identity references are checked against the separate mapping.
 DO $$

@@ -98,6 +98,9 @@ fn route(n: &str) -> Option<(&'static str, &'static str)> {
 		"set_envelope_goal" => ("envelopeGoal", "upsert"),
 		"delete_envelope_goal" => ("envelopeGoal", "delete"),
 		"show_view" => ("agentView", "save"),
+		"project_baseline" => ("agentView", "projectBaseline"),
+		"forecast_project" => ("agentView", "projectReport"),
+		"save_project" => ("agentView", "projectSave"),
 		"forecast_what_if" => ("agentView", "forecast"),
 		"get_net_worth" => ("agent", "worth"),
 		"get_spending_summary" => ("agent", "spending"),
@@ -270,7 +273,7 @@ impl Gateway for Store {
 }
 
 impl Book {
-	fn own(&self, kind: &str, key: &V) -> Result<V> {
+	pub(super) fn own(&self, kind: &str, key: &V) -> Result<V> {
 		let v = self.get(kind, key)?;
 		if id(&v["userId"])? != self.user {
 			return Err(MISSING);
@@ -296,9 +299,12 @@ impl Book {
 					}
 					return Ok(v);
 				}
-				"save" | "forecast" => {
+				"projectBaseline" | "projectSave" => return self.project_tool(m, a),
+				"save" | "forecast" | "projectReport" => {
 					let mut result = if m == "forecast" {
 						self.forecast(a)?
+					} else if m == "projectReport" {
+						self.project_tool(m, a)?
 					} else {
 						json!({"view":{"title":name(&a["title"])?,"document":text(&a["document"])?,"data":a["data"].as_object().cloned().unwrap_or_default()}})
 					};
@@ -307,6 +313,7 @@ impl Book {
 						return Err(INVALID);
 					}
 					let saved=self.put("view",json!({"title":view["title"],"source":view["document"],"dataJson":view["data"].to_string(),"userId":user,"expiresAt":(Utc::now()+chrono::Duration::days(90)).to_rfc3339()}))?;
+					result["expiresAt"] = saved["expiresAt"].clone();
 					result["viewId"] = saved["id"].clone();
 					let origin = crate::mcp::McpSettings::from_env()
 						.map_err(|_| INTERNAL)?

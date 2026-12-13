@@ -102,6 +102,24 @@ def check(base, mailbox):
                 page.reload(wait_until="networkidle")
                 visible("Stationery").wait_for()
             page.get_by_text("£2,487.90", exact=True).filter(visible=True).nth(3).wait_for()
+        tap("More")
+        tap("Project forecast")
+        tap("New project")
+        page.get_by_label("Project", exact=True).fill("Studio move")
+        tap("Add milestone")
+        page.get_by_label("Phase", exact=True).fill("Move")
+        page.get_by_label("Item", exact=True).fill("Furniture")
+        page.get_by_label("Amount", exact=True).fill("2500")
+        tap("Compare")
+        visible("Buffer shortfall").wait_for()
+        visible("£12.10").wait_for()
+        tap("Save draft")
+        visible("Private draft · revision 1").wait_for()
+        page.reload(wait_until="networkidle")
+        tap("Open saved drafts")
+        tap("Open Studio move · v1")
+        visible("Private draft · revision 1").wait_for()
+        visible("£12.10").wait_for()
         tap("Money Guide")
         page.locator("textarea:visible").first.fill("How much is ready to assign?")
         tap("Send")
@@ -147,7 +165,7 @@ def main():
                 app.terminate()
     finally:
         smtp.stop()
-    print("Verified signup, budget, goal, CSV, balances, reload, local guide and sign-out")
+    print("Verified signup, budget, goal, CSV, balances, reload, project comparison and reopening, local guide and sign-out")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from rehearse import BOOK, CASH, FOOD, ROOT, UNUSED
 HOST = "127.0.0.1"
 CONVERSATION = "f0000000-0000-4000-8000-000000000010"
 VIEW = "f0000000-0000-4000-8000-000000000013"
+PROJECT = "f0000000-0000-4000-8000-000000000014"
 
 
 def port():
@@ -79,6 +80,12 @@ class Client:
         except HTTPError as error:
             if error.code != expect:
                 raise AssertionError((path, error.code, expect)) from error
+
+    def project(self, user, operation, request, expect=200):
+        raw = self.post("project/forecast", dict(entityId=BOOK, operation=operation,
+                        request=json.dumps(request)), user, expect)
+        if expect == 200:
+            return json.loads(raw)
 
     def login(self, index):
         address = f"10000000-0000-4000-8000-00000000000{index}@example.com"
@@ -153,6 +160,20 @@ def exercise(client):
     assert post("agent/getMessages", dict(conversationId=CONVERSATION), owner)[1]["content"] == "Check the plan."
     assert post("agentView/get", dict(viewId=VIEW), owner)["title"] == "Private table"
 
+    base = client.project(owner, "baseline", {})
+    assert base["openingMinor"] == 12345 and base["projects"] == [
+        dict(projectId=PROJECT, title="Private move", revision=3)]
+    assert client.project(viewer, "baseline", {})["projects"] == []
+    client.project(viewer, "open", dict(projectId=PROJECT), 404)
+    draft = client.project(owner, "open", dict(projectId=PROJECT))
+    assert draft["plan"]["openingMinor"] == 230000 and draft["report"]["staged"]["endMinor"] == 132000
+    draft["plan"]["bufferMinor"] = 145000
+    update = dict(projectId=PROJECT, revision=3, plan=draft["plan"])
+    assert "error" in client.project(viewer, "save", update)
+    saved = client.project(owner, "save", update)
+    assert saved["revision"] == 4 and saved["report"]["staged"]["gapMinor"] == 13000
+    assert "error" in client.project(owner, "save", update)
+
     # A transport failure must roll back the conversation, without retries or
     # redirecting budget information. The mock never contacts a remote host.
     before = post("agent/listConversations", scope, owner)
@@ -205,4 +226,9 @@ def verify_replayed(client):
     post("entity/get", {"entityId": BOOK[:-1] + "2"}, owner, 404)
     post("category/create", dict(**scope, name="Forbidden"), viewer, 403)
     assert post("agent/getMessages", dict(conversationId=CONVERSATION), owner)[1]["content"] == "Check the plan."
-    print("Verified balances, ledger and isolation after re-importing the replayed physical tables")
+    saved = client.project(owner, "open", dict(projectId=PROJECT))
+    assert saved["revision"] == 4 and saved["report"]["staged"]["gapMinor"] == 13000
+    assert saved["plan"]["openingMinor"] == 230000
+    assert client.project(owner, "baseline", {})["openingMinor"] == 11445
+    client.project(viewer, "open", dict(projectId=PROJECT), 404)
+    print("Verified balances, ledger, private project revision and isolation after re-importing the replayed physical tables")

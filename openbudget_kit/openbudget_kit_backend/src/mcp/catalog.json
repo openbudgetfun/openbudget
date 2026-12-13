@@ -2105,6 +2105,373 @@
         }
       ],
       "level": "read"
+    },
+    {
+      "name": "project_baseline",
+      "title": "Read project starting cash",
+      "description": "Today in this budget, on-budget base currency cash, checking and savings only, and your private draft IDs. No scheduled flows are assumed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read project starting cash",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
+      "name": "forecast_project",
+      "title": "Compare dated project costs",
+      "description": "Supply either projectId to reopen a snapshot or a complete plan to simulate edits. Positive minor amounts. Deposits leave cash, refunds and income add cash. Stage payments are one purchase, compared with cash at the first stage and a single deferred payoff with fee and simple annual late interest in basis points. Returns an adjustable private view. No draft or budget changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "currency",
+              "start",
+              "openingMinor",
+              "bufferMinor",
+              "scenario",
+              "flows"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "currency": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "openingMinor": {
+                "type": "integer",
+                "maximum": 1000000000000,
+                "minimum": -1000000000000
+              },
+              "bufferMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "scenario": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "flows": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 60,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "phase",
+                    "label",
+                    "date",
+                    "amountMinor",
+                    "kind",
+                    "months",
+                    "optional"
+                  ],
+                  "properties": {
+                    "phase": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "maximum": 1000000000000,
+                      "minimum": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "income",
+                        "cost",
+                        "deposit",
+                        "refund",
+                        "stage"
+                      ]
+                    },
+                    "months": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60,
+                      "description": "Monthly occurrences including the first, 1 for one-off."
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "Include in the scenario only."
+                    }
+                  }
+                }
+              },
+              "deferred": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "due": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "clear": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "feeMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "lateBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Compare dated project costs",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read",
+      "view": true
+    },
+    {
+      "name": "save_project",
+      "title": "Save private project",
+      "description": "Only on request. Save complete assumptions as a new private draft or supply both projectId and current revision to replace one. Never changes the live budget.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "currency",
+              "start",
+              "openingMinor",
+              "bufferMinor",
+              "scenario",
+              "flows"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "currency": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "openingMinor": {
+                "type": "integer",
+                "maximum": 1000000000000,
+                "minimum": -1000000000000
+              },
+              "bufferMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000
+              },
+              "scenario": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "flows": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 60,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "phase",
+                    "label",
+                    "date",
+                    "amountMinor",
+                    "kind",
+                    "months",
+                    "optional"
+                  ],
+                  "properties": {
+                    "phase": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "maximum": 1000000000000,
+                      "minimum": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "income",
+                        "cost",
+                        "deposit",
+                        "refund",
+                        "stage"
+                      ]
+                    },
+                    "months": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60,
+                      "description": "Monthly occurrences including the first, 1 for one-off."
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "Include in the scenario only."
+                    }
+                  }
+                }
+              },
+              "deferred": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "due": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "clear": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "feeMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "lateBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "entityId",
+          "plan"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Save private project",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose"
+          ]
+        }
+      ],
+      "level": "propose"
     }
   ],
   "prompts": [

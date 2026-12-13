@@ -448,6 +448,73 @@ async fn synthetic_release() {
 		93411
 	);
 
+	// The MCP caller and app share one owner-private, versioned draft.
+	let baseline = app
+		.call(pat, "mcp", tool("project_baseline", scope.clone()), 200)
+		.await;
+	assert_eq!(
+		baseline["result"]["structuredContent"]["openingMinor"],
+		93411
+	);
+	let project = json!({"title":"Moving","currency":"GBP","scenario":"With extras","start":"2027-01-01",
+        "openingMinor":90000,"bufferMinor":0,"flows":[{"phase":"Move","label":"Furniture","date":"2027-01-15",
+        "kind":"stage","amountMinor":100000,"months":1,"optional":false}],
+        "deferred":{"due":"2027-01-15","clear":"2027-01-25","feeMinor":500,"lateBps":3650}});
+	let save = tool("save_project", json!({"entityId":b,"plan":project}));
+	assert_eq!(
+		app.call(pat, "mcp", save.clone(), 200).await["result"]["isError"],
+		true
+	);
+	let suggest = call(
+		"agentToken/createAccessTokenWithLevel",
+		json!({"name":"Project writer","accessLevel":"propose"}),
+	)
+	.await;
+	let saved = app
+		.call(suggest["token"].as_str().unwrap(), "mcp", save, 200)
+		.await;
+	let saved = &saved["result"]["structuredContent"];
+	assert_eq!(saved["revision"], 1);
+	let project_id = &saved["projectId"];
+	let open = json!({"projectId":project_id});
+	let args = json!({"entityId":b,"operation":"open","request":open.to_string()});
+	app.call(u, "project/forecast", args.clone(), 404).await;
+	let opened = call("project/forecast", args).await;
+	let draft: V = serde_json::from_str(opened.as_str().unwrap()).unwrap();
+	assert_eq!(draft["plan"], project);
+	let shown = app
+		.call(
+			pat,
+			"mcp",
+			tool(
+				"forecast_project",
+				json!({"entityId":b,"projectId":project_id}),
+			),
+			200,
+		)
+		.await;
+	let content = &shown["result"]["structuredContent"];
+	assert_eq!(content["report"]["deferred"]["payoffMinor"], 101500);
+	assert_eq!(content["report"]["staged"]["gapMinor"], 10000);
+	assert!(
+		content["viewProblems"].is_null(),
+		"{}",
+		content["viewProblems"]
+	);
+	assert!(
+		shown["result"]["_meta"]["leptoskit/agentUi"]["html"]
+			.as_str()
+			.unwrap()
+			.contains("<svg")
+	);
+	let link = json!({"viewId":content["viewId"]});
+	assert_eq!(call("agentView/get", link.clone()).await["title"], "Moving");
+	app.call(u, "agentView/get", link, 404).await;
+	assert_eq!(
+		call("account/get", json!({"accountId":bank})).await["balanceMinor"],
+		93411
+	);
+
 	let result=app.call(pat,"mcp",tool("show_view",json!({"entityId":b,"title":"Garden","document":"# Garden\n\n{label}","data":{"label":"Supplies"}})),200).await;
 	let view = json!({"viewId":result["result"]["structuredContent"]["viewId"]});
 	assert_eq!(call("agentView/get", view.clone()).await["title"], "Garden");

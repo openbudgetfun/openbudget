@@ -2,6 +2,8 @@
 
 Baseline [40ee232](https://github.com/openbudgetfun/openbudget/tree/40ee2321262d53f12af2ee69b104b4d1f8287f20). These are required capabilities. See the parity table for what works and what still blocks switching traffic.
 
+The [707c4b5 update](https://github.com/openbudgetfun/openbudget/pull/471) adds project/forecast with baseline, simulate, save and open operations, private project_draft storage and the read tools project_baseline and forecast_project plus the propose tool save_project.
+
 ## Server methods
 
 - account — create, list, listAll, get, update, reorder, close, reopen, delete, getBalances, listValuations, setValuation, deleteValuation

@@ -106,15 +106,15 @@ def restore_copy(db):
 def audit_source(port, directory):
     with database(port) as (db, _):
         setup(db)
-        # Independent fingerprints from 84b6960, migration 20261208190320708-private-ai,
+        # Independent fingerprints from 707c4b5, migration 20261213102931669-project-drafts,
         # definition_project.json. Sort the entire table list and converted
         # (table, column, isNullable, PostgreSQL type) tuples, using UTF-8.
         names = sorted(row[0] for row in db.execute("SELECT kind FROM inventory"))
         assert hashlib.sha256("\n".join(names).encode()).hexdigest() == (
-            "2c58dc78ea0f4f1f9204b627bc84fb64786999a3f35d4c396ca13ca7db9be88c")
+            "7cb07ce02367edd2259ce4c31b2bf86c794c99419a8ca27baf09f06e607d4d7b")
         fields = sorted(db.execute("SELECT kind,field,optional,datatype FROM field_spec"))
         assert hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest() == (
-            "6e398ee4216b2bb1befc105b80307e75aa4cc8a3a39a8ef65fb8565e2adbe5c2")
+            "846af600e8879705d2214eea429410f3b166532287c21dbadf3b1f74d794b6de")
         db.execute(script("synthetic"))
         db.execute(script("fixture_constraints"))
         # Compare the actual enforced keys, including delete actions and
@@ -131,7 +131,7 @@ def audit_source(port, directory):
             FROM pg_constraint k JOIN pg_class c ON k.conrelid=c.oid
             WHERE c.relnamespace='recovery_copy'::regnamespace AND k.contype='u'"""))
         assert hashlib.sha256(json.dumps([refs, unique], separators=(",", ":")).encode()).hexdigest() == (
-            "e2ece4fdac46fa5b61c10de7b96bd9fcbeb1fed233279b3a0632de3cc1435404")
+            "ec1aa6decfe3dd4665ff090d676b2cc25e4abc9b8c1bacf9b179642f9a588e4a")
         for change, undo, reason in [
             ("ALTER TABLE recovery_copy.payee RENAME TO lost", "ALTER TABLE recovery_copy.lost RENAME TO payee",
              "source table inventory"),
@@ -177,6 +177,7 @@ def check_failures(db):
         ("""UPDATE source_rows SET data=data||'{"creditMinor":9,"baseCreditMinor":9}' WHERE kind='journal_line' AND data->>'lineNumber'='2'""", "journal does not balance", True),
         ("""UPDATE source_rows SET data=data||'{"toTransactionId":"50000000-0000-4000-8000-000000000002"}' WHERE kind='transfer'""", "transfer leg", True),
         ("""UPDATE source_rows SET data=data||'{"currencyCode":"EUR"}' WHERE kind='account'""", "FX reconciliation", True),
+        ("""UPDATE source_rows SET data=data||'{"revision":0}' WHERE kind='project_draft'""", "invalid project snapshot", True),
         ("DELETE FROM source_rows WHERE kind='agent_conversation'", "orphan message", True),
         ("""UPDATE source_rows SET data=data||'{"baseAmountMinor":100}' WHERE kind='transaction_line'""", "split totals", True),
     ]:
@@ -259,6 +260,8 @@ def freeze(db, directory):
     changes = dict(db.execute("""SELECT kind,count(*) FROM changes GROUP BY kind""").fetchall())
     assert changes["transaction"] == changes["account"] == changes["category"] == changes["monthly_allocation"] == 1
     assert changes["transaction_line"] in (1, 2)
+    if changes["transaction_line"] == 2:
+        assert changes["project_draft"] == 1
     print("Net record changes", changes)
     return save(db, directory, {"archive": "SELECT * FROM frozen_kit ORDER BY relation,id"})
 
