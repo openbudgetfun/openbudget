@@ -330,7 +330,10 @@ impl Book {
 			return Ok(self.valuation_history(&key).into());
 		}
 		self.editor()?;
-		if account["balanceSource"] != "valuations" || !account["closedAt"].is_null() {
+		if self.list("wallet").any(|w| w["accountId"] == key)
+			|| account["balanceSource"] != "valuations"
+			|| !account["closedAt"].is_null()
+		{
 			return Err(CONFLICT);
 		}
 		let result = if m == "deleteValuation" {

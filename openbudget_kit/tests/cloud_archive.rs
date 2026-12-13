@@ -17,6 +17,7 @@ fn cloud_source_is_self_contained() {
 		"migrations/20261213T141704_financial_reference/schema.json",
 		"migrations/20261213T141704_financial_reference/down.sql",
 		"openbudget_kit_backend/src/api/rates.rs",
+		"openbudget_kit_backend/src/api/archive.rs",
 		"migrations/20261213T133420_kept_files/migration.sql",
 		"migrations/20261213T133420_kept_files/schema.json",
 		"migrations/20261213T133420_kept_files/down.sql",

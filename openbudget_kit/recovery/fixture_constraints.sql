@@ -1,4 +1,4 @@
--- Synthetic tables only. Validate the 29 uniqueness rules and 71 references
+-- Synthetic tables only. Validate the 33 uniqueness rules and 76 references
 -- between application tables in the converted schemas after bulk loading.
 -- Historical identity references are checked against the separate mapping.
 DO $$
@@ -7,6 +7,10 @@ BEGIN
  IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
  FOR r IN SELECT * FROM (VALUES
+  ('wallet','accountId'),
+  ('wallet','entityId network address'),
+  ('wallet_holding','walletId network assetId position'),
+  ('wallet_transaction','walletId network signature'),
   ('institution','slug'),
   ('institution_location','institutionId locationCode'),
   ('fx_rate','currencyCode rateDate'),
@@ -36,6 +40,10 @@ BEGIN
    FROM pg_temp.field_spec WHERE field='entityId'
    UNION ALL SELECT * FROM (VALUES
      ('institution_location','institutionId','institution','CASCADE'),
+     ('agent_usage_record','conversationId','agent_conversation','SET NULL'),
+     ('wallet','accountId','account','CASCADE'),
+     ('wallet_holding','walletId','wallet','CASCADE'),
+     ('wallet_transaction','walletId','wallet','CASCADE'),
      ('account_valuation','accountId','account','CASCADE'),
      ('agent_proposal','conversationId','agent_conversation','SET NULL'),
      ('document_link','accountId','account','CASCADE'),

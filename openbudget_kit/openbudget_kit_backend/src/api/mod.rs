@@ -1,3 +1,4 @@
+mod archive;
 mod cards;
 mod recurring;
 static FISCAL: std::sync::LazyLock<V> = std::sync::LazyLock::new(|| {
@@ -211,6 +212,20 @@ impl Store {
 		Ok(result)
 	}
 	async fn command(&self, tx: &Tx, user: Uuid, s: &str, m: &str, a: &V) -> Result<V> {
+		if s == "wallet" {
+			match m {
+				"supportedNetworks" => return Ok(json!([])),
+				"list"
+				| "getForAccount"
+				| "listHoldings"
+				| "listTransactions"
+				| "listTaxYearSummaries" => {}
+				_ => return Err(UNSUPPORTED),
+			}
+		}
+		if s == "agent" && m == "usageHistory" {
+			return archive::usage(tx, user, a).await;
+		}
 		if s == "fxRate" {
 			return rates::exchange(tx, m, a).await;
 		}
@@ -335,6 +350,7 @@ impl Store {
 			id(k)?
 		} else {
 			let child = [
+				"walletId",
 				"valuationId",
 				"invoiceId",
 				"ruleId",
@@ -413,6 +429,7 @@ impl Store {
 		let prev = book.records.clone();
 		let details = book.details.clone();
 		let reply = match s {
+			"wallet" => book.archive(m, a)?,
 			"project" if m == "forecast" => book.project_endpoint(a)?,
 			"receipt" => book.receipts(tx, m, a).await?,
 			"document" => book.documents(m, a)?,
@@ -443,6 +460,18 @@ impl Store {
 		}
 		// Check the persisted date as well as the proposed one. Import, transfers,
 		// recurring jobs, deletes and reconciliations all share this commit path.
+		// Archived balances are tied to the verified holding set. Also guard
+		// indirect writes through generic account and valuation commands.
+		for wallet in prev
+			.values()
+			.filter(|(kind, _)| kind == "wallet")
+			.map(|(_, v)| v)
+		{
+			let account = id(&wallet["accountId"])?;
+			if prev.get(&account) != book.records.get(&account) {
+				return Err(CONFLICT);
+			}
+		}
 		for (key, (kind, t)) in &prev {
 			if kind == "transaction" && prev.get(key) != book.records.get(key) {
 				book.unlocked(date(&t["date"])?)?;

@@ -12,7 +12,9 @@ BEGIN
          ORDER BY (e.v->>'valuationDate')::date DESC LIMIT 1),0)
        OR EXISTS (SELECT FROM domain_rows t WHERE t.target IN ('transaction','recurringTransaction') AND t.v->>'accountId'=a.id::text)))
  OR EXISTS (SELECT FROM domain_rows e JOIN books b ON b.id=e.book_id WHERE target='valuation' AND (
-    v->>'source' NOT IN ('manual','imported') OR (v->>'valuationDate')::timestamp::time<>'00:00'
+    v->>'source' NOT IN ('manual','imported','wallet') OR
+    (v->>'source'='wallet') IS DISTINCT FROM EXISTS(SELECT FROM domain_rows w WHERE w.target='wallet'
+        AND w.book_id=e.book_id AND w.v->>'accountId'=e.v->>'accountId') OR (v->>'valuationDate')::timestamp::time<>'00:00'
     OR (v->>'valuationDate')::date NOT BETWEEN date '1900-01-01' AND (now() AT TIME ZONE (b.details::jsonb->>'timeZone'))::date
     OR NOT EXISTS (SELECT FROM domain_rows a WHERE a.target='account' AND a.id=(e.v->>'accountId')::uuid
         AND a.book_id=e.book_id AND a.v->>'balanceSource'='valuations')))

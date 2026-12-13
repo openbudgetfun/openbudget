@@ -12,8 +12,8 @@ CREATE TEMP VIEW reconstructed AS
  UNION ALL SELECT 'entity' AS kind, b.details::jsonb||jsonb_build_object('ownerId',i.legacy) AS data
  FROM books b LEFT JOIN identity_map i ON i.kit=b.owner_id
  UNION ALL
- SELECT 'user_settings',p.payload::jsonb||jsonb_build_object('userId',i.legacy)
- FROM personal_records p JOIN identity_map i ON i.kit=p.account_id WHERE p.kind='settings'
+ SELECT CASE WHEN p.kind='usageHistory' THEN 'agent_usage_record' ELSE 'user_settings' END,p.payload::jsonb||jsonb_build_object('userId',i.legacy)
+ FROM personal_records p JOIN identity_map i ON i.kit=p.account_id WHERE p.kind IN ('settings','usageHistory')
  UNION ALL
  SELECT 'entity_member',coalesce(r.data,'{}')||jsonb_build_object(
    'id',m.id,'entityId',m.book_id,'userId',i.legacy,'role',m.role)
@@ -27,6 +27,9 @@ CREATE TEMP VIEW reconstructed AS
        (CASE WHEN e.v->>'importKey' IS NULL THEN 'importKey' ELSE '' END)
    WHEN 'journal' THEN (e.v-'lines'-'baseTotalMinor')||jsonb_build_object('postedBy',i.legacy)
    WHEN 'template' THEN e.v-'lines'
+   WHEN 'wallet' THEN (e.v-ARRAY['archived','holdings','transactions'])||jsonb_build_object(
+      'address',r.data->'address','descriptorCiphertext',NULL,'descriptorNonce',NULL,
+      'lastSignature',NULL,'scanNetworks',NULL,'lastSyncError',NULL)
    WHEN 'valuation' THEN e.v-'entityId'
    WHEN 'invoice' THEN e.v-ARRAY['lines','payments','deliveries']
    WHEN 'audit' THEN e.v||jsonb_build_object('actorId',i.legacy)
@@ -45,6 +48,14 @@ CREATE TEMP VIEW reconstructed AS
  LEFT JOIN identity_map i ON i.kit=coalesce(e.v->>'userId',e.v->>'setBy',e.v->>'postedBy',e.v->>'actorId')::uuid
  LEFT JOIN source_rows r ON r.kind=k.kind AND r.data->>'id'=e.id::text
  UNION ALL
+ SELECT 'wallet_holding',part FROM domain_rows e CROSS JOIN LATERAL jsonb_array_elements(e.v->'holdings') part
+ WHERE e.target='wallet'
+ UNION ALL
+ SELECT 'wallet_transaction',part||jsonb_build_object('rawJson',r.data->'rawJson')
+ FROM domain_rows e CROSS JOIN LATERAL jsonb_array_elements(e.v->'transactions') part
+ LEFT JOIN source_rows r ON r.kind='wallet_transaction' AND r.data->>'id'=part->>'id'
+ WHERE e.target='wallet'
+ UNION ALL
  SELECT nested.kind,part
  FROM domain_rows e JOIN (VALUES ('journal','journal_line','lines'),('template','budget_template_line','lines'),
    ('invoice','invoice_line','lines'),('invoice','invoice_delivery','deliveries'),('invoice','invoice_payment','payments'),
@@ -60,13 +71,13 @@ CREATE TEMP VIEW reconstructed AS
 
 CREATE FUNCTION pg_temp.check_target() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
- IF EXISTS (SELECT FROM personal_records p WHERE p.kind<>'settings'
+ IF EXISTS (SELECT FROM personal_records p WHERE p.kind NOT IN ('settings','usageHistory')
       OR p.payload::jsonb->>'id' IS DISTINCT FROM p.id::text
       OR p.payload::jsonb->>'userId' IS DISTINCT FROM p.account_id::text
-      OR p.payload::jsonb->>'reportingCurrencyCode' NOT IN ('GBP','EUR','USD')
+      OR (p.kind='settings' AND coalesce(p.payload::jsonb->>'reportingCurrencyCode','') NOT IN ('GBP','EUR','USD'))
       OR NOT EXISTS(SELECT FROM identity_map i WHERE i.kit=p.account_id))
  OR EXISTS (SELECT FROM entries e LEFT JOIN inventory i ON i.target=e.kind
-            WHERE i.target IS NULL OR i.target IN ('book','membership','settings') OR i.target LIKE '%.%')
+            WHERE i.target IS NULL OR i.target IN ('book','membership','settings','usageHistory') OR i.target LIKE '%.%')
  THEN RAISE EXCEPTION 'unmapped Kit records'; END IF;
  IF EXISTS (SELECT FROM domain_rows e LEFT JOIN books b ON b.id=e.book_id
       WHERE b.id IS NULL OR e.v->>'id' IS DISTINCT FROM e.id::text
@@ -94,4 +105,5 @@ BEGIN
  THEN RAISE EXCEPTION 'invalid transfer pair'; END IF;
  PERFORM pg_temp.verify_history();
  PERFORM pg_temp.verify_financial();
+ PERFORM pg_temp.verify_archives();
 END $$;

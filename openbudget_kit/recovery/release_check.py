@@ -148,6 +148,61 @@ def fx_id(n):
     return f"aa000000-0000-4000-8000-{n:012}"
 
 
+def archive_id(n):
+    return f"bb000000-0000-4000-8000-{n:012}"
+
+
+def archive_history(client, outsider, holder):
+    post = client.post
+    scope = dict(entityId=archive_id(1))
+    account = dict(accountId=archive_id(2))
+    child = dict(walletId=archive_id(4))
+    post("wallet/list", scope, outsider, 404)
+    post("wallet/getForAccount", account, outsider, 404)
+    for method in ("listTransactions", "listTaxYearSummaries", "listHoldings"):
+        post("wallet/" + method, child, outsider, 404)
+        post("wallet/" + method, dict(**child, entityId=BOOK), outsider, 404)
+    assert post("wallet/supportedNetworks", {}, holder) == []
+    for method in ("sync", "connect", "disconnect", "preview", "setScanNetworks", "updateTransactionMetadata"):
+        post("wallet/" + method, child, holder, 501)
+    header = post("wallet/getForAccount", account, holder)
+    assert header["archived"] and header["address"] == "" and header["id"] == child["walletId"]
+    assert post("wallet/list", scope, holder) == [header]
+    assert post("account/listValuations", account, holder)[0]["source"] == "wallet"
+    post("account/setValuation", dict(**account, valueMinor=10, valuationDate="2026-05-01"), holder, 409)
+    post("account/close", account, holder, 409)
+    holdings = post("wallet/listHoldings", child, holder)
+    assert [h["valueMinor"] for h in holdings] == [2100, 1235, 200, None]
+    assert (holdings[1]["costBasisMinor"], holdings[1]["realizedPnlMinor"]) == (1002, 30)
+    assert holdings[1]["quantityRaw"] == "1234500000000000000000"
+    assert holdings[2]["position"] == "staked" and holdings[0]["spamVerdict"] == "hiddenByUser"
+    assert post("report/netWorth", dict(**scope, asOf="2026-04-07"), holder)["netWorthMinor"] == 1435
+    assert post("budget/getMonth", dict(**scope, month=202604), holder)["summary"]["readyToAssignMinor"] == 0
+    events = post("wallet/listTransactions", child, holder)
+    assert [e["slot"] for e in events] == [10, 9, 11]
+    assert all(e["tags"] == ["test", "history"] and "rawJson" not in e for e in events)
+    assert events[1]["memo"] == "Keep this note" and events[1]["category"] == "Archived"
+    assert post("wallet/listTransactions", dict(**child, before=events[0]["occurredAt"], limit=1), holder) == [events[1]]
+    post("wallet/listTransactions", dict(**child, limit=201), holder, 400)
+    summaries = post("wallet/listTaxYearSummaries", child, holder)
+    assert [(r["taxYear"], r["realizedPnlMinor"]) for r in summaries] == [(2026, 55), (2025, -25)]
+    assert "fixture-address" not in json.dumps([header, holdings, events])
+    history = "agent/usageHistory"
+    post(history, dict(userId=header["entityId"]), holder, 400)
+    post(history, {}, None, 401)
+    guide = post(history, {}, outsider)
+    assert guide["pageTotals"] == dict(promptTokens=182, cachedTokens=146, completionTokens=20, costMicroUsd=901)
+    first = post(history, dict(limit=1), outsider)
+    second = post(history, dict(limit=1, afterId=first["nextAfterId"]), outsider)
+    assert first["records"] + second["records"] == guide["records"] and second["nextAfterId"] is None
+    assert first["records"][0]["conversationId"] == CONVERSATION
+    assert second["records"][0]["provider"] == "byo" and second["pageTotals"]["costMicroUsd"] == 0
+    own = post(history, {}, holder)
+    assert [r["provider"] for r in own["records"]] == ["enclave"]
+    assert own["pageTotals"]["costMicroUsd"] == 204
+    print("Verified isolated wallet holdings, fiscal estimates, blocked scanner and private usage history")
+
+
 def financial_history(client, outsider, holder, replayed=False):
     """Only the viewer of the shared book owns this separate ledger."""
     post = client.post
@@ -245,6 +300,7 @@ def historical_reads(client, owner, viewer, replayed=False):
     doc = dict(**scope, documentId=history_id(10))
     actor = "10000000-0000-4000-8000-000000000001"
     financial_history(client, owner, viewer, replayed)
+    archive_history(client, owner, viewer)
     other = dict(entityId=BOOK[:-1] + "2")
     bike = dict(accountId=history_id(21))
     post("account/listValuations", bike, owner, 404)

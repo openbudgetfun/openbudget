@@ -7,7 +7,7 @@ import tempfile
 from playwright.sync_api import sync_playwright
 
 from rehearse import BOOK, audit_source, database, load, provision, script, setup
-from release_check import application, fx_id
+from release_check import application, archive_id, fx_id
 
 
 def browse(client, index):
@@ -48,6 +48,20 @@ def browse(client, index):
                     label(text).wait_for()
                 assert fx_id(1) in page.url
                 assert not label("Bike").is_visible()
+            label("International").click()
+            label("Historical assets").click()
+            label("Saved portfolio").click()
+            for refresh in (False, True):
+                if refresh:
+                    page.reload(wait_until="networkidle")
+                for text in ("Archived wallet", "Example units", "Example stake", "Unpriced rewards"):
+                    label(text).wait_for()
+                assert archive_id(2) in page.url
+                body = page.locator("body").inner_text()
+                assert "14.35" in body and "12.35" in body and "staked" in body
+                for text in ("Excluded asset", "fixture-address", "Read again", "Stop watching"):
+                    assert text not in body
+            print("Chromium verified the archived wallet, visible marks and disabled live actions across reload")
             assert not errors, errors
             browser.close()
             print("Chromium verified the budget switcher and restored JPY split, transfer and balance across reload")

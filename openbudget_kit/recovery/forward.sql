@@ -85,6 +85,12 @@ INSERT INTO entries(id,book_id,kind,payload)
  (CASE kind
  WHEN 'audit_event' THEN data||jsonb_build_object('actorId',(SELECT kit FROM identity_map WHERE legacy=(data->>'actorId')::uuid))
  WHEN 'data_import' THEN data||jsonb_build_object('userId',(SELECT kit FROM identity_map WHERE legacy=(data->>'userId')::uuid))
+ WHEN 'wallet' THEN (data-ARRAY['address','descriptorCiphertext','descriptorNonce','scanNetworks','lastSignature','lastSyncError'])
+ ||jsonb_build_object('archived',true,
+ 'holdings',coalesce((SELECT jsonb_agg(h.data ORDER BY h.data->>'id') FROM source_rows h
+    WHERE h.kind='wallet_holding' AND h.data->>'walletId'=s.data->>'id'),'[]'),
+ 'transactions',coalesce((SELECT jsonb_agg(t.data-'rawJson' ORDER BY t.data->>'id') FROM source_rows t
+    WHERE t.kind='wallet_transaction' AND t.data->>'walletId'=s.data->>'id'),'[]'))
  WHEN 'agent_proposal' THEN data||jsonb_build_object('userId',(SELECT kit FROM identity_map WHERE legacy=(data->>'userId')::uuid))
  WHEN 'invoice' THEN data||jsonb_build_object(
  'lines',coalesce((SELECT jsonb_agg(l.data ORDER BY (l.data->>'position')::bigint)
@@ -118,7 +124,7 @@ INSERT INTO entries(id,book_id,kind,payload)
  FROM pg_temp.source_rows l WHERE l.kind='transaction_line' AND l.data->>'transactionId'=s.data->>'id'))
  ELSE data END)::text
  FROM pg_temp.source_rows s WHERE kind NOT IN ('entity','entity_member','agent_message','budget_template_line','journal_line','transaction_line','transfer',
- 'invoice_line','invoice_payment','invoice_delivery','user_settings','account_valuation','fx_rate','institution','institution_location');
+ 'invoice_line','invoice_payment','invoice_delivery','user_settings','account_valuation','fx_rate','institution','institution_location','agent_usage_record','wallet_holding','wallet_transaction');
 
 INSERT INTO daily_rates(id,code,day,payload)
  SELECT (data->>'id')::uuid,data->>'currencyCode',left(data->>'rateDate',10),data::text FROM source_rows WHERE kind='fx_rate';
@@ -129,8 +135,8 @@ INSERT INTO institution_locations(id,institution_id,code,payload)
  FROM source_rows WHERE kind='institution_location';
 
 INSERT INTO personal_records(id,account_id,kind,payload)
- SELECT (data->>'id')::uuid,i.kit,'settings',(data||jsonb_build_object('userId',i.kit))::text
- FROM source_rows s JOIN identity_map i ON i.legacy=(data->>'userId')::uuid WHERE s.kind='user_settings';
+ SELECT (data->>'id')::uuid,i.kit,CASE WHEN s.kind='user_settings' THEN 'settings' ELSE 'usageHistory' END,(data||jsonb_build_object('userId',i.kit))::text
+ FROM source_rows s JOIN identity_map i ON i.legacy=(data->>'userId')::uuid WHERE s.kind IN ('user_settings','agent_usage_record');
 INSERT INTO entries(id,book_id,kind,payload)
  SELECT (s.data->>'id')::uuid,a.book_id,'valuation',(s.data||jsonb_build_object('entityId',a.book_id))::text
  FROM source_rows s JOIN entries a ON a.kind='account' AND a.id=(s.data->>'accountId')::uuid

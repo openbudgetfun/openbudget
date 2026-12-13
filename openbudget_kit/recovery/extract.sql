@@ -25,6 +25,13 @@ BEGIN
  FOR r IN SELECT * FROM pg_temp.retention_counts() WHERE quantity>0 LOOP
    RAISE EXCEPTION 'blocked table % needs %',r.kind,r.decision;
  END LOOP;
+ -- Reject custody material, active cursors and unfinished scans before
+ -- copying any source records, even into the temporary archive.
+ IF EXISTS (SELECT FROM recovery_copy.wallet WHERE "descriptorCiphertext" IS NOT NULL
+   OR "descriptorNonce" IS NOT NULL OR address LIKE 'hd:%' OR "lastSignature" IS NOT NULL
+   OR "scanNetworks" IS NOT NULL OR "syncStatus"<>'synced' OR "lastSyncedAt" IS NULL
+   OR "lastSyncError" IS NOT NULL)
+ THEN RAISE EXCEPTION 'wallet custody or scanner state needs reconciliation'; END IF;
  FOR r IN SELECT * FROM inventory ORDER BY kind LOOP
    EXECUTE format('SELECT count(*) FROM recovery_copy.%I',r.kind) INTO n;
    IF r.target IS NULL AND n>0 THEN

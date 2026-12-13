@@ -5,7 +5,7 @@ use num_bigint::BigUint;
 use openbudget_money::{currency_decimals_for_code as decimals, currency_for_code};
 use std::collections::BTreeSet;
 
-fn decimal(raw: &str) -> Result<(BigUint, BigUint)> {
+pub(super) fn decimal(raw: &str) -> Result<(BigUint, BigUint)> {
 	let raw = raw.trim();
 	let (whole, fraction) = match raw.split_once('.') {
 		Some((_, "")) => return Err(INVALID),

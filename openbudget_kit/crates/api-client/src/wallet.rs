@@ -90,6 +90,9 @@ pub enum SpamVerdict {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Wallet {
+	/// Imported observations without a live connection or an address.
+	#[serde(default)]
+	pub archived: bool,
 	pub id: Option<String>,
 	pub entity_id: String,
 	pub account_id: String,

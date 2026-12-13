@@ -47,7 +47,7 @@ def setup(db, migrated=False, exercise_down=False):
         db.execute((EVIDENCE / "down.sql").read_text())
         db.execute((EVIDENCE / "migration.sql").read_text())
         db.execute((reference / "migration.sql").read_text())
-    for name in ("inventory", "projection", "history", "financial", "fixture_tables"):
+    for name in ("inventory", "projection", "history", "financial", "archives", "fixture_tables"):
         db.execute(script(name))
     currencies = json.loads((ROOT / "crates/money/iso4217.json").read_text())["currencies"]
     with db.cursor().copy("COPY minor_units(code,exponent) FROM STDIN") as copy:
@@ -146,7 +146,7 @@ def audit_source(port, directory):
             "7cb07ce02367edd2259ce4c31b2bf86c794c99419a8ca27baf09f06e607d4d7b")
         fields = sorted(db.execute("SELECT kind,field,optional,datatype FROM field_spec"))
         assert hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest() == (
-            "27b4daec5100acf058aa04a36393e9de1c62ff3cad31fb5607a1a431537a7cc7")
+            "497eae96b68c21b95f95673eb95cd9e9ed9df6f0a52c17b8cd1feea33b53bd4f")
         for number in (10, 11):
             db.execute("INSERT INTO retained_objects VALUES (%s,%s)",
                        [f"receipts/{BOOK}/{history_id(number)}", original(number)])
@@ -166,7 +166,13 @@ def audit_source(port, directory):
             FROM pg_constraint k JOIN pg_class c ON k.conrelid=c.oid
             WHERE c.relnamespace='recovery_copy'::regnamespace AND k.contype='u'"""))
         assert hashlib.sha256(json.dumps([refs, unique], separators=(",", ":")).encode()).hexdigest() == (
-            "5a475b4d32954d357720c1ff5be9b33c1054224be5e8fb5e754cc3c7cd9fa5d7")
+            "eb585833ebbf9898c675401ecbf20109d56f15d76eb45f6437472ab2238effa8")
+        for field in ("descriptorNonce", "descriptorCiphertext", "lastSignature", "lastSyncError", "scanNetworks"):
+            column = sql.Identifier(field)
+            db.execute(sql.SQL("""UPDATE recovery_copy.wallet SET {}='[]'""").format(column))
+            expect_failure(db, script("extract"), "wallet custody")
+            assert db.execute("SELECT count(*) FROM source_rows").fetchone() == (0,)
+            db.execute(sql.SQL("UPDATE recovery_copy.wallet SET {}=NULL").format(column))
         for change, undo, reason in [
             ("ALTER TABLE recovery_copy.payee RENAME TO lost", "ALTER TABLE recovery_copy.lost RENAME TO payee",
              "source table inventory"),
@@ -177,7 +183,7 @@ def audit_source(port, directory):
             expect_failure(db, script("extract"), reason)
             db.execute(undo)
         denied = db.execute("SELECT kind FROM inventory WHERE target IS NULL").fetchall()
-        assert len(denied) == 19
+        assert len(denied) == 15
         decisions = (ROOT.parent / "docs/recovery-decisions.md").read_text()
         # Simulate simultaneous blockers. Counts and dispositions are the
         # entire operator report. Unsupported values never enter the archive.
@@ -190,7 +196,7 @@ def audit_source(port, directory):
             assert {k: n for k, n, _ in report} == {k: i+1 for i, (k,) in enumerate(denied)}
             assert len(set(reason for _, _, reason in report)) == len(denied)
             assert db.execute("SELECT count(*) FROM source_rows").fetchone() == (0,)
-        print("Verified 19 distinct retention decisions without reading denied payloads")
+        print("Verified 15 distinct retention decisions without reading denied payloads")
         for (kind,) in denied:
             table = sql.Identifier("recovery_copy", kind)
             db.execute(sql.SQL("INSERT INTO {} VALUES (gen_random_uuid())").format(table))
@@ -219,6 +225,23 @@ def check_failures(db):
     # for those, so they must fail semantic checks independently of hashing.
     originals = {name: copy_out(db, "TABLE " + name) for name in ("source_files", "source_json")}
     for change, reason, reseal in [
+        ("""UPDATE source_rows SET data=data||'{"lastSignature":"cursor"}' WHERE kind='wallet'""", "wallet custody", True),
+        ("""UPDATE source_rows SET data=data||'{"syncStatus":"pending"}' WHERE kind='wallet'""", "wallet custody", True),
+        ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000001"}'
+            WHERE kind='wallet'""", "cross-book parent", True),
+        ("""UPDATE source_rows SET data=data||'{"quantityRaw":"1234499999999999999999"}'
+            WHERE kind='wallet_holding' AND data->>'valueMinor'='1235'""", "holding quantity", True),
+        ("""UPDATE source_rows SET data=data||'{"network":"bitcoinMainnet"}'
+            WHERE kind='wallet_holding'""", "holding quantity", True),
+        ("""UPDATE source_rows SET data=data||'{"spamVerdict":"clean"}' WHERE kind='wallet_holding'""", "wallet balance", True),
+        ("""UPDATE source_rows SET data=data||'{"realizedPnlMinor":27}'
+            WHERE kind='wallet_transaction'""", "wallet transaction", True),
+        ("""UPDATE source_rows SET data=data||'{"userId":"00000000-0000-4000-8000-000000000002"}'
+            WHERE kind='agent_usage_record' AND data->>'provider'='zen'""", "usage ownership", True),
+        ("""UPDATE source_rows SET data=data||'{"costMicroUsd":1}' WHERE kind='agent_usage_record'""", "usage ownership", True),
+        ("""UPDATE source_rows SET data=data||'{"cachedTokens":92}' WHERE kind='agent_usage_record'""", "usage ownership", True),
+        ("""UPDATE source_rows SET data=data||'{"allowancePeriodEnd":"9999-01-01T00:00:00Z"}'
+            WHERE kind='agent_usage_record' AND data->>'provider'='zen'""", "usage ownership", True),
         ("""UPDATE source_rows SET data=data||'{"valueMinor":1}' WHERE kind='account_valuation'""", "latest balance mismatch", True),
         ("""UPDATE source_rows SET data=data||'{"source":"wallet"}' WHERE kind='account_valuation'""", "valuation source", True),
         ("""UPDATE source_rows SET data=data||'{"reportingCurrencyCode":"XXX"}' WHERE kind='user_settings'""", "unmapped Kit records", True),
@@ -360,6 +383,15 @@ def verified_candidate(db, port):
 
 
 def freeze(db, directory):
+    for table, kind, path in (("personal_records", "usageHistory", "{model}"),
+                              ("entries", "wallet", "{transactions,0,memo}")):
+        relation = sql.Identifier(table)
+        key, original = db.execute(sql.SQL("SELECT id,payload FROM {} WHERE kind=%s LIMIT 1").format(
+            relation), [kind]).fetchone()
+        db.execute(sql.SQL("""UPDATE {} SET payload=jsonb_set(payload::jsonb,%s,'"changed"')::text
+                              WHERE id=%s""").format(relation), [path, key])
+        expect_failure(db, script("plan_replay"), "unsupported changes")
+        db.execute(sql.SQL("UPDATE {} SET payload=%s WHERE id=%s").format(relation), [original, key])
     db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"yes":false}')::text WHERE kind='preference'""")
     expect_failure(db, script("plan_replay"), "inconsistent derived fields")
     db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"yes":true}')::text WHERE kind='preference'""")
@@ -453,6 +485,10 @@ def replay(port, directory, receipt, frozen, release):
             150 if release else 152,)
         assert db.execute("""SELECT rate FROM recovery_copy.fx_rate WHERE "currencyCode"='GBP'
                              ORDER BY "rateDate" LIMIT 1""").fetchone() == ("0.7500",)
+        assert db.execute('SELECT sum("costMicroUsd") FROM recovery_copy.agent_usage_record').fetchone() == (1105,)
+        assert db.execute("SELECT address FROM recovery_copy.wallet").fetchone() == ("fixture-address-never-send",)
+        assert db.execute("""SELECT "rawJson",memo FROM recovery_copy.wallet_transaction WHERE slot=9""").fetchone() == (
+            '{"fixture":"source-only"}', "Keep this note")
         assert db.execute('SELECT "allocatedMinor" FROM recovery_copy.monthly_allocation').fetchone() == (6000,)
         assert db.execute("SELECT count(*) FROM recovery_copy.category WHERE id=%s", [UNUSED]).fetchone() == (0,)
         assert db.execute('SELECT count(*) FROM recovery_copy."transaction"').fetchone() == (8 if release else 7,)
@@ -474,10 +510,27 @@ def replay(port, directory, receipt, frozen, release):
                 verify_replayed(client)
 
 
+def refuse_linked_state(port, directory, receipt):
+    # A separate database. The candidate must never be constructed from this copy.
+    with database(port) as (db, _):
+        setup(db)
+        load(db, directory, receipt)
+        restore_copy(db)
+        db.execute("TRUNCATE source_rows,source_json,source_files,source_manifest")
+        db.execute(script("linked_state"))
+        counts = db.execute("SELECT kind,quantity FROM pg_temp.retention_counts() WHERE quantity>0").fetchall()
+        assert dict(counts) == {"agent_usage_reservation": 1, "wallet_network_state": 1}
+        expect_failure(db, script("extract"), "blocked table agent_usage_reservation")
+        assert db.execute("SELECT count(*) FROM source_rows").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM source_manifest").fetchone() == (0,)
+        print("Verified linked scanner and settled reservation stop extraction before copying records")
+
+
 def run(port, release=False):
     with tempfile.TemporaryDirectory() as folder:
         directory = Path(folder)
         receipt = audit_source(port, directory)
+        refuse_linked_state(port, directory, receipt)
         with database(port) as (db, url):
             if release:
                 from release_check import application, exercise

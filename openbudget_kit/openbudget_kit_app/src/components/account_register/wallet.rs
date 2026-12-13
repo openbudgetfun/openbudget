@@ -162,6 +162,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 	let parent = Accounts::new(&ctx.route.entity_id);
 	let picker_nav = ctx.navigation.clone();
 	let picker = ctx.route.clone().with_sheet("accounts");
+	let archived = matches!(state.loaded.get(), Loaded::Ready(ref data) if data.wallet.archived);
 	let header = View()
 		.class("gap-2")
 		.child(focus_drawn(
@@ -185,7 +186,10 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 						.class("shrink-0 flex-row items-center gap-1 rounded-md px-2 py-1")
 						.class(tone_class("bg", MIST_2))
 						.child(Icon::Wallet.draw("size-4", INK_2))
-						.child(Text("Watched wallet").class("text-[0.8125rem] font-bold")),
+						.child(
+							Text(if archived { "Archived wallet" } else { "Watched wallet" })
+								.class("text-[0.8125rem] font-bold"),
+						),
 				)
 				.child(focus_drawn(
 					ledger_layout::icon_button("Choose account", Icon::Down)
@@ -209,6 +213,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 		);
 	if ctx.route.sheet.as_deref() == Some(STOP_SHEET)
 		&& let Loaded::Ready(shown) = state.loaded.get()
+		&& !shown.wallet.archived
 	{
 		page = page.child(stop_sheet(ctx, account, &shown.wallet, state));
 	}
@@ -594,6 +599,7 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 		budget.as_deref(),
 		&shown.rate,
 	);
+	let archived = shown.wallet.archived;
 	let network = network_name(shown.wallet.network);
 	let address = shown.wallet.address.clone();
 	let full = state.full_address.get();
@@ -695,7 +701,11 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 	};
 	View()
 		.class("gap-4")
-		.child(address_row)
+		.child(if archived {
+			Text(format!("{network} · Historical holdings")).class("text-sm font-semibold")
+		} else {
+			address_row
+		})
 		.child(
 			View()
 				.test_id("wallet-worth")
@@ -720,12 +730,12 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 						.class(tone_class("text", INK_2)),
 				),
 		)
-		.child(
+		.children((!archived).then(|| {
 			View()
 				.class("flex-row flex-wrap items-center gap-x-3")
 				.child(read_again)
-				.child(stop),
-		)
+				.child(stop)
+		}))
 		.children(read_line)
 		.child(
 			View()
@@ -733,7 +743,9 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.child(calm::section_heading("Holdings"))
 				.child(list)
 				.children((hidden > 0).then(|| {
-					Text(if hidden == 1 {
+					Text(if archived {
+						format!("Hidden holdings · {hidden}")
+					} else if hidden == 1 {
 						"1 more is hidden because it looks like spam.".to_owned()
 					} else {
 						format!("{hidden} more are hidden because they look like spam.")
@@ -743,7 +755,11 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				})),
 		)
 		.child(
-			Text(READ_ONLY)
+			Text(if archived {
+				"This snapshot is read-only. Prices and quantities are from the last recorded valuation. No wallet is connected."
+			} else {
+				READ_ONLY
+			})
 				.test_id("wallet-read-only")
 				.class("text-sm")
 				.class(tone_class("text", INK_3)),
