@@ -94,6 +94,7 @@ abstract final class PurchaseService {
       ProjectDraft? project;
       ProjectJson? plan;
       final projections = <String, Object?>{};
+      ProjectJson? selected;
       if (rawProject is String) {
         final uuid = UuidValue.withValidation(rawProject);
         project = await ProjectDraft.db.findFirstRow(
@@ -109,9 +110,8 @@ abstract final class PurchaseService {
           throw NotFoundException(message: 'Project not found.');
         }
         plan = ProjectService.decode(project.planJson);
-        projections
-          ..addAll(plan.remove('purchases') as ProjectJson? ?? {})
-          ..remove(row?.id.toString());
+        projections.addAll(plan.remove('purchases') as ProjectJson? ?? {});
+        selected = projections.remove(row?.id.toString()) as ProjectJson?;
       }
       if (select &&
           (project == null || project.revision != request['projectRevision'])) {
@@ -125,6 +125,7 @@ abstract final class PurchaseService {
         report = PurchaseForecast.compare(
           decision,
           currency,
+          selected: opening ? selected : null,
           project: plan == null
               ? null
               : ProjectService.withPurchases(plan, projections),
@@ -191,6 +192,11 @@ abstract final class PurchaseService {
           final option = (report!['options']! as List<ProjectJson>)
               .where((o) => o['planId'] == choice)
               .firstOrNull;
+          if (option?['historical'] == true || selected?['included'] != null) {
+            throw const FormatException(
+              'Review linked payments before replacing a schedule. New orders must start on or after opening.',
+            );
+          }
           if (option == null || option['flows'] == null) {
             throw const FormatException(
               'Choose a complete, unexpired schedule.',
@@ -222,6 +228,8 @@ abstract final class PurchaseService {
           'selectedPlan': ?row.selectedPlan,
         },
         'projectRevision': ?project?.revision,
+        if (opening && selected?['included'] != null)
+          'hasIncludedPayments': true,
         'decision': decision,
         'report': ?report,
         'comparisonIssue': ?issue,

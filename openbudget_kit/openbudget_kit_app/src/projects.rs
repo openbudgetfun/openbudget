@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 struct State {
 	plan: Value,
 	saved: Value,
+	links: Value,
+	included_edits: Value,
 	list: Vec<Value>,
 	report: Value,
 	path: String,
@@ -56,7 +58,7 @@ fn wire(mut plan: Value) -> Option<Value> {
 		flow["amountMinor"] = json!(money(&flow["amountMinor"], false)?);
 		flow["months"] = json!(text(&flow["months"]).parse::<u32>().ok()?);
 	}
-	if let Some(terms) = plan["deferred"].as_object_mut() {
+	if let Some(terms) = plan.get_mut("deferred").and_then(Value::as_object_mut) {
 		terms.retain(|_, v| !text(v).is_empty());
 		if let Some(fee) = terms.get_mut("feeMinor") {
 			*fee = json!(money(fee, false)?);
@@ -83,7 +85,7 @@ fn editable(mut plan: Value) -> Value {
 			flow["months"] = json!(flow["months"].to_string());
 		}
 	}
-	if let Some(terms) = plan["deferred"].as_object_mut() {
+	if let Some(terms) = plan.get_mut("deferred").and_then(Value::as_object_mut) {
 		if let Some(fee) = terms.get_mut("feeMinor") {
 			display(fee);
 		}
@@ -134,6 +136,9 @@ impl Editor {
 				} else {
 					json!({})
 				};
+				if !s.included_edits.is_null() {
+					req["includedPayments"] = s.included_edits;
+				}
 				req["plan"] = plan;
 				req
 			}
@@ -191,6 +196,9 @@ impl Editor {
 				if s.pending {
 					return;
 				}
+				if key == "start" {
+					s.included_edits = Value::Null;
+				}
 				if parent == "/deferred" && s.plan["deferred"].is_null() {
 					s.plan["deferred"] = json!({});
 				}
@@ -201,6 +209,64 @@ impl Editor {
 			});
 		});
 		col().child(entry_form::field(label, input, None, seed))
+	}
+
+	fn opening_review(&self, s: &State) -> Option<Element> {
+		let links = s.links.as_object()?;
+		let start = text(&s.plan["start"]);
+		let code = text(&s.plan["currency"]);
+		let mut rows = Vec::new();
+		for (id, link) in links {
+			for (index, flow) in items(&link["flows"]).iter().enumerate() {
+				let date = text(&flow["date"]);
+				if date > start {
+					continue;
+				}
+				let key = index.to_string();
+				let checked = s.included_edits[id][&key].as_bool().unwrap_or_else(|| {
+					link["included"][&key]
+						.as_str()
+						.is_some_and(|as_of| as_of <= start)
+				});
+				let amount = format_minor_for_code(flow["amountMinor"].as_i64()?, code);
+				let label = format!(
+					"{} · {} · Payment {} · {date} · {amount}",
+					text(&flow["label"]),
+					text(&link["planId"]),
+					index + 1
+				);
+				let signal = self.state;
+				let id = id.clone();
+				rows.push(
+					View()
+						.class("flex-row items-center gap-2")
+						.child(calm_forms::check(
+							format!("Already in opening cash · {label}"),
+							checked,
+							move |value| {
+								signal.update(|s| {
+									if !s.pending {
+										s.included_edits[&id][&key] = json!(value);
+										s.changed();
+									}
+								})
+							},
+						))
+						.child(col().child(Text(label)).child(note(if checked {
+							"Included in opening cash"
+						} else {
+							"Outstanding at opening"
+						}))),
+				);
+			}
+		}
+		if rows.is_empty() {
+			return None;
+		}
+		Some(View().class("w-full gap-3")
+			.child(calm::section_heading("Already in opening cash?"))
+			.child(note("Tick only linked payments already reflected in this balance. Unchecked payments are counted at opening. Save the draft to keep your choices. No money moves."))
+			.children(rows))
 	}
 
 	pub fn render(&self) -> Element {
@@ -243,6 +309,7 @@ impl Editor {
 			.child(note(
 				"Refresh uses today’s date and on-budget cash, checking and savings. Enter future payments separately.",
 			))
+			.children(self.opening_review(&s))
 			.child(
 				actions()
 					.child(self.button("Refresh from budget", "refresh", Value::Null))
@@ -537,6 +604,7 @@ impl State {
 					self.message =
 						"Updated opening cash and date. Review earlier items before saving.".into();
 				}
+				self.included_edits = Value::Null;
 				self.plan["start"] = data["start"].clone();
 				self.plan["openingMinor"] = json!(format_minor_units(opening, digits));
 				self.report = Value::Null;
@@ -549,6 +617,8 @@ impl State {
 			}
 			_ => {
 				if action != "simulate" {
+					self.links = data["purchases"].clone();
+					self.included_edits = Value::Null;
 					self.saved = json!({"projectId":data["projectId"],"revision":data["revision"]});
 					self.message = format!("Private draft · revision {}", data["revision"]);
 				}
@@ -594,4 +664,31 @@ async fn forecast(
 		.await
 		.ok()?;
 	serde_json::from_str(&result).ok()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn refresh_keeps_links_without_inserting_null_deferral_terms() {
+		let plan = json!({"openingMinor":100000,"start":"2027-01-08","bufferMinor":0,"currency":"GBP",
+            "flows":[{"months":1,"amountMinor":100}]});
+		let links = json!({"desk":{"planId":"Split"}});
+		let mut state = State::default();
+		state.accept(
+			"open",
+			json!({"projectId":"studio","revision":2,"plan":plan,"purchases":links,"report":{}}),
+		);
+		assert_eq!(wire(state.plan.clone()), Some(plan.clone()));
+		state.accept(
+			"refresh",
+			json!({"openingMinor":90000,"currency":"GBP","start":"2027-01-09"}),
+		);
+		assert_eq!(state.links, links);
+		let refreshed = wire(state.plan).unwrap();
+		assert_eq!(refreshed["openingMinor"], 90000);
+		assert_eq!(refreshed["start"], "2027-01-09");
+		assert!(refreshed.get("deferred").is_none());
+	}
 }

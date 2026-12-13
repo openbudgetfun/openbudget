@@ -119,10 +119,29 @@ abstract final class PurchaseForecast {
     return refs;
   }
 
+  /// Only the owner can confirm a specific payment is in opening cash.
+  /// Keep the original schedule intact. Revisiting an earlier snapshot
+  /// conservatively restores costs whose confirmation came later.
+  static ProjectJson? atOpening(
+    ProjectJson flow,
+    int index,
+    Object? start,
+    ProjectJson? projection,
+  ) {
+    final opening = _date(start);
+    final included = projection?['included'] as ProjectJson?;
+    final asOf = included?['$index'] as String?;
+    if (asOf != null && asOf.compareTo(opening) <= 0) return null;
+    return _date(flow['date']).compareTo(opening) < 0
+        ? {...flow, 'date': opening}
+        : flow;
+  }
+
   static ProjectJson compare(
     ProjectJson decision,
     String currency, {
     ProjectJson? project,
+    ProjectJson? selected,
   }) {
     ProjectForecast._object(decision, {
       'title',
@@ -199,7 +218,9 @@ abstract final class PurchaseForecast {
           );
         }
         final order = _date(plan['purchaseDate']);
-        if (order.compareTo(_date(base['start'])) < 0) {
+        final opening = _date(base['start']);
+        final historical = order.compareTo(opening) < 0;
+        if (historical && project == null) {
           throw const FormatException('Purchase before opening.');
         }
         final expiry = offer['expires'] as String?;
@@ -209,6 +230,14 @@ abstract final class PurchaseForecast {
             ? _text(plan['terms'], 240)
             : 'Terms unavailable';
         final payments = _list(plan['payments'], maxPayments, 'payments');
+        final projection =
+            selected?['planId'] == id &&
+                selected?['offerId'] == offer['offerId']
+            ? selected
+            : null;
+        final included = <int>[];
+        var outstanding = 0;
+        var review = false;
         var paid = 0;
         var outlay = 0;
         var total = 0;
@@ -216,7 +245,7 @@ abstract final class PurchaseForecast {
         var late = false;
         String? next;
         final costs = <ProjectJson>[];
-        for (final raw in payments) {
+        for (final (index, raw) in payments.indexed) {
           final p = ProjectForecast._object(raw, {
             'kind',
             'due',
@@ -242,7 +271,7 @@ abstract final class PurchaseForecast {
               'Check payment types and dates. Pay upfront in one payoff on the purchase date.',
             );
           }
-          if (next == null || due.compareTo(next) < 0) next = due;
+
           if (date.compareTo(due) > 0) late = true;
           paid += amount;
           int? component(String key) =>
@@ -250,6 +279,7 @@ abstract final class PurchaseForecast {
           final interest = component('interestMinor');
           final fee = component('feeMinor');
           if (interest == null || fee == null) {
+            if (next == null || due.compareTo(next) < 0) next = due;
             complete = false;
             continue;
           }
@@ -257,15 +287,28 @@ abstract final class PurchaseForecast {
           ProjectForecast._int(cash, min: 1);
           total += cash;
           if (date == order) outlay += cash;
-          costs.add({
-            'phase': phase,
-            'label': title,
-            'date': date,
-            'amountMinor': cash,
-            'kind': 'cost',
-            'optional': true,
-            'months': 1,
-          });
+          final flow = atOpening(
+            {
+              'phase': phase,
+              'label': title,
+              'date': date,
+              'amountMinor': cash,
+              'kind': 'cost',
+              'optional': true,
+              'months': 1,
+            },
+            index,
+            opening,
+            projection,
+          );
+          if (flow == null) {
+            included.add(index);
+            continue;
+          }
+          if (next == null || due.compareTo(next) < 0) next = due;
+          if (date.compareTo(opening) <= 0) review = true;
+          outstanding += cash;
+          costs.add(flow);
         }
         if (paid != principal) {
           throw const FormatException(
@@ -277,6 +320,9 @@ abstract final class PurchaseForecast {
           'offerId': offer['offerId'],
           'kind': kind,
           'nextDue': next,
+          if (historical) 'historical': true,
+          if (review) 'reviewOpening': true,
+          if (included.isNotEmpty) 'includedPayments': included,
           'terms': terms,
           'verified': false,
           'expired': expired,
@@ -285,6 +331,7 @@ abstract final class PurchaseForecast {
             'warning': 'Missing interest or fees. Enter explicit amounts for every payment.'
           else ...{
             'totalMinor': total,
+            'outstandingMinor': outstanding,
             'upfrontMinor': outlay,
             if (ceiling != null) 'overMinor': max(0, total - ceiling),
             ...path(costs),

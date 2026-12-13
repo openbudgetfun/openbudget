@@ -231,6 +231,7 @@ abstract final class ProjectTools {
       ],
       'buffer': major(plan['bufferMinor']),
       'warning': report['warning'] ?? '',
+      'review': report['openingReview'] ?? '',
       if (report['deferred'] case final ProjectJson payoff) ...{
         'due': (plan['deferred']! as ProjectJson)['due'],
         'clear': (plan['deferred']! as ProjectJson)['clear'],
@@ -301,6 +302,8 @@ Deferred payment due {due}, clearing {clear}. Payoff {money(payoff, symbol)} inc
     }
     doc.writeln(
       '''
+{review}
+
 {warning}
 
 Guidance only. Costs clear before same-day income. Switching here leaves the project and budget unchanged.''',

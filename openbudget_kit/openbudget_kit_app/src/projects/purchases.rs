@@ -348,6 +348,18 @@ impl Editor {
 					)),
 			);
 		}
+		if option["outstandingMinor"].is_number() {
+			body = body.child(note(format!(
+				"Outstanding {}",
+				money(&option["outstandingMinor"])
+			)));
+		}
+		if option["reviewOpening"] == true {
+			body = body.child(note("Unconfirmed payments on or before opening count at opening. Review linked payments in Projects."));
+		}
+		if s.saved["hasIncludedPayments"] == true {
+			body = body.child(note("Opening cash confirmations apply only to the linked schedule. Removing it clears those confirmations."));
+		}
 		if let Some(limit) = d["ceilingMinor"].as_str() {
 			body = body.child(note(format!(
 				"Ceiling {limit} {code} · Over by {}",
@@ -391,7 +403,7 @@ impl Editor {
 					"{} · Order {} · Next due {}",
 					text(&plan["kind"]),
 					text(&plan["purchaseDate"]),
-					text(&option["nextDue"])
+					option["nextDue"].as_str().unwrap_or("None")
 				))
 				.class("font-semibold"),
 			)
@@ -405,7 +417,10 @@ impl Editor {
 		if option["expired"] == true {
 			body = body.child(note("Offer expires before purchase."));
 		}
-		for payment in items(&plan["payments"]) {
+		for (index, payment) in items(&plan["payments"]).iter().enumerate() {
+			let included = items(&option["includedPayments"])
+				.iter()
+				.any(|v| v.as_u64() == Some(index as u64));
 			let amount = |key: &str| payment[key].as_str().unwrap_or("unknown").to_owned();
 			body = body
 				.child(
@@ -417,7 +432,11 @@ impl Editor {
 									text(&payment["kind"]),
 									text(&payment["due"])
 								)))
-								.child(note(format!("Cash leaves {}", text(&payment["date"])))),
+								.child(note(if included {
+									format!("In opening cash · {}", text(&payment["date"]))
+								} else {
+									format!("Cash date {}", text(&payment["date"]))
+								})),
 						)
 						.child(
 							col()
@@ -446,6 +465,8 @@ impl Editor {
 		if !s.dirty
 			&& !d["projectId"].is_null()
 			&& option["flows"].is_array()
+			&& option["historical"] != true
+			&& s.saved["hasIncludedPayments"] != true
 			&& s.saved["selectedPlan"] != option["planId"]
 		{
 			controls = controls.child(self.button(

@@ -188,22 +188,28 @@ abstract final class PurchaseTools {
         'variant':
             "${offer['model']} · ${offer['size']} · ${offer['colour']} · ${offer['spec']}",
         'terms': o['terms'],
-        'due': o['nextDue'],
+        'due': o['nextDue'] ?? 'None',
         'order': plan['purchaseDate'],
         'kind': plan['kind'],
         'summary':
             o['warning'] ??
             "Upfront ${money(o['upfrontMinor'])} · Total ${money(o['totalMinor'])} · Low ${money(o['lowMinor'])} on ${o['lowDate']} · Buffer gap ${money(o['gapMinor'])}",
         'flags': [
+          if (o['outstandingMinor'] != null)
+            "Outstanding ${money(o['outstandingMinor'])}",
+          if (o['reviewOpening'] == true) 'Unconfirmed payments on or before opening are reserved at opening.',
           if (decision.containsKey('ceilingMinor'))
             "Ceiling ${money(decision['ceilingMinor'])} · Over by ${money(o['overMinor'])}",
           if (o['expired'] == true) 'Expires before purchase',
           if (o['late'] == true) 'Late payment. Check extra charges.',
         ].join(' · '),
         'rows': [
-          for (final p in (plan['payments']! as List).cast<ProjectJson>())
+          for (final (index, p)
+              in (plan['payments']! as List).cast<ProjectJson>().indexed)
             {
-              'type': p['kind'],
+              'type': (o['includedPayments'] as List?)?.contains(index) ?? false
+                  ? "${p['kind']} (in opening cash)"
+                  : p['kind'],
               'due': p['due'],
               'date': p['date'],
               'principal': money(p['principalMinor']),

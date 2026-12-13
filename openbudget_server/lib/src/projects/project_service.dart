@@ -28,10 +28,81 @@ abstract final class ProjectService {
       ...plan,
       'flows': [
         ...plan['flows']! as List,
-        for (final value in projections.values)
-          ...(value! as ProjectJson)['flows']! as List,
+        ..._outstanding(plan, projections),
       ],
     };
+  }
+
+  static Iterable<ProjectJson> _outstanding(
+    ProjectJson plan,
+    ProjectJson projections,
+  ) sync* {
+    for (final link in projections.values.cast<ProjectJson>()) {
+      final flows = (link['flows']! as List).cast<ProjectJson>();
+      for (final (i, flow) in flows.indexed) {
+        final cost = PurchaseForecast.atOpening(flow, i, plan['start'], link);
+        if (cost != null) yield cost;
+      }
+    }
+  }
+
+  static ProjectJson _report(
+    ProjectJson plan,
+    ProjectJson links,
+    String currency,
+  ) {
+    final report = ProjectForecast.calculate(
+      withPurchases(plan, links),
+      currency,
+    );
+    final review = _outstanding(
+      plan,
+      links,
+    ).where((flow) => flow['date'] == plan['start']).length;
+    if (review > 0) {
+      report['openingReview'] =
+          '$review linked payment(s) reserved at opening. Confirm any already reflected in opening cash in Projects.';
+    }
+    return report;
+  }
+
+  // The app sends only changed checkboxes against a saved revision.
+  // The index refers to an immutable flow within that exact projection.
+  static void _resolve(
+    ProjectJson links,
+    ProjectJson edits,
+    Object? opening,
+  ) {
+    for (final entry in edits.entries) {
+      final link = links[entry.key] as ProjectJson?;
+      final changes = entry.value;
+      if (link == null || changes is! ProjectJson || opening is! String) {
+        throw const FormatException('Reopen the project to review payments.');
+      }
+      final flows = (link['flows']! as List).cast<ProjectJson>();
+      final included = link['included'] as ProjectJson? ?? <String, Object?>{};
+      for (final change in changes.entries) {
+        final i = int.tryParse(change.key);
+        if (i == null ||
+            i < 0 ||
+            i >= flows.length ||
+            '$i' != change.key ||
+            change.value is! bool ||
+            (flows[i]['date']! as String).compareTo(opening) > 0) {
+          throw const FormatException('Review payments on or before opening.');
+        }
+        if (change.value == true) {
+          included[change.key] = opening;
+        } else {
+          included.remove(change.key);
+        }
+      }
+      if (included.isEmpty) {
+        link.remove('included');
+      } else {
+        link['included'] = included;
+      }
+    }
   }
 
   static String encode(ProjectJson plan, ProjectJson projections) {
@@ -48,8 +119,9 @@ abstract final class ProjectService {
     UuidValue owner,
     UuidValue budget,
     String operation,
-    ProjectJson request,
-  ) async {
+    ProjectJson request, {
+    bool fromApp = false,
+  }) async {
     final entity = await requireAgentEntity(
       session,
       userId: owner,
@@ -110,11 +182,12 @@ abstract final class ProjectService {
         'revision': row.revision,
         'plan': plan,
         'purchases': purchases,
-        'report': ProjectForecast.calculate(
-          withPurchases(plan, purchases),
-          currency,
-        ),
+        'report': _report(plan, purchases, currency),
       };
+    }
+    final edits = request['includedPayments'];
+    if (fromApp && edits is ProjectJson && id is String) {
+      keys.remove('includedPayments');
     }
     final plan = request['plan'];
     if (plan is! ProjectJson ||
@@ -145,10 +218,8 @@ abstract final class ProjectService {
       }
       purchases = decode(existing.planJson)['purchases'] as ProjectJson? ?? {};
     }
-    final report = ProjectForecast.calculate(
-      withPurchases(plan, purchases),
-      currency,
-    );
+    if (edits is ProjectJson) _resolve(purchases, edits, plan['start']);
+    final report = _report(plan, purchases, currency);
     if (operation == 'simulate') {
       return {'plan': plan, 'purchases': purchases, 'report': report};
     }

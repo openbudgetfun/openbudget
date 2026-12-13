@@ -127,6 +127,94 @@ void main() {
       expect(options[1]['endMinor'], 43800);
     },
   );
+  test(
+    'opening cash is reconciled per payment without repricing a contract',
+    () {
+      const first = '2027-01-08';
+      const second = '2027-02-08';
+      const third = '2027-03-08';
+      final linked = {
+        ...decision,
+        'projectId': 'studio',
+        'phase': 'Setup',
+        'offers': [
+          {
+            ...offer,
+            'capturedAt': '2027-01-01T00:00:00Z',
+            'plans': [
+              {
+                ...plan('split', 'instalments', [
+                  payment('deposit', first, 10000),
+                  payment('instalment', second, 20000, interest: 700),
+                  payment('instalment', third, 20000, interest: 700),
+                ]),
+                'purchaseDate': first,
+              },
+              {
+                ...plan('cash', 'upfront', [payment('payoff', first, 50000)]),
+                'purchaseDate': first,
+              },
+            ],
+          },
+        ],
+      };
+      ProjectJson compare(
+        String opening,
+        Map<String, String> included, {
+        int index = 0,
+      }) {
+        final report = PurchaseForecast.compare(
+          linked,
+          'GBP',
+          project: {
+            'title': 'Studio',
+            'scenario': 'Move',
+            'currency': 'GBP',
+            'start': opening,
+            'openingMinor': 90000,
+            'bufferMinor': 0,
+            'flows': <ProjectJson>[],
+          },
+          selected: {
+            'offerId': 'spring',
+            'planId': 'split',
+            'included': included,
+          },
+        );
+        return (report['options']! as List<ProjectJson>)[index];
+      }
+
+      const settled = {'0': first};
+      for (final day in [first, '2027-01-09']) {
+        final unpaid = compare(day, {});
+        expect(unpaid['outstandingMinor'], 51400);
+        expect(unpaid['reviewOpening'], isTrue);
+        expect(unpaid['nextDue'], first);
+        expect((unpaid['flows']! as List<ProjectJson>).first['date'], day);
+        final paid = compare(day, settled);
+        expect(paid['totalMinor'], 51400);
+        expect(paid['upfrontMinor'], 10000);
+        expect(paid['outstandingMinor'], 41400);
+        expect(paid['endMinor'], 48600);
+        expect(paid['nextDue'], second);
+        expect((paid['flows']! as List<ProjectJson>).map((p) => p['date']), [
+          second,
+          third,
+        ]);
+        expect(compare(day, settled, index: 1)['outstandingMinor'], 50000);
+      }
+      expect(compare(first, {'0': '2027-01-09'})['outstandingMinor'], 51400);
+      final overdue = compare('2027-02-09', settled);
+      expect(overdue['nextDue'], second);
+      expect(overdue['outstandingMinor'], 41400);
+      final complete = compare(third, {...settled, '1': second, '2': third});
+      expect(complete['flows'], isEmpty);
+      expect(complete['totalMinor'], 51400);
+      expect(complete['outstandingMinor'], 0);
+      expect(complete['nextDue'], isNull);
+    },
+  );
+
   test('rejects unsupported, inconsistent and unsafe inputs', () {
     for (final patch in <ProjectJson>[
       {'currency': 'EUR'},

@@ -389,7 +389,7 @@ comparison. A phase names the group for the projected payments.
    `instalments`. Use a single same-day `payoff` for upfront. The principal
    amounts must cover the item and shipping. A separate `charge` has zero
    principal. Enter the contractual `due` date and expected cash `date`
-   separately. Next due is the earliest due date in the model. Upfront covers
+   separately. Next due is the earliest outstanding due date. Upfront covers
    payments on the purchase date. All amounts use budget currency minor units.
    No currency conversion, rate calculation or extra late charge is inferred.
    Leave unknown interest or fees absent. An incomplete schedule has no total
@@ -405,6 +405,15 @@ comparison. A phase names the group for the projected payments.
    Remove the selection before editing its inputs. Reopen a stale project to
    see the change. No tool selects a plan, changes the ledger, places an order,
    applies for credit or executes payments.
+6. After refreshing a project, review linked payments dated on or before
+   opening. The forecast reserves each one at opening unless you tick it as
+   already included in opening cash and save the draft. This is a manual
+   forecast assumption. The app never infers settlement from a date or writes
+   a transaction. Only the app can change these confirmations. They apply to
+   the linked schedule from that opening onward. Removing the link clears
+   them. The original contract total and due dates stay intact. For example,
+   a £514 schedule with a confirmed £100 deposit has £414 outstanding.
+   Review earlier manually entered project items separately.
 
 ## Apply proposals in the app
 

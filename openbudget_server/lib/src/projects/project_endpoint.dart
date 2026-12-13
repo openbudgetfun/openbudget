@@ -35,6 +35,7 @@ class ProjectEndpoint extends Endpoint {
           entityId,
           operation,
           ProjectService.decode(request),
+          fromApp: true,
         ),
       );
     } on FormatException catch (error) {

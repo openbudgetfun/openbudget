@@ -1175,7 +1175,83 @@ void main() {
         final edits = {...projectKey, 'revision': 3, 'plan': selected['plan']};
         expect((await app(next, 'simulate', edits))['report'], report);
         expect((await app(next, 'save', edits))['report'], report);
-        expect((await select(null, 4, 4))['revision'], 5);
+        // Opening on or after the deposit reserves it until the owner
+        // explicitly confirms it is already reflected in this snapshot.
+        final id = saved['decisionId']! as String;
+        ProjectJson advance(String start, int revision) => {
+          ...projectKey,
+          'revision': revision,
+          'plan': {
+            ...selected['plan']! as ProjectJson,
+            'start': start,
+            'openingMinor': 35000,
+          },
+        };
+        final dayOf = advance(day, 4);
+        final review = await app(next, 'simulate', dayOf);
+        expect((review['report']! as ProjectJson)['openingReview'], isNotNull);
+        final confirm = {
+          'includedPayments': {
+            id: {'0': true},
+          },
+        };
+        await denied(secret, 'save_project', {...scope, ...dayOf, ...confirm});
+        final future = await app(next, 'save', {
+          ...dayOf,
+          'includedPayments': {
+            id: {'1': true},
+          },
+        });
+        expect(future['error'], isNotNull);
+        final preview = await app(next, 'simulate', {...dayOf, ...confirm});
+        expect((await open())['revision'], 4);
+        final paid = await app(next, 'save', {...dayOf, ...confirm});
+        expect(paid['report'], preview['report']);
+        expect(
+          (await app(next, 'save', {...dayOf, ...confirm}))['error'],
+          isNotNull,
+        );
+        final nextDay = await callTool(secret, 'save_project', {
+          ...scope,
+          ...advance('2027-04-03', 5),
+        });
+        final fromMcp = await callTool(read, 'forecast_project', {
+          ...scope,
+          ...projectKey,
+        });
+        expect(fromMcp['report'], nextDay['report']);
+        expect((await open())['report'], nextDay['report']);
+        final staged =
+            (nextDay['report']! as ProjectJson)['staged']! as ProjectJson;
+        expect(staged['endMinor'], 53800);
+        expect(staged['rows'], hasLength(2));
+        final comparison = await callTool(read, 'compare_purchase', {
+          ...scope,
+          ...key,
+        });
+        final options =
+            (comparison['report']! as ProjectJson)['options']! as List;
+        final remaining = options[1]! as ProjectJson;
+        expect(remaining['totalMinor'], 51200);
+        expect(remaining['outstandingMinor'], 41200);
+        expect(remaining['nextDue'], later);
+        expect(remaining['endMinor'], staged['endMinor']);
+        expect((options.first! as ProjectJson)['outstandingMinor'], 50000);
+        expect((await select('cash', 4, 6))['error'], isNotNull);
+        final undo = await app(next, 'save', {
+          ...advance('2027-04-03', 6),
+          'includedPayments': {
+            id: {'0': false},
+          },
+        });
+        final unpaid =
+            (undo['report']! as ProjectJson)['staged']! as ProjectJson;
+        expect(unpaid['endMinor'], 43800);
+        expect(
+          (unpaid['rows']! as List).first,
+          containsPair('date', '2027-04-03'),
+        );
+        expect((await select(null, 4, 7))['revision'], 5);
         expect((await open())['purchases'], isEmpty);
         expect(await Transaction.db.count(rawSession), before);
         expect(await callTool(secret, 'list_accounts', scope), balances);
