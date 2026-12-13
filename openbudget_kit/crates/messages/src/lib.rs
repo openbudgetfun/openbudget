@@ -15,7 +15,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn english_messages_match_flutter_forms() {
+	fn english_messages_preserve_plural_forms() {
 		let en = AppTranslations::messages(&leptoskit_l10n::__private::locale("en"));
 		assert_eq!(en.app_title(), "OpenBudget");
 		assert_eq!(en.data_import_continue_named("Monzo"), "Continue Monzo");

@@ -8,7 +8,7 @@ Use a disposable loopback PostgreSQL instance with a synthetic role, database cr
 export SYNTHETIC_DATABASE_URL='postgres://synthetic@127.0.0.1:56493/postgres?sslmode=disable'
 lk db check
 cargo test --locked -p openbudget_kit
-cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared
+cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared -p openbudget-agent-views
 cargo test --locked --test reader_worker -- --ignored
 cargo check --locked -p openbudget_kit_app --features native --target wasm32-unknown-unknown
 lk build --platform web --release

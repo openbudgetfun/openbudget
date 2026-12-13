@@ -19,7 +19,7 @@ use super::read_body;
 
 pub(super) const AUTH_REPLY_BYTES: usize = 16 * 1024;
 /// How long a verified `(token, entity)` pair is trusted before re-checking
-/// with Serverpod. Polling a running reader job hits `check` frequently, so
+/// with the application API. Polling a running reader job hits `check` frequently, so
 /// this short TTL avoids an upstream round-trip per poll while keeping
 /// revocation windows tightly bounded.
 const TRUST_FOR: Duration = Duration::from_secs(20);

@@ -1677,13 +1677,13 @@ async fn authority_origin_and_response_failures_are_closed() {
 async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() {
 	let hit_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 	let observed = Arc::clone(&hit_count);
-	let (origin, dart) = bind(Router::new().route(
+	let (origin, api_server) = bind(Router::new().route(
 		"/entity/get",
 		post(move |headers, args| {
 			let observed = Arc::clone(&observed);
 			async move {
 				observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-				serverpod_entity(headers, args).await
+				api_entity(headers, args).await
 			}
 		}),
 	))
@@ -1692,7 +1692,7 @@ async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() 
 	let token = test_token(USER);
 	let hits = || hit_count.load(std::sync::atomic::Ordering::Relaxed);
 
-	// First verified lookup hits Serverpod; second for the same (token, entity)
+	// First verified lookup hits the API; second for the same (token, entity)
 	// is served from the bounded TTL cache.
 	let first = auth.check(&token, BUDGET).await.unwrap();
 	assert_eq!(first.owner_id, USER);
@@ -1729,14 +1729,14 @@ async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() 
 	));
 	assert_eq!(hits(), 6);
 
-	// After the 20s TTL elapses, the next check re-validates with Serverpod.
+	// After the 20s TTL elapses, the next check re-validates with the API.
 	tokio::time::pause();
 	tokio::time::advance(Duration::from_secs(21)).await;
 	tokio::time::resume();
 	let refreshed = auth.check(&token, BUDGET).await.unwrap();
 	assert_eq!(refreshed.owner_id, USER);
 	assert_eq!(hits(), 7);
-	dart.abort();
+	api_server.abort();
 }
 
 #[test]

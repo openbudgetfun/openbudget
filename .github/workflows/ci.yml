@@ -54,7 +54,7 @@ jobs:
       - name: Exercise app, backend, clients and Cloud archive
         run: |
           cargo test --locked -p openbudget_kit
-          cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared
+          cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared -p openbudget-agent-views
           cargo test --locked --test reader_worker -- --ignored
           cargo check --locked -p openbudget_kit_app --features native --target wasm32-unknown-unknown
       - name: Build and test the release entry point
@@ -63,3 +63,5 @@ jobs:
           git diff --exit-code -- Cargo.lock
           export OPENBUDGET_TEST_BINARY="$PWD/target/release/openbudget_kit"
           cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture
+          export OPENBUDGET_TEST_READER_WORKER="$OPENBUDGET_TEST_BINARY"
+          cargo test --locked -p openbudget_kit_backend --lib -- --ignored

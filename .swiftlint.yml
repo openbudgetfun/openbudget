@@ -1,11 +1,6 @@
 included:
-  - archived_flutter/openbudget_app/ios
-  - archived_flutter/openbudget_app/macos
-
+  - openbudget_kit/ios
+  - openbudget_kit/macos
 excluded:
-  - archived_flutter/openbudget_app/ios/Flutter
-  - archived_flutter/openbudget_app/macos/Flutter
-  - archived_flutter/openbudget_app/ios/Pods
-  - archived_flutter/openbudget_app/macos/Pods
-  - archived_flutter/openbudget_app/ios/Runner.xcodeproj
-  - archived_flutter/openbudget_app/macos/Runner.xcodeproj
+  - openbudget_kit/ios/Pods
+  - openbudget_kit/macos/Pods
