@@ -26,6 +26,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hmac::Hmac;
 use hmac::Mac;
+use hmac::digest::CtOutput;
 use senders::LogSender;
 use senders::Mail;
 use senders::Sender;
@@ -155,22 +156,26 @@ fn verified(key: &[u8], headers: &HeaderMap, body: &[u8], now: SystemTime) -> bo
 	if now.as_secs().abs_diff(seconds) > TOLERANCE.as_secs() || id.len() > 256 {
 		return false;
 	}
+	let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+	mac.update(id.as_bytes());
+	mac.update(b".");
+	mac.update(timestamp.as_bytes());
+	mac.update(b".");
+	mac.update(body);
+	let expected = mac.finalize();
+
 	signatures.split(' ').any(|signature| {
 		let Some(encoded) = signature.strip_prefix("v1,") else {
 			return false;
 		};
-		let Ok(expected) = STANDARD.decode(encoded) else {
+		let Ok(decoded) = STANDARD.decode(encoded) else {
 			return false;
 		};
-		let mut mac =
-			<Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
-		mac.update(id.as_bytes());
-		mac.update(b".");
-		mac.update(timestamp.as_bytes());
-		mac.update(b".");
-		mac.update(body);
+		let Ok(tag): Result<[u8; 32], _> = decoded.try_into() else {
+			return false;
+		};
 		// Constant time, so the signature cannot be guessed byte by byte.
-		mac.verify_slice(&expected).is_ok()
+		expected == CtOutput::<Hmac<Sha256>>::new(tag.into())
 	})
 }
 
@@ -353,6 +358,17 @@ mod tests {
 
 		assert!(verified(&key, &headers, br#"{"test": 2432232314}"#, at));
 		assert!(!verified(&key, &headers, br#"{"test": 2432232315}"#, at));
+
+		// Multiple signatures (e.g. during secret rotation) and malformed tags.
+		headers.insert(
+			"webhook-signature",
+			"v1,AAAA v2,ignored v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+				.parse()
+				.unwrap(),
+		);
+		assert!(verified(&key, &headers, br#"{"test": 2432232314}"#, at));
+		headers.insert("webhook-signature", "v1,AAAA".parse().unwrap());
+		assert!(!verified(&key, &headers, br#"{"test": 2432232314}"#, at));
 	}
 
 	#[test]

@@ -136,7 +136,7 @@ impl Pages {
 	}
 
 	async fn read(&self, token: &str, id: Uuid) -> Result<SavedView, Failure> {
-		let response = self
+		let mut response = self
 			.inner
 			.http
 			.post(self.inner.view_get.clone())
@@ -158,9 +158,12 @@ impl Pages {
 		{
 			return Err(Failure::Unavailable);
 		}
-		let bytes = response.bytes().await.map_err(|_| Failure::Unavailable)?;
-		if bytes.len() > MAX_VIEW_BYTES {
-			return Err(Failure::Unavailable);
+		let mut bytes = Vec::new();
+		while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
+			if chunk.len() > MAX_VIEW_BYTES - bytes.len() {
+				return Err(Failure::Unavailable);
+			}
+			bytes.extend_from_slice(&chunk);
 		}
 		if status == StatusCode::BAD_REQUEST {
 			// Serverpod sends thrown exceptions as 400 with their class name.
@@ -260,16 +263,24 @@ async fn render(
 		}
 	};
 	let view = pages.read(token, id).await?;
-	let data = match serde_json::from_str::<Value>(&view.data_json) {
-		Ok(Value::Object(data)) => data,
-		_ => Map::new(),
-	};
-	let rendered = super::views::render_saved(&pages.inner.widget, &view.source, &data, &inputs);
+	let widget = pages.inner.widget.clone();
+	let source = view.source;
+	let data_json = view.data_json;
+	let (source, data, rendered) = tokio::task::spawn_blocking(move || {
+		let data = match serde_json::from_str::<Value>(&data_json) {
+			Ok(Value::Object(data)) => data,
+			_ => Map::new(),
+		};
+		let rendered = super::views::render_saved(&widget, &source, &data, &inputs);
+		(source, data, rendered)
+	})
+	.await
+	.map_err(|_| Failure::Unavailable)?;
 	let mut meta = Map::new();
 	meta.insert(
 		VIEW_META_KEY.to_owned(),
 		json!({
-			"source": view.source,
+			"source": source,
 			"data": data,
 			"inputs": rendered.inputs,
 			"html": rendered.html,

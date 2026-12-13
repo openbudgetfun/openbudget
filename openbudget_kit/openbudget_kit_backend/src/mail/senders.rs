@@ -9,6 +9,7 @@ use std::future::Future;
 use std::pin::Pin;
 #[cfg(test)]
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -24,6 +25,8 @@ use lettre::Tokio1Executor;
 use lettre::message::Mailbox;
 use lettre::message::MultiPart;
 use sha2::Sha256;
+
+const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One email, ready to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,8 +79,13 @@ impl WebhookSender {
 		if key.is_empty() {
 			return None;
 		}
+		let client = reqwest::Client::builder()
+			.timeout(WEBHOOK_TIMEOUT)
+			.redirect(reqwest::redirect::Policy::none())
+			.build()
+			.ok()?;
 		Some(Self {
-			client: reqwest::Client::new(),
+			client,
 			url,
 			key,
 			from,

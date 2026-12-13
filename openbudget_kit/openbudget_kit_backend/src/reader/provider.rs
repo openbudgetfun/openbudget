@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -24,6 +26,13 @@ const ZEN_MODEL: &str = "deepseek-v4.1-flash";
 const SKILL: &str = include_str!("../../../.opencode/skills/money-intake/SKILL.md");
 pub(super) const MAX_PROVIDER_REPLY_BYTES: usize = 512 * 1024;
 pub(super) const MAX_COMPLETION_TOKENS: u32 = 16_384;
+
+/// Serialized JSON schema for [`Intake`], computed once instead of re-running
+/// `schemars::schema_for!(Intake)` + JSON serialization on every LLM request.
+static OUTPUT_SCHEMA: LazyLock<String> = LazyLock::new(|| {
+	serde_json::to_string(output_schema().as_value())
+		.expect("intake output schema serializes to JSON")
+});
 
 pub(super) struct Completion {
 	pub(super) content: String,
@@ -211,7 +220,7 @@ impl Prompt {
 					None,
 				)
 			}
-			Evidence::Png {
+			Evidence::Jpeg {
 				bytes,
 				back: Some(back),
 				..
@@ -222,7 +231,7 @@ impl Prompt {
 					None,
 				)
 			}
-			Evidence::Png {
+			Evidence::Jpeg {
 				bytes,
 				receipt_qr_codes,
 				back: None,
@@ -276,7 +285,7 @@ impl Prompt {
 			For example, a nonfinancial result can be: \
 			{{\"kind\":\"not_financial\",\"confidence\":\"high\",\"actions\":[{{\"summary\":\"No budget action\",\"change\":{{\"type\":\"nothing\"}}}}]}}.\n\
 			{qr_handling}Intake JSON schema: {}{correction}",
-			output_schema().as_value(),
+			OUTPUT_SCHEMA.as_str(),
 		);
 		json!({
 			"model": ZEN_MODEL,
@@ -290,34 +299,30 @@ impl Prompt {
 	}
 }
 
-fn image_part(png: &[u8]) -> Value {
+fn image_part(jpeg: &[u8]) -> Value {
 	json!({"type": "image_url", "image_url": {
-		"url": format!("data:image/png;base64,{}", STANDARD.encode(png)),
+		"url": format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)),
 	}})
 }
 
 fn model_names(destinations: &[Destination]) -> Vec<&str> {
+	let mut counts: HashMap<&str, usize> = HashMap::with_capacity(destinations.len());
+	for destination in destinations {
+		*counts.entry(destination.name.as_str()).or_insert(0) += 1;
+	}
 	destinations
 		.iter()
 		.filter_map(|destination| {
 			let name = destination.name.as_str();
-			(!name.contains('@')
+			(counts.get(name).copied() == Some(1)
+				&& !name.contains('@')
 				&& name.bytes().filter(u8::is_ascii_digit).take(4).count() < 4
 				&& !name
 					.split_whitespace()
-					.any(|part| Uuid::parse_str(part).is_ok())
-				&& unique_name(destinations, name))
+					.any(|part| Uuid::parse_str(part).is_ok()))
 			.then_some(name)
 		})
 		.collect()
-}
-
-fn unique_name(destinations: &[Destination], name: &str) -> bool {
-	destinations
-		.iter()
-		.filter(|destination| destination.name == name)
-		.count()
-		== 1
 }
 
 pub(super) fn validated(content: &str, context: &Context) -> Result<Intake, String> {

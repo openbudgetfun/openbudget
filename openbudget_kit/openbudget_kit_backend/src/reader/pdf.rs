@@ -27,6 +27,10 @@ struct Budget {
 	bytes_left: usize,
 	/// Raw JPEG bytes still allowed through, or none when images are dropped.
 	jpegs_left: Option<usize>,
+	/// Set when a candidate scan JPEG exceeded its per-image or cumulative
+	/// budget; enforced only if text extraction fails and we fall back to
+	/// reading the PDF as a scan.
+	jpeg_too_large: bool,
 	error: Option<ProblemCode>,
 }
 
@@ -36,17 +40,52 @@ thread_local! {
 	static LOAD_BUDGET: RefCell<Option<Budget>> = const { RefCell::new(None) };
 }
 
+/// What one bounded PDF parse yielded: extracted text across every page, or
+/// the raw JPEG bytes of each scanned page when text is missing.
+pub(super) enum ExtractedPdf {
+	Text(String),
+	ScannedPages(Vec<Vec<u8>>),
+}
+
+/// Parses and decompresses a PDF once, returning text when every page carries
+/// readable text, or falling back directly to the already-loaded document's
+/// scanned page JPEGs without parsing the PDF a second time.
+pub(super) fn extract_pdf_or_scan(bytes: &[u8]) -> Result<ExtractedPdf, ProblemCode> {
+	// The library decodes the single xref section before calling the filter.
+	// Keep raw single-filter DCTDecode JPEGs within their own budget (they are
+	// not expanded during load) so scanned PDFs never trigger a second parse.
+	let (document, jpeg_too_large) =
+		load(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES, true)?;
+	let pages = page_count(&document)?;
+	match extract_text(&document, pages) {
+		Ok(text) => Ok(ExtractedPdf::Text(text)),
+		Err(UnreadableDocument) => {
+			if jpeg_too_large {
+				return Err(InputTooLarge);
+			}
+			extract_scanned_pages(&document).map(ExtractedPdf::ScannedPages)
+		}
+		Err(error) => Err(error),
+	}
+}
+
+#[cfg(test)]
 pub(super) fn extract_pdf(bytes: &[u8]) -> Result<String, ProblemCode> {
 	// The library decodes the single xref section before calling the filter.
 	extract_pdf_with_budget(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES)
 }
 
+#[cfg(test)]
 pub(super) fn extract_pdf_with_budget(
 	bytes: &[u8],
 	bytes_left: usize,
 ) -> Result<String, ProblemCode> {
-	let document = load(bytes, bytes_left, false)?;
+	let (document, _) = load(bytes, bytes_left, false)?;
 	let pages = page_count(&document)?;
+	extract_text(&document, pages)
+}
+
+fn extract_text(document: &Document, pages: usize) -> Result<String, ProblemCode> {
 	let mut text = String::new();
 	for page in 1..=pages as u32 {
 		let page = document
@@ -72,9 +111,7 @@ pub(super) fn extract_pdf_with_budget(
 /// inside the PDF parser; the bytes go through the same image checks as a
 /// photo afterwards. Each page gives its largest JPEG. Pages without one are
 /// skipped, and only the first [`MAX_SCAN_READ_PAGES`] pages with one count.
-pub(super) fn scanned_pages(bytes: &[u8]) -> Result<Vec<Vec<u8>>, ProblemCode> {
-	let document = load(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES, true)?;
-	page_count(&document)?;
+fn extract_scanned_pages(document: &Document) -> Result<Vec<Vec<u8>>, ProblemCode> {
 	let mut pages = Vec::new();
 	for (_, page) in document.get_pages().into_iter().take(MAX_PDF_PAGES) {
 		let Ok(images) = document.get_page_images(page) else {
@@ -102,7 +139,7 @@ pub(super) fn scanned_pages(bytes: &[u8]) -> Result<Vec<Vec<u8>>, ProblemCode> {
 
 /// Loads one bounded, unencrypted revision. With `keep_jpegs`, JPEG images
 /// stay as their raw bytes; every other image is dropped while loading.
-fn load(bytes: &[u8], bytes_left: usize, keep_jpegs: bool) -> Result<Document, ProblemCode> {
+fn load(bytes: &[u8], bytes_left: usize, keep_jpegs: bool) -> Result<(Document, bool), ProblemCode> {
 	if bytes.len() > MAX_FILE_BYTES {
 		return Err(InputTooLarge);
 	}
@@ -116,6 +153,7 @@ fn load(bytes: &[u8], bytes_left: usize, keep_jpegs: bool) -> Result<Document, P
 			objects_left: MAX_PDF_OBJECTS,
 			bytes_left,
 			jpegs_left: keep_jpegs.then_some(MAX_FILE_BYTES),
+			jpeg_too_large: false,
 			error: None,
 		});
 	});
@@ -149,7 +187,7 @@ fn load(bytes: &[u8], bytes_left: usize, keep_jpegs: bool) -> Result<Document, P
 			budget.expand(stream)?;
 		}
 	}
-	Ok(document)
+	Ok((document, budget.jpeg_too_large))
 }
 
 fn page_count(document: &Document) -> Result<usize, ProblemCode> {
@@ -254,8 +292,10 @@ impl Budget {
 	fn visit(&mut self, object: &mut Object) -> Result<bool, ProblemCode> {
 		self.objects_left = self.objects_left.checked_sub(1).ok_or(InputTooLarge)?;
 		if let Ok(stream) = object.as_stream_mut() {
-			// Reading text, omit image bytes even when embedded in a text PDF.
-			// Reading a scan, keep only raw JPEGs, within their own budget.
+			// When retaining scan candidates during a single-pass PDF load,
+			// keep only raw single-filter JPEGs within their own budget. If a
+			// JPEG exceeds the scan budget, record it and drop the image so a
+			// text PDF with a large embedded photo still succeeds as text.
 			if is_image(stream) {
 				let Some(jpegs_left) = self.jpegs_left.as_mut() else {
 					return Ok(false);
@@ -264,11 +304,14 @@ impl Budget {
 					return Ok(false);
 				}
 				if stream.content.len() > MAX_SCAN_IMAGE_BYTES {
-					return Err(InputTooLarge);
+					self.jpeg_too_large = true;
+					return Ok(false);
 				}
-				*jpegs_left = jpegs_left
-					.checked_sub(stream.content.len())
-					.ok_or(InputTooLarge)?;
+				let Some(remaining) = jpegs_left.checked_sub(stream.content.len()) else {
+					self.jpeg_too_large = true;
+					return Ok(false);
+				};
+				*jpegs_left = remaining;
 				return Ok(true);
 			}
 			if stream.dict.has_type(b"ObjStm") {
@@ -313,6 +356,7 @@ mod tests {
 				objects_left: 5,
 				bytes_left: 12,
 				jpegs_left: None,
+				jpeg_too_large: false,
 				error: None,
 			});
 		});
@@ -330,6 +374,7 @@ mod tests {
 			objects_left: 1,
 			bytes_left: 5,
 			jpegs_left: None,
+			jpeg_too_large: false,
 			error: None,
 		};
 		let stream = || Stream::new(Default::default(), b"abc".to_vec());

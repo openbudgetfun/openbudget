@@ -425,23 +425,23 @@ fn webp_fixture() -> Vec<u8> {
 	webp
 }
 
-fn png_fixture() -> Vec<u8> {
+fn jpeg_fixture() -> Vec<u8> {
 	let mut image = image::RgbImage::new(2, 1);
 	image.put_pixel(1, 0, image::Rgb([255, 255, 255]));
-	let mut png = std::io::Cursor::new(Vec::new());
+	let mut jpeg = std::io::Cursor::new(Vec::new());
 	image
-		.write_to(&mut png, image::ImageFormat::Png)
+		.write_to(&mut jpeg, image::ImageFormat::Jpeg)
 		.unwrap();
-	png.into_inner()
+	jpeg.into_inner()
 }
 
 #[cfg(unix)]
-fn fake_worker(directory: &tempfile::TempDir, png: &[u8]) -> PathBuf {
+fn fake_worker(directory: &tempfile::TempDir, jpeg: &[u8]) -> PathBuf {
 	use std::os::unix::fs::PermissionsExt;
 
 	let input = directory.path().join("worker-input.bin");
-	let output = directory.path().join("worker-output.png");
-	std::fs::write(&output, png).unwrap();
+	let output = directory.path().join("worker-output.jpg");
+	std::fs::write(&output, jpeg).unwrap();
 	let script = directory.path().join("worker.sh");
 	std::fs::write(
 		&script,
@@ -905,7 +905,11 @@ async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 		}),
 	))
 	.await;
-	let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
+	// Disable auth caching here so the test's channel observes every request
+	// that passes peer admission and reaches /entity/get.
+	let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin)
+		.unwrap()
+		.with_cache_ttl(Duration::ZERO);
 	let router: Router = Reader::new(
 		auth,
 		Arc::new(Fake::default()),
@@ -1109,13 +1113,13 @@ async fn abandoned_job_task_releases_its_store_entry() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_png() {
+async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_jpeg() {
 	let fake = Arc::new(Fake::default());
 	let meter = Arc::new(MemoryMeter::new(1000));
 	let webp = webp_fixture();
-	let png = png_fixture();
+	let jpeg = jpeg_fixture();
 	let directory = tempfile::tempdir().unwrap();
-	let worker = fake_worker(&directory, &png);
+	let worker = fake_worker(&directory, &jpeg);
 	let harness = Harness::with_worker(
 		Arc::clone(&fake),
 		meter.clone(),
@@ -1167,9 +1171,9 @@ async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_png() {
 		.as_str()
 		.unwrap();
 	let data = url
-		.strip_prefix("data:image/png;base64,")
-		.expect("the provider still receives a PNG");
-	assert_eq!(STANDARD.decode(data).unwrap(), png);
+		.strip_prefix("data:image/jpeg;base64,")
+		.expect("the provider receives a JPEG");
+	assert_eq!(STANDARD.decode(data).unwrap(), jpeg);
 	let user_content = requests[0]["messages"][1]["content"].to_string();
 	assert!(user_content.contains("Receipt £23.80"));
 	assert_eq!(meter.spent(USER), COST);
@@ -1669,6 +1673,72 @@ async fn authority_origin_and_response_failures_are_closed() {
 	));
 }
 
+#[tokio::test]
+async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() {
+	let hit_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let observed = Arc::clone(&hit_count);
+	let (origin, dart) = bind(Router::new().route(
+		"/entity/get",
+		post(move |headers, args| {
+			let observed = Arc::clone(&observed);
+			async move {
+				observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+				serverpod_entity(headers, args).await
+			}
+		}),
+	))
+	.await;
+	let auth = Authority::new(http(AUTH_TIMEOUT).unwrap(), &origin).unwrap();
+	let token = test_token(USER);
+	let hits = || hit_count.load(std::sync::atomic::Ordering::Relaxed);
+
+	// First verified lookup hits Serverpod; second for the same (token, entity)
+	// is served from the bounded TTL cache.
+	let first = auth.check(&token, BUDGET).await.unwrap();
+	assert_eq!(first.owner_id, USER);
+	assert_eq!(hits(), 1);
+	let second = auth.check(&token, BUDGET).await.unwrap();
+	assert_eq!(second.owner_id, USER);
+	assert_eq!(hits(), 1);
+
+	// Entity id is part of the cache key, so a different budget still checks.
+	let other_budget = auth.check(&token, THIRD_BUDGET).await.unwrap();
+	assert_eq!(other_budget.owner_id, USER);
+	assert_eq!(hits(), 2);
+
+	// Failed/unauthorized lookups are never cached.
+	assert!(matches!(
+		auth.check(&token, OTHER_BUDGET).await,
+		Err(BudgetUnavailable)
+	));
+	assert_eq!(hits(), 3);
+	assert!(matches!(
+		auth.check(&token, OTHER_BUDGET).await,
+		Err(BudgetUnavailable)
+	));
+	assert_eq!(hits(), 4);
+	let forged = sign(USER, 2, b"incorrect-synthetic-key");
+	assert!(matches!(
+		auth.check(&forged, BUDGET).await,
+		Err(AuthenticationRequired)
+	));
+	assert_eq!(hits(), 5);
+	assert!(matches!(
+		auth.check(&forged, BUDGET).await,
+		Err(AuthenticationRequired)
+	));
+	assert_eq!(hits(), 6);
+
+	// After the 20s TTL elapses, the next check re-validates with Serverpod.
+	tokio::time::pause();
+	tokio::time::advance(Duration::from_secs(21)).await;
+	tokio::time::resume();
+	let refreshed = auth.check(&token, BUDGET).await.unwrap();
+	assert_eq!(refreshed.owner_id, USER);
+	assert_eq!(hits(), 7);
+	dart.abort();
+}
+
 #[test]
 fn caller_rejects_duplicate_and_malformed_credentials_before_the_path() {
 	let mut headers = HeaderMap::new();
@@ -1796,8 +1866,8 @@ fn reader_accepts_only_bounded_jpeg_qr_metadata_and_sends_it_as_a_data_part() {
 	let payload = |receipt_qr_codes| {
 		Prompt::new(
 			&context(),
-			prepare::Evidence::Png {
-				bytes: Bytes::from_static(b"test png"),
+			prepare::Evidence::Jpeg {
+				bytes: Bytes::from_static(b"test jpeg"),
 				receipt_qr_codes,
 				back: None,
 			},
@@ -1894,7 +1964,7 @@ async fn binary_upload_traverses_the_real_kit_worker_before_provider_dispatch() 
 		calls[0]["messages"][1]["content"][1]["image_url"]["url"]
 			.as_str()
 			.unwrap()
-			.starts_with("data:image/png;base64,")
+			.starts_with("data:image/jpeg;base64,")
 	);
 }
 
@@ -1932,11 +2002,11 @@ async fn kept_webp_reference_traverses_the_real_kit_worker() {
 		.as_str()
 		.unwrap();
 	let data = url
-		.strip_prefix("data:image/png;base64,")
-		.expect("the real worker emits PNG for the provider");
-	let png = STANDARD.decode(data).unwrap();
-	assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-	let decoded = image::load_from_memory(&png).unwrap();
+		.strip_prefix("data:image/jpeg;base64,")
+		.expect("the real worker emits JPEG for the provider");
+	let jpeg = STANDARD.decode(data).unwrap();
+	assert!(jpeg.starts_with(&[0xff, 0xd8, 0xff]));
+	let decoded = image::load_from_memory(&jpeg).unwrap();
 	assert_eq!(decoded.dimensions(), (2, 2));
 }
 
@@ -1979,7 +2049,7 @@ async fn kept_scan_reads_each_page_through_the_real_kit_worker() {
 			let data = part["image_url"]["url"]
 				.as_str()
 				.unwrap()
-				.strip_prefix("data:image/png;base64,")
+				.strip_prefix("data:image/jpeg;base64,")
 				.unwrap();
 			image::load_from_memory(&STANDARD.decode(data).unwrap())
 				.unwrap()
@@ -2183,10 +2253,10 @@ async fn real_dart_meter_with_fake_provider() {
 fn a_letter_sends_its_front_then_its_back() {
 	let payload = Prompt::new(
 		&context(),
-		prepare::Evidence::Png {
-			bytes: Bytes::from_static(b"front png"),
+		prepare::Evidence::Jpeg {
+			bytes: Bytes::from_static(b"front jpeg"),
 			receipt_qr_codes: Default::default(),
-			back: Some(Bytes::from_static(b"back png")),
+			back: Some(Bytes::from_static(b"back jpeg")),
 		},
 	)
 	.payload(None);
@@ -2197,11 +2267,11 @@ fn a_letter_sends_its_front_then_its_back() {
 	let url = |index: usize| parts[index]["image_url"]["url"].as_str().unwrap().to_owned();
 	assert_eq!(
 		url(1),
-		format!("data:image/png;base64,{}", STANDARD.encode(b"front png"))
+		format!("data:image/jpeg;base64,{}", STANDARD.encode(b"front jpeg"))
 	);
 	assert_eq!(
 		url(2),
-		format!("data:image/png;base64,{}", STANDARD.encode(b"back png"))
+		format!("data:image/jpeg;base64,{}", STANDARD.encode(b"back jpeg"))
 	);
 }
 
