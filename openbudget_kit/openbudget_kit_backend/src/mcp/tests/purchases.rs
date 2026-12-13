@@ -4,7 +4,7 @@ use axum::{
 	body::{Body, to_bytes},
 	http::{Request, StatusCode, header},
 };
-use openbudget_db::{Account, Id, NewEntityMember, Transaction};
+use openbudget_db::{Account, Id, NewEntity, NewEntityMember, Transaction};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -80,14 +80,30 @@ async fn private_decision_reopens_across_mcp_and_app_without_moving_money() {
 	};
 	let owner = register("owner@example.org").await.unwrap();
 	let other = register("other@example.org").await.unwrap();
-	let (_, entity) = api(
-		&api_router,
-		&owner.token,
-		"/entity/create",
-		json!({"name":"Studio","baseCurrencyCode":"GBP"}),
-	)
-	.await;
-	let eid = entity["id"].as_str().unwrap();
+	let owner_id =
+		openbudget_db::Id::from_uuid(uuid::Uuid::parse_str(&owner.auth_user_id).unwrap());
+
+	let entity = NewEntity {
+		owner_id,
+		name: "Studio".into(),
+		kind: "individual".into(),
+		country_code: "GB".into(),
+		base_currency_code: "GBP".into(),
+		time_zone: "Europe/London".into(),
+		accounting_mode: "envelope".into(),
+		fiscal_year_end_month: 4,
+		fiscal_year_end_day: 5,
+		include_in_net_worth: true,
+		linked_personal_entity_id: None,
+		sort_order: 0,
+		archived_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	let entity_id = entity.id.to_string();
+	let eid = entity_id.as_str();
 	let propose = pat(&api_router, &owner.token, true).await;
 	let read = pat(&api_router, &owner.token, false).await;
 	let outsider = pat(&api_router, &other.token, true).await;
@@ -166,7 +182,7 @@ async fn private_decision_reopens_across_mcp_and_app_without_moving_money() {
 	);
 	assert!(denied["result"]["structuredContent"].is_null());
 	NewEntityMember {
-		entity_id: Id::from_uuid(uuid::Uuid::parse_str(eid).unwrap()),
+		entity_id: entity.id,
 		user_id: Id::from_uuid(uuid::Uuid::parse_str(&other.auth_user_id).unwrap()),
 		role: "editor".into(),
 		invited_by_id: None,
