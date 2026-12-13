@@ -10,6 +10,7 @@ import 'package:openbudget_server/src/agent/views/what_if_view.dart';
 import 'package:openbudget_server/src/entities/entity_clock.dart';
 import 'package:openbudget_server/src/generated/protocol.dart';
 import 'package:openbudget_server/src/imagine/imagine_agent_tools.dart';
+import 'package:openbudget_server/src/projects/project_tools.dart';
 import 'package:openbudget_server/src/purchase/purchase_baseline.dart';
 import 'package:serverpod/serverpod.dart' hide Transaction;
 
@@ -35,8 +36,9 @@ class AgentViewTools {
       'Investment returns are assumptions, not predictions, and can be '
       'negative. Cash earns nothing here and inflation is left out.';
 
-  /// Every tool here, all read level: they change nothing in the budget.
+  /// Only saving a private draft needs propose access. No tool posts to the budget.
   static final List<AgentToolSpec> specs = [
+    ...ProjectTools.specs,
     const AgentToolSpec(
       name: showView,
       title: 'Show a view',
@@ -187,14 +189,18 @@ class AgentViewTools {
   ];
 
   static bool handles(String name) =>
-      name == showView || name == forecastWhatIf;
+      ProjectTools.handles(name) || name == showView || name == forecastWhatIf;
 
   /// Whether [name] is a guide tool whose result this class turns into a
   /// view as well, so AI apps show it like their own view tools.
   static bool decorates(String name) => name == ImagineAgentTools.future;
 
   /// Whether the Kit server shows [name]'s result as a view.
-  static bool shows(String name) => handles(name) || decorates(name);
+  static bool shows(String name) =>
+      name == showView ||
+      name == forecastWhatIf ||
+      name == ProjectTools.simulate ||
+      decorates(name);
 
   /// Adds a saved view, its `url` and the `view` object to [text], the
   /// result of the guide tool [name]. A failed result is passed on as it
@@ -258,6 +264,9 @@ class AgentViewTools {
     String? appName,
   }) async {
     try {
+      if (ProjectTools.handles(name)) {
+        return await ProjectTools.call(context, name, args, appName: appName);
+      }
       final result = switch (name) {
         showView => await _show(context, args, appName),
         forecastWhatIf => await _forecast(context, args, appName),
@@ -385,6 +394,7 @@ class AgentViewTools {
       ],
       'yearly': _yearly(forecast),
       'notes': [
+        'Month ends can hide a shortfall before payday. Use forecast_project for dated payments.',
         ...base.notes,
         _assumptions,
       ],

@@ -48,6 +48,8 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_goals`                       | List envelope goals                   | Read only       | read            |
 | `list_recurring`                   | List scheduled transactions           | Read only       | read            |
 | `list_proposals`                   | List suggested changes                | Read only       | read            |
+| `project_baseline`                 | Read project starting cash            | Read only       | read            |
+| `forecast_project`                 | Compare dated project costs           | Read only       | read            |
 | `show_view`                        | Show a view                           | Read only       | read            |
 | `forecast_what_if`                 | Forecast a what-if                    | Read only       | read            |
 | `propose_remember_preference`      | propose_remember_preference           | Suggest changes | write           |
@@ -56,6 +58,7 @@ Every tool also carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `propose_transaction_tax_category` | Suggest a tax category                | Suggest changes | write           |
 | `propose_envelope_tax_category`    | Suggest an envelope's tax category    | Suggest changes | write           |
 | `dismiss_proposal`                 | Dismiss a suggested change            | Suggest changes | write           |
+| `save_project`                     | Save private project                  | Suggest changes | write           |
 | `apply_proposal`                   | Apply a suggested change              | Full control    | write           |
 | `create_transaction`               | Add a transaction                     | Full control    | write           |
 | `update_transaction`               | Edit a transaction                    | Full control    | write           |

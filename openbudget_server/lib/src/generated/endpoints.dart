@@ -104,6 +104,7 @@ import '../notices/notice_endpoint.dart' as _i2crq0rm;
 import '../payees/payee_endpoint.dart' as _i5rb0bcw;
 import '../plaid/plaid_endpoint.dart' as _i9pkxqxw;
 import '../private_ai/private_ai_endpoint.dart' as _i0bvkw7q;
+import '../projects/project_endpoint.dart' as _ibi8sted;
 import '../purchase/purchase_endpoint.dart' as _iwjf3mdn;
 import '../receipts/document_endpoint.dart' as _ivs3wuv1;
 import '../receipts/receipt_endpoint.dart' as _itek3rfq;
@@ -287,6 +288,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'privateAi',
+          null,
+        ),
+      'project': _ibi8sted.ProjectEndpoint()
+        ..initialize(
+          server,
+          'project',
           null,
         ),
       'purchase': _iwjf3mdn.PurchaseEndpoint()
@@ -4979,6 +4986,43 @@ class Endpoints extends _is.EndpointDispatch {
                     params['entityId'],
                     params['name'],
                     params['argumentsJson'],
+                  ),
+        ),
+      },
+    );
+    connectors['project'] = _is.EndpointConnector(
+      name: 'project',
+      endpoint: endpoints['project']!,
+      methodConnectors: {
+        'forecast': _is.MethodConnector(
+          name: 'forecast',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'operation': _is.ParameterDescription(
+              name: 'operation',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'request': _is.ParameterDescription(
+              name: 'request',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['project'] as _ibi8sted.ProjectEndpoint).forecast(
+                    session,
+                    params['entityId'],
+                    params['operation'],
+                    params['request'],
                   ),
         ),
       },

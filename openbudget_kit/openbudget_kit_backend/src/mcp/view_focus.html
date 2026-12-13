@@ -1,0 +1,29 @@
+<style>
+  #lk-view :focus-visible {
+    outline: 3px solid var(--budget-focus, Highlight);
+    outline-offset: 2px;
+  }
+</style>
+<script>
+  // LeptosKit redraws the entire widget after a change. Follow a focused
+  // choice to its replacement, only if focus hasn't moved elsewhere.
+  (() => {
+    const root = document.getElementById("lk-view");
+    if (!root) return;
+    const selector = "button[data-agent-set][data-agent-to]";
+    let choice;
+    root.addEventListener("focusin", (event) => {
+      choice = event.target.matches(selector) ? event.target : null;
+    });
+    new MutationObserver(() => {
+      if (!choice || choice.isConnected) return;
+      const { agentSet, agentTo } = choice.dataset;
+      choice = null;
+      if (document.activeElement !== document.body || !document.hasFocus()) return;
+      const replacement = Array.from(root.querySelectorAll(selector)).find(
+        (button) => button.dataset.agentSet === agentSet && button.dataset.agentTo === agentTo,
+      );
+      replacement?.focus({ preventScroll: true });
+    }).observe(root, { childList: true });
+  })();
+</script>

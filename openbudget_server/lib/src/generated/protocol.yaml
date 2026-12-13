@@ -210,6 +210,8 @@ privateAi:
   - setEnabled:
   - guide:
   - runTool:
+project:
+  - forecast:
 purchase:
   - planHome:
   - planCar:

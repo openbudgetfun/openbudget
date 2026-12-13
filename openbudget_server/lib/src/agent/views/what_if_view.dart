@@ -56,7 +56,8 @@ final class WhatIfView {
       ..writeln()
       ..writeln(
         'Over the next {horizon}, compared with carrying on as you are. '
-        'Amounts in {currency}.',
+        'Amounts in {currency}. These monthly totals can hide a shortfall '
+        'before payday. Use Projects to check exact payment dates.',
       )
       ..writeln()
       ..writeln('<Row equal>')

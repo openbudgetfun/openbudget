@@ -123,7 +123,11 @@ impl Pages {
 				widget,
 				http,
 				view_get,
-				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL),
+				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL).replacen(
+					"</body>",
+					concat!(include_str!("view_focus.html"), "</body>"),
+					1,
+				),
 			}),
 		})
 	}

@@ -68,9 +68,9 @@ void main() {
     'receipt attachment, reader usage, receipt inbox, receipt image, '
     'receipt storage, agent OAuth, life preferences, life goals, invoices, '
     'imagined futures, fines and deadlines, agent views, scanned documents, '
-    'data import, entity members and private AI migrations, in order',
+    'data import, entity members, private AI and project drafts, in order',
     () {
-      expect(migrations, hasLength(21));
+      expect(migrations, hasLength(22));
       expect(migrations[0].path, endsWith('schema-reset'));
       expect(migrations[1].path, endsWith('multichain-wallet-schema'));
       expect(migrations[2].path, endsWith('journal-line-order'));
@@ -92,6 +92,8 @@ void main() {
       expect(migrations[18].path, endsWith('data-import'));
       expect(migrations[19], entityMembers);
       expect(migrations[20], privateAi);
+      expect(migrations[21].path, endsWith('project-drafts'));
+      expect(tableSql('project_draft'), contains('"revision" bigint'));
     },
   );
 

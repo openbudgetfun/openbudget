@@ -249,7 +249,7 @@ paths, a month of the budget both ways and when any big cost could be met.
 
 How they are shown:
 
-- **In the chat.** `show_view`, `forecast_what_if` and `imagine_future` link
+- **In the chat.** `show_view`, `forecast_what_if`, `forecast_project` and `imagine_future` link
   to the MCP Apps
   widget `ui://openbudget/view` (`_meta.ui.resourceUri`). The app server
   renders the document to HTML with `leptoskit_web`, because MCP Apps hosts do
@@ -272,6 +272,53 @@ maths lives in `openbudget_core/lib/src/forecast/`: the baseline is the
 purchase planner's (today's cash and the average income and spending of the
 last three complete months), cash earns nothing, inflation is left out, and
 investment returns are the model's stated assumptions.
+
+## Dated project forecasts
+
+Open **More → What if I bought… → Projects**. A project stores one baseline
+and one named scenario. Add a milestone for each payment, reusing its phase
+name to group related items. Mark extra items as **Scenario only**. Select
+**Compare** to recalculate after edits and **Save draft** to keep the inputs.
+Choose a row to edit its amount, date, phase, frequency or inclusion.
+
+**Snapshot and refresh.** A private draft keeps its opening date, cash,
+currency, buffer and payment assumptions in `project_draft`. It has no view
+expiry. Reopening recalculates from those inputs even if balances have changed.
+**Refresh from budget** replaces the working opening date and cash with
+today in the budget time zone and current base-currency balances from open,
+on-budget cash, checking and savings accounts. Credit limits and foreign
+balances are excluded. Enter expected pay and bills explicitly. Review items
+from today that have already cleared and remove or adjust earlier items before
+saving again. Refresh does not save or post anything.
+
+1. Read `project_baseline(entityId)` for current cash and the caller's draft IDs.
+2. Call `forecast_project` with the same budget and either a `projectId` to reopen
+   or a complete `plan` to simulate edits. The result includes the plan, the
+   dated report and a fresh owner-only 90-day view. Toggle paths locally or
+   pass the report data to `show_view` for a custom presentation. Put user
+   labels in data. Use a new simulation for changes to dates or amounts.
+3. On request, `save_project` takes the budget and plan, plus both `projectId`
+   and `revision` when updating. Reopen after a stale revision. This requires
+   Suggest changes or higher and saves only a private draft. The other two
+   tools require read access. Even other members of the same budget cannot
+   open or overwrite the draft. Live changes use the separate approval flow.
+
+Amounts are whole minor units. Use positive values for costs, outgoing deposits,
+income and refunds. A deposit is an outflow until an explicit return is entered.
+Set `months` to 1 for a one-off or up to 60 for monthly payments. A missing
+day clamps to month end, then returns to the original day. The limit is 60
+items and 120 total occurrences. The calculation includes opening cash and
+checks cash after each event, costs first on the same date. A positive closing
+balance can conceal a gap. The reported shortfall is the one-time increase in
+income or cut in spending needed before the first buffer breach.
+
+All `stage` items form one purchase. The scenario pays on their dates. Cash
+now substitutes one payment at the first stage. Deferral substitutes a single
+payment on `clear`, including `feeMinor` and simple interest on principal
+for days past `due` at `lateBps` per year (365-day basis, rounded half up once).
+All four fields are needed, including explicit zeros. The estimate uses
+unverified terms and assumes no credit availability, investment return,
+compounding or other charges. It cannot initiate a transaction.
 
 ## Apply proposals in the app
 
