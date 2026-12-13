@@ -104,7 +104,11 @@ jobs:
             https://github.com/monochange/monochange/releases/download/v0.26.0/monochange-x86_64-unknown-linux-musl-v0.26.0.tar.gz \
             --output "$archive"
           printf '%s  %s\n' c58ffc059d3a3b2fd2dae306b25263098df0be134f12f3d18511dde04823a56c "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$monochange_dir" monochange
+          mkdir "$monochange_dir/extract"
+          tar -xzf "$archive" -C "$monochange_dir/extract"
+          binary="$(find "$monochange_dir/extract" -type f -name monochange -print -quit)"
+          test -n "$binary"
+          install -m 0755 "$binary" "$monochange_dir/monochange"
           export PATH="$monochange_dir:$PATH"
 
           # Changesets that only bump `none` have nothing to release.
