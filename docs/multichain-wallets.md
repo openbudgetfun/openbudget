@@ -204,7 +204,7 @@ The holdings model, asset identity and prices are ours. A vendor change replaces
 
 ### 4.6 Secrets the owner creates
 
-Each key goes in `openbudget_server/config/passwords.yaml` under its run mode, or `serverpod cloud password set <key> --from-file <file>`, and is documented in `passwords.example.yaml`. Each one also has an environment fallback in the `HELIUS_API_KEY` pattern. A missing key turns its family off: `wallet.supportedNetworks` leaves it out, and the app hides it.
+Each key is configured in `openbudget_kit/monosecret.toml` or via environment variables in the `HELIUS_API_KEY` pattern. A missing key turns its family off: `wallet.supportedNetworks` leaves it out, and the app hides it.
 
 | Password key                    | Env fallback             | Needed from | Where                                                                 | Notes                                                                                                         |
 | ------------------------------- | ------------------------ | ----------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -345,7 +345,7 @@ These are never suspected: native coins, and the catalogue's canonical assets on
 
 ### 7.1 The migration
 
-Everything below is one Serverpod migration, made in task W1.3 after all model edits. Enum values are stored by name, so adding values never needs a migration. The tables change only here.
+All wallet tables are defined natively in `openbudget_kit/crates/openbudget-db/src/billing_wallets.rs` via `#[leptoskit_db::table]`. Enum values are stored by name, so adding values never needs a migration.
 
 **`WalletNetwork` moves to core.** Following [`data-model.md` section 5.0](data-model.md#50-shared-enums-in-openbudget_core), it moves from `openbudget_server/lib/src/wallets/wallet_network.spy.yaml` to `openbudget_core/lib/src/models/wallet_network.spy.yaml`, so the parser and the chain catalogue share it with the server and the app. Existing names do not change, so stored rows do not change.
 
@@ -575,7 +575,7 @@ indexes:
 
 **`wallets/price_source.spy.yaml`:** append `coingecko` and `defillama`. **`asset_price`:** unchanged.
 
-**Backfill.** Serverpod generates `ADD COLUMN "network" text NOT NULL`, which fails on a table that already has rows. Run `serverpod create-migration --force`, then edit the generated `migration.sql` for both `wallet_holding` and `wallet_transaction`:
+**Backfill.** Adding a non-null `network` column on tables that already have rows requires a two-step backfill in SQL for both `wallet_holding` and `wallet_transaction`:
 
 ```sql
 ALTER TABLE "wallet_holding" ADD COLUMN "network" text;

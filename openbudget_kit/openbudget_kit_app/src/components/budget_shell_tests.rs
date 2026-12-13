@@ -4,13 +4,13 @@ use leptoskit_skribble::ink::color;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::Client;
+use openbudget_api::Environment;
 
 use super::*;
 
 fn fixture() -> (Session, Navigation, Entity, Vec<Account>) {
-	let session = Session::new(Client::new(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap());
+	let session = Session::new(Client::new_json(Environment::Dev, Some("http://127.0.0.1:1/")).unwrap());
 	let navigation = Navigation::new(Plan::new("studio"));
 	let entity = serde_json::from_value(serde_json::json!({
 		"id": "studio", "name": "Test studio", "ownerId": "owner", "kind": "company",

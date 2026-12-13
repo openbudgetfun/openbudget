@@ -826,7 +826,7 @@ Future<bool> canConnectToPort(String host, int port) async {
   }
 }
 
-/// Waits for Serverpod to accept connections on the local API port.
+/// Waits for OpenBudget API to accept connections on the local API port.
 Future<void> waitForApiPort(
   int port, {
   Duration timeout = const Duration(seconds: 90),
@@ -841,7 +841,7 @@ Future<void> waitForApiPort(
   }
 
   throw SeekerException(
-    'Serverpod did not open port $port within ${timeout.inSeconds}s.',
+    'OpenBudget API did not open port $port within ${timeout.inSeconds}s.',
   );
 }
 

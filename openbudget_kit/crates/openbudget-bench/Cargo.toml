@@ -1,0 +1,25 @@
+[package]
+name = "openbudget-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "openbudget-bench"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+flate2 = "1"
+http-body-util = "0.1"
+leptoskit_auth = { workspace = true, features = ["server"] }
+leptoskit_wire = { workspace = true, features = ["json"] }
+openbudget-core = { path = "../openbudget-core" }
+openbudget-db = { path = "../openbudget-db" }
+openbudget_kit_backend = { path = "../../openbudget_kit_backend" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+uuid = { version = "1", features = ["serde", "v4"] }

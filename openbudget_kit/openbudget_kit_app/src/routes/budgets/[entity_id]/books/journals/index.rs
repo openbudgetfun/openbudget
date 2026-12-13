@@ -8,7 +8,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ledger::Journal;
+use openbudget_api::ledger::Journal;
 use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::books_chrome;

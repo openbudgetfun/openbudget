@@ -1,13 +1,10 @@
 //! Saved views in OpenBudget itself, for the app's `/views/<id>` page.
 //!
-//! The page hosts the same MCP Apps widget AI apps show, in a sandboxed
-//! frame from [`FRAME_PATH`], and asks [`RENDER_PATH`] to draw the view
-//! with the person's inputs. The page sends the person's own OpenBudget
-//! sign-in, which Serverpod checks when this server reads the view, so a
-//! view only ever opens for its owner.
+//! Reads `AgentView` directly from OpenBudget's native LeptosKit database
+//! (`BackendState`), verified with `leptoskit_auth`, so there is zero HTTP hop
+//! and a view only ever opens for its owner.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -21,18 +18,20 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
+use chrono::Utc;
 use leptoskit_mcp::AgentUiViews;
 use leptoskit_mcp::CallToolResult;
 use leptoskit_mcp::agent_ui::DEFAULT_RENDER_TOOL;
 use leptoskit_mcp::agent_ui::VIEW_META_KEY;
 use leptoskit_mcp::agent_ui::render_widget_html;
-use reqwest::Client;
-use reqwest::Url;
-use serde::Deserialize;
+use openbudget_db::AgentView;
+use openbudget_db::Id;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::api::state::BackendState;
 
 /// The widget page the app frames.
 pub const FRAME_PATH: &str = "/api/views/v1/frame";
@@ -46,15 +45,9 @@ const FRAME_POLICY: &str = "default-src 'none'; script-src 'unsafe-inline'; styl
                             'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri \
                             'none'; form-action 'none'";
 
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// A saved view is at most 32 KiB of document and 256 KiB of data.
-const MAX_VIEW_BYTES: usize = 512 * 1024;
-
 /// What the page sends: the inputs the person set.
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 
-/// Where saved views are read.
 #[derive(Clone)]
 pub(super) struct Pages {
 	inner: Arc<Inner>,
@@ -62,25 +55,10 @@ pub(super) struct Pages {
 
 struct Inner {
 	widget: AgentUiViews,
-	http: Client,
-	view_get: Url,
+	state: Option<BackendState>,
 	frame: String,
 }
 
-/// A saved view as Serverpod returns it.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SavedView {
-	id: Uuid,
-	title: String,
-	source: String,
-	data_json: String,
-	#[serde(default)]
-	app_name: Option<String>,
-	created_at: String,
-}
-
-/// Why a view could not be drawn.
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
 	SignIn,
@@ -108,28 +86,34 @@ impl IntoResponse for Failure {
 }
 
 impl Pages {
-	/// Pages that read views from the Serverpod API at `api_origin`.
-	pub(super) fn new(widget: AgentUiViews, api_origin: &Url) -> Option<Self> {
-		let mut view_get = api_origin.clone();
-		view_get.set_path("/agentView/get");
-		let http = Client::builder()
-			.redirect(reqwest::redirect::Policy::none())
-			.no_proxy()
-			.timeout(READ_TIMEOUT)
-			.build()
-			.ok()?;
-		Some(Self {
+	/// Pages reading `AgentView` directly from native LeptosKit `BackendState`.
+	pub(super) fn from_state(widget: AgentUiViews, state: BackendState) -> Self {
+		Self {
 			inner: Arc::new(Inner {
 				widget,
-				http,
-				view_get,
+				state: Some(state),
 				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL).replacen(
 					"</body>",
 					concat!(include_str!("view_focus.html"), "</body>"),
 					1,
 				),
 			}),
-		})
+		}
+	}
+
+	/// Frame-only pages (used when testing MCP without a full `BackendState`).
+	pub(super) fn frame_only(widget: AgentUiViews) -> Self {
+		Self {
+			inner: Arc::new(Inner {
+				widget,
+				state: None,
+				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL).replacen(
+					"</body>",
+					concat!(include_str!("view_focus.html"), "</body>"),
+					1,
+				),
+			}),
+		}
 	}
 
 	pub(super) fn router<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
@@ -139,51 +123,23 @@ impl Pages {
 			.with_state(self.clone())
 	}
 
-	async fn read(&self, token: &str, id: Uuid) -> Result<SavedView, Failure> {
-		let mut response = self
-			.inner
-			.http
-			.post(self.inner.view_get.clone())
-			.bearer_auth(token)
-			.json(&json!({ "viewId": id }))
-			.send()
+	async fn read(&self, token: &str, id: Uuid) -> Result<AgentView, Failure> {
+		let Some(state) = &self.inner.state else {
+			return Err(Failure::Unavailable);
+		};
+		let user_id = state
+			.resolve_user_token(token)
 			.await
-			.map_err(|_| Failure::Unavailable)?;
-		let status = response.status();
-		if status == StatusCode::UNAUTHORIZED {
-			return Err(Failure::SignIn);
-		}
-		if status == StatusCode::NOT_FOUND || status == StatusCode::FORBIDDEN {
+			.map_err(|_| Failure::SignIn)?;
+		let vid: Id<AgentView> = Id::from_uuid(id);
+		let view = AgentView::query()
+			.filter(|v| v.id.eq(vid) & v.user_id.eq(user_id))
+			.first(&state.db)
+			.await
+			.map_err(|_| Failure::Unavailable)?
+			.ok_or(Failure::NotFound)?;
+		if view.expires_at <= Utc::now() {
 			return Err(Failure::NotFound);
-		}
-		if response
-			.content_length()
-			.is_some_and(|length| length > MAX_VIEW_BYTES as u64)
-		{
-			return Err(Failure::Unavailable);
-		}
-		let mut bytes = Vec::new();
-		while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
-			if chunk.len() > MAX_VIEW_BYTES - bytes.len() {
-				return Err(Failure::Unavailable);
-			}
-			bytes.extend_from_slice(&chunk);
-		}
-		if status == StatusCode::BAD_REQUEST {
-			// Serverpod sends thrown exceptions as 400 with their class name.
-			let error: Value = serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)?;
-			return Err(match error.get("className").and_then(Value::as_str) {
-				Some("NotFoundException" | "ForbiddenException") => Failure::NotFound,
-				Some("AuthenticationRequiredException") => Failure::SignIn,
-				_ => Failure::Unavailable,
-			});
-		}
-		if status != StatusCode::OK {
-			return Err(Failure::Unavailable);
-		}
-		let view: SavedView = serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)?;
-		if view.id != id {
-			return Err(Failure::Unavailable);
 		}
 		Ok(view)
 	}
@@ -228,7 +184,6 @@ async fn frame(State(pages): State<Pages>) -> Response {
 		.into_response()
 }
 
-/// The bearer token the app sends, which only Serverpod can check.
 fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
 	let mut values = headers.get_all(header::AUTHORIZATION).iter();
 	let token = values
@@ -297,7 +252,7 @@ async fn render(
 		Json(json!({
 			"title": view.title,
 			"appName": view.app_name,
-			"createdAt": view.created_at,
+			"createdAt": view.created_at.to_rfc3339(),
 			"result": result,
 		})),
 	)

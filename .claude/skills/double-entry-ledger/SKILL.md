@@ -48,17 +48,16 @@ Read `references/openbudget-coexistence.md` first for the mapping. Summary:
 - A budget with a business `TaxEntityKind` (`soleTrader`, `company`) can turn on a ledger. Personal (`individual`) budgets stay envelope-only. One budget = one set of books.
 - For a ledger budget the ledger is the single source of truth for money movements. `Transaction` rows for it become a projection of posted journal lines on bank-type accounts; amount, date and account become read-only there. Envelopes remain a planning overlay on cash and never post journals.
 - `Account.balanceCents` becomes a derived cache for ledger accounts. `Payee` is extended or paired with a `party` (customer/supplier). `Category`/`Envelope` map to default ledger accounts for coding bank lines.
-- Pure logic (money, journal validation, report builders, numbering formats, invoice profiles, retention tables) goes in `openbudget_core/lib/src/ledger/`. Persistence, posting services and endpoints go in `openbudget_server/lib/src/ledger/` as `.spy.yaml` models plus services, following the `accounts/` and `transactions/` layout. Widgets are `HookConsumerWidget`/`HookWidget`, providers use `@riverpod`, strings come from `AppLocalizations`.
-- The tax engine (`openbudget_server/lib/src/tax/tax_entry_builder.dart`) currently reads `Transaction`. For ledger budgets it must read ledger lines instead, so that a figure exists in one place only.
-- Serverpod rule: at most one migration per PR. Split the ledger into stacked PRs, each with its own single migration (core schema, documents, banking, assets/close).
-- E2E: every user-facing flow needs Patrol coverage using the page-object pattern.
+- Pure logic (money, journal validation, report builders, numbering formats, invoice profiles, retention tables) goes in `openbudget_kit/crates/openbudget-core/src/`. Persistence, posting services, and endpoints go in `openbudget_kit/crates/openbudget-db/src/ledger.rs` (`#[leptoskit_db::table]`) and `openbudget_kit/openbudget_kit_backend/src/api/books.rs`. UI lives in `openbudget_kit/openbudget_kit_app/` with strings from `openbudget_kit/crates/messages/catalog/app_en.arb`.
+- The tax engine (`openbudget_kit/crates/openbudget-core/src/tax.rs`) and backend report builders must read ledger lines for ledger budgets so that a figure exists in one place only.
+- `leptoskit_db` schema changes live in `openbudget_kit/crates/openbudget-db` and are tested against both SQLite in-memory and Postgres DDL diffing.
 
 ## Testing
 
-- Encode every vector in `references/test-vectors.md` as unit tests in `openbudget_core`; assert on integer minor units, exact equality, no tolerance. Tolerance applies only to report comparisons against an external system (for example a Xero report), where the allowed difference is zero unless a documented rounding line explains it.
+- Encode every vector in `references/test-vectors.md` as unit tests in `openbudget-core`; assert on integer minor units, exact equality, no tolerance. Tolerance applies only to report comparisons against an external system (for example a Xero report), where the allowed difference is zero unless a documented rounding line explains it.
 - Rounding mode: round half up on the absolute value to the minor unit, except where a vector states otherwise. Record the VAT rounding method (per line or per invoice) on the document.
 - Property tests: random journal sets keep trial balance balanced; reversal of any journal restores prior balances; concurrent approvals produce gap-free numbers; allocation removal restores `amount_due` exactly.
-- Server tests need Postgres (see the repo notes on `FLUTTER_ROOT`); run `melos run test` and `melos run analyze` before finishing.
+- Run `cargo test --locked -p openbudget-core -p openbudget-db -p openbudget_kit_backend` before finishing.
 
 ## Unverified and changing
 

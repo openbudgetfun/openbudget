@@ -8,7 +8,7 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
-use openbudget_serverpod_client::{
+use openbudget_api::{
 	CarFinanceType, CarOptionInput, CarPlanRequest, CarPlanView, HomeBuyerType, HomePlanRequest,
 	HomePlanView, LifePreference, LifePreferenceTopic, MortgageRepayment, PlanCheckView,
 	PurchaseReasonInput, PurchaseWhatIfView,

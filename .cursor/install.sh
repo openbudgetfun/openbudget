@@ -21,6 +21,4 @@ devenv shell -- true
 # fvm is provided by the shell. install:all is `flutter pub get`.
 devenv shell -- bash -euc "fvm install && fvm use --force && install:all"
 
-# shellcheck disable=SC1091
-source "$ROOT/.cursor/dev-passwords.sh"
-write_dev_passwords "$ROOT"
+# Workspace toolchain ready.

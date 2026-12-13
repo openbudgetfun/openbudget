@@ -1,7 +1,0 @@
-### Best-effort suggestions for the user to review.
-class: ReceiptSuggestions
-fields:
-  details: ReceiptReview
-  date: String?
-  rawText: String?
-  message: String?

@@ -1,0 +1,165 @@
+//! Spending-cut targets, life goals, preferences, imagined scenarios, fines &
+//! penalty notices, and tax profile tables.
+
+use leptoskit_auth::Account as AuthAccount;
+use leptoskit_db::Id;
+use leptoskit_db::Json;
+use leptoskit_db::Timestamp;
+use leptoskit_db::table;
+
+use crate::budgeting::Entity;
+use crate::budgeting::Envelope;
+
+/// Monthly spending-reduction target ("saved from spending") anchored to a
+/// baseline monthly spending snapshot for an entity.
+#[table(name = "spending_cut_target")]
+#[derive(Clone)]
+pub struct SpendingCutTarget {
+	pub id: Id<Self>,
+	#[db(unique, on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Target monthly spending cut in the entity's base currency minor units (> 0).
+	pub monthly_target_minor: i64,
+	pub currency_code: String,
+	/// Baseline average monthly spending when the target was set or reset.
+	pub baseline_monthly_spend_minor: i64,
+	/// Lookback window in days used to compute the baseline (default 90).
+	#[db(default = 90)]
+	pub baseline_window_days: i32,
+	pub baseline_set_at: Timestamp,
+	pub note: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Long-term life goal (emergency fund, home deposit, debt payoff, etc.).
+#[table(name = "life_goal", index(entity_id))]
+#[derive(Clone)]
+pub struct LifeGoal {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(no_foreign_key)]
+	pub envelope_id: Option<Id<Envelope>>,
+	pub kind: String,
+	pub title: String,
+	pub target_minor: i64,
+	pub currency_code: String,
+	pub target_date: Timestamp,
+	pub answers_json: String,
+	#[db(default = 0)]
+	pub growth_bps: i32,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Stated user preference ("Do you enjoy this?" / priorities / constraints).
+#[table(
+	name = "life_preference",
+	index(entity_id, topic),
+	index(entity_id, question_key)
+)]
+#[derive(Clone)]
+pub struct LifePreference {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub topic: String,
+	pub statement: String,
+	pub importance: i32,
+	pub question_key: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Saved "Imagine future" income / lifestyle scenario.
+#[table(name = "imagined_scenario", index(entity_id))]
+#[derive(Clone)]
+pub struct ImaginedScenario {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub title: String,
+	pub idea_id: Option<String>,
+	pub request_json: String,
+	pub take_home_monthly_minor: i64,
+	pub left_over_monthly_minor: i64,
+	pub currency_code: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Tracked parking ticket, speeding notice, late fee, or penalty deadline.
+#[table(name = "notice", index(entity_id, status))]
+#[derive(Clone)]
+pub struct Notice {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub kind: String,
+	#[db(default = "open")]
+	pub status: String,
+	pub issuer: String,
+	pub reference: Option<String>,
+	pub currency_code: String,
+	pub full_amount_minor: i64,
+	pub issued_on: Timestamp,
+	pub offence_on: Option<Timestamp>,
+	pub stages: Json<serde_json::Value>,
+	pub deadlines: Json<serde_json::Value>,
+	pub appeal_to: Option<String>,
+	pub steps: Option<Json<serde_json::Value>>,
+	pub paid_minor: Option<i64>,
+	pub paid_on: Option<Timestamp>,
+	#[db(default = true)]
+	pub remind_by_email: bool,
+	pub last_reminded_on: Option<Timestamp>,
+	pub note: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Per-entity saved tax profile answers JSON.
+#[table(name = "tax_profile")]
+#[derive(Clone)]
+pub struct TaxProfile {
+	pub id: Id<Self>,
+	#[db(unique, on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub profile_json: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Owner-private dated project forecast draft. Views expire independently.
+#[table(
+	name = "project_draft",
+	index(user_id, entity_id, updated_at)
+)]
+#[derive(Clone)]
+pub struct ProjectDraft {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub title: String,
+	pub plan_json: String,
+	pub revision: i32,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}

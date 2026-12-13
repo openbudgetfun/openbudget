@@ -801,7 +801,7 @@ async fn a_receipt_falls_back_to_a_file_and_retries_the_same_original_when_keep_
 			assert_eq!(
 				requests_for(
 					&requests,
-					"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"
+					"/api/storage/v1/blob?method=upload&storage=private&key=upload-capability"
 				)
 				.len(),
 				1
@@ -1050,7 +1050,7 @@ async fn an_eight_megabyte_photo_is_streamed_and_the_kept_scan_is_read() {
 			// The native stream carried the whole original, byte for byte.
 			let uploads = requests_for(
 				&requests,
-				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability",
+				"/api/storage/v1/blob?method=upload&storage=private&key=upload-capability",
 			);
 			assert_eq!(uploads.len(), 1);
 			let uploaded: Vec<u8> = serde_json::from_value(uploads[0].clone()).unwrap();

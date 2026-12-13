@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 use std::cell::RefCell;
 
-use openbudget_serverpod_client::TransactionStatus;
+use openbudget_api::TransactionStatus;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 

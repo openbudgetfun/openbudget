@@ -6,12 +6,12 @@ mod view;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::EntityKind;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
-use openbudget_serverpod_client::ledger::JournalDraftConfirmation;
-use openbudget_serverpod_client::ledger::SaveDraftJournal;
+use openbudget_api::Client;
+use openbudget_api::EntityKind;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
+use openbudget_api::ledger::JournalDraftConfirmation;
+use openbudget_api::ledger::SaveDraftJournal;
 
 use self::model::Chart;
 use self::model::Draft;
@@ -632,7 +632,7 @@ fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&st
 	crate::navigation::return_to(navigation, parent);
 }
 
-// Serverpod returns 400 for a serialized validation failure and 401/403
+// the API returns 400 for a serialized validation failure and 401/403
 // before endpoint dispatch. A transport failure, 5xx or malformed success
 // can happen after the write and must never reopen the submit controls.
 fn refused(error: &SessionError) -> bool {
@@ -730,8 +730,8 @@ pub(crate) struct Reviewed {
 	date: String,
 	reference: String,
 	narration: Option<String>,
-	source: openbudget_serverpod_client::ledger::DraftJournalSource,
-	lines: Vec<openbudget_serverpod_client::ledger::JournalLineInput>,
+	source: openbudget_api::ledger::DraftJournalSource,
+	lines: Vec<openbudget_api::ledger::JournalLineInput>,
 }
 
 impl Reviewed {
@@ -749,9 +749,9 @@ impl Reviewed {
 /// Check `journal`, a stored draft with its `lines`, as the editor would
 /// before posting it. The error says why it cannot be posted as it stands.
 pub(crate) fn review_draft(
-	journal: &openbudget_serverpod_client::ledger::Journal,
-	lines: &[openbudget_serverpod_client::ledger::JournalLine],
-	accounts: &[openbudget_serverpod_client::ledger::LedgerAccount],
+	journal: &openbudget_api::ledger::Journal,
+	lines: &[openbudget_api::ledger::JournalLine],
+	accounts: &[openbudget_api::ledger::LedgerAccount],
 	lock: Option<chrono::NaiveDate>,
 	base_currency: &str,
 ) -> Result<Reviewed, String> {

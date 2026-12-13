@@ -1624,5 +1624,71 @@
   "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
   "registerStepCode": "Enter the verification code sent to your email",
   "registerStepEmail": "Enter your email to get started",
-  "registerStepPassword": "Choose a password for your account"
+  "registerStepPassword": "Choose a password for your account",
+  "spendingCutsTitle": "Cut spending",
+  "spendingCutsTileDescription": "Saved from spending, recurring charges and trims",
+  "spendingCutsIntro": "Track monthly spending reductions against your baseline, spot recurring charges and possible duplicates, and mark which categories you enjoy.",
+  "spendingCutsLoading": "Loading spending review…",
+  "spendingCutsLoadFailed": "Could not load the spending review. Check your connection and try again.",
+  "spendingCutsSavedHeading": "Saved from spending",
+  "spendingCutsTargetHeading": "Monthly spending-cut target",
+  "spendingCutsTargetAmountLabel": "Monthly target ({currency})",
+  "@spendingCutsTargetAmountLabel": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "spendingCutsTargetNoteLabel": "Note (optional)",
+  "spendingCutsTargetSave": "Save target",
+  "spendingCutsTargetUpdate": "Update target",
+  "spendingCutsTargetResetBaseline": "Reset baseline",
+  "spendingCutsTargetClear": "Clear target",
+  "spendingCutsTargetInvalid": "Enter a monthly target amount greater than zero.",
+  "spendingCutsTargetSaveFailed": "Could not save that spending-cut target. Check your connection and try again.",
+  "spendingCutsTargetMetBadge": "Target reached",
+  "spendingCutsTargetRemaining": "{amount} left to reach your monthly target",
+  "@spendingCutsTargetRemaining": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "spendingCutsBaselineLabel": "Baseline monthly spend",
+  "spendingCutsRecentLabel": "Recent monthly spend",
+  "spendingCutsSavedPerMonthLabel": "Saved per month",
+  "spendingCutsPotentialLabel": "Identified monthly trims",
+  "spendingCutsAlreadyReducedHeading": "Already reduced",
+  "spendingCutsAlreadyReducedEnvelopes": "Categories spending less",
+  "spendingCutsAlreadyReducedMerchants": "Merchants spending less",
+  "spendingCutsDuplicatesHeading": "Possible duplicates and overlaps",
+  "spendingCutsRecurringHeading": "Recurring charges and subscriptions",
+  "spendingCutsPriceIncreasedBadge": "Price up {amount}",
+  "@spendingCutsPriceIncreasedBadge": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "spendingCutsRisingHeading": "Rising categories",
+  "spendingCutsFrequentHeading": "Frequent habit spending",
+  "spendingCutsTrimsHeading": "Flexible category trims",
+  "spendingCutsEnjoyQuestion": "Do you enjoy this?",
+  "spendingCutsPrefEnjoy": "Enjoy",
+  "spendingCutsPrefNeutral": "Neutral",
+  "spendingCutsPrefCutFirst": "Cut first",
+  "spendingCutsPrefSaveFailed": "Could not save that preference. Try again.",
+  "spendingCutsFeesHeading": "Avoidable fines and fees",
+  "spendingCutsOpenFines": "Open fines and fees",
+  "spendingCutsMcpHeading": "Cross-check with your email in Claude, ChatGPT or Gemini",
+  "spendingCutsMcpPrivacy": "OpenBudget never connects to your email or reads your inbox. To cross-check renewal emails, receipts or duplicate bills, connect OpenBudget via MCP in an email-enabled AI app and paste the prompt below.",
+  "spendingCutsMcpCopyPrompt": "Copy prompt",
+  "spendingCutsMcpCopied": "Copied",
+  "spendingCutsMcpConnections": "Connected AI apps",
+  "spendingCutsMcpQueriesHeading": "Suggested email search hints",
+  "spendingCutsAssumptionsHeading": "How these figures are worked out",
+  "spendingCutsGuidance": "Guidance, not advice. These figures come from your recorded spending and illustrate possible reductions. Review any charge or subscription directly before cancelling."
 }

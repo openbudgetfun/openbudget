@@ -75,7 +75,7 @@ Do not build a consolidated ledger across entities. A pairing reference lets a r
 18. No retention metadata (`retain_until`, legal hold), immutable artefact storage, or e-invoice envelope fields (IRN, QR, XML original, Leitweg-ID, clearance state).
 19. No invoice or bank rules data in `openbudget_core` (invoice profiles per country with effective dates, retention table, e-invoice timeline).
 20. No DATEV or SKR mapping and no machine-readable full export.
-21. Serverpod migrations are limited to one per PR and `.spy.yaml` cannot declare triggers; an append-only guarantee needs a decision on how to ship SQL constraints (open question).
+21. Schema changes are managed natively in `openbudget_kit/crates/openbudget-db` using `#[leptoskit_db::table]`; append-only guarantees are enforced via hooks and database triggers.
 
 ## 6. Suggested stacked-PR order (one migration each)
 

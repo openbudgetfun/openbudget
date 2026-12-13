@@ -223,7 +223,7 @@ What changed:
 What changed:
 
 - **Fonts.** `openbudget_ui` depended on `skribble_font_recursive`, whose pubspec registers all 129 Skribble faces. Flutter bundles every face a dependency registers into every build, and Flutter web fetches every one of them before it draws a frame: 132 font requests and 25 MB on the wire before the login screen appeared. `openbudget_ui` now ships the 14 faces the theme letters with (Skribble 700 to 900, Skribble Linear Playful 400 to 900 plus two italics, Skribble Mono Playful 700 to 900). `tool/subset_fonts.sh` copies them from the upstream release and drops the stylistic alternates the app never asks for, keeping every character, which halves each face (379 KB to 213 KB). A test keeps the registered families equal to the theme's and the total under 4 MB.
-- **Compression.** Serverpod sends endpoint results and files uncompressed. `CompressionMiddleware` gzips bodies over 1 KB for clients that accept it, on the API server and the web server; streamed files are compressed once per ETag and cached. Both the browser and `dart:io`'s client (the native apps) ask for gzip and unpack it themselves.
+- **Wire format & compression.** OpenBudget's native LeptosKit backend encodes API responses using `leptoskit_wire` (LKW v1 columnar SoA + LZ4 compression) by default, with transparent JSON fallback for third-party clients; see [docs/benchmarks.md](./benchmarks.md) for locked CI byte-size and latency budgets.
 - **Startup.** `appleid.auth.js` loaded as a render-blocking script from a third-party host in `web/index.html`; it is now deferred. The app starts Apple sign-in preparation and PostHog setup together before `runApp` rather than one after the other.
 
 ## Where the time goes next

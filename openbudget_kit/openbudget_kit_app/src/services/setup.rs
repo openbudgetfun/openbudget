@@ -10,14 +10,14 @@
 //! name is adopted instead of being made twice.
 
 use openbudget_money::parse_money_input;
-use openbudget_serverpod_client::AccountBalanceSource;
-use openbudget_serverpod_client::AccountKind;
-use openbudget_serverpod_client::CreateAccount;
-use openbudget_serverpod_client::CreateEntity;
-use openbudget_serverpod_client::CreateEnvelope;
-use openbudget_serverpod_client::EntityKind;
-use openbudget_serverpod_client::EnvelopeGoalKind;
-use openbudget_serverpod_client::Error;
+use openbudget_api::AccountBalanceSource;
+use openbudget_api::AccountKind;
+use openbudget_api::CreateAccount;
+use openbudget_api::CreateEntity;
+use openbudget_api::CreateEnvelope;
+use openbudget_api::EntityKind;
+use openbudget_api::EnvelopeGoalKind;
+use openbudget_api::Error;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::GetUntracked;
 use leptoskit::reactive::Set;

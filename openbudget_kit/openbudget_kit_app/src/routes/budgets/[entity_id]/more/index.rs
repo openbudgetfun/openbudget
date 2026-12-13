@@ -15,10 +15,10 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api::Client;
+use openbudget_api::Entity;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
 use serde_json::json;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;
@@ -45,6 +45,7 @@ use crate::routes::AppImport;
 use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
+use crate::routes::CutSpending;
 use crate::routes::FinesAndFees;
 use crate::routes::Goals;
 use crate::routes::Imagine;
@@ -421,6 +422,13 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						)
 					}))
 					.child(tile(
+						En.spending_cuts_title(),
+						En.spending_cuts_tile_description(),
+						CutSpending::new(id()).into(),
+						Icon::Reflect,
+						MINT,
+					))
+					.child(tile(
 						En.notices_title(),
 						"Deadlines and fines",
 						FinesAndFees { entity_id: id() }.into(),
@@ -471,6 +479,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						},
 					)
 				}))
+				.child(navigation_row(
+					navigation,
+					En.spending_cuts_title(),
+					CutSpending::new(id()),
+				))
 				.child(navigation_row(
 					navigation,
 					En.notices_title(),

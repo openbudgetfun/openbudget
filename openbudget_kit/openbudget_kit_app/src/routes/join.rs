@@ -7,7 +7,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::EntityInvitePreview;
+use openbudget_api::EntityInvitePreview;
 
 use crate::components::calm;
 use crate::components::people::role_detail;
@@ -272,8 +272,8 @@ fn accept(
 
 /// What the server's refusal means here, or None when it did not answer.
 fn refusal(error: &session::SessionError) -> Option<Invite> {
-	use openbudget_serverpod_client::Error;
-	use openbudget_serverpod_client::ServerException;
+	use openbudget_api::Error;
+	use openbudget_api::ServerException;
 	match error {
 		session::SessionError::Request(Error::Server {
 			exception: Some(ServerException::Forbidden),

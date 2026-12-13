@@ -1,10 +1,6 @@
-//! Checks each `/mcp` bearer token with the Dart gateway.
-//!
-//! OpenBudget's authorization server lives in Dart: it issues OAuth access
-//! tokens (`oba_`) to AI apps and personal access tokens (`obk_`) from the
-//! app. This verifier asks the gateway's `caller/get` who a token belongs to
-//! and which level it carries, then keeps the token on the caller so tools
-//! can forward it.
+//! Verifies each `/mcp` bearer token against the gateway (`NativeGateway`
+//! checks `leptoskit_idp` OAuth 2.1 access tokens and `obk_` personal access
+//! tokens directly in-process).
 
 use std::collections::HashMap;
 use std::future::Future;

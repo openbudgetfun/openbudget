@@ -20,7 +20,6 @@ fn join(token: &str) -> Join {
 
 fn preview(already: bool) -> Value {
 	json!({
-		"__className__": "EntityInvitePreview",
 		"entityName": "Household",
 		"entityKind": "individual",
 		"role": "editor",

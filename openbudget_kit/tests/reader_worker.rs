@@ -90,7 +90,7 @@ fn the_running_web_binary_mounts_both_reader_routes() {
 		Command::new(EXE)
 			.env_clear()
 			.env("LEPTOS_SITE_ADDR", address.to_string())
-			.env("OPENBUDGET_API_URL", "http://127.0.0.1:1")
+			.env("DATABASE_URL", "sqlite::memory:")
 			.env("opencodeZenApiKey", "synthetic-startup-key")
 			.stdin(Stdio::null())
 			.stdout(Stdio::null())

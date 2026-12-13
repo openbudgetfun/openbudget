@@ -28,8 +28,10 @@ use leptoskit::web::SsrOptions;
 use openbudget_kit_app::CspNonce;
 use openbudget_kit_app::routes;
 use openbudget_kit_app::shell;
+use openbudget_kit_backend::BackendState;
 use openbudget_kit_backend::DOCUMENT_WORKER_ARGUMENT;
 use openbudget_kit_backend::InvoiceMail;
+use openbudget_kit_backend::PrivateAiRelay;
 use openbudget_kit_backend::Reader;
 
 #[derive(Clone, Debug)]
@@ -101,25 +103,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-	let reader = Reader::from_env()?;
+	Reader::validate_env()?;
 	let config = SiteConfig::from_env()?;
 	let address = config.site_addr;
+
+	let database_url = std::env::var("DATABASE_URL")
+		.ok()
+		.filter(|s| !s.trim().is_empty())
+		.unwrap_or_else(|| "sqlite://openbudget.db".to_owned());
+	let pool_size = std::env::var("OPENBUDGET_DB_MAX_CONNECTIONS")
+		.ok()
+		.and_then(|s| s.parse::<usize>().ok())
+		.unwrap_or(16);
+	let db = openbudget_db::connect_and_migrate(&database_url, pool_size).await?;
+
+	let public_origin = std::env::var("OPENBUDGET_PUBLIC_ORIGIN")
+		.ok()
+		.filter(|s| !s.trim().is_empty())
+		.unwrap_or_else(|| format!("http://{address}"));
+	let signing_secret = std::env::var("OPENBUDGET_SIGNING_KEY")
+		.ok()
+		.filter(|s| !s.trim().is_empty())
+		.unwrap_or_else(|| "openbudget-dev-signing-key-change-in-production".to_owned());
+
+	let direct_mail = InvoiceMail::from_env_direct().ok();
+	let state = BackendState::new(db, public_origin, signing_secret.as_bytes(), direct_mail)
+		.map_err(|e| format!("backend startup failed: {e}"))?;
+
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
-	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps. Dart signs
-	// them in and runs the tools; see `openbudget_kit_backend::mcp`.
-	let mcp = openbudget_kit_backend::mcp::Mcp::from_env()?;
-	// Privacy mode's sealed requests reach Serverpod through the app's own
-	// address; see `openbudget_kit_backend::PrivateAiRelay`.
-	let private_ai = openbudget_kit_backend::PrivateAiRelay::from_env()?;
-	let mut backend: Router = reader
-		.router()
+	let reader = Reader::from_state(state.clone())?;
+	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps, running
+	// natively in-process against `BackendState`.
+	let mcp = openbudget_kit_backend::mcp::Mcp::from_state(state.clone())?;
+	// Privacy mode's sealed requests reach the enclave upstream through the
+	// app's own address; see `openbudget_kit_backend::PrivateAiRelay`.
+	let private_ai = PrivateAiRelay::from_env()?;
+	let mut backend: Router = openbudget_kit_backend::api::router(state.clone())
+		.merge(reader.router())
 		.merge(mcp.router())
 		.merge(private_ai.router());
-	// Serverpod hands invoice emails to this route; without a shared mail
-	// secret it is not mounted.
+	// Optional signed-webhook invoice mail route; without a shared mail secret
+	// it is not mounted (in-process delivery uses `direct_mail`).
 	if let Some(mail) = InvoiceMail::from_env()? {
 		backend = backend.merge(mail.router());
 	}
@@ -203,8 +230,9 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 	app.merge(readiness.routes()).layer(compress_pages())
 }
 
-/// Compresses the server-rendered pages. Built files already carry their
-/// brotli and gzip copies, and the reader's replies are left as they are.
+/// Compresses server-rendered HTML and JSON responses (brotli/gzip). Built
+/// static files carry precompressed copies, and LKW v1 responses are already
+/// LZ4-compressed inside `leptoskit_wire`.
 fn compress_pages() -> tower_http::compression::CompressionLayer<
 	impl tower_http::compression::Predicate,
 > {
@@ -212,17 +240,19 @@ fn compress_pages() -> tower_http::compression::CompressionLayer<
 	use tower_http::compression::predicate::DefaultPredicate;
 	use tower_http::compression::predicate::Predicate as _;
 
-	let page = |_: leptoskit::server::axum::http::StatusCode,
-	            _: leptoskit::server::axum::http::Version,
-	            headers: &leptoskit::server::axum::http::HeaderMap,
-	            _: &leptoskit::server::axum::http::Extensions| {
+	let compressible = |_: leptoskit::server::axum::http::StatusCode,
+	                    _: leptoskit::server::axum::http::Version,
+	                    headers: &leptoskit::server::axum::http::HeaderMap,
+	                    _: &leptoskit::server::axum::http::Extensions| {
 		headers
 			.get(CONTENT_TYPE)
 			.and_then(|value| value.to_str().ok())
-			.is_some_and(|value| value.starts_with("text/html"))
+			.is_some_and(|value| {
+				value.starts_with("text/html") || value.starts_with("application/json")
+			})
 	};
 	tower_http::compression::CompressionLayer::new()
-		.compress_when(DefaultPredicate::new().and(page))
+		.compress_when(DefaultPredicate::new().and(compressible))
 }
 
 // The router emits `:name` segments, while Axum 0.8 accepts `{name}`.

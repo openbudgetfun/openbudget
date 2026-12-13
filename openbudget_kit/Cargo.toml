@@ -13,10 +13,13 @@ members = [
   "crates/intake",
   "crates/messages",
   "crates/money",
+  "crates/openbudget-api",
+  "crates/openbudget-bench",
+  "crates/openbudget-core",
+  "crates/openbudget-db",
   "crates/reader-client",
   "crates/reader-types",
   "crates/scan",
-  "crates/serverpod-client",
   "ios",
   "linux",
   "macos",
@@ -31,11 +34,15 @@ default-members = ["."]
 [workspace.dependencies]
 leptoskit = { version = "0.5.0", default-features = false }
 leptoskit_agent_ui = { version = "0.5.0" }
+leptoskit_auth = { version = "0.5.0", default-features = false }
 leptoskit_bridge = { version = "0.5.0", default-features = false }
 leptoskit_bridge_ffi = { version = "0.5.0", default-features = false }
 leptoskit_build = { version = "0.5.0", default-features = false }
 leptoskit_config = { version = "0.5.0", default-features = false }
+leptoskit_db = { version = "0.5.0", default-features = false }
+leptoskit_db_schema = { version = "0.5.0" }
 leptoskit_email = { version = "0.5.0", default-features = false }
+leptoskit_idp = { version = "0.5.0", default-features = false }
 leptoskit_l10n = { version = "0.5.0", default-features = false }
 leptoskit_l10n_codegen = { version = "0.5.0", default-features = false }
 leptoskit_mcp = { version = "0.5.0", default-features = false }
@@ -51,6 +58,7 @@ leptoskit_router = { version = "0.5.0", default-features = false }
 leptoskit_skribble = { version = "0.5.0", default-features = false }
 leptoskit_testing = { version = "0.5.0", default-features = false }
 leptoskit_web = { version = "0.5.0", default-features = false }
+leptoskit_wire = { version = "0.5.0", default-features = false }
 
 [features]
 default = ["ssr"]
@@ -61,6 +69,7 @@ base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 leptoskit = { workspace = true, features = ["server", "rpc-ssr"] }
 leptoskit_router = { workspace = true }
 leptoskit_web = { workspace = true, features = ["ssr", "axum"] }
+openbudget-db = { path = "crates/openbudget-db" }
 openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
 # LeptosKit's own copy, with the compression its server leaves out: the
@@ -70,8 +79,10 @@ tower-http = { version = "0.6", default-features = false, features = ["compressi
 uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
+strip = "symbols"
 
 # Keep host proc-macros loadable on macOS 27 (rust-lang/rust#157750).
 [profile.release.build-override]

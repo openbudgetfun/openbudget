@@ -14,7 +14,7 @@ use std::sync::Arc;
 use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_reader_client::ReceiptCodes;
-use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+use openbudget_api::receipt::MAX_RECEIPT_BYTES;
 
 use super::import_csv;
 use super::import_csv::Sniff;

@@ -22,7 +22,6 @@ fn connect(handle: &str) -> Connect {
 
 fn consent(name: &str, host: &str, loopback: bool) -> Value {
 	json!({
-		"__className__": "AgentOAuthConsentView",
 		"clientName": name,
 		"redirectHost": host,
 		"loopbackOnly": loopback,
@@ -80,7 +79,6 @@ async fn connecting_sends_the_chosen_level_and_returns_to_the_app() {
 				)
 				.await
 				.reply(json!({
-					"__className__": "AgentOAuthDecision",
 					"redirectUrl": format!("{CALLBACK}?code=obc_1&state=s&iss=x"),
 				}));
 				wait_for(&mut tester, "Connected. Taking you back to Claude…").await;

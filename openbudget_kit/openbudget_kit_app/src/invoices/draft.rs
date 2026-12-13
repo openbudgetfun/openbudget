@@ -7,15 +7,15 @@ use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::invoice::Contact;
-use openbudget_serverpod_client::invoice::ContactInput;
-use openbudget_serverpod_client::invoice::InvoiceDetail;
-use openbudget_serverpod_client::invoice::InvoiceDraftInput;
-use openbudget_serverpod_client::invoice::InvoiceLineInput;
-use openbudget_serverpod_client::invoice::InvoiceLineTaxKind;
-use openbudget_serverpod_client::invoice::InvoiceProfile;
-use openbudget_serverpod_client::invoice::InvoiceProfileInput;
-use openbudget_serverpod_client::invoice::InvoiceTaxRounding;
+use openbudget_api::invoice::Contact;
+use openbudget_api::invoice::ContactInput;
+use openbudget_api::invoice::InvoiceDetail;
+use openbudget_api::invoice::InvoiceDraftInput;
+use openbudget_api::invoice::InvoiceLineInput;
+use openbudget_api::invoice::InvoiceLineTaxKind;
+use openbudget_api::invoice::InvoiceProfile;
+use openbudget_api::invoice::InvoiceProfileInput;
+use openbudget_api::invoice::InvoiceTaxRounding;
 
 /// The VAT treatments a line can have, in the order they are offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,7 +390,7 @@ pub(crate) fn quantity_text(thousandths: i64) -> String {
 	}
 }
 
-/// The civil date in a Serverpod timestamp.
+/// The civil date in a the API timestamp.
 pub(crate) fn civil(timestamp: &str) -> Option<chrono::NaiveDate> {
 	chrono::NaiveDate::parse_from_str(timestamp.get(..10)?, "%Y-%m-%d").ok()
 }

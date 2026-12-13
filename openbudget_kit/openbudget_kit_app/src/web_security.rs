@@ -11,7 +11,7 @@ pub(super) fn install() {
 	};
 	let nonce = use_context::<crate::CspNonce>().map(|nonce| nonce.0);
 	let policy = content_security_policy(
-		&crate::services::configured_serverpod_api_url(),
+		&crate::services::configured_api_url(),
 		nonce.as_deref(),
 	);
 	response.insert_header(CONTENT_SECURITY_POLICY, policy);

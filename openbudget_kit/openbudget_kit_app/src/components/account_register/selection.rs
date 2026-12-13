@@ -9,11 +9,11 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ClearanceStatus;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionLineInput;
-use openbudget_serverpod_client::TransactionStatus;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api::ClearanceStatus;
+use openbudget_api::TransactionInput;
+use openbudget_api::TransactionLineInput;
+use openbudget_api::TransactionStatus;
+use openbudget_api::TransactionView;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -695,7 +695,7 @@ impl Ledger {
 		let session = self.ctx.session.clone();
 		let month = remember_keyed(
 			&("category-month", session.generation(), &entity, key),
-			|| None::<openbudget_serverpod_client::BudgetMonth>,
+			|| None::<openbudget_api::BudgetMonth>,
 		);
 		let read_key = ("category-month-read", session.generation(), entity.clone(), key);
 		remember_keyed(

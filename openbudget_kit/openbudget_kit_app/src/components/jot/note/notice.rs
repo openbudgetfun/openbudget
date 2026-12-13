@@ -13,7 +13,7 @@ use openbudget_intake::NoticeKind;
 use openbudget_intake::PartyRole;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client as wire;
+use openbudget_api as wire;
 
 use super::Act;
 use super::Budget;

@@ -1,5 +1,5 @@
-//! The relay route against a stand-in for Serverpod's web server, which
-//! records what it was sent.
+//! The relay route against a stand-in enclave upstream, which records what
+//! it was sent.
 
 use std::future::IntoFuture;
 use std::sync::Arc;
@@ -137,7 +137,7 @@ async fn sealed_chats_pass_through_with_only_the_headers_the_relay_needs() {
 }
 
 #[tokio::test]
-async fn refusals_and_attestation_come_back_as_serverpod_sent_them() {
+async fn refusals_and_attestation_come_back_as_upstream_sent_them() {
 	let (relay, seen, server) = serve().await;
 	let router = app(relay);
 	let refused = router
@@ -186,7 +186,7 @@ async fn refusals_and_attestation_come_back_as_serverpod_sent_them() {
 }
 
 #[tokio::test]
-async fn oversized_bodies_and_loops_never_reach_serverpod() {
+async fn oversized_bodies_and_loops_never_reach_upstream() {
 	let (relay, seen, server) = serve().await;
 	let router = app(relay);
 	let large = router

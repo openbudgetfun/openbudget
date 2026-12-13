@@ -10,9 +10,9 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::EntityInvite;
-use openbudget_serverpod_client::EntityMember;
-use openbudget_serverpod_client::EntityRole;
+use openbudget_api::EntityInvite;
+use openbudget_api::EntityMember;
+use openbudget_api::EntityRole;
 
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
@@ -188,8 +188,8 @@ impl Sheet {
 	/// person is told if it does not go through.
 	fn change<F, Fut>(&self, failure: &'static str, run: F)
 	where
-		F: Fn(openbudget_serverpod_client::Client, String) -> Fut + Clone + 'static,
-		Fut: std::future::Future<Output = Result<(), openbudget_serverpod_client::Error>> + 'static,
+		F: Fn(openbudget_api::Client, String) -> Fut + Clone + 'static,
+		Fut: std::future::Future<Output = Result<(), openbudget_api::Error>> + 'static,
 	{
 		if self.busy.get_untracked() {
 			return;

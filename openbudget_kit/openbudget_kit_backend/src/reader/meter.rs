@@ -1,10 +1,10 @@
-mod remote;
+mod db;
 
 use async_trait::async_trait;
 use chrono::DateTime;
 use chrono::Utc;
+pub(super) use db::DbMeter;
 use openbudget_reader_types::ProblemCode;
-pub(super) use remote::HttpMeter;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug)]

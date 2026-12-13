@@ -9,14 +9,14 @@ use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::FxQuoteView;
-use openbudget_serverpod_client::Transaction;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionLineInput;
-use openbudget_serverpod_client::TransactionStatus;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api::Account;
+use openbudget_api::BudgetMonth;
+use openbudget_api::FxQuoteView;
+use openbudget_api::Transaction;
+use openbudget_api::TransactionInput;
+use openbudget_api::TransactionLineInput;
+use openbudget_api::TransactionStatus;
+use openbudget_api::TransactionView;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -278,7 +278,7 @@ impl Entry {
 		};
 		tasks::spawn(async move {
 			let entity = ledger.ctx.route.entity_id.clone();
-			let mut query = openbudget_serverpod_client::TransactionQuery::new(&entity);
+			let mut query = openbudget_api::TransactionQuery::new(&entity);
 			query.payee_id = Some(id.clone());
 			query.account_id.clone_from(&chosen_account);
 			query.limit = 10;
@@ -1876,10 +1876,10 @@ mod tests {
 		assert_eq!(
 			serde_json::to_value(parsed).unwrap(),
 			serde_json::json!({
-				"__className__":"TransactionInput", "accountId":"bank", "date":"2026-01-01T00:00:00.000Z",
+				"accountId":"bank", "date":"2026-01-01T00:00:00.000Z",
 				"amountMinor":-123, "description":"Lunch", "payeeName":"Lunch", "status":"uncleared",
-				"lines":[{"__className__":"TransactionLineInput","amountMinor":-100,"envelopeId":"food"},
-						 {"__className__":"TransactionLineInput","amountMinor":-23,"envelopeId":"travel"}]
+				"lines":[{"amountMinor":-100,"envelopeId":"food"},
+						 {"amountMinor":-23,"envelopeId":"travel"}]
 			})
 		);
 	}

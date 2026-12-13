@@ -579,7 +579,7 @@ async fn skipping_sends_the_date_shown_a_stale_one_asks_for_a_read_and_undo_puts
 				.await
 				.fail(
 					400,
-					json!({"__className__": "ValidationException", "message": "The occurrence has changed."}),
+					json!({"message": "The occurrence has changed."}),
 				);
 			wait_for(&mut tester, UNCERTAIN).await;
 			absent(&tester, &skip);

@@ -7,7 +7,7 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::PrivateAiStatus;
+use openbudget_api::PrivateAiStatus;
 
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};

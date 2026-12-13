@@ -34,10 +34,10 @@ use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma as gemma;
 use leptoskit_plugin_gemma::Availability;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::receipt::ReceiptSuggestions;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
+use openbudget_api::ledger::Journal;
+use openbudget_api::receipt::ReceiptSuggestions;
 
 use self::files::Source;
 use self::review::Chart;
@@ -520,7 +520,7 @@ impl Screen {
 			}
 			match response {
 				Ok(result) => screen.show_suggestions(ReceiptSuggestions {
-					details: openbudget_serverpod_client::receipt::ReceiptReview {
+					details: openbudget_api::receipt::ReceiptReview {
 						supplier: result.merchant,
 						currency_code: result.currency_code,
 						total_minor: result.total_minor,

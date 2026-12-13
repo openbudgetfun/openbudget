@@ -5,11 +5,11 @@ use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_symbol_for_code;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::FxQuoteView;
-use openbudget_serverpod_client::TransactionView;
-use openbudget_serverpod_client::TransferInput;
-use openbudget_serverpod_client::TransferReceipt;
+use openbudget_api::Account;
+use openbudget_api::FxQuoteView;
+use openbudget_api::TransactionView;
+use openbudget_api::TransferInput;
+use openbudget_api::TransferReceipt;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -156,7 +156,7 @@ pub(super) fn original(row: &TransactionView) -> Option<TransferInput> {
 	input.status = row
 		.transaction
 		.status
-		.unwrap_or(openbudget_serverpod_client::TransactionStatus::Uncleared);
+		.unwrap_or(openbudget_api::TransactionStatus::Uncleared);
 	Some(input)
 }
 
@@ -431,7 +431,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				input.status = row
 					.transaction
 					.status
-					.unwrap_or(openbudget_serverpod_client::TransactionStatus::Uncleared);
+					.unwrap_or(openbudget_api::TransactionStatus::Uncleared);
 			}
 			input.envelope_id = if leaves_plan {
 				value.envelope.clone()

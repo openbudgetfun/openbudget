@@ -9,11 +9,11 @@ use openbudget_money::convert_minor_units;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::ledger::DraftJournalSource;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::ledger::JournalLine;
-use openbudget_serverpod_client::ledger::JournalLineInput;
-use openbudget_serverpod_client::ledger::LedgerAccount;
+use openbudget_api::ledger::DraftJournalSource;
+use openbudget_api::ledger::Journal;
+use openbudget_api::ledger::JournalLine;
+use openbudget_api::ledger::JournalLineInput;
+use openbudget_api::ledger::LedgerAccount;
 
 use crate::services::books::stored_date;
 use crate::services::books::wire_date;
@@ -349,7 +349,6 @@ impl LineContent {
 				)?;
 				let (debit, credit) = on_side(*debit, amount);
 				JournalLineInput {
-					class_name: "JournalLineInput",
 					ledger_account_id: account.clone(),
 					description: details.description.clone(),
 					debit_minor: debit,
@@ -365,7 +364,6 @@ impl LineContent {
 			}
 			Self::Preserved(line) => {
 				JournalLineInput {
-					class_name: "JournalLineInput",
 					ledger_account_id: line.ledger_account_id.clone(),
 					description: line.description.clone(),
 					debit_minor: line.debit_minor,

@@ -195,7 +195,7 @@ impl Store {
 
 	pub(super) fn host() -> Self {
 		let mut store = Self::memory();
-		store.api = Arc::from(crate::services::configured_serverpod_api_url());
+		store.api = Arc::from(crate::services::configured_api_url());
 
 		#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 		if let Ok(secure_store) = leptoskit_plugin_secure_store::guest::SecureStore::new()

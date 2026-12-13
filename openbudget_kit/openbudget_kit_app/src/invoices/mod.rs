@@ -12,13 +12,13 @@ mod view;
 use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
-use openbudget_serverpod_client::invoice::Contact;
-use openbudget_serverpod_client::invoice::InvoiceDetail;
-use openbudget_serverpod_client::invoice::InvoiceList;
-use openbudget_serverpod_client::invoice::InvoiceProfileView;
-use openbudget_serverpod_client::invoice::InvoiceStatus;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
+use openbudget_api::invoice::Contact;
+use openbudget_api::invoice::InvoiceDetail;
+use openbudget_api::invoice::InvoiceList;
+use openbudget_api::invoice::InvoiceProfileView;
+use openbudget_api::invoice::InvoiceStatus;
 pub(crate) use view::page;
 
 use self::draft::DetailsForm;
@@ -545,7 +545,7 @@ impl Screen {
 	/// Runs `call` on the open invoice and shows what comes back.
 	fn act<F, Fut>(&self, busy: &str, notice: Option<&str>, call: F)
 	where
-		F: Fn(openbudget_serverpod_client::Client, String, String) -> Fut + Send + Sync + 'static,
+		F: Fn(openbudget_api::Client, String, String) -> Fut + Send + Sync + 'static,
 		Fut: Future<Output = Result<InvoiceDetail, Error>>,
 	{
 		let Some(id) = self.invoice_id() else {

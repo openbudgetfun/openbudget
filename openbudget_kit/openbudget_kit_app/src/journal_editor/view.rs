@@ -16,8 +16,8 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
-use openbudget_serverpod_client::ledger::JournalLine;
-use openbudget_serverpod_client::ledger::LedgerAccount;
+use openbudget_api::ledger::JournalLine;
+use openbudget_api::ledger::LedgerAccount;
 
 use super::Screen;
 use super::Stage;

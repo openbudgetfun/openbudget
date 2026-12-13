@@ -142,7 +142,7 @@ fn jwt_subject(headers: &HeaderMap) -> Option<Uuid> {
 	serde_json::from_value(claims["sub"].clone()).ok()
 }
 
-async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Response {
+async fn api_entity(headers: HeaderMap, Json(args): Json<Value>) -> Response {
 	let Some(owner) = jwt_subject(&headers) else {
 		return StatusCode::UNAUTHORIZED.into_response();
 	};
@@ -154,7 +154,7 @@ async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Respon
 		_ => {
 			return (
 				StatusCode::BAD_REQUEST,
-				Json(json!({"__className__":"NotFoundException"})),
+				Json(json!({"className":"NotFoundException"})),
 			)
 				.into_response();
 		}
@@ -162,7 +162,7 @@ async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Respon
 	if owner != stored_owner {
 		return (
 			StatusCode::BAD_REQUEST,
-			Json(json!({"__className__":"ForbiddenException"})),
+			Json(json!({"className":"ForbiddenException"})),
 		)
 			.into_response();
 	}
@@ -185,7 +185,7 @@ impl Default for KeptScan {
 			entity: Mutex::new(BUDGET),
 			bytes: Mutex::new(Vec::new()),
 			capability: Mutex::new(
-				"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=synthetic"
+				"https://upstream.invalid/api/storage/v1/blob?method=temporaryFile&storage=private&key=synthetic"
 					.into(),
 			),
 			gets: Mutex::new(Vec::new()),
@@ -194,7 +194,7 @@ impl Default for KeptScan {
 	}
 }
 
-async fn serverpod_receipt(
+async fn api_receipt(
 	State(kept): State<Arc<KeptScan>>,
 	headers: HeaderMap,
 	Json(args): Json<Value>,
@@ -208,7 +208,7 @@ async fn serverpod_receipt(
 	else {
 		return (
 			StatusCode::BAD_REQUEST,
-			Json(json!({"__className__":"NotFoundException"})),
+			Json(json!({"className":"NotFoundException"})),
 		)
 			.into_response();
 	};
@@ -218,7 +218,7 @@ async fn serverpod_receipt(
 	else {
 		return (
 			StatusCode::BAD_REQUEST,
-			Json(json!({"__className__":"NotFoundException"})),
+			Json(json!({"className":"NotFoundException"})),
 		)
 			.into_response();
 	};
@@ -229,7 +229,7 @@ async fn serverpod_receipt(
 		_ => {
 			return (
 				StatusCode::BAD_REQUEST,
-				Json(json!({"__className__":"NotFoundException"})),
+				Json(json!({"className":"NotFoundException"})),
 			)
 				.into_response();
 		}
@@ -237,14 +237,14 @@ async fn serverpod_receipt(
 	if owner != entity_owner {
 		return (
 			StatusCode::BAD_REQUEST,
-			Json(json!({"__className__":"ForbiddenException"})),
+			Json(json!({"className":"ForbiddenException"})),
 		)
 			.into_response();
 	}
 	if entity != *kept.entity.lock().unwrap() || receipt != *kept.receipt.lock().unwrap() {
 		return (
 			StatusCode::BAD_REQUEST,
-			Json(json!({"__className__":"NotFoundException"})),
+			Json(json!({"className":"NotFoundException"})),
 		)
 			.into_response();
 	}
@@ -314,9 +314,9 @@ impl Harness {
 		let kept = Arc::new(KeptScan::default());
 		let (origin, dart) = bind(
 			Router::new()
-				.route("/entity/get", post(serverpod_entity))
-				.route("/receipt/getInboxDownload", post(serverpod_receipt))
-				.route("/serverpod_cloud_storage", get(storage_download))
+				.route("/entity/get", post(api_entity))
+				.route("/receipt/getInboxDownload", post(api_receipt))
+				.route("/api/storage/v1/blob", get(storage_download))
 				.with_state(Arc::clone(&kept)),
 		)
 		.await;
@@ -900,7 +900,7 @@ async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 			let checked = checked.clone();
 			async move {
 				checked.send(()).unwrap();
-				serverpod_entity(headers, args).await
+				api_entity(headers, args).await
 			}
 		}),
 	))
@@ -1158,7 +1158,7 @@ async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_jpeg() 
 	assert!(
 		downloads[0]
 			.0
-			.starts_with("/serverpod_cloud_storage?method=temporaryFile&storage=private")
+			.starts_with("/api/storage/v1/blob?method=temporaryFile&storage=private")
 	);
 	drop(downloads);
 	assert_eq!(
@@ -1215,7 +1215,7 @@ async fn a_capability_url_cannot_choose_its_own_origin_or_method() {
 	.await;
 	*harness.kept.bytes.lock().unwrap() = webp_fixture();
 	let receipt = *harness.kept.receipt.lock().unwrap();
-	*harness.kept.capability.lock().unwrap() = "https://evil.invalid/serverpod_cloud_storage?method=upload&storage=private&key=synthetic".into();
+	*harness.kept.capability.lock().unwrap() = "https://evil.invalid/api/storage/v1/blob?method=upload&storage=private&key=synthetic".into();
 	let submission = Submission {
 		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
 		context: context(),
@@ -1623,7 +1623,7 @@ async fn authority_origin_and_response_failures_are_closed() {
 		),
 		(
 			StatusCode::BAD_REQUEST,
-			json!({"__className__":"NotFoundException"}).to_string(),
+			json!({"className":"NotFoundException"}).to_string(),
 			BudgetUnavailable,
 		),
 		(
@@ -1683,7 +1683,7 @@ async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() 
 			let observed = Arc::clone(&observed);
 			async move {
 				observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-				serverpod_entity(headers, args).await
+				api_entity(headers, args).await
 			}
 		}),
 	))
@@ -1692,7 +1692,7 @@ async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() 
 	let token = test_token(USER);
 	let hits = || hit_count.load(std::sync::atomic::Ordering::Relaxed);
 
-	// First verified lookup hits Serverpod; second for the same (token, entity)
+	// First verified lookup hits the API; second for the same (token, entity)
 	// is served from the bounded TTL cache.
 	let first = auth.check(&token, BUDGET).await.unwrap();
 	assert_eq!(first.owner_id, USER);
@@ -1729,7 +1729,7 @@ async fn authority_caches_verified_owner_within_ttl_and_never_caches_failures() 
 	));
 	assert_eq!(hits(), 6);
 
-	// After the 20s TTL elapses, the next check re-validates with Serverpod.
+	// After the 20s TTL elapses, the next check re-validates with the API.
 	tokio::time::pause();
 	tokio::time::advance(Duration::from_secs(21)).await;
 	tokio::time::resume();
@@ -2214,39 +2214,30 @@ async fn model_correction_reserves_and_settles_a_distinct_attempt() {
 	));
 }
 
-#[cfg(feature = "dart-metering-e2e")]
 #[tokio::test]
-async fn real_dart_meter_with_fake_provider() {
-	let owner = Uuid::parse_str(&std::env::var("OPENBUDGET_METER_E2E_USER").unwrap()).unwrap();
-	let meter = Arc::new(HttpMeter::from_env().expect("disposable Dart meter configuration"));
-	let fake = Arc::new(Fake::default());
-	let harness = Harness::new(fake.clone(), meter.clone(), JobLimits::default()).await;
-	let run = || {
-		harness.reader.0.process(
-			Uuid::new_v4(),
-			owner,
-			document(DOCUMENT),
-			None,
-			Instant::now() + JOB_DEADLINE,
-		)
+async fn native_db_meter_reserves_and_settles_against_openbudget_db() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let email = leptoskit_db::Email::parse("reader-meter@example.com").unwrap();
+	let account_id =
+		leptoskit_auth::ensure_verified_email_account(&db.system("reader-test"), &email)
+			.await
+			.unwrap();
+	let owner = account_id.uuid();
+	let meter = Arc::new(DbMeter::new(db));
+	let first = Attempt {
+		owner,
+		id: Uuid::new_v4(),
 	};
-
-	run().await.unwrap();
-	println!("first reserve and settle accepted");
-
+	let lease = meter.reserve(first).await.unwrap();
+	assert!(!lease.expired());
+	meter.settle(first, Settlement::Charged(USAGE)).await.unwrap();
 	let second = Attempt {
 		owner,
 		id: Uuid::new_v4(),
 	};
-	let lease = meter.reserve(second).await.unwrap();
-	assert!(!lease.expired());
+	let lease2 = meter.reserve(second).await.unwrap();
+	assert!(!lease2.expired());
 	meter.settle(second, Settlement::Released).await.unwrap();
-	println!("second reserve and release accepted");
-
-	run().await.unwrap();
-	assert_eq!(run().await, Err(AllowanceExhausted));
-	assert_eq!(fake.requests.lock().unwrap().len(), 2);
-	println!("allowance exhausted; two fake provider calls completed");
 }
 
 #[test]

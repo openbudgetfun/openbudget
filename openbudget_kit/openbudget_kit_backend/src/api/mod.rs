@@ -1,0 +1,187 @@
+//! Native LeptosKit OpenBudget HTTP + LKW v1 API router.
+//!
+//! Serves every first-party client RPC (`POST /{endpoint}/{method}`),
+//! native signed blob storage (`GET/POST /api/storage/v1/blob`),
+//! LeptosKit Auth routes, and LeptosKit IDP OAuth 2.1 routes directly in-process
+//! with zero external proxy hops.
+
+pub mod agent;
+pub mod auth;
+pub mod books;
+pub mod budget;
+pub mod codec;
+pub mod planning;
+pub mod project;
+pub mod spending_cuts;
+pub mod state;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::DefaultBodyLimit;
+use axum::extract::Path;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::Response;
+use axum::routing::get;
+use axum::routing::post;
+
+use crate::api::codec::ApiError;
+use crate::api::state::BackendState;
+
+const MAX_RPC_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_BLOB_BODY_BYTES: usize = 13 * 1024 * 1024;
+
+const RPC_ENDPOINTS: &[&str] = &[
+	"emailIdp",
+	"jwtRefresh",
+	"auth",
+	"spendingCut",
+	"entity",
+	"member",
+	"userSettings",
+	"account",
+	"category",
+	"envelope",
+	"envelopeGoal",
+	"budget",
+	"payee",
+	"transaction",
+	"transactionRule",
+	"recurringTransaction",
+	"report",
+	"fxRate",
+	"goal",
+	"purchase",
+	"project",
+	"imagine",
+	"notice",
+	"tax",
+	"wallet",
+	"institution",
+	"ledger",
+	"invoice",
+	"receipt",
+	"document",
+	"dataImport",
+	"agent",
+	"agentToken",
+	"agentOAuth",
+	"agentView",
+	"privateAi",
+];
+
+/// Builds the complete native LeptosKit API router (RPCs + signed blob storage
+/// + `leptoskit_auth` + `leptoskit_idp` OAuth 2.1 endpoints).
+pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S> {
+	let auth_routes = state.auth.router();
+	let idp_routes = state.idp.router();
+
+	let mut api_routes = Router::new().route(
+		"/api/storage/v1/blob",
+		get(books::handle_blob_download)
+			.post(books::handle_blob_upload)
+			.put(books::handle_blob_upload)
+			.layer(DefaultBodyLimit::max(MAX_BLOB_BODY_BYTES)),
+	);
+	for &endpoint in RPC_ENDPOINTS {
+		api_routes = api_routes.route(
+			&format!("/{endpoint}/{{method}}"),
+			post(
+				move |state: State<BackendState>,
+				      Path(method): Path<String>,
+				      headers: HeaderMap,
+				      body: Bytes| async move {
+					dispatch_rpc(state, endpoint, method, headers, body).await
+				},
+			)
+			.layer(DefaultBodyLimit::max(MAX_RPC_BODY_BYTES)),
+		);
+	}
+	let api_routes = api_routes.with_state(state);
+
+	Router::new()
+		.merge(auth_routes)
+		.merge(idp_routes)
+		.merge(api_routes)
+}
+
+async fn dispatch_rpc(
+	State(state): State<BackendState>,
+	endpoint: &'static str,
+	method: String,
+	headers: HeaderMap,
+	body: Bytes,
+) -> Result<Response, ApiError> {
+	match (endpoint, method.as_str()) {
+		// Native LeptosKit Auth
+		("emailIdp", "login") => auth::handle_login(State(state), headers, body).await,
+		("emailIdp", "startRegistration") => {
+			auth::handle_start_registration(State(state), headers, body).await
+		}
+		("emailIdp", "verifyRegistrationCode") => {
+			auth::handle_verify_registration_code(State(state), headers, body).await
+		}
+		("emailIdp", "finishRegistration") => {
+			auth::handle_finish_registration(State(state), headers, body).await
+		}
+		("emailIdp", "startPasswordReset") => {
+			auth::handle_start_password_reset(State(state), headers, body).await
+		}
+		("emailIdp", "verifyPasswordResetCode") => {
+			auth::handle_verify_password_reset_code(State(state), headers, body).await
+		}
+		("emailIdp", "finishPasswordReset") => {
+			auth::handle_finish_password_reset(State(state), headers, body).await
+		}
+		("jwtRefresh", "refreshAccessToken") => {
+			auth::handle_refresh(State(state), headers, body).await
+		}
+		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
+
+		// Monthly Spending Cuts ("Saved from spending")
+		("spendingCut", "review") => spending_cuts::handle_review(State(state), headers, body).await,
+		("spendingCut", "setTarget") => {
+			spending_cuts::handle_set_target(State(state), headers, body).await
+		}
+		("spendingCut", "clearTarget") => {
+			spending_cuts::handle_clear_target(State(state), headers, body).await
+		}
+
+		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
+		(
+			"entity" | "member" | "userSettings" | "account" | "category" | "envelope"
+			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule"
+			| "recurringTransaction" | "report" | "fxRate",
+			_,
+		) => budget::dispatch(&state, &endpoint, &method, &headers, &body)
+			.await?
+			.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}"))),
+
+		// Planning, goals, preferences, imagine, fines & fees notices, tax, wallets, institutions
+		("goal" | "purchase" | "imagine" | "notice" | "tax" | "wallet" | "institution", _) => {
+			planning::dispatch(&state, &endpoint, &method, &headers, &body)
+				.await?
+				.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}")))
+		}
+
+		// Private dated project forecasts
+		("project", "forecast") => project::handle_forecast(&state, &headers, &body).await,
+
+		// Double-entry ledger, invoicing, receipts, documents, and data imports
+		("ledger", _) => books::handle_ledger(&state, &method, &headers, &body).await,
+		("invoice", _) => books::handle_invoice(&state, &method, &headers, &body).await,
+		("receipt" | "document", _) => {
+			books::handle_receipt_or_document(&state, &endpoint, &method, &headers, &body).await
+		}
+		("dataImport", _) => books::handle_data_import(&state, &method, &headers, &body).await,
+
+		// Money Guide conversations, proposals, PATs, OAuth consent, views, Private AI
+		("agent" | "agentToken" | "agentOAuth" | "agentView" | "privateAi", _) => {
+			agent::handle_agent_domain(&state, &endpoint, &method, &headers, &body).await
+		}
+
+		_ => Err(ApiError::not_found(format!(
+			"Unknown endpoint: /{endpoint}/{method}"
+		))),
+	}
+}

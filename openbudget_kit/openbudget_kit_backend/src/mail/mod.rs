@@ -1,15 +1,14 @@
-//! The invoice mail route: Serverpod hands each invoice or reminder email
-//! here, signed the [Standard Webhooks](https://www.standardwebhooks.com)
-//! way; it is laid out with `leptoskit_email` and sent as a signed webhook
-//! in LeptosKit's `WebhookMailer` shape (to whichever provider the receiver
-//! uses) or over SMTP.
+//! Invoice email rendering and delivery: lays out branded invoices and
+//! payment reminders with `leptoskit_email` and delivers them directly
+//! in-process (or via the optional signed Standard Webhooks route) through
+//! LeptosKit's `WebhookMailer` shape or SMTP.
 //!
-//! The route has no user session. The shared secret is its only authority,
-//! so a request without a fresh, valid signature is refused before its body
-//! is read as JSON.
+//! When the optional HTTP route is mounted, the shared secret is its only
+//! authority, so a request without a fresh, valid signature is refused before
+//! its body is read as JSON.
 
 mod senders;
-mod template;
+pub(crate) mod template;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +34,7 @@ use senders::WebhookSender;
 use sha2::Sha256;
 use template::InvoiceEmail;
 
-/// Where Serverpod posts invoice emails.
+/// Optional webhook endpoint for posting invoice emails.
 pub const INVOICE_MAIL_PATH: &str = "/api/mail/v1/invoices";
 
 const SECRET: &str = "OPENBUDGET_MAIL_SECRET";
@@ -55,7 +54,7 @@ pub enum MailStartupError {
 	InvalidConfiguration(&'static str),
 }
 
-/// Sends invoice emails for Serverpod.
+/// Renders and delivers OpenBudget invoice and reminder emails.
 #[derive(Clone)]
 pub struct InvoiceMail(Arc<Service>);
 
@@ -66,18 +65,8 @@ struct Service {
 }
 
 impl InvoiceMail {
-	/// Reads the deployment's mail settings.
-	///
-	/// Without `OPENBUDGET_MAIL_SECRET` the route is not mounted. The mailer
-	/// is a signed webhook when `OPENBUDGET_MAIL_WEBHOOK_URL` and
-	/// `OPENBUDGET_MAIL_WEBHOOK_SECRET` are set, SMTP when
-	/// `OPENBUDGET_SMTP_URL` and `OPENBUDGET_MAIL_FROM` are, and otherwise a
-	/// log line, for development.
-	pub fn from_env() -> Result<Option<Self>, MailStartupError> {
-		let Some(secret) = env(SECRET)? else {
-			return Ok(None);
-		};
-		let mailer: Arc<dyn Sender> = match (env(WEBHOOK_URL)?, env(WEBHOOK_SECRET)?) {
+	fn build_mailer() -> Result<Arc<dyn Sender>, MailStartupError> {
+		Ok(match (env(WEBHOOK_URL)?, env(WEBHOOK_SECRET)?) {
 			(Some(url), Some(webhook_secret)) => Arc::new(
 				WebhookSender::new(url, &webhook_secret, env(FROM)?)
 					.ok_or(MailStartupError::InvalidConfiguration(WEBHOOK_SECRET))?,
@@ -93,11 +82,35 @@ impl InvoiceMail {
 				(Some(_), None) => return Err(MailStartupError::InvalidConfiguration(FROM)),
 				_ => Arc::new(LogSender),
 			},
+		})
+	}
+
+	/// Creates an in-process invoice mailer from environment (defaults to `LogSender` in dev).
+	pub fn from_env_direct() -> Result<Self, MailStartupError> {
+		let mailer = Self::build_mailer()?;
+		Ok(Self(Arc::new(Service {
+			key: Vec::new(),
+			mailer,
+			clock: SystemTime::now,
+		})))
+	}
+
+	/// Reads the deployment's signed-webhook mail settings.
+	///
+	/// Without `OPENBUDGET_MAIL_SECRET` the HTTP route is not mounted. The mailer
+	/// is a signed webhook when `OPENBUDGET_MAIL_WEBHOOK_URL` and
+	/// `OPENBUDGET_MAIL_WEBHOOK_SECRET` are set, SMTP when
+	/// `OPENBUDGET_SMTP_URL` and `OPENBUDGET_MAIL_FROM` are, and otherwise a
+	/// log line, for development.
+	pub fn from_env() -> Result<Option<Self>, MailStartupError> {
+		let Some(secret) = env(SECRET)? else {
+			return Ok(None);
 		};
+		let mailer = Self::build_mailer()?;
 		Ok(Some(Self::new(&secret, mailer)?))
 	}
 
-	/// A route signing with `secret` (raw, or `whsec_` and its base64) that
+	/// A service signing with `secret` (raw, or `whsec_` and its base64) that
 	/// sends through `mailer`.
 	pub fn new(secret: &str, mailer: Arc<dyn Sender>) -> Result<Self, MailStartupError> {
 		Ok(Self(Arc::new(Service {
@@ -107,7 +120,30 @@ impl InvoiceMail {
 		})))
 	}
 
-	/// The route, at [`INVOICE_MAIL_PATH`].
+	/// Renders and sends an invoice email directly in-process (zero HTTP hop).
+	pub(crate) async fn send_direct(&self, email: &InvoiceEmail) -> Result<(), String> {
+		email.validate().map_err(|e| e.to_string())?;
+		let (subject, rendered) = template::render(email);
+		let message = Mail {
+			to: email.to.trim().to_owned(),
+			reply_to: email
+				.reply_to
+				.as_deref()
+				.map(str::trim)
+				.filter(|it| !it.is_empty())
+				.map(str::to_owned),
+			subject,
+			text: rendered.text,
+			html: rendered.html,
+		};
+		self.0
+			.mailer
+			.send(message)
+			.await
+			.map_err(|_| "Mail delivery failed.".to_owned())
+	}
+
+	/// The optional HTTP route, at [`INVOICE_MAIL_PATH`].
 	pub fn router<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
 		Router::new()
 			.route(INVOICE_MAIL_PATH, post(deliver))
@@ -207,7 +243,7 @@ async fn deliver(State(mail): State<InvoiceMail>, headers: HeaderMap, body: Byte
 	};
 	match mail.0.mailer.send(message).await {
 		Ok(()) => StatusCode::ACCEPTED,
-		// The provider's reason may hold addresses; Serverpod only needs to
+		// The provider's reason may hold addresses; the backend only needs to
 		// know the send failed, so it can record it and tell the owner.
 		Err(_) => StatusCode::BAD_GATEWAY,
 	}
@@ -339,8 +375,7 @@ mod tests {
 
 	#[test]
 	fn verifies_the_standard_webhooks_example() {
-		// The example from the Standard Webhooks specification, which
-		// Serverpod's KitInvoiceMailer test signs the same way.
+		// The example from the Standard Webhooks specification.
 		let key = decode_secret("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw").unwrap();
 		let mut headers = HeaderMap::new();
 		headers.insert(

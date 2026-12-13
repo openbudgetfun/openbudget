@@ -670,7 +670,7 @@ Order and parallelism:
 - Load the country skill and `tax-planning-guardrails` before any tax or assistant code, as the root `CLAUDE.md` requires.
 - **[R] research tasks** produce a skill or data files with sources and grades, and no product code. Their acceptance criteria: every figure graded, every claim sourced, an "Unverified and changing" list with re-check dates, and test vectors computed twice. A research agent keeps personal data out of every search query.
 - Every code task ends green on its listed test command, plus `melos run analyze` and `dprint check`. App-facing tasks also pass their widget tests and the named Patrol flow. Server tests need Postgres (`devenv up`).
-- At most one Serverpod migration per task, and only where the task says so.
+- Keep `leptoskit_db` schema changes minimal and verified against both SQLite and Postgres DDL in `openbudget-db`.
 
 ### 9.3 M1: universal layer
 

@@ -17,14 +17,14 @@ use leptoskit::prelude::*;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::AgentConversation;
-use openbudget_serverpod_client::AgentMessage;
-use openbudget_serverpod_client::AgentProposalPayload;
-use openbudget_serverpod_client::AgentProposalStatus;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::PrivateAiStatus;
-use openbudget_serverpod_client::PrivateGuide;
+use openbudget_api::AgentConversation;
+use openbudget_api::AgentMessage;
+use openbudget_api::AgentProposalPayload;
+use openbudget_api::AgentProposalStatus;
+use openbudget_api::BudgetMonth;
+use openbudget_api::Error;
+use openbudget_api::PrivateAiStatus;
+use openbudget_api::PrivateGuide;
 use serde_json::Value;
 
 use crate::components::assistant_view;
@@ -986,7 +986,7 @@ fn store_proposals(page: &Guide, listed: ParsedProposals, months: BTreeMap<i32, 
 /// What a suggested move does to the two categories it touches, read from
 /// the month the server sent. `None` when either is missing.
 fn move_rows(
-	change: &openbudget_serverpod_client::ProposalMoveMoney,
+	change: &openbudget_api::ProposalMoveMoney,
 	month: Option<&BudgetMonth>,
 ) -> Option<[(String, i64, i64); 2]> {
 	let month = month?;
@@ -1479,6 +1479,24 @@ fn proposal_card(
 				"Transaction · tax category",
 				"Not read here",
 				&after,
+			));
+		}
+		Some(AgentProposalPayload::SetSpendingCutTarget(change)) => {
+			apply_label = "Set spending-cut target".to_owned();
+			reason = change.note.clone();
+			let window = change
+				.baseline_window_days
+				.map(|days| format!(" · {days}-day baseline"))
+				.unwrap_or_default();
+			let reset = if change.reset_baseline == Some(true) {
+				" (reset baseline)"
+			} else {
+				""
+			};
+			rows = rows.child(change_row(
+				"Monthly spending-cut target",
+				"Current baseline",
+				&format!("{}/month{window}{reset}", money(change.monthly_target_minor)),
 			));
 		}
 		None => {

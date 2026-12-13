@@ -7,9 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# shellcheck disable=SC1091
-source "$ROOT/.cursor/dev-passwords.sh"
-write_dev_passwords "$ROOT"
+# Local Postgres/Redis startup for native LeptosKit development.
 
 PG_BIN="/usr/lib/postgresql/16/bin"
 if [ ! -x "$PG_BIN/initdb" ]; then

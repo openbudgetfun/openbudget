@@ -13,10 +13,10 @@ use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
-use openbudget_serverpod_client::FineReview;
-use openbudget_serverpod_client::Notice;
-use openbudget_serverpod_client::NoticeStatus;
-use openbudget_serverpod_client::UpdateNotice;
+use openbudget_api::FineReview;
+use openbudget_api::Notice;
+use openbudget_api::NoticeStatus;
+use openbudget_api::UpdateNotice;
 
 use super::index::More;
 use crate::components::calm;

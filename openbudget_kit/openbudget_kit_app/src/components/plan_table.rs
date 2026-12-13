@@ -20,8 +20,8 @@ use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkScaling;
 use leptoskit_skribble::skribble_core::InkShape;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::EnvelopeMonth;
+use openbudget_api::BudgetMonth;
+use openbudget_api::EnvelopeMonth;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm::Line;
